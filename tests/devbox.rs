@@ -969,6 +969,25 @@ fn a_vm_that_exists_is_adopted_not_recreated() {
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--adopt", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
     common::assert_golden(&mine("plan-adopt.txt"), &plan);
+    // every flag an adoption is given: the user in the VM, the dotfiles, a release by name
+    let (code, named) = s.moi(&[
+        "devbox",
+        "up",
+        "--adopt",
+        "--instance",
+        "devbox",
+        "--domain",
+        "example.com",
+        "--user",
+        "dev",
+        "--dotfiles",
+        "git@github.com:example/dotfiles",
+        "--release",
+        "v1.0.0-rc.3",
+        "--dry-run",
+    ]);
+    assert_eq!(code, 0, "{named}");
+    assert!(named.contains("v1.0.0-rc.3") && named.contains("git@github.com:example/dotfiles"), "{named}");
     assert!(plan.contains(" 3. Incus instance\n") && !plan.contains("+ create devbox"), "{plan}");
     assert!(
         plan.contains("/etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)"),
