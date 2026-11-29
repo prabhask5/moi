@@ -1,7 +1,7 @@
 //! `moi devbox`: devbox's host commands through moi's own host, firewall and records
 //! (CLAUDE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
 //! fakes (`devbox_core::fake`), put behind a moi fixture host; what is printed is compared with
-//! devbox's golden files, copied from its `crates-v0.1.0` tag into `tests/fixtures/expected/devbox/`.
+//! devbox's golden files, copied from its `crates-v0.2.0` tag into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -20,8 +20,10 @@ use devbox_core::system::{self as dsys, System};
 const HEALTH_OK: &str =
     r#"{"v":1,"status":"ok","problems":[],"vm":"running","phase":"idle","checkedAt":1790000000000}"#;
 const GATEWAY_STATUS: &str = r#"{"v":1,"version":"3f9c2d1","phase":"idle","vm":"running","lastStop":{"at":1789990000000,"reason":"idle","mode":"stateful","ms":4200}}"#;
-const VM_FINE: &str = "code_server=active\nhub=active\ntmux=active\ncontext_timer=active\nupdate_timer=active\nagent_claude=yes\nagent_codex=yes\nagent_opencode=yes\nhooks_claude=yes\nhooks_codex=yes\nhooks_opencode=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles=0 0\n";
+const VM_FINE: &str = "code_server=active\nhub=active\ntmux=active\ncontext_timer=active\nupdate_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nagent_codex=yes\nagent_opencode=yes\nhooks_claude=yes\nhooks_codex=yes\nhooks_opencode=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles=0 0\n";
 const INCUS: &str = "/var/lib/incus/unix.socket";
+const GATEWAY_SSH: &str = "/var/lib/devbox/gateway/ssh";
+const KEYS: &str = "/var/lib/devbox/gateway/ssh/authorized_keys";
 
 fn golden(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/devbox").join(name);
@@ -95,17 +97,40 @@ fn server(test: &str) -> Server {
             printed(HEALTH_OK)
         } else if url.ends_with("/__devbox/status") {
             printed(GATEWAY_STATUS)
-        } else if url.ends_with("/releases/latest") {
-            printed(r#"{"tag_name": "v1.2.3"}"#)
+        } else if command.args.iter().any(|arg| arg == "Upgrade: websocket") {
+            printed("\u{0}\u{10}SSH-2.0-devbox\r\n")
+        } else if url.ends_with("/releases?per_page=100") {
+            // the newest first, as GitHub lists them: the SSH client's, a pre-release, a release
+            printed(
+                r#"[{"tag_name": "ssh-v0.3.0"}, {"tag_name": "v1.3.0-rc.1", "prerelease": true}, {"tag_name": "v1.2.3"}]"#,
+            )
         } else {
             None
         }
+    });
+    // ssh-keygen -l: the size, a fingerprint made from the key, and its kind
+    machine.program("ssh-keygen", |command| {
+        let line = String::from_utf8_lossy(command.stdin.as_deref().unwrap_or_default()).into_owned();
+        let mut words = line.split_whitespace();
+        let (kind, blob) = (words.next()?, words.next()?);
+        if !blob.starts_with("AAAA") && !blob.starts_with("FAKE") {
+            return Some(dsys::Output { code: Some(255), ..dsys::Output::default() });
+        }
+        let (bits, name) = match kind {
+            "ssh-rsa" if blob.contains("SHORT") => (2048, "RSA"),
+            "ssh-rsa" => (4096, "RSA"),
+            "ssh-ed25519" => (256, "ED25519"),
+            _ => (256, "ECDSA"),
+        };
+        printed(&format!("{bits} SHA256:{} no comment ({name})\n", blob.trim_start_matches("AAAA")))
     });
     machine.incus(|incus| {
         incus.inside = Some(Box::new(|command: &[String]| {
             let script = command.get(2).map(String::as_str).unwrap_or_default();
             if script.starts_with("id -u 'dev'") {
                 (0, "1000\n1000\n/home/dev\n".to_owned(), String::new())
+            } else if script.contains("ssh_host_ed25519_key.pub") && !script.contains("code_server=") {
+                (0, "ssh-ed25519 AAAAFAKEVMHOSTKEY root@devbox\n".to_owned(), String::new())
             } else if script.contains("echo \"code_server=") {
                 (0, VM_FINE.to_owned(), String::new())
             } else {
@@ -140,6 +165,19 @@ fn server(test: &str) -> Server {
     fixture.set_now(UNIX_EPOCH + Duration::from_secs(1_790_000_000));
     let s = Server { host: fixture.clone(), fixture, machine };
     s.write("/home/dev/.ssh/authorized_keys", "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey dev@laptop\n# a comment\n", 0o600);
+    // what the gateway makes when it starts: its SSH keys, and the file of the keys it lets in
+    s.write(
+        &format!("{GATEWAY_SSH}/upstream_ed25519_key.pub"),
+        "ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY devbox-gateway\n",
+        0o644,
+    );
+    s.write(
+        &format!("{GATEWAY_SSH}/host_ed25519_key.pub"),
+        "ssh-ed25519 AAAAFAKEGATEWAYHOSTKEY devbox-gateway host key\n",
+        0o644,
+    );
+    s.write(KEYS, "", 0o600);
+    s.host.set_owner(Path::new(KEYS), 65532, 65532).unwrap();
     s.write("/etc/dokploy/traefik/dynamic/dokploy.yml", "http: {}\n", 0o644);
     s.write("/root/wake", "FAKE-wake-password\n", 0o600);
     s.write("/root/app", "FAKE-app-password\n", 0o600);
@@ -498,6 +536,129 @@ fn backup_paths_are_extended_the_way_people_write_arrays() {
     assert_eq!(with_paths("[backup]\nlocal_dir = \"/srv/b\"\n", &extra), None);
 }
 
+#[test]
+fn up_takes_the_ssh_host_and_routes_it() {
+    let s = server("devbox-ssh-host");
+    let (code, plan) =
+        s.moi(&["devbox", "up", "--domain", "example.com", "--ssh-host", "box.example.org", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert!(
+        plan.contains("code.example.com, agents.example.com and box.example.org → http://devbox-gateway:8080"),
+        "{plan}"
+    );
+    // not given: devbox.<domain>, routed with the two others, and the VM is told to let the gateway in
+    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert!(
+        plan.contains("code.example.com, agents.example.com and devbox.example.com → http://devbox-gateway:8080")
+            && plan.contains(
+                "+ let the gateway's SSH key into the VM, from 10.77.0.1 only, and record the VM's SSH host key"
+            )
+            && plan.contains("+ let 1 SSH key(s) of yours in through the gateway"),
+        "{plan}"
+    );
+    assert_eq!(s.up().0, 0);
+    let config = s.read("/etc/devbox/devbox.toml");
+    assert!(
+        config.contains("\nssh = \"devbox.example.com\"\n")
+            && config.contains("\nssh_host_key = \"ssh-ed25519 AAAAFAKEVMHOSTKEY\"\n"),
+        "{config}"
+    );
+    assert!(s.read("/etc/dokploy/traefik/dynamic/devbox.yml").contains("devbox.example.com"));
+    // the owner's own key is the first one let in, and the file stays the gateway's
+    assert_eq!(s.read(KEYS), "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey devbox up paired 2026-09-21\n");
+    let meta = s.host.metadata(Path::new(KEYS)).unwrap();
+    assert_eq!((meta.mode, meta.uid, meta.gid), (0o600, 65532, 65532));
+}
+
+#[test]
+fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
+    let s = server("devbox-ssh-keys");
+    assert_eq!(s.up().0, 0);
+    // paired from two computers since (as the gateway writes it), one of them used
+    s.write(KEYS, "ssh-ed25519 AAAAlaptopFAKEFAKEFAKE Ada's MacBook Pro paired 2026-09-22\nssh-rsa AAAAserverFAKEFAKE build server paired 2026-09-23\n", 0o600);
+    s.host.set_owner(Path::new(KEYS), 65532, 65532).unwrap();
+    s.write(
+        &format!("{GATEWAY_SSH}/keys-used.json"),
+        r#"{"v": 1, "keys": [{"fingerprint": "SHA256:laptopFAKEFAKEFAKE", "at": 1790003600000}]}"#,
+        0o600,
+    );
+    assert_eq!(s.moi(&["devbox", "ssh", "keys"]), (0, golden("ssh-keys.txt")));
+    assert_eq!(s.moi(&["devbox", "ssh", "keys", "--json"]), (0, golden("ssh-keys.json")));
+    // looking records nothing
+    assert!(!s.moi(&["devbox", "ssh", "status"]).1.contains("moi:"));
+
+    // added without pairing: from a file, under the key's own comment — and moi's records follow
+    s.write("/home/dev/desk.pub", "ssh-ed25519 AAAAdeskFAKEFAKE dev@desk\n", 0o644);
+    let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", "/home/dev/desk.pub"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        out,
+        "Added dev@desk (ED25519 SHA256:deskFAKEFAKE). It can log in now: ssh devbox\nmoi: snapshot and CONTEXT.md updated\n"
+    );
+    let recorded = s.read("/var/lib/moi/state/snapshot/devbox/status.json");
+    assert!(recorded.contains("\"name\": \"dev@desk\"") && recorded.contains("SHA256:deskFAKEFAKE"), "{recorded}");
+    assert!(!recorded.contains("AAAAdeskFAKEFAKE"), "the key itself is not in the state: {recorded}");
+    // the same key again, as a line and with a name: renamed
+    let (_, out) = s.moi(&["devbox", "ssh", "keys", "add", "ssh-ed25519 AAAAdeskFAKEFAKE", "--name", "desk"]);
+    assert!(out.starts_with("That key was there already; it is now named desk (SHA256:deskFAKEFAKE).\n"), "{out}");
+    assert!(s.read(KEYS).ends_with("\nssh-ed25519 AAAAdeskFAKEFAKE desk paired 2026-09-21\n"));
+    let meta = s.host.metadata(Path::new(KEYS)).unwrap();
+    assert_eq!((meta.mode, meta.uid, meta.gid), (0o600, 65532, 65532), "the file stays the gateway's");
+
+    // what is not a key devbox accepts is refused in devbox's words, and changes nothing
+    let before = s.read(KEYS);
+    for (key, why) in [
+        ("ssh-rsa AAAASHORTFAKE old", "devbox ssh: an RSA key of 2048 bits is too short"),
+        ("ssh-dss AAAAFAKE old", "devbox ssh: that is not a public key devbox accepts"),
+        ("command=\"sh\" ssh-ed25519 AAAAFAKE x", "devbox ssh: that is not a public key devbox accepts"),
+    ] {
+        let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", key]);
+        assert!(code == 2 && out.starts_with(why), "{key}: {out}");
+    }
+    assert_eq!(s.read(KEYS), before);
+
+    // removed by name or by fingerprint
+    let (code, out) = s.moi(&["devbox", "ssh", "keys", "remove", "Ada's MacBook Pro"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        out,
+        "Removed Ada's MacBook Pro (ED25519 SHA256:laptopFAKEFAKEFAKE). Connections that came in with it are closed within two seconds.\nmoi: snapshot and CONTEXT.md updated\n"
+    );
+    assert_eq!(s.moi(&["devbox", "ssh", "keys", "remove", "SHA256:serverFAKEFAKE"]).0, 0);
+    let (code, out) = s.moi(&["devbox", "ssh", "keys", "remove", "nobody"]);
+    assert_eq!(code, 2);
+    assert!(out.starts_with("devbox ssh: no key is named nobody or has that fingerprint"), "{out}");
+    assert_eq!(s.read(KEYS), "ssh-ed25519 AAAAdeskFAKEFAKE desk paired 2026-09-21\n");
+    let recorded = s.read("/var/lib/moi/state/snapshot/devbox/status.json");
+    assert!(recorded.contains("\"name\": \"desk\"") && !recorded.contains("MacBook"), "{recorded}");
+    // a key that was removed is not brought back by the next `up`
+    assert_eq!(s.moi(&["devbox", "up", "--yes"]).0, 0);
+    assert_eq!(s.read(KEYS), "ssh-ed25519 AAAAdeskFAKEFAKE desk paired 2026-09-21\n");
+
+    assert_eq!(s.moi(&["devbox", "ssh", "status"]), (0, golden("ssh-status.txt")));
+    assert_eq!(s.moi(&["devbox", "ssh", "status", "--json"]), (0, golden("ssh-status.json")));
+    // the JSON of a change is devbox's too
+    let (_, out) = s.moi(&["devbox", "ssh", "keys", "remove", "desk", "--json"]);
+    let change: serde_json::Value = serde_json::from_str(out.split("moi:").next().unwrap()).unwrap();
+    assert_eq!((change["change"].as_str(), change["keys"][0]["name"].as_str()), (Some("removed"), Some("desk")));
+}
+
+#[test]
+fn the_two_ssh_commands_say_which_is_which() {
+    use clap::CommandFactory;
+    let flat = |text: String| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut top = cestmoi::cli::Cli::command();
+    let help = flat(top.render_help().to_string());
+    assert!(
+        help.contains(
+            "SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)"
+        ),
+        "{help}"
+    );
+    let devbox = flat(top.find_subcommand_mut("devbox").unwrap().render_help().to_string());
+    assert!(devbox.contains("SSH to the devbox VM") && devbox.contains("(this server itself: `moi ssh`)"), "{devbox}");
+}
+
 // ------------------------------------------------------------------------------------------------ what moi observes
 
 const KUMA_DB: &str = "/opt/services/monitoring/uptime-kuma/data/kuma.db";
@@ -658,6 +819,22 @@ fn snapshot_context_and_audit_describe_devbox_and_never_its_secrets() {
 }
 
 #[test]
+fn the_context_tells_the_way_to_the_vm_apart_from_the_way_to_the_server() {
+    let s = server("devbox-ssh-access");
+    let config =
+        format!("{}\n[ssh]\nprovider = \"none\"\nhostname = \"ssh.example.com\"\n", s.read("/etc/moi/moi.toml"));
+    s.write("/etc/moi/moi.toml", &config, 0o644);
+    assert_eq!(s.up().0, 0);
+    let context = s.read("/var/lib/moi/state/CONTEXT.md");
+    let access = context.split("### SSH access\n").nth(1).expect("an SSH access block");
+    assert!(
+        access.contains("- **devbox (`devbox`):** `ssh devbox` from a paired computer — through devbox's own gateway at `https://devbox.example.com`")
+            && access.contains("`moi ssh` is only the way to this server"),
+        "{access}"
+    );
+}
+
+#[test]
 fn an_uncovered_devbox_is_a_gap_and_an_undeclared_disk_a_question() {
     let s = server("devbox-audit-gaps");
     // devbox set up by its own CLI, moi told nothing: not in backup.paths, the disk not declared
@@ -728,6 +905,9 @@ fn a_rebuild_recreates_the_vm_from_the_restored_configuration_without_a_question
     assert_eq!(s.up().0, 0);
     // the new machine: /etc/devbox and moi's rules file came back with the data, the VM's disk did not
     s.machine.incus(|incus| incus.instances.clear());
+    s.host.remove_file(Path::new("/var/lib/devbox/provisioned.json")).unwrap();
+    let paired = format!("{}ssh-ed25519 AAAAlaptopFAKEFAKEFAKE laptop paired 2026-09-22\n", s.read(KEYS));
+    s.write(KEYS, &paired, 0o600);
     s.fixture.add_command("incus list -c n -f csv", 0, "");
     s.host.create_dir_all(Path::new("/root/bundle/var/lib/moi/state/snapshot"), 0o700).unwrap();
     s.write("/root/bundle/etc/moi/moi.toml", &s.read("/etc/moi/moi.toml"), 0o644);
@@ -749,6 +929,16 @@ fn a_rebuild_recreates_the_vm_from_the_restored_configuration_without_a_question
     assert!(s.machine.incus(|incus| incus.instances.contains_key("devbox")), "{out}");
     assert!(out.contains("  ✓ devbox answers: health ok."), "{out}");
     assert_eq!(s.fixture.asked().len(), asked, "no password and no confirmation was asked for");
+    // SSH comes back with it: the gateway's keys and the paired computers were in the backup
+    // (/var/lib/devbox/gateway is identity), the new VM lets the gateway in and its host key is recorded
+    assert!(cestmoi::devbox::records::IDENTITY.iter().any(|path| Path::new(GATEWAY_SSH).starts_with(path)));
+    assert_eq!(s.read(KEYS), paired, "the paired computers are kept");
+    assert!(s.read("/etc/devbox/devbox.toml").contains("\nssh_host_key = \"ssh-ed25519 AAAAFAKEVMHOSTKEY\"\n"));
+    let (code, doctor) = s.moi(&["devbox", "doctor", "--json"]);
+    assert_eq!(code, 0, "{doctor}");
+    for id in ["ssh-stream", "ssh-upstream", "ssh-host-key"] {
+        assert!(doctor.contains(&format!("\"id\": \"{id}\",\n      \"result\": \"ok\"")), "{id}: {doctor}");
+    }
     // the rule is in moi's file already; applying it is the firewall phase's job
     assert!(s.read("/etc/moi/firewall/rules4.txt").contains("# devbox: begin"));
     assert_eq!(firewall_commands(&s).len(), restores, "{:?}", firewall_commands(&s));
@@ -779,6 +969,25 @@ fn a_vm_that_exists_is_adopted_not_recreated() {
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--adopt", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
     common::assert_golden(&mine("plan-adopt.txt"), &plan);
+    // every flag an adoption is given: the user in the VM, the dotfiles, a release by name
+    let (code, named) = s.moi(&[
+        "devbox",
+        "up",
+        "--adopt",
+        "--instance",
+        "devbox",
+        "--domain",
+        "example.com",
+        "--user",
+        "dev",
+        "--dotfiles",
+        "git@github.com:example/dotfiles",
+        "--release",
+        "v1.0.0-rc.3",
+        "--dry-run",
+    ]);
+    assert_eq!(code, 0, "{named}");
+    assert!(named.contains("v1.0.0-rc.3") && named.contains("git@github.com:example/dotfiles"), "{named}");
     assert!(plan.contains(" 3. Incus instance\n") && !plan.contains("+ create devbox"), "{plan}");
     assert!(
         plan.contains("/etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)"),

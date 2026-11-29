@@ -592,6 +592,22 @@ fn devbox(doc: &mut Doc<'_>) {
         text(&status["hosts"]["code"]),
         text(&status["hosts"]["agents"])
     ));
+    let ssh = &status["ssh"];
+    if let Some(host) = ssh["host"].as_str() {
+        let keys: Vec<String> = ssh["keys"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|key| format!("{} ({} {})", text(&key["name"]), text(&key["kind"]), text(&key["fingerprint"])))
+            .collect();
+        doc.line(format!(
+            "- **SSH:** `ssh devbox` from a paired computer, through `https://{host}` (the gateway's SSH server, which wakes the VM). A computer is set up once with `curl -fsSL https://{host}/setup | sh`. Paired: {}. `moi devbox ssh keys` lists them, adds and removes one; `moi devbox ssh status` says how SSH stands.",
+            if keys.is_empty() { "none yet".to_string() } else { keys.join("; ") }
+        ));
+        if ssh["routed"] == false {
+            doc.warn(format!("devbox: the SSH host `{host}` is not routed to the gateway (`moi devbox up`)"));
+        }
+    }
     doc.line(format!(
         "- **Sleep:** after {} idle, {} (its memory is {}).",
         text(&status["sleep"]["idle"]),
@@ -664,5 +680,5 @@ fn devbox(doc: &mut Doc<'_>) {
         "- **Rebuild:** the VM's disk is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the VM from it. Firewall: the gateway reaches the VM through a marked block in moi's rules file (`# devbox: begin … end`), managed by `{}`.",
         text(&status["firewall"])
     ));
-    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox connect`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
+    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox connect`, `moi devbox ssh keys|status`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
 }

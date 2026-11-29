@@ -51,7 +51,7 @@ complete -c moi -n "__fish_moi_needs_command" -f -a "config" -d 'Configuration'
 complete -c moi -n "__fish_moi_needs_command" -f -a "status" -d 'Daemon status, last results and next scheduled jobs'
 complete -c moi -n "__fish_moi_needs_command" -f -a "daemon" -d 'Run the daemon (used by moi.service)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "uninstall" -d 'Remove moi and restore anything it replaced'
-complete -c moi -n "__fish_moi_needs_command" -f -a "ssh" -d 'SSH to this server from anywhere, through a tunnel'
+complete -c moi -n "__fish_moi_needs_command" -f -a "ssh" -d 'SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "devbox" -d 'Set up and run a devbox VM (devbox\'s own commands, with moi\'s firewall and records)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "completions" -d 'Print a shell completion script (bash, zsh, fish)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "man" -d 'Print the man page (roff)'
@@ -397,22 +397,24 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "confirm" -d 'Keep a change made over the tunnel'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "down" -d 'Restore what `up` replaced'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -f -a "up" -d 'Set up or adopt the VM, the gateway\'s config, routing and the firewall rule'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -f -a "down" -d 'Undo routing, firewall and config changes, restoring what was there'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -f -a "status" -d 'Show the VM, gateway, routing, hub and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -f -a "connect" -d 'Print the URLs, an SSH config snippet and how to install the phone app'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -f -a "password" -d 'Rotate a password'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -f -a "up" -d 'Set up or adopt the VM, the gateway\'s config, routing and the firewall rule'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -f -a "down" -d 'Undo routing, firewall and config changes, restoring what was there'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -f -a "status" -d 'Show the VM, gateway, routing, hub and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -f -a "connect" -d 'Print the URLs, the command that sets a computer up for SSH, and how to install the phone app'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -f -a "ssh" -d 'SSH to the devbox VM: the computers that may log in, and how it stands (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -f -a "password" -d 'Rotate a password'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down status doctor connect ssh password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l domain -d 'The domain: the editor is at code.<domain>, the agents app at agents.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l code-host -d 'The editor\'s host, when it is not code.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l agents-host -d 'The agents app\'s host, when it is not agents.<domain>' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-host -d 'The SSH host, when it is not devbox.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l instance -d 'The Incus instance [default: devbox]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l cpu -d 'vCPUs of a new VM [default: 3]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l memory -d 'Memory of a new VM [default: 5GiB]' -r
@@ -469,6 +471,15 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from connect" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from connect" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from connect" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "keys" -d 'List the paired keys, add one or remove one'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "status" -d 'The SSH host, its route, the gateway\'s host key and what sets a computer up'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -l password-file -d 'A file with the new password, instead of being asked for it' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -480,7 +491,8 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "down" -d 'Undo routing, firewall and config changes, restoring what was there'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show the VM, gateway, routing, hub and health on one screen'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "connect" -d 'Print the URLs, an SSH config snippet and how to install the phone app'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "connect" -d 'Print the URLs, the command that sets a computer up for SSH, and how to install the phone app'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'SSH to the devbox VM: the computers that may log in, and how it stands (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "password" -d 'Rotate a password'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand completions" -l config -d 'Config file' -r -F
@@ -516,7 +528,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config status daemon uninstall ssh devbox completions man help" -f -a "status" -d 'Daemon status, last results and next scheduled jobs'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config status daemon uninstall ssh devbox completions man help" -f -a "daemon" -d 'Run the daemon (used by moi.service)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config status daemon uninstall ssh devbox completions man help" -f -a "uninstall" -d 'Remove moi and restore anything it replaced'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config status daemon uninstall ssh devbox completions man help" -f -a "ssh" -d 'SSH to this server from anywhere, through a tunnel'
+complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config status daemon uninstall ssh devbox completions man help" -f -a "ssh" -d 'SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config status daemon uninstall ssh devbox completions man help" -f -a "devbox" -d 'Set up and run a devbox VM (devbox\'s own commands, with moi\'s firewall and records)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config status daemon uninstall ssh devbox completions man help" -f -a "completions" -d 'Print a shell completion script (bash, zsh, fish)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config status daemon uninstall ssh devbox completions man help" -f -a "man" -d 'Print the man page (roff)'
@@ -545,5 +557,6 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "down" -d 'Undo routing, firewall and config changes, restoring what was there'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "status" -d 'Show the VM, gateway, routing, hub and health on one screen'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "connect" -d 'Print the URLs, an SSH config snippet and how to install the phone app'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "connect" -d 'Print the URLs, the command that sets a computer up for SSH, and how to install the phone app'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'SSH to the devbox VM: the computers that may log in, and how it stands (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "password" -d 'Rotate a password'
