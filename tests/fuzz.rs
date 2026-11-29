@@ -1,6 +1,6 @@
 //! Mutation tests: thousands of damaged configurations and Docker payloads, none of which may make
-//! moi panic (docs/spec/14-security.md). Deterministic — the same inputs on every run — so a failure
-//! names an input that fails again. Not coverage-guided fuzzing: see the spec for what that means.
+//! moi panic (CLAUDE.md § Security). Deterministic — the same inputs on every run — so a failure
+//! names an input that fails again. Not coverage-guided fuzzing: each test damages valid input in seeded, repeatable ways.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

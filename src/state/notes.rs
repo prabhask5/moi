@@ -1,7 +1,7 @@
 //! The owner's notes (`NOTES.md`): free text under stable `## ` headings that moi merges into the
 //! context file next to the thing each heading names.
 //!
-//! Spec: docs/spec/03-context.md § Owner notes. moi only ever *appends* a stub heading for something
+//! Spec: CLAUDE.md § Context (Owner notes). moi only ever *appends* a stub heading for something
 //! new; what the owner wrote is never modified, reordered or deleted.
 
 use crate::error::Error;

@@ -1,7 +1,7 @@
 //! Rebuilding a server on new hardware from a state bundle and the data backup, and proving
 //! afterwards — and after every boot — that everything that should run does.
 //!
-//! Spec: docs/spec/09-restore-verify.md. The phases are a port of the prototype's `restore_*`
+//! Spec: CLAUDE.md § Restore and verify. The phases are a port of the prototype's `restore_*`
 //! functions (serverstate, the tool moi grew out of) and keep its safety rules: every phase asks first,
 //! every file that is overwritten is kept as `*.pre-moi`, an error is a warning and the next thing is
 //! tried, a disk is formatted only for someone who types `FORMAT /dev/…`, and a dry run prints every

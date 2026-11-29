@@ -1,7 +1,7 @@
 //! # cestmoi — the library behind the `moi` binary
 //!
-//! See `CLAUDE.md` for the architecture and `docs/spec/` for behaviour. Every module below names the
-//! spec file it implements.
+//! `CLAUDE.md` describes the architecture and, area by area, the behaviour; every module below names
+//! the section it implements.
 
 #![forbid(unsafe_code)]
 

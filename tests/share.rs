@@ -1,4 +1,4 @@
-//! `moi context share` (docs/spec/03-context.md § Sharing): signatures against AWS's published examples,
+//! `moi context share` (CLAUDE.md § Context (Sharing)): signatures against AWS's published examples,
 //! the whole flow against an in-memory bucket, and — in the integration job — against a real
 //! S3-compatible server.
 #![allow(clippy::unwrap_used, clippy::expect_used)]

@@ -1,4 +1,4 @@
-//! Docker Engine API client (docs/spec/02-snapshot.md § Docker), replayed from the `docker` fixture host.
+//! Docker Engine API client (CLAUDE.md § Snapshot (Docker normalization)), replayed from the `docker` fixture host.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

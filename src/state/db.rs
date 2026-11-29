@@ -26,7 +26,7 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 1,
         name: "checks, monitors, heal and schedule state",
         sql: "
-        -- last N results per check (05)
+        -- last N results per check (§ Checks)
         CREATE TABLE check_results (
             id          INTEGER PRIMARY KEY,
             check_name  TEXT    NOT NULL,
@@ -38,7 +38,7 @@ pub const MIGRATIONS: &[Migration] = &[
         );
         CREATE INDEX check_results_by_check ON check_results (check_name, at);
 
-        -- conditions that must hold for N consecutive runs before they are reported (05)
+        -- conditions that must hold for N consecutive runs before they are reported (§ Checks)
         CREATE TABLE sustained (
             check_name TEXT    NOT NULL,
             condition  TEXT    NOT NULL,
@@ -47,7 +47,7 @@ pub const MIGRATIONS: &[Migration] = &[
             PRIMARY KEY (check_name, condition)
         ) WITHOUT ROWID;
 
-        -- values of the previous run, for deltas: CPU counters, restart counts (05)
+        -- values of the previous run, for deltas: CPU counters, restart counts (§ Checks)
         CREATE TABLE check_values (
             check_name TEXT    NOT NULL,
             key        TEXT    NOT NULL,
@@ -56,7 +56,7 @@ pub const MIGRATIONS: &[Migration] = &[
             PRIMARY KEY (check_name, key)
         ) WITHOUT ROWID;
 
-        -- which Kuma monitor belongs to which check/container/job, and its push token (06)
+        -- which Kuma monitor belongs to which check/container/job, and its push token (§ Monitors)
         CREATE TABLE monitor_bindings (
             owner          TEXT    PRIMARY KEY,           -- e.g. check:resources, container:jellyfin
             monitor_name   TEXT    NOT NULL,
@@ -66,13 +66,13 @@ pub const MIGRATIONS: &[Migration] = &[
             updated_at     INTEGER NOT NULL
         ) WITHOUT ROWID;
 
-        -- when each heal rule last acted (10)
+        -- when each heal rule last acted (§ Daemon)
         CREATE TABLE heal_cooldowns (
             rule     TEXT    PRIMARY KEY,
             last_run INTEGER NOT NULL
         ) WITHOUT ROWID;
 
-        -- last run of each scheduled job, so missed calendar jobs are caught up after boot (10)
+        -- last run of each scheduled job, so missed calendar jobs are caught up after boot (§ Daemon)
         CREATE TABLE schedule_runs (
             job         TEXT    PRIMARY KEY,
             last_run    INTEGER NOT NULL,
@@ -85,7 +85,7 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "snapshot file table and capture cache",
         sql: "
         -- every file in state/snapshot and state/volatile: which collector owns it, and for copies of
-        -- host files the (size, mtime, inode) -> sha256 cache that lets unchanged files be skipped (02)
+        -- host files the (size, mtime, inode) -> sha256 cache that lets unchanged files be skipped (§ Snapshot)
         CREATE TABLE snapshot_files (
             path      TEXT    PRIMARY KEY,                -- relative to state/, e.g. snapshot/files/etc/hosts
             collector TEXT    NOT NULL,
@@ -105,7 +105,7 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 3,
         name: "context shares and settings",
         sql: "
-        -- copies of CONTEXT.md uploaded for sharing, so expired ones can be deleted and listed (03)
+        -- copies of CONTEXT.md uploaded for sharing, so expired ones can be deleted and listed (§ Context)
         CREATE TABLE context_shares (
             key        TEXT    PRIMARY KEY,               -- object key in the share bucket: ctx/<random>.md
             created_at INTEGER NOT NULL,

@@ -1,6 +1,6 @@
 name: nightly
 
-# The end-to-end test of docs/spec/09-restore-verify.md: a server is built in a VM, backed up, rebuilt
+# The end-to-end test of CLAUDE.md § Restore and verify: a server is built in a VM, backed up, rebuilt
 # on a second VM with `moi restore`, rebooted and verified. Too slow for every PR; it also runs on PRs
 # that touch the restore or the test itself.
 on:

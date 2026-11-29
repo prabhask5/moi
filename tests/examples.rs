@@ -1,5 +1,5 @@
 //! The shipped examples stay valid, and `examples/moi.toml` documents exactly the defaults in the code
-//! (docs/spec/01-config.md § Acceptance).
+//! (CLAUDE.md § Config).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

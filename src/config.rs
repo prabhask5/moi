@@ -1,6 +1,6 @@
 //! Configuration: `moi.toml` + `secrets.toml`, defaults, validation, `secret:NAME` references.
 //!
-//! Spec: docs/spec/01-config.md. [`load`] reads both files through a [`Host`], reports *every* problem
+//! Spec: CLAUDE.md § Config. [`load`] reads both files through a [`Host`], reports *every* problem
 //! with `file:line:col` in one [`Error::ConfigInvalid`], and returns the effective [`Config`] together
 //! with a [`Masker`] for every secret value it saw.
 
@@ -226,7 +226,7 @@ const REFERENCE_HEADER: &str = "\
 # empty moi.toml on a server called \"myserver\". `moi config check` prints the same for your own file.
 #
 # Generated from the code and checked by a test (MOI_UPDATE_GOLDEN=1 cargo test --test examples).
-# Reference: docs/spec/01-config.md. Short starting point: examples/minimal.toml.
+# Reference: CLAUDE.md § Config. Short starting point: examples/minimal.toml.
 #
 # A feature is off until its section appears in moi.toml: writing `[checks.resources]` is enough to
 # switch that check on with the values below (hence `enabled = false` here, in a file with no sections

@@ -1,4 +1,4 @@
-//! CONTEXT.md (docs/spec/03-context.md): content, redaction, notes placement, copies and the Claude Code
+//! CONTEXT.md (CLAUDE.md § Context): content, redaction, notes placement, copies and the Claude Code
 //! pointer.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

@@ -17,6 +17,29 @@ for f in files:
         path = target.split("#")[0]
         if path and not os.path.exists(os.path.normpath(os.path.join(root, os.path.dirname(f), path))):
             bad.append(f"{f}: {target}")
+# Code cites this guide as `CLAUDE.md § Name` or `§ Name (Topic)`: the section, and the bold lead-in, must exist.
+guide = open(os.path.join(root, "CLAUDE.md"), encoding="utf-8").read()
+sections = {}
+for part in re.split(r"^#{2,3} ", guide, flags=re.M)[1:]:
+    title, _, body = part.partition("\n")
+    sections[re.sub(r"^\d+\. ", "", title.strip())] = body
+tracked = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True).stdout.split("\n")
+for f in tracked:
+    if not f.endswith((".rs", ".sh", ".py", ".toml", ".yml", ".md")) or f.startswith("tests/fixtures/hosts/") or f == "scripts/check-links.py":
+        continue
+    try:
+        text = open(os.path.join(root, f), encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError):
+        continue
+    for name, topics in re.findall(r"CLAUDE\.md § ([A-Za-z][A-Za-z ]*?)(?: \(([^)]*)\))?(?=[^A-Za-z ]|$)", text):
+        name = name.strip()
+        match = next((s for s in sections if s == name or name.startswith(s)), None)
+        if match is None:
+            bad.append(f"{f}: CLAUDE.md § {name} — no such section")
+            continue
+        for topic in filter(None, (t.strip() for t in (topics or "").split(","))):
+            if f"**{topic}" not in sections[match]:
+                bad.append(f"{f}: CLAUDE.md § {match} ({topic}) — no such topic in that section")
 if bad:
     print("Broken links:\n" + "\n".join(bad))
     sys.exit(1)

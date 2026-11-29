@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Performance budgets (docs/spec/13-performance.md): every metric of budgets.toml, measured on the
+# Performance budgets (CLAUDE.md § Performance): every metric of budgets.toml, measured on the
 # release build against the cestmoi fixture. The daemon's two are read from /proc, so on Linux only.
 set -euo pipefail
 cd "$(dirname "$0")/.."

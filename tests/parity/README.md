@@ -1,4 +1,4 @@
-# Parity suites (docs/spec/05-checks.md)
+# Parity suites (CLAUDE.md § Checks)
 
 One directory per check and case:
 
@@ -19,4 +19,4 @@ must have. Messages compare byte for byte.
 
 For `resources` and `services`, `tests/parity.rs` also runs the legacy script itself on every case and compares
 its output with `expected`; `legacy/stub.py` stands in for `docker`, `curl`, `getent` and `iptables` there, answering
-from the case's files. Never edit `expected` to make a test pass unless the spec's Deviations section lists the change.
+from the case's files. Never edit `expected` to make a test pass unless CLAUDE.md § Checks lists the deviation.

@@ -1,4 +1,4 @@
-//! SSH access (docs/spec/16-ssh.md § Records): with `[ssh]`, the tunnel connector, its ingress rules,
+//! SSH access (CLAUDE.md § SSH (Records)): with `[ssh]`, the tunnel connector, its ingress rules,
 //! the DNS record, the settings of sshd that matter, and who may log in — fingerprints and comments,
 //! never keys.
 

@@ -1,5 +1,4 @@
-//! The `ssh` check: is the tunnel that `ssh <server>` comes in by connected (docs/spec/16-ssh.md §
-//! Checks). On when `[ssh]` is present with the `cloudflare` provider. It never changes anything.
+//! The `ssh` check: is the tunnel that `ssh <server>` comes in by connected (CLAUDE.md § SSH). On when `[ssh]` is present with the `cloudflare` provider. It never changes anything.
 
 use std::time::Duration;
 

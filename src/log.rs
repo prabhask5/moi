@@ -1,7 +1,7 @@
 //! Logging: structured entries to the systemd journal when running under systemd, plain lines on stderr
 //! otherwise. Every message and field value is masked for known secrets before it leaves the process.
 //!
-//! Spec: docs/spec/10-daemon.md § Logging, docs/spec/14-security.md.
+//! Spec: CLAUDE.md § Daemon (Logging), CLAUDE.md § Security.
 
 use std::sync::Arc;
 

@@ -1,4 +1,4 @@
-//! `moi ssh`: SSH from anywhere through a tunnel (docs/spec/16-ssh.md). Cloudflare's API is
+//! `moi ssh`: SSH from anywhere through a tunnel (CLAUDE.md § SSH). Cloudflare's API is
 //! `tests/fakes/cloudflare.rs`; cloudflared's metrics and the public name are handlers of the fixture
 //! host's network.
 #![allow(clippy::unwrap_used, clippy::expect_used)]

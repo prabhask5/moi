@@ -1,6 +1,6 @@
 //! Typed access to a parsed TOML document that keeps going after an error.
 //!
-//! serde stops at the first problem; the spec wants every problem in one run, each with `file:line:col`.
+//! serde stops at the first problem; moi reports every problem in one run, each with `file:line:col`.
 //! So the schema (`super::schema`) reads the spanned TOML tree through [`Tbl`]: every getter records the
 //! key as known, reports a wrong type or bad value into [`Ctx`] and returns a usable default, and
 //! [`Tbl::finish`] reports the keys nobody asked for.

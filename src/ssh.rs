@@ -1,5 +1,5 @@
 //! `moi ssh`: reaching the server with `ssh <name>` from any computer, through a path that does not
-//! depend on Docker or the reverse proxy (docs/spec/16-ssh.md).
+//! depend on Docker or the reverse proxy (CLAUDE.md § SSH).
 //!
 //! The way in is a [`Provider`]: `cloudflare` (a tunnel connector as a host service, its ingress rule
 //! and DNS record) or `none` (the server is reachable already). Everything that is not the provider's

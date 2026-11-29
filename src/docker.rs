@@ -1,7 +1,7 @@
 //! Docker Engine API over the unix socket: containers, networks, volumes, swarm services and nodes,
 //! events, exec, logs. No `docker` CLI.
 //!
-//! Spec: docs/spec/02-snapshot.md § Docker. Payloads are returned as `serde_json::Value` exactly as the
+//! Spec: CLAUDE.md § Snapshot (Docker normalization). Payloads are returned as `serde_json::Value` exactly as the
 //! engine sent them: the snapshot normalizer picks the stable fields, and nothing breaks when an engine
 //! version adds or drops one. Requests use unversioned paths, i.e. the engine's own current API version.
 //!

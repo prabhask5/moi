@@ -653,7 +653,7 @@ pub(super) fn docker(run: &mut Run<'_>) {
     }
 }
 
-/// devbox (15): the VM is rebuilt from the restored `/etc/devbox` — its disk was never in the backup
+/// devbox (CLAUDE.md § devbox): the VM is rebuilt from the restored `/etc/devbox` — its disk was never in the backup
 /// — or adopted when the disk came along. No question is asked: the configuration says what the VM
 /// is, and the restored secrets hold the password hashes.
 pub(super) fn devbox(run: &mut Run<'_>) {
@@ -705,7 +705,7 @@ pub(super) fn devbox(run: &mut Run<'_>) {
     }
 }
 
-/// SSH from anywhere (16): the connector as a host service again, from the old server's `[ssh]` and
+/// SSH from anywhere (CLAUDE.md § SSH): the connector as a host service again, from the old server's `[ssh]` and
 /// secrets. The ingress rule and the DNS record are Cloudflare's to remember: they are confirmed, and
 /// only changed if they are not what they were.
 pub(super) fn ssh(run: &mut Run<'_>) {

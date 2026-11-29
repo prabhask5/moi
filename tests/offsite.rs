@@ -1,5 +1,5 @@
 //! The off-site step of a backup, the state bundle, `moi push`, `moi pull`, `moi recovery-card`
-//! (docs/spec/07-backup.md § Run 3, docs/spec/08-bundle.md).
+//! (CLAUDE.md § Backup (Run) 3, CLAUDE.md § Bundle).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

@@ -1,4 +1,4 @@
-//! Time zones and calendar schedules (docs/spec/10-daemon.md § scheduler).
+//! Time zones and calendar schedules (CLAUDE.md § Daemon (Scheduler)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

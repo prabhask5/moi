@@ -1,5 +1,5 @@
 //! The host firewall: moi owns exactly the chains named in `firewall.chains` and fills them from the
-//! rules files — nothing else in the kernel's tables is touched (docs/spec/10-daemon.md § Firewall).
+//! rules files — nothing else in the kernel's tables is touched (CLAUDE.md § Daemon (Firewall)).
 //!
 //! A chain is replaced in one `iptables-restore --noflush` transaction: the generated input flushes
 //! the owned chains and adds their rules, so there is no moment with half a rule set, and Docker's own

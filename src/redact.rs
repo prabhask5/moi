@@ -1,6 +1,6 @@
 //! Secret detection and masking — the single place that decides what is a secret.
 //!
-//! Spec: docs/spec/03-context.md § Redaction, docs/spec/14-security.md. [`text`] masks what can be
+//! Spec: CLAUDE.md § Context (Redaction), CLAUDE.md § Security. [`text`] masks what can be
 //! recognised by shape (assignments to sensitive names, URL credentials, push and ping tokens, password
 //! hashes); [`Masker`] masks values that are known exactly.
 

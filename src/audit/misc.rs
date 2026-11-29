@@ -40,7 +40,7 @@ pub(super) fn secrets(view: &View<'_>) -> Section {
     s.or_nothing("none found")
 }
 
-/// devbox (15): its configuration and the gateway's history are identity; the VM's disk is not.
+/// devbox (CLAUDE.md § devbox): its configuration and the gateway's history are identity; the VM's disk is not.
 pub(super) fn devbox(view: &View<'_>, identity: &crate::backup::Identity) -> Option<Section> {
     use crate::backup::Coverage;
     view.json("devbox/status.json")["instance"].as_str()?;
@@ -59,7 +59,7 @@ pub(super) fn devbox(view: &View<'_>, identity: &crate::backup::Identity) -> Opt
     Some(s)
 }
 
-/// sshd behind a public name (16): passwords and root logins are worth an entry of their own.
+/// sshd behind a public name (CLAUDE.md § SSH): passwords and root logins are worth an entry of their own.
 pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
     let access = view.json("ssh/access.json");
     let hostname = access["hostname"].as_str()?;
