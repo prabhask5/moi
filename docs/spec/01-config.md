@@ -12,7 +12,7 @@ moi is configured by `/etc/moi/moi.toml` (override with `--config` or `MOI_CONFI
 - **Paths** are absolute. Globs (`*`, `**`) are allowed where noted.
 - Validation reports *all* errors at once with `file:line:col`.
 
-### Decisions (M1)
+### Decisions
 
 - **A feature is on when its section is present.** `[checks.resources]`, `[checks.storage]`, `[checks.services]`, `[checks.edge]`, `[ssh]`, `[backup]`, `[backup.offsite]`, `[backup.offsite.r2_guard]` and `[monitors.kuma]` are off in an empty config and on as soon as the section appears (a sub-section such as `[backup.offsite]` implies its parent). Each accepts `enabled = false` to switch it off without deleting its settings. `firewall.manage` stays an explicit opt-in. The effective config always contains every section, so defaults of features that are off are still shown.
 - **Required when enabled:** `backup.local_dir`; `backup.offsite.repository` and `.password`; `backup.offsite.r2_guard.account_id` and `.api_token`; `monitors.kuma.url`; `name` + `run` of a custom check; `name`, `when`, `action` of a heal rule; `name`/`target`/`path` of an http check; `name`/`container`/`cmd` of an exec check.
@@ -293,7 +293,7 @@ expect_watchdog = true
 
 Re-running `moi init` never overwrites an existing config; it prints a diff of suggested additions. A config that has no `moi.service` yet (written by hand, or brought back by a restore) gets the service installed and a first snapshot taken, unless `--observe` is given.
 
-### Decisions (M6)
+### Decisions
 
 - **What is written**: `[server] name`; `[capture] data_roots`; `[data] fungible` for bind-mount sources with a path component named `media`, `movies`, `tv`, `music`, `download(s)`, `torrents`, `usenet` or `transcodes`; `[checks.resources]`; `[checks.storage]` with `mounts`, `writable` and `disks`; with Docker, `[checks.services]` with empty `http`/`exec` lists holding commented examples; with a Kuma container, `[monitors.kuma] url` and commented `secret:` references for a login. Nothing else: no firewall management, no heal rules, no off-site repository.
 - **Disks** are the block devices in `/sys/block` (no loop, ram, zram, dm, sr, md, fd, nbd): `nvme*` are type `nvme`; a device whose sysfs path goes through `/usb` (or that is `removable`) is type `sat`, which USB bridges need; others `auto`. **Mounts** are real filesystems (ext*, xfs, btrfs, zfs, f2fs, ntfs, exfat, vfat, bcachefs, nfs, cifs) outside `/`, `/boot*`, `/var`, `/var/lib/*` and `/snap*`; a mount on a USB disk is also `writable`.

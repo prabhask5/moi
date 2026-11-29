@@ -29,7 +29,7 @@
 
 Content caps keep the file usable: tables ≤ 200 rows, code blocks ≤ 150 lines, env vars ≤ 40 per container (with "+N"). Target size for cestmoi: < 120 KB.
 
-### Decisions (M3)
+### Decisions
 
 - The file is rendered only from what is on disk (snapshot, volatile files, `NOTES.md`, `audit.md`, the configuration): nothing is probed live. It is rewritten after every `moi snapshot`, `moi audit`, `moi notes` run through the daemon, and by `moi context`, which prints `<path> written (N KB, M items need attention)` and the copies (`--json`: `{ "ok": true, "context": { path, bytes, copies, failed_copies, warnings } }`). Without a snapshot, `moi context` takes one first.
 - Sections that have nothing to show are left out (no Docker → no Docker section; no routes → no routes section). On cestmoi the order is exactly the list above, with **moi** (12) placed right after Monitoring.
@@ -56,7 +56,7 @@ Content caps keep the file usable: tables ≤ 200 rows, code blocks ≤ 150 line
 - Notes render inline next to the thing they describe; leftovers go to section 22.
 - `moi notes` opens `$EDITOR`, then commits and regenerates.
 
-Decisions (M3): `NOTES.md` is created by the first snapshot (so it is part of the first commit) and stubs are appended by every snapshot and by `moi notes`. Headings are matched exactly; a heading the owner wrote twice is theirs and both are kept. Drop-in `.conf` files get no `Unit:` stub (they belong to their unit); `Script:` stubs are only for scripts a cron job or one of the owner's units runs. `moi notes` uses `$VISUAL`, then `$EDITOR` (arguments allowed), then `nano`, then `vi`; with none available it says which file to edit. An editor that exits non-zero records nothing. Before the first snapshot it refuses and says to run `moi snapshot`.
+Decisions: `NOTES.md` is created by the first snapshot (so it is part of the first commit) and stubs are appended by every snapshot and by `moi notes`. Headings are matched exactly; a heading the owner wrote twice is theirs and both are kept. Drop-in `.conf` files get no `Unit:` stub (they belong to their unit); `Script:` stubs are only for scripts a cron job or one of the owner's units runs. `moi notes` uses `$VISUAL`, then `$EDITOR` (arguments allowed), then `nano`, then `vi`; with none available it says which file to edit. An editor that exits non-zero records nothing. Before the first snapshot it refuses and says to run `moi snapshot`.
 
 ## Copies and Claude Code pointer
 
@@ -79,11 +79,11 @@ moi context share --list       # active shares and their expiry
 - Cost: one PutObject per share (+ reads when opened); free-tier R2 handles thousands of shares a month. These operations are counted by the backup R2 guard like any other.
 - `notify = true`: a share pushes an informational message (`context shared, expires HH:MM`) so an unexpected share is noticed.
 
-### Decisions (M3)
+### Decisions
 
 - Requests are path-style (`<endpoint>/<bucket>/<key>`) and signed with SigV4; the signing region is `context.share.region` (default `auto`, what R2 expects). The signer is checked against the examples in the AWS documentation.
 - The object key is `ctx/<32 hex digits>.md` from 16 bytes of the system's random source.
-- What moi shared is recorded in `moi.db` (`context_shares`). Expired copies are deleted at the start of every `share` and `--list` (and by the daemon once it exists, M6). `--revoke` does not trust the record: it lists `ctx/` in the bucket and deletes every object there, so links made from a lost state dir die too; nothing outside `ctx/` is touched.
+- What moi shared is recorded in `moi.db` (`context_shares`). Expired copies are deleted at the start of every `share` and `--list` (and by the daemon). `--revoke` does not trust the record: it lists `ctx/` in the bucket and deletes every object there, so links made from a lost state dir die too; nothing outside `ctx/` is touched.
 - The lifecycle rule (`moi-ctx-expire`: delete `ctx/` after 1 day) is added on the first share and remembered. A bucket that already has lifecycle rules keeps them untouched (setting a lifecycle configuration replaces the whole set) and moi says so; failing to set the rule is a warning, not an error — moi deletes expired copies itself.
 - `--ttl` is a duration (`30m`, `2h`); above `max_ttl` it is refused, and S3's own limit of 7 days applies. `--revoke` and `--list` take no `--ttl`.
 - Output: the URL on the first line, then `expires <time> UTC (in <ttl>)`. `--json`: `{ "ok": true, "share": { url, key, expires, ttl, lifecycle } }`, `{ "ok": true, "shares": [{key, created, expires}] }`, `{ "ok": true, "revoked": N }`.

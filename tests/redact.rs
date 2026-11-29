@@ -1,4 +1,4 @@
-//! Redaction rules (docs/spec/03-context.md § Redaction). Grows with M3.
+//! Redaction rules (docs/spec/03-context.md § Redaction).
 
 use cestmoi::redact::{self, env_entry, is_sensitive_key, mask_token};
 

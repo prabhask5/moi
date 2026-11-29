@@ -25,7 +25,7 @@ The identity set is computed fresh each run and shown by `moi backup --dry-run` 
 
 Log line format (kept from backup.sh): `[%F %T] message`, off-site lines prefixed `offsite: `, errors start with `ERROR:`; the failure push message is the last `ERROR` line, max 180 chars.
 
-### Decisions (M7, local run)
+### Decisions (local run)
 
 - **`configs.tar.gz`, not `.tar.zst`.** The legacy script wrote `configs.tar.gz`; moi keeps the name and the format (gzip from a pure-Rust encoder, the same one the dumps use). zstd would have meant a C library in the build for an archive that is the *local* copy — restic deduplicates and compresses what goes off-site.
 - **The identity set of a run** is `Identity` (04) on a snapshot taken at the start of the run, then made concrete against the machine: nested paths collapse into the outermost, paths that do not exist are skipped (and listed by `--dry-run`), sizes come from the walk a run would do.
@@ -43,7 +43,7 @@ Log line format (kept from backup.sh): `[%F %T] message`, off-site lines prefixe
 - **`moi backup --dry-run`** prints the dumps (with the user each is taken as), the paths (size, files, why), what is not on this machine, what is left out and why, and the guards (`ok` / `FAIL`: backups switched on, `require_mount`, the size limit, databases not running). It writes nothing under `local_dir`, runs no dump, and exits 1 if a guard fails. `--json`: `{ plan: {dumps, roots, excluded, missing}, guards }` — never a password.
 - The daemon runs the `backup` job at `backup.schedule` (local time, caught up after downtime like every calendar job).
 
-### Decisions (M7, off-site)
+### Decisions (off-site)
 
 - **Only a whole local backup goes off-site**: any error before this step, and it is not attempted. Its lines are the script's, prefixed `offsite: `; a failure ends with the script's `ERROR: off-site backup failed`, which — being the last `ERROR` line — is what the monitor is told.
 - **restic gets everything secret in its environment** (`RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, and `backup.offsite.env`), never on its command line. `password` is the password itself, not a file as in the legacy env file.
@@ -63,7 +63,7 @@ Log line format (kept from backup.sh): `[%F %T] message`, off-site lines prefixe
 
 Optional, scheduled weekly: restore the latest dumps into throwaway database containers (same image), check they load and contain tables; restore a sample of files to a temp dir and compare hashes. Push result to an optional `drill_monitor`. Proves the backups are usable, not just present.
 
-### Decisions (M7, drill)
+### Decisions (drill)
 
 - **`moi backup --drill`** drills the newest run directory under `local_dir`. Scheduled by the daemon when `backup.drill` (an `OnCalendar` schedule) is set; its result goes to `checks.backup.drill_monitor` when that is set (a push monitor expecting a heartbeat every 8 days).
 - **Dumps**: for each `db/<name>.sql.gz` whose database is running (its image is where the dump is restored into): a container `moi-drill-<name>` is created from that image with networking disabled and the run's `db/` directory mounted read-only at `/moi-drill`, started, waited for (up to 90 s), the dump piped into `psql` / `mysql` inside it, and the tables counted (Postgres: in every non-template database, outside the system schemas; MySQL: outside the system schemas). At least one table → `restored into a fresh <image>: N tables`; none → failed. A cluster dump recreates roles that exist, so the loader's exit code is not the measure. The container is removed, with its volumes, whatever happened; one left over by an interrupted drill is removed first. A dump whose database is not running is `skipped`.

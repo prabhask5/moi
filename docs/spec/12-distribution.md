@@ -18,7 +18,7 @@ One static binary per architecture; every channel repackages the same GitHub Rel
 - `moi --version` prints version, git sha, build date, target.
 - The state dir and `moi.db` carry a schema version; moi migrates them forward on start and refuses to run against a newer schema.
 
-### Decisions (M10)
+### Decisions
 
 - **What ships next to the binary is generated and committed**: `packaging/moi.service` (the unit `moi init` would write for `/usr/bin/moi`), `packaging/completions/` (bash, zsh, fish) and `packaging/moi.1`. Tests fail when they are not what the code generates (`MOI_UPDATE_GOLDEN=1 cargo test --test packaging`). Committed rather than generated at release time because the aarch64 binary cannot run on the build machine.
 - **`moi completions <bash|zsh|fish>`** prints a script; `moi man` (hidden) prints the page. The tarball carries both, the unit and the documentation.

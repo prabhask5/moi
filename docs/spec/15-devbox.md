@@ -81,7 +81,7 @@ Repositories in the VM come back through devbox's own repo sync on the first wak
 
 `devbox-core` (crates.io, pinned to a `0.<minor>` until devbox 1.0; MIT; it brings `argon2` and `getrandom`, both within the license allowlist). moi's MSRV is the ceiling for devbox's library crates (devbox spec 12 enforces it in devbox's CI with moi's `deny.toml`); if moi raises its MSRV it tells devbox (an issue) so devbox's `compat` job follows.
 
-## Decisions (M11)
+## Decisions
 
 - **`devbox-core = "0.1"`** from crates.io. The adapter is `devbox::DevboxHost`, the same mapping as devbox's reference consumer (`tests/compat/moi-consumer` in the devbox repository).
 - **`moi devbox up` has devbox's flags except `--firewall` and `--kuma-monitor`**: the firewall is always moi's here, and the monitor is `[devbox] monitor`. `down` also takes `--keep-vm`, which is the default written out.

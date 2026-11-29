@@ -1,7 +1,6 @@
 //! systemd: which units are enabled, the owner's own unit files, and what triggers running services.
 //!
-//! Read with `systemctl` (feature-detected, read-only verbs). The D-Bus client the spec plans replaces
-//! these calls when the daemon needs it (M6); the files written here do not change.
+//! Read with `systemctl` (feature-detected, read-only verbs): no D-Bus dependency.
 
 use std::path::Path;
 

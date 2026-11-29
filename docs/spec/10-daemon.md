@@ -38,7 +38,7 @@ Each is a job or a thread of the one process (see Decisions: no async runtime).
 
 A slow or hung job never blocks others; each job has a timeout and is cancelled and reported on expiry. Idle budget: < 30 MB RSS, < 0.5 % CPU averaged over an hour on the cestmoi fixture workload (13).
 
-### Decisions (M6, core)
+### Decisions (core)
 
 - **Threads, no async runtime.** The loop sleeps on a channel until the next job is due, a job finishes, or the CLI asks for something; each due job runs on its own thread and reports back. Jobs are blocking work that already bounds itself (check timeouts, collector timeouts). This replaces the "tokio tasks" of the first draft: the daemon has nothing to gain from an async runtime, and the binary and its dependency tree stay small (14). A job never runs twice at once; one that is still running when it is next due skips that turn.
 - **Interval jobs** (checks) run once at start, then every `interval` counted from when they were *due* — a slow or late run does not push the grid. Turns that passed while nothing could run (a suspended machine) are skipped, not made up for.
@@ -51,7 +51,7 @@ A slow or hung job never blocks others; each job has a timeout and is cancelled 
 - **systemd**: `READY=1` once the socket listens; `WATCHDOG=1` and a `STATUS=` line (`4 jobs, 0 running; next: …`) every time the loop turns, which is at least every half watchdog interval (`WATCHDOG_USEC`) and at least once a minute. Only the loop pings: if it hangs, systemd restarts the service.
 - **Stopping**: moi handles no signals. SIGTERM ends the process; every file is written atomically and `moi.db` is transactional, so a job cut short leaves the previous state, and its calendar turn is caught up at the next start.
 
-### Decisions (M6, watcher and heal triggers)
+### Decisions (watcher and heal triggers)
 
 - **What counts as a change.** Engine events: container `create`/`destroy`/`start`/`die`/`rename`/`update`, network and volume `create`/`destroy`/`remove`, service `create`/`update`/`remove`. Not exec, health, attach and the like — moi's own exec calls must not make it snapshot itself. Files: anything in a watched directory except editor and package-tool droppings (`*~`, `.#*`, `.*.swp`, `.*.lock`, `*.dpkg-new|tmp|old`, `*.tmp`, `*.bak`, `4913`, moi's own temp files) and files that churn on their own (`/etc/mtab`, `/etc/adjtime`, `/etc/ld.so.cache`, `/etc/resolv.conf`, `/etc/.pwd.lock`).
 - **Watched directories** (inotify, each directory on its own): `/etc` and every directory below it (not through symlinks; `capture.etc_exclude` and `prune_dirs` left out; at most 4096), `/var/spool/cron` and `/var/spool/cron/crontabs`, `capture.script_dirs`, the working directory of every compose project, and the directory of each file a `path_changed` rule names. A directory created below a watched one is watched from then on. The list is made when the daemon starts. Where the kernel has no inotify the daemon says so once and relies on engine events and the daily snapshot.
@@ -77,7 +77,7 @@ report_failed = "…"            # appended when the action failed
 report_stdout = true           # use the action's stdout as the report (e.g. the traefik config guard)
 ```
 
-Heal rules with a `failing` trigger are evaluated at the end of each `services` run (exactly where service-check.sh section 5 ran); `container_on_network` rules are also evaluated at the start of each services run (section 4a). Every action is logged to the journal with what triggered it (`heal {name}: {why}`, field `MOI_RULE`). The run is recorded in `moi.db` before the action starts, so a slow or failing action still counts for the cooldown. A manual `moi check` never runs an action (05). The rules the services check fires itself are implemented in `heal` since M4 (`network_connect`, `restart`/`wait_healthy`/`then_restart`, `run`); event and path triggers and `compose_up` come with the daemon.
+Heal rules with a `failing` trigger are evaluated at the end of each `services` run (exactly where service-check.sh section 5 ran); `container_on_network` rules are also evaluated at the start of each services run (section 4a). Every action is logged to the journal with what triggered it (`heal {name}: {why}`, field `MOI_RULE`). The run is recorded in `moi.db` before the action starts, so a slow or failing action still counts for the cooldown. A manual `moi check` never runs an action (05). The rules the services check fires itself are implemented in `heal` (`network_connect`, `restart`/`wait_healthy`/`then_restart`, `run`); event and path triggers and `compose_up` come with the daemon.
 
 cestmoi's rules (see `examples/cestmoi.toml`) replace: `traefik-homelab.service` (docker event watcher), `traefik-config-guard.path` (path trigger, script kept as the action), and the VPN auto-restart in service-check.sh.
 
@@ -85,7 +85,7 @@ cestmoi's rules (see `examples/cestmoi.toml`) replace: `traefik-homelab.service`
 
 `firewall.manage = true`: moi owns exactly the chains in `firewall.chains` (default `INPUT`, `DOCKER-USER`). Rules files contain chain bodies in `iptables-restore` syntax (`-A INPUT …`); moi flushes and refills only those chains atomically (`iptables-restore --noflush` with a generated table that flushes the owned chains), for v4 and v6. Applied at boot (INPUT immediately, DOCKER-USER once Docker is up) and re-applied when Docker restarts. `moi firewall apply|diff|status`; over SSH, `apply` uses the auto-rollback confirmation. Migration copies `/etc/host-firewall/rules{4,6}.txt` to `/etc/moi/firewall/` unchanged.
 
-### Decisions (M6, firewall and boot)
+### Decisions (firewall and boot)
 
 - **Rules files** hold `-A`, `-I` and `-P` lines (and comments) for the owned chains only. A line for any other chain, any other command, or a policy for a chain that is not built in is an error with file and line, and nothing is applied — for either family.
 - **Applying** a family is one `iptables-restore --noflush` (`ip6tables-restore`) transaction on the `filter` table: owned chains that are not built in are declared (`:DOCKER-USER - [0:0]`, which creates or empties them), built-in ones are flushed (`-F INPUT`), then the rules follow in file order. Nothing else is in the input, so Docker's chains, other tables and policies nobody named stay as they are; if the kernel refuses a rule, the whole transaction fails and nothing changed.
@@ -105,8 +105,8 @@ cestmoi's rules (see `examples/cestmoi.toml`) replace: `traefik-homelab.service`
 
 ## Acceptance
 
-- [ ] Persistent calendar semantics (missed backup runs after boot), interval jitter-free scheduling, job timeout/cancel.
-- [ ] Debounce: a burst of 50 events → one snapshot; continuous events → snapshot at 15 min.
-- [ ] Heal: traefik reattach on docker start event; VPN restart sequence with 30-min cooldown and the exact report strings.
-- [ ] Firewall: owned chains replaced atomically, other chains untouched (fixture with Docker chains), re-apply on Docker restart.
-- [ ] Manual `moi check` while the daemon runs does not change stored deltas.
+- [x] Persistent calendar semantics (missed backup runs after boot), interval jitter-free scheduling, job timeout/cancel.
+- [x] Debounce: a burst of 50 events → one snapshot; continuous events → snapshot at 15 min.
+- [x] Heal: traefik reattach on docker start event; VPN restart sequence with 30-min cooldown and the exact report strings.
+- [x] Firewall: owned chains replaced atomically, other chains untouched (fixture with Docker chains), re-apply on Docker restart.
+- [x] Manual `moi check` while the daemon runs does not change stored deltas.

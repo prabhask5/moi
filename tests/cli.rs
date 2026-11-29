@@ -1,5 +1,4 @@
-//! CLI surface: every command from CLAUDE.md §2 exists, `--version` carries build info,
-//! unimplemented commands exit 3 and name their milestone.
+//! CLI surface: every command from CLAUDE.md §2 exists and `--version` carries build info.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
