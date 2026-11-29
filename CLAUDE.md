@@ -777,12 +777,12 @@ Code: `src/ssh.rs`, `src/ssh/{apply,cloudflare}.rs`, `src/checks/ssh.rs`, `src/s
 
 ## 7. Where things stand
 
-Version 0.1.0. Every command is implemented and tested at every layer of § 4. What no test stands in for is still ahead:
+Version 0.1.1. Every command is implemented and tested at every layer of § 4. What no test stands in for is still ahead:
 
 - **The first real server.** cestmoi (the homelab moi was written for) moves from its own scripts with `moi migrate`: `plan`, `shadow` for a week, `compare`, `switch`, `finish` (§ Migration). What that turns up is fixed before 1.0.
 - **`moi ssh up` against a real Cloudflare account.** Tested against a fake API and the real `cloudflared`; with a tunnel that does not exist the connector cannot start, so the real ingress and DNS calls, the drop-in on a running service and the confirm flow over the tunnel have never run for real. The API shapes were checked against Cloudflare's documentation and cloudflared's source in November 2026 (§ SSH).
 - **`moi devbox up` on real Incus**, and an off-site repository on real S3/R2 (CI uses a local restic repository and an S3 stand-in).
-- **Publishing**: no release has been cut until `v0.1.0` is tagged; crates.io and the Homebrew tap wait for their secrets (§ 5).
+- **Publishing**: GitHub releases exist from `v0.1.0` on (0.1.1 is the first with devbox-core 0.2); crates.io and the Homebrew tap wait for their secrets (§ 5).
 - Then **1.0.0**.
 
 Known gaps, deliberately left: Kuma users with two-factor authentication are refused (a user of moi's own without it is asked for); heal rules have no interval trigger; package ownership is read from dpkg only; one off-site repository.
