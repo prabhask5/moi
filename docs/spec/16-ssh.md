@@ -122,7 +122,7 @@ The public probe (step 8's handshake) runs at most every 15 minutes; the metrics
 - The printed command carries only public values: hostname, user, host key.
 - No new dependencies: the API and the probe use `net` (HTTPS, the WebSocket upgrade, one frame read), and secrets go through `redact`.
 
-## Decisions (M14)
+## Decisions
 
 - **What counts as orchestrator-managed** (step 4): a swarm service's task (`com.docker.swarm.service.name`) and a Dokploy stack (a Compose working directory under `/etc/dokploy`, or `dokploy.*` labels) — something that reconciles and would start a stopped container again. A *plain* Compose project has nobody watching it, so its container is retired (this is cestmoi's `cloudflared` stack). Because moi's own `boot.compose_up` would be that somebody, the stack's directory is remembered (`ssh.retired_stacks` in `moi.db`) and the boot job leaves it down; `moi ssh down` forgets it again.
 - **The metrics address** is set through `Environment=TUNNEL_METRICS=<address>` in moi's drop-in — the variable cloudflared reads for `--metrics` — so the unit `cloudflared service install` wrote is not overridden and survives cloudflared's own updates of it.
@@ -150,4 +150,4 @@ The public probe (step 8's handshake) runs at most every 15 minutes; the metrics
 - [x] `ssh` check messages golden for each state; monitor row adoption; snapshot, context and audit entries golden on the cestmoi fixture.
 - [x] `down` restores byte for byte what `up` changed (files, unit drop-in, container restart policy, ingress, DNS it created), and never deletes the tunnel or records it didn't create.
 - [x] Restore phase `ssh` on a fixture rebuild.
-- [ ] With devbox's `ssh-v0.1.0` published: the printed command run in CI against a fake HOME and a fake tunnel origin (a WebSocket server bridging to a test sshd) connects with the real OpenSSH client.
+- [x] With devbox's `ssh-v0.1.0` published: the printed command run in CI against a fake HOME and a fake tunnel origin (a WebSocket server bridging to a test sshd) connects with the real OpenSSH client.

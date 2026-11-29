@@ -43,7 +43,7 @@ Listener processes other than docker-proxy/sshd/systemd/resolved/chronyd → "ma
 ### 9. Monitoring integrity
 Kuma monitors with no feeder, feeders pushing to unknown tokens, stale copies with tokens, malformed last messages, moi checks without a monitor binding.
 
-## Decisions (M3)
+## Decisions
 
 - **Coverage is judged against what `moi backup` covers** (the identity set of 07, computed from the snapshot and `[backup]`), not against a hand-kept list. With `volumes = "auto"` and `databases = "auto"` every named volume, read-write bind mount and stack directory is covered, so on cestmoi the Dokploy volumes are *not* gaps; they are gaps when `[backup]` is absent or when explicit `volumes`/`databases` lists leave them out. A database's raw data directory is `review — covered by the dump` when it is dumped and ✗ when it is not.
 - Findings are data: `{ id, title, blocks }` per section, a block being a finding (`gap | review | ok | fungible | info`), text, code or a table. `audit.md`, the context file and `--json` render the same structure. Section ids: `reboot`, `large`, `docker`, `config`, `state`, `placement`, `secrets`, `listeners`, `monitoring`.

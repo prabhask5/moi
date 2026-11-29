@@ -100,7 +100,7 @@ scripts/ci.sh            # everything CI runs: fmt, clippy, deny, tests, docs li
 cargo test               # unit + integration tests (fixtures only)
 cargo run -- --help
 MOI_ROOT=tests/fixtures/hosts/minimal cargo run -- config check                      # run against a fixture host
-MOI_ROOT=tests/fixtures/hosts/cestmoi cargo run -- snapshot --state /tmp/moi-state   # (fixture arrives with M2)
+MOI_ROOT=tests/fixtures/hosts/cestmoi cargo run -- snapshot --state /tmp/moi-state
 ```
 
 - **Tests live in `tests/`** (CI fails on test files elsewhere; small `#[cfg(test)]` unit tests inside modules are allowed for pure functions). Fixture hosts: `tests/fixtures/hosts/<name>/` (a fake root: `proc/`, `sys/`, `etc/`, `docker/` API responses, `commands/` canned outputs).

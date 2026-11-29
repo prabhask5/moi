@@ -34,7 +34,7 @@ The split matters: only `snapshot/` and `NOTES.md` are committed, so the history
 
 ## moi.db
 
-`<state.dir>/moi.db` (0600, next to `state/`, never committed) is SQLite and holds what must survive restarts but is not server state: check results and sustained counters (05), previous-run values for deltas, monitor bindings and push tokens (06), heal cooldowns and schedule last-runs (10), and from M2 the capture cache below.
+`<state.dir>/moi.db` (0600, next to `state/`, never committed) is SQLite and holds what must survive restarts but is not server state: check results and sustained counters (05), previous-run values for deltas, monitor bindings and push tokens (06), heal cooldowns and schedule last-runs (10), and the capture cache below.
 
 - The schema version is SQLite's `user_version`. Opening the database applies every migration newer than it, in order, each in its own transaction, and records it in `schema_history (version, name, applied_at)`. A migration that fails leaves nothing behind and names itself in the error.
 - Migrations are forward-only and append-only: a shipped migration is never edited; a schema change is a new one.
@@ -50,7 +50,7 @@ One collector per area, run concurrently, each with its own timeout (default 60 
 | meta | `/etc/os-release`, `/proc/cmdline`, `/proc/cpuinfo`, `/proc/meminfo`, `/sys/class/dmi/id/*` | drop MHz/bogomips |
 | packages | dpkg status file parsed directly (`/var/lib/dpkg/status`), `apt-mark showmanual` equivalent from `/var/lib/apt/extended_states`; rpm via `rpm -qa` fallback; snap/flatpak/pipx/npm by reading their state dirs (never run commands that write logs) | sorted |
 | docker | Engine API: containers (all), networks, volumes, services, nodes, secrets/configs (names only), compose projects | see § Docker normalization |
-| systemd | D-Bus `ListUnitFiles`, `ListUnits`, unit properties incl. `TriggeredBy`; custom units = regular files in `/etc/systemd/system` (+ drop-in dirs) excluding `snap-*`, `snap.*` | |
+| systemd | `systemctl list-unit-files`, `list-units`, `show` (unit properties incl. `TriggeredBy`); custom units = regular files in `/etc/systemd/system` (+ drop-in dirs) excluding `snap-*`, `snap.*` | |
 | cron | `/var/spool/cron/crontabs/*` (+ `/var/spool/cron/*` RHEL), `/etc/crontab`, `/etc/cron.*` | |
 | etc | whole `/etc` minus `capture.etc_exclude`, files ≤ `max_file` | |
 | firewall | `iptables-save`, `ip6tables-save`, `nft list ruleset`, ufw/fail2ban/crowdsec state | stable copy: drop counters, Docker-generated chains (keep `DOCKER-USER`), `docker0`/`br-*` rules, fail2ban ban entries |
@@ -63,7 +63,7 @@ One collector per area, run concurrently, each with its own timeout (default 60 
 | incus | `incus admin init --dump`, `incus config show <i>`, snapshot names (if `incus` exists and responds) | strip `volatile.*` |
 | monitoring | `kuma.db` read-only (located via the Kuma container's `/app/data` mount; open `mode=ro`, fall back to `immutable=1`), integrations scan (§ below) | push tokens kept in stable files (state dir is root-only) |
 
-### Decisions (M2)
+### Decisions
 
 **Engine**
 - Collectors only describe what to store (generated files as bytes, host files as paths); the engine does all writing. A file is rewritten only when its content differs, so a no-op snapshot writes nothing.
@@ -73,8 +73,8 @@ One collector per area, run concurrently, each with its own timeout (default 60 
 - Copies under `snapshot/files/` are written 0600 whatever the original's mode; modes, owners and groups live in `files.manifest.tsv` (`mode owner group path size sha256`, tab-separated, sorted by path). Symlinks are copied as symlinks, with `-> target` in the hash column. A file over `capture.max_file` is not copied but listed with its hash if it is at most 64 MB, else with `-`.
 - The capture cache is the same table: a host file whose size, mtime, inode, mode and owner are unchanged is neither read nor rewritten.
 
-**Sources** (where this file's table says otherwise, this list wins until the noted milestone)
-- `systemd`: read with `systemctl` (read-only verbs, one `show` call for all running services). The D-Bus client replaces these calls in M6, when the daemon needs it anyway; the files written do not change.
+**Sources** (where this file's table says otherwise, this list wins)
+- `systemd`: read with `systemctl` (read-only verbs, one `show` call for all running services). There is no D-Bus client (14).
 - `network`: `ip -br addr|link`, `ip route`, `resolvectl dns` (fallback `/etc/resolv.conf`), `ss -tulpnH`; no netlink dependency.
 - `storage`: mounts from `/proc/self/mountinfo`; `lsblk -J`, `blkid`, LVM/mdadm/zfs/btrfs/`smartctl` when installed.
 - `meta`: `kernel` is `ostype osrelease arch` from `/proc/sys/kernel`; `cpu` is model, sockets, cores per socket and threads from `/proc/cpuinfo`; `locale` from `/etc/default/locale` or `/etc/locale.conf`; `virt` from `systemd-detect-virt` (no file on bare metal).
@@ -129,7 +129,7 @@ With `[ssh]`, the `ssh` collector records the tunnel connector (unit, version, m
 - `moi log [-n N]`, `moi diff [rev]` (default HEAD; secrets in the diff are shown only with `--show-secrets` as root).
 - `volatile/changelog.txt` = last 25 commits for the context file.
 
-### Decisions (M2)
+### Decisions
 
 - Trees are built directly from the files of `snapshot/`, `NOTES.md` and `.gitignore` (`volatile/`, `CONTEXT.md`, `audit.md`); no index is written. `git log`, `git show` and `git fsck` work on the repository (a test checks this when `git` is installed), but `git status` in the state dir is not meaningful and nobody should commit there by hand.
 - The repository is opened isolated: no system or user git configuration is read. Branch `main`, author and committer `moi <moi@<hostname>>`, commit time = the host clock.

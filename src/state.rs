@@ -1,4 +1,4 @@
-//! State dir layout and `moi.db`. Git history, change summaries and NOTES.md stubs arrive in M2/M3.
+//! State dir layout and `moi.db`; the git history and NOTES.md are in the submodules.
 //!
 //! Spec: docs/spec/02-snapshot.md § State layout, § moi.db; CLAUDE.md § Files on a server.
 

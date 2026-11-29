@@ -48,7 +48,7 @@ keep     Server Watchdog: Healthchecks.io  http  not managed by moi (watchdog)
 drift    Server Backup                push    interval 86400 (moi default 90000)
 ```
 
-### Decisions (M5)
+### Decisions
 
 - **Where the inventory comes from**: the `kuma.db` in the host directory that a container of an `uptime-kuma` image mounts at `/app/data` (asked from the Docker API at plan time, so no snapshot is needed). A Kuma on another machine has no local database: planning for it is an error that says so.
 - **Owners**: every desired monitor has an owner key, which is the key of its binding in `moi.db`: `check:<name>` (`check:backup` included), `freshness:snapshot`, `boot:verify`, `container:<name>`.
@@ -67,7 +67,7 @@ drift    Server Backup                push    interval 86400 (moi default 90000)
 - **Failures**: a step that fails is listed (`failed: {monitor}: {why}`) and the rest is still carried out; the command then exits 1. Not being able to log in, or to reach Kuma, is an error (exit 2) before anything is changed. After a sync the table lists moi's monitors only, then a summary (`4 adopted, 36 created`, or `nothing to do: …`). `--json` adds `result: {adopted, created, updated, paused, deleted, failed: [{monitor, error}]}` and `kuma` (its version).
 - **Two-factor authentication is not supported**: a Kuma user with 2FA gets an error asking for a user of moi's own without it. (`totp_secret` is not a config key; adding it needs HMAC-SHA1, deferred until someone needs it.)
 - **Share notifications** (03): `moi context share` with `notify = true` pushes `context shared, expires … UTC` (status up) to the freshness monitor when one is bound; otherwise the journal entry is all there is.
-- **Left to the daemon (M6)**: creating container monitors as containers appear, pausing them when they go, the daily drift check, and the pushes to the freshness and boot-verify monitors.
+- **Done by the daemon** (10): creating container monitors as containers appear, pausing them when they go, the daily drift check, and the pushes to the freshness and boot-verify monitors.
 - `moi monitors sync --dry-run --json`: `{ ok, dry_run, changes, plan: [{action, monitor, kind, detail, owner, kuma_id}], warnings }`; `changes` counts the steps that would alter Kuma or `moi.db` (not `keep`, `drift`, `conflict`).
 
 The daemon runs sync automatically only for **creating container monitors** when containers appear (debounced, `containers = true`), and pauses moi-owned container monitors when containers are removed. Everything else happens only on explicit `moi monitors sync`.
@@ -81,7 +81,7 @@ cestmoi's watchdog is a Kuma HTTP monitor that requests `https://hc-ping.com/<ke
 
 ## Acceptance
 
-- [ ] Integration test against `louislam/uptime-kuma:1.23.17` (and `:2`) in CI: login, list, create push/docker monitors, tag, pause; second sync is a no-op; monitors created by a human are untouched.
-- [ ] Adoption by token, by name, by docker container; conflict on type mismatch; orphan pause; `--prune` deletes only moi-owned.
-- [ ] `--dry-run` works with only read access to `kuma.db` (no credentials).
-- [ ] Push sends exactly one `status` and one `msg` (regression test for the `[object Object]` bug).
+- [x] Integration test against `louislam/uptime-kuma:1.23.17` (and `:2`) in CI: login, list, create push/docker monitors, tag, pause; second sync is a no-op; monitors created by a human are untouched.
+- [x] Adoption by token, by name, by docker container; conflict on type mismatch; orphan pause; `--prune` deletes only moi-owned.
+- [x] `--dry-run` works with only read access to `kuma.db` (no credentials).
+- [x] Push sends exactly one `status` and one `msg` (regression test for the `[object Object]` bug).

@@ -1,6 +1,6 @@
 //! A minimal HTTP/1.1 client: one request per connection over a stream the host provides (the Docker
 //! engine's unix socket, a TCP connection, a TLS session). Sync on purpose — moi makes a handful of
-//! short requests per run, and the daemon (M6) follows the Docker event stream on its own thread; an
+//! short requests per run, and the daemon follows the Docker event stream on its own thread; an
 //! async HTTP stack would be most of the dependency tree for no gain (docs/spec/14-security.md).
 
 use std::io::{self, BufRead, BufReader, Read, Write};

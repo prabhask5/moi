@@ -25,7 +25,7 @@ Push: `GET {push_base}/api/push/{token}?status={up|down}&msg={urlencoded}&ping=`
 - Results: `moi check` prints `status: message` per check (exit 0 if all up, 1 if any down, 2 on error); `--json`; `--push` pushes even when run by hand; without `--push` a manual run never pushes (so testing does not disturb Kuma).
 - Every result also goes to the journal (`SYSLOG_IDENTIFIER=moi-check-<name>`), replacing `systemd-cat -t <name>-check`.
 
-### Decisions (M4)
+### Decisions
 
 - **Dry and recorded runs.** A recorded run (the daemon's) stores the check's memory (previous counters, restart counts, sustain counts) and its result in `moi.db` (`check_values`, `sustained`, `check_results`, last 500 per check). A manual `moi check` is a dry run: it reads the memory and writes nothing, so it can be repeated without moving deltas or counting a hot run twice.
 - **Sustain** generalises the scripts' `hot-*` files to `sustain_runs`: a condition is reported from the N-th consecutive recorded run on, and forgotten as soon as it does not hold. The text `for {M}+ min` uses M = `sustain_runs` × `interval` in whole minutes.
@@ -38,7 +38,7 @@ Push: `GET {push_base}/api/push/{token}?status={up|down}&msg={urlencoded}&ping=`
 - **`moi check [name] [--push] [--json]`** runs the enabled checks (or one). One check prints exactly `status: message`, as the script did; several print `[name] status: message`. Exit 0 when all are up, 1 when any is down, 2 on errors. `--json`: `{ "ok": true, "down": N, "checks": [{name, status, message, duration_ms, monitor, pushed}] }`. `--push` pushes each result and writes it to the journal under the check's `journal_tag`; `pushed` is `"ok"` or the reason nothing was pushed (no binding yet, `monitors.mode = "shadow"`, Kuma's answer). A failed push never changes the check's own result or the exit code.
 - **Push** needs the monitor's token, which `moi monitors sync` records in `moi.db` when it adopts the monitor (06). The message is percent-encoded; three attempts in all (the scripts' `--retry 2`).
 
-### Decisions (M4, `services`)
+### Decisions (`services`)
 
 - **Order and concurrency.** Entries appear in the script's order: containers (the engine's list order, as `docker ps` gives it), swarm services by name, apps, databases, heal rules with a `container_on_network` check, LAN sites, public URLs, proxy log, firewall, heal rules with a `failing` trigger. The app checks, the database checks and the public probes each run side by side (threads) and are reported in configured order: with the network down every one of them runs into its timeout, and one after the other they would outlast the check's own timeout.
 - **Containers**: a swarm task container (label `com.docker.swarm.task.id`) is neither counted nor judged. `ignore`d containers are counted. Health is shown whenever the container has a health status and is being reported (`(restarting, starting)`).
@@ -88,7 +88,7 @@ Exactly `service-check.sh` sections 1–6, configured by `checks.services`, `che
 4. Exec checks: Docker exec with 15 s timeout; non-zero or missing `expect` → `{name} (not accepting connections) `.
 5. Edge: heal `container_on_network` evaluated first (message from heal `report`); LAN Host-header probes to `http://127.0.0.1/` → `traefik-lan:{host} (HTTP {code}) ` unless `ok_status`; public probes with the staged diagnosis (§ Probe) + one retry after 3 s + DNS note + log line, failing entry `public:{url-without-scheme} ({first}; {again}; DNS now: {ip|NOT RESOLVING}) ` only if the retry also failed; proxy log errors `traefik ({n} errors in 5m: docker logs {proxy}) `; firewall required text missing in `iptables -S DOCKER-USER` → `firewall (missing: {text}) `.
 6. Heal actions in config order (10 § Heal) append their bracketed reports.
-- Message (decisions and details: § Decisions (M4, `services`)): `Failing: {bad}` / `All {total} containers + {svc_total} swarm services running, {http} app, {exec} database, {lan+public} edge checks OK`.
+- Message (decisions and details: § Decisions (`services`)): `Failing: {bad}` / `All {total} containers + {svc_total} swarm services running, {http} app, {exec} database, {lan+public} edge checks OK`.
 
 #### Probe (public URLs)
 Staged timings like curl's `-w` (`time_namelookup`, `time_connect`, `time_appconnect`, `time_starttransfer`, `time_total`, `remote_ip`), implemented with an explicit resolver → TCP → TLS (rustls, system roots) → HTTP/1.1 request so each stage's failure is known. Messages: `HTTP {code} in {total}s` (+ ` (Cloudflare couldn't reach the origin)` for 52x/530); `DNS lookup failed`; `connection refused by {ip}`; timeouts: `timed out in DNS lookup` / `timed out connecting to {ip}` / `timed out in TLS handshake with {ip}` / `connected to {ip}, no response from origin` / `response too slow`; `TLS/cert error: {err}`; `connection dropped by {ip}: {err}`; else `error: {err}`; non-success adds ` after {total}s`. Times formatted like curl (`%.6f` trimmed as curl prints, e.g. `0.412345`). 15 s total timeout.
@@ -109,6 +109,6 @@ Not interval-based: pushed by `moi backup` (07) at the end of each run: `up` + `
 
 ## Acceptance
 
-- [ ] Every branch of each legacy script has a parity case; all pass byte-for-byte.
-- [ ] `moi check` without `--push` never contacts Kuma (asserted with a mock server).
-- [ ] A full `resources`+`storage` cycle on the fixture < 50 ms excluding smartctl; `services` < 200 ms excluding network.
+- [x] Every branch of each legacy script has a parity case; all pass byte-for-byte.
+- [x] `moi check` without `--push` never contacts Kuma (asserted with a mock server).
+- [x] A full `resources`+`storage` cycle on the fixture < 50 ms excluding smartctl; `services` < 200 ms excluding network.

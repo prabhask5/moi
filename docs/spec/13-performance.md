@@ -21,7 +21,7 @@ How speed is achieved (rules, not suggestions):
 - One long-running daemon; CLI commands talk to it over the socket instead of recomputing.
 - Heavy work (`du`, restic, dumps) runs with `nice 19` + `ionice idle` and never on the check path.
 
-### Decisions (M12)
+### Decisions
 
 - **Daemon idle RSS and CPU** are measured by `scripts/budgets.sh` on Linux: the release binary runs `moi daemon` on the cestmoi fixture, gets 10 s for its first checks and boot job, and is then left alone for `MOI_BUDGET_DAEMON_SECONDS` (60 in CI rather than the ten minutes above: the fixture's clock stands still, so nothing new becomes due and a longer wait measures the same sleep). RSS is the peak (`VmHWM`), CPU is `utime + stime` over the wall time, both from `/proc`. The fixture's Docker event stream is the fixture's canned one. On other systems the two rows say `Linux only`.
 - **A job's time limit**: a thread cannot be stopped from outside, so a limit is a report and then a restart. Limits: a check its own timeout plus a minute, the daily job and a snapshot 30 minutes, boot and verify 20, a heal rule 15, the firewall 5; backups and drills none. At the limit the daemon logs a warning once; at twice the limit it logs an error and exits, and systemd (`Restart=always`) starts a fresh one.

@@ -9,7 +9,7 @@ The bundle is stored **in the same restic repository as the data backup**, as sn
 - `moi push [--force]`: back up the bundle now (skipped if nothing changed since the last bundle push and not `--force`). The daemon pushes automatically after changes, at most once per hour, and every backup run includes it.
 - `moi pull [--repository URL]`: on a fresh machine; asks for the repository password (or reads `RESTIC_PASSWORD_FILE`) and S3 keys (env or prompt), restores the latest `moi-bundle` snapshot for the chosen host into `/var/lib/moi/restore/<timestamp>/`, and prints the next command.
 
-### Decisions (M7)
+### Decisions
 
 - **What "changed" means for a push**: a digest over the head of the state repository, `NOTES.md` and every file under `/etc/moi`. Equal to the digest of the last push → `nothing changed since the last push`. `--force` and every backup run push regardless.
 - A push is `restic backup --tag moi-bundle --host <server.name> <state>/state /etc/moi`, then `restic forget --tag moi-bundle --host <server.name> --keep-last 30 --keep-daily 30`.
