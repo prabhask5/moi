@@ -165,7 +165,7 @@ A release is a tag `vX.Y.Z` on `main` whose version equals `version` in `Cargo.t
 git pull --ff-only && git tag -a vX.Y.Z -m "moi X.Y.Z" && git push origin vX.Y.Z
 ```
 
-`release.yml` then builds static musl binaries for x86_64 and aarch64, packages tarballs, `.deb` and `.rpm`, verifies them (job `verify`), creates the GitHub release with `SHA256SUMS` and generated notes, and — only when the repository secrets exist — publishes the crate (`CARGO_REGISTRY_TOKEN`) and the Homebrew formula to `prabhask5/homebrew-tap` (`HOMEBREW_TAP_TOKEN`). `install.sh` installs the latest release. Details and the reasons: § Distribution.
+`release.yml` then builds static musl binaries for x86_64 and aarch64, packages tarballs, `.deb` and `.rpm`, verifies them (job `verify`), creates the GitHub release with `SHA256SUMS` and generated notes, and — only when the repository secret `CARGO_REGISTRY_TOKEN` exists — publishes the crate. `install.sh` installs the latest release. Details and the reasons: § Distribution.
 
 ## 6. How each area behaves, and why
 
@@ -581,8 +581,8 @@ One static binary per architecture (`x86_64-unknown-linux-musl`, `aarch64-unknow
 **Release procedure** (`.github/workflows/release.yml`). Set the version in `Cargo.toml`, merge, push the tag `vX.Y.Z`.
 - `hygiene`: on a tag, fails unless the tag equals `v` + the `Cargo.toml` version, and runs `scripts/check-hygiene.sh`.
 - `build` (both targets): `cargo zigbuild --release --locked` with `MOI_GIT_SHA`; a tarball `moi-<version>-<target>.tar.gz` (binary, `README.md`, `LICENSE`, `moi.1`, `moi.service`, `completions/`); `.deb` (`cargo deb`) and `.rpm` (`cargo generate-rpm`); on a tag, a build provenance attestation over `dist/*`.
-- `verify`: `cargo package --locked` (first, while the checkout is clean); `SHA256SUMS`; `tests/e2e/install-test.sh` (installs a release, refuses a tampered one); `install.sh` against these very artifacts through `MOI_RELEASE_URL=file://…`; `tests/e2e/package-test.sh` (the deb on Ubuntu 24.04, 26.04 and Debian 13, plus the arm64 deb emulated; the rpm on Fedora); the Homebrew formula generated and parsed with `ruby -c`.
-- Tags only, after `verify`: `release` creates the GitHub Release with every artifact, `SHA256SUMS` and GitHub's generated notes; `crates-io` runs `cargo publish --locked` and needs the `CARGO_REGISTRY_TOKEN` secret; `homebrew` commits `Formula/moi.rb` (from `packaging/homebrew-formula.sh` and the release's `SHA256SUMS`) to `prabhask5/homebrew-tap` and needs `HOMEBREW_TAP_TOKEN`. Each of the two skips its step while its secret does not exist; the release itself still succeeds.
+- `verify`: `cargo package --locked` (first, while the checkout is clean); `SHA256SUMS`; `tests/e2e/install-test.sh` (installs a release, refuses a tampered one); `install.sh` against these very artifacts through `MOI_RELEASE_URL=file://…`; `tests/e2e/package-test.sh` (the deb on Ubuntu 24.04, 26.04 and Debian 13, plus the arm64 deb emulated; the rpm on Fedora).
+- Tags only, after `verify`: `release` creates the GitHub Release with every artifact, `SHA256SUMS` and GitHub's generated notes; `crates-io` runs `cargo publish --locked` and needs the `CARGO_REGISTRY_TOKEN` secret, skipping that step while the secret does not exist; the release itself still succeeds.
 - **Dry run.** The same workflow run by hand (`workflow_dispatch`) or by a pull request that touches `release.yml`, `packaging/**`, `install.sh`, the two e2e scripts or `Cargo.toml` builds, packages and verifies everything and publishes nothing. Done in place because no fork was available.
 
 **Channels.**
@@ -592,9 +592,8 @@ One static binary per architecture (`x86_64-unknown-linux-musl`, `aarch64-unknow
   - restic is offered, never installed unasked: `--yes` installs it from the distro, a terminal is asked, anything else gets a note.
   - `MOI_RELEASE_URL` points it at a mirror (and at the tests' own release).
 - **`.deb` / `.rpm`**, both named `moi`: `/usr/bin/moi`, `/usr/lib/systemd/system/moi.service` (installed, not enabled), bash/zsh/fish completions, the man page, README and LICENSE. No dependencies (static binary); restic is recommended. Removing the package disables and stops the service first (`packaging/deb/prerm`, `packaging/rpm-preun.sh`). `moi init` enables a packaged unit (when the binary is `/usr/bin/moi`) instead of writing a second one into `/etc`; `moi uninstall` disables it and leaves the file to the package manager.
-- **Packages are not signed** (no signing key exists): `SHA256SUMS` and the attestation vouch for them. Fedora refuses unsigned packages by default, so the rpm is installed with `dnf install --nogpgcheck ./moi-*.rpm`. A signed apt/dnf repository, AUR and Nix are not built.
+- **Packages are not signed** (no signing key exists): `SHA256SUMS` and the attestation vouch for them. Fedora refuses unsigned packages by default, so the rpm is installed with `dnf install --nogpgcheck ./moi-*.rpm`. A signed apt/dnf repository, Homebrew (brew does not run as root, and moi is a root service), AUR and Nix are not built.
 - **crates.io**: package `cestmoi`, binary `moi` (`cargo install cestmoi`). `tests/fixtures/` and `.github/` are excluded from the crate.
-- **Homebrew**: a Linux-only binary formula. brew does not run as root, so its caveat gives the two `sudo` commands (install the binary to `/usr/local/bin`, `moi init`).
 
 **Generated and committed.** `packaging/moi.service` (the unit `moi init` would write for `/usr/bin/moi`), `packaging/completions/` and `packaging/moi.1` are generated from the code and committed; `tests/packaging.rs` fails when they differ (`MOI_UPDATE_GOLDEN=1 cargo test --test packaging` regenerates). Committed rather than generated at release time because the aarch64 binary cannot run on the build machine. `moi completions <bash|zsh|fish>` prints a script; `moi man` (hidden) prints the page, without the build line so it does not change with every build.
 
@@ -782,7 +781,7 @@ Version 0.1.1. Every command is implemented and tested at every layer of § 4. W
 - **The first real server.** cestmoi (the homelab moi was written for) moves from its own scripts with `moi migrate`: `plan`, `shadow` for a week, `compare`, `switch`, `finish` (§ Migration). What that turns up is fixed before 1.0.
 - **`moi ssh up` against a real Cloudflare account.** Tested against a fake API and the real `cloudflared`; with a tunnel that does not exist the connector cannot start, so the real ingress and DNS calls, the drop-in on a running service and the confirm flow over the tunnel have never run for real. The API shapes were checked against Cloudflare's documentation and cloudflared's source in November 2026 (§ SSH).
 - **`moi devbox up` on real Incus**, and an off-site repository on real S3/R2 (CI uses a local restic repository and an S3 stand-in).
-- **Publishing**: GitHub releases exist from `v0.1.0` on (0.1.1 is the first with devbox-core 0.2); crates.io and the Homebrew tap wait for their secrets (§ 5).
+- **Publishing**: GitHub releases exist from `v0.1.0` on (0.1.1 is the first with devbox-core 0.2); crates.io waits for its secret (§ 5).
 - Then **1.0.0**.
 
 Known gaps, deliberately left: Kuma users with two-factor authentication are refused (a user of moi's own without it is asked for); heal rules have no interval trigger; package ownership is read from dpkg only; one off-site repository.

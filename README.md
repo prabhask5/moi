@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/prabhask5/moi/main/install.sh | sh
 sudo moi init
 ```
 
-The installer downloads the static binary for your CPU from the GitHub release, checks it against the release's `SHA256SUMS`, and installs nothing if they disagree. Every release also has `.deb` and `.rpm` packages (binary in `/usr/bin`, the systemd unit — not enabled until `moi init` —, shell completions, man page), which are on the [releases page](https://github.com/prabhask5/moi/releases). From source: `cargo install --git https://github.com/prabhask5/moi` (the crate `cestmoi` on crates.io and a Homebrew formula come with 1.0). `moi completions bash|zsh|fish` prints a completion script.
+The installer downloads the static binary for your CPU from the GitHub release, checks it against the release's `SHA256SUMS`, and installs nothing if they disagree. Every release also has `.deb` and `.rpm` packages (binary in `/usr/bin`, the systemd unit — not enabled until `moi init` —, shell completions, man page), which are on the [releases page](https://github.com/prabhask5/moi/releases). From source: `cargo install --git https://github.com/prabhask5/moi` (or `cargo install cestmoi` once the crate is published). `moi completions bash|zsh|fish` prints a completion script.
 
 ## Commands
 
