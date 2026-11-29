@@ -119,7 +119,7 @@ pub enum Command {
         #[arg(long)]
         purge: bool,
     },
-    /// SSH to this server from anywhere, through a tunnel
+    /// SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)
     #[command(subcommand)]
     Ssh(SshCommand),
     /// Set up and run a devbox VM (devbox's own commands, with moi's firewall and records)
@@ -155,8 +155,11 @@ pub enum DevboxCommand {
     Status,
     /// Run every check and print the fix for each failure
     Doctor,
-    /// Print the URLs, an SSH config snippet and how to install the phone app
+    /// Print the URLs, the command that sets a computer up for SSH, and how to install the phone app
     Connect,
+    /// SSH to the devbox VM: the computers that may log in, and how it stands (this server itself: `moi ssh`)
+    #[command(subcommand)]
+    Ssh(DevboxSshCommand),
     /// Rotate a password
     Password {
         /// Which password to rotate
@@ -164,6 +167,34 @@ pub enum DevboxCommand {
         /// A file with the new password, instead of being asked for it
         #[arg(long, value_name = "FILE")]
         password_file: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DevboxSshCommand {
+    /// List the paired keys, add one or remove one
+    Keys {
+        #[command(subcommand)]
+        action: Option<DevboxKeysAction>,
+    },
+    /// The SSH host, its route, the gateway's host key and what sets a computer up
+    Status,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DevboxKeysAction {
+    /// Let a key in without pairing: a public key line, or a file that holds one
+    Add {
+        /// The key, or the file
+        key: String,
+        /// The computer's name [default: the key's comment]
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Take a key away, by its name or its fingerprint
+    Remove {
+        /// The name or the fingerprint
+        which: String,
     },
 }
 
@@ -201,6 +232,9 @@ pub struct DevboxUpArgs {
     /// The agents app's host, when it is not agents.<domain>
     #[arg(long, value_name = "HOST")]
     pub agents_host: Option<String>,
+    /// The SSH host, when it is not devbox.<domain>
+    #[arg(long, value_name = "HOST")]
+    pub ssh_host: Option<String>,
     /// The Incus instance [default: devbox]
     #[arg(long, value_name = "NAME")]
     pub instance: Option<String>,
@@ -1926,6 +1960,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 domain: args.domain.clone(),
                 code_host: args.code_host.clone(),
                 agents_host: args.agents_host.clone(),
+                ssh_host: args.ssh_host.clone(),
                 instance: args.instance.clone(),
                 adopt: args.adopt,
                 cpu: args.cpu,
@@ -1963,6 +1998,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         DevboxCommand::Status => devbox::status(host.as_ref(), json, out)?,
         DevboxCommand::Doctor => devbox::doctor(host.as_ref(), json, out)?,
         DevboxCommand::Connect => devbox::connect(host.as_ref(), out)?,
+        DevboxCommand::Ssh(DevboxSshCommand::Status) => devbox::ssh_status(host.as_ref(), json, out)?,
+        DevboxCommand::Ssh(DevboxSshCommand::Keys { action }) => {
+            let change = match action {
+                None => devbox::KeyChange::List,
+                Some(DevboxKeysAction::Add { key, name }) => devbox::KeyChange::Add { key, name: name.as_deref() },
+                Some(DevboxKeysAction::Remove { which }) => devbox::KeyChange::Remove(which),
+            };
+            devbox::ssh_keys(host.as_ref(), &change, json, out)?
+        }
         DevboxCommand::Password { which, password_file } => {
             devbox::password(&cx, matches!(which, DevboxPassword::App), password_file.as_ref(), out)?
         }

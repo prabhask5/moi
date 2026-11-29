@@ -139,6 +139,9 @@ _moi() {
             moi__subcmd__devbox,password)
                 cmd="moi__subcmd__devbox__subcmd__password"
                 ;;
+            moi__subcmd__devbox,ssh)
+                cmd="moi__subcmd__devbox__subcmd__ssh"
+                ;;
             moi__subcmd__devbox,status)
                 cmd="moi__subcmd__devbox__subcmd__status"
                 ;;
@@ -160,11 +163,68 @@ _moi() {
             moi__subcmd__devbox__subcmd__help,password)
                 cmd="moi__subcmd__devbox__subcmd__help__subcmd__password"
                 ;;
+            moi__subcmd__devbox__subcmd__help,ssh)
+                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh"
+                ;;
             moi__subcmd__devbox__subcmd__help,status)
                 cmd="moi__subcmd__devbox__subcmd__help__subcmd__status"
                 ;;
             moi__subcmd__devbox__subcmd__help,up)
                 cmd="moi__subcmd__devbox__subcmd__help__subcmd__up"
+                ;;
+            moi__subcmd__devbox__subcmd__help__subcmd__ssh,keys)
+                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys"
+                ;;
+            moi__subcmd__devbox__subcmd__help__subcmd__ssh,status)
+                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__status"
+                ;;
+            moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys,add)
+                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__add"
+                ;;
+            moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys,remove)
+                cmd="moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__remove"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh,help)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh,keys)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh,status)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__status"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__help,help)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__help,keys)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__help,status)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__status"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys,add)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__add"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys,remove)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__remove"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__keys,add)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__keys,help)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__keys,remove)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help,add)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__add"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help,help)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help,remove)
+                cmd="moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__remove"
                 ;;
             moi__subcmd__firewall,apply)
                 cmd="moi__subcmd__firewall__subcmd__apply"
@@ -289,11 +349,26 @@ _moi() {
             moi__subcmd__help__subcmd__devbox,password)
                 cmd="moi__subcmd__help__subcmd__devbox__subcmd__password"
                 ;;
+            moi__subcmd__help__subcmd__devbox,ssh)
+                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh"
+                ;;
             moi__subcmd__help__subcmd__devbox,status)
                 cmd="moi__subcmd__help__subcmd__devbox__subcmd__status"
                 ;;
             moi__subcmd__help__subcmd__devbox,up)
                 cmd="moi__subcmd__help__subcmd__devbox__subcmd__up"
+                ;;
+            moi__subcmd__help__subcmd__devbox__subcmd__ssh,keys)
+                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys"
+                ;;
+            moi__subcmd__help__subcmd__devbox__subcmd__ssh,status)
+                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__status"
+                ;;
+            moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys,add)
+                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add"
+                ;;
+            moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys,remove)
+                cmd="moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove"
                 ;;
             moi__subcmd__help__subcmd__firewall,apply)
                 cmd="moi__subcmd__help__subcmd__firewall__subcmd__apply"
@@ -799,7 +874,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox)
-            opts="-q -h -V --config --secrets --json --quiet --help --version up down status doctor connect password help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version up down status doctor connect ssh password help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -887,7 +962,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__help)
-            opts="up down status doctor connect password help"
+            opts="up down status doctor connect ssh password help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -970,6 +1045,76 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__devbox__subcmd__help__subcmd__ssh)
+            opts="keys status"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys)
+            opts="add remove"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__add)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__devbox__subcmd__help__subcmd__status)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
@@ -1024,6 +1169,260 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__devbox__subcmd__ssh)
+            opts="-q -h -V --config --secrets --json --quiet --help --version keys status help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__help)
+            opts="keys status help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys)
+            opts="add remove"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__add)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__keys)
+            opts="-q -h -V --config --secrets --json --quiet --help --version add remove help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add)
+            opts="-q -h -V --name --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --name)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help)
+            opts="add remove help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__add)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__devbox__subcmd__ssh__subcmd__status)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__devbox__subcmd__status)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -1047,7 +1446,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__up)
-            opts="-q -h -V --domain --code-host --agents-host --instance --adopt --cpu --memory --disk --image --user --dotfiles --idle --no-agents --routing --traefik-file --github-token-from --ssh-keys --wake-password-file --app-password-file --binaries --release --dry-run --yes --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --domain --code-host --agents-host --ssh-host --instance --adopt --cpu --memory --disk --image --user --dotfiles --idle --no-agents --routing --traefik-file --github-token-from --ssh-keys --wake-password-file --app-password-file --binaries --release --dry-run --yes --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1062,6 +1461,10 @@ _moi() {
                     return 0
                     ;;
                 --agents-host)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --ssh-host)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1483,7 +1886,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__devbox)
-            opts="up down status doctor connect password"
+            opts="up down status doctor connect ssh password"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1541,6 +1944,76 @@ _moi() {
         moi__subcmd__help__subcmd__devbox__subcmd__password)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__devbox__subcmd__ssh)
+            opts="keys status"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys)
+            opts="add remove"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 6 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi

@@ -524,6 +524,75 @@ pub fn connect(host: &dyn Host, out: &mut dyn Write) -> Result<Done, Error> {
     Ok(Done { code: 0, changed: false })
 }
 
+/// What `moi devbox ssh keys` is asked to do.
+#[derive(Debug, Clone, Copy)]
+pub enum KeyChange<'a> {
+    List,
+    /// A public key line or a file that holds one, and the computer's name.
+    Add {
+        key: &'a str,
+        name: Option<&'a str>,
+    },
+    /// A name or a fingerprint.
+    Remove(&'a str),
+}
+
+/// `moi devbox ssh keys [add|remove]`: the computers that may log in to the VM through the
+/// gateway's SSH server. A key added or removed changes who has access, so the records follow.
+pub fn ssh_keys(host: &dyn Host, change: &KeyChange<'_>, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
+    let system = DevboxHost(host);
+    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
+    let (text, changed) = match *change {
+        KeyChange::List => (setup::ssh::keys(&system, &options).map(|report| shown(&report, json)), false),
+        KeyChange::Add { key, name } => {
+            (setup::ssh::add_key(&system, &options, key, name).map(|report| shown(&report, json)), true)
+        }
+        KeyChange::Remove(which) => {
+            (setup::ssh::remove_key(&system, &options, which).map(|report| shown(&report, json)), true)
+        }
+    };
+    let _ = write!(out, "{}", text.map_err(|e| failed("ssh", e))?);
+    Ok(Done { code: 0, changed })
+}
+
+/// `moi devbox ssh status`.
+pub fn ssh_status(host: &dyn Host, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
+    let system = DevboxHost(host);
+    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
+    let report = setup::ssh::status(&system, &options).map_err(|e| failed("ssh", e))?;
+    let _ = write!(out, "{}", shown(&report, json));
+    Ok(Done { code: 0, changed: false })
+}
+
+/// SSH to the VM as data, for the parts of moi that describe the server: the host, its route, the
+/// gateway's host key (fingerprint), and the paired computers by name and fingerprint — never a key,
+/// and not when each was last used, which changes by the hour.
+pub fn ssh_value(host: &dyn Host) -> Option<serde_json::Value> {
+    let system = DevboxHost(host);
+    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
+    let status = setup::ssh::status(&system, &options).ok()?;
+    if status.host.is_empty() {
+        return None;
+    }
+    let keys: Vec<serde_json::Value> = setup::ssh::keys(&system, &options)
+        .map(|report| report.keys)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|key| {
+            serde_json::json!({ "name": key.name, "kind": key.kind, "fingerprint": key.fingerprint, "paired": key.paired })
+        })
+        .collect();
+    Some(serde_json::json!({
+        "host": status.host,
+        "setup": status.setup,
+        "routed": status.routed,
+        "host_key": status.host_key,
+        "vm_accepts_gateway": status.vm_accepts_gateway,
+        "vm_host_key_recorded": status.vm_host_key_recorded,
+        "keys": keys,
+    }))
+}
+
 /// `moi devbox password wake|app`.
 pub fn password(cx: &Cx<'_>, app: bool, file: Option<&PathBuf>, out: &mut dyn Write) -> Result<Done, Error> {
     let system = DevboxHost(cx.host.as_ref());

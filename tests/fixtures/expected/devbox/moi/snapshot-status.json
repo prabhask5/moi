@@ -7,7 +7,8 @@
   "gateway_version": "3f9c2d1",
   "hosts": {
     "agents": "agents.example.com",
-    "code": "code.example.com"
+    "code": "code.example.com",
+    "ssh": "devbox.example.com"
   },
   "instance": "devbox",
   "routing": {
@@ -23,6 +24,22 @@
     "idle": "15m",
     "min_up": "5m",
     "mode": "stateful"
+  },
+  "ssh": {
+    "host": "devbox.example.com",
+    "host_key": "SHA256:FAKEGATEWAYHOSTKEY",
+    "keys": [
+      {
+        "fingerprint": "SHA256:FAKEkeyFAKEkeyFAKEkey",
+        "kind": "ED25519",
+        "name": "devbox up",
+        "paired": "2026-09-21"
+      }
+    ],
+    "routed": true,
+    "setup": "curl -fsSL https://devbox.example.com/setup | sh",
+    "vm_accepts_gateway": true,
+    "vm_host_key_recorded": true
   },
   "vm": {
     "address": "10.77.0.10",
