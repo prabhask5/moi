@@ -1,5 +1,5 @@
 //! Uptime Kuma: what moi wants monitored, what Kuma has, and the plan that reconciles the two without
-//! duplicating or severing anything (docs/spec/06-monitors.md).
+//! duplicating or severing anything (CLAUDE.md § Monitors).
 
 pub mod apply;
 pub mod inventory;
@@ -96,7 +96,7 @@ pub fn desired(config: &Config, docker: &Docker) -> Vec<Desired> {
         // pushed once per boot: no heartbeat is expected in between
         push("boot:verify".to_string(), monitor, 30 * 86_400);
     }
-    // devbox's health endpoint: asleep is healthy there, so a sleeping VM never alerts (15)
+    // devbox's health endpoint: asleep is healthy there, so a sleeping VM never alerts (CLAUDE.md § devbox)
     if let (Some(name), Some(url)) = (&config.devbox.monitor, crate::devbox::health_url(docker.host().as_ref(), config))
     {
         out.push(Desired {
@@ -163,7 +163,7 @@ pub fn bindings(db: &Db) -> Result<Vec<Binding>, Error> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-/// A legacy script that pushes to a Kuma monitor and that a moi check replaces (11): what lets moi
+/// A legacy script that pushes to a Kuma monitor and that a moi check replaces (CLAUDE.md § Migration): what lets moi
 /// adopt that monitor by its token even if the names differ.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Feeder {

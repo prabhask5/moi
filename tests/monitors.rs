@@ -1,4 +1,4 @@
-//! Uptime Kuma inventory, desired monitors and the adoption planner (docs/spec/06-monitors.md).
+//! Uptime Kuma inventory, desired monitors and the adoption planner (CLAUDE.md § Monitors).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

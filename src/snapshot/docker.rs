@@ -1,6 +1,6 @@
 //! Docker: containers, networks, volumes, swarm services, compose projects, and run scripts for
 //! containers that belong to no compose project. Only fields that stay the same until someone changes
-//! the configuration are kept (docs/spec/02-snapshot.md § Docker normalization).
+//! the configuration are kept (CLAUDE.md § Snapshot (Docker normalization)).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

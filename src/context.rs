@@ -1,6 +1,6 @@
 //! `CONTEXT.md`: the server as observed, in one Markdown file an AI assistant can act on.
 //!
-//! Spec: docs/spec/03-context.md. Everything here is rendered from the last snapshot (`snapshot::View`),
+//! Spec: CLAUDE.md § Context. Everything here is rendered from the last snapshot (`snapshot::View`),
 //! the owner's notes, the last audit and the configuration — nothing is probed live, so generating is
 //! cheap and can follow every snapshot. Secrets are masked twice: by shape where values are printed
 //! (`redact`), and by value over the whole document (`Masker`).

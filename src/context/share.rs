@@ -1,7 +1,7 @@
 //! `moi context share`: an expiring link to CONTEXT.md, for pasting into an AI chat without publishing
 //! anything.
 //!
-//! Spec: docs/spec/03-context.md § Sharing. The file is uploaded to a *private* S3-compatible bucket
+//! Spec: CLAUDE.md § Context (Sharing). The file is uploaded to a *private* S3-compatible bucket
 //! under a random 128-bit key; the link is an S3 presigned GET URL, computed locally. Deleting the
 //! object kills the link before it expires. Only CONTEXT.md — already redacted — is ever uploaded.
 

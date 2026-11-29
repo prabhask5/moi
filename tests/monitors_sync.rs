@@ -1,4 +1,4 @@
-//! `moi monitors sync` against Uptime Kuma's socket API (docs/spec/06-monitors.md): locally against an
+//! `moi monitors sync` against Uptime Kuma's socket API (CLAUDE.md § Monitors): locally against an
 //! in-memory stand-in, in the CI integration job against real Kuma servers (the ignored tests).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

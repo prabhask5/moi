@@ -1,7 +1,7 @@
 name: Release
 
 # Tag vX.Y.Z on main -> static binaries, .deb/.rpm, checksums, attestations, GitHub Release,
-# crates.io (package `cestmoi`), Homebrew tap. Spec: docs/spec/12-distribution.md.
+# crates.io (package `cestmoi`), Homebrew tap. Spec: CLAUDE.md § Distribution.
 #
 # Run by hand (workflow_dispatch) or by a pull request that touches packaging, it is a dry run:
 # everything is built, packaged, installed in clean containers and checked — nothing is published.
@@ -145,14 +145,10 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
-      - name: Release notes from CHANGELOG
-        run: |
-          v=${GITHUB_REF_NAME#v}
-          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checksums

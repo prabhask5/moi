@@ -243,7 +243,7 @@ pub struct HandshakeError {
 
 impl Client {
     /// Open a WebSocket and return the first binary or text message the server sends — enough to
-    /// see that what answers behind a tunnel is an SSH server (16 § Verify). The
+    /// see that what answers behind a tunnel is an SSH server (CLAUDE.md § SSH). The
     /// `Sec-WebSocket-Accept` value is not checked (that would need SHA-1): the caller judges the
     /// message.
     pub fn websocket_first_message(&self, url: &str) -> Result<Vec<u8>, HandshakeError> {

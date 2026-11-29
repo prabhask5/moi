@@ -1,4 +1,4 @@
-//! The daemon: scheduling, the check and daily jobs, `moi status` (docs/spec/10-daemon.md).
+//! The daemon: scheduling, the check and daily jobs, `moi status` (CLAUDE.md § Daemon).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

@@ -1,4 +1,4 @@
-//! State dir layout and `moi.db` schema versioning (CLAUDE.md § Files on a server, docs/spec/02-snapshot.md § moi.db).
+//! State dir layout and `moi.db` schema versioning (CLAUDE.md § Files on a server, CLAUDE.md § Snapshot (moi.db)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

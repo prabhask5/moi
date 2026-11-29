@@ -1,4 +1,4 @@
-//! Logging (docs/spec/10-daemon.md § Logging): structured journal fields, stderr fallback, secrets masked.
+//! Logging (CLAUDE.md § Daemon (Logging)): structured journal fields, stderr fallback, secrets masked.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

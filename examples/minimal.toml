@@ -1,4 +1,4 @@
-# Minimal moi.toml — everything not set uses the defaults documented in docs/spec/01-config.md.
+# Minimal moi.toml — everything not set uses the defaults documented in CLAUDE.md § Config.
 # An empty file is valid: snapshots, CONTEXT.md and audits only.
 
 [server]

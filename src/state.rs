@@ -1,6 +1,6 @@
 //! State dir layout and `moi.db`; the git history and NOTES.md are in the submodules.
 //!
-//! Spec: docs/spec/02-snapshot.md § State layout, § moi.db; CLAUDE.md § Files on a server.
+//! Spec: CLAUDE.md § Snapshot (State layout, moi.db); CLAUDE.md § Files on a server.
 
 pub mod db;
 pub mod diff;
@@ -13,7 +13,7 @@ use crate::error::Error;
 use crate::host::Host;
 
 /// The state root (`state.dir`, default `/var/lib/moi`): private to root because it holds copies of
-/// `/etc/shadow`, `.env` files and SSH keys (docs/spec/14-security.md).
+/// `/etc/shadow`, `.env` files and SSH keys (CLAUDE.md § Security).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateDir {
     root: PathBuf,

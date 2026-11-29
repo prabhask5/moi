@@ -1,4 +1,4 @@
-//! `moi migrate`: from legacy scripts, cron jobs and units to moi (docs/spec/11-migration.md).
+//! `moi migrate`: from legacy scripts, cron jobs and units to moi (CLAUDE.md § Migration).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

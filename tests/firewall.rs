@@ -1,4 +1,4 @@
-//! The host firewall and the boot tasks (docs/spec/10-daemon.md § Firewall, boot).
+//! The host firewall and the boot tasks (CLAUDE.md § Daemon (Firewall)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

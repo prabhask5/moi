@@ -1,4 +1,4 @@
-//! devbox (docs/spec/15-devbox.md): moi embeds devbox's library `devbox-core` and offers its host
+//! devbox (CLAUDE.md § devbox): moi embeds devbox's library `devbox-core` and offers its host
 //! commands as `moi devbox …`, run through moi's own [`Host`], firewall and records — and observes
 //! devbox like any other workload (the submodules).
 //!
@@ -50,7 +50,7 @@ pub fn health_url(host: &dyn Host, config: &Config) -> Option<String> {
 // ------------------------------------------------------------------------------------------------ the adapter
 
 /// devbox's view of the machine a moi host stands for: `devbox_core::system::System`, method for
-/// method the moi method of the same name (the table in devbox's spec 12). Only the types differ,
+/// method the moi method of the same name (the embedding contract in devbox's own documentation). Only the types differ,
 /// and a command with a working directory becomes `env -C <dir> …`, because moi's commands have none.
 #[derive(Debug)]
 pub struct DevboxHost<'a>(pub &'a dyn Host);
@@ -547,7 +547,7 @@ pub fn status_value(host: &dyn Host) -> Option<serde_json::Value> {
     setup::status(&system, &StatusOptions { paths: Paths::from_env(&system) }).ok().map(|report| report.0)
 }
 
-/// What a rebuild does (15 § Restore): `up` from the restored `/etc/devbox`, with no question asked
+/// What a rebuild does (CLAUDE.md § devbox): `up` from the restored `/etc/devbox`, with no question asked
 /// — the configuration says what the VM is, the secrets hold the password hashes. `adopt` when the
 /// instance is there already. Returns devbox's own account of it, and its health afterwards.
 pub fn rebuild(

@@ -1,4 +1,4 @@
-//! Redaction rules (docs/spec/03-context.md § Redaction).
+//! Redaction rules (CLAUDE.md § Context (Redaction)).
 
 use cestmoi::redact::{self, env_entry, is_sensitive_key, mask_token};
 

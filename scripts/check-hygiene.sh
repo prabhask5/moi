@@ -34,8 +34,8 @@ hits=$(echo "$files" | grep '^tests/.*\.rs$' | xargs -r grep -nE '#\[ignore\]' |
 
 # 6. no scaffolding, no reference material, no build-time planning documents
 grep -rqE 'NotImplemented' src/ && problem "Error::NotImplemented exists — every command must be implemented"
-[[ -d reference ]] && problem "reference/ exists — legacy semantics live in tests/parity and the spec"
-[[ -e docs/milestones.md ]] && problem "docs/milestones.md is back — what is left to do is in docs/roadmap.md and the issues"
+[[ -d reference ]] && problem "reference/ exists — legacy semantics live in tests/parity and CLAUDE.md § Checks"
+echo "$files" | grep -qE '^(docs|\.claude)/' && problem "docs/ or .claude/ is back — README.md is for users, CLAUDE.md for whoever works on moi; there is no third place"
 for file in src/*.rs src/*/*.rs; do
   # a module that is only its header comment is a stub
   grep -qvE '^[[:space:]]*(//.*)?$' "$file" || problem "empty module: $file"

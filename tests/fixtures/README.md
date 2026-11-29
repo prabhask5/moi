@@ -5,11 +5,11 @@ Tests never touch the real system. They run against **fixture hosts** through `h
 ```
 hosts/<name>/
   root/            # a fake filesystem root: proc/, sys/, etc/, var/, opt/, home/ … (only what tests need)
-  docker/          # Docker Engine API responses: GET paths -> JSON files (containers/json.json, containers/<id>/json.json, …) (M2)
+  docker/          # Docker Engine API responses: GET paths -> JSON files (containers/json.json, containers/<id>/json.json, …)
   commands/        # canned outputs of external commands: <key>.out, optional <key>.err and <key>.exit, <key>.cmd for humans
   clock            # fixed "now" (RFC 3339); 2026-01-01T00:00:00Z if absent
   modes            # "mode uid gid /path" lines for what git cannot store (0600 files, owners); everything else is root:root
-  secrets          # every secret value planted in this fixture (used by no-leak tests) (M2)
+  secrets          # every secret value planted in this fixture (used by no-leak tests)
 expected/<name>/   # golden outputs (snapshot tree, CONTEXT.md, audit.md, check messages, migrate plan, config-check)
 ```
 
@@ -81,7 +81,7 @@ user's dotfiles, the `/mnt/storage` layout, a compose file per stack), the canne
 snapshots run (incl. Incus), the Docker engine state (34 containers in 13 compose stacks plus the standalone
 `dokploy-traefik`, 7 Dokploy swarm services with their task containers, `container:<id>` network modes) and
 Uptime Kuma's `kuma.db` with 21 monitors (one whose last message is `[object Object]`).
-It must reproduce the situations the specs call out: Dokploy swarm
+It reproduces the situations the code has to handle: Dokploy swarm
 services and task containers, `container:<id>` network modes, socket-activated ssh, host-firewall.service with rules files,
 an Incus loop mount, read-only and log bind mounts, fungible media, a stale `backup.sh.bak` with a push token, a Kuma
 `kuma.db` with the 21 monitors (one with last message `[object Object]`), a modified `resolved.conf`.

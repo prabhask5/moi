@@ -1,4 +1,4 @@
-//! History (docs/spec/02-snapshot.md § History): one commit per snapshot that changed something, with a
+//! History (CLAUDE.md § Snapshot (History)): one commit per snapshot that changed something, with a
 //! subject and body that say what changed.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

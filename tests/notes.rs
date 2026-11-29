@@ -1,4 +1,4 @@
-//! Owner notes (docs/spec/03-context.md § Owner notes) and `moi notes`.
+//! Owner notes (CLAUDE.md § Context (Owner notes)) and `moi notes`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

@@ -1,6 +1,6 @@
 # moi.toml for cestmoi — the first real deployment (redacted: domains -> example.com, all secrets are secret: refs).
-# It reproduces the legacy scripts in tests/fixtures/hosts/cestmoi/root/opt/scripts/ exactly (spec 05 parity) and replaces
-# every legacy cron job, script and helper unit (spec 11).
+# It reproduces the legacy scripts in tests/fixtures/hosts/cestmoi/root/opt/scripts/ exactly (the parity suites in tests/parity/) and replaces
+# every legacy cron job, script and helper unit.
 
 [server]
 name = "cestmoi"

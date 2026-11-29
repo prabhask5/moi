@@ -1,4 +1,4 @@
-//! Snapshot engine and collectors (docs/spec/02-snapshot.md) on the `cestmoi` fixture host.
+//! Snapshot engine and collectors (CLAUDE.md § Snapshot) on the `cestmoi` fixture host.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

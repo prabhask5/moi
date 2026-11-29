@@ -1,4 +1,4 @@
-//! The staged probe and the fixture network it is tested on (docs/spec/05-checks.md § Probe).
+//! The staged probe and the fixture network it is tested on (CLAUDE.md § Checks (Probe)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

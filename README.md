@@ -4,7 +4,7 @@
 
 It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted server accumulates.
 
-> **Status: 0.1, before its first real server.** Every command is implemented and tested in CI against fixture servers, real services and real virtual machines (backup → rebuild on a second machine → reboot → verify). The first migration of a real server is what stands between this and 1.0: see the [roadmap](docs/roadmap.md).
+> **Status: 0.1, before its first real server.** Every command is implemented and tested in CI against fixture servers, real services and real virtual machines (backup → rebuild on a second machine → reboot → verify). The first migration of a real server is what stands between this and 1.0.
 
 ## What it does
 
@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/prabhask5/moi/main/install.sh | sh
 sudo moi init
 ```
 
-The installer downloads the static binary for your CPU from the GitHub release, checks it against the release's `SHA256SUMS`, and installs nothing if they disagree. Every release also has `.deb` and `.rpm` packages (binary in `/usr/bin`, the systemd unit — not enabled until `moi init` —, shell completions, man page), which are on the [releases page](https://github.com/prabhask5/moi/releases). From source: `cargo install --git https://github.com/prabhask5/moi` (the crate `cestmoi` on crates.io and a Homebrew formula come with 1.0). `moi completions bash|zsh|fish` prints a completion script. See [distribution](docs/spec/12-distribution.md).
+The installer downloads the static binary for your CPU from the GitHub release, checks it against the release's `SHA256SUMS`, and installs nothing if they disagree. Every release also has `.deb` and `.rpm` packages (binary in `/usr/bin`, the systemd unit — not enabled until `moi init` —, shell completions, man page), which are on the [releases page](https://github.com/prabhask5/moi/releases). From source: `cargo install --git https://github.com/prabhask5/moi` (the crate `cestmoi` on crates.io and a Homebrew formula come with 1.0). `moi completions bash|zsh|fish` prints a completion script.
 
 ## Commands
 
@@ -74,7 +74,7 @@ sudo moi migrate rollback   # puts back what switch stopped
 sudo moi migrate finish     # a week later: removes the old files (copies stay in /var/lib/moi/archive)
 ```
 
-A check is switched only when its last twelve messages matched (`--force` overrides). Nothing is deleted before `finish`, and `finish` refuses until moi's own backup has succeeded. Details: [docs/spec/11-migration.md](docs/spec/11-migration.md).
+A check is switched only when its last twelve messages matched (`--force` overrides). Nothing is deleted before `finish`, and `finish` refuses until moi's own backup has succeeded.
 
 ## Configuration
 
@@ -85,7 +85,7 @@ moi config check          # every problem at once, as file:line:col; then the ef
 moi config check --json   # the same for scripts
 ```
 
-Reference: [docs/spec/01-config.md](docs/spec/01-config.md) — examples: [minimal](examples/minimal.toml), [every default](examples/moi.toml), [a real homelab](examples/cestmoi.toml).
+Every key with its default and what it does is in [examples/moi.toml](examples/moi.toml); a [minimal](examples/minimal.toml) file and [a real homelab](examples/cestmoi.toml) show how the sections go together.
 
 ## Questions
 
@@ -104,11 +104,12 @@ Reference: [docs/spec/01-config.md](docs/spec/01-config.md) — examples: [minim
 ## Development
 
 ```bash
-scripts/ci.sh     # everything CI runs
-cargo test
+cargo test                                                           # unit and integration tests, on fixture servers only
+scripts/ci.sh                                                        # everything CI runs: fmt, clippy, tests, budgets
+MOI_ROOT=tests/fixtures/hosts/minimal cargo run -- config check       # run moi against a fixture server instead of this machine
 ```
 
-Read [CLAUDE.md](CLAUDE.md) (architecture and rules) and [docs/agent-workflow.md](docs/agent-workflow.md). Security: [SECURITY.md](SECURITY.md).
+Rust stable (1.89 or newer). Tests never touch the machine they run on: every access to the system goes through one trait, and the tests give it a fixture server from `tests/fixtures/hosts/`. [CLAUDE.md](CLAUDE.md) is the developer's guide: architecture, the rules, how each area behaves and why, how releases are made.
 
 ## License
 
