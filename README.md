@@ -19,11 +19,21 @@ It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/prabhask5/moi/main/install.sh | sh
+curl -fsSL https://get.prabhas.io/moi/install.sh | sh
 sudo moi init
 ```
 
-The installer downloads the static binary for your CPU from the GitHub release, checks it against the release's `SHA256SUMS`, and installs nothing if they disagree. Every release also has `.deb` and `.rpm` packages (binary in `/usr/bin`, the systemd unit — not enabled until `moi init` —, shell completions, man page), which are on the [releases page](https://github.com/prabhask5/moi/releases). From source: `cargo install --git https://github.com/prabhask5/moi` (or `cargo install cestmoi` once the crate is published). `moi completions bash|zsh|fish` prints a completion script.
+The installer downloads the static binary for your CPU from the release, checks it against the release's `SHA256SUMS`, and installs nothing if they disagree. `sh -s -- --version X.Y.Z` installs a particular version.
+
+Or with Cargo (Rust 1.89 or newer; the crate is `cestmoi`, the binary `moi`):
+
+```bash
+cargo install cestmoi
+sudo install -m 755 ~/.cargo/bin/moi /usr/local/bin/moi   # where the service can start it
+sudo moi init
+```
+
+`moi completions bash|zsh|fish` prints a completion script.
 
 ## Commands
 
