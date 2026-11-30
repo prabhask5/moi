@@ -587,7 +587,7 @@ One static binary per architecture (`x86_64-unknown-linux-musl`, `aarch64-unknow
 
 **Channels.**
 - **Two ways to install are offered to users** (README): the installer and `cargo install cestmoi`. The `.deb`/`.rpm` packages are still built, tested and attached to every release, but the README does not advertise them.
-- **Installer**: `curl -fsSL https://get.prabhas.io/moi/install.sh | sh` (the owner's host, serving this repository's `install.sh`; the script itself downloads from the GitHub release), options after `sh -s --`: `--version X.Y.Z`, `--prefix DIR` (default `/usr/local`), `--yes`.
+- **Installer**: `curl -fsSL https://get.prabhas.io/moi/install.sh | sh` (the owner's host: a Cloudflare Worker, in the owner's `get` repository, that fetches `install.sh` from this repository's `main` on request and keeps no copy, so a change here is live within about 10 minutes of caching and needs no deploy; renaming or moving `install.sh` needs the route changed there. The script itself downloads from the GitHub release), options after `sh -s --`: `--version X.Y.Z`, `--prefix DIR` (default `/usr/local`), `--yes`.
   - Detects the CPU, downloads the tarball and `SHA256SUMS`, and compares the checksum itself rather than with `sha256sum -c` (whose exit status hides a file that is simply not listed): a release that does not list the tarball, or lists another sum, installs nothing.
   - `sudo` is used only when the prefix is not writable as the current user.
   - restic is offered, never installed unasked: `--yes` installs it from the distro, a terminal is asked, anything else gets a note.
