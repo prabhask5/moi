@@ -1,5 +1,5 @@
 #!/bin/sh
-# moi installer: curl -fsSL https://raw.githubusercontent.com/prabhask5/moi/main/install.sh | sh
+# moi installer: curl -fsSL https://get.prabhas.io/moi/install.sh | sh
 #   options (after `sh -s --`): --version X.Y.Z   --prefix /usr/local   --yes (install restic without asking)
 # Downloads the static binary for this CPU from GitHub Releases, verifies its SHA-256, installs it.
 # Nothing is installed unless the checksum of the download is the one the release publishes.
