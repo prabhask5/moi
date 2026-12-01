@@ -1,4 +1,4 @@
-//! Configuration (CLAUDE.md § Config): validation with locations, all errors at once,
+//! Configuration (ARCHITECTURE.md § Config): validation with locations, all errors at once,
 //! `secret:` resolution from file and environment, defaults.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

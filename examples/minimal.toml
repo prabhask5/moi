@@ -1,4 +1,4 @@
-# Minimal moi.toml — everything not set uses the defaults documented in CLAUDE.md § Config.
+# Minimal moi.toml — everything not set uses the defaults documented in ARCHITECTURE.md § Config.
 # An empty file is valid: snapshots, CONTEXT.md and audits only.
 
 [server]

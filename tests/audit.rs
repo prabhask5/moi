@@ -1,4 +1,4 @@
-//! Audit (CLAUDE.md § Audit) on the `cestmoi` fixture: no false positives for what is fine, true
+//! Audit (ARCHITECTURE.md § Audit) on the `cestmoi` fixture: no false positives for what is fine, true
 //! positives for what is not.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

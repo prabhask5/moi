@@ -1,5 +1,5 @@
 //! What moi writes down after `moi devbox` changed something: devbox's identity among the backup
-//! paths (CLAUDE.md § devbox (Records)). The snapshot and the context file are the caller's.
+//! paths (ARCHITECTURE.md § devbox (Records)). The snapshot and the context file are the caller's.
 
 use crate::config::{Config, Paths};
 use crate::host::Host;

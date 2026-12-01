@@ -1,7 +1,7 @@
 //! Backups: the *identity set* — what a backup covers and why — here; the plan for a run, the local
 //! archive and the run itself in the submodules.
 //!
-//! Spec: CLAUDE.md § Backup (What is backed up).
+//! Spec: ARCHITECTURE.md § Backup (What is backed up).
 
 pub mod archive;
 pub mod drill;

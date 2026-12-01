@@ -1,7 +1,7 @@
 //! Snapshot: collectors capture the server's state into `state/snapshot/` (stable, versioned) and
 //! `state/volatile/` (changes on its own, git-ignored).
 //!
-//! Spec: CLAUDE.md § Snapshot. One collector per area. Collectors only *describe* what to store —
+//! Spec: ARCHITECTURE.md § Snapshot. One collector per area. Collectors only *describe* what to store —
 //! generated files as bytes, host files as paths — and the engine here does all writing: it rewrites
 //! only what changed, copies host files through the `(size, mtime, inode) → sha256` cache in `moi.db`,
 //! removes what is no longer produced, and keeps the previous output of a collector that failed or

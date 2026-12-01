@@ -2,7 +2,7 @@
 //!
 //! [`RealHost`] is production, [`FixtureHost`] is for tests and for running the binary against a fixture
 //! directory (`MOI_ROOT`). Nothing else in the crate touches the OS directly, so every feature can be
-//! tested against `tests/fixtures/hosts/<name>/` (CLAUDE.md §3).
+//! tested against `tests/fixtures/hosts/<name>/` (ARCHITECTURE.md §3).
 //!
 //! Paths given to a host are always absolute *inside the host*: `/etc/hosts` is the host's hosts file
 //! wherever its root really is. Symlinks (also absolute ones) and `..` are resolved inside the root and

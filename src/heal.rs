@@ -1,4 +1,4 @@
-//! Heal rules (`[[heal]]`, CLAUDE.md § Daemon (Heal rules)): what a rule does, its cooldown and
+//! Heal rules (`[[heal]]`, ARCHITECTURE.md § Daemon (Heal rules)): what a rule does, its cooldown and
 //! the report it adds to the services message. The services check runs the rules it triggers itself
 //! (a container off its network, named results failing); the daemon runs the event-triggered ones.
 

@@ -1,6 +1,6 @@
 //! What the packages ship next to the binary — the unit, the completions, the man page — is generated
 //! from the code and committed under `packaging/`; these tests keep the two the same
-//! (`MOI_UPDATE_GOLDEN=1 cargo test --test packaging` regenerates). Spec: CLAUDE.md § Distribution.
+//! (`MOI_UPDATE_GOLDEN=1 cargo test --test packaging` regenerates). Spec: ARCHITECTURE.md § Distribution.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

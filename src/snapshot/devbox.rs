@@ -1,4 +1,4 @@
-//! devbox (CLAUDE.md § devbox (Snapshot)): its host configuration, the routing file it names,
+//! devbox (ARCHITECTURE.md § devbox (Snapshot)): its host configuration, the routing file it names,
 //! the gateway container, and what `devbox status` and `doctor` say — the parts that stay the same
 //! in `snapshot/`, the parts that change by the hour in `volatile/`. The secrets are never read.
 

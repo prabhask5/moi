@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# The real services the integration tests (`MOI_IT=1 cargo test -- --ignored`) talk to, in Docker:
+# Uptime Kuma 1.23.17 and 2.x, Postgres 16, and an S3-compatible server (CloudServer, which checks
+# SigV4, so presigned links are really tested). Prints the MOI_IT_* variables the tests read.
+#
+#   scripts/it-services.sh up      start them and wait until each answers
+#   scripts/it-services.sh env     print the variables (eval "$(scripts/it-services.sh env)")
+#   scripts/it-services.sh down    remove them
+set -euo pipefail
+
+up() {
+  docker run -d --name moi-it-kuma -p 3001:3001 louislam/uptime-kuma:1.23.17 >/dev/null
+  # The 2.x line: other columns, other required fields (SQLite chosen up front, so no setup page for it).
+  docker run -d --name moi-it-kuma2 -p 3002:3001 -e UPTIME_KUMA_DB_TYPE=sqlite louislam/uptime-kuma:2 >/dev/null
+  docker run -d --name moi-it-postgres -p 5432:5432 -e POSTGRES_PASSWORD=fake-password postgres:16 >/dev/null
+  docker run -d --name moi-it-s3 -p 8000:8000 -e S3BACKEND=mem -e REMOTE_MANAGEMENT_DISABLE=1 \
+    -e SCALITY_ACCESS_KEY_ID=fakeaccesskey -e SCALITY_SECRET_ACCESS_KEY=fakesecretkey123 \
+    zenko/cloudserver:latest >/dev/null
+  wait_for "Uptime Kuma 1.23" curl -fsS -o /dev/null http://localhost:3001
+  wait_for "Uptime Kuma 2" curl -fsS -o /dev/null http://localhost:3002
+  wait_for "Postgres" docker exec moi-it-postgres pg_isready -q -U postgres
+  wait_for "the S3 server" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://localhost:8000 | grep -qE "^[1-5]"'
+}
+
+wait_for() {
+  local what=$1
+  shift
+  for _ in $(seq 1 120); do
+    if "$@" >/dev/null 2>&1; then
+      echo "$what is up"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "$what did not come up in 2 minutes" >&2
+  docker logs "$(docker ps -aq --filter name=moi-it- | head -1)" 2>&1 | tail -20 >&2 || true
+  return 1
+}
+
+env_vars() {
+  cat <<'VARS'
+export MOI_IT=1
+export MOI_IT_KUMA_URL=http://localhost:3001
+export MOI_IT_KUMA2_URL=http://localhost:3002
+export MOI_IT_PG_URL=postgres://postgres:fake-password@localhost:5432/postgres
+export MOI_IT_S3_ENDPOINT=http://localhost:8000
+export MOI_IT_S3_ACCESS_KEY=fakeaccesskey
+export MOI_IT_S3_SECRET_KEY=fakesecretkey123
+VARS
+}
+
+down() {
+  docker rm -f moi-it-kuma moi-it-kuma2 moi-it-postgres moi-it-s3 >/dev/null 2>&1 || true
+}
+
+case "${1:-}" in
+  up) up ;;
+  env) env_vars ;;
+  down) down ;;
+  *) echo "usage: scripts/it-services.sh up|env|down" >&2; exit 2 ;;
+esac

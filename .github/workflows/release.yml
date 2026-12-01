@@ -1,7 +1,7 @@
 name: Release
 
 # Tag vX.Y.Z on main -> static binaries, .deb/.rpm, checksums, attestations, GitHub Release,
-# crates.io (package `cestmoi`). Spec: CLAUDE.md § Distribution.
+# crates.io (package `cestmoi`). Spec: ARCHITECTURE.md § Distribution.
 #
 # Run by hand (workflow_dispatch) or by a pull request that touches packaging, it is a dry run:
 # everything is built, packaged, installed in clean containers and checked — nothing is published.

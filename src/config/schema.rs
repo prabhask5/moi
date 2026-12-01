@@ -1,6 +1,6 @@
 //! The `moi.toml` schema: one struct per section, each with a `read` that applies defaults and validates.
 //!
-//! Spec: CLAUDE.md § Config (Schema). A feature section (`[checks.resources]`, `[backup]`,
+//! Spec: ARCHITECTURE.md § Config (Schema). A feature section (`[checks.resources]`, `[backup]`,
 //! `[monitors.kuma]`, …) is switched on by being present; its `enabled` key can switch it off again
 //! without deleting the settings. The effective config always carries every section, so the defaults of
 //! features that are off are still visible in `moi config check` and `examples/moi.toml`.
@@ -136,7 +136,7 @@ impl State {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Capture {
-    /// Directories whose structure (not contents) is recorded. `"auto"`: discovered (CLAUDE.md § Snapshot).
+    /// Directories whose structure (not contents) is recorded. `"auto"`: discovered (ARCHITECTURE.md § Snapshot).
     pub data_roots: AutoOr<String>,
     pub tree_depth: u32,
     pub compose_search: Vec<String>,
@@ -225,7 +225,7 @@ pub struct Context {
     pub copies: Vec<String>,
     /// Maintain a marked block in `~/.claude/CLAUDE.md` of each copy owner and root.
     pub claude_pointer: bool,
-    /// `moi context share`: expiring links from a private bucket (CLAUDE.md § Context (Sharing)).
+    /// `moi context share`: expiring links from a private bucket (ARCHITECTURE.md § Context (Sharing)).
     pub share: ContextShare,
 }
 
@@ -303,7 +303,7 @@ pub struct Audit {
     pub placement: Placement,
 }
 
-/// Keywords for the storage placement audit (CLAUDE.md § Audit), matched case-insensitively against a mount's
+/// Keywords for the storage placement audit (ARCHITECTURE.md § Audit), matched case-insensitively against a mount's
 /// `source destination`. A keyword ending in `$` must be followed by `/` or the end of that text.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Placement {
@@ -494,7 +494,7 @@ pub struct Disk {
     /// smartctl device type (`nvme`, `sat`, … or `auto`).
     #[serde(rename = "type")]
     pub kind: String,
-    /// °C. Default: by disk type (CLAUDE.md § Checks).
+    /// °C. Default: by disk type (ARCHITECTURE.md § Checks).
     pub temp_max: Option<u32>,
 }
 
@@ -658,7 +658,7 @@ impl EdgeCheck {
     }
 }
 
-/// The backup monitor is pushed by the backup run itself (CLAUDE.md § Backup).
+/// The backup monitor is pushed by the backup run itself (ARCHITECTURE.md § Backup).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BackupCheck {
     pub monitor: Option<String>,
@@ -1078,7 +1078,7 @@ impl Restore {
     }
 }
 
-/// The devbox integration (CLAUDE.md § devbox): on by itself where devbox is set up.
+/// The devbox integration (ARCHITECTURE.md § devbox): on by itself where devbox is set up.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Devbox {
     /// `None`: auto — on when `/etc/devbox/devbox.toml` exists.
@@ -1101,7 +1101,7 @@ impl Devbox {
     }
 }
 
-/// How the server is reached from outside (CLAUDE.md § SSH).
+/// How the server is reached from outside (ARCHITECTURE.md § SSH).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SshProvider {
@@ -1111,7 +1111,7 @@ pub enum SshProvider {
     None,
 }
 
-/// SSH from anywhere (CLAUDE.md § SSH): on when the section is present; written by `moi ssh up`.
+/// SSH from anywhere (ARCHITECTURE.md § SSH): on when the section is present; written by `moi ssh up`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Ssh {
     pub enabled: bool,
@@ -1320,7 +1320,7 @@ fn subset(s: &str) -> Result<(), String> {
 }
 
 /// The subset of systemd `OnCalendar` syntax moi schedules with: `[weekdays] [date] time` or a
-/// shorthand. The scheduler (CLAUDE.md § Daemon) is the authority; this catches typos at config time.
+/// shorthand. The scheduler (ARCHITECTURE.md § Daemon) is the authority; this catches typos at config time.
 fn schedule(s: &str) -> Result<(), String> {
     let err = || {
         "not a valid schedule: use systemd OnCalendar syntax (e.g. \"03:30\", \"Sun 04:00\", \"*-*-* 03:30:00\")"

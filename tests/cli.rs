@@ -1,4 +1,4 @@
-//! CLI surface: every command from CLAUDE.md §2 exists and `--version` carries build info.
+//! CLI surface: every command from ARCHITECTURE.md §2 exists and `--version` carries build info.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

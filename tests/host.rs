@@ -1,4 +1,4 @@
-//! `host::Host` (CLAUDE.md §3): files under a root prefix, canned command outputs, fake clock.
+//! `host::Host` (ARCHITECTURE.md §3): files under a root prefix, canned command outputs, fake clock.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

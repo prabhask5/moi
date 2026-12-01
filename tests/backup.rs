@@ -1,4 +1,4 @@
-//! `moi backup`: the plan, the local run and its guards (CLAUDE.md § Backup).
+//! `moi backup`: the plan, the local run and its guards (ARCHITECTURE.md § Backup).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

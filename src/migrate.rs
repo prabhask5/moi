@@ -2,7 +2,7 @@
 //! ([`plan`]), and — in the submodules to come — running in the shadow, comparing, switching and
 //! going back.
 //!
-//! Spec: CLAUDE.md § Migration.
+//! Spec: ARCHITECTURE.md § Migration.
 //!
 //! Nothing here knows a particular server. What is legacy is recognized by what it *does*: a script
 //! that pushes to the monitor a moi check reports to, a unit named like a heal rule, a unit that

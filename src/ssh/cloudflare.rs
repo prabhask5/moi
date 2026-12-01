@@ -1,5 +1,5 @@
 //! The `cloudflare` provider: a Cloudflare Tunnel connector on the host, its ingress rule for the SSH
-//! hostname and the DNS record that names the tunnel (CLAUDE.md § SSH).
+//! hostname and the DNS record that names the tunnel (ARCHITECTURE.md § SSH).
 //!
 //! moi never creates a tunnel and never touches a rule or a record that is not its own: ingress
 //! rules are merged by hostname, DNS that points elsewhere is refused.
@@ -197,7 +197,7 @@ fn yaml_value(yaml: &str, key: &str) -> Option<String> {
     })
 }
 
-/// Find the tunnel, in the order CLAUDE.md § SSH gives. `Err` says what was looked at.
+/// Find the tunnel, in the order ARCHITECTURE.md § SSH gives. `Err` says what was looked at.
 pub fn discover(host: &dyn Host, docker: &Docker, configured: Option<&Secret>) -> Result<Tunnel, String> {
     let from_token = |token: &str, source: Source| -> Result<Tunnel, String> {
         let (account, id) = decode_token(token).ok_or_else(|| format!("the token found in {} is not a Cloudflare Tunnel token (it should be the long string from the tunnel's install command)", source.describe()))?;
