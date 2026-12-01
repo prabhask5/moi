@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the built packages in clean containers of the distributions they are for, and looks at
-# what arrived. Needs Docker; run by the release workflow.
+# what arrived. Needs Docker; run by scripts/verify-release.sh.
 #
 #   tests/e2e/package-test.sh dist/     (a directory with one amd64 .deb and one x86_64 .rpm)
 set -euo pipefail

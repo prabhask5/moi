@@ -493,12 +493,12 @@ Code: `src/migrate.rs` (plan), `src/migrate/{shadow,compare,switch}.rs`; held it
 
 One static binary per architecture (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`); every channel repackages the same GitHub Release artifacts. SemVer; breaking means config keys, Kuma message formats, state layout or CLI flags.
 
-**Release procedure** (`.github/workflows/release.yml`). Set the version in `Cargo.toml`, merge, push the tag `vX.Y.Z`.
-- `hygiene`: on a tag, fails unless the tag equals `v` + the `Cargo.toml` version, and runs `scripts/check-hygiene.sh`.
-- `build` (both targets): `cargo zigbuild --release --locked` with `MOI_GIT_SHA`; a tarball `moi-<version>-<target>.tar.gz` (binary, `README.md`, `LICENSE`, `moi.1`, `moi.service`, `completions/`); `.deb` (`cargo deb`) and `.rpm` (`cargo generate-rpm`); on a tag, a build provenance attestation over `dist/*`.
-- `verify`: `cargo package --locked` (first, while the checkout is clean); `SHA256SUMS`; `tests/e2e/install-test.sh` (installs a release, refuses a tampered one); `install.sh` against these very artifacts through `MOI_RELEASE_URL=file://…`; `tests/e2e/package-test.sh` (the deb on Ubuntu 24.04, 26.04 and Debian 13, plus the arm64 deb emulated; the rpm on Fedora).
-- Tags only, after `verify`: `release` creates the GitHub Release with every artifact, `SHA256SUMS` and GitHub's generated notes; `crates-io` runs `cargo publish --locked` and needs the `CARGO_REGISTRY_TOKEN` secret, skipping that step while the secret does not exist; the release itself still succeeds.
-- **Dry run.** The same workflow run by hand (`workflow_dispatch`) or by a pull request that touches `release.yml`, `packaging/**`, `install.sh`, the two e2e scripts or `Cargo.toml` builds, packages and verifies everything and publishes nothing. Done in place because no fork was available.
+**Release procedure** (the shared pipeline's `[[release]]` in `tests/ci.toml`). Set the version in `Cargo.toml`, merge, push the tag `vX.Y.Z`; a tag with a suffix (`vX.Y.Z-rc.1`) is a pre-release, never the latest.
+- The tag must equal `v` + the `Cargo.toml` version (`version-from`; a suffix is allowed), and `static` (hygiene included) and `unit` run first.
+- `package` (both targets, `scripts/package.sh`): `cargo zigbuild --release --locked` with `MOI_GIT_SHA`; a tarball `moi-<version>-<target>.tar.gz` (binary, `README.md`, `LICENSE`, `moi.1`, `moi.service`, `completions/`); `.deb` (`cargo deb`) and `.rpm` (`cargo generate-rpm`).
+- `verify-release` (`scripts/verify-release.sh`): `cargo package --locked` (first, while the checkout is clean); `SHA256SUMS`; `tests/e2e/install-test.sh` (installs a release, refuses a tampered one); `install.sh` against these very artifacts through `MOI_RELEASE_URL=file://…`; `tests/e2e/package-test.sh` (the deb on Ubuntu 24.04, 26.04 and Debian 13, plus the arm64 deb emulated; the rpm on Fedora).
+- Once all of that passed, the pipeline's `publish` job attests every file (build provenance), writes `SHA256SUMS` and creates the GitHub Release with GitHub's generated notes. Then `crates-io` runs `cargo publish --locked`; it publishes nothing for a pre-release (crates.io keeps a version for ever) or while the `CARGO_REGISTRY_TOKEN` secret does not exist, and the release itself still succeeds.
+- **Dry run.** A pull request that touches `packaging/**`, `install.sh`, the two e2e scripts, `scripts/package.sh`, `scripts/verify-release.sh` or `Cargo.toml` runs `package` and `verify-release`, publishing nothing.
 
 **Channels.**
 - **Two ways to install are offered to users** (README): the installer and `cargo install cestmoi`. The `.deb`/`.rpm` packages are still built, tested and attached to every release, but the README does not advertise them.
@@ -517,7 +517,7 @@ One static binary per architecture (`x86_64-unknown-linux-musl`, `aarch64-unknow
 
 **Schema.** `moi.db` carries its schema version in SQLite's `user_version`: opening applies newer migrations, each in a transaction, and refuses a database newer than the binary knows ("upgrade moi, never downgrade over existing state").
 
-Code: `.github/workflows/release.yml`, `install.sh`, `packaging/`, `build.rs`, `[package.metadata.deb]` and `[package.metadata.generate-rpm]` in `Cargo.toml`, `src/init.rs` (`PACKAGED_UNIT`), `src/state/db.rs`. Tests: `tests/packaging.rs`, `tests/e2e/install-test.sh`, `tests/e2e/package-test.sh`.
+Code: `[[release]]` and the `package`, `verify-release` and `crates-io` stages in `tests/ci.toml`, `scripts/package.sh`, `scripts/verify-release.sh`, `install.sh`, `packaging/`, `build.rs`, `[package.metadata.deb]` and `[package.metadata.generate-rpm]` in `Cargo.toml`, `src/init.rs` (`PACKAGED_UNIT`), `src/state/db.rs`. Tests: `tests/packaging.rs`, `tests/e2e/install-test.sh`, `tests/e2e/package-test.sh`.
 
 ### Performance
 
@@ -701,7 +701,7 @@ Code: `src/ssh.rs`, `src/ssh/{apply,cloudflare}.rs`, `src/checks/ssh.rs`, `src/s
 | Budgets | `scripts/budgets.sh` against `budgets.toml` (§ Performance) | CI stage `budgets` |
 | Real machines | `tests/e2e/run.sh` on Incus VMs: `old-server.sh` builds a server and backs it up, `old-extras.sh` (firewall rollback timer firing, a migration on real systemd and cron), `new-server.sh` rebuilds it elsewhere, reboot, `verify-rebuilt.sh`, `ssh-up-test.sh` (real `cloudflared` package and service, fake Cloudflare API `fake-cloudflare.py`) | CI stage `restore-e2e` (nightly, and on PRs that touch `tests/e2e/**` or the restore code) |
 | Real SSH client | `tests/e2e/ssh-client-test.sh`: the command `moi ssh connect` prints, run by another user with devbox's released client and OpenSSH through `ws-bridge.py` to a real sshd; `tests/ssh_it.rs` runs moi's probe against the same origin | CI stage `ssh-client` (nightly, and on PRs that touch it or `src/ssh*`) |
-| Packages | `tests/e2e/install-test.sh` (installer against locally served release files), `package-test.sh` (deb/rpm on Ubuntu, Debian, Fedora; arm64 deb under emulation) | `release.yml` job `verify` (on tags, and on PRs that touch packaging) |
+| Packages | `tests/e2e/install-test.sh` (installer against locally served release files), `package-test.sh` (deb/rpm on Ubuntu, Debian, Fedora; arm64 deb under emulation) | the `verify-release` stage (on tags, and on PRs that touch packaging) |
 
 `FixtureHost` (`src/host/fixture.rs`, documented in `tests/fixtures/README.md`): files from the fixture's `root/` (read-only; a test adds an overlay to write), canned command outputs keyed by command line, a fake Docker engine, a scripted network (`net` file or a handler), a fixed clock that moves only when told (`advance`) or when something "waits", a terminal that answers what the test queued. A *case* layers differences over a host. `MOI_ROOT=<fixture dir>` makes the binary itself use it (read-only unless `MOI_ROOT_OVERLAY=<dir>`); a `MOI_ROOT` that is not a fixture is an error, never a fallback to the real system. `cestmoi` is the redacted shape of the first real server and the reference for goldens; keep new situations out of it when they would disturb its goldens (use a case).
 
@@ -710,7 +710,7 @@ Reading a CI failure: `gh pr checks <n>`, then `gh api repos/prabhask5/moi/actio
 
 ## CI
 
-CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)) with the stages in `tests/ci.toml`: `static` (test locations, secrets, hygiene, rustfmt, clippy with warnings as errors, the declared minimum Rust version, links, `cargo deny`), `unit` (`cargo test`), `integration` (the `#[ignore]`d tests against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server and restic, started by `scripts/it-services.sh`), `build` (static musl binaries for both architectures with `cargo zigbuild`) and `budgets`. Nightly, and on pull requests that touch what they test: the restore end to end on two VMs, the release-readiness scan (secrets in the whole history, unused dependencies) and the SSH client test. `ci / required` gates merges into `main`, which takes squash-merged pull requests only. Releases (`release.yml`, on `v*` tags) are described in [§ Distribution](#distribution).
+CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)) with the stages in `tests/ci.toml`: `static` (test locations, secrets, hygiene, rustfmt, clippy with warnings as errors, the declared minimum Rust version, links, `cargo deny`), `unit` (`cargo test`), `integration` (the `#[ignore]`d tests against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server and restic, started by `scripts/it-services.sh`), `build` (static musl binaries for both architectures with `cargo zigbuild`) and `budgets`. Nightly, and on pull requests that touch what they test: the restore end to end on two VMs, the release-readiness scan (secrets in the whole history, unused dependencies) and the SSH client test. `ci / required` gates merges into `main`, which takes squash-merged pull requests only. Releases (`[[release]]`, on `v*` tags) are described in [§ Distribution](#distribution).
 
 ## Where things stand
 

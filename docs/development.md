@@ -34,7 +34,7 @@ MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo ru
 
 ## CI
 
-CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)); the stages are in [`tests/ci.toml`](../tests/ci.toml): `static`, `unit`, `integration`, `build` (both musl targets with `cargo zigbuild`) and `budgets` on every pull request; `restore-e2e`, `readiness` and `ssh-client` nightly, and on pull requests that touch what they test. A stage that passes on its retry is reported as flaky. The pre-push hook runs the `[quick]` list; `git push --no-verify` skips it once. Releases are `release.yml`, on `v*` tags (CLAUDE.md, Releases).
+CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)); the stages are in [`tests/ci.toml`](../tests/ci.toml): `static`, `unit`, `integration`, `build` (both musl targets with `cargo zigbuild`) and `budgets` on every pull request; `restore-e2e`, `readiness` and `ssh-client` nightly, and on pull requests that touch what they test. A stage that passes on its retry is reported as flaky. The pre-push hook runs the `[quick]` list; `git push --no-verify` skips it once. Releases are the `[[release]]` in `tests/ci.toml`, on `v*` tags: `scripts/package.sh <target>` and `scripts/verify-release.sh <dir>` are its stages, runnable here (CLAUDE.md, Releases).
 
 ## Making a change
 
