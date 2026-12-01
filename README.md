@@ -124,4 +124,4 @@ Rust stable (1.89 or newer). Tests never touch the machine they run on: every ac
 
 ## License
 
-[MIT](LICENSE) © 2026 Prabhas Kurapati
+[MIT](LICENSE) © 2026 Claude Code
