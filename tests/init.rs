@@ -1,4 +1,4 @@
-//! `moi init` and `moi uninstall` (CLAUDE.md § Config (Discovery)).
+//! `moi init` and `moi uninstall` (ARCHITECTURE.md § Config (Discovery)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

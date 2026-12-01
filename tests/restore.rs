@@ -1,5 +1,5 @@
 //! `moi restore`: the phases, the dry run, and the questions that are never answered for the owner
-//! (CLAUDE.md § Restore and verify (Restore)).
+//! (ARCHITECTURE.md § Restore and verify (Restore)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

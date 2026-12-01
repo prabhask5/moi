@@ -1,6 +1,6 @@
 //! Health checks: the engine, the built-ins and custom scripts.
 //!
-//! Spec: CLAUDE.md § Checks. A check reads the machine through `host::Host` and the Docker API and
+//! Spec: ARCHITECTURE.md § Checks. A check reads the machine through `host::Host` and the Docker API and
 //! returns a status and a message. The built-ins reproduce the messages of the legacy scripts byte for
 //! byte (`tests/parity/`). What a check must remember between runs — CPU counters, restart counts,
 //! how many runs in a row a condition has held — lives in `moi.db` and is only written by recorded runs
@@ -187,7 +187,7 @@ pub fn enabled(config: &Config) -> Vec<Arc<dyn Check>> {
     if own_edge {
         checks.push(Arc::new(services::Services { part: services::Part::Edge }));
     }
-    // the tunnel `ssh <server>` comes in by (CLAUDE.md § SSH); provider `none` has nothing of moi's to watch
+    // the tunnel `ssh <server>` comes in by (ARCHITECTURE.md § SSH); provider `none` has nothing of moi's to watch
     if config.ssh.enabled
         && config.ssh.provider == crate::config::SshProvider::Cloudflare
         && config.ssh.hostname.is_some()

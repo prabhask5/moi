@@ -1,5 +1,5 @@
 //! `moi init` and `moi uninstall`: discover what the server has and write a first configuration from
-//! it; install the one unit moi has; and take both away again (CLAUDE.md § Config (Discovery)).
+//! it; install the one unit moi has; and take both away again (ARCHITECTURE.md § Config (Discovery)).
 //!
 //! Discovery proposes, it never invents: disks, mounts and paths come from what is there; checks that
 //! need judgement (which URL means an app is healthy) are written as commented examples.

@@ -1,6 +1,6 @@
 //! The state bundle: everything needed to rebuild the server except its data — the state directory
 //! (snapshot, history, notes) and `/etc/moi` — kept in the backup's restic repository as snapshots
-//! tagged `moi-bundle` (CLAUDE.md § Bundle).
+//! tagged `moi-bundle` (ARCHITECTURE.md § Bundle).
 
 use std::path::Path;
 use std::sync::Arc;

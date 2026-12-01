@@ -120,8 +120,8 @@ scripts/ci.sh                                                        # everythin
 MOI_ROOT=tests/fixtures/hosts/minimal cargo run -- config check       # run moi against a fixture server instead of this machine
 ```
 
-Rust stable (1.89 or newer). Tests never touch the machine they run on: every access to the system goes through one trait, and the tests give it a fixture server from `tests/fixtures/hosts/`. [CLAUDE.md](CLAUDE.md) is the developer's guide: architecture, the rules, how each area behaves and why, how releases are made.
+Rust stable (1.89 or newer). Tests never touch the machine they run on: every access to the system goes through one trait, and the tests give it a fixture server from `tests/fixtures/hosts/`. [docs/development.md](docs/development.md) has setup and every command; [ARCHITECTURE.md](ARCHITECTURE.md) explains how each area works and why; [CLAUDE.md](CLAUDE.md) holds the rules and how releases are made.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) © 2026 Prabhas Kurapati

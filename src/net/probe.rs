@@ -1,5 +1,5 @@
 //! A staged HTTP probe: resolve, connect, TLS, request — each stage timed and bounded, so a failure
-//! names the stage it happened in (CLAUDE.md § Checks (Probe)). The legacy check got this from
+//! names the stage it happened in (ARCHITECTURE.md § Checks (Probe)). The legacy check got this from
 //! curl's `-w` timings; the messages are the ones it built from them.
 
 use std::io::{self, Read};

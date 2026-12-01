@@ -1,4 +1,4 @@
-//! devbox (CLAUDE.md § devbox): moi embeds devbox's library `devbox-core` and offers its host
+//! devbox (ARCHITECTURE.md § devbox): moi embeds devbox's library `devbox-core` and offers its host
 //! commands as `moi devbox …`, run through moi's own [`Host`], firewall and records — and observes
 //! devbox like any other workload (the submodules).
 //!
@@ -616,7 +616,7 @@ pub fn status_value(host: &dyn Host) -> Option<serde_json::Value> {
     setup::status(&system, &StatusOptions { paths: Paths::from_env(&system) }).ok().map(|report| report.0)
 }
 
-/// What a rebuild does (CLAUDE.md § devbox): `up` from the restored `/etc/devbox`, with no question asked
+/// What a rebuild does (ARCHITECTURE.md § devbox): `up` from the restored `/etc/devbox`, with no question asked
 /// — the configuration says what the VM is, the secrets hold the password hashes. `adopt` when the
 /// instance is there already. Returns devbox's own account of it, and its health afterwards.
 pub fn rebuild(
