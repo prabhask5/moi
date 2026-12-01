@@ -102,14 +102,14 @@ The test layers, what each proves and where it runs are in [ARCHITECTURE.md § T
 
 ## 5. Releases
 
-A release is a tag `vX.Y.Z` on `main` whose version equals `version` in `Cargo.toml` (the workflow refuses otherwise):
+A release is a tag `vX.Y.Z` on `main` whose version equals `version` in `Cargo.toml` (the pipeline refuses otherwise):
 
 ```bash
 # bump `version` in Cargo.toml (and Cargo.lock: `cargo check`), merge that PR, then on main:
 git pull --ff-only && git tag -a vX.Y.Z -m "moi X.Y.Z" && git push origin vX.Y.Z
 ```
 
-`release.yml` then builds static musl binaries for x86_64 and aarch64, packages tarballs, `.deb` and `.rpm`, verifies them (job `verify`), creates the GitHub release with `SHA256SUMS` and generated notes, and — only when the repository secret `CARGO_REGISTRY_TOKEN` exists — publishes the crate. `install.sh` installs the latest release. Details and the reasons: ARCHITECTURE.md § Distribution.
+The shared pipeline then (the `[[release]]` in `tests/ci.toml`) runs `static` and `unit`, builds static musl binaries for x86_64 and aarch64 and packages tarballs, `.deb` and `.rpm` (`scripts/package.sh`), verifies them (`scripts/verify-release.sh`), creates the GitHub release with attestations, `SHA256SUMS` and generated notes, and — for a final tag, only when the repository secret `CARGO_REGISTRY_TOKEN` exists — publishes the crate. A tag with a suffix (`vX.Y.Z-rc.1`) is a pre-release. `install.sh` installs the latest release. Details and the reasons: ARCHITECTURE.md § Distribution.
 
 ## 6. Non-goals
 

@@ -1,5 +1,5 @@
 # CI stages for the shared pipeline (github.com/prabhask5/standards, README "tests/ci.toml").
-# What each layer proves: ARCHITECTURE.md, Testing. Releases are release.yml (v* tags).
+# What each layer proves: ARCHITECTURE.md, Testing. Releases: [[release]] below, ARCHITECTURE.md § Distribution.
 version = 1
 
 [defaults]
@@ -100,3 +100,51 @@ paths = ["tests/e2e/ssh-client-test.sh", "tests/e2e/ws-bridge.py", "src/ssh.rs",
 retry = 0
 timeout = 30
 run = ["cargo build --release", "tests/e2e/ssh-client-test.sh target/release/moi"]
+
+# Releases (v* tags), and a dry run on pull requests that touch packaging: ARCHITECTURE.md § Distribution.
+[[stage]]
+name = "package"
+on = ["release"]
+paths = ["packaging/**", "install.sh", "tests/e2e/install-test.sh", "tests/e2e/package-test.sh", "Cargo.toml", "scripts/package.sh", "scripts/verify-release.sh"]
+timeout = 30
+setup = ["rust", "zig"]
+tools = ["cargo-zigbuild", "cargo-deb", "cargo-generate-rpm"]
+matrix = { target = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"] }
+env = { RUSTFLAGS = "" }
+before = ["rustup target add {matrix.target}"]
+run = "scripts/package.sh {matrix.target}"
+upload = { name = "dist-{matrix.target}", path = "dist/*" }
+
+[[stage]]
+name = "verify-release"
+on = ["release"]
+paths = ["packaging/**", "install.sh", "tests/e2e/install-test.sh", "tests/e2e/package-test.sh", "Cargo.toml", "scripts/package.sh", "scripts/verify-release.sh"]
+needs = ["package"]
+timeout = 30
+setup = ["rust", "docker"]
+download = ["dist-x86_64-unknown-linux-musl", "dist-aarch64-unknown-linux-musl"]
+env = { RUSTFLAGS = "" }
+run = [
+  # the downloads land in the checkout; cargo package wants it clean
+  'mkdir -p "$RUNNER_TEMP/dist" && for f in moi-*.tar.gz moi_*.deb moi-*.rpm; do if [ -e "$f" ]; then mv "$f" "$RUNNER_TEMP/dist/"; fi; done',
+  'scripts/verify-release.sh "$RUNNER_TEMP/dist"',
+]
+covers = ["tests/e2e/install-test.sh", "tests/e2e/package-test.sh"]
+
+# After the GitHub release: the crate, while the CARGO_REGISTRY_TOKEN secret exists, and never
+# for a pre-release (crates.io keeps a version for ever).
+[[stage]]
+name = "crates-io"
+on = ["release"]
+secrets = ["CARGO_REGISTRY_TOKEN"]
+env = { RUSTFLAGS = "" }
+run = 'if [[ $GITHUB_REF_NAME == *-* ]]; then echo "pre-release: not published"; elif [[ -z ${CARGO_REGISTRY_TOKEN:-} ]]; then echo "CARGO_REGISTRY_TOKEN is not set: not published"; else cargo publish --locked; fi'
+
+[[release]]
+tag = "v*"
+version-from = "Cargo.toml"
+stages = ["static", "unit", "package", "verify-release"]
+artifacts = ["dist-x86_64-unknown-linux-musl", "dist-aarch64-unknown-linux-musl"]
+assets = ["*.tar.gz", "*.deb", "*.rpm"]
+title = "{tag}"
+after = ["crates-io"]
