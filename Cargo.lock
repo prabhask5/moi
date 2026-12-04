@@ -374,9 +374,9 @@ dependencies = [
 
 [[package]]
 name = "devbox-core"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08c3c8768bedae881cf894d74c56ec558dd6ef03c9d785e26a26f21f9971aead"
+checksum = "26aa7600795ae38d8528651191f3a4c827e72dbff7cf1392c294a2badb5cfd5b"
 dependencies = [
  "argon2",
  "serde",
