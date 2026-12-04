@@ -38,9 +38,10 @@ Product pillars, used to break ties:
 | `moi firewall {apply,diff,status}` | The managed firewall chains: apply atomically (rolled back over SSH unless confirmed), compare, report |
 | `moi completions {bash,zsh,fish}` | Shell completion script |
 | `moi config check` | Validate config + secrets, print the effective config |
-| `moi devbox {up,down,status,doctor,connect,password}` | Set up and run a [devbox](https://github.com/prabhask5/devbox) VM through devbox's library, with moi's firewall, monitors and records |
-| `moi devbox ssh keys [add <file\|key line> [--name N] \| remove <name\|fingerprint>]` / `moi devbox ssh status` | SSH to the devbox VM (not the server): the computers paired with the gateway's SSH server, and how it stands |
-| `moi ssh {up,status,connect,authorize,confirm,down}` | SSH to the server itself from anywhere: a Cloudflare Tunnel connector as a host service, its ingress and DNS, the `ssh` check; prints the one command for a computer (devbox's `devbox-ssh` client and setup script) |
+| `moi devbox {up,down,update,status,doctor,password}` | Set up, update and run a [devbox](https://github.com/prabhask5/devbox) VM through devbox's library, with moi's firewall, monitors and records |
+| `moi devbox ssh keys [add <file\|key line> [--name N] \| remove <name\|fingerprint>]` / `moi devbox ssh status` | SSH to the devbox VM (not the server): the keys the gateway's SSH server lets in, and how it stands |
+| `moi devbox ntfy {show,test,rotate}` | Where devbox's pushes to the owner's phone go: how to subscribe, a test push, a new topic |
+| `moi ssh {up,status,connect,authorize,confirm,down}` | SSH to the server itself from anywhere: a Cloudflare Tunnel connector as a host service, its ingress and DNS, the `ssh` check; prints the one command for a computer (an SSH `Host` block whose `ProxyCommand` is Cloudflare's `cloudflared access ssh`) |
 | `moi uninstall [--purge]` | Remove moi, restore anything it replaced |
 
 Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`), `--json`, `--quiet`. Exit codes: `0` ok, `1` the command worked and found problems (check, audit, verify), `2` usage, configuration or runtime error. The clap definitions in `src/cli.rs` are the authority; `tests/cli.rs` holds every command to this table.

@@ -584,14 +584,10 @@ fn devbox(doc: &mut Doc<'_>) {
     let text = |value: &Value| value.as_str().unwrap_or("?").to_string();
     doc.heading(3, "devbox");
     doc.line(format!(
-        "The instance **{instance}** is a devbox: the owner's development machine (VS Code in the browser, coding agents, their repositories), user `{}`. It sleeps when idle and wakes when someone opens it; a gateway container on this host does the waking.",
+        "The instance **{instance}** is a devbox: the owner's development machine (VS Code in the browser, coding agents, their repositories), user `{}`. It sleeps when idle and wakes when someone opens it or logs in over SSH; the gateway, a host service on this server (`devbox-gateway.service`), does the waking.",
         text(&status["vm"]["user"])
     ));
-    doc.line(format!(
-        "- **URLs:** editor `https://{}`, agents app `https://{}`.",
-        text(&status["hosts"]["code"]),
-        text(&status["hosts"]["agents"])
-    ));
+    doc.line(format!("- **Editor:** `https://{}`.", text(&status["hosts"]["code"])));
     let ssh = &status["ssh"];
     if let Some(host) = ssh["host"].as_str() {
         let keys: Vec<String> = ssh["keys"]
@@ -601,11 +597,12 @@ fn devbox(doc: &mut Doc<'_>) {
             .map(|key| format!("{} ({} {})", text(&key["name"]), text(&key["kind"]), text(&key["fingerprint"])))
             .collect();
         doc.line(format!(
-            "- **SSH:** `ssh devbox` from a paired computer, through `https://{host}` (the gateway's SSH server, which wakes the VM). A computer is set up once with `curl -fsSL https://{host}/setup | sh`. Paired: {}. `moi devbox ssh keys` lists them, adds and removes one; `moi devbox ssh status` says how SSH stands.",
+            "- **SSH:** `ssh devbox` with plain OpenSSH to `{host}`: the gateway's own SSH server on port {} of this host, which wakes the VM; the Rex app on the phone comes the same way. Keys let in: {}. `moi devbox ssh keys` lists them, adds and removes one; `moi devbox ssh status` shows the host key computers pin.",
+            text(&status["gateway_ssh"]).trim_start_matches(':'),
             if keys.is_empty() { "none yet".to_string() } else { keys.join("; ") }
         ));
-        if ssh["routed"] == false {
-            doc.warn(format!("devbox: the SSH host `{host}` is not routed to the gateway (`moi devbox up`)"));
+        if ssh["vm_accepts_gateway"] == false {
+            doc.warn("devbox: the VM does not let the gateway's SSH key in (`moi devbox up`)".to_string());
         }
     }
     doc.line(format!(
@@ -619,12 +616,7 @@ fn devbox(doc: &mut Doc<'_>) {
         }
     ));
     if state["asked"] == true {
-        let mut now = format!(
-            "- **Now:** VM {}, gateway {} (phase {})",
-            text(&state["vm_state"]),
-            text(&state["gateway_container"]),
-            text(&state["phase"])
-        );
+        let mut now = format!("- **Now:** VM {} (gateway phase {})", text(&state["vm_state"]), text(&state["phase"]));
         let stop = &state["last_stop"];
         if let Some(at) = stop["at"].as_i64() {
             let when = crate::host::format_rfc3339(
@@ -668,17 +660,24 @@ fn devbox(doc: &mut Doc<'_>) {
         ));
     }
     doc.line(format!(
-        "- **Deployed:** gateway `{}` ({}).",
+        "- **Deployed:** release `{}`, gateway `{}`, listening on `{}` for Traefik. `moi devbox update` installs a newer release (and goes back if it fails); devbox's daily timer does the same.",
+        text(&status["release"]),
         text(&status["gateway_version"]),
-        status["gateway"]["image"].as_str().unwrap_or("its container was not found")
+        text(&status["gateway_listen"])
     ));
+    if state["update"]["ok"] == false {
+        doc.warn(format!(
+            "devbox: the last update failed: {}",
+            state["update"]["message"].as_str().unwrap_or("see `moi devbox status`")
+        ));
+    }
     match status["dotfiles"].as_str() {
         Some(repo) => doc.line(format!("- **The owner's developer context** (shell, editor and agent setup, and what agents should know about how they work) lives in the dotfiles repository `{repo}`, cloned into the VM.")),
         None => doc.line("- **The owner's developer context:** no dotfiles repository is configured (`moi devbox up --dotfiles <git url>`)."),
     }
     doc.line(format!(
-        "- **Rebuild:** the VM's disk is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the VM from it. Firewall: the gateway reaches the VM through a marked block in moi's rules file (`# devbox: begin … end`), managed by `{}`.",
+        "- **Rebuild:** the VM's disk is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `{}`.",
         text(&status["firewall"])
     ));
-    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox connect`, `moi devbox ssh keys|status`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
+    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox ssh keys|status`, `moi devbox ntfy show|test|rotate`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
 }

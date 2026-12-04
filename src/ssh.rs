@@ -24,7 +24,6 @@ use cloudflare::{Api, ApiError, Connector, Dns, Merge, Tunnel};
 /// The secrets `moi ssh up` looks for before `[ssh]` exists, and writes references to.
 pub const API_TOKEN_SECRET: &str = "cloudflare_api_token";
 pub const TUNNEL_TOKEN_SECRET: &str = "cloudflare_tunnel_token";
-const CLIENT_RELEASES: &str = "https://github.com/prabhask5/devbox/releases/download";
 
 /// What `[ssh]` says, with every default filled in.
 #[derive(Debug, Clone)]
@@ -36,7 +35,6 @@ pub struct Settings {
     pub api_token: Option<Secret>,
     pub tunnel_token: Option<Secret>,
     pub metrics: String,
-    pub client_release: String,
     pub monitor: Option<String>,
     /// Whether `[ssh]` in `moi.toml` already says all of this.
     pub recorded: bool,
@@ -60,7 +58,6 @@ pub fn settings_of(host: &dyn Host, config: &crate::config::Config) -> Option<Se
         api_token: ssh.api_token.clone(),
         tunnel_token: ssh.tunnel_token.clone(),
         metrics: ssh.metrics.clone(),
-        client_release: ssh.client_release.clone(),
         monitor: ssh.monitor.clone(),
         recorded: true,
     })
@@ -89,7 +86,6 @@ pub fn settings(host: &dyn Host, loaded: &Loaded, hostname: Option<&str>) -> Res
         api_token: secret(&ssh.api_token, API_TOKEN_SECRET),
         tunnel_token: secret(&ssh.tunnel_token, TUNNEL_TOKEN_SECRET),
         metrics: ssh.metrics.clone(),
-        client_release: ssh.client_release.clone(),
         monitor: if ssh.enabled { ssh.monitor.clone() } else { Some(crate::config::SSH_MONITOR.to_string()) },
     })
 }
@@ -562,7 +558,10 @@ fn quoted(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-/// The one command for a computer, and what to say below it.
+/// The one command for a computer, and what to say below it. The computer connects with Cloudflare's
+/// own client, `cloudflared access ssh`, as a `ProxyCommand` (ARCHITECTURE.md § SSH (The client)): the command
+/// checks it is there, pins the server's host key in a file of its own, and puts one marked `Host`
+/// block in front of `~/.ssh/config`, replacing an earlier one. Running it again changes nothing.
 pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     let key_file = "/etc/ssh/ssh_host_ed25519_key.pub";
     let key = host
@@ -573,18 +572,44 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     if host_key.len() != 2 {
         return Err(Error::Usage(format!("{key_file} is not a public key")));
     }
-    let release = &settings.client_release;
     let alias = &settings.alias;
+    let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    if !plain(alias) || !plain(&settings.user) {
+        return Err(Error::Usage(format!(
+            "`{alias}` and `{}` must be plain names (letters, digits, `.`, `_`, `-`) to go into an SSH configuration: set [ssh] alias and user",
+            settings.user
+        )));
+    }
+    let hostname = &settings.hostname;
+    let known = format!("~/.ssh/known_hosts_{alias}");
+    let (begin, end) = (format!("# >>> moi ssh {alias}"), format!("# <<< moi ssh {alias}"));
     Ok(format!(
-        "curl -fsSL {CLIENT_RELEASES}/{release}/devbox-ssh-setup.sh | sh -s -- add \\\n  --alias {alias} --url https://{} --user {} \\\n  --host-key {} --authorize-hint {}\n\n\
+        "(\n\
+         set -e\n\
+         command -v cloudflared >/dev/null || {{ echo 'First install cloudflared: brew install cloudflared (macOS), or from https://pkg.cloudflare.com (Linux).' >&2; exit 1; }}\n\
+         mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/config\n\
+         printf '%s\\n' {pin} > {known}\n\
+         {{ cat <<'EOF'\n\
+         {begin}\n\
+         Host {alias}\n\
+         \x20 HostName {hostname}\n\
+         \x20 User {user}\n\
+         \x20 ProxyCommand cloudflared access ssh --hostname %h\n\
+         \x20 UserKnownHostsFile {known}\n\
+         \x20 StrictHostKeyChecking yes\n\
+         {end}\n\
+         EOF\n\
+         sed '/^{begin}$/,/^{end}$/d' ~/.ssh/config; }} > ~/.ssh/config.moi-new\n\
+         cat ~/.ssh/config.moi-new > ~/.ssh/config && rm ~/.ssh/config.moi-new\n\
+         echo 'Done. Connect with: ssh {alias}'\n\
+         )\n\n\
          Run this on each computer (macOS or Linux) that should reach the server with `ssh {alias}`.\n\
-         It installs devbox's client `devbox-ssh` and writes one block of SSH configuration; both come from\n\
-         devbox's release {release}. The same script with `remove --alias {alias}` undoes it.\n\
-         If the computer's key is not allowed yet, the script prints it: on the server, run `sudo moi ssh authorize '<that line>'`.\n",
-        settings.hostname,
-        settings.user,
-        quoted(&host_key.join(" ")),
-        quoted("On the server, run: sudo moi ssh authorize"),
+         It needs Cloudflare's `cloudflared` there, which carries SSH through the tunnel (`cloudflared access ssh`),\n\
+         and writes one block at the top of ~/.ssh/config and the server's host key to {known}, so the first\n\
+         connection already checks it. Undo: delete that block and {known}.\n\
+         If the computer's key is not allowed yet: on the server, run `sudo moi ssh authorize '<the line of ~/.ssh/id_ed25519.pub>'`.\n",
+        pin = quoted(&format!("{hostname} {}", host_key.join(" "))),
+        user = settings.user,
     ))
 }
 

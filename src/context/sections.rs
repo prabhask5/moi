@@ -937,13 +937,11 @@ fn ssh_access(doc: &mut Doc<'_>) {
     if let Some(name) = devbox["instance"].as_str() {
         let listen = devbox["gateway_ssh"].as_str().unwrap_or(":2222").trim_start_matches(':').to_string();
         let public = match devbox["ssh"]["host"].as_str() {
-            Some(host) => {
-                format!("`https://{host}`, where a computer is paired once (`moi devbox connect` prints the command)")
-            }
-            None => "its own public host (`moi devbox connect`)".to_string(),
+            Some(host) => format!("`{host}`"),
+            None => "its own public host".to_string(),
         };
         doc.line(format!(
-            "- **devbox (`{name}`):** `ssh devbox` from a paired computer — through devbox's own gateway at {public}, which wakes the VM; on this server itself the same SSH server listens on port {listen} of the loopback. That path is devbox's (`moi devbox ssh keys|status`); `moi ssh` is only the way to this server."
+            "- **devbox (`{name}`):** `ssh devbox` with plain OpenSSH — to {public}, devbox's own gateway, whose SSH server listens on port {listen} of this host and wakes the VM. That path is devbox's (`moi devbox ssh keys|status`); `moi ssh` is only the way to this server, and stays the way in when the gateway is down."
         ));
     }
     for instance in &instances {

@@ -134,7 +134,7 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum DevboxCommand {
-    /// Set up or adopt the VM, the gateway's config, routing and the firewall rule
+    /// Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors
     Up(Box<DevboxUpArgs>),
     /// Undo routing, firewall and config changes, restoring what was there
     Down {
@@ -151,16 +151,29 @@ pub enum DevboxCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Show the VM, gateway, routing, hub and health on one screen
+    /// Install the newest release of devbox, set it up, and go back if that fails
+    Update {
+        /// Install this release (a tag such as v2.3.0) instead of the newest, or go back to it
+        #[arg(long, value_name = "TAG")]
+        release: Option<String>,
+        /// Show what would be done and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Do not ask before updating
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Show the VM, gateway, release, routing and health on one screen
     Status,
     /// Run every check and print the fix for each failure
     Doctor,
-    /// Print the URLs, the command that sets a computer up for SSH, and how to install the phone app
-    Connect,
-    /// SSH to the devbox VM: the computers that may log in, and how it stands (this server itself: `moi ssh`)
+    /// SSH to the devbox VM: the keys that may log in, and how it stands (this server itself: `moi ssh`)
     #[command(subcommand)]
     Ssh(DevboxSshCommand),
-    /// Rotate a password
+    /// Where pushes to your phone go: how to subscribe, a test push, a new topic
+    #[command(subcommand)]
+    Ntfy(DevboxNtfyCommand),
+    /// Rotate the password that wakes the VM
     Password {
         /// Which password to rotate
         which: DevboxPassword,
@@ -172,18 +185,18 @@ pub enum DevboxCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum DevboxSshCommand {
-    /// List the paired keys, add one or remove one
+    /// List the keys that are let in, add one or remove one
     Keys {
         #[command(subcommand)]
         action: Option<DevboxKeysAction>,
     },
-    /// The SSH host, its route, the gateway's host key and what sets a computer up
+    /// The SSH host, the gateway's host key and whether the VM lets the gateway in
     Status,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum DevboxKeysAction {
-    /// Let a key in without pairing: a public key line, or a file that holds one
+    /// Let a key in: a public key line, or a file that holds one
     Add {
         /// The key, or the file
         key: String,
@@ -198,12 +211,20 @@ pub enum DevboxKeysAction {
     },
 }
 
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub enum DevboxNtfyCommand {
+    /// How to subscribe your phone
+    Show,
+    /// Send a test push
+    Test,
+    /// Make a new topic, for when the old one got out
+    Rotate,
+}
+
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum DevboxPassword {
     /// The password that wakes the VM
     Wake,
-    /// The agents app password
-    App,
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
@@ -220,18 +241,17 @@ pub enum DevboxTokenSource {
     Env,
 }
 
-/// The flags of `devbox up` (the firewall is always moi's here, so `--firewall` is not among them).
+/// The flags of `devbox up`, but for `--firewall` and `--kuma-monitor`: the firewall is always moi's
+/// here, and so is the health monitor (`[devbox] monitor`).
+#[allow(clippy::struct_excessive_bools)] // one for each switch of `devbox up`
 #[derive(Debug, Args)]
 pub struct DevboxUpArgs {
-    /// The domain: the editor is at code.<domain>, the agents app at agents.<domain>
+    /// The domain: the editor is at code.<domain>, SSH at devbox.<domain>
     #[arg(long)]
     pub domain: Option<String>,
     /// The editor's host, when it is not code.<domain>
     #[arg(long, value_name = "HOST")]
     pub code_host: Option<String>,
-    /// The agents app's host, when it is not agents.<domain>
-    #[arg(long, value_name = "HOST")]
-    pub agents_host: Option<String>,
     /// The SSH host, when it is not devbox.<domain>
     #[arg(long, value_name = "HOST")]
     pub ssh_host: Option<String>,
@@ -271,6 +291,21 @@ pub struct DevboxUpArgs {
     /// The Traefik dynamic configuration file to write
     #[arg(long, value_name = "PATH")]
     pub traefik_file: Option<PathBuf>,
+    /// The Docker network Traefik is on [default: dokploy-network, with Dokploy]
+    #[arg(long, value_name = "NAME")]
+    pub traefik_network: Option<String>,
+    /// An Uptime Kuma push monitor's URL, which every update reports to [default: moi's `[devbox] updates_monitor`]
+    #[arg(long, value_name = "URL")]
+    pub kuma_updates_url: Option<String>,
+    /// The ntfy server pushes to your phone go through [default: ntfy.sh]
+    #[arg(long, value_name = "URL")]
+    pub ntfy_url: Option<String>,
+    /// The ntfy topic [default: a new unguessable one]
+    #[arg(long, value_name = "TOPIC")]
+    pub ntfy_topic: Option<String>,
+    /// A file with an access token for the ntfy server, when it wants one
+    #[arg(long, value_name = "FILE")]
+    pub ntfy_token_file: Option<PathBuf>,
     /// Give the VM this host's GitHub token: from gh, or from the environment
     #[arg(long, value_name = "SOURCE")]
     pub github_token_from: Option<DevboxTokenSource>,
@@ -280,12 +315,13 @@ pub struct DevboxUpArgs {
     /// A file with the password that wakes the VM
     #[arg(long, value_name = "FILE")]
     pub wake_password_file: Option<PathBuf>,
-    /// A file with the password of the agents app
-    #[arg(long, value_name = "FILE")]
-    pub app_password_file: Option<PathBuf>,
-    /// A directory with devbox-hub and devbox built for the VM, instead of a release
+    /// A directory with devbox built for the VM, instead of a release
     #[arg(long, value_name = "DIR")]
     pub binaries: Option<PathBuf>,
+    /// Leave a sleeping VM asleep when all it lacks is this host's new release; the gateway
+    /// brings that in when it next wakes (what `devbox update` runs)
+    #[arg(long, hide = true)]
+    pub keep_asleep: bool,
     /// The release to install into the VM [default: the latest]
     #[arg(long, value_name = "TAG")]
     pub release: Option<String>,
@@ -1934,9 +1970,105 @@ fn migrate_finish(cli: &Cli, now: bool, host: Arc<dyn Host>, out: &mut dyn Write
     Ok(())
 }
 
+/// The adopt, create and update steps of the monitors `keep` picks, from what Kuma has.
+fn devbox_monitor_steps(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    state: &StateDir,
+    db: &crate::state::db::Db,
+    inventory: &crate::monitors::Inventory,
+    keep: &dyn Fn(&str) -> bool,
+) -> Result<Vec<crate::monitors::Step>, Error> {
+    use crate::monitors::{self, Action, Options};
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let options = Options { update: true, prune: false };
+    let plan = monitors::plan_for(host.as_ref(), config, &docker, state, db, inventory, options)?;
+    Ok(plan
+        .steps
+        .into_iter()
+        .filter(|s| {
+            s.owner.as_deref().is_some_and(keep) && matches!(s.action, Action::Adopt | Action::Create | Action::Update)
+        })
+        .collect())
+}
+
+/// Shows the steps of `keep`'s monitors and carries them out with a Kuma login: running
+/// `moi devbox up` is asking for them.
+fn devbox_monitors(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    state: &StateDir,
+    keep: &dyn Fn(&str) -> bool,
+    out: &mut dyn Write,
+) {
+    use crate::monitors;
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let steps = monitors::local_inventory(host.as_ref(), config, &docker)
+        .and_then(|inventory| devbox_monitor_steps(host, config, state, &db, &inventory, keep))
+        .unwrap_or_default();
+    for step in &steps {
+        let _ = writeln!(out, "moi: monitor \"{}\": {} ({})", step.monitor, step.action.as_str(), step.detail);
+    }
+    if steps.is_empty() {
+        return;
+    }
+    let applied = monitors::connect(host, config).and_then(|mut kuma| {
+        let inventory = kuma.inventory().map_err(Error::Monitors)?;
+        let steps = devbox_monitor_steps(host, config, state, &db, &inventory, keep)?;
+        let plan = monitors::Plan { steps, warnings: Vec::new() };
+        monitors::apply::apply(host, config, &docker, &db, &mut kuma, &plan, &inventory)
+    });
+    let _ = match applied {
+        Ok(report) if report.failed.is_empty() => writeln!(out, "moi: monitor done ({})", report.summary()),
+        Ok(report) => writeln!(
+            out,
+            "moi: monitor not changed: {}",
+            report.failed.iter().map(|f| f.error.clone()).collect::<Vec<_>>().join("; ")
+        ),
+        Err(e) => writeln!(
+            out,
+            "moi: monitor not changed ({e}): `moi monitors sync --update` does it once Kuma can be reached"
+        ),
+    };
+}
+
+/// The push URL of the "Devbox updates" monitor, for `devbox.toml`: bound already, or found by its
+/// name in Kuma's own database; with `create`, made in Kuma when there is none.
+fn devbox_updates_url(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    state: &StateDir,
+    create: bool,
+    out: &mut dyn Write,
+) -> Option<String> {
+    use crate::monitors::{self, DEVBOX_UPDATES, Kind};
+    let name = config.devbox.updates_monitor.as_ref().filter(|_| config.monitors.kuma.enabled)?;
+    let db = state.open_db(host.as_ref()).ok()?;
+    if let Some(url) = monitors::bound_push_url(config, &db, DEVBOX_UPDATES) {
+        return Some(url);
+    }
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let found = monitors::local_inventory(host.as_ref(), config, &docker).ok().and_then(|inventory| {
+        inventory
+            .monitors
+            .iter()
+            .find(|m| m.name == *name && m.kind == Kind::Push.as_str())
+            .and_then(|m| m.push_token.clone())
+    });
+    if let Some(token) = found {
+        return monitors::push_url(config, &token);
+    }
+    if !create {
+        return None;
+    }
+    devbox_monitors(host, config, state, &|owner| owner == DEVBOX_UPDATES, out);
+    monitors::bound_push_url(config, &db, DEVBOX_UPDATES)
+}
+
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
-    use devbox_core::setup::{Routing, UpOptions};
+    use devbox_core::setup::{Routing, SecretString, UpOptions};
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if loaded.config.devbox.enabled == Some(false) {
         return Err(Error::Usage(
@@ -1946,12 +2078,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     // nothing set up yet: only `up` makes sense, and says what it would do
     if !matches!(command, DevboxCommand::Up(_)) && !host.exists(Path::new(devbox::CONFIG)) {
         return Err(Error::Usage(format!(
-            "devbox is not set up on this server (no {}).\n`moi devbox up --domain <your domain> --dry-run` shows what setting it up would do: an Incus VM that sleeps when idle, VS Code and an agents app in the browser — see https://github.com/prabhask5/devbox",
+            "devbox is not set up on this server (no {}).\n`moi devbox up --domain <your domain> --dry-run` shows what setting it up would do: an Incus VM that sleeps when idle, VS Code in the browser and `ssh devbox` — see https://github.com/prabhask5/devbox",
             devbox::CONFIG
         )));
     }
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     let cx = devbox::Cx { host: &host, config: &loaded.config, state: &state };
+    // what `up` sets up is devbox, also before /etc/devbox/devbox.toml says so
+    let mut on = loaded.config.clone();
+    on.devbox.enabled = Some(true);
     let json = cli.json;
     let done = match command {
         DevboxCommand::Up(args) => {
@@ -1959,7 +2094,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             let options = UpOptions {
                 domain: args.domain.clone(),
                 code_host: args.code_host.clone(),
-                agents_host: args.agents_host.clone(),
                 ssh_host: args.ssh_host.clone(),
                 instance: args.instance.clone(),
                 adopt: args.adopt,
@@ -1976,7 +2110,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                     DevboxRouting::None => Routing::None,
                 }),
                 traefik_file: args.traefik_file.clone(),
+                traefik_network: args.traefik_network.clone(),
+                kuma_updates_url: args.kuma_updates_url.clone(),
+                ntfy_url: args.ntfy_url.clone(),
+                ntfy_topic: args.ntfy_topic.clone().map(SecretString::new),
                 github_token: args.github_token_from.is_some(),
+                keep_asleep: args.keep_asleep,
                 ssh_keys: args.ssh_keys.clone(),
                 binaries: args.binaries.clone(),
                 release: args.release.clone(),
@@ -1985,19 +2124,23 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             let up = devbox::UpArgs {
                 options,
                 wake_password_file: args.wake_password_file.clone(),
-                app_password_file: args.app_password_file.clone(),
+                ntfy_token_file: args.ntfy_token_file.clone(),
                 dry_run: args.dry_run,
                 yes: args.yes,
             };
-            devbox::up(&cx, &up, out)?
+            let mut updates = |create: bool, out: &mut dyn Write| devbox_updates_url(&host, &on, &state, create, out);
+            devbox::up(&cx, &up, &mut updates, out)?
         }
         DevboxCommand::Down { destroy, dry_run, yes, keep_vm: _ } => {
             state.ensure(host.as_ref())?;
             devbox::down(&cx, *destroy, *dry_run, *yes, out)?
         }
+        DevboxCommand::Update { release, dry_run, yes } => {
+            state.ensure(host.as_ref())?;
+            devbox::update(&cx, release.clone(), (*dry_run, *yes, json), out)?
+        }
         DevboxCommand::Status => devbox::status(host.as_ref(), json, out)?,
         DevboxCommand::Doctor => devbox::doctor(host.as_ref(), json, out)?,
-        DevboxCommand::Connect => devbox::connect(host.as_ref(), out)?,
         DevboxCommand::Ssh(DevboxSshCommand::Status) => devbox::ssh_status(host.as_ref(), json, out)?,
         DevboxCommand::Ssh(DevboxSshCommand::Keys { action }) => {
             let change = match action {
@@ -2007,58 +2150,22 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             };
             devbox::ssh_keys(host.as_ref(), &change, json, out)?
         }
-        DevboxCommand::Password { which, password_file } => {
-            devbox::password(&cx, matches!(which, DevboxPassword::App), password_file.as_ref(), out)?
+        DevboxCommand::Ntfy(what) => {
+            let what = match what {
+                DevboxNtfyCommand::Show => devbox::Ntfy::Show,
+                DevboxNtfyCommand::Test => devbox::Ntfy::Test,
+                DevboxNtfyCommand::Rotate => devbox::Ntfy::Rotate,
+            };
+            devbox::ntfy(host.as_ref(), what, json, out)?
+        }
+        DevboxCommand::Password { which: DevboxPassword::Wake, password_file } => {
+            devbox::password(&cx, password_file.as_ref(), out)?
         }
     };
-    // the health monitor: adopted by name, pointed at the health URL — shown, then done, because
-    // running `moi devbox up` is asking for it
-    if matches!(command, DevboxCommand::Up(args) if !args.dry_run)
-        && loaded.config.monitors.kuma.enabled
-        && loaded.config.devbox.monitor.is_some()
-    {
-        use crate::monitors::{self, Action, Options};
-        let docker = crate::docker::Docker::new(Arc::clone(&host));
-        let options = Options { update: true, prune: false };
-        let mine = |plan: &monitors::Plan| -> Vec<monitors::Step> {
-            plan.steps
-                .iter()
-                .filter(|s| {
-                    s.owner.as_deref() == Some("devbox")
-                        && matches!(s.action, Action::Adopt | Action::Create | Action::Update)
-                })
-                .cloned()
-                .collect()
-        };
-        let db = state.open_db(host.as_ref())?;
-        let planned = monitors::local_inventory(host.as_ref(), &loaded.config, &docker).and_then(|inventory| {
-            monitors::plan_for(host.as_ref(), &loaded.config, &docker, &state, &db, &inventory, options)
-        });
-        let steps = planned.as_ref().map(mine).unwrap_or_default();
-        for step in &steps {
-            let _ = writeln!(out, "moi: monitor \"{}\": {} ({})", step.monitor, step.action.as_str(), step.detail);
-        }
-        if !steps.is_empty() {
-            let applied = monitors::connect(&host, &loaded.config).and_then(|mut kuma| {
-                let inventory = kuma.inventory().map_err(Error::Monitors)?;
-                let plan =
-                    monitors::plan_for(host.as_ref(), &loaded.config, &docker, &state, &db, &inventory, options)?;
-                let plan = monitors::Plan { steps: mine(&plan), warnings: Vec::new() };
-                monitors::apply::apply(&host, &loaded.config, &docker, &db, &mut kuma, &plan, &inventory)
-            });
-            let _ = match applied {
-                Ok(report) if report.failed.is_empty() => writeln!(out, "moi: monitor done ({})", report.summary()),
-                Ok(report) => writeln!(
-                    out,
-                    "moi: monitor not changed: {}",
-                    report.failed.iter().map(|f| f.error.clone()).collect::<Vec<_>>().join("; ")
-                ),
-                Err(e) => writeln!(
-                    out,
-                    "moi: monitor not changed ({e}): `moi monitors sync --update` does it once Kuma can be reached"
-                ),
-            };
-        }
+    // the monitors: adopted by name, pointed at the health URL — shown, then done, because running
+    // `moi devbox up` is asking for them
+    if matches!(command, DevboxCommand::Up(args) if !args.dry_run) && loaded.config.monitors.kuma.enabled {
+        devbox_monitors(&host, &on, &state, &|owner| owner.starts_with("devbox"), out);
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file

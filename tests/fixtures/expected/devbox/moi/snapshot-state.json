@@ -1,7 +1,6 @@
 {
   "asked": true,
   "doctor_failures": [],
-  "gateway_container": "running",
   "health": "ok",
   "last_stop": {
     "at": 1789990000000,
@@ -13,5 +12,11 @@
   "memory_saved": false,
   "phase": "idle",
   "problems": [],
+  "ssh_logins": {
+    "banned": 1,
+    "bans": 2,
+    "failures": 14
+  },
+  "update": null,
   "vm_state": "running"
 }

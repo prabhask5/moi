@@ -412,9 +412,59 @@ fn connect_prints_the_one_command_for_a_computer() {
     let (code, out) = s.moi(&["ssh", "connect"]);
     assert_eq!(code, 0, "{out}");
     common::assert_golden(&golden("connect.txt"), &out);
-    // only public values, and the release this version was tested with
-    assert!(out.starts_with("curl -fsSL https://github.com/prabhask5/devbox/releases/download/ssh-v0.1.0/devbox-ssh-setup.sh | sh -s -- add \\\n  --alias cestmoi --url https://ssh.example.com --user owner \\\n  --host-key 'ssh-ed25519 AAAAC3"), "{out}");
+    // only public values; the computer's client is Cloudflare's own
+    assert!(out.contains("\nHost cestmoi\n  HostName ssh.example.com\n  User owner\n  ProxyCommand cloudflared access ssh --hostname %h\n  UserKnownHostsFile ~/.ssh/known_hosts_cestmoi\n  StrictHostKeyChecking yes\n"), "{out}");
+    assert!(out.contains("printf '%s\\n' 'ssh.example.com ssh-ed25519 AAAAC3"), "{out}");
     assert!(!out.contains("root@server") && !out.contains("FAKEcloudflare"), "{out}");
+
+    // what it does on a computer: run with a home of its own (in the test's scratch directory) and
+    // a stand-in for cloudflared; a ~/.ssh/config that is a link stays one, and a second run
+    // changes nothing
+    let command = out.split("\n\n").next().unwrap().to_string();
+    let home = common::scratch("ssh-connect-home");
+    let bin = home.join("bin");
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("cloudflared"), "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(bin.join("cloudflared"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(home.join("dotfiles-ssh-config"), "Host *\n  ServerAliveInterval 30\n").unwrap();
+    std::os::unix::fs::symlink(home.join("dotfiles-ssh-config"), home.join(".ssh/config")).unwrap();
+    let run = || {
+        let done = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&command)
+            .env("HOME", &home)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        String::from_utf8(done.stdout).unwrap()
+    };
+    assert_eq!(run(), "Done. Connect with: ssh cestmoi\n");
+    let first = std::fs::read_to_string(home.join(".ssh/config")).unwrap();
+    assert!(
+        first.starts_with("# >>> moi ssh cestmoi\nHost cestmoi\n")
+            && first.ends_with("# <<< moi ssh cestmoi\nHost *\n  ServerAliveInterval 30\n"),
+        "{first}"
+    );
+    assert!(std::fs::symlink_metadata(home.join(".ssh/config")).unwrap().file_type().is_symlink());
+    let pinned = std::fs::read_to_string(home.join(".ssh/known_hosts_cestmoi")).unwrap();
+    assert!(pinned.starts_with("ssh.example.com ssh-ed25519 AAAAC3") && pinned.lines().count() == 1, "{pinned}");
+    run();
+    assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), first);
+    assert!(!home.join(".ssh/config.moi-new").exists());
+    // without cloudflared: it says what to install and writes nothing (the subshell ends, not the terminal)
+    let bare = common::scratch("ssh-connect-bare");
+    let done = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("{command}\necho still-here"))
+        .env("HOME", &bare)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&done.stderr).contains("First install cloudflared"), "{done:?}");
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "still-here\n");
+    assert!(!bare.join(".ssh").exists());
 }
 
 #[test]
@@ -559,7 +609,7 @@ fn up_on_a_fresh_host_installs_the_connector_adds_rule_and_record_and_down_puts_
     let config = s.read("/etc/moi/moi.toml");
     assert!(config.starts_with(&config_before), "what was in moi.toml is untouched");
     assert!(
-        config.ends_with("# >>> moi ssh up (managed block: `moi ssh down` removes it)\n[ssh]\nprovider = \"cloudflare\"\nhostname = \"ssh.example.com\"\nalias = \"myserver\"\nuser = \"owner\"\napi_token = \"secret:cloudflare_api_token\"\ntunnel_token = \"secret:cloudflare_tunnel_token\"\nmetrics = \"127.0.0.1:20241\"\nclient_release = \"ssh-v0.1.0\"\nmonitor = \"SSH tunnel\"\n# <<< moi ssh up\n"),
+        config.ends_with("# >>> moi ssh up (managed block: `moi ssh down` removes it)\n[ssh]\nprovider = \"cloudflare\"\nhostname = \"ssh.example.com\"\nalias = \"myserver\"\nuser = \"owner\"\napi_token = \"secret:cloudflare_api_token\"\ntunnel_token = \"secret:cloudflare_tunnel_token\"\nmetrics = \"127.0.0.1:20241\"\nmonitor = \"SSH tunnel\"\n# <<< moi ssh up\n"),
         "{config}"
     );
     assert_eq!(s.moi(&["config", "check", "--quiet"]).0, 0, "the configuration it wrote loads");

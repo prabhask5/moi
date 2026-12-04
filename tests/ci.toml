@@ -92,7 +92,7 @@ run = [
   "cargo machete",
 ]
 
-# The command `moi ssh connect` prints, run for real with OpenSSH, devbox-ssh and a WebSocket origin.
+# The command `moi ssh connect` prints, run for real with OpenSSH, cloudflared and a WebSocket origin.
 [[stage]]
 name = "ssh-client"
 on = ["nightly"]

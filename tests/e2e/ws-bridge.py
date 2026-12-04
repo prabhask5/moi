@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A stand-in for a tunnel's SSH origin: a WebSocket server (TLS) that carries a TCP byte stream in
-binary messages, both ways — what Cloudflare Tunnel's `ssh://` ingress speaks and what devbox-ssh and
+binary messages, both ways — what Cloudflare Tunnel's `ssh://` ingress speaks and what cloudflared and
 moi's own probe expect. Uses the `websockets` library, an implementation neither of them shares.
 
     ws-bridge.py CERT KEY LISTEN_PORT TARGET_PORT
