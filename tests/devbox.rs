@@ -1,5 +1,5 @@
 //! `moi devbox`: devbox's host commands through moi's own host, firewall and records
-//! (CLAUDE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
+//! (ARCHITECTURE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
 //! fakes (`devbox_core::fake`), put behind a moi fixture host; what is printed is compared with
 //! devbox's golden files, copied from its `tests/fixtures/setup/` at devbox-core 0.3.0 into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]

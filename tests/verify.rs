@@ -1,4 +1,4 @@
-//! `moi verify`, expectations and the verification after every boot (CLAUDE.md § Restore and verify (Verify)).
+//! `moi verify`, expectations and the verification after every boot (ARCHITECTURE.md § Restore and verify (Verify)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

@@ -575,7 +575,7 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
     }
 }
 
-/// The devbox block (CLAUDE.md § devbox): what the VM is for, how it is reached, how it sleeps and how it is.
+/// The devbox block (ARCHITECTURE.md § devbox): what the VM is for, how it is reached, how it sleeps and how it is.
 fn devbox(doc: &mut Doc<'_>) {
     let v = doc.view;
     let status = v.json("devbox/status.json");

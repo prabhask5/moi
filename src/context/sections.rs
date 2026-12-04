@@ -868,7 +868,7 @@ pub(super) fn users(doc: &mut Doc<'_>) {
     ssh_access(doc);
 }
 
-/// How the server is reached from outside (CLAUDE.md § SSH (Records)): from what the `ssh` collector recorded.
+/// How the server is reached from outside (ARCHITECTURE.md § SSH (Records)): from what the `ssh` collector recorded.
 fn ssh_access(doc: &mut Doc<'_>) {
     let access = doc.view.json("ssh/access.json");
     let (Some(hostname), Some(alias)) = (access["hostname"].as_str(), access["alias"].as_str()) else { return };

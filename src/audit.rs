@@ -1,6 +1,6 @@
 //! Audit: what would be lost or forgotten — on a reboot, in a rebuild, by the backup.
 //!
-//! Spec: CLAUDE.md § Audit. Read-only. Works from the last snapshot plus a few live facts a
+//! Spec: ARCHITECTURE.md § Audit. Read-only. Works from the last snapshot plus a few live facts a
 //! snapshot does not hold (directory sizes, bytes written inside containers, image digests, package
 //! ownership). Findings are data ([`Audit`]); `audit.md`, the context file's attention list and
 //! `--json` are renderings of it.

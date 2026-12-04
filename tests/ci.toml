@@ -1,0 +1,150 @@
+# CI stages for the shared pipeline (github.com/prabhask5/standards, README "tests/ci.toml").
+# What each layer proves: ARCHITECTURE.md, Testing. Releases: [[release]] below, ARCHITECTURE.md § Distribution.
+version = 1
+
+[defaults]
+setup = ["rust"]
+env = { CARGO_TERM_COLOR = "always", CARGO_INCREMENTAL = "0", RUSTFLAGS = "-D warnings" }
+
+[quick]
+run = ["scripts/check-tests-location.sh", "scripts/check-hygiene.sh", "cargo fmt --all -- --check", "python3 scripts/check-links.py"]
+
+[[stage]]
+name = "static"
+retry = 0
+tools = ["cargo-deny@0.22.1"]
+run = [
+  "scripts/check-tests-location.sh",
+  "scripts/check-secrets.sh",
+  "scripts/check-hygiene.sh",
+  "cargo fmt --all -- --check",
+  "cargo clippy --all-targets --all-features -- -D warnings",
+  # the declared minimum Rust version builds
+  'msrv=$(sed -n "s/^rust-version = \"\(.*\)\"/\1/p" Cargo.toml) && rustup toolchain install "$msrv" --profile minimal --no-self-update && RUSTFLAGS="" cargo "+$msrv" check --locked',
+  "python3 scripts/check-links.py",
+  "cargo deny check",
+]
+
+[[stage]]
+name = "unit"
+run = "cargo test --all-features"
+covers = ["tests/*.rs"]
+
+# The #[ignore]d tests, against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server and restic.
+[[stage]]
+name = "integration"
+timeout = 30
+setup = ["rust", "docker"]
+apt = ["restic"]
+before = ["scripts/it-services.sh up"]
+run = 'eval "$(scripts/it-services.sh env)" && cargo test --all-features -- --ignored'
+on-failure = ["docker ps -a --filter name=moi-it-", "for c in $(docker ps -aq --filter name=moi-it-); do docker logs --tail 40 \"$c\" 2>&1; done"]
+covers = ["tests/*_it.rs", "tests/monitors_sync.rs", "tests/share.rs", "tests/firewall.rs"]
+
+[[stage]]
+name = "build"
+timeout = 30
+setup = ["rust", "zig"]
+tools = ["cargo-zigbuild"]
+matrix = { target = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"] }
+before = ["rustup target add {matrix.target}"]
+run = [
+  "cargo zigbuild --release --target {matrix.target}",
+  # the binary for this machine's architecture is static and runs
+  'if [[ {matrix.target} == x86_64-* ]]; then file target/{matrix.target}/release/moi && target/{matrix.target}/release/moi --version; fi',
+]
+
+[[stage]]
+name = "budgets"
+run = "scripts/budgets.sh"
+
+# Nightly, and on pull requests that touch what they test.
+# ARCHITECTURE.md § Restore and verify: a server is built in a VM, backed up, rebuilt on a second VM
+# with `moi restore`, rebooted and verified.
+[[stage]]
+name = "restore-e2e"
+on = ["nightly"]
+paths = ["tests/e2e/**", "Cargo.toml", "src/restore.rs", "src/restore/**"]
+retry = 0
+timeout = 60
+setup = ["rust", "zig"]
+tools = ["cargo-zigbuild"]
+before = [
+  "rustup target add x86_64-unknown-linux-musl",
+  # let the runner use KVM
+  "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm",
+]
+run = [
+  "cargo zigbuild --release --target x86_64-unknown-linux-musl",
+  "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi",
+]
+
+# Release readiness: no secret anywhere in the history, no dependency that nothing uses.
+[[stage]]
+name = "readiness"
+on = ["nightly"]
+paths = [".gitleaks.toml", "Cargo.toml"]
+retry = 0
+fetch-depth = 0
+tools = ["cargo-machete"]
+run = [
+  'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest detect --source /repo --config /repo/.gitleaks.toml --redact --no-banner --verbose',
+  "cargo machete",
+]
+
+# The command `moi ssh connect` prints, run for real with OpenSSH, cloudflared and a WebSocket origin.
+[[stage]]
+name = "ssh-client"
+on = ["nightly"]
+paths = ["tests/e2e/ssh-client-test.sh", "tests/e2e/ws-bridge.py", "src/ssh.rs", "src/ssh/**"]
+retry = 0
+timeout = 30
+run = ["cargo build --release", "tests/e2e/ssh-client-test.sh target/release/moi"]
+
+# Releases (v* tags), and a dry run on pull requests that touch packaging: ARCHITECTURE.md § Distribution.
+[[stage]]
+name = "package"
+on = ["release"]
+paths = ["packaging/**", "install.sh", "tests/e2e/install-test.sh", "tests/e2e/package-test.sh", "Cargo.toml", "scripts/package.sh", "scripts/verify-release.sh"]
+timeout = 30
+setup = ["rust", "zig"]
+tools = ["cargo-zigbuild", "cargo-deb", "cargo-generate-rpm"]
+matrix = { target = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"] }
+env = { RUSTFLAGS = "" }
+before = ["rustup target add {matrix.target}"]
+run = "scripts/package.sh {matrix.target}"
+upload = { name = "dist-{matrix.target}", path = "dist/*" }
+
+[[stage]]
+name = "verify-release"
+on = ["release"]
+paths = ["packaging/**", "install.sh", "tests/e2e/install-test.sh", "tests/e2e/package-test.sh", "Cargo.toml", "scripts/package.sh", "scripts/verify-release.sh"]
+needs = ["package"]
+timeout = 30
+setup = ["rust", "docker"]
+download = ["dist-x86_64-unknown-linux-musl", "dist-aarch64-unknown-linux-musl"]
+env = { RUSTFLAGS = "" }
+run = [
+  # the downloads land in the checkout; cargo package wants it clean
+  'mkdir -p "$RUNNER_TEMP/dist" && for f in moi-*.tar.gz moi_*.deb moi-*.rpm; do if [ -e "$f" ]; then mv "$f" "$RUNNER_TEMP/dist/"; fi; done',
+  'scripts/verify-release.sh "$RUNNER_TEMP/dist"',
+]
+covers = ["tests/e2e/install-test.sh", "tests/e2e/package-test.sh"]
+
+# After the GitHub release: the crate, while the CARGO_REGISTRY_TOKEN secret exists, and never
+# for a pre-release (crates.io keeps a version for ever).
+[[stage]]
+name = "crates-io"
+on = ["release"]
+secrets = ["CARGO_REGISTRY_TOKEN"]
+env = { RUSTFLAGS = "" }
+run = 'if [[ $GITHUB_REF_NAME == *-* ]]; then echo "pre-release: not published"; elif [[ -z ${CARGO_REGISTRY_TOKEN:-} ]]; then echo "CARGO_REGISTRY_TOKEN is not set: not published"; else cargo publish --locked; fi'
+
+[[release]]
+tag = "v*"
+version-from = "Cargo.toml"
+stages = ["static", "unit", "package", "verify-release"]
+artifacts = ["dist-x86_64-unknown-linux-musl", "dist-aarch64-unknown-linux-musl"]
+assets = ["*.tar.gz", "*.deb", "*.rpm"]
+title = "{tag}"
+after = ["crates-io"]

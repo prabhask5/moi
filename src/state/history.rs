@@ -1,7 +1,7 @@
 //! The state dir as a git repository: one commit per snapshot that changed something, written with
 //! gitoxide (no `git` binary).
 //!
-//! Spec: CLAUDE.md § Snapshot (History). Only `snapshot/`, `NOTES.md` and `.gitignore` are committed.
+//! Spec: ARCHITECTURE.md § Snapshot (History). Only `snapshot/`, `NOTES.md` and `.gitignore` are committed.
 //! Trees are built straight from the files (no index), so the repository never depends on a working
 //! tree state that a crash could leave half-updated. The repository is opened *isolated*: neither the
 //! machine's nor any user's git configuration is read.

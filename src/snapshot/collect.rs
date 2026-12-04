@@ -24,7 +24,7 @@ pub struct Ctx {
     pub failed: Vec<String>,
 }
 
-/// One area of the server (CLAUDE.md § Snapshot (Collectors)).
+/// One area of the server (ARCHITECTURE.md § Snapshot (Collectors)).
 pub trait Collector: Send + Sync {
     /// Short name: used in reports, logs and `collector-errors.json`.
     fn name(&self) -> &'static str;

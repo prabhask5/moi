@@ -1,7 +1,7 @@
 //! The service: the one long-running process. It runs the checks on their intervals and the calendar
 //! jobs at their times, tells systemd it is alive, and answers the CLI on `/run/moi.sock`.
 //!
-//! Spec: CLAUDE.md § Daemon. Plain threads, no async runtime: the daemon waits — for the next due
+//! Spec: ARCHITECTURE.md § Daemon. Plain threads, no async runtime: the daemon waits — for the next due
 //! job, for a job to finish, for a connection — and every job is blocking work that already bounds
 //! itself with timeouts. One thread sleeping on a channel costs nothing; a runtime would be the
 //! largest dependency of the binary and buy no concurrency the jobs could use.

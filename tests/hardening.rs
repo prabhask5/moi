@@ -1,5 +1,5 @@
 //! Limits that keep moi from growing or hanging without end: old history folded
-//! (`state.history_keep`), jobs that do not come back (CLAUDE.md § Performance, CLAUDE.md § Daemon).
+//! (`state.history_keep`), jobs that do not come back (ARCHITECTURE.md § Performance, ARCHITECTURE.md § Daemon).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

@@ -1,4 +1,4 @@
-//! Parity suites (CLAUDE.md § Checks (Parity contract)): for the machine state of each case, the
+//! Parity suites (ARCHITECTURE.md § Checks (Parity contract)): for the machine state of each case, the
 //! built-in check must produce exactly the status and message the legacy script printed.
 //!
 //! A case is `tests/parity/<check>/<case>/`: `host/` (a fixture case layered over `hosts/cestmoi`),
@@ -367,7 +367,7 @@ fn the_legacy_resource_script_prints_what_the_expected_files_say() {
 /// Runs the cestmoi fixture's `/opt/scripts/service-check.sh` itself on every services case. `docker`, `curl`,
 /// `getent` and `iptables` are `tests/parity/legacy/stub.py`, which answers from the case's files the way
 /// FixtureHost does; `sleep`, `systemctl` and the Traefik config guard do nothing (section 4f of the script
-/// is the daemon's business in moi, see CLAUDE.md § Checks). The script's paths for its log and its
+/// is the daemon's business in moi, see ARCHITECTURE.md § Checks). The script's paths for its log and its
 /// heal stamp point into a sandbox and `IGNORE` is taken from the case's config; nothing else is changed.
 #[test]
 fn the_legacy_service_script_prints_what_the_expected_files_say() {

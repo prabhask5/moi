@@ -1,5 +1,5 @@
 //! `moi ssh`: reaching the server with `ssh <name>` from any computer, through a path that does not
-//! depend on Docker or the reverse proxy (CLAUDE.md § SSH).
+//! depend on Docker or the reverse proxy (ARCHITECTURE.md § SSH).
 //!
 //! The way in is a [`Provider`]: `cloudflare` (a tunnel connector as a host service, its ingress rule
 //! and DNS record) or `none` (the server is reachable already). Everything that is not the provider's
@@ -559,7 +559,7 @@ fn quoted(value: &str) -> String {
 }
 
 /// The one command for a computer, and what to say below it. The computer connects with Cloudflare's
-/// own client, `cloudflared access ssh`, as a `ProxyCommand` (CLAUDE.md § SSH (The client)): the command
+/// own client, `cloudflared access ssh`, as a `ProxyCommand` (ARCHITECTURE.md § SSH (The client)): the command
 /// checks it is there, pins the server's host key in a file of its own, and puts one marked `Host`
 /// block in front of `~/.ssh/config`, replacing an earlier one. Running it again changes nothing.
 pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {

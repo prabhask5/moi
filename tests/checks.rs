@@ -1,4 +1,4 @@
-//! Check engine, custom checks, pushing and `moi check` (CLAUDE.md § Checks (Engine)).
+//! Check engine, custom checks, pushing and `moi check` (ARCHITECTURE.md § Checks (Engine)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

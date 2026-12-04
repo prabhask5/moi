@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Integration tests must live in tests/ (CLAUDE.md §4). Inline #[cfg(test)] unit tests for pure functions are fine.
+# Integration tests must live in tests/ (ARCHITECTURE.md §4). Inline #[cfg(test)] unit tests for pure functions are fine.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stray=$(git ls-files 2>/dev/null | grep -E '(^|/)(test_[^/]*|[^/]*_test)\.rs$' | grep -v '^tests/' || true)

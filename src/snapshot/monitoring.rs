@@ -2,7 +2,7 @@
 //! captured file or container environment that pushes to Uptime Kuma or pings healthchecks.io.
 //!
 //! Runs after the other collectors because it scans what they captured. Push tokens are kept as found:
-//! adopting an existing monitor (CLAUDE.md § Monitors) needs them, and the state dir is root-only.
+//! adopting an existing monitor (ARCHITECTURE.md § Monitors) needs them, and the state dir is root-only.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

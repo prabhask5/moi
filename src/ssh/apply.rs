@@ -30,7 +30,7 @@ const PENDING: &str = "ssh.pending";
 pub const RETIRED_STACKS: &str = "ssh.retired_stacks";
 
 /// Cloudflare's package signing key, as published at `KEY_URL`: the SHA-256 of the file. A different
-/// file stops the installation (CLAUDE.md § Security).
+/// file stops the installation (ARCHITECTURE.md § Security).
 pub const KEY_URL: &str = "https://pkg.cloudflare.com/cloudflare-main.gpg";
 pub const KEY_SHA256: &str = "1bd95f4082b320d541bee351560fc2765aa9f9cd8efa4c9e32135e63f252721d";
 const KEYRING: &str = "/usr/share/keyrings/cloudflare-main.gpg";

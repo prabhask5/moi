@@ -1,4 +1,4 @@
-# cargo-deny policy (CLAUDE.md § Security)
+# cargo-deny policy (ARCHITECTURE.md § Security)
 [graph]
 all-features = true
 
