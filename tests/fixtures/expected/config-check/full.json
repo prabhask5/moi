@@ -190,6 +190,11 @@
           "/"
         ],
         "nvme_wear_limit": 90,
+        "self_test": {
+          "long": "Sun *-*-* 01:00",
+          "short": "*-*-* 02:00"
+        },
+        "smart_max_asleep": "7d",
         "timeout": "150s",
         "writable": []
       }

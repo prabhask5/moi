@@ -647,12 +647,16 @@ _moi() {
             return 0
             ;;
         moi__subcmd__check)
-            opts="-q -h -V --push --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --push --ack --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --ack)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

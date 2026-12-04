@@ -160,6 +160,15 @@ fn storage_reproduces_storage_check_sh() {
             "not-mounted",
             "not-writable",
             "everything",
+            // deviations (6) and (7): baselines, self-tests, sleeping disks
+            "counter-above-baseline",
+            "crc-above-baseline",
+            "acknowledged-unchanged",
+            "self-test-failed",
+            "disk-asleep",
+            "disk-asleep-too-long",
+            "disk-moved",
+            "disk-swapped",
         ],
     );
 }

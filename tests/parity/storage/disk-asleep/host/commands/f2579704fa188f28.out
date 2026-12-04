@@ -1,0 +1,43 @@
+{
+ "json_format_version": [
+  1,
+  0
+ ],
+ "smartctl": {
+  "version": [
+   7,
+   4
+  ],
+  "pre_release": false,
+  "svn_revision": "5530",
+  "platform_info": "x86_64-linux-6.8.0-49-generic",
+  "build_info": "(local build)",
+  "argv": [
+   "smartctl",
+   "--json",
+   "-H",
+   "-A",
+   "-i",
+   "-l",
+   "selftest",
+   "-n",
+   "standby,3",
+   "-d",
+   "sat",
+   "/dev/sda"
+  ],
+  "messages": [
+   {
+    "string": "Device is in STANDBY mode, exit(3)",
+    "severity": "information"
+   }
+  ],
+  "exit_status": 3
+ },
+ "device": {
+  "name": "/dev/sda",
+  "info_name": "/dev/sda [SAT]",
+  "type": "sat",
+  "protocol": "ATA"
+ }
+}

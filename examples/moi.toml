@@ -185,8 +185,13 @@ journal_tag = "moi-check-storage"
 kernel_error_window = "6m"
 mounts = ["/"]
 nvme_wear_limit = 90
+smart_max_asleep = "7d"
 timeout = "150s"
 writable = []
+
+[checks.storage.self_test]
+long = "Sun *-*-* 01:00"
+short = "*-*-* 02:00"
 
 [context]
 claude_pointer = true

@@ -42,6 +42,7 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             ))
         }
         Work::Boot => boot(core),
+        Work::SelfTest(kind) => Ok(checks::self_test(core.host.as_ref(), &core.config, kind)),
         Work::Verify => verify(core),
         Work::Firewall => firewall(core, &core.config.firewall.chains).map(|message| ("ok".to_string(), message)),
         Work::Heal(rule, why) => {

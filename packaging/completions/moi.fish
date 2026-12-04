@@ -117,6 +117,7 @@ complete -c moi -n "__fish_moi_using_subcommand audit" -l json -d 'Machine-reada
 complete -c moi -n "__fish_moi_using_subcommand audit" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand audit" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand audit" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand check" -l ack -d 'storage only: make the disks\' current SMART counters their new baseline and acknowledge a failed self-test (every disk, or the one named by device or serial number)' -r
 complete -c moi -n "__fish_moi_using_subcommand check" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand check" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand check" -l push -d 'Push results to Uptime Kuma (manual runs never push otherwise)'

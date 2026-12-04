@@ -122,10 +122,12 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
             ("check:services".to_string(), start),
             ("daily".to_string(), at("2026-11-27T10:00:00Z")),
             ("backup".to_string(), at("2026-11-27T08:30:00Z")),
+            ("storage:short-test".to_string(), at("2026-11-27T07:00:00Z")),
+            ("storage:long-test".to_string(), at("2026-11-29T06:00:00Z")),
             ("boot".to_string(), start),
             ("verify".to_string(), start + 240),
         ],
-        "checks are due at once; the daily job at 05:00 local time; this is the first start since the machine booted"
+        "checks are due at once; the daily job at 05:00 local time; self-tests at 02:00 and on Sunday at 01:00; this is the first start since the machine booted"
     );
     let ran = daemon.tick().unwrap();
     assert_eq!(names(&ran), ["check:resources", "check:storage", "check:services", "boot"]);
@@ -242,6 +244,113 @@ fn the_daily_job_snapshots_audits_and_reports_freshness() {
     assert_eq!(ran.iter().find(|(name, _)| name == "daily").unwrap().1.message, "snapshot OK, 0 changes today");
 }
 
+// ------------------------------------------------------------------ SMART self-tests
+
+const SELF_TEST_PROBES: [&str; 2] =
+    ["smartctl --json -c -l selftest -d nvme /dev/nvme0n1", "smartctl --json -c -l selftest -d sat /dev/sda"];
+
+/// What the self-test jobs asked smartctl since the last call.
+fn smartctl_since(s: &Server, before: usize) -> Vec<String> {
+    s.fixture
+        .commands_run()
+        .into_iter()
+        .skip(before)
+        .filter(|c| c.starts_with("smartctl") && !c.contains(" -H "))
+        .collect()
+}
+
+fn run_job(daemon: &mut Daemon, job: &str) -> Outcome {
+    assert!(daemon.trigger(job), "no job {job}");
+    let ran = daemon.tick().unwrap();
+    ran.into_iter().find(|(name, _)| name == job).unwrap_or_else(|| panic!("{job} did not run")).1
+}
+
+#[test]
+fn smart_self_tests_start_on_one_disk_after_the_other_at_their_times() {
+    let s = server("daemon-self-tests");
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    let before = s.fixture.commands_run().len();
+    let short = run_job(&mut daemon, "storage:short-test");
+    assert_eq!((short.status.as_str(), short.message.as_str()), ("ok", "short self-test started on nvme0n1, sda"));
+    assert_eq!(
+        smartctl_since(&s, before),
+        [
+            SELF_TEST_PROBES[0],
+            "smartctl -t short -d nvme /dev/nvme0n1",
+            SELF_TEST_PROBES[1],
+            "smartctl -t short -d sat /dev/sda"
+        ]
+    );
+    // the next one tomorrow at 02:00 local time; the long test on Sunday
+    assert_eq!(next(&daemon, "storage:short-test"), at("2026-11-27T07:00:00Z"));
+    let before = s.fixture.commands_run().len();
+    let long = run_job(&mut daemon, "storage:long-test");
+    assert_eq!(long.message, "long self-test started on nvme0n1, sda");
+    assert!(smartctl_since(&s, before).contains(&"smartctl -t long -d sat /dev/sda".to_string()));
+    assert_eq!(next(&daemon, "storage:long-test"), at("2026-11-29T06:00:00Z"));
+    // smartctl refusing to start one is a failed job that names the disk
+    s.fixture.add_command("smartctl -t short -d sat /dev/sda", 4, "");
+    let failed = run_job(&mut daemon, "storage:short-test");
+    assert_eq!(
+        (failed.status.as_str(), failed.message.as_str()),
+        ("failed", "short self-test started on nvme0n1; not started on sda (smartctl exit 4)")
+    );
+}
+
+#[test]
+fn a_self_test_waits_for_a_backup_and_never_starts_over_a_running_one() {
+    let s = server("daemon-self-tests-skipped");
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    // a backup reads the disks: the test is skipped until its next time
+    assert!(daemon.begin("backup"));
+    let before = s.fixture.commands_run().len();
+    let skipped = run_job(&mut daemon, "storage:long-test");
+    assert_eq!((skipped.status.as_str(), skipped.message.as_str()), ("skipped", "skipped: the backup is running"));
+    assert_eq!(smartctl_since(&s, before), Vec::<String>::new());
+    assert_eq!(next(&daemon, "storage:long-test"), at("2026-11-29T06:00:00Z"));
+
+    // a disk that is testing already is left to finish
+    let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cases/self-test-running");
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("cestmoi"))
+            .unwrap()
+            .with_case(&case)
+            .unwrap()
+            .with_overlay(&common::scratch("daemon-self-tests-running"))
+            .unwrap(),
+    );
+    let s = Server { host: fixture.clone(), fixture };
+    let mut daemon = s.daemon();
+    let before = s.fixture.commands_run().len();
+    let running = run_job(&mut daemon, "storage:short-test");
+    assert_eq!(
+        (running.status.as_str(), running.message.as_str()),
+        ("ok", "a self-test is running already on nvme0n1, sda")
+    );
+    assert_eq!(smartctl_since(&s, before), SELF_TEST_PROBES);
+}
+
+#[test]
+fn a_self_test_schedule_can_be_turned_off_and_a_bad_one_is_refused() {
+    let s = server("daemon-self-tests-config");
+    s.edit_config(|t| {
+        t.replace("[checks.storage]\n", "[checks.storage]\nself_test = { short = \"off\", long = \"Sat 03:00\" }\n")
+    });
+    let daemon = s.daemon();
+    assert!(!daemon.jobs().iter().any(|j| j.name == "storage:short-test"));
+    assert_eq!(next(&daemon, "storage:long-test"), at("2026-11-28T08:00:00Z"));
+    let (code, out) = s.moi(&["config", "check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("[checks.storage.self_test]\nlong = \"Sat 03:00\"\nshort = \"off\"\n"), "{out}");
+    s.edit_config(|t| t.replace("long = \"Sat 03:00\"", "long = \"sometimes\""));
+    let (code, out) = s.moi(&["config", "check"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("checks.storage.self_test.long"), "{out}");
+    assert!(out.contains("or \"off\""), "{out}");
+}
+
 #[test]
 fn a_calendar_job_missed_while_the_machine_was_off_runs_five_minutes_after_start() {
     let daily = |daemon: &Daemon| daemon.jobs().iter().find(|j| j.name == "daily").unwrap().next;
@@ -323,7 +432,7 @@ fn status_says_what_ran_and_what_comes_next() {
     let status = daemon.status();
     assert_eq!(
         (status["running"].as_bool(), status["started"].as_str(), status["jobs"].as_array().unwrap().len()),
-        (Some(true), Some(START), 11)
+        (Some(true), Some(START), 13)
     );
     assert_eq!(
         status["jobs"][0],
@@ -367,7 +476,7 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     assert_eq!(status["jobs"][0]["last"]["message"], "OK: RAM 38%, swap 2%, CPU 48C");
     let told = s.fixture.notifications();
     assert_eq!(told[0], "READY=1");
-    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=11 jobs, "), "{told:?}");
+    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=13 jobs, "), "{told:?}");
     assert!(
         !told.iter().any(|t| t.contains("heal:")),
         "jobs that wait to be asked for are not announced as next: {told:?}"

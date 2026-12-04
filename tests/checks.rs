@@ -224,13 +224,154 @@ fn disks_are_discovered_when_not_listed() {
     });
     // discovery finds nvme0n1 (type nvme) and sda (type auto); loop devices are not disks
     s.fixture.add_command(
-        "smartctl --json -H -A -d auto /dev/sda",
+        "smartctl --json -H -A -i -l selftest -n standby,3 -d auto /dev/sda",
         0,
         r#"{"ata_smart_attributes":{"table":[{"id":194,"raw":{"string":"33"}}]}}"#,
     );
     let result = checks::run(&s.host, &s.config(), &s.db(), &s.check("storage"), Mode::Dry).unwrap();
     assert_eq!(result.message, "OK: nvme0n1 3% worn, nvme0n1 34C, sda 33C, / 31% used, /mnt/storage 19% used");
     assert!(!s.fixture.commands_run().iter().any(|c| c.contains("loop0")));
+}
+
+// ------------------------------------------------------------------ storage: baselines, self-tests, --ack
+
+const SDA_ASLEEP_OK: &str = "smartctl --json -H -A -i -l selftest -n standby,3 -d sat /dev/sda";
+const SDA_WOKEN: &str = "smartctl --json -H -A -i -l selftest -d sat /dev/sda";
+
+/// The fixture's report for sda, changed by `edit`, canned for both ways the disk is read.
+fn sda_reports(s: &Server, edit: impl Fn(&mut serde_json::Value)) {
+    let file = common::fixture_dir("cestmoi").join(format!("commands/{}.out", FixtureHost::command_key(SDA_ASLEEP_OK)));
+    let mut report: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    edit(&mut report);
+    for line in [SDA_ASLEEP_OK, SDA_WOKEN] {
+        s.fixture.add_command(line, 0, &report.to_string());
+    }
+}
+
+/// Set a raw value of sda's attribute.
+fn attribute(report: &mut serde_json::Value, id: u64, raw: u64) {
+    let table = report["ata_smart_attributes"]["table"].as_array_mut().unwrap();
+    let entry = table.iter_mut().find(|a| a["id"] == id).unwrap();
+    entry["raw"] = serde_json::json!({ "value": raw, "string": raw.to_string() });
+}
+
+/// Make the newest finished self-test of sda an extended one that failed, 24 power-on hours ago.
+fn failed_long_test(report: &mut serde_json::Value) {
+    report["ata_smart_self_test_log"]["standard"]["table"][0] = serde_json::json!({
+        "type": { "value": 2, "string": "Extended offline" },
+        "status": { "value": 115, "string": "Completed: read failure", "passed": false },
+        "lifetime_hours": 14176,
+        "lba": 1_834_228_771u64
+    });
+}
+
+fn storage_values(db: &Db) -> std::collections::BTreeMap<String, String> {
+    Memory::load(db, "storage").unwrap().values
+}
+
+#[test]
+fn a_disks_baseline_is_taken_by_recorded_runs_only_and_a_rise_stays_reported() {
+    let s = server("checks-storage-baseline");
+    let (config, db, storage) = (s.config(), s.db(), s.check("storage"));
+    checks::run(&s.host, &config, &db, &storage, Mode::Dry).unwrap();
+    assert!(storage_values(&db).is_empty(), "a manual run writes no baseline");
+
+    let now = "1795712400";
+    let first = checks::run(&s.host, &config, &db, &storage, Mode::Record).unwrap();
+    assert_eq!(first.status, Status::Up);
+    let values = storage_values(&db);
+    for id in [5, 10, 196, 197, 198, 199] {
+        assert_eq!(values[&format!("baseline.FAKESERIAL01.{id}")], format!("0 {now}"), "attribute {id}");
+    }
+    assert_eq!(values["read./dev/sda"], now);
+    assert_eq!(values["read./dev/nvme0n1"], now);
+    assert!(!values.keys().any(|k| k.starts_with("baseline.FAKESERIAL02")), "NVMe has no ATA counters: {values:?}");
+
+    // the link starts to fail: reported against the baseline, by a manual run too
+    sda_reports(&s, |r| attribute(r, 199, 12));
+    let expected = "Problem: sda (CRC errors 0 → 12 since 2026-11-26: cable or USB bridge) ";
+    for mode in [Mode::Dry, Mode::Record, Mode::Record] {
+        let result = checks::run(&s.host, &config, &db, &storage, mode).unwrap();
+        assert_eq!((result.status, result.message.as_str()), (Status::Down, expected), "{mode:?}");
+    }
+    assert_eq!(storage_values(&db)["baseline.FAKESERIAL01.199"], format!("0 {now}"), "a rise never clears itself");
+    // a counter that goes back down is no longer a problem
+    sda_reports(&s, |r| attribute(r, 199, 0));
+    assert_eq!(checks::run(&s.host, &config, &db, &storage, Mode::Dry).unwrap().status, Status::Up);
+}
+
+#[test]
+fn ack_makes_the_current_values_the_baseline_and_is_the_only_manual_run_that_writes() {
+    let s = server("checks-storage-ack");
+    let (config, db, storage) = (s.config(), s.db(), s.check("storage"));
+    checks::run(&s.host, &config, &db, &storage, Mode::Record).unwrap();
+    sda_reports(&s, |r| {
+        attribute(r, 199, 40);
+        failed_long_test(r);
+    });
+    let before = storage_values(&db);
+    let (code, out) = s.moi(&["check", "storage"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            1,
+            "down: Problem: sda (CRC errors 0 → 40 since 2026-11-26: cable or USB bridge) sda (long self-test failed 2026-11-25) \n"
+        )
+    );
+    assert_eq!(storage_values(&db), before, "moi check without --ack writes nothing");
+
+    let (code, out) = s.moi(&["check", "storage", "--ack", "sda"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "sda FAKESERIAL01: acknowledged CRC errors 0 → 40, long self-test failed 2026-11-25\n")
+    );
+    let values = storage_values(&db);
+    assert_eq!(values["baseline.FAKESERIAL01.199"], "40 1795712400");
+    assert_eq!(values["baseline.FAKESERIAL01.self-test"], "14176");
+    assert_eq!(s.moi(&["check", "storage"]).0, 0, "acknowledged: up again");
+
+    // every disk, or one by serial number; nothing new is said as such
+    let (code, out) = s.moi(&["check", "storage", "--ack"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            0,
+            "nvme0n1 FAKESERIAL02: baseline set to the current values (nothing had risen)\nsda FAKESERIAL01: baseline set to the current values (nothing had risen)\n"
+        )
+    );
+    let (code, out) = s.moi(&["check", "storage", "--ack", "FAKESERIAL02", "--json"]);
+    assert_eq!(code, 0);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["acknowledged"].as_array().unwrap().len(), 1);
+    assert_eq!(v["acknowledged"][0]["device"], "/dev/nvme0n1");
+    assert_eq!(v["acknowledged"][0]["serial"], "FAKESERIAL02");
+    assert_eq!(v["acknowledged"][0]["changes"], serde_json::json!([]));
+
+    let (code, out) = s.moi(&["check", "storage", "--ack", "sdz"]);
+    assert_eq!((code, out.as_str()), (2, "no disk sdz: name a device (nvme0n1, sda) or a serial number"));
+    // a disk that cannot be read is said, and makes the run exit 1
+    s.fixture.add_command(SDA_WOKEN, 2, "");
+    let (code, out) = s.moi(&["check", "storage", "--ack", "/dev/sda"]);
+    assert_eq!((code, out.as_str()), (1, "sda: not acknowledged: SMART unreadable\n"));
+}
+
+#[test]
+fn a_sleeping_disk_is_left_asleep_until_it_has_not_been_read_for_too_long() {
+    let s = server("checks-storage-asleep");
+    s.fixture.add_command(SDA_ASLEEP_OK, 3, r#"{"smartctl":{"messages":[{"string":"Device is in STANDBY mode, exit(3)","severity":"information"}],"exit_status":3}}"#);
+    let (config, db, storage) = (s.config(), s.db(), s.check("storage"));
+    let result = checks::run(&s.host, &config, &db, &storage, Mode::Record).unwrap();
+    assert_eq!(result.message, "OK: nvme0n1 3% worn, nvme0n1 34C, sda asleep, / 31% used, /mnt/storage 19% used");
+    assert!(!s.fixture.commands_run().iter().any(|c| c == SDA_WOKEN), "not woken");
+    // asleep since this run, as far as moi knows; a week later it is read once anyway
+    assert_eq!(storage_values(&db)["read./dev/sda"], "1795712400");
+    s.fixture.advance(Duration::from_secs(7 * 86_400));
+    let result = checks::run(&s.host, &config, &db, &storage, Mode::Record).unwrap();
+    assert_eq!(result.message, "OK: nvme0n1 3% worn, nvme0n1 34C, sda 31C, / 31% used, /mnt/storage 19% used");
+    assert_eq!(s.fixture.commands_run().iter().filter(|c| *c == SDA_WOKEN).count(), 1);
+    // and then left alone again
+    let result = checks::run(&s.host, &config, &db, &storage, Mode::Record).unwrap();
+    assert!(result.message.contains("sda asleep"), "{}", result.message);
 }
 
 // ------------------------------------------------------------------ custom checks

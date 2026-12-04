@@ -486,6 +486,29 @@ pub struct StorageCheck {
     pub allowed_bad_sectors: u64,
     /// `"auto"`: every physical disk, type detected.
     pub disks: AutoOr<Disk>,
+    /// A disk in standby is left asleep, but read anyway once it has not been read for this long.
+    pub smart_max_asleep: Dur,
+    /// When the daemon starts SMART self-tests.
+    pub self_test: SelfTests,
+}
+
+/// The two self-test jobs' schedules (`OnCalendar` syntax); `None` (`"off"`): that job does not exist.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SelfTests {
+    #[serde(serialize_with = "off_if_none")]
+    pub short: Option<String>,
+    #[serde(serialize_with = "off_if_none")]
+    pub long: Option<String>,
+}
+
+/// A schedule that is turned off is printed as the `"off"` that turns it off.
+fn off_if_none<S: serde::Serializer>(when: &Option<String>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(when.as_deref().unwrap_or("off"))
+}
+
+/// A schedule, or `"off"`.
+fn schedule_or_off(s: &str) -> Result<(), String> {
+    if s == "off" { Ok(()) } else { schedule(s).map_err(|e| format!("{e}, or \"off\"")) }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -531,6 +554,17 @@ impl StorageCheck {
             nvme_wear_limit: t.percent_or(cx, "nvme_wear_limit", 90),
             allowed_bad_sectors: t.int_or(cx, "allowed_bad_sectors", 0, 0, u64::from(u32::MAX)),
             disks,
+            smart_max_asleep: t.dur_or(cx, "smart_max_asleep", Dur::from_secs(7 * 86_400)),
+            self_test: {
+                let mut tests = t.table(cx, "self_test");
+                let mut when = |kind: &'static str, default: &str| {
+                    let when = tests.checked(cx, kind, schedule_or_off).unwrap_or_else(|| default.to_string());
+                    (when != "off").then_some(when)
+                };
+                let (short, long) = (when("short", "*-*-* 02:00"), when("long", "Sun *-*-* 01:00"));
+                tests.finish(cx);
+                SelfTests { short, long }
+            },
         };
         t.finish(cx);
         this

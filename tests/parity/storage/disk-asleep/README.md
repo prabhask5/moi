@@ -1,0 +1,1 @@
+Deviation (7): sda is in standby. `-n standby,3` makes smartctl leave it alone and exit 3 (its JSON says `Device is in STANDBY mode, exit(3)` among `smartctl.messages`); the SMART part is skipped and the info line says `sda asleep` where its temperature would be. The script woke the disk.

@@ -27,7 +27,7 @@ Product pillars, used to break ties:
 | `moi context` / `moi notes` | Regenerate `CONTEXT.md`; edit the owner's notes merged into it |
 | `moi context share [--ttl 1h]` | Expiring link to CONTEXT.md (private R2 bucket, presigned) for pasting into AI chats |
 | `moi audit` | Gaps: not backed up, not restorable, lost on reboot, data on the wrong disk |
-| `moi check [name] [--push]` | Run health checks (built-in + custom) and print/push results |
+| `moi check [name] [--push]` / `moi check storage --ack [disk]` | Run health checks (built-in + custom) and print/push results; `--ack` makes the disks' current SMART counters (and a failed self-test) their new baseline |
 | `moi monitors sync [--dry-run]` | Adopt/create Uptime Kuma monitors for checks, containers, backups |
 | `moi backup [--dry-run]` | Database dumps + identity data → local archive → restic off-site (+ state bundle) |
 | `moi push` / `moi pull` | Upload/download the encrypted state bundle |

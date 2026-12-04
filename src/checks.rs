@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 pub use push::push;
+pub(crate) use storage::self_test;
+pub use storage::{Acknowledged, Change, acknowledge};
 
 use crate::config::Config;
 use crate::docker::Docker;
