@@ -4,7 +4,7 @@
 
 Its pillars, in the order they break ties: **never lose identity, never back up the fungible**; **adopt, never duplicate, never sever** (existing monitors, tokens, repositories and schedules are discovered and adopted); **fast and quiet** (one daemon, no process per check, budgets enforced in CI); **safe by default** (read-only unless told otherwise, destructive actions confirmed, backed up and reversible); **truthful output** (health messages are stable contracts; the context file states only what was observed, with secrets redacted).
 
-This document is how moi works and why: the module map, where moi keeps things on a server, every area in depth with the decisions and their reasons, the test layers, and where things stand. The commands and the rules for changing the code are in [CLAUDE.md](CLAUDE.md); setup and every developer command in [docs/development.md](docs/development.md); what moi does for its user in [README.md](README.md).
+This document is how moi works and why: the module map, where moi keeps things on a server, every area in depth with the decisions and their reasons, the test layers, and its limits. The commands and the rules for changing the code are in [CLAUDE.md](CLAUDE.md); setup and every developer command in [docs/development.md](docs/development.md); what moi does for its user in [README.md](README.md).
 
 ## Contents
 
@@ -12,7 +12,7 @@ This document is how moi works and why: the module map, where moi keeps things o
 - [Modules](#modules), and [files on a server](#files-on-a-server)
 - [How each area behaves, and why](#how-each-area-behaves-and-why): config, snapshot, context, audit, checks, monitors, backup, bundle, restore and verify, daemon, migration, distribution, performance, security, devbox, SSH
 - [Testing](#testing), and [CI](#ci)
-- [Where things stand](#where-things-stand)
+- [Limits](#limits)
 
 ## The system at a glance
 
@@ -719,15 +719,11 @@ Reading a CI failure: `gh pr checks <n>`, then `gh api repos/prabhask5/moi/actio
 
 CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)) with the stages in `tests/ci.toml`: `static` (test locations, secrets, hygiene, rustfmt, clippy with warnings as errors, the declared minimum Rust version, links, `cargo deny`), `unit` (`cargo test`), `integration` (the `#[ignore]`d tests against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server and restic, started by `scripts/it-services.sh`), `build` (static musl binaries for both architectures with `cargo zigbuild`) and `budgets`. Nightly, and on pull requests that touch what they test: the restore end to end on two VMs, the release-readiness scan (secrets in the whole history, unused dependencies) and the SSH client test. `ci / required` gates merges into `main`, which takes squash-merged pull requests only. Releases (`[[release]]`, on `v*` tags) are described in [§ Distribution](#distribution).
 
-## Where things stand
+## Limits
 
-Version 0.1.1. Every command is implemented and tested at every layer of [Testing](#testing). What no test stands in for is still ahead:
+What no test in the repository stands in for, and the gaps left on purpose.
 
-- **The first real server.** cestmoi (the homelab moi was written for) moves from its own scripts with `moi migrate`: `plan`, `shadow` for a week, `compare`, `switch`, `finish` (§ Migration). What that turns up is fixed before 1.0.
-- **`moi ssh up` against a real Cloudflare account.** Tested against a fake API and the real `cloudflared`; with a tunnel that does not exist the connector cannot start, so the real ingress and DNS calls, the drop-in on a running service and the confirm flow over the tunnel have never run for real. The API shapes were checked against Cloudflare's documentation and cloudflared's source in November 2026 (§ SSH).
-- **`moi devbox up` on real Incus** with devbox v2 (its host-service gateway, the `INPUT` rules, the "Devbox updates" monitor), and an off-site repository on real S3/R2 (CI uses a local restic repository and an S3 stand-in).
-- **Publishing**: GitHub releases exist from `v0.1.0` on (0.1.1 is the first with devbox-core 0.2); crates.io waits for its secret (CLAUDE.md, Releases). The next release needs devbox-core 0.3, which is on crates.io (§ devbox (Versions)).
-- Then **1.0.0**.
-
-Known gaps, deliberately left: Kuma users with two-factor authentication are refused (a user of moi's own without it is asked for); heal rules have no interval trigger; package ownership is read from dpkg only; one off-site repository.
-
+- **Real third-party accounts.** `moi ssh up` is tested against a fake Cloudflare API and the real `cloudflared`; the real ingress and DNS calls, the drop-in on a running service and the confirm flow over a tunnel have not run against a live account. The API shapes were checked against Cloudflare's documentation and cloudflared's source in November 2026 (§ SSH). The off-site repository is tested against a local restic repository and an S3 stand-in, not R2 itself.
+- **`moi devbox up` on real Incus** with the devbox gateway as a host service, its `INPUT` rules and the "Devbox updates" monitor is covered by devbox's fakes and moi's goldens, not by a VM test.
+- **Publishing.** GitHub releases exist from `v0.1.0`; crates.io publishing waits for its repository secret (CLAUDE.md, Releases). A release needs the devbox-core version it was built against on crates.io (§ devbox (Versions)).
+- **Left out deliberately:** Kuma users with two-factor authentication are refused (use a user of moi's own without it); heal rules have no interval trigger; package ownership is read from dpkg only; one off-site repository.

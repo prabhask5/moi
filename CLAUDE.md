@@ -1,6 +1,6 @@
 # moi
 
-For whoever works on moi, human or AI. `README.md` is for the people who use moi; this file is what moi is, its commands, the rules, and how it is developed and released. [`ARCHITECTURE.md`](ARCHITECTURE.md) is how moi works and why: the module map, every area in depth with its decisions, the test layers and where things stand; [`docs/development.md`](docs/development.md) is setup and every command. When the code and this file disagree, fix one of them in the same change.
+For whoever works on moi, human or AI. `README.md` is for the people who use moi; this file is what moi is, its commands, the rules, and how it is developed and released. [`ARCHITECTURE.md`](ARCHITECTURE.md) is how moi works and why: the module map, every area in depth with its decisions, the test layers and its limits; [`docs/development.md`](docs/development.md) is setup and every command. When the code and this file disagree, fix one of them in the same change.
 
 ## 1. What it is
 

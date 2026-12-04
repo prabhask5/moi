@@ -64,7 +64,7 @@ fn bad_usage_exits_2() {
     assert_eq!(out.status.code(), Some(2));
 }
 
-// ------------------------------------------------------------------ M1: config check, --json plumbing, exit codes
+// ------------------------------------------------------------------ config check, --json plumbing, exit codes
 // The binary only ever sees the `minimal` fixture host (MOI_ROOT), never this machine.
 
 mod common;
@@ -231,7 +231,7 @@ fn context_share_is_wired() {
     );
 }
 
-// ------------------------------------------------------------------ M2: snapshot
+// ------------------------------------------------------------------ snapshot
 
 #[test]
 fn snapshot_captures_a_fixture_host_into_the_overlay_and_reports_changes() {
@@ -270,7 +270,7 @@ fn snapshot_without_somewhere_to_write_fails_cleanly() {
     assert!(text(&out.stderr).contains("cannot prepare state directory /var/lib/moi"), "{}", text(&out.stderr));
 }
 
-// ------------------------------------------------------------------ M2: history
+// ------------------------------------------------------------------ history
 
 fn moi_with_overlay(overlay: &std::path::Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_moi"))
