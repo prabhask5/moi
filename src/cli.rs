@@ -420,6 +420,10 @@ pub struct CheckArgs {
     /// Push results to Uptime Kuma (manual runs never push otherwise)
     #[arg(long)]
     pub push: bool,
+    /// storage only: make the disks' current SMART counters their new baseline and acknowledge a failed
+    /// self-test (every disk, or the one named by device or serial number)
+    #[arg(long, value_name = "DISK", num_args = 0..=1, default_missing_value = "", conflicts_with = "push")]
+    pub ack: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1055,6 +1059,12 @@ fn context_share(
 
 fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::checks;
+    if args.ack.is_some() && args.name.as_deref() != Some("storage") {
+        return Err(Error::Usage(
+            "--ack acknowledges SMART counters and goes with the storage check: moi check storage --ack [disk]"
+                .to_string(),
+        ));
+    }
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     let config = Arc::new(loaded.config);
@@ -1077,6 +1087,9 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
     };
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;
+    if let Some(target) = &args.ack {
+        return acknowledge(cli, host.as_ref(), &config, &db, Some(target.as_str()).filter(|t| !t.is_empty()), out);
+    }
     let mut results = Vec::new();
     for c in &selected {
         // a manual run looks without recording, so the daemon's deltas and counters stay as they are
@@ -1110,6 +1123,48 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
         }
     }
     if down > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi check storage --ack [disk]`: the only manual run that writes the check's memory.
+fn acknowledge(
+    cli: &Cli,
+    host: &dyn Host,
+    config: &crate::config::Config,
+    db: &crate::state::db::Db,
+    target: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    let done = crate::checks::acknowledge(host, config, db, target)?;
+    let unread = done.iter().filter(|d| d.skipped.is_some()).count();
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "acknowledged": done }));
+    } else {
+        if done.is_empty() {
+            let _ = writeln!(out, "no disks to acknowledge");
+        }
+        for disk in &done {
+            let name = disk.device.rsplit('/').next().unwrap_or(&disk.device);
+            let serial = disk.serial.as_deref().map(|s| format!(" {s}")).unwrap_or_default();
+            let line = match &disk.skipped {
+                Some(why) => format!("not acknowledged: {why}"),
+                None => {
+                    let said: Vec<String> = disk
+                        .changes
+                        .iter()
+                        .map(|c| format!("{} {} → {}", c.counter, c.from, c.to))
+                        .chain(disk.self_test.clone())
+                        .collect();
+                    if said.is_empty() {
+                        "baseline set to the current values (nothing had risen)".to_string()
+                    } else {
+                        format!("acknowledged {}", said.join(", "))
+                    }
+                }
+            };
+            let _ = writeln!(out, "{name}{serial}: {line}");
+        }
+    }
+    if unread > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
 fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {

@@ -64,6 +64,25 @@ fn bad_usage_exits_2() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+#[test]
+fn ack_goes_with_the_storage_check_only() {
+    for args in [&["check", "--ack"][..], &["check", "resources", "--ack"], &["check", "--ack", "storage"]] {
+        let out = moi_on_fixture(args, &[]);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(
+            text(&out.stderr).contains(
+                "--ack acknowledges SMART counters and goes with the storage check: moi check storage --ack [disk]"
+            ),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+    }
+    // it acknowledges; it does not push
+    let out = moi_on_fixture(&["check", "storage", "--ack", "--push"], &[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("cannot be used with"), "{}", text(&out.stderr));
+}
+
 // ------------------------------------------------------------------ config check, --json plumbing, exit codes
 // The binary only ever sees the `minimal` fixture host (MOI_ROOT), never this machine.
 

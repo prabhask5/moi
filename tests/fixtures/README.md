@@ -61,6 +61,21 @@ a case or need saying explicitly:
 
 The parity suites (`tests/parity/`) are cases over `cestmoi`.
 
+## `cases/self-test-running`
+
+A case over `cestmoi` for the self-test jobs: both disks report a SMART self-test in progress
+(`smartctl --json -c -l selftest`: ATA self-test status `0xf6`, NVMe current operation 1), so the jobs start none.
+
+### smartctl outputs
+
+cestmoi's `smartctl --json` outputs (the storage check's read with and without `-n standby,3`, the self-test
+jobs' `-c -l selftest` probe and `-t short|long`) and those of the storage parity cases follow smartmontools 7.4's
+JSON layout key for key, as its `ataprint.cpp`, `nvmeprint.cpp` and `smartctl.cpp` write it: a SATA HDD behind a
+USB bridge (`-d sat`) and an NVMe SSD; a disk in standby (exit 3, only `device` and the information message
+`Device is in STANDBY mode, exit(3)`); a self-test running; a failed extended test (`Completed: read failure`,
+exit 128). Serials are `FAKESERIAL…`. They were written from the source, not captured from a disk: what a real
+disk says is verified on the server.
+
 ## `minimal`
 
 A server with nothing on it: hostname `myserver.lan`, timezone link, an empty `/etc/moi/moi.toml`, and `cases/` with config files for the `moi config check` tests (`full` valid with secrets, `bad` with one error of each kind, `open-secrets` whose `secrets.toml` is world-readable because `modes` does not list it).

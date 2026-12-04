@@ -72,6 +72,8 @@ pub enum Work {
     Verify,
     /// Put the managed chains back (Docker restarted and may have rebuilt its own).
     Firewall,
+    /// Start a SMART self-test (`short` or `long`) on every disk.
+    SelfTest(&'static str),
 }
 
 impl std::fmt::Debug for Work {
@@ -86,6 +88,7 @@ impl std::fmt::Debug for Work {
             Work::Boot => f.write_str("Boot"),
             Work::Verify => f.write_str("Verify"),
             Work::Firewall => f.write_str("Firewall"),
+            Work::SelfTest(kind) => write!(f, "SelfTest({kind})"),
         }
     }
 }
@@ -93,7 +96,8 @@ impl std::fmt::Debug for Work {
 /// How a run ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Outcome {
-    /// `up`/`down` for a check, `ok`/`failed` for other jobs.
+    /// `up`/`down` for a check, `ok`/`failed` for other jobs; `skipped` for a self-test that waited for
+    /// a backup.
     pub status: String,
     pub message: String,
     pub duration_ms: u64,
@@ -156,6 +160,8 @@ impl Work {
             Work::Boot | Work::Verify => minutes(20),
             Work::Heal(..) => minutes(15),
             Work::Firewall => minutes(5),
+            // starting a test takes a moment per disk; the disk tests on its own
+            Work::SelfTest(_) => minutes(10),
             Work::Backup | Work::Drill => None,
         }
     }
@@ -265,6 +271,15 @@ impl Daemon {
             calendar("backup", &core.config.backup.schedule, Work::Backup)?;
             if let Some(when) = &core.config.backup.drill {
                 calendar("drill", when, Work::Drill)?;
+            }
+        }
+        // SMART self-tests; the storage check reads their results from the disks' logs
+        if core.config.checks.storage.common.enabled {
+            let tests = &core.config.checks.storage.self_test;
+            for (kind, when) in [("short", &tests.short), ("long", &tests.long)] {
+                if let Some(when) = when {
+                    calendar(&format!("storage:{kind}-test"), when, Work::SelfTest(kind))?;
+                }
             }
         }
         // on demand: the snapshot after a change, and the heal rules that fire on events
@@ -411,17 +426,36 @@ impl Daemon {
         Ok(())
     }
 
-    /// Run every job that is due, one after the other, and return what ran. The service loop does the
+    /// Run every job that is due, one after the other, and return what ran (or was skipped). The service loop does the
     /// same on threads; this is the loop's logic without its waiting.
     pub fn tick(&mut self) -> Result<Vec<(String, Outcome)>, Error> {
         let mut ran = Vec::new();
         for index in self.due(self.now()) {
+            if let Some(why) = self.waits(index) {
+                self.finish(index, why.clone())?;
+                ran.push((self.jobs[index].name.clone(), why));
+                continue;
+            }
             let work = self.start(index);
             let outcome = jobs::run(&self.core, &work);
             self.finish(index, outcome.clone())?;
             ran.push((self.jobs[index].name.clone(), outcome));
         }
         Ok(ran)
+    }
+
+    /// Why a due job does not run this turn: a self-test is not started while a backup or a drill reads
+    /// the disks, and it waits for its next time.
+    fn waits(&self, index: usize) -> Option<Outcome> {
+        if !matches!(self.jobs[index].work, Work::SelfTest(_)) {
+            return None;
+        }
+        let busy = self.jobs.iter().find(|j| j.running && matches!(j.work, Work::Backup | Work::Drill))?;
+        Some(Outcome {
+            status: "skipped".to_string(),
+            message: format!("skipped: the {} is running", busy.name),
+            duration_ms: 0,
+        })
     }
 
     /// Mark a job as running and hand out its work.
@@ -558,6 +592,10 @@ impl Daemon {
         loop {
             let now = self.now();
             for index in self.due(now) {
+                if let Some(why) = self.waits(index) {
+                    self.finish(index, why)?;
+                    continue;
+                }
                 let work = self.start(index);
                 let (core, done, name) = (Arc::clone(&self.core), events.clone(), self.jobs[index].name.clone());
                 let spawned = thread::Builder::new().name(format!("moi-{name}")).spawn(move || {

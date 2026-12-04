@@ -1,0 +1,1 @@
+Deviation (6): the newest finished self-test (extended, `Completed: read failure`, 24 power-on hours ago) failed. The newest entry of the log is a short test still running, which is passed over. smartctl exits 128 (bit 7: errors in the self-test log), a bit the script ignored too.

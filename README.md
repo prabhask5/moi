@@ -11,7 +11,7 @@ It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted
 - **Pick up** — `moi snapshot` captures Docker (compose, swarm, networks, volumes), systemd, cron, firewall, packages, users, disks and directory layouts, scripts, Incus, and your monitoring setup into a git history. The daemon re-captures within minutes of any change.
 - **Context for AI** — `CONTEXT.md` describes the server as it is (secrets redacted) with rules for making safe, reproducible changes; Claude Code on the server reads it automatically.
 - **Audit** — what isn't backed up, what a rebuild wouldn't restore, what wouldn't survive a reboot, what data sits on the wrong disk.
-- **Health checks** — resources, storage (incl. SMART), containers/swarm services, HTTP and database checks, edge/public probes, firewall rules, self-healing actions; results pushed to Uptime Kuma.
+- **Health checks** — resources, storage (incl. SMART: counters that rise against each disk's baseline, scheduled self-tests, sleeping disks left asleep), containers/swarm services, HTTP and database checks, edge/public probes, firewall rules, self-healing actions; results pushed to Uptime Kuma.
 - **Uptime Kuma sync** — adopts the monitors you already have (same push tokens, same history), creates only what's missing, never duplicates.
 - **Backups** — dumps every database, backs up configs and app state (never fungible data like media libraries) locally and off-site with restic, with a Cloudflare R2 free-tier guard.
 - **Put down** — `moi pull` + `moi restore` rebuild the server on new hardware phase by phase, databases first, then `moi verify` after a guided reboot.
@@ -42,7 +42,7 @@ sudo moi init
 | `moi init` | discover the server, write `/etc/moi/moi.toml`, install the service |
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
-| `moi check [name]` | run health checks |
+| `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
 | `moi monitors sync [--dry-run]` | Uptime Kuma |
 | `moi backup [--dry-run]` · `moi push` · `moi pull` | backups and the state bundle |
 | `moi restore` · `moi verify` | rebuild and prove it |

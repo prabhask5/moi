@@ -1,0 +1,119 @@
+{
+ "json_format_version": [
+  1,
+  0
+ ],
+ "smartctl": {
+  "version": [
+   7,
+   4
+  ],
+  "pre_release": false,
+  "svn_revision": "5530",
+  "platform_info": "x86_64-linux-6.8.0-49-generic",
+  "build_info": "(local build)",
+  "argv": [
+   "smartctl",
+   "--json",
+   "-c",
+   "-l",
+   "selftest",
+   "-d",
+   "sat",
+   "/dev/sda"
+  ],
+  "exit_status": 0
+ },
+ "local_time": {
+  "time_t": 1795712400,
+  "asctime": "Thu Nov 26 12:00:00 2026 EST"
+ },
+ "device": {
+  "name": "/dev/sda",
+  "info_name": "/dev/sda [SAT]",
+  "type": "sat",
+  "protocol": "ATA"
+ },
+ "ata_smart_data": {
+  "offline_data_collection": {
+   "status": {
+    "value": 0,
+    "string": "was never started"
+   },
+   "completion_seconds": 120
+  },
+  "self_test": {
+   "status": {
+    "value": 246,
+    "string": "in progress, 60% remaining",
+    "remaining_percent": 60
+   },
+   "polling_minutes": {
+    "short": 2,
+    "extended": 711
+   }
+  },
+  "capabilities": {
+   "values": [
+    91,
+    3
+   ],
+   "exec_offline_immediate_supported": true,
+   "offline_is_aborted_upon_new_cmd": false,
+   "offline_surface_scan_supported": true,
+   "self_tests_supported": true,
+   "conveyance_self_test_supported": false,
+   "selective_self_test_supported": true,
+   "attribute_autosave_enabled": true,
+   "error_logging_supported": true,
+   "gp_logging_supported": true
+  }
+ },
+ "ata_smart_self_test_log": {
+  "standard": {
+   "revision": 1,
+   "table": [
+    {
+     "type": {
+      "value": 1,
+      "string": "Short offline"
+     },
+     "status": {
+      "value": 246,
+      "string": "Self-test routine in progress",
+      "remaining_percent": 60,
+      "passed": true
+     },
+     "lifetime_hours": 14200
+    },
+    {
+     "type": {
+      "value": 1,
+      "string": "Short offline"
+     },
+     "status": {
+      "value": 0,
+      "string": "Completed without error",
+      "passed": true
+     },
+     "lifetime_hours": 14190
+    },
+    {
+     "type": {
+      "value": 2,
+      "string": "Extended offline"
+     },
+     "status": {
+      "value": 0,
+      "string": "Completed without error",
+      "passed": true
+     },
+     "lifetime_hours": 14050
+    }
+   ],
+   "count": 3,
+   "error_count_total": 0,
+   "error_count_outdated": 0
+  }
+ }
+}

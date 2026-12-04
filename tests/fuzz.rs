@@ -231,6 +231,60 @@ fn no_damaged_docker_answer_makes_a_check_or_the_monitor_plan_panic() {
 }
 
 #[test]
+fn no_damaged_smartctl_report_makes_the_storage_check_or_its_acknowledgement_panic() {
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("cestmoi"))
+            .unwrap()
+            .with_overlay(&common::scratch("fuzz-smartctl"))
+            .unwrap(),
+    );
+    let host: Arc<dyn Host> = fixture.clone();
+    let config = Arc::new(config::load(host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap().config);
+    let state = StateDir::new("/var/lib/moi");
+    state.ensure(host.as_ref()).unwrap();
+    let db = state.open_db(host.as_ref()).unwrap();
+    let storage = checks::enabled(&config).into_iter().find(|c| c.name() == "storage").unwrap();
+    // identity, counters, power-on time and the self-test logs of an ATA and an NVMe disk, read asleep and awake
+    let reports: Vec<(String, Value)> = [("sat", "/dev/sda"), ("nvme", "/dev/nvme0n1")]
+        .iter()
+        .flat_map(|(kind, device)| {
+            ["-n standby,3 ", ""]
+                .map(|standby| format!("smartctl --json -H -A -i -l selftest {standby}-d {kind} {device}"))
+        })
+        .map(|line| {
+            let file = common::fixture_dir("cestmoi").join(format!("commands/{}.out", FixtureHost::command_key(&line)));
+            (line, serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap())
+        })
+        .collect();
+    // a baseline to compare with, and an acknowledged self-test
+    checks::run(&host, &config, &db, &storage, Mode::Record).unwrap();
+    let mut rng = Rng(0x5A47_C7E1_0BAD_D15C);
+    for round in 0..400 {
+        let (line, original) = &reports[round % reports.len()];
+        let mut damaged = original.clone();
+        for _ in 0..=rng.below(3) {
+            damage_json(&mut damaged, &mut rng, 0);
+        }
+        let body = if round % 10 == 9 {
+            damaged.to_string()[..damaged.to_string().len() / 2].to_string()
+        } else {
+            damaged.to_string()
+        };
+        // smartctl's exit status is a bit mask: any of it may come with any answer
+        fixture.add_command(line, i32::try_from(rng.below(256)).unwrap(), &body);
+        let mode = if round % 2 == 0 { Mode::Record } else { Mode::Dry };
+        let result = checks::run(&host, &config, &db, &storage, mode).unwrap();
+        assert!(!result.message.starts_with("check crashed"), "round {round}: {}\n{line}\n{body}", result.message);
+        if round % 7 == 0
+            && let Err(panic) = quietly(|| checks::acknowledge(host.as_ref(), &config, &db, None))
+        {
+            panic!("round {round}: --ack on a damaged report panicked ({panic}):\n{line}\n{body}");
+        }
+        fixture.add_command(line, 0, &original.to_string());
+    }
+}
+
+#[test]
 fn no_text_from_outside_makes_the_small_parsers_panic() {
     use cestmoi::daemon::zone::Zone;
     let mut rng = Rng(0x5EED_5EED_0BAD_F00D);

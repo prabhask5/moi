@@ -185,6 +185,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (check)
 _arguments "${_arguments_options[@]}" : \
+'(--push)--ack=[storage only\: make the disks'\'' current SMART counters their new baseline and acknowledge a failed self-test (every disk, or the one named by device or serial number)]::DISK:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--push[Push results to Uptime Kuma (manual runs never push otherwise)]' \

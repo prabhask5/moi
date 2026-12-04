@@ -1,0 +1,68 @@
+{
+ "json_format_version": [
+  1,
+  0
+ ],
+ "smartctl": {
+  "version": [
+   7,
+   4
+  ],
+  "pre_release": false,
+  "svn_revision": "5530",
+  "platform_info": "x86_64-linux-6.8.0-49-generic",
+  "build_info": "(local build)",
+  "argv": [
+   "smartctl",
+   "--json",
+   "-c",
+   "-l",
+   "selftest",
+   "-d",
+   "nvme",
+   "/dev/nvme0n1"
+  ],
+  "exit_status": 0
+ },
+ "local_time": {
+  "time_t": 1795712400,
+  "asctime": "Thu Nov 26 12:00:00 2026 EST"
+ },
+ "device": {
+  "name": "/dev/nvme0n1",
+  "info_name": "/dev/nvme0n1",
+  "type": "nvme",
+  "protocol": "NVMe"
+ },
+ "nvme_self_test_log": {
+  "current_self_test_operation": {
+   "value": 1,
+   "string": "Short self-test in progress"
+  },
+  "current_self_test_completion_percent": 40,
+  "table": [
+   {
+    "self_test_code": {
+     "value": 1,
+     "string": "Short"
+    },
+    "self_test_result": {
+     "value": 0,
+     "string": "Completed without error"
+    },
+    "power_on_hours": 15907
+   },
+   {
+    "self_test_code": {
+     "value": 2,
+     "string": "Extended"
+    },
+    "self_test_result": {
+     "value": 0,
+     "string": "Completed without error"
+    },
+    "power_on_hours": 15801
+   }
+  ]
+ }
+}
