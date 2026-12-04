@@ -4,7 +4,7 @@
 //!
 //! Everything devbox prints here is rendered by `devbox_core::render`, so `moi devbox` says what
 //! `devbox` says, byte for byte. What moi adds is around it: the system access, the prompts, the
-//! firewall rule in moi's own rules file, and the records afterwards.
+//! firewall rules in moi's own rules file, the monitors, and the records afterwards.
 
 pub mod records;
 
@@ -15,8 +15,11 @@ use std::time::{Duration, SystemTime};
 
 use devbox_core::firewall::{self as dfw, Change, Manager, Rule};
 use devbox_core::render;
+use devbox_core::setup::phone::NtfyOptions;
+use devbox_core::setup::update::{UpdateOptions, UpdateOutcome};
 use devbox_core::setup::{
-    self, Confirm, DownOptions, PasswordKind, PasswordOptions, Paths, Plan, SecretString, StatusOptions, UpOptions, Yes,
+    self, Confirm, DownOptions, PasswordKind, PasswordOptions, Paths, Plan, SecretString, StatusOptions, UpOptions,
+    Yes, files,
 };
 use devbox_core::system::{self as dsys, System};
 
@@ -204,54 +207,45 @@ impl System for DevboxHost<'_> {
 
 // ------------------------------------------------------------------------------------------------ the firewall
 
-const BLOCK_BEGIN: &str = "# devbox: begin";
-const BLOCK_END: &str = "# devbox: end";
+/// The line in front of devbox's rules in moi's rules file. There is no end marker: devbox's own
+/// `moi` manager (which `devbox doctor` uses, and a standalone `devbox` on this host) puts the rules
+/// directly in front of the first `INPUT` rule, and the file must be what it would write.
+const MARKER: &str = "# devbox: the gateway's ports, kept by `moi devbox up`";
+/// The markers of devbox 1's block, taken out with what was between them.
+const OLD_BEGIN: &str = "# devbox: begin";
+const OLD_END: &str = "# devbox: end";
 
-/// The rule devbox needs, as lines of moi's rules file.
-fn block(rule: &Rule) -> String {
-    let ports: Vec<String> = rule.ports.iter().map(u16::to_string).collect();
-    format!(
-        "{BLOCK_BEGIN}\n-A DOCKER-USER -s {} -d {}/32 -p tcp -m multiport --dports {} -m comment --comment \"{}\" -j ACCEPT\n{BLOCK_END}\n",
-        rule.source,
-        rule.address,
-        ports.join(","),
-        dfw::COMMENT
-    )
-}
-
-/// A rules file with devbox's block in it (`Some`) or without it (`None`): replaced in place where
-/// it is, otherwise put in front of the first `DOCKER-USER` rule, where it is reached before
-/// whatever ends the chain. A rule a standalone `devbox` put there without the markers is taken
-/// into the block.
+/// A rules file with devbox's rules in it (`Some`, with something to let in) or without them: the
+/// marker line and one `-A INPUT` line per port, exactly as devbox writes them itself, in front of
+/// the first `INPUT` rule, where they are reached before whatever ends the chain (else at the end).
+/// Every earlier rule of devbox's goes: devbox 1's block (its rule was in `DOCKER-USER`) and rules a
+/// standalone `devbox` put there.
 pub fn rules_with(existing: &str, rule: Option<&Rule>) -> String {
     let mut kept: Vec<&str> = Vec::new();
-    let mut at: Option<usize> = None;
     let mut inside = false;
     for line in existing.lines() {
-        if line.trim() == BLOCK_BEGIN {
+        let trimmed = line.trim();
+        if trimmed == OLD_BEGIN {
             inside = true;
-            at.get_or_insert(kept.len());
-        } else if line.trim() == BLOCK_END {
+        } else if trimmed == OLD_END {
             inside = false;
-        } else if inside {
-        } else if line.contains(dfw::COMMENT) {
-            at.get_or_insert(kept.len());
-        } else {
+        } else if !inside && trimmed != MARKER && !files::is_ours(line) {
             kept.push(line);
         }
     }
-    let Some(rule) = rule else {
+    let Some(rule) = rule.filter(|rule| !rule.allow.is_empty()) else {
         return if kept.is_empty() { String::new() } else { kept.join("\n") + "\n" };
     };
-    let at = at.or_else(|| kept.iter().position(|l| l.starts_with("-A DOCKER-USER "))).unwrap_or(kept.len());
+    let at = kept.iter().position(|l| l.starts_with("-A INPUT ")).unwrap_or(kept.len());
     let mut out: Vec<String> = kept[..at].iter().map(ToString::to_string).collect();
-    out.extend(block(rule).lines().map(str::to_string));
+    out.push(MARKER.to_string());
+    out.extend(rule.allow.iter().map(files::iptables_line));
     out.extend(kept[at..].iter().map(ToString::to_string));
     out.join("\n") + "\n"
 }
 
-/// moi's firewall manager for devbox: the rule lives in moi's own rules file as a marked block and
-/// is applied the way `moi firewall apply` applies everything — saved rules first, and over SSH the
+/// moi's firewall manager for devbox: the rules live in moi's own rules file, marked, and
+/// are applied the way `moi firewall apply` applies everything — saved rules first, and over SSH the
 /// rollback timer and the typed confirmation.
 pub struct MoiFirewall {
     pub host: Arc<dyn Host>,
@@ -308,6 +302,14 @@ impl MoiFirewall {
         // nothing to restore from: `down` calls `remove`
         Ok(Change { changed: true, summary, restore: Vec::new() })
     }
+
+    fn summary(&self, rule: &Rule) -> String {
+        format!(
+            "allow {} in {} (moi's rules file, applied by moi with its rollback)",
+            rule.what(),
+            self.config.firewall.rules_v4
+        )
+    }
 }
 
 impl Manager for MoiFirewall {
@@ -323,20 +325,8 @@ impl Manager for MoiFirewall {
         self.put(Some(rule), self.summary(rule), true)
     }
 
-    fn remove(&self, _system: &dyn System, rule: &Rule) -> Result<Change, dfw::Error> {
-        self.put(None, format!("no rule for {} in {}", rule.address, self.config.firewall.rules_v4), true)
-    }
-}
-
-impl MoiFirewall {
-    fn summary(&self, rule: &Rule) -> String {
-        let ports: Vec<String> = rule.ports.iter().map(u16::to_string).collect();
-        format!(
-            "containers → {} tcp {} in {} (moi's rules file, applied by moi with its rollback)",
-            rule.address,
-            ports.join(","),
-            self.config.firewall.rules_v4
-        )
+    fn remove(&self, _system: &dyn System, _rule: &Rule) -> Result<Change, dfw::Error> {
+        self.put(None, format!("no rules of devbox's in {}", self.config.firewall.rules_v4), true)
     }
 }
 
@@ -347,13 +337,18 @@ impl MoiFirewall {
 pub struct UpArgs {
     pub options: UpOptions,
     pub wake_password_file: Option<PathBuf>,
-    pub app_password_file: Option<PathBuf>,
+    pub ntfy_token_file: Option<PathBuf>,
     pub dry_run: bool,
     pub yes: bool,
 }
 
-/// A command's text and exit code (0, or 1 for an unhealthy `doctor`), and whether it changed
-/// something that the records should follow.
+/// Where `devbox update` reports, when moi keeps the "Devbox updates" monitor: asked before the plan
+/// with `false` (only what is known without changing Uptime Kuma), and once more after the plan is
+/// agreed to with `true` (the monitor is created when it is missing). `None`: no such monitor.
+pub type UpdatesUrl<'a> = &'a mut dyn FnMut(bool, &mut dyn Write) -> Option<String>;
+
+/// A command's text and exit code (0, or 1 for an unhealthy `doctor` or a rolled back `update`),
+/// and whether it changed something that the records should follow.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Done {
     pub code: u8,
@@ -372,8 +367,14 @@ impl Cx<'_> {
     fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
         if !self.config.firewall.manage {
             return Err(Error::Usage(
-                "moi does not manage this server's firewall (firewall.manage is off), so it cannot place devbox's rule.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <host-firewall|ufw|nftables|none>`".to_string(),
+                "moi does not manage this server's firewall (firewall.manage is off), so it cannot place devbox's rules.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <host-firewall|ufw|nftables|none>`".to_string(),
             ));
+        }
+        if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") {
+            return Err(Error::Usage(format!(
+                "devbox's rules go into the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, or let devbox use another firewall: `devbox up --firewall <host-firewall|ufw|nftables|none>`",
+                self.config.firewall.chains, self.config.firewall.rules_v4
+            )));
         }
         Ok(Arc::new(MoiFirewall {
             host: Arc::clone(self.host),
@@ -387,7 +388,11 @@ impl Cx<'_> {
         self.host.ask(question, Duration::from_secs(600)).ok().flatten()
     }
 
-    /// A password from a file (its first line), or asked for twice.
+    fn agreed(&self, question: &str) -> bool {
+        matches!(self.ask(question).unwrap_or_default().trim(), "y" | "Y" | "yes")
+    }
+
+    /// A secret from a file (its first line), or asked for twice.
     fn password(&self, file: Option<&PathBuf>, what: &str, may_ask: bool) -> Result<Option<SecretString>, String> {
         if let Some(file) = file {
             let text = self.host.read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -402,7 +407,7 @@ impl Cx<'_> {
         }
         // moi's terminal cannot hide what is typed: say so, and say how to avoid it
         let first = self
-            .ask(&format!("{what} (visible as you type; a --…-password-file avoids that): "))
+            .ask(&format!("{what} (visible as you type; --wake-password-file avoids that): "))
             .ok_or_else(|| format!("{what} is needed and nobody is there to ask: pass it in a file"))?;
         if first.is_empty() {
             return Err(format!("{what} must not be empty"));
@@ -438,8 +443,9 @@ fn failed(command: &str, why: impl std::fmt::Display) -> Error {
     Error::Usage(format!("devbox {command}: {why}"))
 }
 
-/// `moi devbox up`: devbox's plan, a question, and its application — with moi's firewall manager.
-pub fn up(cx: &Cx<'_>, args: &UpArgs, out: &mut dyn Write) -> Result<Done, Error> {
+/// `moi devbox up`: devbox's plan, a question, and its application — with moi's firewall manager,
+/// and with the push URL of moi's "Devbox updates" monitor where moi keeps one.
+pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Write) -> Result<Done, Error> {
     let system = DevboxHost(cx.host.as_ref());
     let mut options = args.options.clone();
     options.paths = Paths::from_env(&system);
@@ -448,26 +454,33 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, out: &mut dyn Write) -> Result<Done, Error
     options.dry_run = true;
     options.wake_password =
         cx.password(args.wake_password_file.as_ref(), "the wake password", false).map_err(|why| failed("up", why))?;
-    options.app_password =
-        cx.password(args.app_password_file.as_ref(), "the app password", false).map_err(|why| failed("up", why))?;
+    options.ntfy_token =
+        cx.password(args.ntfy_token_file.as_ref(), "the ntfy token", false).map_err(|why| failed("up", why))?;
+    let mine = options.kuma_updates_url.is_none();
+    if mine {
+        options.kuma_updates_url = updates(false, out);
+    }
+    let first = !system.exists(&options.paths.ntfy());
     // first the plan, which asks for nothing and changes nothing
     let planned = setup::up(&system, &options, &mut Yes).map_err(|e| Error::Usage(e.to_string()))?;
     let _ = write!(out, "{}", render::human(&planned));
     if args.dry_run {
         return Ok(Done { code: 0, changed: false });
     }
-    let (needs_wake, needs_app) = (planned.plan.needs_wake_password, planned.plan.needs_app_password);
-    let changes = planned.changes > 0 || needs_wake || needs_app;
-    if changes && !args.yes && !matches!(cx.ask("Apply? [y/N] ").unwrap_or_default().trim(), "y" | "Y" | "yes") {
+    let needs_wake = planned.plan.needs_wake_password;
+    let changes = planned.changes > 0 || needs_wake;
+    if changes && !args.yes && !cx.agreed("Apply? [y/N] ") {
         let _ = writeln!(out, "Nothing was changed.");
         return Ok(Done { code: 0, changed: false });
     }
     // `--yes` agrees to the plan; it never makes up a password
-    let asked = |needed: bool, what: &str| if needed { cx.password(None, what, !args.yes) } else { Ok(None) };
-    let wake = asked(needs_wake, "The password that wakes the VM").map_err(|why| failed("up", why))?;
-    let app = asked(needs_app, "The password of the agents app").map_err(|why| failed("up", why))?;
-    options.wake_password = options.wake_password.or(wake);
-    options.app_password = options.app_password.or(app);
+    if needs_wake {
+        let wake = cx.password(None, "The password that wakes the VM", !args.yes).map_err(|why| failed("up", why))?;
+        options.wake_password = options.wake_password.or(wake);
+    }
+    if mine && options.kuma_updates_url.is_none() {
+        options.kuma_updates_url = updates(true, out);
+    }
     options.dry_run = false;
     let mut applying = Applying { out, started: false };
     let applied = setup::up(&system, &options, &mut applying);
@@ -475,6 +488,9 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, out: &mut dyn Write) -> Result<Done, Error
     match applied {
         Ok(report) => {
             let _ = write!(out, "{}", render::outcome(&report));
+            if first && report.outcome == setup::Outcome::Applied {
+                welcome(cx, &options.paths, args.yes, out);
+            }
             Ok(Done { code: 0, changed: report.changes > 0 })
         }
         Err(e) if started => Err(Error::Usage(format!("devbox up stopped: {e}"))),
@@ -482,11 +498,48 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, out: &mut dyn Write) -> Result<Done, Error
     }
 }
 
-/// `moi devbox down`: everything `up` changed on the host, back as it was; the rule out of moi's file.
+/// The end of a first `up`, as devbox ends it: the phone subscribes to the pushes and a test push
+/// checks it, then the Rex app's key is let in.
+fn welcome(cx: &Cx<'_>, paths: &Paths, yes: bool, out: &mut dyn Write) {
+    let system = DevboxHost(cx.host.as_ref());
+    let options = NtfyOptions { paths: paths.clone() };
+    match setup::phone::test(&system, &options) {
+        Ok(report) => {
+            let _ = write!(out, "\n{}", render::human(&report));
+        }
+        Err(e) => {
+            let _ = writeln!(out, "\nThe test push was not sent: {e}");
+            return;
+        }
+    }
+    if yes {
+        return;
+    }
+    let got = cx.ask("Did your phone get the test push? [Y/n] ");
+    if got.as_deref().is_some_and(|answer| matches!(answer.trim(), "n" | "N" | "no")) {
+        let _ = writeln!(
+            out,
+            "Check that the ntfy app is subscribed to the address above (on that server), and that notifications are allowed for it in the phone's settings. Then `moi devbox ntfy test` sends another."
+        );
+    }
+    let key = cx.ask(
+        "\nThe Rex app's public key, to let it in (in Rex: the host's settings, Copy Public Key), or Enter to skip: ",
+    );
+    if let Some(key) = key.map(|key| key.trim().to_string()).filter(|key| !key.is_empty()) {
+        let ssh = setup::ssh::SshOptions { paths: paths.clone() };
+        let said = match setup::ssh::add_key(&system, &ssh, &key, Some("rex")) {
+            Ok(change) => render::human(&change),
+            Err(e) => format!("{e}\nLet it in later with `moi devbox ssh keys add`.\n"),
+        };
+        let _ = write!(out, "{said}");
+    }
+}
+
+/// `moi devbox down`: everything `up` changed on the host, back as it was; the rules out of moi's file.
 pub fn down(cx: &Cx<'_>, destroy: bool, dry_run: bool, yes: bool, out: &mut dyn Write) -> Result<Done, Error> {
     let system = DevboxHost(cx.host.as_ref());
     let question = "Undo what `devbox up` changed on this host (routing, firewall, config, Incus settings)? [y/N] ";
-    if !yes && !dry_run && !matches!(cx.ask(question).unwrap_or_default().trim(), "y" | "Y" | "yes") {
+    if !yes && !dry_run && !cx.agreed(question) {
         let _ = writeln!(out, "Nothing was changed.");
         return Ok(Done { code: 0, changed: false });
     }
@@ -495,6 +548,40 @@ pub fn down(cx: &Cx<'_>, destroy: bool, dry_run: bool, yes: bool, out: &mut dyn 
     let report = setup::down(&system, &options).map_err(|e| Error::Usage(format!("devbox down stopped: {e}")))?;
     let _ = write!(out, "{}", render::human(&report));
     Ok(Done { code: 0, changed: !dry_run })
+}
+
+/// `moi devbox update`: the newest release of devbox (or `release`), checked, installed and set up
+/// by its own `up`, the one before put back if that fails. What runs on the host changes, so the
+/// records follow an update and a roll-back alike.
+pub fn update(
+    cx: &Cx<'_>,
+    release: Option<String>,
+    (dry_run, yes, json): (bool, bool, bool),
+    out: &mut dyn Write,
+) -> Result<Done, Error> {
+    let system = DevboxHost(cx.host.as_ref());
+    let options = UpdateOptions { paths: Paths::from_env(&system), release, dry_run };
+    if !yes && !dry_run {
+        let plan = UpdateOptions { dry_run: true, ..options.clone() };
+        let report = setup::update::update(&system, &plan).map_err(|e| failed("update", e))?;
+        if report.outcome == UpdateOutcome::UpToDate {
+            let _ = write!(out, "{}", shown(&report, json));
+            return Ok(Done { code: 0, changed: false });
+        }
+        let _ = write!(
+            out,
+            "{}",
+            render::human(&report).replace("Nothing was changed: run it without --dry-run to update.\n", "")
+        );
+        if !cx.agreed("Update devbox? [y/N] ") {
+            let _ = writeln!(out, "Nothing was changed.");
+            return Ok(Done { code: 0, changed: false });
+        }
+    }
+    let report = setup::update::update(&system, &options).map_err(|e| failed("update", e))?;
+    let _ = write!(out, "{}", shown(&report, json));
+    let changed = matches!(report.outcome, UpdateOutcome::Updated | UpdateOutcome::RolledBack);
+    Ok(Done { code: u8::from(!report.ok()), changed })
 }
 
 fn shown(report: &impl render::Report, json: bool) -> String {
@@ -516,12 +603,27 @@ pub fn doctor(host: &dyn Host, json: bool, out: &mut dyn Write) -> Result<Done, 
     Ok(Done { code: u8::from(!report.ok()), changed: false })
 }
 
-pub fn connect(host: &dyn Host, out: &mut dyn Write) -> Result<Done, Error> {
+/// What `moi devbox ntfy` is asked to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ntfy {
+    Show,
+    Test,
+    Rotate,
+}
+
+/// `moi devbox ntfy show|test|rotate`: where pushes to the owner's phone go. A new topic changes a
+/// file of devbox's identity, so the records follow `rotate`.
+pub fn ntfy(host: &dyn Host, what: Ntfy, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
     let system = DevboxHost(host);
-    let report = setup::connect(&system, &StatusOptions { paths: Paths::from_env(&system) })
-        .map_err(|e| failed("connect", e))?;
-    let _ = write!(out, "{}", render::human(&report));
-    Ok(Done { code: 0, changed: false })
+    let options = NtfyOptions { paths: Paths::from_env(&system) };
+    let report = match what {
+        Ntfy::Show => setup::phone::show(&system, &options),
+        Ntfy::Test => setup::phone::test(&system, &options),
+        Ntfy::Rotate => setup::phone::rotate(&system, &options),
+    }
+    .map_err(|e| failed("ntfy", e))?;
+    let _ = write!(out, "{}", shown(&report, json));
+    Ok(Done { code: 0, changed: what == Ntfy::Rotate })
 }
 
 /// What `moi devbox ssh keys` is asked to do.
@@ -564,9 +666,9 @@ pub fn ssh_status(host: &dyn Host, json: bool, out: &mut dyn Write) -> Result<Do
     Ok(Done { code: 0, changed: false })
 }
 
-/// SSH to the VM as data, for the parts of moi that describe the server: the host, its route, the
-/// gateway's host key (fingerprint), and the paired computers by name and fingerprint — never a key,
-/// and not when each was last used, which changes by the hour.
+/// SSH to the VM as data, for the parts of moi that describe the server: the host, the gateway's
+/// host key (fingerprint), whether the VM lets the gateway in, and the keys let in by name and
+/// fingerprint — never a key, and not when each was last used, which changes by the hour.
 pub fn ssh_value(host: &dyn Host) -> Option<serde_json::Value> {
     let system = DevboxHost(host);
     let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
@@ -584,8 +686,6 @@ pub fn ssh_value(host: &dyn Host) -> Option<serde_json::Value> {
         .collect();
     Some(serde_json::json!({
         "host": status.host,
-        "setup": status.setup,
-        "routed": status.routed,
         "host_key": status.host_key,
         "vm_accepts_gateway": status.vm_accepts_gateway,
         "vm_host_key_recorded": status.vm_host_key_recorded,
@@ -593,18 +693,15 @@ pub fn ssh_value(host: &dyn Host) -> Option<serde_json::Value> {
     }))
 }
 
-/// `moi devbox password wake|app`.
-pub fn password(cx: &Cx<'_>, app: bool, file: Option<&PathBuf>, out: &mut dyn Write) -> Result<Done, Error> {
+/// `moi devbox password wake`.
+pub fn password(cx: &Cx<'_>, file: Option<&PathBuf>, out: &mut dyn Write) -> Result<Done, Error> {
     let system = DevboxHost(cx.host.as_ref());
-    let (kind, what) = if app {
-        (PasswordKind::App, "The new password of the agents app")
-    } else {
-        (PasswordKind::Wake, "The new password that wakes the VM")
-    };
-    let new =
-        cx.password(file, what, true).map_err(|why| failed("password", why))?.unwrap_or_else(|| SecretString::new(""));
-    let report = setup::password(&system, &PasswordOptions { paths: Paths::from_env(&system), kind, new })
-        .map_err(|e| failed("password", e))?;
+    let new = cx
+        .password(file, "The new password that wakes the VM", true)
+        .map_err(|why| failed("password", why))?
+        .unwrap_or_else(|| SecretString::new(""));
+    let options = PasswordOptions { paths: Paths::from_env(&system), kind: PasswordKind::Wake, new };
+    let report = setup::password(&system, &options).map_err(|e| failed("password", e))?;
     let _ = write!(out, "{}", render::human(&report));
     Ok(Done { code: 0, changed: true })
 }

@@ -22,6 +22,9 @@ use crate::state::db::Db;
 /// The tag on every monitor moi created.
 pub const TAG: &str = "moi";
 
+/// The owner of the push monitor `devbox update` reports to.
+pub const DEVBOX_UPDATES: &str = "devbox:updates";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -95,6 +98,12 @@ pub fn desired(config: &Config, docker: &Docker) -> Vec<Desired> {
     if let Some(monitor) = &config.boot.verify_monitor {
         // pushed once per boot: no heartbeat is expected in between
         push("boot:verify".to_string(), monitor, 30 * 86_400);
+    }
+    // every `devbox update` pushes its result here, once a day (CLAUDE.md § devbox (Monitors))
+    if let Some(name) =
+        config.devbox.updates_monitor.as_ref().filter(|_| crate::devbox::enabled(docker.host().as_ref(), config))
+    {
+        push(DEVBOX_UPDATES.to_string(), name, 26 * 3600);
     }
     // devbox's health endpoint: asleep is healthy there, so a sleeping VM never alerts (CLAUDE.md § devbox)
     if let (Some(name), Some(url)) = (&config.devbox.monitor, crate::devbox::health_url(docker.host().as_ref(), config))
@@ -519,6 +528,31 @@ pub fn plan_for(
     Ok(plan(config, &wanted, inventory, &bindings(db)?, &feeders(host, config, state), options))
 }
 
+/// Where pushes go: `monitors.kuma.push_base`, else the Kuma URL.
+fn push_base(config: &Config) -> Option<String> {
+    let kuma = &config.monitors.kuma;
+    let base = if kuma.push_base.is_empty() { kuma.url.clone().unwrap_or_default() } else { kuma.push_base.clone() };
+    (!base.is_empty()).then(|| base.trim_end_matches('/').to_string())
+}
+
+/// The push URL of a token, without a query.
+pub fn push_url(config: &Config, token: &str) -> Option<String> {
+    Some(format!("{}/api/push/{}", push_base(config)?, crate::net::encode(token)))
+}
+
+/// The push URL of the monitor bound to `owner`, without a query.
+pub fn bound_push_url(config: &Config, db: &Db, owner: &str) -> Option<String> {
+    let token: String = db
+        .conn()
+        .query_row(
+            "SELECT push_token FROM monitor_bindings WHERE owner = ?1 AND push_token IS NOT NULL",
+            [owner],
+            |r| r.get(0),
+        )
+        .ok()?;
+    push_url(config, &token)
+}
+
 /// Push one status and one message to the push monitor bound to `owner`. `Ok` when Kuma took it;
 /// otherwise why nothing was pushed — never a reason to fail what was being reported.
 pub fn push(
@@ -540,27 +574,13 @@ pub fn push(
             "not pushed: shadow — the legacy script still reports here (moi migrate switch --only {item})"
         ));
     }
-    let base = if kuma.push_base.is_empty() { kuma.url.clone().unwrap_or_default() } else { kuma.push_base.clone() };
-    if !kuma.enabled || base.is_empty() {
+    if !kuma.enabled || push_base(config).is_none() {
         return Err("not pushed: no [monitors.kuma] url".to_string());
     }
-    let token: Option<String> = db
-        .conn()
-        .query_row(
-            "SELECT push_token FROM monitor_bindings WHERE owner = ?1 AND push_token IS NOT NULL",
-            [owner],
-            |r| r.get(0),
-        )
-        .ok();
-    let Some(token) = token else {
+    let Some(base) = bound_push_url(config, db, owner) else {
         return Err(format!("not pushed: no monitor is bound to {owner} yet (run `moi monitors sync`)"));
     };
-    let url = format!(
-        "{}/api/push/{}?status={status}&msg={}&ping=",
-        base.trim_end_matches('/'),
-        crate::net::encode(&token),
-        crate::net::encode(message)
-    );
+    let url = format!("{base}?status={status}&msg={}&ping=", crate::net::encode(message));
     let client = crate::net::Client::new(std::sync::Arc::clone(host)).with_timeout(std::time::Duration::from_secs(15));
     let mut last = String::new();
     // one try and two retries, as `curl --retry 2` did

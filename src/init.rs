@@ -349,7 +349,7 @@ pub fn config_text(found: &Found, observe: bool) -> String {
         }
     }
     if found.devbox {
-        out.push_str("\n# ------------------------------------------------------------------ devbox\n# devbox is set up on this server: moi records it, watches its health and rebuilds its VM on a new\n# machine (`moi devbox status`, `moi devbox up`).\n[devbox]\nenabled = \"auto\"\nmonitor = \"Devbox\"\n");
+        out.push_str("\n# ------------------------------------------------------------------ devbox\n# devbox is set up on this server: moi records it, watches its health and rebuilds its VM on a new\n# machine (`moi devbox status`, `moi devbox up`).\n[devbox]\nenabled = \"auto\"\nmonitor = \"Devbox\"\nupdates_monitor = \"Devbox updates\"\n");
     }
     if let Some(tunnel) = &found.tunnel {
         out.push_str(&format!(

@@ -211,7 +211,8 @@
       "fungible_reason": {}
     },
     "devbox": {
-      "monitor": "Devbox"
+      "monitor": "Devbox",
+      "updates_monitor": "Devbox updates"
     },
     "firewall": {
       "chains": [
@@ -253,7 +254,6 @@
       "timezone": "Etc/UTC"
     },
     "ssh": {
-      "client_release": "ssh-v0.1.0",
       "enabled": false,
       "metrics": "127.0.0.1:20241",
       "provider": "cloudflare"

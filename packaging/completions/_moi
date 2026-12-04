@@ -914,9 +914,8 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (up)
 _arguments "${_arguments_options[@]}" : \
-'--domain=[The domain\: the editor is at code.<domain>, the agents app at agents.<domain>]:DOMAIN:_default' \
+'--domain=[The domain\: the editor is at code.<domain>, SSH at devbox.<domain>]:DOMAIN:_default' \
 '--code-host=[The editor'\''s host, when it is not code.<domain>]:HOST:_default' \
-'--agents-host=[The agents app'\''s host, when it is not agents.<domain>]:HOST:_default' \
 '--ssh-host=[The SSH host, when it is not devbox.<domain>]:HOST:_default' \
 '--instance=[The Incus instance \[default\: devbox\]]:NAME:_default' \
 '--cpu=[vCPUs of a new VM \[default\: 3\]]:CPU:_default' \
@@ -930,15 +929,20 @@ _arguments "${_arguments_options[@]}" : \
 '--routing=[How the hosts are routed to the gateway \[default\: traefik-file\]]:ROUTING:((traefik-file\:"Write a Traefik dynamic configuration file"
 none\:"Route the hosts yourself"))' \
 '--traefik-file=[The Traefik dynamic configuration file to write]:PATH:_files' \
+'--traefik-network=[The Docker network Traefik is on \[default\: dokploy-network, with Dokploy\]]:NAME:_default' \
+'--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s \`\[devbox\] updates_monitor\`\]]:URL:_default' \
+'--ntfy-url=[The ntfy server pushes to your phone go through \[default\: ntfy.sh\]]:URL:_default' \
+'--ntfy-topic=[The ntfy topic \[default\: a new unguessable one\]]:TOPIC:_default' \
+'--ntfy-token-file=[A file with an access token for the ntfy server, when it wants one]:FILE:_files' \
 '--github-token-from=[Give the VM this host'\''s GitHub token\: from gh, or from the environment]:SOURCE:(gh env)' \
 '--ssh-keys=[SSH public keys for a new VM'\''s user \[default\: the keys you log in with\]]:FILE:_files' \
 '--wake-password-file=[A file with the password that wakes the VM]:FILE:_files' \
-'--app-password-file=[A file with the password of the agents app]:FILE:_files' \
-'--binaries=[A directory with devbox-hub and devbox built for the VM, instead of a release]:DIR:_files' \
+'--binaries=[A directory with devbox built for the VM, instead of a release]:DIR:_files' \
 '--release=[The release to install into the VM \[default\: the latest\]]:TAG:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--adopt[Use an instance that exists already; its disk and data are kept]' \
+'--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--dry-run[Show what would change and change nothing]' \
 '--yes[Do not ask before applying (never supplies a password)]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -967,6 +971,22 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(update)
+_arguments "${_arguments_options[@]}" : \
+'--release=[Install this release (a tag such as v2.3.0) instead of the newest, or go back to it]:TAG:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--dry-run[Show what would be done and change nothing]' \
+'--yes[Do not ask before updating]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (status)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -981,19 +1001,6 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (doctor)
-_arguments "${_arguments_options[@]}" : \
-'--config=[Config file]:CONFIG:_files' \
-'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--json[Machine-readable JSON output where supported]' \
-'-q[Only print warnings and errors]' \
-'--quiet[Only print warnings and errors]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'-V[Print version]' \
-'--version[Print version]' \
-&& ret=0
-;;
-(connect)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
@@ -1174,6 +1181,102 @@ esac
     ;;
 esac
 ;;
+(ntfy)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__devbox__subcmd__ntfy_commands" \
+"*::: :->ntfy" \
+&& ret=0
+
+    case $state in
+    (ntfy)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-devbox-ntfy-command-$line[1]:"
+        case $line[1] in
+            (show)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(rotate)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__devbox__subcmd__ntfy__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-devbox-ntfy-help-command-$line[1]:"
+        case $line[1] in
+            (show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rotate)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (password)
 _arguments "${_arguments_options[@]}" : \
 '--password-file=[A file with the new password, instead of being asked for it]:FILE:_files' \
@@ -1186,8 +1289,7 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help (see more with '\''--help'\'')]' \
 '-V[Print version]' \
 '--version[Print version]' \
-':which -- Which password to rotate:((wake\:"The password that wakes the VM"
-app\:"The agents app password"))' \
+':which -- Which password to rotate:((wake\:"The password that wakes the VM"))' \
 && ret=0
 ;;
 (help)
@@ -1210,15 +1312,15 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(update)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (status)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (doctor)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(connect)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1259,6 +1361,34 @@ _arguments "${_arguments_options[@]}" : \
 esac
 ;;
 (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(ntfy)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands" \
+"*::: :->ntfy" \
+&& ret=0
+
+    case $state in
+    (ntfy)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-devbox-help-ntfy-command-$line[1]:"
+        case $line[1] in
+            (show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rotate)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1581,15 +1711,15 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(update)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (status)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (doctor)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(connect)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1630,6 +1760,34 @@ _arguments "${_arguments_options[@]}" : \
 esac
 ;;
 (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(ntfy)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands" \
+"*::: :->ntfy" \
+&& ret=0
+
+    case $state in
+    (ntfy)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-devbox-ntfy-command-$line[1]:"
+        case $line[1] in
+            (show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rotate)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1800,21 +1958,17 @@ _moi__subcmd__daemon_commands() {
 (( $+functions[_moi__subcmd__devbox_commands] )) ||
 _moi__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway'\''s config, routing and the firewall rule' \
+'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
 'down:Undo routing, firewall and config changes, restoring what was there' \
-'status:Show the VM, gateway, routing, hub and health on one screen' \
+'update:Install the newest release of devbox, set it up, and go back if that fails' \
+'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \
-'connect:Print the URLs, the command that sets a computer up for SSH, and how to install the phone app' \
-'ssh:SSH to the devbox VM\: the computers that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
-'password:Rotate a password' \
+'ssh:SSH to the devbox VM\: the keys that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
+'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
+'password:Rotate the password that wakes the VM' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__connect_commands] )) ||
-_moi__subcmd__devbox__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox connect commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__doctor_commands] )) ||
 _moi__subcmd__devbox__subcmd__doctor_commands() {
@@ -1829,21 +1983,17 @@ _moi__subcmd__devbox__subcmd__down_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__help_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway'\''s config, routing and the firewall rule' \
+'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
 'down:Undo routing, firewall and config changes, restoring what was there' \
-'status:Show the VM, gateway, routing, hub and health on one screen' \
+'update:Install the newest release of devbox, set it up, and go back if that fails' \
+'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \
-'connect:Print the URLs, the command that sets a computer up for SSH, and how to install the phone app' \
-'ssh:SSH to the devbox VM\: the computers that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
-'password:Rotate a password' \
+'ssh:SSH to the devbox VM\: the keys that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
+'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
+'password:Rotate the password that wakes the VM' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox help commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__connect_commands] )) ||
-_moi__subcmd__devbox__subcmd__help__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi devbox help connect commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__doctor_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__doctor_commands() {
@@ -1860,6 +2010,30 @@ _moi__subcmd__devbox__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox help help commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__ntfy_commands() {
+    local commands; commands=(
+'show:How to subscribe your phone' \
+'test:Send a test push' \
+'rotate:Make a new topic, for when the old one got out' \
+    )
+    _describe -t commands 'moi devbox help ntfy commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__rotate_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__rotate_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help ntfy rotate commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__show_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help ntfy show commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__test_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__ntfy__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help ntfy test commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__password_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__password_commands() {
     local commands; commands=()
@@ -1868,15 +2042,15 @@ _moi__subcmd__devbox__subcmd__help__subcmd__password_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands() {
     local commands; commands=(
-'keys:List the paired keys, add one or remove one' \
-'status:The SSH host, its route, the gateway'\''s host key and what sets a computer up' \
+'keys:List the keys that are let in, add one or remove one' \
+'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
     )
     _describe -t commands 'moi devbox help ssh commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys_commands() {
     local commands; commands=(
-'add:Let a key in without pairing\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, or a file that holds one' \
 'remove:Take a key away, by its name or its fingerprint' \
     )
     _describe -t commands 'moi devbox help ssh keys commands' commands "$@"
@@ -1906,6 +2080,66 @@ _moi__subcmd__devbox__subcmd__help__subcmd__up_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox help up commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__update_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__update_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help update commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy_commands() {
+    local commands; commands=(
+'show:How to subscribe your phone' \
+'test:Send a test push' \
+'rotate:Make a new topic, for when the old one got out' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi devbox ntfy commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy__subcmd__help_commands() {
+    local commands; commands=(
+'show:How to subscribe your phone' \
+'test:Send a test push' \
+'rotate:Make a new topic, for when the old one got out' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi devbox ntfy help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ntfy help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__rotate_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__rotate_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ntfy help rotate commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__show_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ntfy help show commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__test_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy__subcmd__help__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ntfy help test commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__rotate_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy__subcmd__rotate_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ntfy rotate commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__show_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ntfy show commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ntfy__subcmd__test_commands] )) ||
+_moi__subcmd__devbox__subcmd__ntfy__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ntfy test commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__devbox__subcmd__password_commands] )) ||
 _moi__subcmd__devbox__subcmd__password_commands() {
     local commands; commands=()
@@ -1914,8 +2148,8 @@ _moi__subcmd__devbox__subcmd__password_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh_commands() {
     local commands; commands=(
-'keys:List the paired keys, add one or remove one' \
-'status:The SSH host, its route, the gateway'\''s host key and what sets a computer up' \
+'keys:List the keys that are let in, add one or remove one' \
+'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox ssh commands' commands "$@"
@@ -1923,8 +2157,8 @@ _moi__subcmd__devbox__subcmd__ssh_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands() {
     local commands; commands=(
-'keys:List the paired keys, add one or remove one' \
-'status:The SSH host, its route, the gateway'\''s host key and what sets a computer up' \
+'keys:List the keys that are let in, add one or remove one' \
+'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox ssh help commands' commands "$@"
@@ -1937,7 +2171,7 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys_commands() {
     local commands; commands=(
-'add:Let a key in without pairing\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, or a file that holds one' \
 'remove:Take a key away, by its name or its fingerprint' \
     )
     _describe -t commands 'moi devbox ssh help keys commands' commands "$@"
@@ -1960,7 +2194,7 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__status_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
     local commands; commands=(
-'add:Let a key in without pairing\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, or a file that holds one' \
 'remove:Take a key away, by its name or its fingerprint' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -1974,7 +2208,7 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help_commands() {
     local commands; commands=(
-'add:Let a key in without pairing\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, or a file that holds one' \
 'remove:Take a key away, by its name or its fingerprint' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2014,6 +2248,11 @@ _moi__subcmd__devbox__subcmd__status_commands() {
 _moi__subcmd__devbox__subcmd__up_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox up commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__update_commands] )) ||
+_moi__subcmd__devbox__subcmd__update_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox update commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__diff_commands] )) ||
 _moi__subcmd__diff_commands() {
@@ -2165,20 +2404,16 @@ _moi__subcmd__help__subcmd__daemon_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__devbox_commands] )) ||
 _moi__subcmd__help__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway'\''s config, routing and the firewall rule' \
+'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
 'down:Undo routing, firewall and config changes, restoring what was there' \
-'status:Show the VM, gateway, routing, hub and health on one screen' \
+'update:Install the newest release of devbox, set it up, and go back if that fails' \
+'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \
-'connect:Print the URLs, the command that sets a computer up for SSH, and how to install the phone app' \
-'ssh:SSH to the devbox VM\: the computers that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
-'password:Rotate a password' \
+'ssh:SSH to the devbox VM\: the keys that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
+'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
+'password:Rotate the password that wakes the VM' \
     )
     _describe -t commands 'moi help devbox commands' commands "$@"
-}
-(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__connect_commands] )) ||
-_moi__subcmd__help__subcmd__devbox__subcmd__connect_commands() {
-    local commands; commands=()
-    _describe -t commands 'moi help devbox connect commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__doctor_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__doctor_commands() {
@@ -2190,6 +2425,30 @@ _moi__subcmd__help__subcmd__devbox__subcmd__down_commands() {
     local commands; commands=()
     _describe -t commands 'moi help devbox down commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__ntfy_commands() {
+    local commands; commands=(
+'show:How to subscribe your phone' \
+'test:Send a test push' \
+'rotate:Make a new topic, for when the old one got out' \
+    )
+    _describe -t commands 'moi help devbox ntfy commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__rotate_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__rotate_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox ntfy rotate commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__show_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox ntfy show commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__test_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__ntfy__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox ntfy test commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__password_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__password_commands() {
     local commands; commands=()
@@ -2198,15 +2457,15 @@ _moi__subcmd__help__subcmd__devbox__subcmd__password_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands() {
     local commands; commands=(
-'keys:List the paired keys, add one or remove one' \
-'status:The SSH host, its route, the gateway'\''s host key and what sets a computer up' \
+'keys:List the keys that are let in, add one or remove one' \
+'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
     )
     _describe -t commands 'moi help devbox ssh commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
     local commands; commands=(
-'add:Let a key in without pairing\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, or a file that holds one' \
 'remove:Take a key away, by its name or its fingerprint' \
     )
     _describe -t commands 'moi help devbox ssh keys commands' commands "$@"
@@ -2235,6 +2494,11 @@ _moi__subcmd__help__subcmd__devbox__subcmd__status_commands() {
 _moi__subcmd__help__subcmd__devbox__subcmd__up_commands() {
     local commands; commands=()
     _describe -t commands 'moi help devbox up commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__update_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__update_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox update commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__diff_commands] )) ||
 _moi__subcmd__help__subcmd__diff_commands() {

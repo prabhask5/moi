@@ -392,11 +392,7 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<Str
             }
             block.push_str(&format!("metrics = {}\n", quote(&settings.metrics)));
         }
-        block.push_str(&format!(
-            "client_release = {}\nmonitor = {}\n{BLOCK_END}\n",
-            quote(&settings.client_release),
-            quote(settings.monitor.as_deref().unwrap_or_default())
-        ));
+        block.push_str(&format!("monitor = {}\n{BLOCK_END}\n", quote(settings.monitor.as_deref().unwrap_or_default())));
         text.push_str(&block);
         record.wrote_config = true;
         save(host, archive, &record)?;

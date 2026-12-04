@@ -1,6 +1,6 @@
 //! devbox (CLAUDE.md § devbox (Snapshot)): its host configuration, the routing file it names,
-//! the gateway container, and what `devbox status` and `doctor` say — the parts that stay the same
-//! in `snapshot/`, the parts that change by the hour in `volatile/`. The secrets are never read.
+//! and what `devbox status` and `doctor` say — the parts that stay the same in `snapshot/`, the
+//! parts that change by the hour in `volatile/`. The secrets are never read.
 
 use std::path::Path;
 
@@ -44,24 +44,6 @@ impl Collector for Devbox {
             .metadata(&secrets)
             .ok()
             .map(|m| json!({ "mode": format!("{:04o}", m.mode), "uid": m.uid, "gid": m.gid }));
-        // the gateway, as Docker describes it
-        let gateway = cx.docker.containers(true).unwrap_or_default().into_iter().find(|c| {
-            c["Names"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .any(|n| n.trim_start_matches('/').starts_with("devbox-gateway"))
-        });
-        let gateway = gateway.map(|c| {
-            json!({
-                "container": c["Names"][0].as_str().unwrap_or_default().trim_start_matches('/'),
-                "image": c["Image"],
-                "compose_project": c["Labels"]["com.docker.compose.project"],
-                "working_dir": c["Labels"]["com.docker.compose.project.working_dir"],
-            })
-        });
-
         // what devbox itself says: asked once, split into what stays and what changes
         let status = crate::devbox::status_value(host);
         let field = |path: &[&str]| -> Value {
@@ -76,14 +58,15 @@ impl Collector for Devbox {
         let stable = json!({
             "instance": config.get("instance").and_then(toml::Value::as_str),
             "domain": config.get("domain").and_then(toml::Value::as_str),
-            "hosts": { "code": text("hosts", "code"), "agents": text("hosts", "agents"), "ssh": text("hosts", "ssh") },
-            "vm": { "address": text("vm", "address"), "user": field(&["vm", "user"]), "code_port": number("vm", "code_port"), "hub_port": number("vm", "hub_port"), "ssh_port": number("vm", "ssh_port") },
+            "hosts": { "code": text("hosts", "code"), "ssh": text("hosts", "ssh") },
+            "vm": { "address": text("vm", "address"), "user": field(&["vm", "user"]), "code_port": number("vm", "code_port"), "ssh_port": number("vm", "ssh_port") },
             "sleep": { "idle": text("sleep", "idle"), "mode": text("sleep", "mode"), "min_up": text("sleep", "min_up") },
-            "routing": { "provider": text("routing", "provider"), "file": text("routing", "file") },
+            "routing": { "provider": text("routing", "provider"), "file": text("routing", "file"), "network": text("routing", "network") },
             "firewall": text("firewall", "manager"),
-            "gateway": gateway,
+            "gateway_listen": text("gateway", "listen"),
             "gateway_ssh": text("gateway", "ssh_listen"),
             "ssh": crate::devbox::ssh_value(host),
+            "release": field(&["release"]),
             "gateway_version": field(&["gateway", "version"]),
             "dotfiles": field(&["dotfiles"]),
             "secrets": secrets,
@@ -107,7 +90,8 @@ impl Collector for Devbox {
             "phase": field(&["gateway", "phase"]),
             "health": field(&["gateway", "health"]),
             "problems": field(&["gateway", "problems"]),
-            "gateway_container": field(&["gateway", "container"]),
+            "ssh_logins": field(&["gateway", "ssh"]),
+            "update": field(&["update"]),
             "last_stop": field(&["gateway", "lastStop"]),
             "last_wake": field(&["gateway", "lastWake"]),
             "doctor_failures": failing,

@@ -1085,9 +1085,12 @@ pub struct Devbox {
     pub enabled: Option<bool>,
     /// The Uptime Kuma HTTP monitor of devbox's health endpoint; `None` for none.
     pub monitor: Option<String>,
+    /// The Uptime Kuma push monitor every `devbox update` reports to; `None` for none.
+    pub updates_monitor: Option<String>,
 }
 
 pub const DEVBOX_MONITOR: &str = "Devbox";
+pub const DEVBOX_UPDATES_MONITOR: &str = "Devbox updates";
 
 impl Devbox {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
@@ -1095,6 +1098,8 @@ impl Devbox {
             enabled: t.auto_or_bool(cx, "enabled"),
             // not a push monitor: nothing of moi's reports to it, so it is not among the names checks claim
             monitor: Some(t.string_or(cx, "monitor", DEVBOX_MONITOR)).filter(|m| !m.is_empty()),
+            // devbox pushes to it, not moi: not a claim either
+            updates_monitor: Some(t.string_or(cx, "updates_monitor", DEVBOX_UPDATES_MONITOR)).filter(|m| !m.is_empty()),
         };
         t.finish(cx);
         this
@@ -1126,14 +1131,10 @@ pub struct Ssh {
     pub tunnel_token: Option<Secret>,
     /// Where cloudflared's metrics listen (moi's drop-in adds it).
     pub metrics: String,
-    /// devbox release of the client and its setup script.
-    pub client_release: String,
     /// Push monitor of the `ssh` check; `None` for none.
     pub monitor: Option<String>,
 }
 
-/// The devbox client release this version was tested with.
-pub const SSH_CLIENT_RELEASE: &str = "ssh-v0.1.0";
 pub const SSH_METRICS: &str = "127.0.0.1:20241";
 pub const SSH_MONITOR: &str = "SSH tunnel";
 
@@ -1163,6 +1164,15 @@ impl Ssh {
         } else {
             enabled.then(|| SSH_MONITOR.to_string())
         };
+        // written by `moi ssh up` before 0.2, when the computer's client was devbox's; read so that
+        // such a file still loads
+        if let Some(old) = t.string(cx, "client_release") {
+            cx.warn(
+                &old.span,
+                &t.key("client_release"),
+                "no longer used: computers connect with Cloudflare's cloudflared (`moi ssh connect`); delete this line",
+            );
+        }
         let this = Self {
             enabled,
             provider,
@@ -1177,7 +1187,6 @@ impl Ssh {
                     _ => Err("must be address:port, like 127.0.0.1:20241".to_string()),
                 })
                 .unwrap_or_else(|| SSH_METRICS.to_string()),
-            client_release: t.string_or(cx, "client_release", SSH_CLIENT_RELEASE),
             monitor,
         };
         t.finish(cx);

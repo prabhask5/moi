@@ -547,6 +547,19 @@ fn monitor_without_kuma_is_a_warning_not_an_error() {
     );
 }
 
+#[test]
+fn an_ssh_client_release_written_by_an_older_moi_still_loads_with_a_warning() {
+    let text = "[ssh]\nprovider = \"none\"\nhostname = \"ssh.example.com\"\nclient_release = \"ssh-v0.1.0\"\n";
+    let l = load("cfg-client-release", text, None).unwrap();
+    let w: Vec<String> = l.warnings.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        w,
+        [
+            "/etc/moi/moi.toml:4:18: ssh.client_release: no longer used: computers connect with Cloudflare's cloudflared (`moi ssh connect`); delete this line"
+        ]
+    );
+}
+
 // ------------------------------------------------------------------ units
 
 #[test]
