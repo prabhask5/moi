@@ -1048,6 +1048,7 @@ none\:"Route the hosts yourself"))' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--adopt[Use an instance that exists already; its disk and data are kept]' \
+'--adopt-dns[Take over the SSH host'\''s DNS record when it is not moi'\''s (proxied, or pointing elsewhere); \`down\` puts it back as it was]' \
 '--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--dry-run[Show what would change and change nothing]' \
 '--yes[Do not ask before applying (never supplies a password)]' \

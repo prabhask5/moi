@@ -41,7 +41,11 @@ pub(super) fn secrets(view: &View<'_>) -> Section {
 }
 
 /// devbox (ARCHITECTURE.md § devbox): its configuration and the gateway's history are identity; the VM's disk is not.
-pub(super) fn devbox(view: &View<'_>, identity: &crate::backup::Identity) -> Option<Section> {
+pub(super) fn devbox(
+    view: &View<'_>,
+    identity: &crate::backup::Identity,
+    kept_dns: Option<&crate::devbox::dns::Kept>,
+) -> Option<Section> {
     use crate::backup::Coverage;
     view.json("devbox/status.json")["instance"].as_str()?;
     let mut s = Section::new("devbox", "devbox");
@@ -55,6 +59,20 @@ pub(super) fn devbox(view: &View<'_>, identity: &crate::backup::Identity) -> Opt
         Coverage::Fungible(reason) => s.finding(Level::Fungible, format!("`/var/lib/incus` (the VM's disk and saved memory){}", if reason.is_empty() { String::new() } else { format!(" — {reason}") })),
         Coverage::Covered(_) => s.review("`/var/lib/incus` is in the backup: the VM's disk is large and `moi devbox up` rebuilds it — declare it under `[data] fungible`".to_string()),
         _ => s.review("`/var/lib/incus` (the VM's disk) is neither backed up nor declared replaceable: add it to `[data] fungible` with the reason \"devbox VM, rebuilt by `moi devbox up`\"".to_string()),
+    }
+    // moi keeps the SSH host's record (ARCHITECTURE.md § devbox (DNS)): a DDNS tool writing it too fights moi
+    if let Some(kept) = kept_dns {
+        let containers = view.json("docker/containers.json");
+        let writers = crate::devbox::dns::other_writers(
+            containers.as_array().into_iter().flatten().map(|c| {
+                let env = c["env"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                (c["name"].as_str().unwrap_or_default(), c["image"].as_str().unwrap_or_default(), env)
+            }),
+            &kept.host,
+        );
+        for container in writers {
+            s.review(format!("the DDNS container `{container}` also writes `{}`, whose record moi keeps (`[devbox] dns`): two writers fight over it — take the name out of the container's settings, or set `[devbox] dns = \"off\"`", kept.host));
+        }
     }
     Some(s)
 }

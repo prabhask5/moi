@@ -74,6 +74,8 @@ pub enum Work {
     Firewall,
     /// Start a SMART self-test (`short` or `long`) on every disk.
     SelfTest(&'static str),
+    /// Keep devbox's SSH host record on the public address, with this Cloudflare API token.
+    DevboxDns(crate::config::Secret),
 }
 
 impl std::fmt::Debug for Work {
@@ -89,6 +91,7 @@ impl std::fmt::Debug for Work {
             Work::Verify => f.write_str("Verify"),
             Work::Firewall => f.write_str("Firewall"),
             Work::SelfTest(kind) => write!(f, "SelfTest({kind})"),
+            Work::DevboxDns(_) => f.write_str("DevboxDns"),
         }
     }
 }
@@ -162,6 +165,7 @@ impl Work {
             Work::Firewall => minutes(5),
             // starting a test takes a moment per disk; the disk tests on its own
             Work::SelfTest(_) => minutes(10),
+            Work::DevboxDns(_) => minutes(2),
             Work::Backup | Work::Drill => None,
         }
     }
@@ -281,6 +285,23 @@ impl Daemon {
                     calendar(&format!("storage:{kind}-test"), when, Work::SelfTest(kind))?;
                 }
             }
+        }
+        // devbox's SSH host record, where moi keeps one (the job finds out quickly when it does not)
+        if crate::devbox::enabled(core.host.as_ref(), &core.config)
+            && core.config.devbox.dns != crate::config::DevboxDns::Off
+            && let Some(token) =
+                core.config.ssh.api_token.clone().or_else(|| {
+                    crate::config::secret_named(core.host.as_ref(), &self.paths, crate::ssh::API_TOKEN_SECRET)
+                })
+        {
+            self.jobs.push(Job {
+                name: "devbox:dns".to_string(),
+                schedule: Schedule::Every(crate::devbox::dns::EVERY),
+                next: self.started,
+                running: false,
+                last: None,
+                work: Work::DevboxDns(token),
+            });
         }
         // on demand: the snapshot after a change, and the heal rules that fire on events
         let on_demand = |name: String, work: Work| Job {

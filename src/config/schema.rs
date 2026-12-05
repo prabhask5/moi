@@ -1171,6 +1171,20 @@ pub struct Devbox {
     pub monitor: Option<String>,
     /// The Uptime Kuma push monitor every `devbox update` reports to; `None` for none.
     pub updates_monitor: Option<String>,
+    /// Who keeps the DNS record of devbox's SSH host (ARCHITECTURE.md § devbox (DNS)).
+    pub dns: DevboxDns,
+}
+
+/// Who keeps the DNS record of devbox's SSH host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevboxDns {
+    /// moi, through Cloudflare, when there is an API token whose account has the host's zone; else nobody.
+    Auto,
+    /// moi, through Cloudflare: without a token or the zone, `moi devbox up` stops.
+    Cloudflare,
+    /// The owner (or their DDNS tool), as devbox leaves it.
+    Off,
 }
 
 pub const DEVBOX_MONITOR: &str = "Devbox";
@@ -1184,6 +1198,16 @@ impl Devbox {
             monitor: Some(t.string_or(cx, "monitor", DEVBOX_MONITOR)).filter(|m| !m.is_empty()),
             // devbox pushes to it, not moi: not a claim either
             updates_monitor: Some(t.string_or(cx, "updates_monitor", DEVBOX_UPDATES_MONITOR)).filter(|m| !m.is_empty()),
+            dns: match t.string(cx, "dns") {
+                None => DevboxDns::Auto,
+                Some(s) if s.value == "auto" => DevboxDns::Auto,
+                Some(s) if s.value == "cloudflare" => DevboxDns::Cloudflare,
+                Some(s) if s.value == "off" => DevboxDns::Off,
+                Some(s) => {
+                    cx.err(&s.span, &t.key("dns"), "must be \"auto\", \"cloudflare\" or \"off\"");
+                    DevboxDns::Auto
+                }
+            },
         };
         t.finish(cx);
         this

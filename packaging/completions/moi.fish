@@ -482,6 +482,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l adopt -d 'Use an instance that exists already; its disk and data are kept'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l adopt-dns -d 'Take over the SSH host\'s DNS record when it is not moi\'s (proxied, or pointing elsewhere); `down` puts it back as it was'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l keep-asleep -d 'Leave a sleeping VM asleep when all it lacks is this host\'s new release; the gateway brings that in when it next wakes (what `devbox update` runs)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dry-run -d 'Show what would change and change nothing'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l yes -d 'Do not ask before applying (never supplies a password)'

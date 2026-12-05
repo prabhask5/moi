@@ -4,6 +4,8 @@
 //! devbox's golden files, copied from its `tests/fixtures/setup/` at devbox-core 0.3.0 into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "fakes/cloudflare.rs"]
+mod cloudflare;
 mod common;
 
 use std::collections::BTreeSet;
@@ -1195,5 +1197,242 @@ fn a_vm_that_exists_is_adopted_not_recreated() {
     assert!(
         plan.contains("/etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)"),
         "{plan}"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------- DNS
+
+const SSH_HOST: &str = "devbox.example.com";
+
+/// cestmoi with a Cloudflare API token that may edit DNS in the zone example.com.
+fn with_cloudflare(test: &str) -> (Server, cloudflare::FakeCloudflare) {
+    let s = server(test);
+    let api = cloudflare::FakeCloudflare::new();
+    api.serve(&s.fixture);
+    let secrets = s.read("/etc/moi/secrets.toml");
+    s.write(
+        "/etc/moi/secrets.toml",
+        &format!("{secrets}cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN),
+        0o600,
+    );
+    (s, api)
+}
+
+impl Server {
+    fn db(&self) -> cestmoi::state::db::Db {
+        cestmoi::state::StateDir::new("/var/lib/moi").open_db(self.host.as_ref()).unwrap()
+    }
+
+    /// The public address changes: what `https://api.ipify.org` answers from now on.
+    fn public_address(&self, address: &'static str) {
+        self.machine.program("curl", move |command| {
+            (command.args.last().map(String::as_str) == Some("https://api.ipify.org"))
+                .then(|| printed(address))
+                .flatten()
+        });
+    }
+
+    /// One run of the daemon's `devbox:dns` job.
+    fn dns_job(&self) -> Result<String, String> {
+        let api = cestmoi::ssh::cloudflare::Api::new(
+            &self.host,
+            cestmoi::config::Secret::new(cloudflare::API_TOKEN.to_string()),
+        );
+        devbox::dns::keep_current(self.host.as_ref(), &api, &self.db())
+    }
+}
+
+#[test]
+fn up_makes_the_ssh_hosts_record_the_daemon_keeps_it_current_and_down_takes_it_away() {
+    let (s, api) = with_cloudflare("devbox-dns-create");
+    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert!(plan.contains("11. From the internet\n    left to you: on your router, forward TCP port 22 to this host's port 2222\n    + moi: create A devbox.example.com → 203.0.113.7 in the Cloudflare zone example.com, DNS only (not proxied), commented \"managed by moi (devbox)\"; the daemon keeps it current\n"), "{plan}");
+    assert!(!plan.contains("left to you: a DNS record") && plan.ends_with("\n18 changes.\n"), "{plan}");
+    assert!(api.changes().is_empty(), "a dry run changes nothing");
+
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("created A devbox.example.com → 203.0.113.7, DNS only\n"), "{out}");
+    let records = api.records_of(SSH_HOST);
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        (&records[0]["type"], &records[0]["content"], &records[0]["proxied"], &records[0]["comment"]),
+        (
+            &serde_json::json!("A"),
+            &serde_json::json!("203.0.113.7"),
+            &serde_json::json!(false),
+            &serde_json::json!(devbox::dns::COMMENT)
+        )
+    );
+    // again: in place, nothing to do
+    let (code, again) = s.moi(&["devbox", "up"]);
+    assert_eq!(code, 0, "{again}");
+    assert!(
+        again.contains("    ok: moi: A devbox.example.com → 203.0.113.7, DNS only, kept current by moi's daemon\n"),
+        "{again}"
+    );
+    assert!(again.contains("\nEverything is already up to date.\n"), "{again}");
+
+    // the daemon runs the job, every 10 minutes
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let daemon = cestmoi::daemon::Daemon::new(s.host.clone(), loaded).unwrap();
+    assert!(daemon.jobs().iter().any(|j| j.name == "devbox:dns"));
+    assert_eq!(s.dns_job(), Ok("devbox.example.com points at this server".to_string()));
+    s.public_address("198.51.100.20");
+    assert_eq!(s.dns_job(), Ok("devbox dns: 203.0.113.7 → 198.51.100.20".to_string()));
+    assert_eq!(api.records_of(SSH_HOST)[0]["content"], "198.51.100.20");
+
+    // down: the record moi made goes
+    let (code, would) = s.moi(&["devbox", "down", "--dry-run"]);
+    assert_eq!(code, 0, "{would}");
+    assert!(would.contains("DNS: would be: deleted A devbox.example.com, which moi made\n"), "{would}");
+    assert_eq!(api.records_of(SSH_HOST).len(), 1);
+    let (code, out) = s.moi(&["devbox", "down", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("DNS: deleted A devbox.example.com, which moi made\n"), "{out}");
+    assert!(api.records_of(SSH_HOST).is_empty());
+    assert_eq!(s.dns_job(), Ok("no record of devbox's is moi's to keep".to_string()));
+}
+
+#[test]
+fn a_record_that_is_not_mois_stops_up_until_adopted_and_down_puts_it_back() {
+    let (s, api) = with_cloudflare("devbox-dns-adopt");
+    let theirs = serde_json::json!({ "type": "A", "name": SSH_HOST, "content": "192.0.2.1", "proxied": true, "ttl": 1, "comment": "ddns" });
+    api.add(theirs.clone());
+    let (code, out) = s.up();
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("STOP: devbox.example.com already has a record that is not moi's (A 192.0.2.1, proxied, comment \"ddns\"): moi never changes another tool's record by itself; `moi devbox up --adopt-dns` takes it over"), "{out}");
+    assert!(out.ends_with("Nothing was changed."), "{out}");
+    assert!(api.changes().is_empty() && !s.host.exists(Path::new("/etc/devbox/devbox.toml")), "nothing changed at all");
+
+    let (code, out) = s.moi(&[
+        "devbox",
+        "up",
+        "--domain",
+        "example.com",
+        "--wake-password-file",
+        "/root/wake",
+        "--yes",
+        "--adopt-dns",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    let record = &api.records_of(SSH_HOST)[0];
+    assert_eq!(
+        (&record["content"], &record["proxied"], &record["comment"]),
+        (&serde_json::json!("203.0.113.7"), &serde_json::json!(false), &serde_json::json!(devbox::dns::COMMENT))
+    );
+    let (code, out) = s.moi(&["devbox", "down", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("DNS: put back A devbox.example.com as it was before moi adopted it (A 192.0.2.1, proxied, comment \"ddns\")\n"), "{out}");
+    assert_eq!(
+        api.records_of(SSH_HOST),
+        [theirs.clone()].map(|mut t| {
+            t["id"] = record["id"].clone();
+            t
+        })
+    );
+}
+
+#[test]
+fn a_dns_only_record_at_the_right_address_is_adopted_and_a_wildcard_is_named() {
+    let (s, api) = with_cloudflare("devbox-dns-right");
+    api.add(
+        serde_json::json!({ "type": "A", "name": "*.example.com", "content": "192.0.2.9", "proxied": true, "ttl": 1 }),
+    );
+    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert!(plan.contains("    the proxied wildcard *.example.com (A 192.0.2.9, proxied) answers for devbox.example.com now; the record of its own overrides it for devbox.example.com alone\n"), "{plan}");
+    let (s, api) = with_cloudflare("devbox-dns-right-2");
+    api.add(serde_json::json!({ "type": "A", "name": SSH_HOST, "content": "203.0.113.7", "proxied": false, "ttl": 1 }));
+    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert!(plan.contains("    ~ moi: adopt A devbox.example.com (A 203.0.113.7): DNS only → 203.0.113.7, commented \"managed by moi (devbox)\"; `moi devbox down` puts it back as it was\n"), "{plan}");
+    assert_eq!(s.up().0, 0);
+    assert!(!devbox::dns::kept(&s.db()).unwrap().records[0].created, "adopted, not made");
+}
+
+#[test]
+fn without_a_token_or_with_dns_off_the_record_stays_the_owners() {
+    // no token: devbox's own words
+    let s = server("devbox-dns-none");
+    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert!(plan.contains("left to you: a DNS record devbox.example.com"), "{plan}");
+    // off: the same, and Cloudflare is not asked
+    let (s, api) = with_cloudflare("devbox-dns-off");
+    let config = s.read("/etc/moi/moi.toml");
+    s.write("/etc/moi/moi.toml", &format!("{config}\n[devbox]\ndns = \"off\"\n"), 0o644);
+    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert!(plan.contains("left to you: a DNS record devbox.example.com"), "{plan}");
+    assert!(api.state().requests.is_empty());
+    // "cloudflare" without a token: a STOP
+    let s = server("devbox-dns-explicit");
+    let config = s.read("/etc/moi/moi.toml");
+    s.write("/etc/moi/moi.toml", &format!("{config}\n[devbox]\ndns = \"cloudflare\"\n"), 0o644);
+    let (code, out) = s.up();
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("STOP: [devbox] dns = \"cloudflare\" needs a Cloudflare API token with Zone → DNS → Edit"),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_job_says_so_when_the_token_may_no_longer_edit_dns() {
+    let (s, api) = with_cloudflare("devbox-dns-forbidden");
+    assert_eq!(s.up().0, 0);
+    api.state().may_edit_dns = false;
+    let said = s.dns_job().unwrap_err();
+    assert_eq!(
+        said,
+        "devbox dns: the Cloudflare API token may no longer edit DNS (devbox.example.com): give it Zone → DNS → Edit"
+    );
+    // and with "auto", a token that cannot see the zone leaves the record to the owner
+    let (s, api) = with_cloudflare("devbox-dns-forbidden-auto");
+    api.state().may_edit_dns = false;
+    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert!(plan.contains("left to you: a DNS record devbox.example.com"), "{plan}");
+}
+
+#[test]
+fn a_ddns_tool_writing_the_same_name_is_named() {
+    let env = vec!["CLOUDFLARE_API_TOKEN=FAKE", "DOMAINS=home.example.com, devbox.example.com"];
+    assert_eq!(
+        devbox::dns::other_writers([("/ddns", "favonia/cloudflare-ddns:1.15.1", env.clone())], SSH_HOST),
+        ["ddns"]
+    );
+    assert!(
+        devbox::dns::other_writers(
+            [("/ddns", "favonia/cloudflare-ddns:1.15.1", vec!["DOMAINS=home.example.com"])],
+            SSH_HOST
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        devbox::dns::other_writers(
+            [("cf", "oznu/cloudflare-ddns", vec!["ZONE=example.com", "SUBDOMAIN=devbox"])],
+            SSH_HOST
+        ),
+        ["cf"]
+    );
+    assert!(devbox::dns::other_writers([("web", "nginx", env)], SSH_HOST).is_empty(), "only DDNS clients");
+}
+
+#[test]
+fn the_audit_names_a_ddns_tool_that_fights_moi_over_the_record() {
+    let (s, _api) = with_cloudflare("devbox-dns-audit");
+    assert_eq!(s.up().0, 0);
+    assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
+    let (_, audit) = s.moi(&["audit"]);
+    assert!(!audit.contains("DDNS container"), "{audit}");
+    // the DDNS stack is told to write the name too
+    let containers = "/var/lib/moi/state/snapshot/docker/containers.json";
+    let text = s.read(containers).replace("DOMAINS=home.example.com", "DOMAINS=home.example.com,devbox.example.com");
+    s.write(containers, &text, 0o644);
+    let (_, audit) = s.moi(&["audit"]);
+    assert!(
+        audit.contains(
+            "the DDNS container `ddns` also writes `devbox.example.com`, whose record moi keeps (`[devbox] dns`)"
+        ),
+        "{audit}"
     );
 }

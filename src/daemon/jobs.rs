@@ -43,6 +43,23 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
         }
         Work::Boot => boot(core),
         Work::SelfTest(kind) => Ok(checks::self_test(core.host.as_ref(), &core.config, kind)),
+        Work::DevboxDns(token) => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let api = crate::ssh::cloudflare::Api::new(&core.host, token.clone());
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            Ok(match crate::devbox::dns::keep_current(core.host.as_ref(), &api, &db) {
+                Ok(message) => {
+                    if message.starts_with("devbox dns: ") {
+                        log.info(&message, &[("job", "devbox:dns")]);
+                    }
+                    ("ok".to_string(), message)
+                }
+                Err(why) => {
+                    log.error(&why, &[("job", "devbox:dns")]);
+                    ("failed".to_string(), why)
+                }
+            })
+        }
         Work::Verify => verify(core),
         Work::Firewall => firewall(core, &core.config.firewall.chains).map(|message| ("ok".to_string(), message)),
         Work::Heal(rule, why) => {

@@ -486,6 +486,17 @@ impl Api {
         self.call("POST", &format!("/zones/{zone}/dns_records"), Some(&record)).map(|r| text(&r["id"]).to_string())
     }
 
+    /// Any record, as Cloudflare takes it (`type`, `name`, `content`, `proxied`, `ttl`, `comment`). Returns it
+    /// as created, its id among it.
+    pub fn create_record(&self, zone: &str, record: &Value) -> Result<Value, ApiError> {
+        self.call("POST", &format!("/zones/{zone}/dns_records"), Some(record))
+    }
+
+    /// Change the fields `change` names of a record; the others stay.
+    pub fn patch_record(&self, zone: &str, id: &str, change: &Value) -> Result<Value, ApiError> {
+        self.call("PATCH", &format!("/zones/{zone}/dns_records/{id}"), Some(change))
+    }
+
     pub fn delete_record(&self, zone: &str, id: &str) -> Result<(), ApiError> {
         self.call("DELETE", &format!("/zones/{zone}/dns_records/{id}"), None).map(|_| ())
     }

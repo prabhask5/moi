@@ -6,6 +6,7 @@
 //! `devbox` says, byte for byte. What moi adds is around it: the system access, the prompts, the
 //! firewall rules in moi's own rules file, the monitors, and the records afterwards.
 
+pub mod dns;
 pub mod records;
 
 use std::io::{self, Read, Write};
@@ -340,6 +341,46 @@ pub struct UpArgs {
     pub ntfy_token_file: Option<PathBuf>,
     pub dry_run: bool,
     pub yes: bool,
+    /// The Cloudflare API token moi keeps the SSH host's record with ([`dns::token`]).
+    pub dns_token: Option<crate::config::Secret>,
+    /// `--adopt-dns`: take over a record of the SSH host that is not moi's.
+    pub adopt_dns: bool,
+}
+
+/// devbox's own words for the record it leaves to the owner; moi's DNS step stands in their place.
+const LEFT_TO_YOU_DNS: &str = "left to you: a DNS record ";
+
+/// devbox's plan text with moi's DNS step in place of its "left to you: a DNS record …", and the
+/// count of changes with moi's added.
+fn with_dns(text: &str, devbox_changes: usize, dns: Option<&dns::Plan>) -> String {
+    let Some(dns) = dns else { return text.to_string() };
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with(LEFT_TO_YOU_DNS) {
+            for said in &dns.lines {
+                out.push_str("    ");
+                out.push_str(said);
+                out.push('\n');
+            }
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    let total = devbox_changes + dns.changes.len();
+    if total == devbox_changes {
+        return out;
+    }
+    let count = |n: usize| match n {
+        0 => "\nEverything is already up to date.\n".to_string(),
+        1 => "\n1 change.\n".to_string(),
+        n => format!("\n{n} changes.\n"),
+    };
+    let (before, after) = (count(devbox_changes), count(total));
+    match out.rfind(&before) {
+        Some(at) => format!("{}{after}{}", &out[..at], &out[at + before.len()..]),
+        None => out,
+    }
 }
 
 /// Where `devbox update` reports, when moi keeps the "Devbox updates" monitor: asked before the plan
@@ -364,6 +405,45 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// What moi would do about the SSH host's DNS record; `None` where the record is left to the
+    /// owner (`[devbox] dns = "off"`, no token, or with `"auto"` no zone of the token's), and where
+    /// devbox's plan has no record to leave (SSH turned off).
+    fn dns_plan(
+        &self,
+        args: &UpArgs,
+        planned: &setup::UpReport,
+        db: &crate::state::db::Db,
+    ) -> Option<(crate::ssh::cloudflare::Api, dns::Plan)> {
+        use crate::config::DevboxDns;
+        let name = planned.ssh_host.as_str();
+        let wanted = render::human(planned).lines().any(|l| l.trim_start().starts_with(LEFT_TO_YOU_DNS));
+        if self.config.devbox.dns == DevboxDns::Off || name.is_empty() || !wanted {
+            return None;
+        }
+        let explicit = self.config.devbox.dns == DevboxDns::Cloudflare;
+        let Some(token) = args.dns_token.clone() else {
+            if !explicit {
+                return None;
+            }
+            let why = format!(
+                "[devbox] dns = \"cloudflare\" needs a Cloudflare API token with Zone → DNS → Edit: put it into secrets.toml as {}",
+                crate::ssh::API_TOKEN_SECRET
+            );
+            let plan = dns::Plan {
+                host: name.to_string(),
+                lines: vec![format!("STOP: {why}")],
+                stop: Some(why),
+                ..dns::Plan::default()
+            };
+            let api = crate::ssh::cloudflare::Api::new(self.host, crate::config::Secret::new(String::new()));
+            return Some((api, plan));
+        };
+        let api = crate::ssh::cloudflare::Api::new(self.host, token);
+        let public = dns::public(self.host.as_ref());
+        let writers = dns::ddns_containers(self.host, name);
+        dns::plan(&api, name, &public, args.adopt_dns, explicit, &writers, db).map(|plan| (api, plan))
+    }
+
     fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
         if !self.config.firewall.manage {
             return Err(Error::Usage(
@@ -466,12 +546,18 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Wri
     let first = !system.exists(&options.paths.ntfy());
     // first the plan, which asks for nothing and changes nothing
     let planned = setup::up(&system, &options, &mut Yes).map_err(|e| Error::Usage(e.to_string()))?;
-    let _ = write!(out, "{}", render::human(&planned));
+    let db = cx.state.open_db(cx.host.as_ref())?;
+    let dns = cx.dns_plan(args, &planned, &db);
+    let _ = write!(out, "{}", with_dns(&render::human(&planned), planned.changes, dns.as_ref().map(|(_, p)| p)));
     if args.dry_run {
         return Ok(Done { code: 0, changed: false });
     }
+    if let Some(why) = dns.as_ref().and_then(|(_, p)| p.stop.clone()) {
+        return Err(failed("up", format!("{why}\nNothing was changed.")));
+    }
+    let dns_changes = dns.as_ref().is_some_and(|(_, p)| !p.changes.is_empty());
     let needs_wake = planned.plan.needs_wake_password;
-    let changes = planned.changes > 0 || needs_wake;
+    let changes = planned.changes > 0 || needs_wake || dns_changes;
     if changes && !args.yes && !cx.agreed("Apply? [y/N] ") {
         let _ = writeln!(out, "Nothing was changed.");
         return Ok(Done { code: 0, changed: false });
@@ -491,10 +577,20 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Wri
     match applied {
         Ok(report) => {
             let _ = write!(out, "{}", render::outcome(&report));
+            // devbox is in place: now the record that names it
+            let mut changed = report.changes > 0;
+            if let Some((api, plan)) = &dns
+                && !plan.changes.is_empty()
+            {
+                for line in dns::apply(api, plan, &db).map_err(|why| failed("up", why))? {
+                    let _ = writeln!(out, "{line}");
+                }
+                changed = true;
+            }
             if first && report.outcome == setup::Outcome::Applied {
                 welcome(cx, &options.paths, args.yes, out);
             }
-            Ok(Done { code: 0, changed: report.changes > 0 })
+            Ok(Done { code: 0, changed })
         }
         Err(e) if started => Err(Error::Usage(format!("devbox up stopped: {e}"))),
         Err(e) => Err(Error::Usage(e.to_string())),
@@ -539,7 +635,13 @@ fn welcome(cx: &Cx<'_>, paths: &Paths, yes: bool, out: &mut dyn Write) {
 }
 
 /// `moi devbox down`: everything `up` changed on the host, back as it was; the rules out of moi's file.
-pub fn down(cx: &Cx<'_>, destroy: bool, dry_run: bool, yes: bool, out: &mut dyn Write) -> Result<Done, Error> {
+/// The SSH host's record goes with the rest: deleted if moi made it, put back if moi adopted it.
+pub fn down(
+    cx: &Cx<'_>,
+    (destroy, dry_run, yes): (bool, bool, bool),
+    dns_token: Option<crate::config::Secret>,
+    out: &mut dyn Write,
+) -> Result<Done, Error> {
     let system = DevboxHost(cx.host.as_ref());
     let question = "Undo what `devbox up` changed on this host (routing, firewall, config, Incus settings)? [y/N] ";
     if !yes && !dry_run && !cx.agreed(question) {
@@ -550,6 +652,24 @@ pub fn down(cx: &Cx<'_>, destroy: bool, dry_run: bool, yes: bool, out: &mut dyn 
         DownOptions { paths: Paths::from_env(&system), destroy, dry_run, firewall_manager: Some(cx.manager()?) };
     let report = setup::down(&system, &options).map_err(|e| Error::Usage(format!("devbox down stopped: {e}")))?;
     let _ = write!(out, "{}", render::human(&report));
+    let db = cx.state.open_db(cx.host.as_ref())?;
+    if let Some(kept) = dns::kept(&db) {
+        let Some(token) = dns_token else {
+            return Err(failed(
+                "down",
+                format!(
+                    "moi keeps the DNS record of {} and has no Cloudflare API token to take it away with ({} in secrets.toml)",
+                    kept.host,
+                    crate::ssh::API_TOKEN_SECRET
+                ),
+            ));
+        };
+        let api = crate::ssh::cloudflare::Api::new(cx.host, token);
+        let would = if dry_run { "would be: " } else { "" };
+        for line in dns::undo(&api, &db, dry_run).map_err(|why| failed("down", why))? {
+            let _ = writeln!(out, "DNS: {would}{line}");
+        }
+    }
     Ok(Done { code: 0, changed: !dry_run })
 }
 

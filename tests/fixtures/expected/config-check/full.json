@@ -222,6 +222,7 @@
       "fungible_reason": {}
     },
     "devbox": {
+      "dns": "auto",
       "monitor": "Devbox",
       "updates_monitor": "Devbox updates"
     },
