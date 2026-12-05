@@ -1077,12 +1077,16 @@ fn the_integration_is_on_by_itself_where_devbox_is_and_can_be_switched_off() {
 #[test]
 fn init_writes_the_section_and_declares_the_disk_only_where_devbox_is() {
     let s = server("devbox-init");
-    let text = cestmoi::init::config_text(&cestmoi::init::discover(&s.host), false);
+    let text = cestmoi::init::config_text(
+        &cestmoi::init::discover(&s.host),
+        &cestmoi::init::adopt::Adoption::default(),
+        false,
+    );
     assert!(!text.contains("[devbox]"), "{text}");
     assert_eq!(s.up().0, 0);
     let found = cestmoi::init::discover(&s.host);
     assert!(found.devbox && found.fungible.contains(&"/var/lib/incus".to_string()));
-    let text = cestmoi::init::config_text(&found, false);
+    let text = cestmoi::init::config_text(&found, &cestmoi::init::adopt::Adoption::default(), false);
     assert!(text.contains("\n[devbox]\nenabled = \"auto\"\nmonitor = \"Devbox\"\n"), "{text}");
     assert!(
         text.contains("fungible_reason = { \"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\" }"),

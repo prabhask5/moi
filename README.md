@@ -70,13 +70,15 @@ sudo moi check             # the health checks, once, by hand
 sudo moi status            # what the daemon runs and when
 ```
 
-`moi init` never overwrites a configuration that exists and switches nothing on that changes the server: backups are a commented proposal in the file it writes, monitors and the firewall are sections you add. Everything moi does before that is reading.
+`moi init` never overwrites a configuration that exists and switches nothing on that changes the server: backups are a commented proposal in the file it writes, monitors and the firewall are sections you add. Everything moi does before that is reading. `moi init --dry-run` prints the file it would write and writes nothing; `moi init --fresh` moves an earlier moi install aside (to `/var/lib/moi/archive/pre-fresh-<time>/`, its migration rolled back first) and starts again.
 
 To rebuild a server elsewhere: `moi pull --repository <URL>` on the new machine, `moi restore --bundle <DIR> --dry-run` to see every step, then without `--dry-run`. It asks before each phase, formats a disk only after you type `FORMAT` and its name, and ends with `moi verify` and the reboot that proves the result.
 
 ## Moving from your own scripts
 
-If cron jobs and scripts already check the server, push to Uptime Kuma and run the backup, moi takes over one piece at a time, on the same monitors with the same tokens:
+If cron jobs and scripts already check the server, push to Uptime Kuma and run the backup, `moi init` adopts them: the configuration it writes does what they do today — the same monitors, limits, checks, heal units, boot order, firewall rules, backup schedule and repository — with a comment on each value naming the script, unit or timer it came from. Secrets are taken from the scripts and their env files. What it cannot settle is listed under `decide:` at the end and at the top of the file; that list is your whole review. Nothing changes on the server until the migration below switches a piece over, and init offers to start its shadow (`--yes` starts it).
+
+moi then takes over one piece at a time, on the same monitors with the same tokens:
 
 ```bash
 sudo moi migrate plan       # what would replace what; changes nothing

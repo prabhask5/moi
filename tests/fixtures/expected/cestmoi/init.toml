@@ -20,8 +20,8 @@ fungible = ["/mnt/storage/media"]
 mounts = ["/", "/mnt/storage"]
 writable = ["/mnt/storage"]        # removable disks: must be mounted and writable
 disks = [
-  { device = "/dev/nvme0n1", type = "nvme" },
-  { device = "/dev/sda", type = "sat" },
+  { device = "/dev/nvme0n1", type = "nvme", temp_max = 70 },
+  { device = "/dev/sda", type = "sat", temp_max = 55 },
 ]
 
 # Containers and swarm services are checked as they are. What "healthy" means for an app is yours to

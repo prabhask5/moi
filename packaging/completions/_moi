@@ -39,6 +39,9 @@ _arguments "${_arguments_options[@]}" : \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--non-interactive[Do not prompt; write defaults and secret\: references]' \
 '--observe[Only capture state (no service, no checks, no backups)]' \
+'--dry-run[Print what was found, the configuration and what is left to decide; write nothing]' \
+'--fresh[Over an earlier moi install\: roll back its migration, archive its configuration and state, start again]' \
+'--yes[Start the migration'\''s shadow without asking when a legacy setup was adopted]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
