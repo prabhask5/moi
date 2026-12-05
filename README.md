@@ -43,7 +43,7 @@ sudo moi init
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
 | `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
-| `moi monitors sync [--dry-run]` | Uptime Kuma |
+| `moi monitors sync [--dry-run] [--prune-orphans]` | Uptime Kuma: adopt, create; name the monitors whose target is gone and, with `--prune-orphans`, delete them after asking (a copy of each is kept) |
 | `moi backup [--dry-run]` · `moi push` · `moi pull` | backups and the state bundle |
 | `moi restore` · `moi verify` | rebuild and prove it |
 | `moi migrate plan\|shadow\|compare\|switch\|rollback\|finish` | move off legacy scripts without breaking monitors |

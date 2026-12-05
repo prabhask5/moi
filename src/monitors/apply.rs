@@ -12,6 +12,7 @@ use crate::config::Config;
 use crate::docker::Docker;
 use crate::error::Error;
 use crate::host::{self, Host};
+use crate::state::StateDir;
 use crate::state::db::Db;
 
 const DOCKER_SOCKET: &str = "/var/run/docker.sock";
@@ -35,6 +36,16 @@ pub struct Report {
 }
 
 impl Report {
+    /// Add what another part of the run did.
+    pub fn merge(&mut self, other: Report) {
+        self.adopted += other.adopted;
+        self.created += other.created;
+        self.updated += other.updated;
+        self.paused += other.paused;
+        self.deleted += other.deleted;
+        self.failed.extend(other.failed);
+    }
+
     /// `4 adopted, 36 created` — or that there was nothing to do.
     pub fn summary(&self) -> String {
         let parts: Vec<String> = [
@@ -206,6 +217,77 @@ impl Context<'_> {
         kuma.tag_monitor(tag, id)?;
         Ok((id, token))
     }
+}
+
+/// The setting that says the one-time export of Kuma's monitors was written.
+const EXPORTED: &str = "monitors.exported";
+
+/// Before the first sync that changes Kuma on this server: every monitor as Kuma describes it, into
+/// `archive/kuma/export-<time>.json`. Once per server.
+pub fn export_once(host: &dyn Host, state: &StateDir, db: &Db, kuma: &mut Kuma) -> Result<(), String> {
+    if db.setting(EXPORTED).is_some() {
+        return Ok(());
+    }
+    let now = host::unix_seconds(host.now());
+    let list = kuma.monitor_list()?;
+    let dir = state.archive().join("kuma");
+    let path = dir.join(format!("export-{now}.json"));
+    host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let text = serde_json::to_string_pretty(&list).unwrap_or_default();
+    host.write(&path, text.as_bytes(), 0o600).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    db.set_setting(EXPORTED, &path.display().to_string());
+    Ok(())
+}
+
+/// Delete the orphans the plan says to delete: each one's whole description (and a summary of its
+/// heartbeats) is written to the archive first, and nothing is deleted unless every copy was written.
+pub fn prune_orphans(host: &dyn Host, state: &StateDir, kuma: &mut Kuma, plan: &Plan, kuma_db: Option<&str>) -> Report {
+    let mut report = Report::default();
+    let doomed: Vec<&Step> = plan.orphans().into_iter().filter(|s| s.action == Action::Delete).collect();
+    if doomed.is_empty() {
+        return report;
+    }
+    let now = host::unix_seconds(host.now());
+    let mut copies = Vec::new();
+    for step in &doomed {
+        let Some(id) = step.kuma_id else { continue };
+        let copy = kuma.monitor(id).map(|monitor| {
+            json!({
+                "monitor": monitor,
+                "heartbeats": kuma_db.map_or(Value::Null, |db| super::orphans::heartbeats(host, db, id)),
+                "why": step.detail,
+                "archived_at": host::format_rfc3339(host.now()),
+            })
+        });
+        let path = super::orphans::archive_path(state, now, id, &step.monitor);
+        let written = copy.and_then(|copy| {
+            let dir = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            host.create_dir_all(&dir, 0o700)
+                .and_then(|()| {
+                    host.write(&path, serde_json::to_string_pretty(&copy).unwrap_or_default().as_bytes(), 0o600)
+                })
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))
+        });
+        match written {
+            Ok(()) => copies.push((step, id)),
+            Err(error) => report.failed.push(Failure { monitor: step.monitor.clone(), error }),
+        }
+    }
+    // a copy missing: nothing is deleted at all
+    if !report.failed.is_empty() {
+        for (step, _) in copies {
+            let error = "not deleted: another monitor's copy could not be written".to_string();
+            report.failed.push(Failure { monitor: step.monitor.clone(), error });
+        }
+        return report;
+    }
+    for (step, id) in copies {
+        match kuma.delete(id) {
+            Ok(()) => report.deleted += 1,
+            Err(error) => report.failed.push(Failure { monitor: step.monitor.clone(), error }),
+        }
+    }
+    report
 }
 
 /// Carry out a plan made from `inventory`.

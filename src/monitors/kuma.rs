@@ -92,6 +92,8 @@ impl Kuma {
                 docker_host: m["docker_host"].as_i64().filter(|id| *id != 0),
                 url: text(&m["url"]),
                 parent: m["parent"].as_i64().filter(|id| *id != 0),
+                hostname: text(&m["hostname"]),
+                port: m["port"].as_i64().filter(|p| *p != 0),
                 tags: m["tags"].as_array().into_iter().flatten().filter_map(|t| text(&t["name"])).collect(),
                 notifications: m["notificationIDList"]
                     .as_object()
@@ -103,6 +105,7 @@ impl Kuma {
                     })
                     .collect(),
                 last_status: None,
+                last_beat: None,
             })
             .collect();
         monitors.sort_by_key(|m| m.id);
@@ -124,6 +127,11 @@ impl Kuma {
             .collect();
         let tags = self.tags()?;
         Ok(Inventory { db: String::new(), monitors, notifications, tags, docker_hosts })
+    }
+
+    /// Every monitor as Kuma itself describes it (the `monitorList` it sent after the login).
+    pub fn monitor_list(&mut self) -> Result<Value, String> {
+        self.session.event("monitorList")
     }
 
     pub fn tags(&mut self) -> Result<Vec<(i64, String)>, String> {

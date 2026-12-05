@@ -467,6 +467,12 @@ pub enum MonitorsCommand {
         /// Delete orphaned monitors that moi created
         #[arg(long)]
         prune: bool,
+        /// Delete monitors moi did not create whose target is gone (archived first; asks before)
+        #[arg(long)]
+        prune_orphans: bool,
+        /// Do not ask before --prune-orphans deletes
+        #[arg(long, requires = "prune_orphans")]
+        yes: bool,
     },
     /// List monitors and which check owns each
     List,
@@ -1257,8 +1263,9 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
     let db = state.open_db(host.as_ref())?;
     let docker = crate::docker::Docker::new(Arc::clone(&host));
     match command {
-        MonitorsCommand::Sync { dry_run, update, prune } => {
-            let options = Options { update: *update, prune: *prune };
+        MonitorsCommand::Sync { dry_run, update, prune, prune_orphans, yes } => {
+            let orphans = if *prune_orphans { monitors::Orphans::Prune } else { monitors::Orphans::Name };
+            let options = Options { update: *update, prune: *prune, orphans };
             let config = &loaded.config;
             if *dry_run {
                 // a dry run needs no login: Kuma's own database says what it has
@@ -1279,8 +1286,36 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             }
             let mut kuma = monitors::connect(&host, config)?;
             let inventory = kuma.inventory().map_err(Error::Monitors)?;
-            let plan = monitors::plan_for(host.as_ref(), config, &docker, &state, &db, &inventory, options)?;
-            let report = monitors::apply::apply(&host, config, &docker, &db, &mut kuma, &plan, &inventory)?;
+            let mut plan = monitors::plan_for(host.as_ref(), config, &docker, &state, &db, &inventory, options)?;
+            // deleting what moi did not create is asked for, once, with the whole list
+            if !plan.orphans().is_empty()
+                && plan.orphans().iter().any(|s| s.action == monitors::Action::Delete)
+                && !*yes
+            {
+                let mut question = String::from("These monitors were not created by moi and their targets are gone:\n");
+                for step in plan.orphans() {
+                    question.push_str(&format!("  {} ({}): {}\n", step.monitor, step.kind, step.detail));
+                }
+                question.push_str(&format!(
+                    "Delete these {} monitors from Uptime Kuma (a copy of each goes to {}/kuma)? [y/N] ",
+                    plan.orphans().len(),
+                    state.archive().display()
+                ));
+                let agreed = host.ask(&question, std::time::Duration::from_secs(300)).ok().flatten();
+                if !matches!(agreed.as_deref().map(str::trim), Some("y" | "Y" | "yes")) {
+                    let _ = writeln!(out, "no monitor deleted");
+                    plan.keep_orphans();
+                }
+            }
+            // a copy of everything Kuma has, before the first sync that changes it
+            if plan.changes() > 0 {
+                monitors::apply::export_once(host.as_ref(), &state, &db, &mut kuma).map_err(Error::Monitors)?;
+            }
+            let kuma_db = monitors::inventory::locate(host.as_ref(), &docker);
+            let mut report =
+                monitors::apply::prune_orphans(host.as_ref(), &state, &mut kuma, &plan, kuma_db.as_deref());
+            let applied = monitors::apply::apply(&host, config, &docker, &db, &mut kuma, &plan, &inventory)?;
+            report.merge(applied);
             let log = Logger::new(Arc::clone(&host), "moi").with_masker(loaded.masker.clone());
             if plan.changes() > 0 {
                 log.info(&format!("monitors sync: {}", report.summary()), &[("job", "monitors-sync")]);
@@ -1320,7 +1355,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 &state,
                 &db,
                 &inventory,
-                Options::default(),
+                Options { orphans: monitors::Orphans::Name, ..Options::default() },
             )?;
             // who a monitor belongs to: its binding, or what a sync would bind it to
             let owner = |id: i64| {
@@ -2225,6 +2260,7 @@ fn migrate_finish(cli: &Cli, now: bool, host: Arc<dyn Host>, out: &mut dyn Write
             }
             Err(e) => lines.push(format!("monitors could not be looked at ({e})")),
         }
+        lines.extend(crate::monitors::orphan_report(&host, &loaded.config, &state, &db));
     }
     if cli.json {
         print_json(out, &json!({ "ok": true, "done": lines }));
@@ -2247,7 +2283,7 @@ fn devbox_monitor_steps(
 ) -> Result<Vec<crate::monitors::Step>, Error> {
     use crate::monitors::{self, Action, Options};
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let options = Options { update: true, prune: false };
+    let options = Options { update: true, ..Options::default() };
     let plan = monitors::plan_for(host.as_ref(), config, &docker, state, db, inventory, options)?;
     Ok(plan
         .steps
@@ -2538,6 +2574,9 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 say(out, &format!("  done   {line}"));
             }
             record(out);
+            for line in crate::monitors::orphan_report(&host, &loaded.config, &state, &db) {
+                say(out, &format!("  {line}"));
+            }
             // the proof: an SSH server answers behind the public name
             let verified = if plan.tunnel.is_some() {
                 match apply::handshake(&host, &plan.settings.hostname) {

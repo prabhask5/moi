@@ -1307,6 +1307,8 @@ pub struct Monitors {
     pub mode: MonitorMode,
     pub kuma: Kuma,
     pub healthchecks: Healthchecks,
+    /// A push monitor nothing here pushes to is an orphan after this long without a heartbeat.
+    pub orphan_after: Dur,
 }
 
 impl Monitors {
@@ -1320,12 +1322,13 @@ impl Monitors {
                 MonitorMode::Live
             }
         };
+        let orphan_after = t.dur_or(cx, "orphan_after", Dur::from_secs(7 * 86_400));
         let kuma = Kuma::read(t.table(cx, "kuma"), cx);
         let mut hc = t.table(cx, "healthchecks");
         let healthchecks = Healthchecks { expect_watchdog: hc.bool_or(cx, "expect_watchdog", false) };
         hc.finish(cx);
         t.finish(cx);
-        Self { mode, kuma, healthchecks }
+        Self { mode, kuma, healthchecks, orphan_after }
     }
 }
 

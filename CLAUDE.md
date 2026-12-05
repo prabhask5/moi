@@ -13,7 +13,7 @@ Crate: `cestmoi` (crates.io). Binary: `moi`. License: MIT. Rust stable, edition 
 Product pillars, used to break ties:
 
 1. **Never lose identity, never back up the fungible.** Configs, databases and app state are the server's identity and are backed up and restorable. Media libraries, downloads, rebuildable VMs, images and caches are fungible: never backed up, never reported as gaps once declared.
-2. **Adopt, never duplicate, never sever.** Existing monitors, push tokens, backup repositories, schedules and integrations are discovered and adopted. moi creates only what is missing and never deletes or breaks what it did not create. Every migration step is reversible.
+2. **Adopt, never duplicate, never sever.** Existing monitors, push tokens, backup repositories, schedules and integrations are discovered and adopted. moi creates only what is missing and never deletes or breaks what it did not create, except orphans (monitors whose target is gone), after confirmation, with an archive. Every migration step is reversible.
 3. **Fast and quiet.** One long-running daemon, no process-per-check. Reads the kernel and the Docker API directly. A full check cycle costs milliseconds; idle cost is near zero. Budgets are enforced in CI (ARCHITECTURE.md § Performance).
 4. **Safe by default.** Read-only unless told otherwise. Destructive actions (formatting a disk, applying a firewall over SSH, overwriting files, deleting anything) need an explicit confirmation, keep a backup of what they replace, and can be rolled back.
 5. **Truthful output.** Health messages are precise and stable (other tools and humans parse them); the context file states only what was observed, with secrets redacted.
@@ -28,7 +28,7 @@ Product pillars, used to break ties:
 | `moi context share [--ttl 1h]` | Expiring link to CONTEXT.md (private R2 bucket, presigned) for pasting into AI chats |
 | `moi audit` | Gaps: not backed up, not restorable, lost on reboot, data on the wrong disk |
 | `moi check [name] [--push]` / `moi check storage --ack [disk]` | Run health checks (built-in + custom) and print/push results; `--ack` makes the disks' current SMART counters (and a failed self-test) their new baseline |
-| `moi monitors sync [--dry-run]` | Adopt/create Uptime Kuma monitors for checks, containers, backups |
+| `moi monitors sync [--dry-run] [--prune-orphans [--yes]]` | Adopt/create Uptime Kuma monitors for checks, containers, backups; name orphans (others' monitors whose target is gone) and, with `--prune-orphans`, delete them after confirmation with a copy in the archive |
 | `moi backup [--dry-run]` | Database dumps + identity data → local archive → restic off-site (+ state bundle) |
 | `moi push` / `moi pull` | Upload/download the encrypted state bundle |
 | `moi restore` / `moi verify` | Phased rebuild on new hardware; post-reboot verification |

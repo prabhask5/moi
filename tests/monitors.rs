@@ -395,7 +395,7 @@ fn differences_from_mois_defaults_are_drift_and_only_change_with_update() {
         ]
     );
     assert_eq!(plan.changes(), 1, "drift alone changes nothing");
-    let plan = plan_of(&config, &desired, vec![slow], &[], &[], Options { update: true, prune: false });
+    let plan = plan_of(&config, &desired, vec![slow], &[], &[], Options { update: true, ..Options::default() });
     assert_eq!(plan.steps[1].action, Action::Update);
     // same settings: no drift line
     let plan = plan_of(
@@ -438,7 +438,7 @@ fn only_monitors_moi_created_are_ever_paused_or_deleted() {
             (Action::Keep, "Adopted long ago", "not managed by moi"),
         ]
     );
-    let plan = plan_of(&config, &[], existing, &bindings, &[], Options { update: false, prune: true });
+    let plan = plan_of(&config, &[], existing, &bindings, &[], Options { prune: true, ..Options::default() });
     let deleted: Vec<&str> =
         plan.steps.iter().filter(|s| s.action == Action::Delete).map(|s| s.monitor.as_str()).collect();
     assert_eq!(deleted, ["box: gone", "box: paused"]);
