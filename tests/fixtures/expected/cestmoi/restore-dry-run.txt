@@ -93,13 +93,13 @@ WARN: the operating system differs: package names and repositories may not match
     [dry-run] restore /etc/apparmor.d (1 files)
     [dry-run] restore /etc/chrony (1 files)
     [dry-run] restore /etc/default (1 files)
-    [dry-run] restore /etc/dokploy (3 files)
+    [dry-run] restore /etc/dokploy (6 files)
     [dry-run] restore /etc/host-firewall (2 files)
     [dry-run] restore /etc/hosts (1 files)
     [dry-run] restore /etc/ssh (2 files)
     [dry-run] restore /etc/sysctl.d (1 files)
     [dry-run] restore /etc/systemd/resolved.conf (1 files)
-    13 files under /etc would be put back
+    16 files under /etc would be put back
     [dry-run] hostnamectl set-hostname cestmoi
     [dry-run] timedatectl set-timezone America/New_York
     [dry-run] sysctl --system

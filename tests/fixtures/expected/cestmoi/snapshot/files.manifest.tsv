@@ -6,9 +6,12 @@
 644	root	root	/etc/crontab	215	e2fff7f13308537c607002676322f3247eb0d5b4486af77f9bfc8f04fcea7927
 644	root	root	/etc/default/locale	19	6908ed1fdb7829167265e379e83e5f41c84c8ae34be5d85e2369a7648c9dbd2d
 644	root	root	/etc/docker/daemon.json	86	5bb5556f01badcb813d5ed1c690cf5002775b27262b928794e7b6c65801fe437
+644	root	root	/etc/dokploy/traefik/dynamic/bookorbit.yml	549	945ab18207142d07b951f0f82210450de1f6d69eb5520744f05333b104ec3ed0
+644	root	root	/etc/dokploy/traefik/dynamic/database.yml	694	ca3a73ff4b9590b9eb001acb6d4b2d495bab7f89cbfe36c5394261d596aa9e7b
 644	root	root	/etc/dokploy/traefik/dynamic/dokploy.yml	101	4215879c133ba278aae55c6c0a15dfcdd2b9ac1ccd2b2f619612775f9257ba12
 644	root	root	/etc/dokploy/traefik/dynamic/middlewares.yml	88	283577f607a718bae9cd0072b34eaef6e5536c4c825133ec540d9187367d8c18
-644	root	root	/etc/dokploy/traefik/traefik.yml	72	0b90799e25c5564bc6d73c41bfbf11e2d4d77d4b7f52611bf849c5f6e90486b4
+644	root	root	/etc/dokploy/traefik/dynamic/uptime-kuma.yml	523	34c7c2367f8d53ca92526a14485a60adb7b1f519e9075bd7eb4c69e596900db2
+644	root	root	/etc/dokploy/traefik/traefik.yml	620	447ac60c005ce9665320ebdaebb92019f52059859e62d50338c0bd0e21790f5d
 644	root	root	/etc/fstab	178	6304401bbfbcba122ce32c2bb7b8f1ba69abaa7378667bc1491524c16dab82fe
 644	root	root	/etc/group	163	7e80d6e84ce516f0142dea292779382a6bf89e1afbba9105121dbbd69c4b2a71
 644	root	root	/etc/host-firewall/rules4.txt	244	908904f2ccf0a9fd044d0e61860e0a45abd3684df94d796df68782c1b69db318
