@@ -154,15 +154,19 @@ Link 2 (enp1s0): 192.168.1.1
 ## Domains / reverse-proxy routes
 | Host | Target | Defined in |
 |---|---|---|
+| books.example.com |  | traefik file /etc/dokploy/traefik/dynamic/bookorbit.yml |
 | compiler.example.com | service compiler-ui-a5b6 | traefik label (router compiler-ui-a5b6) |
+| database.example.com |  | traefik file /etc/dokploy/traefik/dynamic/database.yml |
 | dokploy.home |  | traefik file /etc/dokploy/traefik/dynamic/dokploy.yml |
 | jellyfin.home | jellyfin | traefik label (router jellyfin) |
 | media.example.com | jellyfin | traefik label (router jellyfin-public) |
 | notes.example.com | outline | traefik label (router outline) |
 | shortless.example.com | service shortless-app-p9q1 | traefik label (router shortless-app-p9q1) |
 | ssh.example.com | ssh://localhost:22 | cloudflared tunnel /opt/services/cloudflared/config.yml |
+| status.example.com |  | traefik file /etc/dokploy/traefik/dynamic/uptime-kuma.yml |
 | status.example.com | http://uptime-kuma:3001 | cloudflared tunnel /opt/services/cloudflared/config.yml |
 | stellar.example.com | service stellar-planner-x7k2 | traefik label (router stellar-planner-x7k2) |
+| studio.home |  | traefik file /etc/dokploy/traefik/dynamic/database.yml |
 | tv.example.com | jellyfin | traefik label (router jellyfin-public) |
 
 ## Docker
