@@ -2980,7 +2980,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__init)
-            opts="-q -h -V --non-interactive --observe --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --non-interactive --observe --dry-run --fresh --yes --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

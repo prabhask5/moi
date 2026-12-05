@@ -2,7 +2,10 @@
 //! it; install the one unit moi has; and take both away again (ARCHITECTURE.md § Config (Discovery)).
 //!
 //! Discovery proposes, it never invents: disks, mounts and paths come from what is there; checks that
-//! need judgement (which URL means an app is healthy) are written as commented examples.
+//! need judgement (which URL means an app is healthy) are written as commented examples, unless the
+//! server's legacy setup already answers them: then they are adopted ([`adopt`]).
+
+pub mod adopt;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -283,10 +286,17 @@ fn commented_examples(key: &str, examples: &[String]) -> String {
 }
 
 /// The configuration for what was found. `observe`: only what describing the server needs.
-pub fn config_text(found: &Found, observe: bool) -> String {
+pub fn config_text(found: &Found, adoption: &adopt::Adoption, observe: bool) -> String {
     let mut out = String::from(
         "# moi.toml — written by `moi init` from what it found on this server.\n# Every section is optional: delete what you do not want, `moi config check` validates the rest.\n# All keys with their defaults: examples/moi.toml in the moi repository.\n\n",
     );
+    if !observe && !adoption.decide.is_empty() {
+        out.push_str("# decide: what `moi init` could not settle from what runs here (also printed when it ran):\n");
+        for line in &adoption.decide {
+            out.push_str(&format!("#   - {line}\n"));
+        }
+        out.push('\n');
+    }
     out.push_str(&format!("[server]\nname = {:?}\n\n", found.server));
     if !found.data_roots.is_empty() {
         out.push_str(&format!("[capture]\ndata_roots = {}\n\n", list(&found.data_roots)));
@@ -303,7 +313,14 @@ pub fn config_text(found: &Found, observe: bool) -> String {
         out.push_str("# Written with --observe: moi only describes this server (snapshot, context, audit).\n# Run `moi init` again after deleting this file to add checks, monitors and backups.\n");
         return out;
     }
-    out.push_str("# ------------------------------------------------------------------ checks\n[checks.resources]\n\n[checks.storage]\n");
+    out.push_str("# ------------------------------------------------------------------ checks\n[checks.resources]\n");
+    for line in &adoption.resources {
+        out.push_str(&format!("{line}\n"));
+    }
+    out.push_str("\n[checks.storage]\n");
+    for line in &adoption.storage {
+        out.push_str(&format!("{line}\n"));
+    }
     out.push_str(&format!("mounts = {}\n", list(&found.mounts)));
     if !found.writable.is_empty() {
         out.push_str(&format!(
@@ -314,20 +331,82 @@ pub fn config_text(found: &Found, observe: bool) -> String {
     if !found.disks.is_empty() {
         out.push_str("disks = [\n");
         for (device, kind) in &found.disks {
-            out.push_str(&format!("  {{ device = {device:?}, type = {kind:?} }},\n"));
+            // the legacy table's line for the disk, with its temperature limit, else moi's for the type
+            let adopted = adoption.disks.iter().find(|l| l.contains(&format!("device = {device:?}")));
+            match (adopted, kind.as_str()) {
+                (Some(line), _) => out.push_str(&format!("{line}\n")),
+                (None, "nvme") => {
+                    out.push_str(&format!("  {{ device = {device:?}, type = {kind:?}, temp_max = 70 }},\n"))
+                }
+                (None, "sat") => {
+                    out.push_str(&format!("  {{ device = {device:?}, type = {kind:?}, temp_max = 55 }},\n"))
+                }
+                (None, _) => out.push_str(&format!("  {{ device = {device:?}, type = {kind:?} }},\n")),
+            }
         }
         out.push_str("]\n");
     }
-    if found.docker {
+    if let Some(services) = &adoption.services {
+        out.push_str(
+            "\n# Adopted from the legacy service check: each value says where it came from.\n[checks.services]\n",
+        );
+        for line in services {
+            out.push_str(&format!("{line}\n"));
+        }
+    } else if found.docker {
         out.push_str("\n# Containers and swarm services are checked as they are. What \"healthy\" means for an app is yours to\n# say: these examples come from what runs here — uncomment and adjust the ones you want.\n[checks.services]\n");
         out.push_str(&commented_examples("http", &found.http_examples));
         out.push_str(&commented_examples("exec", &found.exec_examples));
     }
+    if let Some(edge) = &adoption.edge {
+        out.push_str("\n[checks.edge]\n");
+        for line in edge {
+            out.push_str(&format!("{line}\n"));
+        }
+    }
+    if let Some(monitor) = &adoption.backup_monitor {
+        out.push_str(&format!("\n[checks.backup]\n{monitor}\n"));
+    }
+    for rule in &adoption.heal {
+        out.push('\n');
+        for line in rule {
+            out.push_str(&format!("{line}\n"));
+        }
+    }
+    if let Some(boot) = &adoption.boot {
+        out.push_str("\n# ------------------------------------------------------------------ boot\n[boot]\n");
+        for line in boot {
+            out.push_str(&format!("{line}\n"));
+        }
+    }
+    if let Some(firewall) = &adoption.firewall {
+        out.push_str("\n# ------------------------------------------------------------------ firewall\n[firewall]\n");
+        for line in firewall {
+            out.push_str(&format!("{line}\n"));
+        }
+    }
     if let Some(url) = &found.kuma_url {
         out.push_str("\n# ------------------------------------------------------------------ monitors\n# `moi monitors sync --dry-run` shows what would be adopted or created; nothing changes until you sync.\n[monitors.kuma]\n");
-        out.push_str(&format!("url = {url:?}\n# username = \"secret:kuma_username\"     # a login is only needed to create monitors;\n# password = \"secret:kuma_password\"     # put the values into secrets.toml\n"));
+        match &adoption.kuma {
+            Some(lines) if adoption.legacy => {
+                for line in lines {
+                    out.push_str(&format!("{line}\n"));
+                }
+            }
+            _ => out.push_str(&format!("url = {url:?}\n")),
+        }
+        if adoption.kuma_login {
+            out.push_str("username = \"secret:kuma_username\"\npassword = \"secret:kuma_password\"\n");
+        } else {
+            out.push_str("# username = \"secret:kuma_username\"     # a login is only needed to create monitors;\n# password = \"secret:kuma_password\"     # put the values into secrets.toml\n");
+        }
     }
-    if !found.backup_paths.is_empty() {
+    if let Some(backup) = &adoption.backup {
+        out.push_str("\n# ------------------------------------------------------------------ backup\n# Adopted from the legacy backup: each value says where it came from.\n[backup]\n");
+        for line in backup {
+            out.push_str(&format!("{line}\n"));
+        }
+    } else if !found.backup_paths.is_empty() {
         // a proposal, not a decision: where archives go and what is worth keeping is the owner's call
         let local = found
             .writable
@@ -349,7 +428,17 @@ pub fn config_text(found: &Found, observe: bool) -> String {
         }
     }
     if found.devbox {
-        out.push_str("\n# ------------------------------------------------------------------ devbox\n# devbox is set up on this server: moi records it, watches its health and rebuilds its VM on a new\n# machine (`moi devbox status`, `moi devbox up`).\n[devbox]\nenabled = \"auto\"\nmonitor = \"Devbox\"\nupdates_monitor = \"Devbox updates\"\n");
+        out.push_str("\n# ------------------------------------------------------------------ devbox\n# devbox is set up on this server: moi records it, watches its health and rebuilds its VM on a new\n# machine (`moi devbox status`, `moi devbox up`).\n[devbox]\nenabled = \"auto\"\n");
+        let has = |key: &str| adoption.devbox.iter().any(|l| l.starts_with(key));
+        for line in &adoption.devbox {
+            out.push_str(&format!("{line}\n"));
+        }
+        if !has("monitor") {
+            out.push_str("monitor = \"Devbox\"\n");
+        }
+        if !has("updates_monitor") {
+            out.push_str("updates_monitor = \"Devbox updates\"\n");
+        }
     }
     if let Some(tunnel) = &found.tunnel {
         out.push_str(&format!(
@@ -451,7 +540,99 @@ pub fn remove_tree(host: &dyn Host, dir: &Path) -> std::io::Result<()> {
     host.remove_dir(dir)
 }
 
-/// The unit, the context copies and the pointers moi wrote — gone. Returns what was removed.
+/// A copy of a tree, modes kept (`--fresh` moves an earlier install aside with it).
+fn copy_tree(host: &dyn Host, from: &Path, to: &Path) -> std::io::Result<()> {
+    let md = host.symlink_metadata(from)?;
+    match md.kind {
+        FileKind::Dir => {
+            host.create_dir_all(to, md.mode & 0o7777)?;
+            for name in host.read_dir(from)? {
+                copy_tree(host, &from.join(&name), &to.join(&name))?;
+            }
+            Ok(())
+        }
+        FileKind::File => host.write(to, &host.read(from)?, md.mode & 0o7777),
+        // sockets, links: nothing to keep
+        _ => Ok(()),
+    }
+}
+
+/// `moi init --fresh` over an earlier install: its migration rolled back, its configuration, secrets
+/// and state moved to `<state>/archive/pre-fresh-<time>/` (modes kept), its unit removed. Returns
+/// what was done.
+pub fn fresh(host: &Arc<dyn Host>, paths: &crate::config::Paths) -> Result<Vec<String>, Error> {
+    use crate::state::StateDir;
+    let h = host.as_ref();
+    let mut done = Vec::new();
+    let loaded = crate::config::load(h, paths).ok();
+    let state_dir =
+        loaded.as_ref().map_or_else(|| PathBuf::from("/var/lib/moi"), |l| PathBuf::from(&l.config.state.dir));
+    let state = StateDir::new(state_dir.clone());
+    // a migration under way is undone first: the legacy setup runs again as it did
+    if let Some(loaded) = &loaded
+        && h.exists(&state.db())
+    {
+        let db = state.open_db(h)?;
+        if crate::migrate::shadow::active(&db) {
+            let plan = crate::migrate::plan(h, &loaded.config, &state);
+            let cx = crate::migrate::switch::Cx { host, config: &loaded.config, state: &state, db: &db };
+            done.extend(crate::migrate::switch::rollback(&cx, &plan, &[])?);
+        }
+    }
+    let now = host::unix_seconds(h.now());
+    let archive = state_dir.join("archive").join(format!("pre-fresh-{now}"));
+    let moved = |from: &Path, to: &Path| -> Result<(), Error> {
+        copy_tree(h, from, to)
+            .map_err(|e| Error::host(format!("cannot copy {} to {}", from.display(), to.display()), e))?;
+        match h.symlink_metadata(from).map(|m| m.kind) {
+            Ok(FileKind::Dir) => remove_tree(h, from),
+            _ => h.remove_file(from),
+        }
+        .map_err(|e| Error::host(format!("cannot remove {}", from.display()), e))
+    };
+    let kept = archive.join("state");
+    h.create_dir_all(&kept, 0o700).map_err(|e| Error::host(format!("cannot create {}", kept.display()), e))?;
+    for file in [&paths.config, &paths.secrets] {
+        if h.exists(file) {
+            let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            moved(file, &archive.join(&name))?;
+            done.push(format!("moved {} to {}", file.display(), archive.display()));
+        }
+    }
+    // the state, except the archive it is moved into
+    for name in h.read_dir(&state_dir).unwrap_or_default() {
+        if name == "archive" {
+            continue;
+        }
+        moved(&state_dir.join(&name), &kept.join(&name))?;
+    }
+    done.push(format!("moved the state of {} to {}", state_dir.display(), kept.display()));
+    done.extend(uninstall(h, loaded.as_ref().map(|l| &l.config)));
+    Ok(done)
+}
+
+/// Ask for the Kuma login at the terminal and try it. `None` when nobody answers or it does not work
+/// (said in `decide`).
+pub fn ask_kuma_login(host: &Arc<dyn Host>, url: &str, decide: &mut Vec<String>) -> Option<(String, String)> {
+    let wait = std::time::Duration::from_secs(300);
+    let username =
+        host.ask("Uptime Kuma username (Enter to skip): ", wait).ok().flatten().filter(|u| !u.trim().is_empty())?;
+    let password = host
+        .ask_secret("Uptime Kuma password (not shown as you type): ", wait)
+        .ok()
+        .flatten()
+        .filter(|p| !p.is_empty())?;
+    let tried =
+        crate::monitors::kuma::Kuma::connect(host, url).and_then(|mut kuma| kuma.login(username.trim(), &password));
+    match tried {
+        Ok(()) => Some((username.trim().to_string(), password)),
+        Err(e) => {
+            decide.push(format!("monitors.kuma: the login was refused ({e}): `moi secret set kuma_username` and `kuma_password`, then uncomment them"));
+            None
+        }
+    }
+}
+
 pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<String> {
     let mut done = Vec::new();
     if host.exists(Path::new(UNIT_PATH)) {

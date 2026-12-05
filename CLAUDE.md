@@ -22,7 +22,7 @@ Product pillars, used to break ties:
 
 | Command | What it does |
 |---|---|
-| `moi init` | Discover the server, write `/etc/moi/moi.toml` + `secrets.toml`, install `moi.service`, take the first snapshot |
+| `moi init [--dry-run] [--fresh] [--yes]` | Discover the server and adopt its legacy scripts, units and cron jobs, write `/etc/moi/moi.toml` + `secrets.toml`, install `moi.service`, take the first snapshot; `--dry-run` prints the config and the `decide:` list, `--fresh` archives an earlier install, `--yes` starts the migration's shadow |
 | `moi snapshot` / `moi log` / `moi diff [rev]` | Capture full server state into the versioned state dir; show history |
 | `moi context` / `moi notes` | Regenerate `CONTEXT.md`; edit the owner's notes merged into it |
 | `moi context share [--ttl 1h]` | Expiring link to CONTEXT.md (private R2 bucket, presigned) for pasting into AI chats |

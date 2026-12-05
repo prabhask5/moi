@@ -1139,7 +1139,7 @@ fn init_says_that_a_tunnel_is_there_to_be_adopted() {
     let s = cestmoi("ssh-init");
     let found = cestmoi::init::discover(&s.host);
     assert_eq!(found.tunnel.as_deref(), Some("container cloudflared"));
-    let text = cestmoi::init::config_text(&found, false);
+    let text = cestmoi::init::config_text(&found, &cestmoi::init::adopt::Adoption::default(), false);
     assert!(text.contains("# A Cloudflare Tunnel connects this server (container cloudflared). `moi ssh up --hostname ssh.<your zone>` makes\n# `ssh cestmoi` work from any computer through it"), "{text}");
     assert!(!text.contains("\n[ssh]"), "the section is `moi ssh up`'s to write");
     assert_eq!(cestmoi::init::discover(&fresh("ssh-init-none").host).tunnel, None);
