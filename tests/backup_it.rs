@@ -180,6 +180,12 @@ impl Host for Sandbox {
     fn ask(&self, _prompt: &str, _timeout: Duration) -> io::Result<Option<String>> {
         Ok(None)
     }
+    fn ask_secret(&self, _prompt: &str, _timeout: Duration) -> io::Result<Option<String>> {
+        Ok(None)
+    }
+    fn stdin_line(&self) -> io::Result<Option<String>> {
+        Ok(None)
+    }
     fn watch(&self, dirs: &[PathBuf]) -> io::Result<Box<dyn Watch>> {
         self.inner.watch(dirs)
     }

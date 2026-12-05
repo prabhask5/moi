@@ -54,6 +54,7 @@ sudo moi init
 | `moi status` · `moi firewall apply\|diff\|status` · `moi uninstall` | the daemon's jobs; the managed firewall chains; remove moi |
 | `moi completions bash\|zsh\|fish` | shell completion script |
 | `moi config check` · `moi config path` | validate `moi.toml` + `secrets.toml`, print the effective config with secrets masked |
+| `moi secret set\|list\|unset <name>` | put a secret into `secrets.toml` (typed without echo, `--stdin` or `--from-file`), list which settings use which secret and which are missing, remove one |
 
 Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`, default `secrets.toml` next to the config), `--json`, `--quiet`.
 
@@ -95,7 +96,12 @@ One file, `/etc/moi/moi.toml`; an empty file is valid and gives snapshots, conte
 ```bash
 moi config check          # every problem at once, as file:line:col; then the effective config, secrets masked
 moi config check --json   # the same for scripts
+sudo moi secret set kuma_password                         # typed without echo; stored mode 0600, comments in the file kept
+sudo moi secret set cloudflare_api_token --from-file token # or --stdin
+sudo moi secret list      # each secret and the settings that use it, or `unused`; references with no value are `missing` (exit 1)
 ```
+
+`moi init`, `moi ssh up` and `moi devbox up` ask for a secret the configuration refers to but nothing defines (without echo, when run in a terminal) and store it the same way. Setting the Kuma login tries it and says `Kuma login ok` or why not.
 
 Every key with its default and what it does is in [examples/moi.toml](examples/moi.toml); a [minimal](examples/minimal.toml) file and [a real homelab](examples/cestmoi.toml) show how the sections go together.
 

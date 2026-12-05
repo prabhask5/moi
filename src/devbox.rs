@@ -388,6 +388,10 @@ impl Cx<'_> {
         self.host.ask(question, Duration::from_secs(600)).ok().flatten()
     }
 
+    fn ask_secret(&self, question: &str) -> Option<String> {
+        self.host.ask_secret(question, Duration::from_secs(600)).ok().flatten()
+    }
+
     fn agreed(&self, question: &str) -> bool {
         matches!(self.ask(question).unwrap_or_default().trim(), "y" | "Y" | "yes")
     }
@@ -405,14 +409,13 @@ impl Cx<'_> {
         if !may_ask {
             return Ok(None);
         }
-        // moi's terminal cannot hide what is typed: say so, and say how to avoid it
         let first = self
-            .ask(&format!("{what} (visible as you type; --wake-password-file avoids that): "))
+            .ask_secret(&format!("{what} (not shown as you type): "))
             .ok_or_else(|| format!("{what} is needed and nobody is there to ask: pass it in a file"))?;
         if first.is_empty() {
             return Err(format!("{what} must not be empty"));
         }
-        if self.ask(&format!("{what}, again: ")).as_deref() != Some(first.as_str()) {
+        if self.ask_secret(&format!("{what}, again: ")).as_deref() != Some(first.as_str()) {
             return Err("the two do not match".to_string());
         }
         Ok(Some(SecretString::new(first)))

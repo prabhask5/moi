@@ -259,6 +259,14 @@ pub trait Host: fmt::Debug + Send + Sync {
     /// nobody answers in time or there is no terminal to ask on.
     fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>>;
 
+    /// Like [`Host::ask`], but what is typed is not shown (passwords, API tokens). `None` when nobody
+    /// answers in time; an error of kind `NotConnected` when stdin is not a terminal.
+    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>>;
+
+    /// One line from standard input, without its line ending (`moi secret set --stdin`). `None` at the
+    /// end of the input.
+    fn stdin_line(&self) -> io::Result<Option<String>>;
+
     /// Watch directories (not their subdirectories) for changes. Directories that do not exist are
     /// skipped. `Unsupported` where the kernel has no inotify.
     fn watch(&self, dirs: &[PathBuf]) -> io::Result<Box<dyn Watch>>;

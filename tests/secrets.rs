@@ -1,0 +1,280 @@
+//! `moi secret set|list|unset` and asking for a missing secret.
+//! Spec: ARCHITECTURE.md § Config (Secrets from the command line). Everything runs against fixture hosts.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use cestmoi::cli;
+use cestmoi::host::{FixtureHost, Host};
+use common::fake_kuma::FakeKuma;
+
+const SECRETS: &str = "/etc/moi/secrets.toml";
+
+fn moi(host: &Arc<FixtureHost>, args: &[&str]) -> (u8, String) {
+    let mut out = Vec::new();
+    let host: Arc<dyn Host> = host.clone();
+    match cli::execute(&cli::parse(args).unwrap(), host, &mut out) {
+        Ok(()) => (0, String::from_utf8(out).unwrap()),
+        Err(e) => (e.exit_code(), format!("{}{e}", String::from_utf8(out).unwrap())),
+    }
+}
+
+fn secrets(host: &FixtureHost) -> String {
+    host.read_to_string(Path::new(SECRETS)).unwrap()
+}
+
+const CONFIG: &str = "[monitors.kuma]\nurl = \"http://127.0.0.1:3001\"\nusername = \"secret:kuma_username\"\npassword = \"secret:kuma_password\"\n";
+
+#[test]
+fn set_appends_a_new_key_and_keeps_comments_and_order() {
+    let host = common::minimal_rw("secrets-set-new");
+    let before = "# the owner's notes\n[secrets]\n# Kuma\nkuma_username = \"admin\" # kept\n\n# backups\nrestic_password = \"FAKE-old\"\n";
+    common::write_config(&host, "", Some(before));
+    host.set_stdin("FAKE-new-value\n");
+    let (code, out) = moi(&host, &["secret", "set", "kuma_password", "--stdin"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "set kuma_password (not referenced by moi.toml yet)\n");
+    assert_eq!(
+        secrets(&host),
+        "# the owner's notes\n[secrets]\n# Kuma\nkuma_username = \"admin\" # kept\n\n# backups\nrestic_password = \"FAKE-old\"\nkuma_password = \"FAKE-new-value\"\n"
+    );
+    assert_eq!(host.metadata(Path::new(SECRETS)).unwrap().mode, 0o600);
+}
+
+#[test]
+fn set_replaces_an_existing_key_in_place() {
+    let host = common::minimal_rw("secrets-set-replace");
+    let before = "[secrets]\n# first\na = \"1\"\n  restic_password = 'FAKE-old' # trailing\nz = \"3\"\n";
+    common::write_config(&host, "", Some(before));
+    host.set_stdin("FAKE-with \"quotes\" and \\ back");
+    let (code, out) = moi(&host, &["secret", "set", "restic_password", "--stdin"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        secrets(&host),
+        "[secrets]\n# first\na = \"1\"\n  restic_password = \"FAKE-with \\\"quotes\\\" and \\\\ back\" # trailing\nz = \"3\"\n"
+    );
+    // what was written reads back as the value
+    let loaded = cestmoi::config::secret_named(
+        host.as_ref(),
+        &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None),
+        "restic_password",
+    )
+    .unwrap();
+    assert_eq!(loaded.expose(), "FAKE-with \"quotes\" and \\ back");
+}
+
+#[test]
+fn set_creates_a_missing_file_mode_600_owned_by_root() {
+    let host = common::minimal_rw("secrets-set-create");
+    common::write_config(&host, CONFIG, None);
+    host.answer("FAKE-typed-value");
+    let (code, out) = moi(&host, &["secret", "set", "kuma_username"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("set kuma_username\n"), "{out}");
+    // asked without echo
+    assert_eq!(host.asked_secret(), vec!["kuma_username (not shown as you type): ".to_string()]);
+    assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"FAKE-typed-value\"\n");
+    let md = host.metadata(Path::new(SECRETS)).unwrap();
+    assert_eq!(md.mode, 0o600);
+    assert_eq!((md.uid, md.gid), (0, 0));
+}
+
+#[test]
+fn set_reads_a_file_and_trims_the_trailing_newline() {
+    let host = common::minimal_rw("secrets-set-file");
+    common::write_config(&host, "", Some("[secrets]\n"));
+    host.write(Path::new("/etc/moi/token"), b"FAKE-from-file\r\n", 0o600).unwrap();
+    let (code, out) = moi(&host, &["secret", "set", "cloudflare_api_token", "--from-file", "/etc/moi/token"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(secrets(&host), "[secrets]\ncloudflare_api_token = \"FAKE-from-file\"\n");
+}
+
+#[test]
+fn set_refuses_bad_names_empty_values_and_no_answer() {
+    let host = common::minimal_rw("secrets-set-refuse");
+    common::write_config(&host, "", Some("[secrets]\n"));
+    let (code, out) = moi(&host, &["secret", "set", "bad-name", "--stdin"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("letters, digits and _"), "{out}");
+    host.set_stdin("\n");
+    let (code, out) = moi(&host, &["secret", "set", "empty", "--stdin"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("empty"), "{out}");
+    // asked, and nobody answers
+    let (code, out) = moi(&host, &["secret", "set", "x"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("nothing was typed: x is unchanged"), "{out}");
+    assert_eq!(secrets(&host), "[secrets]\n");
+}
+
+#[test]
+fn set_without_a_secrets_table_adds_one() {
+    let host = common::minimal_rw("secrets-set-table");
+    common::write_config(&host, "", Some("# nothing yet\n"));
+    host.set_stdin("FAKE-v");
+    assert_eq!(moi(&host, &["secret", "set", "a", "--stdin"]).0, 0);
+    assert_eq!(secrets(&host), "# nothing yet\n\n[secrets]\na = \"FAKE-v\"\n");
+}
+
+#[test]
+fn set_refuses_a_file_that_does_not_parse() {
+    let host = common::minimal_rw("secrets-set-broken");
+    common::write_config(&host, "", Some("[secrets\nx = 1\n"));
+    host.set_stdin("FAKE-v");
+    let (code, out) = moi(&host, &["secret", "set", "a", "--stdin"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("does not parse"), "{out}");
+    assert_eq!(secrets(&host), "[secrets\nx = 1\n");
+}
+
+#[test]
+fn unset_removes_the_key_and_only_it() {
+    let host = common::minimal_rw("secrets-unset");
+    common::write_config(&host, "", Some("[secrets]\n# a's comment\na = \"FAKE-1\"\nb = \"FAKE-2\" # b\n"));
+    let (code, out) = moi(&host, &["secret", "unset", "a"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "unset a\n");
+    assert_eq!(secrets(&host), "[secrets]\n# a's comment\nb = \"FAKE-2\" # b\n");
+    let (code, out) = moi(&host, &["secret", "unset", "a"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("a is not in /etc/moi/secrets.toml"), "{out}");
+}
+
+#[test]
+fn list_says_used_unused_and_missing_and_never_a_value() {
+    let host = common::minimal_rw("secrets-list");
+    let config = format!(
+        "{CONFIG}[backup]\nlocal_dir = \"/srv/backups\"\n[backup.offsite]\nrepository = \"secret:repo\"\npassword = \"secret:restic_password\"\n"
+    );
+    common::write_config(
+        &host,
+        &config,
+        Some("[secrets]\nkuma_username = \"FAKE-u\"\nkuma_password = \"FAKE-p\"\nleftover = \"FAKE-l\"\n"),
+    );
+    host.set_env("MOI_SECRET_REPO", "FAKE-from-env");
+    let (code, out) = moi(&host, &["secret", "list"]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(
+        out,
+        "kuma_password    used by monitors.kuma.password\n\
+         kuma_username    used by monitors.kuma.username\n\
+         leftover         unused\n\
+         repo             from MOI_SECRET_REPO, used by backup.offsite.repository\n\
+         restic_password  missing: used by backup.offsite.password — moi secret set restic_password\n\
+         problems found"
+    );
+    for value in ["FAKE-u", "FAKE-p", "FAKE-l", "FAKE-from-env"] {
+        assert!(!out.contains(value), "{value} leaked");
+    }
+
+    let (code, out) = moi(&host, &["--json", "secret", "list"]);
+    assert_eq!(code, 1);
+    let doc: serde_json::Value = serde_json::from_str(out.trim_end_matches("problems found")).unwrap();
+    assert_eq!(doc["ok"], true);
+    assert_eq!(doc["missing"], 1);
+    assert_eq!(doc["secrets"][4]["name"], "restic_password");
+    assert_eq!(doc["secrets"][4]["state"], "missing");
+    assert_eq!(doc["secrets"][2]["used_by"], serde_json::json!([]));
+}
+
+#[test]
+fn list_with_everything_defined_exits_0() {
+    let host = common::minimal_rw("secrets-list-ok");
+    common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"FAKE-u\"\nkuma_password = \"FAKE-p\"\n"));
+    assert_eq!(moi(&host, &["secret", "list"]).0, 0);
+}
+
+#[test]
+fn nothing_any_secret_command_prints_holds_a_value() {
+    let host = Arc::new(
+        FixtureHost::open(&common::fixture_dir("cestmoi"))
+            .unwrap()
+            .with_overlay(&common::scratch("secrets-leak"))
+            .unwrap(),
+    );
+    let planted: Vec<String> = std::fs::read_to_string(common::fixture_dir("cestmoi").join("secrets"))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    host.set_stdin("FAKE-cf_api_token-value");
+    let runs = [
+        moi(&host, &["secret", "list"]),
+        moi(&host, &["--json", "secret", "list"]),
+        moi(&host, &["secret", "set", "cf_api_token", "--stdin"]),
+        moi(&host, &["--json", "secret", "unset", "share_secret"]),
+    ];
+    for (_, out) in &runs {
+        for value in &planted {
+            assert!(!out.contains(value.as_str()), "{value} leaked in:\n{out}");
+        }
+    }
+    assert!(
+        host.journal_entries().iter().all(|entry| planted.iter().all(|v| !format!("{entry:?}").contains(v.as_str())))
+    );
+}
+
+#[test]
+fn setting_the_kuma_login_tries_it() {
+    let host = common::minimal_rw("secrets-kuma");
+    common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
+    let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-right");
+    kuma.serve(&host);
+
+    host.set_stdin("FAKE-wrong");
+    let (code, out) = moi(&host, &["secret", "set", "kuma_password", "--stdin"]);
+    assert_eq!(code, 0, "the value is kept either way: {out}");
+    assert!(out.starts_with("set kuma_password\nKuma login failed: "), "{out}");
+    assert!(secrets(&host).contains("kuma_password = \"FAKE-wrong\""));
+
+    host.set_stdin("FAKE-right");
+    let (code, out) = moi(&host, &["secret", "set", "kuma_password", "--stdin"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "set kuma_password\nKuma login ok\n");
+}
+
+#[test]
+fn a_command_that_needs_a_missing_secret_asks_for_it_and_stores_it() {
+    let host = common::minimal_rw("secrets-ask");
+    common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
+    host.answer("FAKE-typed");
+    // the Cloudflare token is asked for next, and nobody answers
+    let (code, out) = moi(&host, &["ssh", "up", "--hostname", "ssh.example.com"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("run `moi secret set cloudflare_api_token`"), "{out}");
+    assert_eq!(
+        host.asked_secret(),
+        vec![
+            "kuma_password (monitors.kuma.password; not shown as you type): ".to_string(),
+            "cloudflare_api_token (the Cloudflare API token `moi ssh up` works with; not shown as you type): "
+                .to_string(),
+        ]
+    );
+    assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"admin\"\nkuma_password = \"FAKE-typed\"\n");
+}
+
+#[test]
+fn an_unanswered_prompt_exits_2_with_the_command_to_run() {
+    let host = common::minimal_rw("secrets-ask-unanswered");
+    common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
+    let (code, out) = moi(&host, &["devbox", "up", "--domain", "example.com"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("run `moi secret set kuma_password`"), "{out}");
+    assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"admin\"\n");
+}
+
+#[test]
+fn a_dry_run_never_asks() {
+    let host = common::minimal_rw("secrets-ask-dry-run");
+    common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
+    host.answer("FAKE-typed");
+    let (code, out) = moi(&host, &["ssh", "up", "--hostname", "ssh.example.com", "--dry-run"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("secret `kuma_password` is not defined"), "{out}");
+    assert!(host.asked().is_empty());
+}
