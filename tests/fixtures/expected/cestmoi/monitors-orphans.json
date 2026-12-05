@@ -1,0 +1,34 @@
+[
+  {
+    "action": "orphan",
+    "detail": "orphan: container portainer_agent does not exist",
+    "kind": "docker",
+    "kuma_id": 22,
+    "monitor": "Portainer Agent",
+    "owner": null
+  },
+  {
+    "action": "orphan",
+    "detail": "orphan: container scrutiny-web does not exist",
+    "kind": "http",
+    "kuma_id": 23,
+    "monitor": "Scrutiny",
+    "owner": null
+  },
+  {
+    "action": "orphan",
+    "detail": "orphan: no heartbeat for 37 days and nothing on this server pushes to it",
+    "kind": "push",
+    "kuma_id": 24,
+    "monitor": "devbox (v1) updates",
+    "owner": null
+  },
+  {
+    "action": "orphan",
+    "detail": "orphan: nothing listens on 127.0.0.1:61999 and no container publishes it",
+    "kind": "port",
+    "kuma_id": 27,
+    "monitor": "Glances API",
+    "owner": null
+  }
+]

@@ -254,7 +254,8 @@
         "url": "http://kuma.lan:3001",
         "username": "***"
       },
-      "mode": "live"
+      "mode": "live",
+      "orphan_after": "7d"
     },
     "restore": {
       "etc_paths": [],

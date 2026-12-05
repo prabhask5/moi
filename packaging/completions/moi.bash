@@ -3424,7 +3424,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__monitors__subcmd__sync)
-            opts="-q -h -V --dry-run --update --prune --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --update --prune --prune-orphans --yes --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

@@ -86,6 +86,11 @@ impl FakeKuma {
         for (id, name) in &inventory.tags {
             state.tags.push(json!({ "id": id, "name": name, "color": "#000000" }));
         }
+        for h in &inventory.docker_hosts {
+            state
+                .docker_hosts
+                .push(json!({ "id": h.id, "name": h.name, "dockerDaemon": h.daemon, "dockerType": "socket" }));
+        }
         for m in &inventory.monitors {
             let notifications: serde_json::Map<String, Value> = inventory
                 .notifications
@@ -97,7 +102,7 @@ impl FakeKuma {
                 m.id,
                 json!({
                     "id": m.id, "name": m.name, "type": m.kind, "active": m.active, "interval": m.interval, "maxretries": m.retries.unwrap_or(0),
-                    "pushToken": m.push_token, "docker_container": m.docker_container, "docker_host": m.docker_host, "url": m.url, "parent": m.parent,
+                    "pushToken": m.push_token, "docker_container": m.docker_container, "docker_host": m.docker_host, "url": m.url, "parent": m.parent, "hostname": m.hostname, "port": m.port,
                     "notificationIDList": notifications, "accepted_statuscodes": ["200-299"], "retryInterval": 60,
                 }),
             );

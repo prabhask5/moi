@@ -810,7 +810,14 @@ fn the_health_monitor_is_adopted_by_name_drifts_on_its_url_and_is_created_when_m
     );
     let plan = |monitors: Vec<KumaMonitor>, update: bool| {
         let inventory = Inventory { monitors, ..Inventory::default() };
-        monitors::plan(&config, std::slice::from_ref(row), &inventory, &[], &[], Options { update, prune: false })
+        monitors::plan(
+            &config,
+            std::slice::from_ref(row),
+            &inventory,
+            &[],
+            &[],
+            Options { update, ..Options::default() },
+        )
     };
     // missing: created, with what Kuma will ask
     let created = plan(Vec::new(), false);

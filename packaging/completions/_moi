@@ -230,6 +230,8 @@ _arguments "${_arguments_options[@]}" : \
 '--dry-run[Print the plan only (works with read-only access to kuma.db)]' \
 '--update[Apply drift (never changes push tokens)]' \
 '--prune[Delete orphaned monitors that moi created]' \
+'--prune-orphans[Delete monitors moi did not create whose target is gone (archived first; asks before)]' \
+'--yes[Do not ask before --prune-orphans deletes]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \

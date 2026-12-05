@@ -4,6 +4,7 @@
 pub mod apply;
 pub mod inventory;
 pub mod kuma;
+pub mod orphans;
 pub mod socket;
 
 use std::collections::BTreeMap;
@@ -230,6 +231,9 @@ pub enum Action {
     /// A monitor moi created whose target is gone.
     Pause,
     Delete,
+    /// A monitor moi did not create whose target is gone: named, left alone (deleted with
+    /// `--prune-orphans`, as a `delete` step without an owner).
+    Orphan,
 }
 
 impl Action {
@@ -243,6 +247,7 @@ impl Action {
             Action::Conflict => "conflict",
             Action::Pause => "pause",
             Action::Delete => "delete",
+            Action::Orphan => "orphan",
         }
     }
 }
@@ -279,6 +284,20 @@ pub struct Options {
     pub update: bool,
     /// Delete orphans instead of pausing them.
     pub prune: bool,
+    /// Whether monitors moi did not create are judged as orphans, and what happens to them.
+    pub orphans: Orphans,
+}
+
+/// What a plan does about orphans (monitors moi did not create whose target is gone).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Orphans {
+    /// Not judged (the daemon's plans: it never acts on them, and judging asks the machine).
+    #[default]
+    Skip,
+    /// Named in the plan.
+    Name,
+    /// Deleted (`--prune-orphans`: after confirmation, archived first).
+    Prune,
 }
 
 /// The last four characters of a token: enough to recognise it, useless to push with.
@@ -473,7 +492,33 @@ impl Plan {
 
     /// Whether applying it would change anything in Kuma or in `moi.db`.
     pub fn changes(&self) -> usize {
-        self.steps.iter().filter(|s| !matches!(s.action, Action::Keep | Action::Drift | Action::Conflict)).count()
+        self.steps
+            .iter()
+            .filter(|s| !matches!(s.action, Action::Keep | Action::Drift | Action::Conflict | Action::Orphan))
+            .count()
+    }
+
+    /// The orphans: monitors moi did not create whose target is gone, to delete or only named.
+    pub fn orphans(&self) -> Vec<&Step> {
+        self.steps.iter().filter(|s| s.owner.is_none() && matches!(s.action, Action::Orphan | Action::Delete)).collect()
+    }
+
+    /// Leave the orphans as they are after all (the deletion was not agreed to).
+    pub fn keep_orphans(&mut self) {
+        for step in self.steps.iter_mut().filter(|s| s.owner.is_none() && s.action == Action::Delete) {
+            step.action = Action::Orphan;
+        }
+    }
+
+    /// Name the orphans among the monitors that are none of moi's business: their `keep` step
+    /// becomes `orphan` with the reason (`delete` with `prune_orphans`).
+    pub fn mark_orphans(&mut self, orphans: &BTreeMap<i64, String>, prune_orphans: bool) {
+        for step in self.steps.iter_mut().filter(|s| s.owner.is_none() && s.action == Action::Keep) {
+            if let Some(why) = step.kuma_id.and_then(|id| orphans.get(&id)) {
+                step.action = if prune_orphans { Action::Delete } else { Action::Orphan };
+                step.detail = why.clone();
+            }
+        }
     }
 }
 
@@ -525,7 +570,53 @@ pub fn plan_for(
     options: Options,
 ) -> Result<Plan, Error> {
     let wanted = desired(config, docker);
-    Ok(plan(config, &wanted, inventory, &bindings(db)?, &feeders(host, config, state), options))
+    let mut plan = plan(config, &wanted, inventory, &bindings(db)?, &feeders(host, config, state), options);
+    if options.orphans == Orphans::Skip {
+        return Ok(plan);
+    }
+    // heartbeats are only in Kuma's own database: a live inventory borrows them from it
+    let mut judged = inventory.clone();
+    if let Some(local) = inventory::locate(host, docker).and_then(|db| inventory::read(host, &db)) {
+        for m in &mut judged.monitors {
+            if let Some(l) = local.by_id(m.id) {
+                m.last_beat = l.last_beat;
+                m.last_status = m.last_status.clone().or_else(|| l.last_status.clone());
+            }
+        }
+    }
+    let facts = orphans::gather(host, config, docker, state, &judged);
+    let claimed = plan.steps.iter().filter(|s| s.owner.is_some()).filter_map(|s| s.kuma_id).collect();
+    let found = orphans::find(host, &judged, &facts, &claimed);
+    plan.mark_orphans(&found, options.orphans == Orphans::Prune);
+    Ok(plan)
+}
+
+/// The orphans Kuma has now, one line each, for a command that may have made some (`migrate finish`,
+/// `moi ssh up`): never deleted there, only named with the command that would.
+pub fn orphan_report(host: &std::sync::Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> Vec<String> {
+    if !config.monitors.kuma.enabled {
+        return Vec::new();
+    }
+    let docker = Docker::new(std::sync::Arc::clone(host));
+    let host = host.as_ref();
+    let options = Options { orphans: Orphans::Name, ..Options::default() };
+    let Ok(plan) = local_inventory(host, config, &docker)
+        .and_then(|inv| plan_for(host, config, &docker, state, db, &inv, options))
+    else {
+        return Vec::new();
+    };
+    let orphans = plan.orphans();
+    if orphans.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![format!(
+        "{} monitor{} in Uptime Kuma now check{} nothing (`moi monitors sync --prune-orphans` deletes them after asking):",
+        orphans.len(),
+        if orphans.len() == 1 { "" } else { "s" },
+        if orphans.len() == 1 { "s" } else { "" }
+    )];
+    lines.extend(orphans.iter().map(|s| format!("  {} ({}): {}", s.monitor, s.kind, s.detail)));
+    lines
 }
 
 /// Where pushes go: `monitors.kuma.push_base`, else the Kuma URL.

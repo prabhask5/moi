@@ -114,7 +114,7 @@ fn login_reads_the_version_and_the_inventory_matches_the_database() {
     let live = kuma.inventory().unwrap();
     let mut local = inventory::read(s.host.as_ref(), KUMA_DB).unwrap();
     local.db.clear();
-    local.monitors.iter_mut().for_each(|m| m.last_status = None);
+    local.monitors.iter_mut().for_each(|m| (m.last_status, m.last_beat) = (None, None));
     assert_eq!(live.monitors.len(), 21);
     assert_eq!(live.monitors, local.monitors);
     assert_eq!((live.notifications, live.tags), (local.notifications, local.tags));

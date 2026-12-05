@@ -24,12 +24,18 @@ pub struct KumaMonitor {
     pub docker_container: Option<String>,
     pub docker_host: Option<i64>,
     pub url: Option<String>,
+    /// What `port`, `ping` and `dns` monitors probe.
+    pub hostname: Option<String>,
+    pub port: Option<i64>,
     /// The group monitor it is in.
     pub parent: Option<i64>,
     pub tags: Vec<String>,
     pub notifications: Vec<String>,
     /// Latest heartbeat: `up`, `down`, `pending`, `maintenance`.
     pub last_status: Option<String>,
+    /// When the latest heartbeat was (unix seconds); only from Kuma's database.
+    #[serde(skip)]
+    pub last_beat: Option<i64>,
 }
 
 impl KumaMonitor {
@@ -123,6 +129,8 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
         "docker_host",
         "url",
         "parent",
+        "hostname",
+        "port",
     ];
     let sql = format!("SELECT {} FROM monitor ORDER BY id", wanted.map(column).join(", "));
     let text = |r: &rusqlite::Row<'_>, i: usize| r.get::<_, Option<String>>(i).ok().flatten().filter(|s| !s.is_empty());
@@ -143,6 +151,8 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
                     docker_host: int(r, 8).filter(|id| *id != 0),
                     url: text(r, 9),
                     parent: int(r, 10).filter(|id| *id != 0),
+                    hostname: text(r, 11),
+                    port: int(r, 12).filter(|p| *p != 0),
                     ..KumaMonitor::default()
                 })
             })
@@ -164,20 +174,26 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
             |list: &[(i64, String)]| list.iter().filter(|(id, _)| *id == monitor.id).map(|(_, v)| v.clone()).collect();
         monitor.notifications = of(&attached);
         monitor.tags = of(&tagged);
-        monitor.last_status = conn
+        let last = conn
             .query_row(
-                "SELECT status FROM heartbeat WHERE monitor_id = ?1 ORDER BY time DESC LIMIT 1",
+                "SELECT status, time FROM heartbeat WHERE monitor_id = ?1 ORDER BY time DESC LIMIT 1",
                 [monitor.id],
-                |r| r.get::<_, i64>(0),
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
             )
-            .ok()
-            .map(|status| {
-                ["down", "up", "pending", "maintenance"]
-                    .get(usize::try_from(status).unwrap_or(usize::MAX))
-                    .copied()
-                    .unwrap_or("unknown")
-                    .to_string()
-            });
+            .ok();
+        // Kuma writes `2026-11-26 16:55:00.123` in UTC
+        monitor.last_beat = last
+            .as_ref()
+            .and_then(|(_, time)| time.as_deref())
+            .and_then(|t| crate::host::parse_rfc3339(&format!("{}Z", t.get(..19).unwrap_or(t))))
+            .map(crate::host::unix_seconds);
+        monitor.last_status = last.map(|(status, _)| status).map(|status| {
+            ["down", "up", "pending", "maintenance"]
+                .get(usize::try_from(status).unwrap_or(usize::MAX))
+                .copied()
+                .unwrap_or("unknown")
+                .to_string()
+        });
     }
     let docker_hosts = conn
         .prepare("SELECT id, name, docker_daemon FROM docker_host ORDER BY id")
