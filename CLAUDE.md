@@ -38,6 +38,7 @@ Product pillars, used to break ties:
 | `moi firewall {apply,diff,status}` | The managed firewall chains: apply atomically (rolled back over SSH unless confirmed), compare, report |
 | `moi completions {bash,zsh,fish}` | Shell completion script |
 | `moi config check` | Validate config + secrets, print the effective config |
+| `moi secret {set,list,unset}` | Put a secret into `secrets.toml` (no echo, `--stdin`, `--from-file`) keeping its comments; list keys with the settings that use them, `unused` and `missing` (exit 1); remove one |
 | `moi devbox {up,down,update,status,doctor,password}` | Set up, update and run a [devbox](https://github.com/prabhask5/devbox) VM through devbox's library, with moi's firewall, monitors and records |
 | `moi devbox ssh keys [add <file\|key line> [--name N] \| remove <name\|fingerprint>]` / `moi devbox ssh status` | SSH to the devbox VM (not the server): the keys the gateway's SSH server lets in, and how it stands |
 | `moi devbox ntfy {show,test,rotate}` | Where devbox's pushes to the owner's phone go: how to subscribe, a test push, a new topic |

@@ -109,6 +109,9 @@ pub enum Command {
     /// Configuration
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Set, list and unset secrets in secrets.toml without editing it
+    #[command(subcommand)]
+    Secret(SecretCommand),
     /// Daemon status, last results and next scheduled jobs
     Status,
     /// Run the daemon (used by moi.service)
@@ -540,6 +543,28 @@ pub enum MigrateCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum SecretCommand {
+    /// Store a secret: asked for without echo, or from --stdin or --from-file
+    Set {
+        /// Secret name (letters, digits and _), as in "secret:NAME"
+        name: String,
+        /// Read the value from one line of standard input
+        #[arg(long, conflicts_with = "from_file")]
+        stdin: bool,
+        /// Read the value from a file (a trailing newline is dropped)
+        #[arg(long, value_name = "PATH")]
+        from_file: Option<PathBuf>,
+    },
+    /// List the secrets and the settings that use them (never their values)
+    List,
+    /// Remove a secret
+    Unset {
+        /// Secret name
+        name: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum ConfigCommand {
     /// Validate config and secrets, print the effective config (secrets masked)
     Check,
@@ -596,6 +621,7 @@ pub fn execute(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<()
 fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     match &cli.command {
         Command::Config(cmd) => config(cli, cmd, host, out),
+        Command::Secret(cmd) => secret(cli, cmd, host, out),
         Command::Snapshot(args) => snapshot(cli, args, host, out),
         Command::Log { count } => log(cli, *count, host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
@@ -737,6 +763,53 @@ fn config(cli: &Cli, cmd: &ConfigCommand, host: Arc<dyn Host>, out: &mut dyn Wri
         }
     }
     Ok(())
+}
+
+fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::secret;
+    let paths = cli.paths();
+    match cmd {
+        SecretCommand::Set { name, stdin, from_file } => {
+            if !secret::valid_name(name) {
+                return Err(Error::Usage(format!("`{name}` cannot be a secret name: use letters, digits and _ only")));
+            }
+            let value = secret::read_value(host.as_ref(), name, *stdin, from_file.as_deref())?;
+            secret::set(host.as_ref(), &paths, name, &value)?;
+            let referenced = secret::referenced(host.as_ref(), &paths, name);
+            let kuma = secret::try_kuma_login(&host, &paths, name).unwrap_or(None);
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "set": name, "referenced": referenced, "kuma_login": kuma }));
+            } else {
+                let note = if referenced { "" } else { " (not referenced by moi.toml yet)" };
+                let _ = writeln!(out, "set {name}{note}");
+                if let Some(kuma) = kuma {
+                    let _ = writeln!(out, "{kuma}");
+                }
+            }
+            Ok(())
+        }
+        SecretCommand::Unset { name } => {
+            let removed = secret::unset(host.as_ref(), &paths, name)?;
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "name": name, "removed": removed }));
+            } else if removed {
+                let _ = writeln!(out, "unset {name}");
+            } else {
+                let _ = writeln!(out, "{name} is not in {}", paths.secrets.display());
+            }
+            if removed { Ok(()) } else { Err(Error::ProblemsFound) }
+        }
+        SecretCommand::List => {
+            let entries = secret::list(host.as_ref(), &paths)?;
+            let missing = entries.iter().filter(|e| e.state == secret::State::Missing).count();
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "missing": missing, "secrets": entries }));
+            } else {
+                let _ = write!(out, "{}", secret::render(&entries));
+            }
+            if missing == 0 { Ok(()) } else { Err(Error::ProblemsFound) }
+        }
+    }
 }
 
 fn snapshot(cli: &Cli, args: &SnapshotArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -1457,6 +1530,9 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     let found = init::discover(&host);
     // an existing configuration is the owner's: never overwritten, only compared
     if host.exists(&paths.config) {
+        if !args.non_interactive {
+            crate::secret::ask_for_missing(host.as_ref(), &paths)?;
+        }
         let loaded = crate::config::load(host.as_ref(), &paths)?;
         let suggestions = init::suggestions(&found, &loaded.config);
         if cli.json {
@@ -1740,8 +1816,13 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
                 return pull_with(cli, Restic::new(&host, offsite)?, &host, loaded.as_ref(), out);
             }
             if !have_password {
-                let prompt = "Repository password (it will be visible as you type; set RESTIC_PASSWORD or RESTIC_PASSWORD_FILE to avoid that): ";
-                match host.ask(prompt, std::time::Duration::from_secs(300)).ok().flatten().filter(|p| !p.is_empty()) {
+                let prompt = "Repository password (not shown as you type): ";
+                match host
+                    .ask_secret(prompt, std::time::Duration::from_secs(300))
+                    .ok()
+                    .flatten()
+                    .filter(|p| !p.is_empty())
+                {
                     Some(password) => env.push(("RESTIC_PASSWORD".to_string(), password)),
                     None => {
                         return Err(Error::Usage(
@@ -2124,6 +2205,11 @@ fn devbox_updates_url(
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
     use devbox_core::setup::{Routing, SecretString, UpOptions};
+    if let DevboxCommand::Up(args) = command
+        && !args.dry_run
+    {
+        crate::secret::ask_for_missing(host.as_ref(), &cli.paths())?;
+    }
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if loaded.config.devbox.enabled == Some(false) {
         return Err(Error::Usage(
@@ -2244,6 +2330,10 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
 
 fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::ssh::{self, apply};
+    let asks = matches!(command, SshCommand::Up { dry_run: false, inner: None, .. });
+    if asks {
+        crate::secret::ask_for_missing(host.as_ref(), &cli.paths())?;
+    }
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     state.ensure(host.as_ref())?;
@@ -2266,7 +2356,12 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
     };
     match command {
         SshCommand::Up { hostname, dry_run, yes, inner } => {
-            let settings = ssh::settings(host.as_ref(), &loaded, hostname.as_deref())?;
+            let mut settings = ssh::settings(host.as_ref(), &loaded, hostname.as_deref())?;
+            if asks && settings.api_token.is_none() {
+                let what = "the Cloudflare API token `moi ssh up` works with";
+                settings.api_token =
+                    crate::secret::ask_and_store(host.as_ref(), &cli.paths(), ssh::API_TOKEN_SECRET, what)?;
+            }
             let plan = ssh::provider(settings.provider).plan(&host, settings);
             // the unit behind the rollback timer: the tunnel steps only, into the record it was given
             if let Some(archive) = inner {

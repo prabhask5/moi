@@ -32,6 +32,7 @@ fn help_lists_every_command() {
         "firewall",
         "migrate",
         "config",
+        "secret",
         "status",
         "daemon",
         "uninstall",
@@ -56,6 +57,19 @@ fn version_has_build_info() {
         "build date: {v}"
     );
     assert!(parts[2].contains('-'), "target: {v}");
+}
+
+#[test]
+fn secret_usage_errors_exit_2() {
+    for args in [
+        &["secret"][..],
+        &["secret", "set"],
+        &["secret", "set", "x", "--stdin", "--from-file", "/f"],
+        &["secret", "unset"],
+        &["secret", "list", "extra"],
+    ] {
+        assert_eq!(moi(args).status.code(), Some(2), "{args:?}");
+    }
 }
 
 #[test]

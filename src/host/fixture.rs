@@ -83,6 +83,10 @@ struct State {
     /// What whoever is "at the terminal" will type, in order, and what they were asked.
     answers: Vec<String>,
     asked: Vec<String>,
+    /// Which of the questions asked were asked without echo (`Host::ask_secret`).
+    asked_secret: Vec<String>,
+    /// What standard input holds, line by line (`Host::stdin_line`).
+    stdin: Vec<String>,
     /// Called when a matching command runs.
     hooks: Vec<(String, CommandHook)>,
     /// Answers queued per command line (or `prefix...`), given out in order.
@@ -212,6 +216,8 @@ impl FixtureHost {
                 locks: Vec::new(),
                 answers: Vec::new(),
                 asked: Vec::new(),
+                asked_secret: Vec::new(),
+                stdin: Vec::new(),
                 hooks: Vec::new(),
                 sequences: BTreeMap::new(),
                 environments: Vec::new(),
@@ -388,6 +394,16 @@ impl FixtureHost {
     /// Every question asked at the terminal so far.
     pub fn asked(&self) -> Vec<String> {
         self.state().asked.clone()
+    }
+
+    /// The questions asked without echo so far (they are in [`FixtureHost::asked`] too).
+    pub fn asked_secret(&self) -> Vec<String> {
+        self.state().asked_secret.clone()
+    }
+
+    /// What standard input holds (`Host::stdin_line` reads it line by line).
+    pub fn set_stdin(&self, text: &str) {
+        self.state().stdin = text.lines().map(str::to_string).collect();
     }
 
     /// The environment the first command starting with `prefix` was given.
@@ -893,6 +909,16 @@ impl Host for FixtureHost {
             fake_net::spend(timeout);
         }
         Ok(answer)
+    }
+
+    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        self.state().asked_secret.push(prompt.to_string());
+        self.ask(prompt, timeout)
+    }
+
+    fn stdin_line(&self) -> io::Result<Option<String>> {
+        let mut state = self.state();
+        Ok(if state.stdin.is_empty() { None } else { Some(state.stdin.remove(0)) })
     }
 
     fn watch(&self, dirs: &[PathBuf]) -> io::Result<Box<dyn super::Watch>> {
