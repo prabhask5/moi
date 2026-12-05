@@ -264,6 +264,10 @@ pub struct DevboxUpArgs {
     /// Use an instance that exists already; its disk and data are kept
     #[arg(long)]
     pub adopt: bool,
+    /// Take over the SSH host's DNS record when it is not moi's (proxied, or pointing elsewhere);
+    /// `down` puts it back as it was
+    #[arg(long)]
+    pub adopt_dns: bool,
     /// vCPUs of a new VM [default: 3]
     #[arg(long)]
     pub cpu: Option<u32>,
@@ -2434,13 +2438,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 ntfy_token_file: args.ntfy_token_file.clone(),
                 dry_run: args.dry_run,
                 yes: args.yes,
+                dns_token: devbox::dns::token(host.as_ref(), &loaded),
+                adopt_dns: args.adopt_dns,
             };
             let mut updates = |create: bool, out: &mut dyn Write| devbox_updates_url(&host, &on, &state, create, out);
             devbox::up(&cx, &up, &mut updates, out)?
         }
         DevboxCommand::Down { destroy, dry_run, yes, keep_vm: _ } => {
             state.ensure(host.as_ref())?;
-            devbox::down(&cx, *destroy, *dry_run, *yes, out)?
+            devbox::down(&cx, (*destroy, *dry_run, *yes), devbox::dns::token(host.as_ref(), &loaded), out)?
         }
         DevboxCommand::Update { release, dry_run, yes } => {
             state.ensure(host.as_ref())?;

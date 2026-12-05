@@ -117,6 +117,21 @@ impl FakeCloudflare {
         state.records.push(json!({ "id": id, "type": kind, "name": name, "content": content, "proxied": true }));
     }
 
+    /// A record as given (with an id added); returns the id.
+    pub fn add(&self, mut record: Value) -> String {
+        let mut state = self.state();
+        let id = format!("FAKErecord{:04}", state.next_record);
+        state.next_record += 1;
+        record["id"] = json!(id);
+        state.records.push(record);
+        id
+    }
+
+    /// The records of a name.
+    pub fn records_of(&self, name: &str) -> Vec<Value> {
+        self.state().records.iter().filter(|r| r["name"] == name).cloned().collect()
+    }
+
     /// Requests that change something.
     pub fn changes(&self) -> Vec<String> {
         self.state().requests.iter().filter(|r| !r.starts_with("GET ")).cloned().collect()
@@ -139,7 +154,12 @@ impl FakeCloudflare {
         }
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let segments: Vec<&str> = path.trim_start_matches("/client/v4/").split('/').collect();
-        let wanted = query.split('&').find_map(|pair| pair.strip_prefix("name=")).unwrap_or_default().to_string();
+        let wanted = query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("name="))
+            .unwrap_or_default()
+            .replace("%2A", "*")
+            .replace("%2a", "*");
         match (method, segments.as_slice()) {
             (_, ["accounts", _, "cfd_tunnel", ..]) if !state.may_edit_tunnels => {
                 error(403, 10000, "Authentication error")
@@ -188,6 +208,16 @@ impl FakeCloudflare {
                 state.next_record += 1;
                 state.records.push(record.clone());
                 ok(record)
+            }
+            ("PATCH", ["zones", _, "dns_records", id]) => {
+                let change: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                let Some(record) = state.records.iter_mut().find(|r| r["id"] == *id) else {
+                    return error(404, 81044, "Record does not exist.");
+                };
+                for (key, value) in change.as_object().into_iter().flatten() {
+                    record[key.as_str()] = value.clone();
+                }
+                ok(record.clone())
             }
             ("DELETE", ["zones", _, "dns_records", id]) => {
                 let before = state.records.len();

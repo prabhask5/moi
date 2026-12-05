@@ -312,6 +312,8 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Result<Au
     }
     let live = gather(host, &view);
     let identity = Identity::compute(config, &view);
+    // the record of devbox's SSH host, when moi keeps it
+    let kept_dns = state.open_db(host.as_ref()).ok().and_then(|db| crate::devbox::dns::kept(&db));
     let audit = Audit {
         hostname: view.hostname(),
         generated: host::format_rfc3339(host.now()),
@@ -327,7 +329,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Result<Au
             misc::monitoring(&view, config),
         ]
         .into_iter()
-        .chain(misc::devbox(&view, &identity))
+        .chain(misc::devbox(&view, &identity, kept_dns.as_ref()))
         .chain(misc::ssh_access(&view))
         .collect(),
     };
