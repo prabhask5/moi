@@ -646,6 +646,36 @@ impl ServicesCheck {
     }
 }
 
+/// The public URLs the edge check probes: a list, or derived from Traefik's routers on every run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PublicUrls {
+    List(Vec<String>),
+    Traefik,
+}
+
+impl PublicUrls {
+    /// The list as written; empty for `"traefik"`.
+    pub fn list(&self) -> &[String] {
+        match self {
+            PublicUrls::List(urls) => urls,
+            PublicUrls::Traefik => &[],
+        }
+    }
+
+    pub fn is_traefik(&self) -> bool {
+        *self == PublicUrls::Traefik
+    }
+}
+
+impl Serialize for PublicUrls {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            PublicUrls::List(urls) => urls.serialize(s),
+            PublicUrls::Traefik => s.serialize_str("traefik"),
+        }
+    }
+}
+
 /// Edge probes; part of the services message (same monitor) unless `monitor` is set.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EdgeCheck {
@@ -654,7 +684,13 @@ pub struct EdgeCheck {
     pub proxy_container: Option<String>,
     /// `Host:` headers sent to `http://127.0.0.1/`.
     pub lan_hosts: Vec<String>,
-    pub public_urls: Vec<String>,
+    pub public_urls: PublicUrls,
+    /// With `public_urls = "traefik"`: the entrypoints whose routers are public.
+    pub entrypoints: Vec<String>,
+    /// With `public_urls = "traefik"`: the path probed on a host instead of `/`.
+    pub paths: BTreeMap<String, String>,
+    /// With `public_urls = "traefik"`: hosts left out.
+    pub exclude: Vec<String>,
     /// `2xx`-style classes or exact codes.
     pub ok_status: Vec<String>,
     pub public_retry_after: Dur,
@@ -671,7 +707,21 @@ impl EdgeCheck {
             monitor: used.read(&mut t, cx, "monitor"),
             proxy_container: t.string_opt(cx, "proxy_container"),
             lan_hosts: t.strings_or(cx, "lan_hosts", &[]),
-            public_urls: t.checked_list(cx, "public_urls", &[], http_url),
+            public_urls: t
+                .word_or_list(cx, "public_urls", "traefik", http_url)
+                .map_or(PublicUrls::Traefik, PublicUrls::List),
+            entrypoints: t.strings_or(cx, "entrypoints", &["web", "websecure"]),
+            paths: t
+                .string_map(cx, "paths")
+                .into_iter()
+                .map(|(host, path, _)| {
+                    if !path.value.starts_with('/') {
+                        cx.err(&path.span, &format!("checks.edge.paths.{}", host.value), "must start with /");
+                    }
+                    (host.value.to_ascii_lowercase(), path.value)
+                })
+                .collect(),
+            exclude: t.strings_or(cx, "exclude", &[]).into_iter().map(|h| h.to_ascii_lowercase()).collect(),
             ok_status: t.checked_list(cx, "ok_status", &["2xx", "3xx", "401"], |s| {
                 let b = s.as_bytes();
                 let class = b.len() == 3 && (b'1'..=b'5').contains(&b[0]) && &s[1..] == "xx";

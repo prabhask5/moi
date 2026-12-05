@@ -417,6 +417,27 @@ impl<'a, 'i> Tbl<'a, 'i> {
         }
     }
 
+    /// `word` or a list of strings each accepted by `check`: `None` is the word; absent is an empty list.
+    pub fn word_or_list(
+        &mut self,
+        cx: &mut Ctx<'_>,
+        key: &'static str,
+        word: &str,
+        check: impl Fn(&str) -> Result<(), String>,
+    ) -> Option<Vec<String>> {
+        let Some(v) = self.get(key) else { return Some(Vec::new()) };
+        if let DeValue::String(s) = v.get_ref()
+            && s.as_ref() == word
+        {
+            return None;
+        }
+        if !matches!(v.get_ref(), DeValue::Array(_)) {
+            cx.err(&v.span(), &self.key(key), format!("expected \"{word}\" or a list of strings"));
+            return Some(Vec::new());
+        }
+        Some(self.checked_list(cx, key, &[], check))
+    }
+
     /// A table of string values (`{ "key" = "value" }`), with secret references resolved; each entry
     /// carries the position of its key, and whether its value was a reference.
     pub fn string_map(&mut self, cx: &mut Ctx<'_>, key: &'static str) -> Vec<(Sp<String>, Sp<String>, bool)> {

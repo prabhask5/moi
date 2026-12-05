@@ -80,7 +80,7 @@ fn cestmoi_example_reproduces_the_legacy_setup() {
     assert_eq!(c.checks.resources.common.journal_tag, "resource-check");
     assert_eq!(c.checks.services.http.len(), 17);
     assert_eq!(c.checks.services.exec.len(), 4);
-    assert_eq!(c.checks.edge.public_urls.len(), 7);
+    assert_eq!(c.checks.edge.public_urls.list().len(), 7);
     assert_eq!(c.heal.len(), 3);
     assert!(c.firewall.manage && c.backup.enabled && c.backup.offsite.enabled && c.backup.offsite.r2_guard.enabled);
     assert_eq!(c.backup.offsite.env.len(), 2);

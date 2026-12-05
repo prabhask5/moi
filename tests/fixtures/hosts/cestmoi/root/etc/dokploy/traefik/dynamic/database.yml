@@ -1,0 +1,25 @@
+# Supabase's API gateway; its studio is reached through Tailscale only
+http:
+  routers:
+    database-router-websecure-7:
+      rule: Host(`database.example.com`)
+      service: database-service-7
+      entryPoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+    database-studio-router-8:
+      rule: Host(`studio.home`) && PathPrefix(`/`)
+      service: database-studio-service-8
+      entryPoints:
+        - web
+  services:
+    database-service-7:
+      loadBalancer:
+        servers:
+          - url: http://supabase-envoy:8000
+        passHostHeader: true
+    database-studio-service-8:
+      loadBalancer:
+        servers:
+          - url: http://supabase-studio:3000
