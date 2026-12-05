@@ -140,6 +140,11 @@ default_interval = "5m"
 
 [checks.edge]
 enabled = false
+entrypoints = [
+    "web",
+    "websecure",
+]
+exclude = []
 firewall_required = []
 lan_hosts = []
 ok_status = [
@@ -151,6 +156,8 @@ proxy_error_window = "5m"
 public_log = "/var/log/moi/public-probes.log"
 public_retry_after = "3s"
 public_urls = []
+
+[checks.edge.paths]
 
 [checks.resources]
 container_restarts = true

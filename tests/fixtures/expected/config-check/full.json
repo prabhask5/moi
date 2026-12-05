@@ -133,6 +133,11 @@
       "default_interval": "5m",
       "edge": {
         "enabled": false,
+        "entrypoints": [
+          "web",
+          "websecure"
+        ],
+        "exclude": [],
         "firewall_required": [],
         "lan_hosts": [],
         "ok_status": [
@@ -140,6 +145,7 @@
           "3xx",
           "401"
         ],
+        "paths": {},
         "proxy_error_window": "5m",
         "public_log": "/var/log/moi/public-probes.log",
         "public_retry_after": "3s",

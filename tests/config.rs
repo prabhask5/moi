@@ -479,7 +479,7 @@ fn any_string_value_may_be_a_secret_reference() {
     )
     .unwrap();
     assert_eq!(l.config.server.name, "FAKEname");
-    assert_eq!(l.config.checks.edge.public_urls, ["https://FAKEprivate.example.com/"]);
+    assert_eq!(l.config.checks.edge.public_urls.list(), ["https://FAKEprivate.example.com/"]);
     let shown = l.effective_toml();
     assert!(!shown.contains("FAKE"), "{shown}");
 }

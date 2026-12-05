@@ -12,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::{Check, Cx, Memory, Mode, Outcome};
-use crate::config::{Config, EdgeCheck, ExecCheck, HealCheck, HttpCheck, When};
+use crate::config::{Config, EdgeCheck, ExecCheck, HealCheck, HttpCheck, PublicUrls, When};
 use crate::docker::{ExecOptions, LogOptions};
 use crate::heal::{Healer, on_network as address};
 use crate::host::{self, Cmd, Host};
@@ -209,8 +209,17 @@ impl Services {
         )
     }
 
-    fn edge(cx: &Cx, bad: &mut Failing) {
+    /// The edge's entries; returns how many it checked and, with `public_urls = "traefik"`, the note
+    /// naming the hosts whose backends are paused.
+    fn edge(cx: &Cx, bad: &mut Failing) -> (usize, Option<String>) {
         let edge = &cx.config.checks.edge;
+        let (public_urls, paused) = match &edge.public_urls {
+            PublicUrls::List(urls) => (urls.clone(), None),
+            PublicUrls::Traefik => {
+                let derived = crate::traefik::derive(&cx.host, &cx.docker, edge);
+                (derived.urls, crate::traefik::paused_note(&derived.paused))
+            }
+        };
         let host = cx.host.as_ref();
         // 4b. LAN routing through the proxy
         let client = Client::new(cx.host.clone()).with_timeout(HTTP_TIMEOUT);
@@ -224,7 +233,7 @@ impl Services {
         }
         // 4c. public routing end to end
         let entries: Vec<(String, bool)> =
-            side_by_side(&edge.public_urls, |url| public_check(&cx.host, edge, url)).into_iter().flatten().collect();
+            side_by_side(&public_urls, |url| public_check(&cx.host, edge, url)).into_iter().flatten().collect();
         if !entries.is_empty() {
             let stamp = host::format_rfc3339(host.now());
             let log = Path::new(&edge.public_log);
@@ -263,6 +272,7 @@ impl Services {
                 }
             }
         }
+        (edge.lan_hosts.len() + public_urls.len(), paused)
     }
 }
 
@@ -310,9 +320,11 @@ impl Check for Services {
         if self.part != Part::Edge {
             counted.push(Self::internal(cx, &mut bad, &healer));
         }
+        let mut paused = None;
         if self.part != Part::Internal && edge.enabled {
-            Self::edge(cx, &mut bad);
-            counted.push(format!("{} edge", edge.lan_hosts.len() + edge.public_urls.len()));
+            let (checked, note) = Self::edge(cx, &mut bad);
+            counted.push(format!("{checked} edge"));
+            paused = note;
         }
         if self.part != Part::Edge {
             // 4f. what rules that fired on their own since the last run have to report (the script ran
@@ -335,10 +347,15 @@ impl Check for Services {
                 }
             }
         }
+        // only with `public_urls = "traefik"`: the legacy message has no such part
+        let paused = paused.map(|note| format!("; {note}")).unwrap_or_default();
         if bad.0.is_empty() {
-            Outcome::up(format!("All {} checks OK", counted.join(", ")))
+            Outcome::up(format!("All {} checks OK{paused}", counted.join(", ")))
         } else {
-            Outcome::down(format!("Failing: {}", bad.0.iter().map(|(_, text)| text.as_str()).collect::<String>()))
+            Outcome::down(format!(
+                "Failing: {}{paused}",
+                bad.0.iter().map(|(_, text)| text.as_str()).collect::<String>()
+            ))
         }
     }
 }

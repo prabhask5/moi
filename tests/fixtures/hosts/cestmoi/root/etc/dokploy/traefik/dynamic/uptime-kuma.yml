@@ -1,0 +1,19 @@
+http:
+  routers:
+    uptime-kuma-router-5:
+      rule: Host(`status.example.com`)
+      service: uptime-kuma-service-5
+      middlewares: ["redirect-to-https"]
+      entryPoints: ["web"]
+    uptime-kuma-router-websecure-5:
+      rule: Host(`status.example.com`)
+      service: uptime-kuma-service-5
+      entryPoints: ["websecure"]
+      tls:
+        certResolver: letsencrypt
+  services:
+    uptime-kuma-service-5:
+      loadBalancer:
+        servers:
+          - url: http://uptime-kuma:3001
+        passHostHeader: true
