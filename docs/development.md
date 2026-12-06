@@ -34,7 +34,7 @@ MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo ru
 
 ## How a command looks
 
-`src/ui.rs` draws the spinners, bars and colour (ARCHITECTURE.md § The terminal). To make a new command look right: a row in `Command::activity` (`src/cli.rs`), and a `crate::ui::current().task("…").explain("…")` around each long step inside it (`.expect(Duration)` when you know about how long it takes, `.count(done, total)` when you know how many things). To see it, run the binary on a terminal against a fixture (`MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo run -- snapshot`); `MOI_PLAIN=1`, `NO_COLOR=1` or `| cat` show the plain output the tests hold. `cargo test --test ui` tests the module.
+`crate::ui` (devbox's `devbox_core::ui`) draws the spinners, bars and colour (ARCHITECTURE.md § The terminal); changing how it looks is a change in devbox. To make a new command look right: a row in `Command::activity` (`src/cli.rs`), and a `crate::ui::current().task("…").explain("…")` around each long step inside it (`.expect(Duration)` when you know about how long it takes, `.count(done, total)` when you know how many things). To see it, run the binary on a terminal against a fixture (`MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo run -- snapshot`); `MOI_PLAIN=1`, `NO_COLOR=1` or `| cat` show the plain output the tests hold. devbox's `tests/rust/tests/ui.rs` tests the module.
 
 ## CI
 

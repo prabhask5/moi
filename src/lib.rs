@@ -32,7 +32,9 @@ pub mod snapshot;
 pub mod ssh;
 pub mod state;
 pub mod traefik;
-pub mod ui;
+/// The terminal (ARCHITECTURE.md § The terminal): devbox's own module, so `moi` and `devbox` look
+/// the same and there is one copy.
+pub use devbox_core::ui;
 pub mod yaml;
 
 /// Version string shown by `moi --version`: version, git sha, build date, target.

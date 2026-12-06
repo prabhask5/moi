@@ -14,14 +14,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use devbox_core::commands::{self, Failed, Front, Shown, UpExtras, UpFlags};
+pub use devbox_core::commands::{Done, Keys, Ntfy};
 use devbox_core::firewall::{self as dfw, Change, Manager, Rule};
 use devbox_core::render;
-use devbox_core::setup::phone::NtfyOptions;
-use devbox_core::setup::update::{UpdateOptions, UpdateOutcome};
-use devbox_core::setup::{
-    self, Confirm, DownOptions, PasswordKind, PasswordOptions, Paths, Plan, SecretString, StatusOptions, UpOptions,
-    Yes, files,
-};
+use devbox_core::setup::{self, DownOptions, Paths, StatusOptions, UpOptions, Yes, files};
 use devbox_core::system::{self as dsys, System};
 
 use crate::config::Config;
@@ -345,28 +342,39 @@ impl Manager for MoiFirewall {
 }
 
 // ------------------------------------------------------------------------------------------------ the commands
+//
+// Each command's flow (its questions, live steps and text) is devbox's own, `devbox_core::commands`,
+// run as `moi devbox`; what is here is moi's part around it: the firewall manager, the SSH host's
+// DNS record, the "Devbox updates" monitor, and the errors in moi's terms.
 
-/// What `moi devbox up` takes: devbox's own flags.
+/// How moi puts devbox's questions: through its own host, which pauses the terminal while it asks.
+fn ask(host: &dyn Host, question: &str, secret: bool) -> Option<String> {
+    let limit = Duration::from_secs(600);
+    if secret { host.ask_secret(question, limit) } else { host.ask(question, limit) }.ok().flatten()
+}
+
+/// Runs one of devbox's commands as `moi devbox`, on moi's host.
+///
+/// # Errors
+///
+/// [`Error::Usage`] with devbox's message when the command stopped.
+pub fn run<T>(host: &dyn Host, command: impl FnOnce(&Front<'_>) -> Result<T, Failed>) -> Result<T, Error> {
+    let system = DevboxHost(host);
+    let ask = |question: &str, secret: bool| ask(host, question, secret);
+    let front = Front { system: &system, program: "moi devbox", ask: &ask };
+    command(&front).map_err(|failed| Error::Usage(failed.message))
+}
+
+/// What `moi devbox up` takes: devbox's own options and flags, and moi's DNS settings.
 #[derive(Debug, Clone, Default)]
 pub struct UpArgs {
     pub options: UpOptions,
-    pub wake_password_file: Option<PathBuf>,
-    pub ntfy_token_file: Option<PathBuf>,
-    pub dry_run: bool,
-    pub yes: bool,
+    pub flags: UpFlags,
     /// The Cloudflare API token moi keeps the SSH host's record with ([`dns::token`]).
     pub dns_token: Option<crate::config::Secret>,
     /// `--adopt-dns`: take over a record of the SSH host that is not moi's.
     pub adopt_dns: bool,
 }
-
-/// What is asked when there is no GitHub token: `devbox up`'s question, naming moi's command.
-const GITHUB_TOKEN_QUESTION: &str = "\
-There is no GitHub token on this host, so the VM would not clone or sync your repositories.
-Make one at https://github.com/settings/tokens/new?scopes=repo,read:org&description=devbox
-with the scopes repo, and read:org for repositories of organizations; or run `gh auth login`
-and then moi devbox up again. It is kept in /etc/devbox/github-token (mode 0600).
-GitHub token (not shown; Enter to go on without): ";
 
 /// devbox's own words for the record it leaves to the owner; moi's DNS step stands in their place.
 const LEFT_TO_YOU_DNS: &str = "left to you: a DNS record ";
@@ -408,14 +416,6 @@ fn with_dns(text: &str, devbox_changes: usize, dns: Option<&dns::Plan>) -> Strin
 /// with `false` (only what is known without changing Uptime Kuma), and once more after the plan is
 /// agreed to with `true` (the monitor is created when it is missing). `None`: no such monitor.
 pub type UpdatesUrl<'a> = &'a mut dyn FnMut(bool, &mut dyn Write) -> Option<String>;
-
-/// A command's text and exit code (0, or 1 for an unhealthy `doctor` or a rolled back `update`),
-/// and whether it changed something that the records should follow.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Done {
-    pub code: u8,
-    pub changed: bool,
-}
 
 /// What the commands need of moi.
 #[derive(Debug)]
@@ -484,285 +484,82 @@ impl Cx<'_> {
             apply: true,
         }))
     }
+}
 
-    fn ask(&self, question: &str) -> Option<String> {
-        self.host.ask(question, Duration::from_secs(600)).ok().flatten()
+/// moi's part of `up`, around devbox's: the "Devbox updates" monitor's URL, and the SSH host's DNS
+/// record in place of the one devbox leaves to the owner.
+struct MoiUp<'a, 'u> {
+    cx: &'a Cx<'a>,
+    args: &'a UpArgs,
+    updates: UpdatesUrl<'u>,
+    /// Whether moi gives the monitor's URL (the owner did not pass `--kuma-updates-url`).
+    mine: bool,
+    db: crate::state::db::Db,
+    dns: Option<(crate::ssh::cloudflare::Api, dns::Plan)>,
+}
+
+impl UpExtras for MoiUp<'_, '_> {
+    fn prepare(&mut self, options: &mut UpOptions, agreed: bool, out: &mut dyn Write) {
+        if self.mine && options.kuma_updates_url.is_none() {
+            options.kuma_updates_url = (self.updates)(agreed, out);
+        }
     }
 
-    fn ask_secret(&self, question: &str) -> Option<String> {
-        self.host.ask_secret(question, Duration::from_secs(600)).ok().flatten()
+    fn plan(&mut self, planned: &setup::UpReport, text: String) -> Result<Shown, String> {
+        self.dns = self.cx.dns_plan(self.args, planned, &self.db);
+        let plan = self.dns.as_ref().map(|(_, plan)| plan);
+        Ok(Shown {
+            text: with_dns(&text, planned.changes, plan),
+            changes: plan.map_or(0, |plan| plan.changes.len()),
+            stop: plan.and_then(|plan| plan.stop.clone()),
+        })
     }
 
-    fn agreed(&self, question: &str) -> bool {
-        matches!(self.ask(question).unwrap_or_default().trim(), "y" | "Y" | "yes")
-    }
-
-    /// A secret from a file (its first line), or asked for twice.
-    fn password(&self, file: Option<&PathBuf>, what: &str, may_ask: bool) -> Result<Option<SecretString>, String> {
-        if let Some(file) = file {
-            let text = self.host.read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-            let line = text.lines().next().unwrap_or_default().to_string();
-            if line.is_empty() {
-                return Err(format!("{} is empty", file.display()));
-            }
-            return Ok(Some(SecretString::new(line)));
+    /// devbox is in place: now the record that names it.
+    fn applied(&mut self, _: &setup::UpReport, out: &mut dyn Write) -> Result<bool, String> {
+        let Some((api, plan)) = &self.dns else { return Ok(false) };
+        if plan.changes.is_empty() {
+            return Ok(false);
         }
-        if !may_ask {
-            return Ok(None);
+        for line in dns::apply(api, plan, &self.db)? {
+            let _ = writeln!(out, "{line}");
         }
-        let first = self
-            .ask_secret(&format!("{what} (not shown as you type): "))
-            .ok_or_else(|| format!("{what} is needed and nobody is there to ask: pass it in a file"))?;
-        if first.is_empty() {
-            return Err(format!("{what} must not be empty"));
-        }
-        if self.ask_secret(&format!("{what}, again: ")).as_deref() != Some(first.as_str()) {
-            return Err("the two do not match".to_string());
-        }
-        Ok(Some(SecretString::new(first)))
+        Ok(true)
     }
 }
 
-/// The steps as they are applied: plain lines, or on a terminal one live task per step with what it
-/// does and about how long it takes, as `devbox up` shows them.
-struct Applying<'a> {
-    out: &'a mut dyn Write,
-    started: bool,
-    /// The number of the last step, for `[3/13]`.
-    steps: usize,
-    task: Option<crate::ui::Task>,
-}
-
-impl Applying<'_> {
-    /// Ends the step on the screen: done, or where `up` stopped.
-    fn end(&mut self, failed: bool) {
-        if let Some(task) = self.task.take() {
-            task.end(!failed, "stopped here");
-        }
-    }
-}
-
-/// What a step of `devbox up` does, in plain words, and about how long it takes on a small server
-/// (the bar says "taking longer than usual" past it). The same table as devbox's `step_story`.
-fn step_story(title: &str) -> (&'static str, u64) {
-    match title {
-        "Preflight" => ("Checking that this host has what devbox needs", 3),
-        "Release" => ("Downloading devbox's release and installing it on this host", 30),
-        "Snapshots" => ("Taking a snapshot of the VM first, so that it can be put back as it was", 20),
-        "Gateway user and keys" => ("Making the gateway's own user and its SSH keys", 3),
-        "Secrets" => ("Storing the wake password and tokens, readable by root only", 2),
-        "Incus instance" => (
-            "Creating or adjusting the VM in Incus; a new VM downloads its Ubuntu image first, which takes a few minutes",
-            90,
-        ),
-        "Provision the VM" => {
-            ("Installing Rex, code-server and devbox inside the VM: the longest step, mostly downloads", 180)
-        }
-        "Dotfiles" => ("Cloning your dotfiles into the VM and running their installer", 60),
-        "Host config" => ("Writing devbox's configuration on this host", 2),
-        "Gateway" => ("Installing and starting the gateway service, then checking that it answers", 15),
-        "Routing" => ("Pointing Traefik at the gateway for the editor's address", 3),
-        "Firewall" => ("Opening the gateway's SSH port in moi's firewall, and nothing else", 3),
-        "From the internet" => ("Checking that the devbox can be reached from outside", 10),
-        "Monitors" => ("Setting up the Uptime Kuma monitors", 5),
-        "Verify" => ("Checking end to end that the editor and SSH answer", 20),
-        _ => ("", 10),
-    }
-}
-
-impl Confirm for Applying<'_> {
-    fn confirm(&mut self, _: &Plan) -> bool {
-        true
-    }
-
-    fn progress(&mut self, step: &str) {
-        let ui = crate::ui::current();
-        if !self.started {
-            let _ = writeln!(self.out);
-            self.started = true;
-        }
-        if !ui.live() {
-            let _ = writeln!(self.out, "{step}");
-            return;
-        }
-        // a step starts as " 3. Title"; anything else is a note from inside the step
-        let numbered =
-            step.trim_start().split_once(". ").and_then(|(number, title)| Some((number.parse::<usize>().ok()?, title)));
-        match numbered {
-            Some((number, title)) => {
-                self.end(false);
-                let (explain, secs) = step_story(title);
-                let task = ui
-                    .task(title)
-                    .step(number, self.steps.max(number))
-                    .explain(explain)
-                    .expect(Duration::from_secs(secs));
-                self.task = Some(task);
-            }
-            None => match &self.task {
-                Some(task) => task.note(crate::ui::Tone::Info, step.trim()),
-                None => ui.note(crate::ui::Tone::Info, step.trim()),
-            },
-        }
-    }
-}
-
-fn failed(command: &str, why: impl std::fmt::Display) -> Error {
-    Error::Usage(format!("devbox {command}: {why}"))
-}
-
-/// `moi devbox up`: devbox's plan, a question, and its application — with moi's firewall manager,
-/// and with the push URL of moi's "Devbox updates" monitor where moi keeps one.
+/// `moi devbox up`: devbox's `up`, with moi's firewall manager, the push URL of moi's "Devbox
+/// updates" monitor where moi keeps one, and the SSH host's DNS record.
 pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(cx.host.as_ref());
     let mut options = args.options.clone();
-    options.paths = Paths::from_env(&system);
+    options.paths = Paths::from_env(&DevboxHost(cx.host.as_ref()));
     options.firewall_manager = Some(cx.manager()?);
     options.firewall = None;
-    options.dry_run = true;
-    options.wake_password =
-        cx.password(args.wake_password_file.as_ref(), "the wake password", false).map_err(|why| failed("up", why))?;
-    options.ntfy_token =
-        cx.password(args.ntfy_token_file.as_ref(), "the ntfy token", false).map_err(|why| failed("up", why))?;
     let mine = options.kuma_updates_url.is_none();
-    if mine {
-        options.kuma_updates_url = updates(false, out);
-    }
-    let first = !system.exists(&options.paths.ntfy());
-    // first the plan, which asks for nothing and changes nothing
-    let looking = crate::ui::current().task("Looking at this host").explain(
-        "Reading Incus, Traefik, the firewall and GitHub's releases to work out what to change; nothing is changed yet",
-    );
-    let planned = setup::up(&system, &options, &mut Yes);
-    looking.end(planned.is_ok(), "");
-    let mut planned = planned.map_err(|e| Error::Usage(e.to_string()))?;
-    // without a GitHub token the VM syncs no repositories: one is asked for, as `devbox up` asks,
-    // and the plan made again with it
-    if !args.dry_run
-        && !args.yes
-        && devbox_core::github::token(&system).is_none()
-        && let Some(token) =
-            cx.ask_secret(GITHUB_TOKEN_QUESTION).map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
-    {
-        options.new_github_token = Some(SecretString::new(token));
-        planned = setup::up(&system, &options, &mut Yes).map_err(|e| Error::Usage(e.to_string()))?;
-    }
     let db = cx.state.open_db(cx.host.as_ref())?;
-    let dns = cx.dns_plan(args, &planned, &db);
-    let _ = write!(out, "{}", with_dns(&render::human(&planned), planned.changes, dns.as_ref().map(|(_, p)| p)));
-    if args.dry_run {
-        return Ok(Done { code: 0, changed: false });
-    }
-    if let Some(why) = dns.as_ref().and_then(|(_, p)| p.stop.clone()) {
-        return Err(failed("up", format!("{why}\nNothing was changed.")));
-    }
-    let dns_changes = dns.as_ref().is_some_and(|(_, p)| !p.changes.is_empty());
-    let needs_wake = planned.plan.needs_wake_password;
-    let changes = planned.changes > 0 || needs_wake || dns_changes;
-    if changes && !args.yes && !cx.agreed("Apply? [y/N] ") {
-        let _ = writeln!(out, "Nothing was changed.");
-        return Ok(Done { code: 0, changed: false });
-    }
-    // `--yes` agrees to the plan; it never makes up a password
-    if needs_wake {
-        let wake = cx.password(None, "The password that wakes the VM", !args.yes).map_err(|why| failed("up", why))?;
-        options.wake_password = options.wake_password.or(wake);
-    }
-    if mine && options.kuma_updates_url.is_none() {
-        options.kuma_updates_url = updates(true, out);
-    }
-    options.dry_run = false;
-    let steps = planned.plan.steps.iter().map(|step| usize::from(step.number)).max().unwrap_or(0);
-    let mut applying = Applying { out, started: false, steps, task: None };
-    let applied = setup::up(&system, &options, &mut applying);
-    applying.end(applied.is_err());
-    let started = applying.started;
-    match applied {
-        Ok(report) => {
-            let _ = write!(out, "{}", render::outcome(&report));
-            // devbox is in place: now the record that names it
-            let mut changed = report.changes > 0;
-            if let Some((api, plan)) = &dns
-                && !plan.changes.is_empty()
-            {
-                for line in dns::apply(api, plan, &db).map_err(|why| failed("up", why))? {
-                    let _ = writeln!(out, "{line}");
-                }
-                changed = true;
-            }
-            if first && report.outcome == setup::Outcome::Applied {
-                welcome(cx, &options.paths, args.yes, out);
-            }
-            Ok(Done { code: 0, changed })
-        }
-        Err(e) if started => Err(Error::Usage(format!("devbox up stopped: {e}"))),
-        Err(e) => Err(Error::Usage(e.to_string())),
-    }
+    let mut extras = MoiUp { cx, args, updates, mine, db, dns: None };
+    run(cx.host.as_ref(), |front| commands::up(front, options, &args.flags, &mut extras, out))
 }
 
-/// The end of a first `up`, as devbox ends it: the phone subscribes to the pushes and a test push
-/// checks it, then the Rex app's key is let in.
-fn welcome(cx: &Cx<'_>, paths: &Paths, yes: bool, out: &mut dyn Write) {
-    let system = DevboxHost(cx.host.as_ref());
-    let options = NtfyOptions { paths: paths.clone() };
-    let sending = crate::ui::current().task("Sending a test push to your phone");
-    let sent = setup::phone::test(&system, &options);
-    drop(sending);
-    match sent {
-        Ok(report) => {
-            let _ = write!(out, "\n{}", render::human(&report));
-        }
-        Err(e) => {
-            let _ = writeln!(out, "\nThe test push was not sent: {e}");
-            return;
-        }
-    }
-    if yes {
-        return;
-    }
-    let got = cx.ask("Did your phone get the test push? [Y/n] ");
-    if got.as_deref().is_some_and(|answer| matches!(answer.trim(), "n" | "N" | "no")) {
-        let _ = writeln!(
-            out,
-            "Check that the ntfy app is subscribed to the address above (on that server), and that notifications are allowed for it in the phone's settings. Then `moi devbox ntfy test` sends another."
-        );
-    }
-    let key = cx.ask(
-        "\nThe Rex app's public key, to let it in (in Rex: the host's settings, Copy Public Key), or Enter to skip: ",
-    );
-    if let Some(key) = key.map(|key| key.trim().to_string()).filter(|key| !key.is_empty()) {
-        let ssh = setup::ssh::SshOptions { paths: paths.clone() };
-        let said = match setup::ssh::add_key(&system, &ssh, &key, Some("rex")) {
-            Ok(change) => render::human(&change),
-            Err(e) => format!("{e}\nLet it in later with `moi devbox ssh keys add`.\n"),
-        };
-        let _ = write!(out, "{said}");
-    }
-}
-
-/// `moi devbox down`: everything `up` changed on the host, back as it was; the rules out of moi's file.
-/// The SSH host's record goes with the rest: deleted if moi made it, put back if moi adopted it.
+/// `moi devbox down`: devbox's `down`, with the rules out of moi's file. The SSH host's record goes
+/// with the rest: deleted if moi made it, put back if moi adopted it.
 pub fn down(
     cx: &Cx<'_>,
     (destroy, dry_run, yes): (bool, bool, bool),
     dns_token: Option<crate::config::Secret>,
     out: &mut dyn Write,
 ) -> Result<Done, Error> {
-    let system = DevboxHost(cx.host.as_ref());
-    let question = "Undo what `devbox up` changed on this host (routing, firewall, config, Incus settings)? [y/N] ";
-    if !yes && !dry_run && !cx.agreed(question) {
-        let _ = writeln!(out, "Nothing was changed.");
-        return Ok(Done { code: 0, changed: false });
+    let options = DownOptions {
+        paths: Paths::from_env(&DevboxHost(cx.host.as_ref())),
+        destroy,
+        dry_run,
+        firewall_manager: Some(cx.manager()?),
+    };
+    let done = run(cx.host.as_ref(), |front| commands::down(front, &options, yes, out))?;
+    if !done.changed && !dry_run {
+        // not agreed to: nothing was undone, so the record stays too
+        return Ok(done);
     }
-    let options =
-        DownOptions { paths: Paths::from_env(&system), destroy, dry_run, firewall_manager: Some(cx.manager()?) };
-    let task = crate::ui::current()
-        .task("Undoing what devbox up changed")
-        .explain("Routing, firewall rules, config and Incus settings go back to what was saved before `up`");
-    let report = setup::down(&system, &options);
-    task.end(report.is_ok(), "stopped");
-    let report = report.map_err(|e| Error::Usage(format!("devbox down stopped: {e}")))?;
-    let _ = write!(out, "{}", render::human(&report));
     let db = cx.state.open_db(cx.host.as_ref())?;
     if let Some(kept) = dns::kept(&db) {
         let Some(token) = dns_token else {
@@ -781,168 +578,11 @@ pub fn down(
             let _ = writeln!(out, "DNS: {would}{line}");
         }
     }
-    Ok(Done { code: 0, changed: !dry_run })
+    Ok(done)
 }
 
-/// `moi devbox update`: the newest release of devbox (or `release`), checked, installed and set up
-/// by its own `up`, the one before put back if that fails. What runs on the host changes, so the
-/// records follow an update and a roll-back alike.
-pub fn update(
-    cx: &Cx<'_>,
-    release: Option<String>,
-    (dry_run, yes, json): (bool, bool, bool),
-    out: &mut dyn Write,
-) -> Result<Done, Error> {
-    let system = DevboxHost(cx.host.as_ref());
-    let options = UpdateOptions { paths: Paths::from_env(&system), release, dry_run };
-    if !yes && !dry_run {
-        let plan = UpdateOptions { dry_run: true, ..options.clone() };
-        let checking =
-            crate::ui::current().task("Checking for a new release").explain("Asking GitHub for devbox's releases");
-        let report = setup::update::update(&system, &plan);
-        drop(checking);
-        let report = report.map_err(|e| failed("update", e))?;
-        if report.outcome == UpdateOutcome::UpToDate {
-            let _ = write!(out, "{}", shown(&report, json));
-            return Ok(Done { code: 0, changed: false });
-        }
-        let _ = write!(
-            out,
-            "{}",
-            render::human(&report).replace("Nothing was changed: run it without --dry-run to update.\n", "")
-        );
-        if !cx.agreed("Update devbox? [y/N] ") {
-            let _ = writeln!(out, "Nothing was changed.");
-            return Ok(Done { code: 0, changed: false });
-        }
-    }
-    let task = crate::ui::current()
-        .task("Updating devbox")
-        .explain("Download, check, install, restart the gateway and set up again; any failure goes back to the release before")
-        .expect(Duration::from_secs(60));
-    let report = setup::update::update(&system, &options);
-    task.end(report.as_ref().is_ok_and(|report| report.ok()), "went back to the release before");
-    let report = report.map_err(|e| failed("update", e))?;
-    let _ = write!(out, "{}", shown(&report, json));
-    let changed = matches!(report.outcome, UpdateOutcome::Updated | UpdateOutcome::RolledBack);
-    Ok(Done { code: u8::from(!report.ok()), changed })
-}
-
-fn shown(report: &impl render::Report, json: bool) -> String {
-    if json { render::json(report) } else { render::human(report) }
-}
-
-pub fn status(host: &dyn Host, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(host);
-    let report =
-        setup::status(&system, &StatusOptions { paths: Paths::from_env(&system) }).map_err(|e| failed("status", e))?;
-    let _ = write!(out, "{}", shown(&report, json));
-    Ok(Done { code: 0, changed: false })
-}
-
-pub fn doctor(host: &dyn Host, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(host);
-    let report = setup::doctor(&system, &StatusOptions { paths: Paths::from_env(&system) });
-    let _ = write!(out, "{}", shown(&report, json));
-    Ok(Done { code: u8::from(!report.ok()), changed: false })
-}
-
-/// What `moi devbox ntfy` is asked to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ntfy {
-    Show,
-    Test,
-    Rotate,
-}
-
-/// `moi devbox ntfy show|test|rotate`: where pushes to the owner's phone go. A new topic changes a
-/// file of devbox's identity, so the records follow `rotate`.
-pub fn ntfy(host: &dyn Host, what: Ntfy, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(host);
-    let options = NtfyOptions { paths: Paths::from_env(&system) };
-    let report = match what {
-        Ntfy::Show => setup::phone::show(&system, &options),
-        Ntfy::Test => {
-            let _sending = crate::ui::current().task("Sending a test push");
-            setup::phone::test(&system, &options)
-        }
-        Ntfy::Rotate => setup::phone::rotate(&system, &options),
-    }
-    .map_err(|e| failed("ntfy", e))?;
-    let _ = write!(out, "{}", shown(&report, json));
-    Ok(Done { code: 0, changed: what == Ntfy::Rotate })
-}
-
-/// What `moi devbox ssh keys` is asked to do.
-#[derive(Debug, Clone, Copy)]
-pub enum KeyChange<'a> {
-    List,
-    /// A public key line or a file that holds one, and the computer's name.
-    Add {
-        key: &'a str,
-        name: Option<&'a str>,
-    },
-    /// A name or a fingerprint.
-    Remove(&'a str),
-    /// The phone, by a one-time link: the name its key gets.
-    Pair(&'a str),
-}
-
-/// `moi devbox ssh keys [add|pair|remove]`: the computers that may log in to the VM through the
-/// gateway's SSH server. A key added or removed changes who has access, so the records follow.
-pub fn ssh_keys(host: &dyn Host, change: &KeyChange<'_>, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(host);
-    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
-    let (text, changed) = match *change {
-        KeyChange::List => (setup::ssh::keys(&system, &options).map(|report| shown(&report, json)), false),
-        KeyChange::Add { key, name } => {
-            (setup::ssh::add_key(&system, &options, key, name).map(|report| shown(&report, json)), true)
-        }
-        KeyChange::Remove(which) => {
-            (setup::ssh::remove_key(&system, &options, which).map(|report| shown(&report, json)), true)
-        }
-        KeyChange::Pair(name) => return ssh_pair(host, name, json, out),
-    };
-    let _ = write!(out, "{}", text.map_err(|e| failed("ssh", e))?);
-    Ok(Done { code: 0, changed })
-}
-
-/// `moi devbox ssh connect`: the block to paste on a computer, which pins the gateway's host key and
-/// writes `Host <name>` into its `~/.ssh/config`. It changes nothing here.
-pub fn ssh_connect(host: &dyn Host, (name, port): (&str, u16), json: bool, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(host);
-    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
-    let report = setup::ssh::connect(&system, &options, Some(name), Some(port)).map_err(|e| failed("ssh", e))?;
-    let _ = write!(out, "{}", shown(&report, json));
-    Ok(Done { code: 0, changed: false })
-}
-
-/// `moi devbox ssh keys pair`: a one-time link (and its QR code) where the phone pastes its key,
-/// shown at once; then the wait for the key, which is let in as `add` lets one in, so the records
-/// follow.
-fn ssh_pair(host: &dyn Host, name: &str, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(host);
-    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
-    let link = setup::ssh::pair(&system, &options, name).map_err(|e| failed("ssh", e))?;
-    let _ = write!(out, "{}", shown(&link, json));
-    let _ = out.flush();
-    let waiting = crate::ui::current()
-        .task("Waiting for the phone")
-        .explain("Scan the code or open the link on the phone; this ends by itself once Rex's key arrives");
-    let report = setup::ssh::pair_wait(&system, &options, &link);
-    waiting.end(report.is_ok(), "no key came");
-    let report = report.map_err(|e| failed("ssh", e))?;
-    let _ = write!(out, "{}", shown(&report, json));
-    Ok(Done { code: 0, changed: true })
-}
-
-/// `moi devbox ssh status`.
-pub fn ssh_status(host: &dyn Host, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(host);
-    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
-    let report = setup::ssh::status(&system, &options).map_err(|e| failed("ssh", e))?;
-    let _ = write!(out, "{}", shown(&report, json));
-    Ok(Done { code: 0, changed: false })
+fn failed(command: &str, why: impl std::fmt::Display) -> Error {
+    Error::Usage(format!("devbox {command}: {why}"))
 }
 
 /// SSH to the VM as data, for the parts of moi that describe the server: the host, the gateway's
@@ -970,19 +610,6 @@ pub fn ssh_value(host: &dyn Host) -> Option<serde_json::Value> {
         "vm_host_key_recorded": status.vm_host_key_recorded,
         "keys": keys,
     }))
-}
-
-/// `moi devbox password wake`.
-pub fn password(cx: &Cx<'_>, file: Option<&PathBuf>, out: &mut dyn Write) -> Result<Done, Error> {
-    let system = DevboxHost(cx.host.as_ref());
-    let new = cx
-        .password(file, "The new password that wakes the VM", true)
-        .map_err(|why| failed("password", why))?
-        .unwrap_or_else(|| SecretString::new(""));
-    let options = PasswordOptions { paths: Paths::from_env(&system), kind: PasswordKind::Wake, new };
-    let report = setup::password(&system, &options).map_err(|e| failed("password", e))?;
-    let _ = write!(out, "{}", render::human(&report));
-    Ok(Done { code: 0, changed: true })
 }
 
 /// The devbox status as data, for the parts of moi that describe the server. `None` when devbox

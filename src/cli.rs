@@ -2597,6 +2597,7 @@ fn devbox_updates_url(
 
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
+    use devbox_core::commands;
     use devbox_core::setup::{Routing, SecretString, UpOptions};
     if let DevboxCommand::Up(args) = command
         && !args.dry_run
@@ -2658,12 +2659,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 keep_snapshot_schedule: args.keep_snapshot_schedule,
                 ..UpOptions::default()
             };
-            let up = devbox::UpArgs {
-                options,
+            let flags = devbox_core::commands::UpFlags {
                 wake_password_file: args.wake_password_file.clone(),
                 ntfy_token_file: args.ntfy_token_file.clone(),
                 dry_run: args.dry_run,
                 yes: args.yes,
+            };
+            let up = devbox::UpArgs {
+                options,
+                flags,
                 dns_token: devbox::dns::token(host.as_ref(), &loaded),
                 adopt_dns: args.adopt_dns,
             };
@@ -2676,26 +2680,33 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         }
         DevboxCommand::Update { release, dry_run, yes } => {
             state.ensure(host.as_ref())?;
-            devbox::update(&cx, release.clone(), (*dry_run, *yes, json), out)?
+            let options = devbox_core::setup::update::UpdateOptions {
+                paths: devbox_core::setup::Paths::from_env(&devbox::DevboxHost(host.as_ref())),
+                release: release.clone(),
+                dry_run: *dry_run,
+            };
+            devbox::run(host.as_ref(), |front| commands::update(front, &options, (*yes, json), out))?
         }
-        DevboxCommand::Status => devbox::status(host.as_ref(), json, out)?,
-        DevboxCommand::Doctor => devbox::doctor(host.as_ref(), json, out)?,
-        DevboxCommand::Ssh(DevboxSshCommand::Status) => devbox::ssh_status(host.as_ref(), json, out)?,
+        DevboxCommand::Status => devbox::run(host.as_ref(), |front| commands::status(front, json, out))?,
+        DevboxCommand::Doctor => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
+        DevboxCommand::Ssh(DevboxSshCommand::Status) => {
+            devbox::run(host.as_ref(), |front| commands::ssh_status(front, json, out))?
+        }
         DevboxCommand::Ssh(DevboxSshCommand::Connect { name, port }) => {
-            devbox::ssh_connect(host.as_ref(), (name, *port), json, out)?
+            devbox::run(host.as_ref(), |front| commands::ssh_connect(front, (name, *port), json, out))?
         }
         DevboxCommand::Ssh(DevboxSshCommand::Keys { action }) => {
-            let change = match action {
-                None => devbox::KeyChange::List,
-                Some(DevboxKeysAction::Add { key, name }) => devbox::KeyChange::Add { key, name: name.as_deref() },
-                Some(DevboxKeysAction::Remove { which }) => devbox::KeyChange::Remove(which),
-                Some(DevboxKeysAction::Pair { name }) => devbox::KeyChange::Pair(name),
+            let keys = match action {
+                None => devbox::Keys::List,
+                Some(DevboxKeysAction::Add { key, name }) => devbox::Keys::Add { key, name: name.as_deref() },
+                Some(DevboxKeysAction::Remove { which }) => devbox::Keys::Remove(which),
+                Some(DevboxKeysAction::Pair { name }) => devbox::Keys::Pair(name),
             };
-            if matches!(change, devbox::KeyChange::Add { key: "-", .. }) {
+            if matches!(keys, devbox::Keys::Add { key: "-", .. }) {
                 // as devbox says it: the prompt is for people, so it goes to stderr
                 eprintln!("Reading the public key from standard input: paste it, then Enter and Ctrl-D.");
             }
-            devbox::ssh_keys(host.as_ref(), &change, json, out)?
+            devbox::run(host.as_ref(), |front| commands::ssh_keys(front, keys, json, out))?
         }
         DevboxCommand::Ntfy(what) => {
             let what = match what {
@@ -2703,10 +2714,11 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 DevboxNtfyCommand::Test => devbox::Ntfy::Test,
                 DevboxNtfyCommand::Rotate => devbox::Ntfy::Rotate,
             };
-            devbox::ntfy(host.as_ref(), what, json, out)?
+            devbox::run(host.as_ref(), |front| commands::ntfy(front, what, json, out))?
         }
         DevboxCommand::Password { which: DevboxPassword::Wake, password_file } => {
-            devbox::password(&cx, password_file.as_ref(), out)?
+            let wake = devbox_core::setup::PasswordKind::Wake;
+            devbox::run(host.as_ref(), |front| commands::password(front, wake, password_file.as_ref(), out))?
         }
     };
     // the monitors: adopted by name, pointed at the health URL — shown, then done, because running
