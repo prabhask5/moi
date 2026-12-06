@@ -1,0 +1,6 @@
+[Unit]
+Description=serverstate snapshot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/serverstate snapshot --quiet --auto-push

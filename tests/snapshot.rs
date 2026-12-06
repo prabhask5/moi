@@ -325,7 +325,7 @@ fn packages_come_from_state_files() {
             "/usr/local/bin/ctop\tELF executable",
             "/usr/local/bin/serverstate\tscript (/usr/bin/env bash)",
             "/usr/local/bin/yt-dlp\tscript (/root/.local/share/pipx/venvs/yt-dlp/bin/python)",
-            "/usr/local/sbin/host-firewall\tscript (/bin/bash)",
+            "/usr/local/sbin/host-firewall\tscript (/bin/sh)",
         ]
     );
     assert_eq!(lines(&s.read("snapshot/packages/opt-listing.txt")), ["scripts", "services", "yams"]);
@@ -417,7 +417,7 @@ fn systemd_units_owned_by_the_owner() {
     s.snapshot();
     let custom = s.read("snapshot/systemd/custom-units.txt");
     let custom = lines(&custom);
-    assert_eq!(custom.len(), 13, "{custom:#?}");
+    assert_eq!(custom.len(), 16, "{custom:#?}");
     assert!(custom.contains(&"/etc/systemd/system/docker.service.d/wait-for-storage.conf"));
     assert!(custom.contains(&"/etc/systemd/system/traefik-config-guard.path"));
     assert!(!custom.iter().any(|u| u.contains("snap-") || u.contains(".wants/")), "{custom:#?}");
@@ -569,13 +569,12 @@ fn scripts_include_what_cron_and_units_run_and_what_those_scripts_use() {
     let referenced = s.read("snapshot/scripts/referenced.txt");
     let referenced = lines(&referenced);
     for expected in [
-        "/home/prabhas/bin/weekly-note.sh", // user crontab
-        "/opt/scripts/resource-check.sh",   // /etc/cron.d
-        "/opt/scripts/backup.sh",           // server-backup.service
-        "/opt/scripts/homelab-up.sh",       // homelab-services.service
-        "/opt/scripts/lib/common.sh",       // sourced by homelab-up.sh
-        "/opt/scripts/lib/notify.sh",       // named in common.sh
-        "/usr/local/sbin/host-firewall",    // host-firewall.service
+        "/home/prabhas/bin/weekly-note.sh",     // user crontab
+        "/opt/scripts/resource-check.sh",       // /etc/cron.d
+        "/opt/scripts/backup.sh",               // server-backup.service, behind flock
+        "/opt/scripts/offsite-backup.sh",       // named in backup.sh
+        "/opt/scripts/traefik-config-guard.py", // traefik-config-guard.service, behind python3
+        "/usr/local/sbin/host-firewall",        // host-firewall.service
     ] {
         assert!(referenced.contains(&expected), "{expected} missing from {referenced:#?}");
     }
@@ -585,13 +584,13 @@ fn scripts_include_what_cron_and_units_run_and_what_those_scripts_use() {
 
     let index = s.read("snapshot/scripts/index.txt");
     let index = lines(&index);
-    assert!(index.contains(&"/opt/scripts/backup.sh") && index.contains(&"/opt/scripts/lib/notify.sh"));
+    assert!(index.contains(&"/opt/scripts/backup.sh") && index.contains(&"/opt/scripts/offsite-backup.sh"));
     assert!(index.contains(&"/usr/local/bin/serverstate"));
     assert!(!index.contains(&"/usr/local/bin/yt-dlp"), "generated console-script stubs are not the owner's scripts");
     assert!(!index.contains(&"/usr/local/bin/ctop"), "binaries are not scripts");
     assert!(!index.contains(&"/opt/scripts/README.md"));
     // the files themselves are captured, also outside the listed script dirs
-    assert!(s.has("snapshot/files/opt/scripts/lib/notify.sh"));
+    assert!(s.has("snapshot/files/opt/scripts/offsite-backup.sh"));
     assert!(s.has("snapshot/files/home/prabhas/bin/weekly-note.sh"));
     assert!(s.has("snapshot/files/usr/local/bin/ctop"));
 }
@@ -928,7 +927,9 @@ fn integrations_list_everything_that_pushes_and_who_runs_it() {
     );
     assert_eq!(
         file("/opt/scripts/backup.sh")["called_by"],
-        serde_json::json!(["/etc/systemd/system/server-backup.service: ExecStart=/opt/scripts/backup.sh"])
+        serde_json::json!([
+            "/etc/systemd/system/server-backup.service: ExecStart=/usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh"
+        ])
     );
     // run from cron and from the post-boot self-check unit
     assert_eq!(file("/opt/scripts/service-check.sh")["called_by"].as_array().unwrap().len(), 2);

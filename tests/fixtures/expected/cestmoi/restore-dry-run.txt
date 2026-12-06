@@ -5,7 +5,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
   Source OS      : Ubuntu 26.04.1 LTS
   This machine   : myserver — Ubuntu 24.04.3 LTS
 WARN: the operating system differs: package names and repositories may not match exactly; review the packages phase
-  Containers: 35  stacks: 14  custom units: 10
+  Containers: 35  stacks: 14  custom units: 13
     [dry-run] apt-get update -q
     [dry-run] apt-get install -y -q curl ca-certificates gnupg restic
 
@@ -58,7 +58,7 @@ WARN: the operating system differs: package names and repositories may not match
 ==> phase: dirs — recreate the directory trees of the data roots with owners and modes
     [dry-run] would create 8 directories under /home (it does not exist here yet)
     [dry-run] would create 11 directories under /mnt/storage (it does not exist here yet)
-    [dry-run] would create 31 directories under /opt (it does not exist here yet)
+    [dry-run] would create 30 directories under /opt (it does not exist here yet)
 
 ==> phase: docker-engine — install Docker and the compose plugin; /etc/docker and its drop-ins
     [dry-run] apt-get install -y -q docker.io docker-compose-v2
@@ -111,7 +111,7 @@ WARN: the operating system differs: package names and repositories may not match
 ==> phase: scripts — script directories and every script a unit or cron job refers to
     [dry-run] restore /usr/local/bin (3 files)
     [dry-run] restore /usr/local/sbin (1 files)
-    [dry-run] restore /opt/scripts (13 files)
+    [dry-run] restore /opt/scripts (10 files)
     [dry-run] restore /home/prabhas/bin/weekly-note.sh (1 files)
 
 ==> phase: incus — Incus with its storage pools, networks and profiles; instances as declared
@@ -227,6 +227,9 @@ WARN: these services ran images that were built on the old server and exist nowh
     [dry-run] restore /etc/systemd/system/host-firewall.service (1 files)
     [dry-run] restore /etc/systemd/system/server-backup.service (1 files)
     [dry-run] restore /etc/systemd/system/server-backup.timer (1 files)
+    [dry-run] restore /etc/systemd/system/serverstate-snapshot.service (1 files)
+    [dry-run] restore /etc/systemd/system/serverstate-snapshot.timer (1 files)
+    [dry-run] restore /etc/systemd/system/serverstate-watch.service (1 files)
     [dry-run] restore /etc/systemd/system/traefik-config-guard.path (1 files)
     [dry-run] restore /etc/systemd/system/traefik-config-guard.service (1 files)
     [dry-run] restore /etc/systemd/system/traefik-homelab.service (1 files)
@@ -240,15 +243,19 @@ WARN: these services ran images that were built on the old server and exist nowh
     [dry-run] systemctl enable host-firewall.service
     [dry-run] systemctl enable incus-startup.service
     [dry-run] systemctl enable server-backup.timer
+    [dry-run] systemctl enable serverstate-snapshot.timer
+    [dry-run] systemctl enable serverstate-watch.service
     [dry-run] systemctl enable ssh.socket
     [dry-run] systemctl enable traefik-config-guard.path
     [dry-run] systemctl enable traefik-homelab.service
     [dry-run] systemctl enable yams.service
-  custom units: homelab-selfcheck.service homelab-selfcheck.timer homelab-services.service host-firewall.service server-backup.service server-backup.timer traefik-config-guard.path traefik-config-guard.service traefik-homelab.service yams.service
+  custom units: homelab-selfcheck.service homelab-selfcheck.timer homelab-services.service host-firewall.service server-backup.service server-backup.timer serverstate-snapshot.service serverstate-snapshot.timer serverstate-watch.service traefik-config-guard.path traefik-config-guard.service traefik-homelab.service yams.service
     [dry-run] systemctl restart homelab-selfcheck.timer
     [dry-run] systemctl restart homelab-services.service
     [dry-run] systemctl restart host-firewall.service
     [dry-run] systemctl restart server-backup.timer
+    [dry-run] systemctl restart serverstate-snapshot.timer
+    [dry-run] systemctl restart serverstate-watch.service
     [dry-run] systemctl restart traefik-config-guard.path
     [dry-run] systemctl restart traefik-homelab.service
     [dry-run] systemctl restart yams.service

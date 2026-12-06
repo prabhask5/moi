@@ -525,7 +525,7 @@ fn finish_waits_for_everything_then_removes_what_is_in_the_archive() {
     }
     // what was never the legacy setup's is untouched
     assert!(
-        s.host.exists(Path::new("/opt/scripts/lib/common.sh"))
+        s.host.exists(Path::new("/opt/scripts/README.md"))
             && s.host.exists(Path::new("/etc/systemd/system/docker.service.d/storage.conf"))
     );
     // the migration is over

@@ -1,3 +1,19 @@
-#!/bin/bash
-# applies rules files to INPUT and DOCKER-USER only
-iptables-restore --noflush < "$2"
+#!/bin/sh
+# Applies ONLY our own rules (INPUT + DOCKER-USER). Docker manages every other chain.
+# To change rules: edit /etc/host-firewall/rules4.txt (and rules6.txt), then:
+#     sudo systemctl restart host-firewall
+# NEVER run iptables-save or netfilter-persistent on this host.
+set -eu
+apply() {
+  ipt=$1; f=$2
+  [ -s "$f" ] || return 0
+  $ipt -N DOCKER-USER 2>/dev/null || true
+  $ipt -C FORWARD -j DOCKER-USER 2>/dev/null || $ipt -I FORWARD 1 -j DOCKER-USER
+  $ipt -P INPUT ACCEPT
+  $ipt -F INPUT
+  $ipt -F DOCKER-USER
+  while IFS= read -r line; do [ -n "$line" ] && eval "$ipt $line"; done < "$f"
+  $ipt -P INPUT DROP
+}
+apply iptables  /etc/host-firewall/rules4.txt
+apply ip6tables /etc/host-firewall/rules6.txt

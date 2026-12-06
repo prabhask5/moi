@@ -227,10 +227,10 @@ fn the_view_reads_jobs_units_and_callers_from_a_snapshot() {
     assert!(!jobs.iter().any(|j| j.command.contains("run-parts")), "stock run-parts lines are not jobs of their own");
 
     let info = view.unit_info("/etc/systemd/system/server-backup.timer");
-    assert_eq!(info["OnCalendar"], ["03:30"]);
+    assert_eq!(info["OnCalendar"], ["*-*-* 03:30:00"]);
     assert_eq!(
         view.unit_info("/etc/systemd/system/host-firewall.service")["Description"],
-        ["Host firewall (INPUT + DOCKER-USER)"]
+        ["Host firewall (own rules only; Docker manages its own)"]
     );
     assert_eq!(
         view.callers("/opt/scripts/service-check.sh"),

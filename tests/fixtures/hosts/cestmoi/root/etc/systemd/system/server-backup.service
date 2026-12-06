@@ -1,6 +1,14 @@
 [Unit]
-Description=Server backup
+Description=Nightly backup: databases + configs to the HDD, encrypted copy to Cloudflare R2
+Wants=network-online.target
+After=network-online.target docker.service
+RequiresMountsFor=/mnt/storage
 
 [Service]
 Type=oneshot
-ExecStart=/opt/scripts/backup.sh
+ExecStart=/usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh
+StandardOutput=append:/var/log/server-backup.log
+StandardError=append:/var/log/server-backup.log
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=3h

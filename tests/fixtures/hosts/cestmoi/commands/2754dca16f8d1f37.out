@@ -10,3 +10,5 @@ ssh.socket                               enabled enabled
 cron.service                             enabled enabled
 chrony.service                           enabled enabled
 incus-startup.service                    enabled enabled
+serverstate-snapshot.timer               enabled enabled
+serverstate-watch.service                enabled enabled
