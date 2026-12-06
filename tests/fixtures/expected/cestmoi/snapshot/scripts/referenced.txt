@@ -7,4 +7,5 @@
 /opt/scripts/traefik-config-guard.py
 /opt/scripts/traefik-homelab.sh
 /usr/local/bin/serverstate
+/usr/local/sbin/homelab-selfcheck
 /usr/local/sbin/host-firewall

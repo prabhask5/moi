@@ -28,8 +28,7 @@
   {
     "base": "http://uptime.home",
     "called_by": [
-      "/etc/cron.d/service-check: */5 * * * * root flock -n /run/service-check.lock /opt/scripts/service-check.sh 2>&1 | systemd-cat -t service-check",
-      "/etc/systemd/system/homelab-selfcheck.service: ExecStart=/opt/scripts/service-check.sh"
+      "/etc/cron.d/service-check: */5 * * * * root flock -n /run/service-check.lock /opt/scripts/service-check.sh 2>&1 | systemd-cat -t service-check"
     ],
     "file": "/opt/scripts/service-check.sh",
     "kind": "uptime-kuma-push",

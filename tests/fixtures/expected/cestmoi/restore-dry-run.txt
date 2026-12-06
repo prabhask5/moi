@@ -110,7 +110,7 @@ WARN: the operating system differs: package names and repositories may not match
 
 ==> phase: scripts — script directories and every script a unit or cron job refers to
     [dry-run] restore /usr/local/bin (3 files)
-    [dry-run] restore /usr/local/sbin (1 files)
+    [dry-run] restore /usr/local/sbin (2 files)
     [dry-run] restore /opt/scripts (10 files)
     [dry-run] restore /home/prabhas/bin/weekly-note.sh (1 files)
 

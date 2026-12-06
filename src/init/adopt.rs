@@ -1073,13 +1073,49 @@ fn boot(
     if !wait.is_empty() {
         lines.push(format!("wait_for_mounts = {}        # the stacks keep data there", list(&wait)));
     }
+    // a check that runs once after boot: `moi verify` after boot takes its place, with its probes
+    let text = |unit: &Unit| unit.keys.iter().map(|(k, v)| format!("{k}={v}\n")).collect::<String>();
+    let mut verified = false;
+    for timer in legacy.units.iter().filter(|u| u.kind() == "timer") {
+        let service = format!("{}.service", timer.stem());
+        let Some(unit) = legacy.unit(&service) else { continue };
+        let Some(after) = crate::migrate::boot_check(&text(timer), &service, &text(unit)).and_then(systemd_seconds)
+        else {
+            continue;
+        };
+        let runs = legacy.runs(unit);
+        let what = runs.map_or_else(|| unit.all("ExecStart").join("; "), |s| s.path.clone());
+        lines.push(format!(
+            "verify_after = {}        # OnBootSec of {}, which runs {what} once after boot",
+            quote(&duration(after)),
+            timer.name
+        ));
+        verified = true;
+        let probes = runs.map(|s| crate::migrate::reach_probes(&s.text)).unwrap_or_default();
+        if !probes.is_empty() {
+            lines.push(format!("reach = [        # the probes of {what}"));
+            for p in probes {
+                let image = if p.image == "busybox" { String::new() } else { format!(", image = {}", quote(&p.image)) };
+                lines.push(format!(
+                    "  {{ name = {}, network = {}, host = {}, port = {}{image} }},",
+                    quote(&p.name),
+                    quote(&p.network),
+                    quote(&p.host),
+                    p.port
+                ));
+            }
+            lines.push("]".to_string());
+        }
+    }
     // a pusher started by a timer after boot: when the server is looked at again
     for pusher in pushers {
         for caller in &pusher.callers {
             let Caller::Unit(service) = caller else { continue };
             let Some(timer) = legacy.timer_of(service) else { continue };
             let Some(after) = timer.get("OnBootSec").and_then(systemd_seconds) else { continue };
-            lines.push(format!("verify_after = {}        # OnBootSec of {}", quote(&duration(after)), timer.name));
+            if !verified {
+                lines.push(format!("verify_after = {}        # OnBootSec of {}", quote(&duration(after)), timer.name));
+            }
             let checked = pusher.role.is_some();
             if !checked {
                 adoption.decide.push(format!(
