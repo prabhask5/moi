@@ -89,7 +89,7 @@ fn fresh(test: &str) -> Server {
 }
 
 /// The cestmoi server: a cloudflared container of a plain Compose project connects the tunnel, whose
-/// ingress already has a rule for `ssh.example.com`.
+/// ingress already has a rule for `ssh.example.com` and nothing else (as on the server, 2026-12-06).
 fn cestmoi(test: &str) -> Server {
     let s = Server::with(
         FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&common::scratch(test)).unwrap(),
@@ -98,7 +98,6 @@ fn cestmoi(test: &str) -> Server {
     s.connector(|_| {});
     s.api.set_ingress(json!([
         { "hostname": HOSTNAME, "service": "ssh://localhost:22" },
-        { "hostname": "status.example.com", "service": "http://uptime-kuma:3001" },
         { "service": "http_status:404" },
     ]));
     s.api.add_record("CNAME", HOSTNAME, &format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
@@ -106,6 +105,18 @@ fn cestmoi(test: &str) -> Server {
     s.write("/etc/ssh/ssh_host_ed25519_key.pub", HOST_KEY, 0o644);
     s.fixture.set_env("SUDO_USER", "prabhas");
     s.fixture.add_command("sshd -T", 0, "permitrootlogin no\npasswordauthentication no\n");
+    s
+}
+
+/// cestmoi whose tunnel also serves a site from a container by name: only the container's connector
+/// can serve that rule, so the tunnel stays with it.
+fn shared(test: &str) -> Server {
+    let s = cestmoi(test);
+    s.api.set_ingress(json!([
+        { "hostname": HOSTNAME, "service": "ssh://localhost:22" },
+        { "hostname": "status.example.com", "service": "http://uptime-kuma:3001" },
+        { "service": "http_status:404" },
+    ]));
     s
 }
 
@@ -269,7 +280,7 @@ fn the_tunnel_is_found_in_a_container_a_unit_a_local_config_or_the_secrets() {
     let s = fresh("ssh-discover-none");
     let why = find(&s, None).unwrap_err();
     assert!(why.starts_with("no Cloudflare Tunnel was found on this machine"), "{why}");
-    assert!(why.contains("Create a tunnel") && why.contains("moi never creates tunnels"), "{why}");
+    assert!(why.contains("Create a tunnel") && why.contains("moi does not create the server's tunnel"), "{why}");
     // a token that is not one
     let why = find(&s, Some("FAKEnotatoken")).unwrap_err();
     assert!(why.contains("is not a Cloudflare Tunnel token"), "{why}");
@@ -1143,4 +1154,130 @@ fn init_says_that_a_tunnel_is_there_to_be_adopted() {
     assert!(text.contains("# A Cloudflare Tunnel connects this server (container cloudflared). `moi ssh up --hostname ssh.<your zone>` makes\n# `ssh cestmoi` work from any computer through it"), "{text}");
     assert!(!text.contains("\n[ssh]"), "the section is `moi ssh up`'s to write");
     assert_eq!(cestmoi::init::discover(&fresh("ssh-init-none").host).tunnel, None);
+}
+
+// ------------------------------------------------------------------------------------------------ own tunnel
+
+#[test]
+fn a_rule_that_names_a_container_is_one_only_its_container_can_serve() {
+    for (service, host) in [
+        ("http://uptime-kuma:3001", Some("uptime-kuma")),
+        ("http://dokploy-traefik", Some("dokploy-traefik")),
+        ("https://user@app:8443/path", Some("app")),
+        ("ssh://localhost:22", None),
+        ("ssh://172.19.0.1:22", None),
+        ("http://[::1]:80", None),
+        ("http://status.internal.example.com:80", None),
+        ("http_status:404", None),
+        ("hello_world", None),
+    ] {
+        assert_eq!(cf::container_host(service).as_deref(), host, "{service}");
+    }
+    let rules = json!([
+        { "hostname": HOSTNAME, "service": "ssh://sshd:22" },
+        { "hostname": "status.example.com", "service": "http://uptime-kuma:3001" },
+        { "service": "http_status:404" },
+    ]);
+    // the SSH rule itself is moi's to change, so it does not count
+    assert_eq!(
+        cf::container_rules(rules.as_array().unwrap(), HOSTNAME),
+        ["status.example.com → http://uptime-kuma:3001"]
+    );
+}
+
+#[test]
+fn a_tunnel_whose_rules_need_its_container_stays_and_ssh_gets_its_own() {
+    let s = shared("ssh-plan-shared");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    for line in [
+        "create moi-ssh-ssh.example.com, a tunnel for SSH alone: the rules of FAKEtunn-0000-4000-8000-000000000001 reach containers by name (status.example.com → http://uptime-kuma:3001), which only a connector inside Docker resolves",
+        "cloudflared keeps serving FAKEtunn-0000-4000-8000-000000000001 and its other rules: it stays as it is",
+        "moi-ssh-ssh.example.com: ssh.example.com → ssh://localhost:22, then the catch-all",
+        "remove the rule ssh.example.com → ssh://localhost:22 from FAKEtunn-0000-4000-8000-000000000001 once DNS points at moi-ssh-ssh.example.com (every other rule stays)",
+        "point CNAME ssh.example.com from FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com to moi-ssh-ssh.example.com",
+    ] {
+        assert!(out.contains(line), "missing: {line}\n{out}");
+    }
+    assert!(!out.contains("stop cloudflared"), "{out}");
+    assert!(s.api.changes().is_empty() && !s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
+}
+
+#[test]
+fn ssh_on_its_own_tunnel_leaves_the_servers_tunnel_and_container_and_down_puts_it_all_back() {
+    let s = shared("ssh-up-shared");
+    s.world();
+    let own = "FAKEtunn-moi0-4000-8000-000000000001";
+    // the connector the host installs runs the own tunnel's token
+    let install = format!("cloudflared service install {}", cloudflare::token_of(own));
+    let host = s.fixture.clone();
+    let token = cloudflare::token_of(own);
+    s.fixture.add_command(&install, 0, "");
+    s.fixture.on_command(
+        &install,
+        Arc::new(move || {
+            let unit =
+                format!("[Service]\nExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run --token {token}\n");
+            host.write(Path::new(cf::UNIT), unit.as_bytes(), 0o644).unwrap();
+        }),
+    );
+    let config_before = s.read("/etc/moi/moi.toml");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    // the own tunnel carries SSH alone
+    assert_eq!(
+        s.api.created(),
+        [(
+            own.to_string(),
+            vec![
+                json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" }),
+                json!({ "service": "http_status:404" })
+            ]
+        )]
+    );
+    // the server's tunnel keeps everything but the SSH rule, and its container runs on
+    assert_eq!(
+        s.api.ingress(),
+        [
+            json!({ "hostname": "status.example.com", "service": "http://uptime-kuma:3001" }),
+            json!({ "service": "http_status:404" })
+        ]
+    );
+    assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")), "{:?}", s.fixture.docker_requests());
+    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{own}.cfargotunnel.com"));
+    // the change order: the new way answers before the old one goes
+    let changes = s.api.changes();
+    let at =
+        |what: &str| changes.iter().position(|c| c.starts_with(what)).unwrap_or_else(|| panic!("{what}: {changes:?}"));
+    assert!(at("POST /client/v4/accounts/") < at("PATCH /client/v4/zones/"));
+    assert!(
+        at("PATCH /client/v4/zones/")
+            < at(&format!("PUT /client/v4/accounts/{}/cfd_tunnel/{}/", cloudflare::ACCOUNT, cloudflare::TUNNEL))
+    );
+    // the own tunnel's token is the secret now, and a second run has nothing to do
+    assert!(
+        s.read("/etc/moi/secrets.toml")
+            .contains(&format!("cloudflare_tunnel_token = \"{}\"\n", cloudflare::token_of(own)))
+    );
+    assert!(s.read("/etc/moi/moi.toml").contains("tunnel_token = \"secret:cloudflare_tunnel_token\"\n"));
+    let (code, again) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
+    assert_eq!(code, 0, "{again}");
+    assert!(!again.contains("  change "), "{again}");
+
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(&format!("delete the tunnel {own} (moi created it for SSH)")), "{out}");
+    assert!(s.api.created().is_empty());
+    assert_eq!(
+        s.api.ingress(),
+        [
+            json!({ "hostname": "status.example.com", "service": "http://uptime-kuma:3001" }),
+            json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" }),
+            json!({ "service": "http_status:404" })
+        ]
+    );
+    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
+    assert_eq!(s.read("/etc/moi/moi.toml"), config_before);
+    assert!(!s.read("/etc/moi/secrets.toml").contains("cloudflare_tunnel_token"));
+    assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
 }
