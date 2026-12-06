@@ -512,6 +512,8 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
         s2.fixture.environment_of("restic snapshots")[1],
         ("RESTIC_PASSWORD".to_string(), "FAKE-typed-password".to_string())
     );
+    // asked without echo: what is typed is not shown
+    assert_eq!(s2.fixture.asked_secret(), ["Repository password (not shown as you type): ".to_string()]);
     // no password anywhere and nobody answers: restic is not even started
     let s4 = bare("bundle-pull-silent");
     let (code, err) = s4.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);

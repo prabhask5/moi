@@ -449,7 +449,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subc
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, and how it stands (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "password" -d 'Rotate the password that wakes the VM'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -468,7 +468,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l routing -d 'How the hosts are routed to the gateway [default: traefik-file]' -r -f -a "traefik-file\t'Write a Traefik dynamic configuration file'
 none\t'Route the hosts yourself'"
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l traefik-file -d 'The Traefik dynamic configuration file to write' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l traefik-network -d 'The Docker network Traefik is on [default: dokploy-network, with Dokploy]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l traefik-network -d 'The Docker network Traefik is on [default: the bridge network found on its container]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l kuma-updates-url -d 'An Uptime Kuma push monitor\'s URL, which every update reports to [default: moi\'s `[devbox] updates_monitor`]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ntfy-url -d 'The ntfy server pushes to your phone go through [default: ntfy.sh]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ntfy-topic -d 'The ntfy topic [default: a new unguessable one]' -r
@@ -478,12 +478,15 @@ env\t''"
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-keys -d 'SSH public keys for a new VM\'s user [default: the keys you log in with]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l wake-password-file -d 'A file with the password that wakes the VM' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l binaries -d 'A directory with devbox built for the VM, instead of a release' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l release -d 'The release to install into the VM [default: the latest]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l release -d 'The release to install, on this host when it has none and in the VM [default: the newest final release]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l adopt -d 'Use an instance that exists already; its disk and data are kept'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l adopt-dns -d 'Take over the SSH host\'s DNS record when it is not moi\'s (proxied, or pointing elsewhere); `down` puts it back as it was'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l keep-asleep -d 'Leave a sleeping VM asleep when all it lacks is this host\'s new release; the gateway brings that in when it next wakes (what `devbox update` runs)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-install -d 'Stop when devbox is not installed on this host, instead of installing a release'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-snapshot -d 'Do not snapshot an existing VM before changing it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l keep-snapshot-schedule -d 'Leave an adopted VM\'s scheduled Incus snapshots as they are'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dry-run -d 'Show what would change and change nothing'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l yes -d 'Do not ask before applying (never supplies a password)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l json -d 'Machine-readable JSON output where supported'
@@ -527,7 +530,8 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "keys" -d 'List the keys that are let in, add one or remove one'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "keys" -d 'List the keys that are let in, add one, pair the phone, or remove one'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "connect" -d 'Print one block to paste on a computer: it pins the gateway\'s host key and writes `Host <name>` into ~/.ssh/config'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "status" -d 'The SSH host, the gateway\'s host key and whether the VM lets the gateway in'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -l config -d 'Config file' -r -F
@@ -552,7 +556,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, and how it stands (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "password" -d 'Rotate the password that wakes the VM'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -623,6 +627,6 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, and how it stands (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "password" -d 'Rotate the password that wakes the VM'

@@ -4,7 +4,7 @@
 
 It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted server accumulates.
 
-> **Status: 0.1, before its first real server.** Every command is implemented and tested in CI against fixture servers, real services and real virtual machines (backup → rebuild on a second machine → reboot → verify). The first migration of a real server is what stands between this and 1.0.
+> **Status: before 1.0.** Released on GitHub (static binaries for x86_64 and aarch64, `.deb`, `.rpm`; `install.sh` takes the latest). Every command is implemented and tested in CI against fixture servers, real services and real virtual machines (backup → rebuild on a second machine → reboot → verify).
 
 ## What it does
 
@@ -47,8 +47,8 @@ sudo moi init
 | `moi backup [--dry-run]` · `moi push` · `moi pull` | backups and the state bundle |
 | `moi restore` · `moi verify` | rebuild and prove it |
 | `moi migrate plan\|shadow\|compare\|switch\|rollback\|finish` | move off legacy scripts without breaking monitors |
-| `moi devbox up\|down\|update\|status\|doctor\|password` | set up and run a [devbox](https://github.com/prabhask5/devbox) VM (sleeps when idle, VS Code in the browser, `ssh devbox` with plain OpenSSH, the Rex app on the phone): everything devbox's own host commands do, with moi's firewall, monitors, records and rebuild; `update` installs devbox's newest release and goes back if it fails. With a Cloudflare API token (`cloudflare_api_token`, Zone → DNS → Edit) the DNS step is moi's too: `up` makes the SSH host's DNS-only record, the daemon keeps it on your public address, `down` takes it away (`[devbox] dns = "off"` leaves it to your DDNS; a record that is not moi's is only taken over with `--adopt-dns`) |
-| `moi devbox ssh keys [add\|remove]` · `moi devbox ssh status` | SSH to the **devbox VM**: the keys let in (list, add one, take one away), and how its SSH stands |
+| `moi devbox up\|down\|update\|status\|doctor\|password` | set up and run a [devbox](https://github.com/prabhask5/devbox) VM (sleeps when idle, VS Code in the browser, `ssh devbox` with plain OpenSSH, the Rex app on the phone): everything devbox's own host commands do, with moi's firewall, monitors, records and rebuild. `up` installs devbox's release when the server has none (`--release`, `--no-install`), finds Traefik's network, snapshots an existing VM before changing it (`--no-snapshot`, `--keep-snapshot-schedule`) and asks for a GitHub token (not shown as you type) when it finds none; `update` installs devbox's newest release and goes back if it fails. With a Cloudflare API token (`cloudflare_api_token`, Zone → DNS → Edit) the DNS step is moi's too: `up` makes the SSH host's DNS-only record, the daemon keeps it on your public address, `down` takes it away (`[devbox] dns = "off"` leaves it to your DDNS; a record that is not moi's is only taken over with `--adopt-dns`) |
+| `moi devbox ssh keys [add\|pair\|remove]` · `moi devbox ssh connect` · `moi devbox ssh status` | SSH to the **devbox VM**: the keys let in (list, add one — `add -` reads it from standard input —, pair the phone by a QR code, take one away), the one block to paste on each computer (then `ssh devbox`), and how its SSH stands |
 | `moi devbox ntfy show\|test\|rotate` | where devbox's pushes to your phone go: how to subscribe, a test push, a new topic |
 | `moi ssh up\|status\|connect\|authorize\|confirm\|down` | SSH to **the server itself**: `ssh <server>` from anywhere through a Cloudflare Tunnel run as a host service: one command on the server (`moi ssh up`), one on each computer (`moi ssh connect` prints it; the computer needs Cloudflare's `cloudflared`) |
 | `moi status` · `moi firewall apply\|diff\|status` · `moi uninstall` | the daemon's jobs; the managed firewall chains; remove moi |

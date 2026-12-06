@@ -597,7 +597,7 @@ fn devbox(doc: &mut Doc<'_>) {
             .map(|key| format!("{} ({} {})", text(&key["name"]), text(&key["kind"]), text(&key["fingerprint"])))
             .collect();
         doc.line(format!(
-            "- **SSH:** `ssh devbox` with plain OpenSSH to `{host}`: the gateway's own SSH server on port {} of this host, which wakes the VM; the Rex app on the phone comes the same way. Keys let in: {}. `moi devbox ssh keys` lists them, adds and removes one; `moi devbox ssh status` shows the host key computers pin.",
+            "- **SSH:** `ssh devbox` with plain OpenSSH to `{host}`: the gateway's own SSH server on port {} of this host, which wakes the VM; the Rex app on the phone comes the same way. Keys let in: {}. `moi devbox ssh keys` lists them, adds and removes one (`pair` lets the phone in by a QR code); `moi devbox ssh connect` prints the block that sets up a computer; `moi devbox ssh status` shows the host key computers pin.",
             text(&status["gateway_ssh"]).trim_start_matches(':'),
             if keys.is_empty() { "none yet".to_string() } else { keys.join("; ") }
         ));
@@ -679,5 +679,5 @@ fn devbox(doc: &mut Doc<'_>) {
         "- **Rebuild:** the VM's disk is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `{}`.",
         text(&status["firewall"])
     ));
-    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox ssh keys|status`, `moi devbox ntfy show|test|rotate`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
+    doc.line("- **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox ssh keys|connect|status`, `moi devbox ntfy show|test|rotate`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).");
 }

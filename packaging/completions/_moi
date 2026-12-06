@@ -1035,7 +1035,7 @@ _arguments "${_arguments_options[@]}" : \
 '--routing=[How the hosts are routed to the gateway \[default\: traefik-file\]]:ROUTING:((traefik-file\:"Write a Traefik dynamic configuration file"
 none\:"Route the hosts yourself"))' \
 '--traefik-file=[The Traefik dynamic configuration file to write]:PATH:_files' \
-'--traefik-network=[The Docker network Traefik is on \[default\: dokploy-network, with Dokploy\]]:NAME:_default' \
+'--traefik-network=[The Docker network Traefik is on \[default\: the bridge network found on its container\]]:NAME:_default' \
 '--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s \`\[devbox\] updates_monitor\`\]]:URL:_default' \
 '--ntfy-url=[The ntfy server pushes to your phone go through \[default\: ntfy.sh\]]:URL:_default' \
 '--ntfy-topic=[The ntfy topic \[default\: a new unguessable one\]]:TOPIC:_default' \
@@ -1044,12 +1044,15 @@ none\:"Route the hosts yourself"))' \
 '--ssh-keys=[SSH public keys for a new VM'\''s user \[default\: the keys you log in with\]]:FILE:_files' \
 '--wake-password-file=[A file with the password that wakes the VM]:FILE:_files' \
 '--binaries=[A directory with devbox built for the VM, instead of a release]:DIR:_files' \
-'--release=[The release to install into the VM \[default\: the latest\]]:TAG:_default' \
+'--release=[The release to install, on this host when it has none and in the VM \[default\: the newest final release\]]:TAG:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--adopt[Use an instance that exists already; its disk and data are kept]' \
 '--adopt-dns[Take over the SSH host'\''s DNS record when it is not moi'\''s (proxied, or pointing elsewhere); \`down\` puts it back as it was]' \
 '--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
+'--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
+'--no-snapshot[Do not snapshot an existing VM before changing it]' \
+'--keep-snapshot-schedule[Leave an adopted VM'\''s scheduled Incus snapshots as they are]' \
 '--dry-run[Show what would change and change nothing]' \
 '--yes[Do not ask before applying (never supplies a password)]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -1174,7 +1177,21 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
-':key -- The key, or the file:_default' \
+':key -- The key, the file, or - for standard input:_default' \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+'--name=[The name the key gets]:NAME:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
 && ret=0
 ;;
 (remove)
@@ -1207,6 +1224,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (remove)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1222,6 +1243,21 @@ esac
         esac
     ;;
 esac
+;;
+(connect)
+_arguments "${_arguments_options[@]}" : \
+'--name=[The name the computer connects with\: \`ssh <name>\`]:NAME:_default' \
+'--port=[The port the router forwards to the gateway'\''s SSH port]:PORT:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
 ;;
 (status)
 _arguments "${_arguments_options[@]}" : \
@@ -1264,6 +1300,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (remove)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1271,6 +1311,10 @@ _arguments "${_arguments_options[@]}" : \
         esac
     ;;
 esac
+;;
+(connect)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
 ;;
 (status)
 _arguments "${_arguments_options[@]}" : \
@@ -1459,6 +1503,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (remove)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1466,6 +1514,10 @@ _arguments "${_arguments_options[@]}" : \
         esac
     ;;
 esac
+;;
+(connect)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
 ;;
 (status)
 _arguments "${_arguments_options[@]}" : \
@@ -1886,6 +1938,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (remove)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1893,6 +1949,10 @@ _arguments "${_arguments_options[@]}" : \
         esac
     ;;
 esac
+;;
+(connect)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
 ;;
 (status)
 _arguments "${_arguments_options[@]}" : \
@@ -2099,7 +2159,7 @@ _moi__subcmd__devbox_commands() {
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \
-'ssh:SSH to the devbox VM\: the keys that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
+'ssh:SSH to the devbox VM\: the keys that may log in, a computer'\''s setup, and how it stands (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'password:Rotate the password that wakes the VM' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -2124,7 +2184,7 @@ _moi__subcmd__devbox__subcmd__help_commands() {
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \
-'ssh:SSH to the devbox VM\: the keys that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
+'ssh:SSH to the devbox VM\: the keys that may log in, a computer'\''s setup, and how it stands (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'password:Rotate the password that wakes the VM' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -2178,15 +2238,22 @@ _moi__subcmd__devbox__subcmd__help__subcmd__password_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__ssh_commands() {
     local commands; commands=(
-'keys:List the keys that are let in, add one or remove one' \
+'keys:List the keys that are let in, add one, pair the phone, or remove one' \
+'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
 'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
     )
     _describe -t commands 'moi devbox help ssh commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__connect_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__connect_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help ssh connect commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys_commands() {
     local commands; commands=(
-'add:Let a key in\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
+'pair:Let the phone in\: a QR code of a one-time link where it pastes its public key' \
 'remove:Take a key away, by its name or its fingerprint' \
     )
     _describe -t commands 'moi devbox help ssh keys commands' commands "$@"
@@ -2195,6 +2262,11 @@ _moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys_commands() {
 _moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__add_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox help ssh keys add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__pair_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help ssh keys pair commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__remove_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__ssh__subcmd__keys__subcmd__remove_commands() {
@@ -2284,20 +2356,32 @@ _moi__subcmd__devbox__subcmd__password_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh_commands() {
     local commands; commands=(
-'keys:List the keys that are let in, add one or remove one' \
+'keys:List the keys that are let in, add one, pair the phone, or remove one' \
+'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
 'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox ssh commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__connect_commands] )) ||
+_moi__subcmd__devbox__subcmd__ssh__subcmd__connect_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ssh connect commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__help_commands() {
     local commands; commands=(
-'keys:List the keys that are let in, add one or remove one' \
+'keys:List the keys that are let in, add one, pair the phone, or remove one' \
+'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
 'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox ssh help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__connect_commands] )) ||
+_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__connect_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ssh help connect commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help_commands() {
@@ -2307,7 +2391,8 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__help_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys_commands() {
     local commands; commands=(
-'add:Let a key in\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
+'pair:Let the phone in\: a QR code of a one-time link where it pastes its public key' \
 'remove:Take a key away, by its name or its fingerprint' \
     )
     _describe -t commands 'moi devbox ssh help keys commands' commands "$@"
@@ -2316,6 +2401,11 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys_commands() {
 _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__add_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox ssh help keys add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__pair_commands] )) ||
+_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ssh help keys pair commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__remove_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__keys__subcmd__remove_commands() {
@@ -2330,7 +2420,8 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__help__subcmd__status_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
     local commands; commands=(
-'add:Let a key in\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
+'pair:Let the phone in\: a QR code of a one-time link where it pastes its public key' \
 'remove:Take a key away, by its name or its fingerprint' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2344,7 +2435,8 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help_commands() {
     local commands; commands=(
-'add:Let a key in\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
+'pair:Let the phone in\: a QR code of a one-time link where it pastes its public key' \
 'remove:Take a key away, by its name or its fingerprint' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2360,10 +2452,20 @@ _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__help_comm
     local commands; commands=()
     _describe -t commands 'moi devbox ssh keys help help commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__pair_commands] )) ||
+_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ssh keys help pair commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__remove_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__help__subcmd__remove_commands() {
     local commands; commands=()
     _describe -t commands 'moi devbox ssh keys help remove commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair_commands] )) ||
+_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox ssh keys pair commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove_commands] )) ||
 _moi__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove_commands() {
@@ -2546,7 +2648,7 @@ _moi__subcmd__help__subcmd__devbox_commands() {
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \
-'ssh:SSH to the devbox VM\: the keys that may log in, and how it stands (this server itself\: \`moi ssh\`)' \
+'ssh:SSH to the devbox VM\: the keys that may log in, a computer'\''s setup, and how it stands (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'password:Rotate the password that wakes the VM' \
     )
@@ -2594,15 +2696,22 @@ _moi__subcmd__help__subcmd__devbox__subcmd__password_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__ssh_commands() {
     local commands; commands=(
-'keys:List the keys that are let in, add one or remove one' \
+'keys:List the keys that are let in, add one, pair the phone, or remove one' \
+'connect:Print one block to paste on a computer\: it pins the gateway'\''s host key and writes \`Host <name>\` into ~/.ssh/config' \
 'status:The SSH host, the gateway'\''s host key and whether the VM lets the gateway in' \
     )
     _describe -t commands 'moi help devbox ssh commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__connect_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__connect_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox ssh connect commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
     local commands; commands=(
-'add:Let a key in\: a public key line, or a file that holds one' \
+'add:Let a key in\: a public key line, a file that holds one, or - to read it from standard input' \
+'pair:Let the phone in\: a QR code of a one-time link where it pastes its public key' \
 'remove:Take a key away, by its name or its fingerprint' \
     )
     _describe -t commands 'moi help devbox ssh keys commands' commands "$@"
@@ -2611,6 +2720,11 @@ _moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys_commands() {
 _moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__add_commands() {
     local commands; commands=()
     _describe -t commands 'moi help devbox ssh keys add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox ssh keys pair commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__ssh__subcmd__keys__subcmd__remove_commands() {

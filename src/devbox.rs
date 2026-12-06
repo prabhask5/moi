@@ -55,9 +55,13 @@ pub fn health_url(host: &dyn Host, config: &Config) -> Option<String> {
 
 /// devbox's view of the machine a moi host stands for: `devbox_core::system::System`, method for
 /// method the moi method of the same name (the embedding contract in devbox's own documentation). Only the types differ,
-/// and a command with a working directory becomes `env -C <dir> …`, because moi's commands have none.
+/// a command with a working directory becomes `env -C <dir> …`, because moi's commands have none, and
+/// the file `/dev/stdin` is read through [`Host::stdin_line`].
 #[derive(Debug)]
 pub struct DevboxHost<'a>(pub &'a dyn Host);
+
+/// The file devbox reads standard input from: here, the host's standard input, line by line.
+const STDIN: &str = "/dev/stdin";
 
 #[derive(Debug)]
 struct Connection(Box<dyn host::Conn>);
@@ -110,6 +114,15 @@ impl System for DevboxHost<'_> {
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        // devbox reads standard input as this file (`devbox ssh keys add -`); moi's is the host's
+        if path == Path::new(STDIN) {
+            let mut text = String::new();
+            while let Some(line) = self.0.stdin_line()? {
+                text.push_str(&line);
+                text.push('\n');
+            }
+            return Ok(text.into_bytes());
+        }
         self.0.read(path)
     }
 
@@ -347,6 +360,14 @@ pub struct UpArgs {
     pub adopt_dns: bool,
 }
 
+/// What is asked when there is no GitHub token: `devbox up`'s question, naming moi's command.
+const GITHUB_TOKEN_QUESTION: &str = "\
+There is no GitHub token on this host, so the VM would not clone or sync your repositories.
+Make one at https://github.com/settings/tokens/new?scopes=repo,read:org&description=devbox
+with the scopes repo, and read:org for repositories of organizations; or run `gh auth login`
+and then moi devbox up again. It is kept in /etc/devbox/github-token (mode 0600).
+GitHub token (not shown; Enter to go on without): ";
+
 /// devbox's own words for the record it leaves to the owner; moi's DNS step stands in their place.
 const LEFT_TO_YOU_DNS: &str = "left to you: a DNS record ";
 
@@ -545,7 +566,18 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Wri
     }
     let first = !system.exists(&options.paths.ntfy());
     // first the plan, which asks for nothing and changes nothing
-    let planned = setup::up(&system, &options, &mut Yes).map_err(|e| Error::Usage(e.to_string()))?;
+    let mut planned = setup::up(&system, &options, &mut Yes).map_err(|e| Error::Usage(e.to_string()))?;
+    // without a GitHub token the VM syncs no repositories: one is asked for, as `devbox up` asks,
+    // and the plan made again with it
+    if !args.dry_run
+        && !args.yes
+        && devbox_core::github::token(&system).is_none()
+        && let Some(token) =
+            cx.ask_secret(GITHUB_TOKEN_QUESTION).map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+    {
+        options.new_github_token = Some(SecretString::new(token));
+        planned = setup::up(&system, &options, &mut Yes).map_err(|e| Error::Usage(e.to_string()))?;
+    }
     let db = cx.state.open_db(cx.host.as_ref())?;
     let dns = cx.dns_plan(args, &planned, &db);
     let _ = write!(out, "{}", with_dns(&render::human(&planned), planned.changes, dns.as_ref().map(|(_, p)| p)));
@@ -760,9 +792,11 @@ pub enum KeyChange<'a> {
     },
     /// A name or a fingerprint.
     Remove(&'a str),
+    /// The phone, by a one-time link: the name its key gets.
+    Pair(&'a str),
 }
 
-/// `moi devbox ssh keys [add|remove]`: the computers that may log in to the VM through the
+/// `moi devbox ssh keys [add|pair|remove]`: the computers that may log in to the VM through the
 /// gateway's SSH server. A key added or removed changes who has access, so the records follow.
 pub fn ssh_keys(host: &dyn Host, change: &KeyChange<'_>, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
     let system = DevboxHost(host);
@@ -775,9 +809,34 @@ pub fn ssh_keys(host: &dyn Host, change: &KeyChange<'_>, json: bool, out: &mut d
         KeyChange::Remove(which) => {
             (setup::ssh::remove_key(&system, &options, which).map(|report| shown(&report, json)), true)
         }
+        KeyChange::Pair(name) => return ssh_pair(host, name, json, out),
     };
     let _ = write!(out, "{}", text.map_err(|e| failed("ssh", e))?);
     Ok(Done { code: 0, changed })
+}
+
+/// `moi devbox ssh connect`: the block to paste on a computer, which pins the gateway's host key and
+/// writes `Host <name>` into its `~/.ssh/config`. It changes nothing here.
+pub fn ssh_connect(host: &dyn Host, (name, port): (&str, u16), json: bool, out: &mut dyn Write) -> Result<Done, Error> {
+    let system = DevboxHost(host);
+    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
+    let report = setup::ssh::connect(&system, &options, Some(name), Some(port)).map_err(|e| failed("ssh", e))?;
+    let _ = write!(out, "{}", shown(&report, json));
+    Ok(Done { code: 0, changed: false })
+}
+
+/// `moi devbox ssh keys pair`: a one-time link (and its QR code) where the phone pastes its key,
+/// shown at once; then the wait for the key, which is let in as `add` lets one in, so the records
+/// follow.
+fn ssh_pair(host: &dyn Host, name: &str, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
+    let system = DevboxHost(host);
+    let options = setup::ssh::SshOptions { paths: Paths::from_env(&system) };
+    let link = setup::ssh::pair(&system, &options, name).map_err(|e| failed("ssh", e))?;
+    let _ = write!(out, "{}", shown(&link, json));
+    let _ = out.flush();
+    let report = setup::ssh::pair_wait(&system, &options, &link).map_err(|e| failed("ssh", e))?;
+    let _ = write!(out, "{}", shown(&report, json));
+    Ok(Done { code: 0, changed: true })
 }
 
 /// `moi devbox ssh status`.
