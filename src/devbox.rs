@@ -523,10 +523,51 @@ impl Cx<'_> {
     }
 }
 
-/// The steps as they are applied.
+/// The steps as they are applied: plain lines, or on a terminal one live task per step with what it
+/// does and about how long it takes, as `devbox up` shows them.
 struct Applying<'a> {
     out: &'a mut dyn Write,
     started: bool,
+    /// The number of the last step, for `[3/13]`.
+    steps: usize,
+    task: Option<crate::ui::Task>,
+}
+
+impl Applying<'_> {
+    /// Ends the step on the screen: done, or where `up` stopped.
+    fn end(&mut self, failed: bool) {
+        if let Some(task) = self.task.take() {
+            task.end(!failed, "stopped here");
+        }
+    }
+}
+
+/// What a step of `devbox up` does, in plain words, and about how long it takes on a small server
+/// (the bar says "taking longer than usual" past it). The same table as devbox's `step_story`.
+fn step_story(title: &str) -> (&'static str, u64) {
+    match title {
+        "Preflight" => ("Checking that this host has what devbox needs", 3),
+        "Release" => ("Downloading devbox's release and installing it on this host", 30),
+        "Snapshots" => ("Taking a snapshot of the VM first, so that it can be put back as it was", 20),
+        "Gateway user and keys" => ("Making the gateway's own user and its SSH keys", 3),
+        "Secrets" => ("Storing the wake password and tokens, readable by root only", 2),
+        "Incus instance" => (
+            "Creating or adjusting the VM in Incus; a new VM downloads its Ubuntu image first, which takes a few minutes",
+            90,
+        ),
+        "Provision the VM" => {
+            ("Installing Rex, code-server and devbox inside the VM: the longest step, mostly downloads", 180)
+        }
+        "Dotfiles" => ("Cloning your dotfiles into the VM and running their installer", 60),
+        "Host config" => ("Writing devbox's configuration on this host", 2),
+        "Gateway" => ("Installing and starting the gateway service, then checking that it answers", 15),
+        "Routing" => ("Pointing Traefik at the gateway for the editor's address", 3),
+        "Firewall" => ("Opening the gateway's SSH port in moi's firewall, and nothing else", 3),
+        "From the internet" => ("Checking that the devbox can be reached from outside", 10),
+        "Monitors" => ("Setting up the Uptime Kuma monitors", 5),
+        "Verify" => ("Checking end to end that the editor and SSH answer", 20),
+        _ => ("", 10),
+    }
 }
 
 impl Confirm for Applying<'_> {
@@ -535,11 +576,34 @@ impl Confirm for Applying<'_> {
     }
 
     fn progress(&mut self, step: &str) {
+        let ui = crate::ui::current();
         if !self.started {
             let _ = writeln!(self.out);
             self.started = true;
         }
-        let _ = writeln!(self.out, "{step}");
+        if !ui.live() {
+            let _ = writeln!(self.out, "{step}");
+            return;
+        }
+        // a step starts as " 3. Title"; anything else is a note from inside the step
+        let numbered =
+            step.trim_start().split_once(". ").and_then(|(number, title)| Some((number.parse::<usize>().ok()?, title)));
+        match numbered {
+            Some((number, title)) => {
+                self.end(false);
+                let (explain, secs) = step_story(title);
+                let task = ui
+                    .task(title)
+                    .step(number, self.steps.max(number))
+                    .explain(explain)
+                    .expect(Duration::from_secs(secs));
+                self.task = Some(task);
+            }
+            None => match &self.task {
+                Some(task) => task.note(crate::ui::Tone::Info, step.trim()),
+                None => ui.note(crate::ui::Tone::Info, step.trim()),
+            },
+        }
     }
 }
 
@@ -566,7 +630,12 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Wri
     }
     let first = !system.exists(&options.paths.ntfy());
     // first the plan, which asks for nothing and changes nothing
-    let mut planned = setup::up(&system, &options, &mut Yes).map_err(|e| Error::Usage(e.to_string()))?;
+    let looking = crate::ui::current().task("Looking at this host").explain(
+        "Reading Incus, Traefik, the firewall and GitHub's releases to work out what to change; nothing is changed yet",
+    );
+    let planned = setup::up(&system, &options, &mut Yes);
+    looking.end(planned.is_ok(), "");
+    let mut planned = planned.map_err(|e| Error::Usage(e.to_string()))?;
     // without a GitHub token the VM syncs no repositories: one is asked for, as `devbox up` asks,
     // and the plan made again with it
     if !args.dry_run
@@ -603,8 +672,10 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Wri
         options.kuma_updates_url = updates(true, out);
     }
     options.dry_run = false;
-    let mut applying = Applying { out, started: false };
+    let steps = planned.plan.steps.iter().map(|step| usize::from(step.number)).max().unwrap_or(0);
+    let mut applying = Applying { out, started: false, steps, task: None };
     let applied = setup::up(&system, &options, &mut applying);
+    applying.end(applied.is_err());
     let started = applying.started;
     match applied {
         Ok(report) => {
@@ -634,7 +705,10 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Wri
 fn welcome(cx: &Cx<'_>, paths: &Paths, yes: bool, out: &mut dyn Write) {
     let system = DevboxHost(cx.host.as_ref());
     let options = NtfyOptions { paths: paths.clone() };
-    match setup::phone::test(&system, &options) {
+    let sending = crate::ui::current().task("Sending a test push to your phone");
+    let sent = setup::phone::test(&system, &options);
+    drop(sending);
+    match sent {
         Ok(report) => {
             let _ = write!(out, "\n{}", render::human(&report));
         }
@@ -682,7 +756,12 @@ pub fn down(
     }
     let options =
         DownOptions { paths: Paths::from_env(&system), destroy, dry_run, firewall_manager: Some(cx.manager()?) };
-    let report = setup::down(&system, &options).map_err(|e| Error::Usage(format!("devbox down stopped: {e}")))?;
+    let task = crate::ui::current()
+        .task("Undoing what devbox up changed")
+        .explain("Routing, firewall rules, config and Incus settings go back to what was saved before `up`");
+    let report = setup::down(&system, &options);
+    task.end(report.is_ok(), "stopped");
+    let report = report.map_err(|e| Error::Usage(format!("devbox down stopped: {e}")))?;
     let _ = write!(out, "{}", render::human(&report));
     let db = cx.state.open_db(cx.host.as_ref())?;
     if let Some(kept) = dns::kept(&db) {
@@ -718,7 +797,11 @@ pub fn update(
     let options = UpdateOptions { paths: Paths::from_env(&system), release, dry_run };
     if !yes && !dry_run {
         let plan = UpdateOptions { dry_run: true, ..options.clone() };
-        let report = setup::update::update(&system, &plan).map_err(|e| failed("update", e))?;
+        let checking =
+            crate::ui::current().task("Checking for a new release").explain("Asking GitHub for devbox's releases");
+        let report = setup::update::update(&system, &plan);
+        drop(checking);
+        let report = report.map_err(|e| failed("update", e))?;
         if report.outcome == UpdateOutcome::UpToDate {
             let _ = write!(out, "{}", shown(&report, json));
             return Ok(Done { code: 0, changed: false });
@@ -733,7 +816,13 @@ pub fn update(
             return Ok(Done { code: 0, changed: false });
         }
     }
-    let report = setup::update::update(&system, &options).map_err(|e| failed("update", e))?;
+    let task = crate::ui::current()
+        .task("Updating devbox")
+        .explain("Download, check, install, restart the gateway and set up again; any failure goes back to the release before")
+        .expect(Duration::from_secs(60));
+    let report = setup::update::update(&system, &options);
+    task.end(report.as_ref().is_ok_and(|report| report.ok()), "went back to the release before");
+    let report = report.map_err(|e| failed("update", e))?;
     let _ = write!(out, "{}", shown(&report, json));
     let changed = matches!(report.outcome, UpdateOutcome::Updated | UpdateOutcome::RolledBack);
     Ok(Done { code: u8::from(!report.ok()), changed })
@@ -773,7 +862,10 @@ pub fn ntfy(host: &dyn Host, what: Ntfy, json: bool, out: &mut dyn Write) -> Res
     let options = NtfyOptions { paths: Paths::from_env(&system) };
     let report = match what {
         Ntfy::Show => setup::phone::show(&system, &options),
-        Ntfy::Test => setup::phone::test(&system, &options),
+        Ntfy::Test => {
+            let _sending = crate::ui::current().task("Sending a test push");
+            setup::phone::test(&system, &options)
+        }
         Ntfy::Rotate => setup::phone::rotate(&system, &options),
     }
     .map_err(|e| failed("ntfy", e))?;
@@ -834,7 +926,12 @@ fn ssh_pair(host: &dyn Host, name: &str, json: bool, out: &mut dyn Write) -> Res
     let link = setup::ssh::pair(&system, &options, name).map_err(|e| failed("ssh", e))?;
     let _ = write!(out, "{}", shown(&link, json));
     let _ = out.flush();
-    let report = setup::ssh::pair_wait(&system, &options, &link).map_err(|e| failed("ssh", e))?;
+    let waiting = crate::ui::current()
+        .task("Waiting for the phone")
+        .explain("Scan the code or open the link on the phone; this ends by itself once Rex's key arrives");
+    let report = setup::ssh::pair_wait(&system, &options, &link);
+    waiting.end(report.is_ok(), "no key came");
+    let report = report.map_err(|e| failed("ssh", e))?;
     let _ = write!(out, "{}", shown(&report, json));
     Ok(Done { code: 0, changed: true })
 }

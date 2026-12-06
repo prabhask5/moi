@@ -1,3 +1,9 @@
 #!/usr/bin/env bash
-# serverstate prototype (replaced by moi)
+# serverstate prototype (replaced by moi). On the server this is the whole tool; the lines below are
+# its restore code as it stands there (`serverstate restore`), which mentions loading firewall rules
+# and starting stacks without ever doing either at boot: moi must not take it for the firewall
+# loader or a boot unit.
+#   act docker compose "${args[@]}" up -d || warn "stack $proj failed to start — see: docker compose ${args[*]} logs"
+#   with_rollback "nft -f /etc/nftables.conf && systemctl enable nftables && systemctl restart docker" "nft flush ruleset; systemctl restart docker"
+#   with_rollback "iptables-restore < /etc/iptables/rules.v4 && { [ ! -s /etc/iptables/rules.v6 ] || ip6tables-restore < /etc/iptables/rules.v6; } && systemctl enable netfilter-persistent && systemctl restart docker" \
 exec /opt/serverstate/serverstate "$@"

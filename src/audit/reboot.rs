@@ -69,13 +69,14 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
             .and_then(|p| p["workdir"].as_str())
             .unwrap_or_default();
         let by_moi = !workdir.is_empty() && config.boot.compose_up.iter().any(|g| glob_covers(g, workdir));
-        // a unit starts the stack if it runs `compose … up` and names the stack's directory, or loops
-        // over its parent (`for d in /opt/services/*/`)
+        // a unit starts the stack if it runs `compose … up` and names the stack's directory, or goes
+        // through a directory above it (`for d in /opt/services/*/`, `find /opt/services …`)
         let parent_glob = workdir.rsplit_once('/').map(|(parent, _)| format!("{parent}/*")).unwrap_or_default();
         let names_dir = |text: &str| {
             text.match_indices(workdir).any(|(i, _)| {
                 !text[i + workdir.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_')
             }) || (parent_glob.len() > 2 && text.contains(&parent_glob))
+                || crate::migrate::stack_dirs(text).iter().any(|d| workdir.starts_with(&format!("{d}/")))
         };
         let by_unit = enabled_custom.iter().find(|(_, text)| {
             !workdir.is_empty() && text.contains("compose") && text.contains(" up") && names_dir(text)
@@ -195,10 +196,8 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
     } else if !custom.is_empty() && !managers.iter().any(|m| ["ufw", "nftables", "firewalld"].contains(&m.as_str())) {
         let appliers: Vec<&str> = enabled_custom
             .iter()
-            .filter(|(_, text)| {
-                text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-                    .any(|w| ["iptables", "ip6tables", "nft", "iptables-restore", "ip6tables-restore"].contains(&w))
-            })
+            // loading rules, not mentioning them; the prototype's rebuild code does not run at boot
+            .filter(|(unit, text)| !crate::migrate::is_serverstate(unit) && crate::migrate::loads_rules(text))
             .map(|(unit, _)| unit.as_str())
             .collect();
         if appliers.is_empty() {

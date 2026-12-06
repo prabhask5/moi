@@ -1,9 +1,10 @@
 [Unit]
-Description=Nightly backup
+Description=Run the nightly backup at 03:30 (catches up after downtime)
 
 [Timer]
-OnCalendar=03:30
+OnCalendar=*-*-* 03:30:00
 Persistent=true
+RandomizedDelaySec=5min
 
 [Install]
 WantedBy=timers.target

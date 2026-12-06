@@ -32,6 +32,10 @@ MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo ru
 | `scripts/check-tests-location.sh`, `scripts/check-secrets.sh`, `scripts/check-hygiene.sh`, `python3 scripts/check-links.py` | The repository checks (the last also checks every `ARCHITECTURE.md §` citation in the code) |
 | `tests/e2e/run.sh <moi binary>`                   | The restore end to end on Incus VMs (only on a throwaway machine with KVM)            |
 
+## How a command looks
+
+`src/ui.rs` draws the spinners, bars and colour (ARCHITECTURE.md § The terminal). To make a new command look right: a row in `Command::activity` (`src/cli.rs`), and a `crate::ui::current().task("…").explain("…")` around each long step inside it (`.expect(Duration)` when you know about how long it takes, `.count(done, total)` when you know how many things). To see it, run the binary on a terminal against a fixture (`MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo run -- snapshot`); `MOI_PLAIN=1`, `NO_COLOR=1` or `| cat` show the plain output the tests hold. `cargo test --test ui` tests the module.
+
 ## CI
 
 CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)); the stages are in [`tests/ci.toml`](../tests/ci.toml): `static`, `unit`, `integration`, `build` (both musl targets with `cargo zigbuild`) and `budgets` on every pull request; `restore-e2e`, `readiness` and `ssh-client` nightly, and on pull requests that touch what they test. A stage that passes on its retry is reported as flaky. The pre-push hook runs the `[quick]` list; `git push --no-verify` skips it once. Releases are the `[[release]]` in `tests/ci.toml`, on `v*` tags: `scripts/package.sh <target>` and `scripts/verify-release.sh <dir>` are its stages, runnable here (CLAUDE.md, Releases).

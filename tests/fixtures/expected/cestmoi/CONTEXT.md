@@ -103,9 +103,8 @@ ID 257 gen 880 top level 5 path virtual-machines-snapshots/devbox/snap0
 - outline/
   - data/
 
-`/opt` — 31 directories recorded
+`/opt` — 30 directories recorded
 - scripts/
-  - lib/
 - services/
   - adguard/
   - cloudflared/
@@ -443,7 +442,7 @@ Kuma database: `/opt/services/monitoring/uptime-kuma/data/kuma.db` — 21 monito
 **What reports out:**
 | File or container | Reports to | Token | Scheduled by |
 |---|---|---|---|
-| /opt/scripts/backup.sh | uptime-kuma-push | …0004 | /etc/systemd/system/server-backup.service: ExecStart=/opt/scripts/backup.sh |
+| /opt/scripts/backup.sh | uptime-kuma-push | …0004 | /etc/systemd/system/server-backup.service: ExecStart=/usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh |
 | /opt/scripts/backup.sh.bak | uptime-kuma-push | …pTok | (not scheduled by cron or systemd) |
 | /opt/scripts/resource-check.sh | uptime-kuma-push | …ok01 | /etc/cron.d/resource-check: */5 * * * * root flock -n /run/resource-check.lock /opt/scripts/resource-check.sh 2>&1 \| systemd-cat -t resource-check |
 | /opt/scripts/service-check.sh | uptime-kuma-push | …k002 | /etc/cron.d/service-check: */5 * * * * root flock -n /run/service-check.lock /opt/scripts/service-check.sh 2>&1 \| systemd-cat -t service-check; /etc/systemd/system/homelab-selfcheck.service: ExecStart… |
@@ -502,7 +501,7 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 ### systemd timers (enabled)
 | Timer | Origin | Schedule | Runs |
 |---|---|---|---|
-| server-backup.timer | custom | OnCalendar=03:30 | /opt/scripts/backup.sh |
+| server-backup.timer | custom | OnCalendar=*-*-* 03:30:00 | /usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh |
 | homelab-selfcheck.timer | custom | OnBootSec=4min | /opt/scripts/service-check.sh |
 | apt-daily.timer | package |  |  |
 
@@ -514,23 +513,29 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 - drop-in `/etc/systemd/system/docker.service.d/wait-for-storage.conf`
 - **homelab-selfcheck.service** (not enabled) — Post-boot self-check
   - ExecStart: `/opt/scripts/service-check.sh`
-- **homelab-selfcheck.timer** (enabled) — Self-check 4 minutes after boot
+- **homelab-selfcheck.timer** (enabled) — Run homelab self-check 4 minutes after boot
   - OnBootSec: `4min`
-- **homelab-services.service** (enabled) — Start homelab compose stacks
-  - ExecStart: `/opt/scripts/homelab-up.sh`
-- **host-firewall.service** (enabled) — Host firewall (INPUT + DOCKER-USER)
-  - ExecStart: `/usr/local/sbin/host-firewall apply /etc/host-firewall/rules4.txt /etc/host-firewall/rules6.txt`
-- **server-backup.service** (not enabled) — Server backup
-  - ExecStart: `/opt/scripts/backup.sh`
-- **server-backup.timer** (enabled) — Nightly backup
-  - OnCalendar: `03:30`
-- **traefik-config-guard.path** (enabled) — Watch traefik.yml
+- **homelab-services.service** (enabled) — Homelab Docker Services
+  - ExecStart: `/bin/bash -c 'find /opt/services -type f \( -name "docker-compose.yml" -o -name "docker-compose.yaml" \) -print0 | while IFS= read -r -d "" file; do dir=$(dirname "$file"); echo "Starting $dir"; cd "$…`
+- **host-firewall.service** (enabled) — Host firewall (own rules only; Docker manages its own)
+  - ExecStart: `/usr/local/sbin/host-firewall`
+- **server-backup.service** (not enabled) — Nightly backup: databases + configs to the HDD, encrypted copy to Cloudflare R2
+  - ExecStart: `/usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh`
+- **server-backup.timer** (enabled) — Run the nightly backup at 03:30 (catches up after downtime)
+  - OnCalendar: `*-*-* 03:30:00`
+- **serverstate-snapshot.service** (not enabled) — serverstate snapshot
+  - ExecStart: `/usr/local/bin/serverstate snapshot --quiet --auto-push`
+- **serverstate-snapshot.timer** (enabled) — serverstate snapshot, nightly
+  - OnCalendar: `*-*-* 04:15:00`
+- **serverstate-watch.service** (enabled) — serverstate: snapshot after configuration changes
+  - ExecStart: `/usr/local/bin/serverstate watch`
+- **traefik-config-guard.path** (enabled) — Watch Dokploy's traefik.yml for rewrites
   - PathChanged: `/etc/dokploy/traefik/traefik.yml`
-- **traefik-config-guard.service** (not enabled) — Re-apply local traefik settings
-  - ExecStart: `/opt/scripts/traefik-config-guard.py`
-- **traefik-homelab.service** (enabled, running) — Re-attach traefik to the homelab network
+- **traefik-config-guard.service** (not enabled) — Re-apply local Traefik settings to Dokploy's traefik.yml
+  - ExecStart: `/usr/bin/python3 /opt/scripts/traefik-config-guard.py`
+- **traefik-homelab.service** (enabled, running) — Keep dokploy-traefik attached to the homelab network
   - ExecStart: `/opt/scripts/traefik-homelab.sh`
-- **yams.service** (enabled) — YAMS media stack
+- **yams.service** (enabled) — YAMS Docker Media Stack
   - ExecStart: `/usr/bin/docker compose up -d`
   - WorkingDirectory: `/opt/yams`
 
@@ -543,17 +548,14 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 | /opt/scripts/backup.sh | backup.sh — nightly backup of every database + all service configs to the HDD. New services are picked up automatically: - every running Postgres or MySQL/MariaDB container is dumped | server-backup.service | docker | 90 |
 | /opt/scripts/backup.sh.bak | old copy kept by mistake |  |  | 4 |
 | /opt/scripts/disk-audit.sh | disk-audit.sh — map every running container's mounts to SSD / HDD / RAM and flag likely mistakes. Read-only: it changes nothing. Run with: sudo bash disk-audit.sh |  | docker | 87 |
-| /opt/scripts/homelab-up.sh | start every compose stack under /opt/services | homelab-services.service | docker | 4 |
-| /opt/scripts/lib/common.sh |  |  |  | 3 |
-| /opt/scripts/lib/notify.sh | third hop from a unit: still captured |  |  | 3 |
 | /opt/scripts/offsite-backup.sh | offsite-backup.sh: encrypted, deduplicated copy of tonight's backup to Cloudflare R2 (restic). Called by backup.sh after the local backup:  offsite-backup.sh <tonight's backup dir> <config dir>... Sta… |  | backup/sync, docker | 109 |
 | /opt/scripts/resource-check.sh | cestmoi resource check -> one Uptime Kuma push monitor ("Server Resources"). Run every 5 min by cron as root. Reads the kernel directly (works even if Glances is down). Checks (sustained, so short spi… | cron (/etc/cron.d/resource-check, */5 * * * *) | docker | 95 |
 | /opt/scripts/service-check.sh | cestmoi service check -> one Uptime Kuma push monitor ("cestmoi: services"). Run every 5 min by cron as root. Storage checks live in storage-check.sh. Checks: | cron (/etc/cron.d/service-check, */5 * * * *), homelab-selfcheck.service | docker | 230 |
 | /opt/scripts/storage-check.sh | cestmoi storage check -> one Uptime Kuma push monitor ("cestmoi: storage"). Run every 5 min by cron as root (smartctl and the kernel log need root). Checks: | cron (/etc/cron.d/storage-check, */5 * * * *) |  | 94 |
 | /opt/scripts/traefik-config-guard.py |  | traefik-config-guard.service | docker | 37 |
 | /opt/scripts/traefik-homelab.sh | Keeps dokploy-traefik attached to the "homelab" network. Dokploy (re)creates Traefik with only its own network; this reattaches it within ~1s. | traefik-homelab.service | docker | 11 |
-| /usr/local/bin/serverstate | serverstate prototype (replaced by moi) |  |  | 3 |
-| /usr/local/sbin/host-firewall | applies rules files to INPUT and DOCKER-USER only | host-firewall.service |  | 3 |
+| /usr/local/bin/serverstate | serverstate prototype (replaced by moi). On the server this is the whole tool; the lines below are its restore code as it stands there (`serverstate restore`), which mentions loading firewall rules an… | serverstate-snapshot.service, serverstate-watch.service | docker | 9 |
+| /usr/local/sbin/host-firewall | Applies ONLY our own rules (INPUT + DOCKER-USER). Docker manages every other chain. To change rules: edit /etc/host-firewall/rules4.txt (and rules6.txt), then: sudo systemctl restart host-firewall | host-firewall.service |  | 19 |
 
 ## Installed software
 **apt (manually installed, 8):** bash, chrony, docker-compose-v2, docker.io, incus, linux-image-generic, restic, smartmontools

@@ -1,8 +1,6 @@
 [Unit]
-Description=Self-check 4 minutes after boot
-
+Description=Run homelab self-check 4 minutes after boot
 [Timer]
 OnBootSec=4min
-
 [Install]
 WantedBy=timers.target

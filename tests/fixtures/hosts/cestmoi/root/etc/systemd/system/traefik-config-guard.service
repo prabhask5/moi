@@ -1,6 +1,6 @@
 [Unit]
-Description=Re-apply local traefik settings
+Description=Re-apply local Traefik settings to Dokploy's traefik.yml
 
 [Service]
 Type=oneshot
-ExecStart=/opt/scripts/traefik-config-guard.py
+ExecStart=/usr/bin/python3 /opt/scripts/traefik-config-guard.py

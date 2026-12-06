@@ -1,12 +1,15 @@
 [Unit]
-Description=Start homelab compose stacks
-After=docker.service mnt-storage.mount
+Description=Homelab Docker Services
 Requires=docker.service
+After=docker.service network-online.target yams.service
+Wants=network-online.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/opt/scripts/homelab-up.sh
+ExecStart=/bin/bash -c 'find /opt/services -type f \( -name "docker-compose.yml" -o -name "docker-compose.yaml" \) -print0 | while IFS= read -r -d "" file; do dir=$(dirname "$file"); echo "Starting $dir"; cd "$dir" && /usr/bin/docker compose up -d; done'
+TimeoutStartSec=0
+TimeoutStopSec=120
 
 [Install]
 WantedBy=multi-user.target

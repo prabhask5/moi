@@ -546,7 +546,7 @@ fn every_adopted_value_says_where_it_came_from() {
         "schedule = \"03:30\"        # OnCalendar of server-backup.timer",
         "verify_after = \"4m\"        # OnBootSec of homelab-selfcheck.timer",
         "manage = true        # host-firewall.service loads rules at boot",
-        "url = \"http://uptime.home\"        # the address the legacy scripts push to (http://172.19.0.33:3001 is not a fixed container address)",
+        "url = \"http://uptime.home\"        # the address the legacy scripts push to",
         "notifications = [\"Email\"]        # what the monitors of the legacy scripts notify",
         "# not running now, left out: /opt/services/old-wiki",
         "repository = \"secret:restic_repository\"        # RESTIC_REPOSITORY in /root/.config/restic/r2.env",
@@ -598,7 +598,8 @@ fn the_adopted_configuration_is_the_hand_written_one() {
     assert_eq!(generated.boot.verify_after, hand.boot.verify_after);
     assert_eq!(generated.boot.compose_up.len(), 13);
     assert!(!generated.boot.compose_up.iter().any(|p| p.contains("old-wiki")));
-    assert_eq!(generated.boot.compose_up.last().map(String::as_str), Some("/opt/yams"));
+    // in systemd's order: homelab-services.service runs `After=yams.service`
+    assert_eq!(generated.boot.compose_up.first().map(String::as_str), Some("/opt/yams"));
     // the firewall: the same chains, rules from the live tables (so `moi firewall diff` is empty)
     assert_eq!(
         (
@@ -787,4 +788,32 @@ fn fresh_puts_an_earlier_install_aside_after_rolling_its_migration_back() {
     // the shadow ended with the rollback; the new configuration is adopted from the machine
     assert!(!s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap().contains("[context.share]"));
     assert!(s.host.exists(Path::new("/etc/moi/moi.toml")));
+}
+
+/// What the server's units really look like (issue: the first real dry run on cestmoi): scripts behind
+/// `flock` and `python3`, an inline `bash -c 'find … compose up'`, a firewall script that applies
+/// rules through a variable, serverstate's units whose rebuild code mentions `iptables-restore` and
+/// `compose … up`, Kuma also on an overlay network, and Docker's own `raw` and `nat` rules.
+#[test]
+fn the_server_s_own_units_are_read_as_they_are() {
+    let s = fresh("init-real-units");
+    let (code, text) = s.moi_out(&["init", "--dry-run"]);
+    assert_eq!(code, 1, "{text}");
+    for line in [
+        // the backup, behind flock
+        "[backup]\nenabled = true        # /opt/scripts/backup.sh runs today",
+        "schedule = \"03:30\"        # OnCalendar of server-backup.timer",
+        // the guard, behind python3
+        "action = { run = \"/etc/moi/hooks/traefik-config-guard.py\" }        # a copy of /opt/scripts/traefik-config-guard.py",
+        // the stacks: an inline loop over /opt/services after yams.service, as systemd orders them
+        "# running now, in the order yams.service and homelab-services.service start them",
+        "verify_after = \"4m\"        # OnBootSec of homelab-selfcheck.timer",
+        // the firewall: the unit that runs at boot, not serverstate's
+        "manage = true        # host-firewall.service loads rules at boot",
+        "url = \"http://uptime.home\"        # the address the legacy scripts push to",
+    ] {
+        assert!(text.contains(line), "missing {line:?} in:\n{text}");
+    }
+    assert!(!text.contains("serverstate-"), "serverstate's units are the serverstate item only:\n{text}");
+    assert!(!text.contains("not managed by moi"), "Docker's raw and nat rules are Docker's:\n{text}");
 }

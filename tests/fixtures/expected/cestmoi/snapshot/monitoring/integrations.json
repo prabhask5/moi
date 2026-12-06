@@ -2,7 +2,7 @@
   {
     "base": "http://uptime.home",
     "called_by": [
-      "/etc/systemd/system/server-backup.service: ExecStart=/opt/scripts/backup.sh"
+      "/etc/systemd/system/server-backup.service: ExecStart=/usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh"
     ],
     "file": "/opt/scripts/backup.sh",
     "kind": "uptime-kuma-push",

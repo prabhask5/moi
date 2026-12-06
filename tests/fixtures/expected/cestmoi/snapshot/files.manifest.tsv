@@ -35,18 +35,21 @@
 644	root	root	/etc/systemd/system/docker.service.d/storage.conf	60	ffaab5dd0f8d5b96b45e6b4115f3c04a485013176fdfd05f834222ca4d8720d7
 644	root	root	/etc/systemd/system/docker.service.d/wait-for-storage.conf	38	8a0aa871731f4d0a5bded589f4f1b69a241c9ae39f5032bd96b4cff266320b61
 644	root	root	/etc/systemd/system/homelab-selfcheck.service	104	aafca5b5251de95b6f69091db84963a813d039521fd650d392835c03b2be3351
-644	root	root	/etc/systemd/system/homelab-selfcheck.timer	109	4ce3de7d4546da69dfd5c2de10fbb563a5d7a4aad71a2d7c5dd250793fb32dfc
-644	root	root	/etc/systemd/system/homelab-services.service	230	099c2fef19b0eff5ea7434dec94b6b782830e8aa1fae767e3132305536a03914
-644	root	root	/etc/systemd/system/host-firewall.service	283	580d4d8d219040f0afce4a106370e66933ab49390f364c255c079cb8da18d585
+644	root	root	/etc/systemd/system/homelab-selfcheck.timer	119	10226772a0484002c67b88aaabd15ca651e9c200758428825365fa1dfe6edfa1
+644	root	root	/etc/systemd/system/homelab-services.service	525	254b0e683ec7b8e79a1f4e9ea784e5ac1ecfebb029d93bedeb074cec18f8ded6
+644	root	root	/etc/systemd/system/host-firewall.service	305	fc86a4730411cb66d5b758eeecdf22e2eee29dcbbb350981539452793d4ac3a8
 777	root	root	/etc/systemd/system/multi-user.target.wants/host-firewall.service	41	-> /etc/systemd/system/host-firewall.service
-644	root	root	/etc/systemd/system/server-backup.service	90	8091e3c5fde1d848ecb243deb114066a35b32779ea859bbf32f78eaf57519aa0
-644	root	root	/etc/systemd/system/server-backup.timer	110	79bb2ff65e0aecaf8f70d1e74bc261c66124a8896eb82abdce6993401ce3b0c9
+644	root	root	/etc/systemd/system/server-backup.service	447	abab191638e0376cd361a1d593c62a9f3405b6c7fd61805a60212a6bbee61753
+644	root	root	/etc/systemd/system/server-backup.timer	188	475a079bdcbc3518dc63cae0b727448d79efbbdfa2eb378e387b6f02e24ecf5f
+644	root	root	/etc/systemd/system/serverstate-snapshot.service	130	3f7ad6435a3d16bdec97faa46fce24763cceb6f3bb6d838412329ac68437a14d
+644	root	root	/etc/systemd/system/serverstate-snapshot.timer	134	d2c6f2a8add92d82e34716aa335af181afd0b5b250eb49f7dcc93795cf408e30
+644	root	root	/etc/systemd/system/serverstate-watch.service	180	ab4dea44b0555155625ac52b4c72c3611c837b96ebf5a771d843231322c3893a
 644	root	root	/etc/systemd/system/snap-core22-2045.mount	41	1334d48ac90d069b2b21451c684bd0037fec26008be9970619a3a1709e30c439
 777	root	root	/etc/systemd/system/sockets.target.wants/ssh.socket	34	-> /usr/lib/systemd/system/ssh.socket
-644	root	root	/etc/systemd/system/traefik-config-guard.path	128	83678f020165948d1d6c309c27e62fae8cf840a71adaec2dcdb592f804ca34c1
-644	root	root	/etc/systemd/system/traefik-config-guard.service	122	8187df41ffe34549b6e5a802942c608918dc6fd0d96c8f1d00f848a0822883ce
-644	root	root	/etc/systemd/system/traefik-homelab.service	187	930d37bf5e26b1a33c9d4dc83b510abd394ca256cb1dbeb0206740ed8a042e3d
-644	root	root	/etc/systemd/system/yams.service	224	e3681df0bfc55c96ecc21f20dc3b0a8faa87f4fd96414fc61c59ed47421c5594
+644	root	root	/etc/systemd/system/traefik-config-guard.path	151	37003a34157f0746912f2d6c00a94d4694df3f15466f2d36842a39d83aba9f03
+644	root	root	/etc/systemd/system/traefik-config-guard.service	164	450a3625af55966499ef04d5c9f85b5633a4d2c28be1b18a28b7d0ae623cd323
+644	root	root	/etc/systemd/system/traefik-homelab.service	236	e9f3dc99fa53134e5e1f9f8fdc96c401ad2c093e774debe7e5975482f879ebbc
+644	root	root	/etc/systemd/system/yams.service	324	b84429176574856243f0de15a995bb10115dd10ac5fa77c23aface3d8e2baffb
 644	root	root	/etc/timezone	17	97a96def5389f70f749d69d5f58872871561f3155381b303845589bafcd48a0f
 644	prabhas	prabhas	/home/prabhas/.bashrc	41	17103d92823dd1819d46fd6dc0a85b06b7ba212285833d03f4c8181d4b05520b
 600	prabhas	prabhas	/home/prabhas/.config/rclone/rclone.conf	113	191049d80bf998b788b362efaaaf7b6dbf60b86fb21343b9b1d6857d22c5843d
@@ -58,9 +61,6 @@
 755	root	root	/opt/scripts/backup.sh	4428	27e382ff4a3b46f84b635e1afcc8f509d565bfbc5b6c31bae150336f292b54c5
 755	root	root	/opt/scripts/backup.sh.bak	134	c6036b7d5de10190ace92e3ad4f9fe94fa6fca7f24b213b7cdbaf04b39614cd4
 755	root	root	/opt/scripts/disk-audit.sh	3587	bcbab6e73b82d1605c8438ef2b8a622985b897077935ecbe3140dfe3cc72a414
-755	root	root	/opt/scripts/homelab-up.sh	159	51bc6648e9d015fc6b529d1388f614751e9b826f3ebff94f3995080d7de923fb
-755	root	root	/opt/scripts/lib/common.sh	103	5c0d317e85802dae062b62e937ac92aa68c7fcc69397437777d4ba58e4a69e45
-755	root	root	/opt/scripts/lib/notify.sh	84	4521f9591d774b36dfee04b4801bf6fe27f8fd2255d6ed9107cfb5b1150e4b4e
 755	root	root	/opt/scripts/offsite-backup.sh	6773	3455234f3d8fa79a7f39bd3c90659b50909bfcae7b63f8281e6094f07b3a7e5f
 755	root	root	/opt/scripts/resource-check.sh	3889	17759d4b600d79e9149fff805016618f299a2f847eeac33f2338eaa5059247f6
 755	root	root	/opt/scripts/service-check.sh	9956	0efa4949d2fbda5df93bf28ebf5698c86773f04f6010489a9fea5c296a12fb9f
@@ -95,8 +95,8 @@
 644	root	root	/opt/yams/docker-compose.yml	1417	fa9ad9f725e7fea3e5b34a082fc17b4ef69ca67fa450fc6b5bf004727f05031a
 644	root	root	/root/.bashrc	9	2e447780a0a3d5d912a8094f23065dede4923d4671fba3cfb5bbbaadef9fc234
 755	root	root	/usr/local/bin/ctop	21	78905c29ae6edb6def80bdaaf9634ccb5296cb119359fffbf06e886947a2523f
-755	root	root	/usr/local/bin/serverstate	101	ade87cb98be14530bde8e5e5f89e8a9ff358ced3701b276e40ccf9f7b8943759
+755	root	root	/usr/local/bin/serverstate	869	5a3702ed7217c82f7e363dc588622a7f15238e0801985801edaab330227310cf
 755	root	root	/usr/local/bin/yt-dlp	167	cdf4d6dd71bdd7770ac8988e272a4c2e1dfacf80197e28b58a02874daf168c89
-755	root	root	/usr/local/sbin/host-firewall	98	42757248a303c80fe16a509578f8d69b5c7b6a2cd3b0d148479726a89b71c64b
+755	root	root	/usr/local/sbin/host-firewall	718	30428442e16fa827b5cb5d22e09ca13d302b671477f525efc311093756dba76e
 644	root	root	/usr/share/keyrings/ubuntu-archive-keyring.gpg	17	8b40979a22c84941a054bdac1017caf6e688903b2e62391b7a1f777b2429b744
 600	prabhas	crontab	/var/spool/cron/crontabs/prabhas	69	0f1f75db4f0dd286b67d86992483c40237711300bf58a23ec9b61819714f47a4

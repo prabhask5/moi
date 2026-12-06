@@ -1,5 +1,5 @@
 [Unit]
-Description=Watch traefik.yml
+Description=Watch Dokploy's traefik.yml for rewrites
 
 [Path]
 PathChanged=/etc/dokploy/traefik/traefik.yml
