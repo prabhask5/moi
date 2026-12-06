@@ -61,6 +61,15 @@ fn the_terminal_s_settings_go_along_so_that_it_looks_the_same_as_root() {
 }
 
 #[test]
+fn moi_s_terminal_is_devbox_s_under_moi_s_name() {
+    // one module for both programs (ARCHITECTURE.md § The terminal); `MOI_PLAIN` is moi's switch
+    use cestmoi::ui::Style;
+    let env = |name: &str| (name == "MOI_PLAIN").then(|| "1".to_string());
+    assert_eq!(Style::detect("moi", &env, true, true, None), Style::PLAIN);
+    assert!(Style::detect("moi", &|_| None, true, true, None).live);
+}
+
+#[test]
 fn root_runs_the_command_itself() {
     let host = host("elevate_root", 0, true);
     assert!(matches!(decide(&host, &["status"], &[]).unwrap(), Decision::Run));

@@ -18,6 +18,12 @@ firewall  →  firewall
   file   /usr/local/sbin/host-firewall
   keeps  the rules, now in /etc/moi/firewall/rules4.txt and /etc/moi/firewall/rules6.txt
 
+verify  →  boot.verify_after + 2 boot.reach probes
+  unit   /etc/systemd/system/homelab-selfcheck.service
+  unit   /etc/systemd/system/homelab-selfcheck.timer
+  file   /usr/local/sbin/homelab-selfcheck
+  keeps  its log /var/log/homelab-selfcheck.log
+
 backup  →  backup + backup.offsite
   unit   /etc/systemd/system/server-backup.service
   unit   /etc/systemd/system/server-backup.timer
@@ -38,8 +44,6 @@ resources  →  checks.resources
 
 services  →  checks.services + checks.edge + 1 heal rule
   cron   /etc/cron.d/service-check
-  unit   /etc/systemd/system/homelab-selfcheck.service
-  unit   /etc/systemd/system/homelab-selfcheck.timer
   file   /opt/scripts/service-check.sh
   state  /var/tmp/service-check-heal
   keeps  push token …k002 of "Server Internal Services"

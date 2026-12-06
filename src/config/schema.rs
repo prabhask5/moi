@@ -933,16 +933,44 @@ pub struct Boot {
     /// Run `moi verify` this long after boot.
     pub verify_after: Dur,
     pub verify_monitor: Option<String>,
+    /// Container networks that must reach a host and port, probed by `moi verify`.
+    pub reach: Vec<Reach>,
+}
+
+/// `[[boot.reach]]`: from inside `network`, `host:port` answers (`nc -z` in a throwaway container).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reach {
+    pub name: String,
+    pub network: String,
+    pub host: String,
+    pub port: u16,
+    /// The image the probe runs in; it needs `nc`.
+    pub image: String,
 }
 
 impl Boot {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, used: &mut MonitorNames) -> Self {
-        let this = Self {
+        let mut this = Self {
             wait_for_mounts: t.paths_or(cx, "wait_for_mounts", &[]),
             compose_up: t.paths_or(cx, "compose_up", &[]),
             verify_after: t.dur_or(cx, "verify_after", Dur::from_secs(240)),
             verify_monitor: used.read(&mut t, cx, "verify_monitor"),
+            reach: Vec::new(),
         };
+        for mut r in t.tables(cx, "reach") {
+            if !r.has("port") {
+                r.missing(cx, "port");
+            }
+            let reach = Reach {
+                name: r.string_req(cx, "name"),
+                network: r.string_req(cx, "network"),
+                host: r.string_req(cx, "host"),
+                port: u16::try_from(r.int_or(cx, "port", 0, 1, 65535)).unwrap_or_default(),
+                image: r.string_or(cx, "image", "busybox"),
+            };
+            r.finish(cx);
+            this.reach.push(reach);
+        }
         t.finish(cx);
         this
     }

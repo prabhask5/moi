@@ -20,6 +20,13 @@ struct Server {
     host: Arc<dyn Host>,
 }
 
+const LINKS: &str = "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 state UNKNOWN\n\
+                     4: br-c9bdfd92fd91: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP\n\
+                     6: br-1c1c1c1c1c1c: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP\n\
+                     9: veth3a1f@if8: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br-c9bdfd92fd91 state UP\n";
+const PROBE_DB: &str = "docker run --rm --network supabase_default busybox nc -z -w 3 db 5432";
+const PROBE_POOLER: &str = "docker run --rm --network dokploy-network busybox nc -z -w 3 supabase-pooler 5432";
+
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
@@ -68,6 +75,11 @@ impl Server {
             "uptime.home:80",
             Arc::new(|_, _| b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}".to_vec()),
         );
+        // the bridges the firewall rules name are there, and each network reaches what it must
+        s.fixture.add_command("ip -o link show", 0, LINKS);
+        for probe in [PROBE_DB, PROBE_POOLER] {
+            s.fixture.add_command(probe, 0, "");
+        }
         s
     }
 
@@ -123,6 +135,9 @@ fn a_server_in_order_passes_every_check() {
         "✓ containers running: all 35",
         "✓ swarm services at their replicas: all 7",
         "✓ listening ports: all 3",
+        "✓ firewall rules name bridges that exist: all 2",
+        "✓ reach: supabase containers reach db",
+        "✓ reach: apps can reach supabase pooler",
         "✓ mounts: all 5",
         "✓ /mnt/storage is writable",
         "✓ services running: all 4",
@@ -262,4 +277,31 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
     let verified = &ran.iter().find(|(name, _)| name == "verify").unwrap().1;
     // (the daemon cannot find itself running in a tick-driven test: that one item fails)
     assert!(verified.message.contains("first: the moi daemon is not running"), "{}", verified.message);
+}
+
+#[test]
+fn a_network_that_cannot_reach_its_service_is_named_with_where_to_look() {
+    let s = Server::healthy("verify-reach");
+    s.fixture.add_command(PROBE_POOLER, 1, "");
+    let (code, out) = s.moi(&["verify"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("✗ reach: apps can reach supabase pooler (supabase-pooler:5432 from dokploy-network)\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("docker network inspect dokploy-network; is supabase-pooler up and on that network?"),
+        "{out}"
+    );
+    assert!(out.contains("✓ reach: supabase containers reach db\n"), "{out}");
+}
+
+#[test]
+fn a_firewall_rule_for_a_bridge_that_is_gone_is_stale() {
+    // the network behind br-1c1c1c1c1c1c was recreated: its rules now match nothing
+    let s = Server::healthy("verify-bridges");
+    s.fixture.add_command("ip -o link show", 0, &LINKS.replace("br-1c1c1c1c1c1c", "br-0d0d0d0d0d0d"));
+    let (code, out) = s.moi(&["verify"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("✗ firewall rules name bridges that exist: br-1c1c1c1c1c1c\n"), "{out}");
 }

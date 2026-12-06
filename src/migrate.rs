@@ -137,6 +137,84 @@ pub(crate) fn boots(wanted_by: &[&str]) -> bool {
     wanted_by.iter().flat_map(|v| v.split_whitespace()).any(|t| TARGETS.contains(&t))
 }
 
+/// The value of `Key=` in a unit's text, the last one set.
+fn unit_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().filter_map(|l| l.trim().strip_prefix(key)?.strip_prefix('=')).map(str::trim).next_back()
+}
+
+/// A check that runs once after boot, which `moi verify` after boot (`boot.verify_after`) replaces: its
+/// timer fires a while after boot (`OnBootSec`, `OnStartupSec`) and nothing repeats it, and its service
+/// says it is a check, by its name or its description. The timer's time after boot, as written.
+pub(crate) fn boot_check<'a>(timer: &'a str, service_name: &str, service: &str) -> Option<&'a str> {
+    let repeats = ["OnCalendar", "OnUnitActiveSec", "OnUnitInactiveSec", "OnActiveSec"];
+    if repeats.iter().any(|key| unit_value(timer, key).is_some()) {
+        return None;
+    }
+    let after = unit_value(timer, "OnBootSec").or_else(|| unit_value(timer, "OnStartupSec"))?;
+    let words = format!("{service_name} {}", unit_value(service, "Description").unwrap_or_default()).to_lowercase();
+    words.contains("check").then_some(after)
+}
+
+/// A probe that one container network reaches a host and port: what a post-boot check does with
+/// `docker run --rm --network <net> <image> nc -z [-w <s>] <host> <port>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Reach {
+    /// What the script says when it works (`echo "OK   supabase containers reach db"`), else `host:port`.
+    pub name: String,
+    pub network: String,
+    pub image: String,
+    pub host: String,
+    pub port: u16,
+}
+
+/// The reachability probes of a script, one per line that has one.
+pub(crate) fn reach_probes(script: &str) -> Vec<Reach> {
+    let mut out = Vec::new();
+    for line in script.lines() {
+        let words: Vec<&str> = line.split_whitespace().map(|w| w.trim_matches(['"', '\'', ';'])).collect();
+        let Some(run) = words.windows(2).position(|w| w[0] == "docker" && w[1] == "run") else { continue };
+        // the options of `docker run`, then the image, then the command
+        let (mut network, mut at) = (None, run + 2);
+        while let Some(word) = words.get(at).filter(|w| w.starts_with('-')) {
+            if let Some(value) = word.strip_prefix("--network=").or_else(|| word.strip_prefix("--net=")) {
+                network = Some(value.to_string());
+            } else if matches!(*word, "--network" | "--net") {
+                network = words.get(at + 1).map(|w| (*w).to_string());
+                at += 1;
+            } else if matches!(*word, "-e" | "--env" | "--name" | "-v" | "--volume" | "--entrypoint") {
+                at += 1;
+            }
+            at += 1;
+        }
+        let (Some(network), Some(image)) = (network, words.get(at)) else { continue };
+        let command = &words[at + 1..];
+        if command.first() != Some(&"nc") || !command.contains(&"-z") {
+            continue;
+        }
+        // the host and port are the two words that are not options or option values, up to a redirect
+        let mut free = Vec::new();
+        let mut skip = false;
+        for word in &command[1..] {
+            if word.starts_with('>') || word.starts_with('&') || word.starts_with('|') || word.starts_with("2>") {
+                break;
+            }
+            if skip {
+                skip = false;
+            } else if word.starts_with('-') {
+                skip = matches!(*word, "-w" | "-W" | "-i" | "-s" | "-p");
+            } else {
+                free.push(*word);
+            }
+        }
+        let [host, port] = free[..] else { continue };
+        let Ok(port) = port.parse::<u16>() else { continue };
+        let said = line.split("echo \"OK").nth(1).and_then(|rest| rest.split('"').next()).map(str::trim);
+        let name = said.filter(|s| !s.is_empty()).map_or_else(|| format!("{host}:{port}"), str::to_string);
+        out.push(Reach { name, network, image: (*image).to_string(), host: host.to_string(), port });
+    }
+    out
+}
+
 /// The prototype's own units are the `serverstate` item and nothing else, whatever its text says
 /// (its rebuild code mentions `iptables-restore` and `compose … up`).
 pub(crate) fn is_serverstate(unit: &str) -> bool {
@@ -324,6 +402,41 @@ pub fn plan(host: &dyn Host, config: &Config, state: &StateDir) -> Plan {
             keeps.push(format!("the rules, now in {} and {}", config.firewall.rules_v4, config.firewall.rules_v6));
         }
         add(&mut items, &mut claimed, "firewall", "firewall".to_string(), legacy, keeps);
+    }
+
+    // ---- a check that runs once after boot: `moi verify` after boot (boot.verify_after)
+    {
+        let mut legacy = Vec::new();
+        let mut keeps = Vec::new();
+        for timer in units.iter().filter(|u| u.name.ends_with(".timer")) {
+            let service = format!("{}.service", timer.stem());
+            let Some(unit) = units.iter().find(|u| u.name == service) else { continue };
+            if boot_check(&read(&timer.path), &service, &read(&unit.path)).is_none() {
+                continue;
+            }
+            legacy.extend(family(timer.stem()));
+            let script = with_script(unit, &mut legacy);
+            // where it wrote its results: kept, like every log
+            let text = if script.is_empty() { String::new() } else { read(&script) };
+            keeps.extend(
+                text.split_whitespace()
+                    .map(|w| w.trim_matches(['"', '\'', ')', '(', ';']))
+                    .filter(|w| w.starts_with("/var/log/"))
+                    .map(|log| format!("its log {log}")),
+            );
+        }
+        keeps.sort();
+        keeps.dedup();
+        let by = if config.boot.reach.is_empty() {
+            "boot.verify_after".to_string()
+        } else {
+            format!(
+                "boot.verify_after + {} boot.reach probe{}",
+                config.boot.reach.len(),
+                if config.boot.reach.len() == 1 { "" } else { "s" }
+            )
+        };
+        add(&mut items, &mut claimed, "verify", by, legacy, keeps);
     }
 
     // ---- checks and the backup: the scripts that feed their monitors
@@ -516,7 +629,7 @@ pub fn render(plan: &Plan) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{boots, exec_script, is_serverstate, loads_rules, stack_dirs};
+    use super::{Reach, boot_check, boots, exec_script, is_serverstate, loads_rules, reach_probes, stack_dirs};
 
     #[test]
     fn the_script_behind_wrappers_and_interpreters() {
@@ -555,5 +668,38 @@ mod tests {
             stack_dirs("for d in /opt/services/*/; do (cd $d && docker compose up -d); done"),
             ["/opt/services"]
         );
+    }
+
+    #[test]
+    fn a_check_that_runs_once_after_boot_is_one_moi_verify_replaces() {
+        let timer = "[Timer]\nOnBootSec=4min\n[Install]\nWantedBy=timers.target\n";
+        let service = "[Unit]\nDescription=Homelab post-boot self-check\n[Service]\nType=oneshot\n";
+        assert_eq!(boot_check(timer, "homelab-selfcheck.service", service), Some("4min"));
+        assert_eq!(boot_check(timer, "x.service", "Description=Post-boot self-check\n"), Some("4min"));
+        // repeated, or not a check: something else
+        assert_eq!(boot_check("OnBootSec=5min\nOnUnitActiveSec=1h\n", "x-check.service", ""), None);
+        assert_eq!(boot_check(timer, "warm-cache.service", "Description=Warm the cache\n"), None);
+        assert_eq!(boot_check("OnCalendar=daily\n", "disk-check.service", ""), None);
+    }
+
+    #[test]
+    fn reachability_probes_are_read_from_docker_run_nc_lines() {
+        let script = "if docker run --rm --network supabase_default busybox nc -z -w 3 db 5432 >/dev/null 2>&1; then echo \"OK   supabase containers reach db\"; else echo \"FAIL\"; fi\n\
+                      docker run --rm --net=dokploy-network alpine:3 nc -zv supabase-pooler 5432\n\
+                      docker run --rm busybox nc -z db 5432\n\
+                      docker run --rm --network x busybox wget -q -O- http://y\n";
+        let probes = reach_probes(script);
+        assert_eq!(probes.len(), 1, "{probes:?}");
+        assert_eq!(
+            probes[0],
+            Reach {
+                name: "supabase containers reach db".to_string(),
+                network: "supabase_default".to_string(),
+                image: "busybox".to_string(),
+                host: "db".to_string(),
+                port: 5432,
+            }
+        );
+        // `-zv` is not `-z`: only the exact flag counts, so the second line is not read
     }
 }

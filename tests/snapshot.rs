@@ -241,18 +241,20 @@ fn a_collector_that_times_out_or_panics_does_not_delete_its_previous_files() {
     let slow: Arc<dyn Collector> = Arc::new(Fake {
         name: "probe",
         behaviour: || {
-            std::thread::sleep(Duration::from_secs(3));
+            std::thread::sleep(Duration::from_secs(6));
             Ok(Output::default())
         },
     });
+    // long enough for a panic's report even with backtraces on a loaded machine, far shorter than the
+    // stuck collector
     let started = std::time::Instant::now();
     let report = s.snapshot_with(
         &[slow, Arc::new(Fake { name: "other", behaviour: || panic!("boom") })],
-        Duration::from_millis(200),
+        Duration::from_millis(1500),
     );
-    assert!(started.elapsed() < Duration::from_secs(2), "the snapshot must not wait for a stuck collector");
+    assert!(started.elapsed() < Duration::from_secs(4), "the snapshot must not wait for a stuck collector");
     let errors: Vec<_> = report.collectors.iter().map(|c| (c.name.as_str(), c.error.clone().unwrap())).collect();
-    assert_eq!(errors, [("probe", "timed out after 0s".to_string()), ("other", "collector panicked".to_string())]);
+    assert_eq!(errors, [("probe", "timed out after 1s".to_string()), ("other", "collector panicked".to_string())]);
     assert_eq!(s.read("snapshot/probe/value.txt"), "1\n");
     assert!(s.has("snapshot/files/etc/hostname"));
 }
@@ -325,6 +327,7 @@ fn packages_come_from_state_files() {
             "/usr/local/bin/ctop\tELF executable",
             "/usr/local/bin/serverstate\tscript (/usr/bin/env bash)",
             "/usr/local/bin/yt-dlp\tscript (/root/.local/share/pipx/venvs/yt-dlp/bin/python)",
+            "/usr/local/sbin/homelab-selfcheck\tscript (/bin/bash)",
             "/usr/local/sbin/host-firewall\tscript (/bin/sh)",
         ]
     );
@@ -931,8 +934,8 @@ fn integrations_list_everything_that_pushes_and_who_runs_it() {
             "/etc/systemd/system/server-backup.service: ExecStart=/usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh"
         ])
     );
-    // run from cron and from the post-boot self-check unit
-    assert_eq!(file("/opt/scripts/service-check.sh")["called_by"].as_array().unwrap().len(), 2);
+    // run from cron only: the post-boot self-check runs a script of its own
+    assert_eq!(file("/opt/scripts/service-check.sh")["called_by"].as_array().unwrap().len(), 1);
 
     // a forgotten copy still holding a token is called out; nothing runs it
     let stale = file("/opt/scripts/backup.sh.bak");

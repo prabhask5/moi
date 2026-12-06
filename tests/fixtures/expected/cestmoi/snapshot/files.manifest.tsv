@@ -22,7 +22,7 @@
 644	root	root	/etc/machine-id	33	6ed6653dba3d6aee8110c6e23de37f15c609b8a6e29aa164d1acace604e5cb7e
 644	root	root	/etc/moi/firewall/rules4.txt	244	908904f2ccf0a9fd044d0e61860e0a45abd3684df94d796df68782c1b69db318
 644	root	root	/etc/moi/firewall/rules6.txt	42	828c18c9df2f18e1e2b77ee70bd750950873c0e8309e76ca61bbe3203200b787
-644	root	root	/etc/moi/moi.toml	8077	fe239451c04e75e3de19191075773c22b4862e8476ac689b66c875603fa7b0c6
+644	root	root	/etc/moi/moi.toml	8347	0cfef42492df9ca282509ff868cf746239a7f1756b51e60ad6ddb402e4e25001
 600	root	root	/etc/moi/secrets.toml	643	06485da957caf8af688413357a5bb4bc6ecd91a564668801fa41080b9233f92d
 644	root	root	/etc/os-release	117	fed9a2e4a314d6a8f57e3df2dddcbaad4072aa6c541a111ae54cee88d32a4503
 644	root	root	/etc/passwd	353	84d866a60770d2a8977c512d840be3be5bb88152a8f6407cf6198b61e227d868
@@ -34,7 +34,7 @@
 644	root	root	/etc/systemd/system/docker.service.d/10-boot-order.conf	35	3c27d0b1baa9e1a11fa9c17b2f16b41b58a15f3113b4fc8a1e07c9c1c0ef2e6f
 644	root	root	/etc/systemd/system/docker.service.d/storage.conf	60	ffaab5dd0f8d5b96b45e6b4115f3c04a485013176fdfd05f834222ca4d8720d7
 644	root	root	/etc/systemd/system/docker.service.d/wait-for-storage.conf	38	8a0aa871731f4d0a5bded589f4f1b69a241c9ae39f5032bd96b4cff266320b61
-644	root	root	/etc/systemd/system/homelab-selfcheck.service	104	aafca5b5251de95b6f69091db84963a813d039521fd650d392835c03b2be3351
+644	root	root	/etc/systemd/system/homelab-selfcheck.service	136	553e227ea3a9255e413aba787cf93a5ac3131ac22aa52bf944caa7fe460b49d4
 644	root	root	/etc/systemd/system/homelab-selfcheck.timer	119	10226772a0484002c67b88aaabd15ca651e9c200758428825365fa1dfe6edfa1
 644	root	root	/etc/systemd/system/homelab-services.service	525	254b0e683ec7b8e79a1f4e9ea784e5ac1ecfebb029d93bedeb074cec18f8ded6
 644	root	root	/etc/systemd/system/host-firewall.service	305	fc86a4730411cb66d5b758eeecdf22e2eee29dcbbb350981539452793d4ac3a8
@@ -97,6 +97,7 @@
 755	root	root	/usr/local/bin/ctop	21	78905c29ae6edb6def80bdaaf9634ccb5296cb119359fffbf06e886947a2523f
 755	root	root	/usr/local/bin/serverstate	869	5a3702ed7217c82f7e363dc588622a7f15238e0801985801edaab330227310cf
 755	root	root	/usr/local/bin/yt-dlp	167	cdf4d6dd71bdd7770ac8988e272a4c2e1dfacf80197e28b58a02874daf168c89
+755	root	root	/usr/local/sbin/homelab-selfcheck	1591	e0b68e95bb6b56c5f062995d2c3e9d07292f44c327888392760a34581a565ba9
 755	root	root	/usr/local/sbin/host-firewall	718	30428442e16fa827b5cb5d22e09ca13d302b671477f525efc311093756dba76e
 644	root	root	/usr/share/keyrings/ubuntu-archive-keyring.gpg	17	8b40979a22c84941a054bdac1017caf6e688903b2e62391b7a1f777b2429b744
 600	prabhas	crontab	/var/spool/cron/crontabs/prabhas	69	0f1f75db4f0dd286b67d86992483c40237711300bf58a23ec9b61819714f47a4

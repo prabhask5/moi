@@ -376,6 +376,38 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
             "iptables -S DOCKER-USER; moi firewall apply",
         ));
     }
+    // rules that name a Docker bridge that is gone: its network was recreated and the rule matches nothing
+    if let (Some(rules), Some(links)) = (tool(h, "iptables-save", &[]), tool(h, "ip", &["-o", "link", "show"])) {
+        let bridges: BTreeSet<&str> = rules
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .filter(|w| w.len() == 15 && w.starts_with("br-") && w[3..].chars().all(|c| c.is_ascii_hexdigit()))
+            .collect();
+        let present = |bridge: &str| {
+            links.lines().any(|l| l.split(':').nth(1).is_some_and(|n| n.trim().split('@').next() == Some(bridge)))
+        };
+        let missing: Vec<String> = bridges.iter().filter(|b| !present(b)).map(|b| (*b).to_string()).collect();
+        items.extend(all_present(
+            "firewall rules name bridges that exist",
+            bridges.len(),
+            missing,
+            "a Docker network was recreated: write the rule for its new bridge (docker network ls; moi firewall diff)",
+        ));
+    }
+    // container networks that must reach a service, each from a throwaway container on it
+    for reach in &config.boot.reach {
+        let port = reach.port.to_string();
+        let probe = Cmd::new("docker")
+            .args(["run", "--rm", "--network", &reach.network, &reach.image, "nc", "-z", "-w", "3", &reach.host, &port])
+            .timeout(Duration::from_secs(120));
+        items.push(match h.run(&probe) {
+            Ok(out) if out.status == 0 => good(format!("reach: {}", reach.name)),
+            Ok(_) => bad(
+                format!("reach: {} ({}:{} from {})", reach.name, reach.host, reach.port, reach.network),
+                format!("docker network inspect {}; is {} up and on that network?", reach.network, reach.host),
+            ),
+            Err(e) => bad(format!("reach: {}: docker cannot run the probe: {e}", reach.name), "is Docker running?"),
+        });
+    }
     // ---- moi's own checks, and whether Kuma takes their results
     let all = checks::enabled(config);
     let mut pushes = (0, Vec::new());
