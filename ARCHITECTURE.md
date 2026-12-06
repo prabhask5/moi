@@ -10,7 +10,7 @@ This document is how moi works and why: the module map, where moi keeps things o
 
 - [The system at a glance](#the-system-at-a-glance)
 - [Modules](#modules), and [files on a server](#files-on-a-server)
-- [How each area behaves, and why](#how-each-area-behaves-and-why): config, snapshot, context, audit, checks, monitors, backup, bundle, restore and verify, daemon, migration, distribution, performance, security, devbox, SSH
+- [How each area behaves, and why](#how-each-area-behaves-and-why): config, snapshot, context, audit, checks, monitors, backup, bundle, restore and verify, daemon, migration, distribution, performance, security, devbox, SSH, the terminal
 - [Testing](#testing), and [CI](#ci)
 - [Limits](#limits)
 
@@ -63,6 +63,7 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | `migrate` | Legacy import (serverstate), shadow/compare/switch/rollback, cleanup |
 | `devbox` | `moi devbox`: the `Host` → `devbox_core::system::System` adapter, moi's firewall manager for devbox's rules, the devbox snapshot collector, context block, monitor rows and restore phase. All logic beyond that lives in the `devbox-core` crate (§ devbox) |
 | `ssh` | `moi ssh`: the `ssh::Provider` trait and its `cloudflare` implementation (tunnel discovery, connector install, ingress/DNS through the Cloudflare API, safety timer), the `ssh` check, collector, context block, monitor row and restore phase (§ SSH) |
+| `ui` | How a command looks on a terminal: colour, a live region with a spinner, progress bars, the time left and plain-words explanations; never changes plain output (§ The terminal) |
 | `log` | Structured journal entries under systemd (native protocol via `Host`), stderr lines otherwise; masks known secrets |
 | `net` | Outbound HTTP(S): a blocking HTTP/1.1 client over connections from `Host`, TLS by rustls with the system CA bundle; the staged probe (DNS → TCP → TLS → HTTP, each timed) |
 | `redact` | One place for secret detection and masking (env keys, URLs with credentials, tokens, hc-ping keys) |
@@ -580,7 +581,7 @@ moi runs as root and holds the keys to the server's backups and monitoring.
 **Secrets.** Only in `/etc/moi/secrets.toml` (0600 root; refused if group or others have any access) or `MOI_SECRET_<NAME>` in the environment. Never in `moi.toml`, logs, the journal, CONTEXT.md, `--json`, panic messages or commit messages. Credentials are held in a type (`config::Secret`) whose debug and serialized forms are `***`; every value loaded from `secrets.toml` or a resolved `MOI_SECRET_*` is masked wherever it appears in logs and output, and `redact` is applied to every string that leaves the process except a push to its own endpoint.
 
 **Running as root** (`src/elevate.rs`). Every command but `completions`, `config path` and `man` reads or changes root's files, so one run by another user is started again as `sudo --preserve-env=<names> -- <this binary> <the same arguments>`, and the first process only waits and passes the exit code on. sudo asks for the password at the terminal and fails at once when there is none, so nothing hangs.
-- Only moi's own variables go along, by name (`MOI_CONFIG`, `MOI_SECRETS`, `MOI_SECRET_*`): their values never reach a command line, and nothing else of the user's environment reaches root. A sudoers rule that allows the command (`ALL` implies `SETENV`) lets them through.
+- Only moi's own variables go along, by name (`MOI_CONFIG`, `MOI_SECRETS`, `MOI_SECRET_*`), and the terminal's settings so that it looks the same as root (`MOI_PLAIN` and `ui::VARIABLES`: `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`, `COLUMNS`, `CI`, `TERM`; § The terminal): their values never reach a command line, and nothing else of the user's environment reaches root. A sudoers rule that allows the command (`ALL` implies `SETENV`) lets them through.
 - Not elevated: root; `MOI_NO_SUDO` set to anything but `0` (the command then fails on the first file it cannot read, as before); a fixture machine (`MOI_ROOT`), which is not this machine. No sudo at all: `needs root: run it as root (there is no sudo on this machine)`, exit 2.
 - The moi that sudo starts carries `MOI_ELEVATED=1`; if it still is not root (a sudo rule with another target user), it refuses instead of asking again.
 - *Why a child and not `exec`:* `Host::run_interactive` already runs a command attached to the terminal, so no new kind of OS access is needed, and the whole decision is testable against a fixture host (`tests/elevate.rs`). The cost is one waiting process for the length of the command.
@@ -601,7 +602,7 @@ moi runs as root and holds the keys to the server's backups and monitoring.
 
 **Input from outside.** Everything moi reads is somebody else's (hand-typed configuration, answers of Docker, Kuma and web servers, system files) and none of it may crash moi. The library has no `unwrap` or `expect` (clippy, with `-D warnings`); what remains to go wrong is arithmetic and slicing. `tests/fuzz.rs` and the HTTP reader's own tests in `src/net/http1.rs` run on every CI run: 4,000 damaged configurations and secrets files through the loader; 240 damaged Docker answers (values retyped, removed, made huge, cut off) through every check and the monitor plan; 400 damaged smartctl reports (with any exit status) through the storage check and `--ack`; every truncation and several thousand garbled copies of HTTP responses and of Docker's multiplexed stream through the reader; 6,000 damaged time zone files; 20,000 hostile strings through redaction and the time parser. A panic fails the test and prints the input. These are deterministic mutation tests, not coverage-guided fuzzing: they find the careless slice, not the input that needs a search to reach. `cargo fuzz` would need a nightly toolchain and a second crate and is not part of the repository.
 
-**Dependencies.** Every dependency has a line here saying why it is worth having; a new dependency gets a line here. `[dev-dependencies]` is empty and there are no build dependencies (`build.rs` uses only `std`).
+**Dependencies.** Every dependency has a line here saying why it is worth having; a new dependency gets a line here. The terminal's look (§ The terminal) needs none: ANSI escapes are a few bytes, and a terminal crate would be the first dependency for something `std` does. `[dev-dependencies]` is empty and there are no build dependencies (`build.rs` uses only `std`).
 - `clap` (`derive`, `env`, `wrap_help`) — CLI parsing.
 - `clap_complete`, `clap_mangen` — completion scripts and the man page from the same command definitions (`moi completions`, `packaging/`); from the clap project, nothing further but `roff`.
 - `serde`, `serde_json`, `toml` — config, state files, Docker/Kuma/Cloudflare payloads.
@@ -744,6 +745,23 @@ Code: `src/devbox.rs`, `src/devbox/{dns,records}.rs`, `src/ssh/cloudflare.rs` (t
 - Not covered anywhere: a real Cloudflare account and edge.
 
 Code: `src/ssh.rs`, `src/ssh/{apply,cloudflare}.rs`, `src/checks/ssh.rs`, `src/snapshot/ssh.rs`, `src/context/sections.rs`, `src/audit/misc.rs`, `src/restore/apps.rs`, `src/net/probe.rs`. Tests: `tests/ssh.rs`, `tests/ssh_it.rs`, `tests/fakes/cloudflare.rs`, the e2e scripts above.
+
+### The terminal
+
+`src/ui.rs` is how moi looks on a terminal: colour, a live region with a spinner, a progress bar, the time taken and the time left, the latest thing that happened, and a sentence on why the work takes the time it does. No long command looks hung: one that runs past 350 ms shows what it is doing, and one that took more than 2 s ends with `✓ done in 1m 04s` (or `✕ failed after …`).
+
+**The invariant: plain output never changes.** The live region is drawn on **stderr**, only when stderr is a terminal; colour is added to **stdout** only when stdout is a terminal and the command prints reports (not `log`, `diff`, `config`, `completions`, `man`, `recovery-card`) without `--json`. Piped, redirected, under `CI`, with `--quiet`, `NO_COLOR`, `TERM=dumb` or `MOI_PLAIN=1`, every command prints exactly what it printed before, byte for byte: the Kuma messages, `--json`, CONTEXT.md and every golden test see no difference. `cli::execute` (what tests call) never installs a terminal, so it is always plain; only `cli::run` does (`install_terminal`, which like `select_host` reads the process environment). *Chose stderr for the live region because a redirected stdout must stay clean while the person at the terminal still sees progress (the split `cargo` and `restic` use); chose to keep the plain output as the contract over a separate "fancy" mode because that output is an interface (CLAUDE.md, Hard rules).*
+
+The pieces:
+
+- **The command as one activity**: `Command::activity` in `src/cli.rs` is a table of every command's title and explanation; `run` wraps the command in `ui.command(…)`. `None` for a command that is instant, keeps the terminal for itself (`notes`' editor, the daemon, `secret set`'s stdin) or prints data.
+- **Tasks** (`crate::ui::current().task(title)`): one piece of long work. `.explain(…)` says why it takes time, `.expect(duration)` gives a bar that fills over the usual duration with the time left (past it: "taking longer than usual", never a full bar that lies), `.step(3, 13)` puts `[3/13]` before the title, `.count(done, total)` gives a bar and the time left at the rate so far, `.say(…)` is the latest mid-message, `.note(…)` a permanent line above. It ends with `.done`, `.fail(why)`, `.skip` or `.end(ok, why_not)`: one permanent `✓`/`✕`/`·` line with its time. Dropped, it leaves the screen without a line.
+- **Output above the region**: stdout is wrapped in `ui.out(…)` (or `ui.out_highlighted(…)`, which also colours each whole line by `ui::highlight`), which clears the region, writes, and draws it again below; a line left open keeps the region off until it ends. The logger writes its stderr lines through `ui.eprintln`. `RealHost::ask`, `ask_secret` and `run_interactive` run inside `ui.pause(…)`, so every question, editor and sudo prompt gets the terminal to itself, and the time spent answering is not counted as the activity's.
+- **Colour**: `ui::highlight` colours lines by what they say (`✓`/`ok` green, `✗`/`FAIL`/`ERROR` red, `warning`/`fix:` yellow, step titles bold, label columns dim, addresses and `` `commands` `` magenta). It only ever adds escapes: stripping them gives the input back (`tests/ui.rs` sweeps thousands of inputs).
+
+`moi backup` shows its phases (dumping the databases, archiving the identity, uploading with restic) from the lines of its log, with the last line as the mid-message. `moi devbox up` shows each step of devbox's plan as a task with `[n/13]`, what it does and about how long it takes (`devbox::step_story`, the same table as devbox's); `down`, `update`, `ntfy test` and `ssh keys pair` (waiting for the phone) are tasks.
+
+The live region is redrawn every 80 ms by one ticker thread that exists only while something is shown; its lines are cut to the terminal's width (`tcgetwinsize` on stderr) so they never wrap, which keeps clearing exact. ASCII spinners on the Linux console (`TERM=linux`). No dependency: ANSI escapes and `std`. The same module is `crates/devbox-cli/src/ui.rs` in devbox; change both together.
 
 ## Testing
 

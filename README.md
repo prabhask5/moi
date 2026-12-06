@@ -58,6 +58,8 @@ sudo moi init
 
 Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`, default `secrets.toml` next to the config), `--json`, `--quiet`.
 
+On a terminal, moi shows what it is doing as it does it: a spinner, a progress bar and the time left for long work, a line on why it takes time, and colour. Piped or redirected it prints plain text; `NO_COLOR=1` turns colour off, `--quiet` the live part, and `MOI_PLAIN=1` both.
+
 Every command needs root except `completions` and `config path`. Typed without `sudo`, moi starts itself again through `sudo` with the same arguments, so sudo asks for your password and the command runs as if you had typed `sudo moi …`. `MOI_CONFIG`, `MOI_SECRETS` and `MOI_SECRET_*` go along; `MOI_NO_SUDO=1` turns this off.
 
 Exit codes: `0` ok · `1` problems found · `2` error.

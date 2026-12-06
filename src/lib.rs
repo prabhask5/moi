@@ -32,6 +32,7 @@ pub mod snapshot;
 pub mod ssh;
 pub mod state;
 pub mod traefik;
+pub mod ui;
 pub mod yaml;
 
 /// Version string shown by `moi --version`: version, git sha, build date, target.

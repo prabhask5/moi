@@ -623,10 +623,20 @@ pub enum ConfigCommand {
 /// ([`crate::elevate`]); this process then only waits for it and passes its exit code on.
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
+    let ui = install_terminal(&cli);
     let stdout = std::io::stdout();
-    let mut out = stdout.lock();
+    let mut locked = stdout.lock();
+    let mut out =
+        if cli.json || !cli.command.reports() { ui.out(&mut locked) } else { ui.out_highlighted(&mut locked) };
     let result = select_host().and_then(|host| match elevate(&cli, host.as_ref())? {
-        crate::elevate::Decision::Run => dispatch(&cli, host, &mut out).map(|()| ExitCode::SUCCESS),
+        crate::elevate::Decision::Run => {
+            let activity = cli.command.activity().map(|(title, why)| ui.command(title, why));
+            let done = dispatch(&cli, host, &mut out);
+            if let Some(activity) = activity {
+                activity.finish(done.is_ok() || matches!(done, Err(Error::ProblemsFound)));
+            }
+            done.map(|()| ExitCode::SUCCESS)
+        }
         crate::elevate::Decision::Sudo(cmd) => {
             let code = host.run_interactive(&cmd).map_err(|e| Error::host("cannot start sudo", e))?;
             Ok(ExitCode::from(u8::try_from(code).unwrap_or(2)))
@@ -638,6 +648,116 @@ pub fn run() -> ExitCode {
             report_error(&cli, &e, &mut out);
             ExitCode::from(e.exit_code())
         }
+    }
+}
+
+/// The terminal this process prints on ([`crate::ui`]): colour on stdout when it is a terminal, the
+/// live region (spinners, bars, the time left) on stderr when that is one. `--quiet`, `MOI_PLAIN`,
+/// `NO_COLOR`, `TERM=dumb`, `CI` or a pipe turn parts off; output for programs never changes. Like
+/// [`select_host`], this reads the process environment directly.
+fn install_terminal(cli: &Cli) -> &'static crate::ui::Ui {
+    use std::io::IsTerminal;
+    let width = rustix::termios::tcgetwinsize(std::io::stderr()).ok().map(|size| usize::from(size.ws_col));
+    let mut style = crate::ui::Style::detect(
+        "moi",
+        &|name| std::env::var(name).ok(),
+        std::io::stdout().is_terminal(),
+        std::io::stderr().is_terminal(),
+        width.filter(|width| *width > 0),
+    );
+    // the daemon's stderr is the journal's, and --quiet asks for nothing but problems
+    if cli.quiet || matches!(cli.command, Command::Daemon) {
+        style.live = false;
+    }
+    crate::ui::install(crate::ui::Ui::new(style, Box::new(std::io::stderr())));
+    crate::ui::current()
+}
+
+impl Command {
+    /// The command as one activity on a terminal: what it is doing and why it takes a while, shown when
+    /// it runs for more than a moment, with how long it took at the end. `None` for a command that is
+    /// instant, keeps the terminal for itself (an editor, the daemon, stdin) or prints data.
+    fn activity(&self) -> Option<(&'static str, Option<&'static str>)> {
+        Some(match self {
+            Command::Init(args) if args.dry_run => (
+                "Discovering this server",
+                Some(
+                    "Reading services, units, cron jobs, Docker, Traefik, the firewall and Uptime Kuma; nothing is changed",
+                ),
+            ),
+            Command::Init(_) => (
+                "Setting moi up on this server",
+                Some("Adopting the legacy scripts, units and monitors that are there, then the first snapshot"),
+            ),
+            Command::Snapshot(_) => (
+                "Taking a snapshot of the server",
+                Some("Recording packages, units, Docker, files, disks and the network into the versioned state"),
+            ),
+            Command::Audit => ("Auditing what is backed up, restorable and kept across reboots", None),
+            Command::Context { action: None } => {
+                ("Writing CONTEXT.md", Some("Describing what this server runs, for AI assistants"))
+            }
+            Command::Context { action: Some(_) } => ("Working on the share link", None),
+            Command::Check(_) => ("Running health checks", None),
+            Command::Monitors(_) => (
+                "Syncing Uptime Kuma monitors",
+                Some("Talking to Uptime Kuma: adopting the monitors that exist and creating the ones that are missing"),
+            ),
+            Command::Backup(args) if args.dry_run => ("Planning the backup", Some("Measuring what would be backed up")),
+            Command::Backup(args) if args.drill => {
+                ("Restoring the latest backup into a scratch directory", Some("Proving the backup can be restored"))
+            }
+            Command::Backup(_) => ("Backing up", None),
+            Command::Push { .. } => ("Uploading the encrypted state bundle", None),
+            Command::Pull { .. } => ("Downloading the state bundle", None),
+            Command::Restore(_) => ("Restoring this server", None),
+            Command::Verify => ("Verifying that the rebuild survived the reboot", None),
+            Command::Firewall(_) => ("Working on the firewall", None),
+            Command::Migrate(_) => ("Migrating from the legacy scripts", None),
+            Command::Config(ConfigCommand::Check) => ("Checking the configuration and secrets", None),
+            Command::Uninstall { .. } => ("Uninstalling moi", Some("Putting back what moi replaced")),
+            Command::Ssh(SshCommand::Up { .. }) => (
+                "Setting up SSH from anywhere",
+                Some("Installing Cloudflare's tunnel connector and pointing its ingress and DNS at this server's SSH"),
+            ),
+            Command::Ssh(_) => ("Working on SSH to this server", None),
+            Command::Devbox(DevboxCommand::Down { .. }) => ("Taking devbox down", None),
+            Command::Devbox(DevboxCommand::Update { .. }) => ("Updating devbox", None),
+            Command::Devbox(DevboxCommand::Status) => ("Asking the gateway and Incus how things are", None),
+            Command::Devbox(DevboxCommand::Doctor) => (
+                "Checking everything devbox depends on",
+                Some("Incus, the VM, the gateway, routing, the firewall and the SSH port, one by one"),
+            ),
+            Command::Devbox(DevboxCommand::Ntfy(_)) => ("Working on phone notifications", None),
+            Command::Devbox(DevboxCommand::Up(_)) => ("Setting up devbox", None),
+            // `devbox ssh` reads keys from stdin; the rest are instant, interactive or data
+            Command::Devbox(_)
+            | Command::Log { .. }
+            | Command::Diff { .. }
+            | Command::Notes
+            | Command::RecoveryCard
+            | Command::Config(_)
+            | Command::Secret(_)
+            | Command::Status
+            | Command::Daemon
+            | Command::Completions { .. }
+            | Command::Man => return None,
+        })
+    }
+
+    /// Whether what it prints is a report for people, which gets colour on a terminal; not for data
+    /// (a diff, the history, a script, the config as moi reads it).
+    fn reports(&self) -> bool {
+        !matches!(
+            self,
+            Command::Log { .. }
+                | Command::Diff { .. }
+                | Command::RecoveryCard
+                | Command::Config(_)
+                | Command::Completions { .. }
+                | Command::Man
+                | Command::Daemon
+        )
     }
 }
 
@@ -1919,11 +2039,15 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
     }
     if !args.dry_run {
         let json = cli.json;
+        let mut phases = BackupPhases::default();
         let report = run::run(&host, &config, &state, &db, &loaded.masker, &mut |line| {
+            phases.see(line);
             if !json {
                 let _ = writeln!(out, "{line}");
             }
-        })?;
+        });
+        phases.end(report.as_ref().is_ok_and(|report| report.ok));
+        let report = report?;
         if cli.json {
             print_json(out, &json!({ "ok": true, "backup": report }));
         }
@@ -1993,6 +2117,61 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
         }
     }
     if failing > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// A backup's phases on a terminal's live region, told from the lines of its log: which one runs, the
+/// last thing it did, and why it takes time. Nothing when the terminal shows nothing live.
+#[derive(Debug, Default)]
+struct BackupPhases {
+    phase: &'static str,
+    task: Option<crate::ui::Task>,
+}
+
+impl BackupPhases {
+    fn see(&mut self, line: &str) {
+        use crate::ui::Tone;
+        // `[2026-11-26 12:00:00] message`, as backup.sh wrote it
+        let message = line.split_once("] ").map_or(line, |(_, message)| message);
+        let phase = if message.starts_with("Dumping") {
+            Some((
+                "dumps",
+                "Dumping the databases",
+                "Each database is dumped inside its own container, then compressed",
+            ))
+        } else if message.starts_with("Archiving") {
+            Some((
+                "archive",
+                "Archiving the server's identity",
+                "Configs and app state into one archive; media, downloads and caches are left out on purpose",
+            ))
+        } else if message.starts_with("offsite:") {
+            Some((
+                "offsite",
+                "Uploading off-site with restic",
+                "Encrypted, and only what changed since the last backup: the first upload is the long one",
+            ))
+        } else {
+            None
+        };
+        if let Some((name, title, why)) = phase
+            && name != self.phase
+        {
+            self.end(true);
+            self.phase = name;
+            self.task = Some(crate::ui::current().task(title).explain(why));
+        }
+        match &self.task {
+            Some(task) if message.contains("ERROR") => task.note(Tone::Bad, message),
+            Some(task) => task.say(message.trim_start_matches("offsite: ")),
+            None => {}
+        }
+    }
+
+    fn end(&mut self, ok: bool) {
+        if let Some(task) = self.task.take() {
+            task.end(ok, "with errors");
+        }
+    }
 }
 
 fn push(cli: &Cli, force: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {

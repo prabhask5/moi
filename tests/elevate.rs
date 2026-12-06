@@ -53,6 +53,14 @@ fn moi_s_own_variables_go_along_and_nothing_else() {
 }
 
 #[test]
+fn the_terminal_s_settings_go_along_so_that_it_looks_the_same_as_root() {
+    let host = host("elevate_env", 1000, true);
+    let env = ["NO_COLOR", "MOI_PLAIN", "COLUMNS", "TERM", "LS_COLORS"];
+    let Decision::Sudo(cmd) = decide(&host, &["status"], &env).unwrap() else { panic!("expected sudo") };
+    assert_eq!(cmd.args[0], "--preserve-env=COLUMNS,MOI_ELEVATED,MOI_PLAIN,NO_COLOR,TERM");
+}
+
+#[test]
 fn root_runs_the_command_itself() {
     let host = host("elevate_root", 0, true);
     assert!(matches!(decide(&host, &["status"], &[]).unwrap(), Decision::Run));
