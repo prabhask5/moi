@@ -2,7 +2,8 @@
 //!
 //! A command that needs root, started by another user, is started again through `sudo` with the same
 //! arguments: sudo asks for the password, and the command runs as if it had been typed after `sudo`.
-//! moi's own variables (`MOI_CONFIG`, `MOI_SECRETS`, `MOI_SECRET_*`) go along by name; nothing else does.
+//! moi's own variables (`MOI_CONFIG`, `MOI_SECRETS`, `MOI_SECRET_*`) and the terminal's (`MOI_PLAIN` and
+//! [`crate::ui::VARIABLES`]: `NO_COLOR`, `COLUMNS`, …) go along by name; nothing else does.
 
 use std::path::Path;
 
@@ -51,7 +52,11 @@ pub fn decide(host: &dyn Host, cli: &Cli, exe: &Path, args: &[String], env: &[St
     let mut keep: Vec<&str> = env
         .iter()
         .map(String::as_str)
-        .filter(|name| matches!(*name, "MOI_CONFIG" | "MOI_SECRETS") || name.starts_with("MOI_SECRET_"))
+        .filter(|name| {
+            matches!(*name, "MOI_CONFIG" | "MOI_SECRETS" | "MOI_PLAIN")
+                || name.starts_with("MOI_SECRET_")
+                || crate::ui::VARIABLES.contains(name)
+        })
         .chain([ELEVATED])
         .collect();
     keep.sort_unstable();

@@ -88,7 +88,8 @@ impl Logger {
             // No journal after all (socket missing): the entry must not be lost.
         }
         let borrowed: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        eprintln!("{}", format_line(level, &message, &borrowed));
+        // above the terminal's live region, when a command shows one
+        crate::ui::current().eprintln(&format_line(level, &message, &borrowed));
     }
 
     pub fn error(&self, message: &str, fields: &[(&str, &str)]) {
