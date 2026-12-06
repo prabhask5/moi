@@ -170,7 +170,7 @@ pub enum DevboxCommand {
     Status,
     /// Run every check and print the fix for each failure
     Doctor,
-    /// SSH to the devbox VM: the keys that may log in, and how it stands (this server itself: `moi ssh`)
+    /// SSH to the devbox VM: the keys that may log in, a computer's setup, and how it stands (this server itself: `moi ssh`)
     #[command(subcommand)]
     Ssh(DevboxSshCommand),
     /// Where pushes to your phone go: how to subscribe, a test push, a new topic
@@ -188,10 +188,20 @@ pub enum DevboxCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum DevboxSshCommand {
-    /// List the keys that are let in, add one or remove one
+    /// List the keys that are let in, add one, pair the phone, or remove one
     Keys {
         #[command(subcommand)]
         action: Option<DevboxKeysAction>,
+    },
+    /// Print one block to paste on a computer: it pins the gateway's host key and writes
+    /// `Host <name>` into ~/.ssh/config
+    Connect {
+        /// The name the computer connects with: `ssh <name>`
+        #[arg(long, default_value = "devbox")]
+        name: String,
+        /// The port the router forwards to the gateway's SSH port
+        #[arg(long, default_value_t = 22)]
+        port: u16,
     },
     /// The SSH host, the gateway's host key and whether the VM lets the gateway in
     Status,
@@ -199,13 +209,20 @@ pub enum DevboxSshCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum DevboxKeysAction {
-    /// Let a key in: a public key line, or a file that holds one
+    /// Let a key in: a public key line, a file that holds one, or - to read it from standard input
     Add {
-        /// The key, or the file
+        /// The key, the file, or - for standard input
+        #[arg(allow_hyphen_values = true)]
         key: String,
         /// The computer's name [default: the key's comment]
         #[arg(long)]
         name: Option<String>,
+    },
+    /// Let the phone in: a QR code of a one-time link where it pastes its public key
+    Pair {
+        /// The name the key gets
+        #[arg(long, default_value = "phone")]
+        name: String,
     },
     /// Take a key away, by its name or its fingerprint
     Remove {
@@ -298,7 +315,7 @@ pub struct DevboxUpArgs {
     /// The Traefik dynamic configuration file to write
     #[arg(long, value_name = "PATH")]
     pub traefik_file: Option<PathBuf>,
-    /// The Docker network Traefik is on [default: dokploy-network, with Dokploy]
+    /// The Docker network Traefik is on [default: the bridge network found on its container]
     #[arg(long, value_name = "NAME")]
     pub traefik_network: Option<String>,
     /// An Uptime Kuma push monitor's URL, which every update reports to [default: moi's `[devbox] updates_monitor`]
@@ -329,9 +346,18 @@ pub struct DevboxUpArgs {
     /// brings that in when it next wakes (what `devbox update` runs)
     #[arg(long, hide = true)]
     pub keep_asleep: bool,
-    /// The release to install into the VM [default: the latest]
+    /// The release to install, on this host when it has none and in the VM [default: the newest final release]
     #[arg(long, value_name = "TAG")]
     pub release: Option<String>,
+    /// Stop when devbox is not installed on this host, instead of installing a release
+    #[arg(long)]
+    pub no_install: bool,
+    /// Do not snapshot an existing VM before changing it
+    #[arg(long)]
+    pub no_snapshot: bool,
+    /// Leave an adopted VM's scheduled Incus snapshots as they are
+    #[arg(long)]
+    pub keep_snapshot_schedule: bool,
     /// Show what would change and change nothing
     #[arg(long)]
     pub dry_run: bool,
@@ -2430,6 +2456,9 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 ssh_keys: args.ssh_keys.clone(),
                 binaries: args.binaries.clone(),
                 release: args.release.clone(),
+                no_install: args.no_install,
+                no_snapshot: args.no_snapshot,
+                keep_snapshot_schedule: args.keep_snapshot_schedule,
                 ..UpOptions::default()
             };
             let up = devbox::UpArgs {
@@ -2455,12 +2484,20 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         DevboxCommand::Status => devbox::status(host.as_ref(), json, out)?,
         DevboxCommand::Doctor => devbox::doctor(host.as_ref(), json, out)?,
         DevboxCommand::Ssh(DevboxSshCommand::Status) => devbox::ssh_status(host.as_ref(), json, out)?,
+        DevboxCommand::Ssh(DevboxSshCommand::Connect { name, port }) => {
+            devbox::ssh_connect(host.as_ref(), (name, *port), json, out)?
+        }
         DevboxCommand::Ssh(DevboxSshCommand::Keys { action }) => {
             let change = match action {
                 None => devbox::KeyChange::List,
                 Some(DevboxKeysAction::Add { key, name }) => devbox::KeyChange::Add { key, name: name.as_deref() },
                 Some(DevboxKeysAction::Remove { which }) => devbox::KeyChange::Remove(which),
+                Some(DevboxKeysAction::Pair { name }) => devbox::KeyChange::Pair(name),
             };
+            if matches!(change, devbox::KeyChange::Add { key: "-", .. }) {
+                // as devbox says it: the prompt is for people, so it goes to stderr
+                eprintln!("Reading the public key from standard input: paste it, then Enter and Ctrl-D.");
+            }
             devbox::ssh_keys(host.as_ref(), &change, json, out)?
         }
         DevboxCommand::Ntfy(what) => {

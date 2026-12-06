@@ -1,7 +1,7 @@
 //! `moi devbox`: devbox's host commands through moi's own host, firewall and records
 //! (ARCHITECTURE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
 //! fakes (`devbox_core::fake`), put behind a moi fixture host; what is printed is compared with
-//! devbox's golden files, copied from its `tests/fixtures/setup/` at devbox-core 0.3.0 into `tests/fixtures/expected/devbox/`.
+//! devbox's golden files, copied from its `tests/fixtures/setup/` at devbox-core 0.4.0 into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "fakes/cloudflare.rs"]
@@ -27,6 +27,11 @@ const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh
 const INCUS: &str = "/var/lib/incus/unix.socket";
 const GATEWAY_SSH: &str = "/var/lib/devbox/gateway/ssh";
 const KEYS: &str = "/etc/devbox/authorized_keys";
+const TRAEFIK_ID: &str = "53d84987f78e5788d4d86806a800f9afdee2b907e9116bc8cc7f7e06c5b6b5d8";
+const TRAEFIK_CONTAINER: &str = r#"[{"Id": "53d84987f78e5788d4d86806a800f9afdee2b907e9116bc8cc7f7e06c5b6b5d8", "Name": "/dokploy-traefik", "Config": {"Image": "traefik:v3.6.1", "Labels": {}}, "Mounts": [{"Source": "/etc/dokploy/traefik/dynamic"}], "NetworkSettings": {"Networks": {"dokploy-network": {"IPAddress": "172.18.0.3"}}}}]"#;
+const DOKPLOY_NETWORK: &str = r#"[{"Name": "dokploy-network", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.0/16", "Gateway": "172.18.0.1"}]}}]"#;
+/// What `moi devbox up` asks when no GitHub token is found, as `devbox up` asks it.
+const TOKEN_QUESTION: &str = "There is no GitHub token on this host, so the VM would not clone or sync your repositories.\nMake one at https://github.com/settings/tokens/new?scopes=repo,read:org&description=devbox\nwith the scopes repo, and read:org for repositories of organizations; or run `gh auth login`\nand then moi devbox up again. It is kept in /etc/devbox/github-token (mode 0600).\nGitHub token (not shown; Enter to go on without): ";
 
 fn golden(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/devbox").join(name);
@@ -126,10 +131,17 @@ fn server(test: &str) -> Server {
         }
         printed("")
     });
+    // Docker as on devbox's own Dokploy host (its `tests/fixtures/docker/dokploy/`): Dokploy's Traefik
+    // container on the bridge network dokploy-network, where devbox finds it
     machine.program("docker", |command| {
-        (command.args.get(2).map(String::as_str) == Some("dokploy-network"))
-            .then(|| printed("172.18.0.0/16 172.18.0.1\n"))
-            .flatten()
+        let args: Vec<&str> = command.args.iter().map(String::as_str).collect();
+        match args.as_slice() {
+            ["ps", "-q", "--no-trunc"] => printed(&format!("{TRAEFIK_ID}\n")),
+            ["inspect", id] if *id == TRAEFIK_ID => printed(TRAEFIK_CONTAINER),
+            ["network", "inspect", "dokploy-network", "--format", _] => printed("172.18.0.0/16 172.18.0.1\n"),
+            ["network", "inspect", "dokploy-network"] => printed(DOKPLOY_NETWORK),
+            _ => failed(1),
+        }
     });
     machine.program("getent", |command| match command.args.as_slice() {
         [database, name] if database == "group" && name == "devbox-gateway" => printed("devbox-gateway:x:997:\n"),
@@ -288,6 +300,10 @@ fn every_system_method_goes_through_the_moi_host() {
     system.remove_file(Path::new("/etc/devbox/new/file.toml")).unwrap();
     system.remove_file(Path::new("/etc/devbox/new/file.toml")).unwrap();
     assert!(!system.exists(Path::new("/etc/devbox/new/file.toml")));
+    // standard input, which devbox reads as the file /dev/stdin (`devbox ssh keys add -`)
+    s.fixture.set_stdin("ssh-ed25519 AAAAFAKE one\n\nsecond line");
+    assert_eq!(system.read(Path::new("/dev/stdin")).unwrap(), b"ssh-ed25519 AAAAFAKE one\n\nsecond line\n");
+    assert_eq!(system.read(Path::new("/dev/stdin")).unwrap(), b"");
     // commands: arguments, environment, input — and a working directory as `env -C`
     let command = dsys::Command::new("getent", ["hosts", "example.com"])
         .in_dir(Path::new("/opt/services"))
@@ -387,13 +403,128 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert_eq!(code, 0, "{text}");
     common::assert_golden(&mine("doctor.txt"), &text);
 
-    // again: nothing to do, nothing asked
+    // again: nothing to do, and nothing asked but what `devbox up` asks too while there is no
+    // GitHub token (without echo; nobody answers, so it goes on without)
     let asked = s.fixture.asked().len();
     let (code, again) = s.moi(&["devbox", "up"]);
     assert_eq!(code, 0, "{again}");
     assert!(again.contains("\nEverything is already up to date.\n"), "{again}");
     assert!(again.contains("10. Firewall\n    up to date: moi: allow tcp 2222 from anywhere"), "{again}");
+    assert_eq!(s.fixture.asked()[asked..], [TOKEN_QUESTION.to_string()]);
+    assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string()]);
+}
+
+#[test]
+fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
+    let s = server("devbox-github-token");
+    // a dry run and --yes ask nothing: the plan says what is missing
+    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert!(plan.contains("    no GitHub token on this host: your repositories are not cloned or kept current. Run devbox up on a terminal to be asked for one, or sign in with `gh auth login`\n"), "{plan}");
+    assert!(s.fixture.asked().is_empty());
+
+    // asked without echo before the plan, which then stores it and gives it to the VM
+    s.fixture.answer("FAKEghpTOKENtyped0123456789");
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string()]);
+    assert_eq!(s.fixture.asked()[..2], [TOKEN_QUESTION.to_string(), "Apply? [y/N] ".to_string()]);
+    assert!(
+        out.contains(
+            "+ store the GitHub token you gave in /etc/devbox/github-token (mode 0600), and use it from now on"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("no GitHub token on this host") && !out.contains("FAKEghpTOKENtyped"), "{out}");
+    assert_eq!(s.read("/etc/devbox/github-token"), "FAKEghpTOKENtyped0123456789\n");
+    assert_eq!(s.host.metadata(Path::new("/etc/devbox/github-token")).unwrap().mode, 0o600);
+    // never in moi's records: not in the state, not in the context
+    assert!(!s.host.exists(Path::new("/var/lib/moi/state/snapshot/files/etc/devbox/github-token")));
+    for file in ["snapshot/devbox/status.json", "volatile/devbox/state.json", "CONTEXT.md"] {
+        assert!(!s.read(&format!("/var/lib/moi/state/{file}")).contains("FAKEghpTOKENtyped"), "{file}");
+    }
+    // found from then on: not asked again
+    let asked = s.fixture.asked().len();
+    assert_eq!(s.moi(&["devbox", "up"]).0, 0);
     assert_eq!(s.fixture.asked().len(), asked);
+
+    // one in the environment is used as it is, and --yes never asks
+    let s = server("devbox-github-token-env");
+    s.fixture.set_env("GITHUB_TOKEN", "FAKEghpTOKENfromENV");
+    s.fixture.answer("n");
+    let (_, out) = s.moi(&["devbox", "up", "--domain", "example.com"]);
+    assert_eq!(s.fixture.asked(), ["Apply? [y/N] ".to_string()], "{out}");
+    let s = server("devbox-github-token-yes");
+    assert_eq!(s.up().0, 0);
+    assert!(s.fixture.asked().is_empty());
+    assert!(!s.host.exists(Path::new("/etc/devbox/github-token")));
+}
+
+#[test]
+fn the_dry_run_shows_the_release_install_the_detected_traefik_network_and_the_snapshots() {
+    use devbox_core::fake::FakeInstance;
+    let s = server("devbox-plan-steps");
+    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    // the network, found from Traefik's container rather than named
+    assert!(
+        plan.contains("    Traefik network: dokploy-network (bridge, 172.18.0.1; detected from dokploy-traefik)\n"),
+        "{plan}"
+    );
+    // named, it is said where the name came from
+    let (_, named) =
+        s.moi(&["devbox", "up", "--domain", "example.com", "--traefik-network", "dokploy-network", "--dry-run"]);
+    assert!(named.contains("    Traefik network: dokploy-network (172.18.0.1; from --traefik-network)\n"), "{named}");
+
+    // devbox not installed on this host: a release is installed first, the newest final one or --release
+    for path in ["releases/v2.0.0/devbox", "releases/v2.0.0/devbox-gateway", "current"] {
+        s.host.remove_file(&Path::new("/usr/local/lib/devbox").join(path)).unwrap();
+    }
+    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert!(plan.contains("\n 2. Release\n    + install devbox v1.2.3: downloaded, checked against its SHA256SUMS (and its build attestations, where gh can), unpacked into /usr/local/lib/devbox/releases/v1.2.3 and made current, with /usr/local/bin/devbox linked to it unless it is there, as install.sh does\n"), "{plan}");
+    let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--release", "v2.1.0", "--dry-run"]);
+    assert!(plan.contains("    + install devbox v2.1.0: downloaded,"), "{plan}");
+    // --no-install: devbox stops and says so
+    let (code, refused) = s.moi(&["devbox", "up", "--domain", "example.com", "--no-install", "--dry-run"]);
+    assert_eq!(code, 2, "{refused}");
+    assert!(refused.contains("and --no-install says not to install it"), "{refused}");
+    assert!(!s.host.exists(Path::new("/usr/local/lib/devbox/current")), "a dry run installs nothing");
+
+    // an existing VM with scheduled snapshots: one snapshot to go back to, the schedule stopped
+    let s = server("devbox-plan-snapshots");
+    s.machine.incus(|incus| {
+        incus.instances.insert(
+            "devbox".to_owned(),
+            FakeInstance::stopped().config("snapshots.schedule", "@daily").snapshot(
+                "snap0",
+                "2026-09-20T03:00:00Z",
+                1 << 30,
+            ),
+        );
+    });
+    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--adopt", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert!(plan.contains("\n 2. Snapshots\n    + snapshot devbox as devbox-before-up-20260921-"), "{plan}");
+    assert!(plan.contains("`incus snapshot restore devbox devbox-before-up-20260921-"), "{plan}");
+    assert!(plan.contains("    ~ stop the schedule @daily; 1 existing scheduled snapshots (1.0 GiB) kept\n"), "{plan}");
+    assert!(plan.contains("for s in snap0; do incus snapshot delete devbox \"$s\"; done"), "{plan}");
+    let (_, plan) = s.moi(&[
+        "devbox",
+        "up",
+        "--domain",
+        "example.com",
+        "--adopt",
+        "--no-snapshot",
+        "--keep-snapshot-schedule",
+        "--dry-run",
+    ]);
+    assert!(!plan.contains("Snapshots") && !plan.contains("devbox-before-up-"), "{plan}");
+    let (_, plan) =
+        s.moi(&["devbox", "up", "--domain", "example.com", "--adopt", "--keep-snapshot-schedule", "--dry-run"]);
+    assert!(plan.contains("+ snapshot devbox as devbox-before-up-") && !plan.contains("stop the schedule"), "{plan}");
+    assert!(s.machine.incus(|incus| incus.instances["devbox"].snapshots.len() == 1), "a dry run takes none");
 }
 
 #[test]
@@ -768,6 +899,87 @@ fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
     let (_, out) = s.moi(&["devbox", "ssh", "keys", "remove", "desk", "--json"]);
     let change: serde_json::Value = serde_json::from_str(out.split("moi:").next().unwrap()).unwrap();
     assert_eq!((change["change"].as_str(), change["keys"][0]["name"].as_str()), (Some("removed"), Some("desk")));
+}
+
+#[test]
+fn ssh_connect_prints_the_block_devbox_prints() {
+    let s = server("devbox-ssh-connect");
+    assert_eq!(s.up().0, 0);
+    assert_eq!(s.moi(&["devbox", "ssh", "connect"]), (0, golden("ssh-connect.txt")));
+    assert_eq!(s.moi(&["devbox", "ssh", "connect", "--json"]), (0, golden("ssh-connect.json")));
+    // another name, and the port the router forwards
+    let (code, out) = s.moi(&["devbox", "ssh", "connect", "--name", "box", "--port", "443"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("'[devbox.example.com]:443 ssh-ed25519 AAAAFAKEGATEWAYHOSTKEY' > ~/.ssh/known_hosts_box.new")
+            && out.contains("# >>> devbox box\nHost box\n  HostName devbox.example.com\n  Port 443\n  User dev\n"),
+        "{out}"
+    );
+    // looking changes nothing, so nothing is recorded
+    assert!(!out.contains("moi:"), "{out}");
+    let (code, out) = s.moi(&["devbox", "ssh", "connect", "--name", "my box"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.starts_with("devbox ssh: --name `my box` cannot go into an SSH configuration"), "{out}");
+}
+
+#[test]
+fn a_key_is_read_from_standard_input_with_a_dash() {
+    let s = server("devbox-ssh-stdin");
+    assert_eq!(s.up().0, 0);
+    s.fixture.set_stdin("# pasted\nssh-ed25519 AAAApastedFAKEFAKE dev@tablet\n\n");
+    let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", "-"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("Added dev@tablet (ED25519 SHA256:pastedFAKEFAKE)."), "{out}");
+    assert!(s.read(KEYS).contains("\nssh-ed25519 AAAApastedFAKEFAKE dev@tablet paired 2026-09-21\n"));
+    // nothing on standard input: devbox's own words
+    let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", "-", "--name", "x"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.starts_with("devbox ssh: give one public key"), "{out}");
+}
+
+#[test]
+fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
+    let s = server("devbox-ssh-pair");
+    assert_eq!(s.up().0, 0);
+    // the phone sends its key while the QR code is on the screen, as the gateway would take it
+    let host = s.host.clone();
+    s.machine.program("qrencode", move |command| {
+        let url = command.args.last().cloned().unwrap_or_default();
+        let request: serde_json::Value =
+            serde_json::from_str(&host.read_to_string(Path::new("/etc/devbox/pair.json")).unwrap()).unwrap();
+        let sent = serde_json::json!({"v": 1, "tokenSha256": request["tokenSha256"], "key": "ssh-ed25519 AAAAphoneFAKEFAKE rex"});
+        host.write(Path::new("/var/lib/devbox/gateway/pair-received.json"), sent.to_string().as_bytes(), 0o600).unwrap();
+        printed(&format!("[QR of {url}]\n"))
+    });
+    let (code, out) = s.moi(&["devbox", "ssh", "keys", "pair"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("On the phone, open this link (it works once, for 10 minutes), paste Rex's public key\n(Copy Public Key in Rex) and send it. It is let in as phone.\n\n  https://code.example.com/__devbox/pair/"), "{out}");
+    assert!(
+        out.contains("or scan this with the phone's camera:\n\n[QR of https://code.example.com/__devbox/pair/"),
+        "{out}"
+    );
+    assert!(out.contains("\nAdded phone (ED25519 SHA256:phoneFAKEFAKE)."), "{out}");
+    assert!(out.ends_with("moi: snapshot and CONTEXT.md updated\n"), "{out}");
+    assert!(s.read(KEYS).contains("\nssh-ed25519 AAAAphoneFAKEFAKE phone paired 2026-09-21\n"));
+    // the link is spent
+    assert!(!s.host.exists(Path::new("/etc/devbox/pair.json")));
+    assert!(!s.host.exists(Path::new("/var/lib/devbox/gateway/pair-received.json")));
+    let recorded = s.read("/var/lib/moi/state/snapshot/devbox/status.json");
+    assert!(recorded.contains("\"name\": \"phone\""), "{recorded}");
+
+    // nothing comes in ten minutes: the link expires, nothing is let in
+    s.machine.program("qrencode", |_| failed(127));
+    let before = s.read(KEYS);
+    let (code, out) = s.moi(&["devbox", "ssh", "keys", "pair", "--name", "tablet"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("It is let in as tablet.")
+            && out.contains("(With qrencode installed, a QR code to scan is shown here.)"),
+        "{out}"
+    );
+    assert!(out.contains("devbox ssh: the pairing link expired before a key came"), "{out}");
+    assert_eq!(s.read(KEYS), before);
+    assert!(!s.host.exists(Path::new("/etc/devbox/pair.json")));
 }
 
 #[test]
@@ -1193,7 +1405,7 @@ fn a_vm_that_exists_is_adopted_not_recreated() {
     ]);
     assert_eq!(code, 0, "{named}");
     assert!(named.contains("v1.0.0-rc.3") && named.contains("git@github.com:example/dotfiles"), "{named}");
-    assert!(plan.contains(" 4. Incus instance\n") && !plan.contains("+ create devbox"), "{plan}");
+    assert!(plan.contains(" 5. Incus instance\n") && !plan.contains("+ create devbox"), "{plan}");
     assert!(
         plan.contains("/etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)"),
         "{plan}"
