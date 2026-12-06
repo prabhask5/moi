@@ -7,6 +7,9 @@
 /etc/systemd/system/host-firewall.service
 /etc/systemd/system/server-backup.service
 /etc/systemd/system/server-backup.timer
+/etc/systemd/system/serverstate-snapshot.service
+/etc/systemd/system/serverstate-snapshot.timer
+/etc/systemd/system/serverstate-watch.service
 /etc/systemd/system/traefik-config-guard.path
 /etc/systemd/system/traefik-config-guard.service
 /etc/systemd/system/traefik-homelab.service

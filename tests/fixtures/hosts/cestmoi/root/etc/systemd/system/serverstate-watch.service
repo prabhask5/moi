@@ -1,0 +1,9 @@
+[Unit]
+Description=serverstate: snapshot after configuration changes
+
+[Service]
+ExecStart=/usr/local/bin/serverstate watch
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

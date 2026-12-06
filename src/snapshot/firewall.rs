@@ -1,6 +1,7 @@
 //! Firewall rules and who manages them. The stable copy drops what changes on its own: packet counters,
-//! Docker's generated chains (never `DOCKER-USER`, which is the owner's), bridge-specific rules, and
-//! fail2ban's ban entries. The raw rules go to `volatile/`.
+//! Docker's generated chains (never `DOCKER-USER`, which is the owner's), bridge-specific rules,
+//! Docker's rules in the `raw` and `nat` tables, and fail2ban's ban entries; a table other than `filter`
+//! with no rules left is left out. The raw rules go to `volatile/`.
 
 use std::path::Path;
 
@@ -10,11 +11,43 @@ use crate::host::Host;
 
 pub(crate) struct Firewall;
 
+/// A rule Docker keeps outside the `filter` table: its NAT (`-j DOCKER`, the masquerade of its
+/// bridges) and, since Docker 28, a `raw PREROUTING … ! -i <bridge> … -j DROP` for each container
+/// address and each port published on 127.0.0.1, so that only its bridge reaches them.
+pub(crate) fn docker_owned(table: &str, line: &str) -> bool {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let chain = words.get(1).copied().unwrap_or_default();
+    let jump = words.iter().position(|w| *w == "-j").and_then(|i| words.get(i + 1)).copied().unwrap_or_default();
+    let bridge = line.contains("docker0") || line.contains("docker_gwbridge") || has_bridge_id(line);
+    match table {
+        "raw" => chain == "PREROUTING" && jump == "DROP" && line.contains("! -i "),
+        "nat" => jump.starts_with("DOCKER") || jump == "MASQUERADE" && bridge,
+        _ => false,
+    }
+}
+
 /// `iptables-save` output without counters, comments, Docker-generated chains and ban entries.
 pub fn stable_rules(raw: &str) -> String {
-    let mut out = Vec::new();
+    let mut out: Vec<&str> = Vec::new();
+    let mut table = "";
+    // where the current table starts in `out`, to leave it out if no rule of it is left
+    let mut start = 0;
     for line in raw.lines() {
         if line.starts_with('#') {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix('*') {
+            table = name;
+            start = out.len();
+        }
+        if line == "COMMIT"
+            && table != "filter"
+            && !out[start..].iter().any(|l| l.starts_with("-A ") || l.starts_with("-I "))
+        {
+            out.truncate(start);
+            continue;
+        }
+        if (line.starts_with("-A ") || line.starts_with("-I ")) && docker_owned(table, line) {
             continue;
         }
         // ":CHAIN POLICY [packets:bytes]" → drop the counters
@@ -27,7 +60,7 @@ pub fn stable_rules(raw: &str) -> String {
             _ => line,
         };
         let docker_generated = line.contains("DOCKER") && !line.contains("DOCKER-USER");
-        let bridge = line.contains("docker0") || has_bridge_id(line);
+        let bridge = line.contains("docker0") || line.contains("docker_gwbridge") || has_bridge_id(line);
         let ban = line.starts_with("-A f2b-") && line.split_whitespace().nth(2) == Some("-s");
         if !(docker_generated || bridge || ban) {
             out.push(line);

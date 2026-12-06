@@ -6,6 +6,8 @@ homelab-services.service
 host-firewall.service
 incus-startup.service
 server-backup.timer
+serverstate-snapshot.timer
+serverstate-watch.service
 ssh.socket
 traefik-config-guard.path
 traefik-homelab.service

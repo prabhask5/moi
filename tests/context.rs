@@ -278,7 +278,7 @@ fn notes_appear_next_to_what_they_describe_and_leftovers_at_the_end() {
     assert!(doc.contains("> The edge proxy for everything."));
     assert!(doc.contains("- **stellar-planner-x7k2** — env: `` NODE_ENV=production ``, `` SESSION_SECRET=*** ``\n> Side project, SQLite in the volume."));
     assert!(doc.contains("- **devbox** (limits.cpu: 4, limits.memory: 6GiB) — snapshots: base, before-upgrade, snap0\n> Dev VM, rebuilt from dotfiles."));
-    assert!(doc.contains("  - ExecStart: `/usr/local/sbin/host-firewall apply /etc/host-firewall/rules4.txt /etc/host-firewall/rules6.txt`\n> Applies INPUT and DOCKER-USER only."));
+    assert!(doc.contains("  - ExecStart: `/usr/local/sbin/host-firewall`\n> Applies INPUT and DOCKER-USER only."));
     // a script's note replaces the description taken from its header comment
     assert!(doc.contains(
         "| /opt/scripts/backup.sh | Nightly backup: dumps, tar, then off-site. | server-backup.service | docker | 90 |"
@@ -343,13 +343,13 @@ fn what_the_document_says_about_the_server() {
     assert!(section(&doc, "## Firewall & access control").contains("**sshd:** passwordauthentication=no"));
     assert!(
         section(&doc, "## Scheduled jobs")
-            .contains("| server-backup.timer | custom | OnCalendar=03:30 | /opt/scripts/backup.sh |")
+            .contains("| server-backup.timer | custom | OnCalendar=*-*-* 03:30:00 | /usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh |")
     );
     assert!(
         section(&doc, "## Scheduled jobs")
             .contains("| crontab -u prabhas | 0 9 * * 1 | prabhas | /home/prabhas/bin/weekly-note.sh |")
     );
-    assert!(section(&doc, "## Services (systemd)").contains("- **traefik-config-guard.path** (enabled) — Watch traefik.yml\n  - PathChanged: `/etc/dokploy/traefik/traefik.yml`"));
+    assert!(section(&doc, "## Services (systemd)").contains("- **traefik-config-guard.path** (enabled) — Watch Dokploy's traefik.yml for rewrites\n  - PathChanged: `/etc/dokploy/traefik/traefik.yml`"));
     assert!(
         section(&doc, "## Installed software").contains("**Binaries installed by hand in /usr/local/(s)bin:** ctop")
     );

@@ -86,9 +86,11 @@ impl Unit {
         self.name.rsplit_once('.').map_or("", |(_, kind)| kind)
     }
 
-    /// The program the service starts.
-    fn program(&self) -> Option<&str> {
-        self.get("ExecStart")?.split_whitespace().next().map(|p| p.trim_start_matches(['-', '@', '+', '!']))
+    /// Enabled into a boot target, and not one of the prototype's own units (`migrate::boots`).
+    fn boots(&self) -> bool {
+        let mut wanted = self.all("WantedBy");
+        wanted.extend(self.all("RequiredBy"));
+        crate::migrate::boots(&wanted) && !crate::migrate::is_serverstate(&self.name)
     }
 }
 
@@ -163,6 +165,15 @@ impl Legacy {
         self.scripts.iter().find(|s| s.path == path)
     }
 
+    /// The script a service runs, looking past wrappers and interpreters (`flock … backup.sh`,
+    /// `python3 guard.py`): `migrate::exec_script`.
+    fn runs(&self, unit: &Unit) -> Option<&Script> {
+        unit.all("ExecStart")
+            .into_iter()
+            .find_map(|e| crate::migrate::exec_script(e, |w| self.script(w).is_some()))
+            .and_then(|path| self.script(path))
+    }
+
     fn unit(&self, name: &str) -> Option<&Unit> {
         self.units.iter().find(|u| u.name == name)
     }
@@ -178,7 +189,7 @@ impl Legacy {
         out.extend(
             self.units
                 .iter()
-                .filter(|u| u.kind() == "service" && u.program() == Some(path))
+                .filter(|u| u.kind() == "service" && self.runs(u).is_some_and(|s| s.path == path))
                 .map(|u| Caller::Unit(u.name.clone())),
         );
         out
@@ -471,26 +482,25 @@ fn kuma(host: &Arc<dyn Host>, found: &Found, pushers: &[Pusher], decide: &mut Ve
     let url = found.kuma_url.clone()?;
     let mut lines = Vec::new();
     let mut chosen = url.clone();
-    // a container address is only worth writing when Docker keeps it
-    let fixed = kuma_container.as_ref().is_some_and(|c| {
-        c["NetworkSettings"]["Networks"].as_object().is_some_and(|n| {
-            n.values().any(|net| net["IPAMConfig"]["IPv4Address"].as_str().is_some_and(|a| !a.is_empty()))
+    // a container address is only worth writing when Docker keeps it, on the network that keeps it
+    // (an overlay address of the same container is not reachable from the host)
+    let port = url.rsplit(':').next().filter(|p| p.chars().all(|c| c.is_ascii_digit())).unwrap_or("3001");
+    let fixed = kuma_container.as_ref().and_then(|c| {
+        c["NetworkSettings"]["Networks"].as_object()?.values().find_map(|net| {
+            net["IPAMConfig"]["IPv4Address"].as_str().filter(|a| !a.is_empty()).map(|a| format!("http://{a}:{port}"))
         })
     });
     let published = url.starts_with("http://127.0.0.1:");
     let bases: BTreeSet<&str> = pushers.iter().map(|p| p.base.as_str()).collect();
-    if published || fixed {
-        lines.push(format!(
-            "url = {}        # Kuma's container, {}",
-            quote(&url),
-            if published { "published port" } else { "fixed address" }
-        ));
+    if published {
+        lines.push(format!("url = {}        # Kuma's container, published port", quote(&url)));
     } else if let [base] = bases.iter().copied().collect::<Vec<_>>()[..] {
+        // the scripts have been reaching Kuma there all along
         chosen = base.to_string();
-        lines.push(format!(
-            "url = {}        # the address the legacy scripts push to ({url} is not a fixed container address)",
-            quote(base)
-        ));
+        lines.push(format!("url = {}        # the address the legacy scripts push to", quote(base)));
+    } else if let Some(fixed) = fixed {
+        chosen = fixed.clone();
+        lines.push(format!("url = {}        # Kuma's container, fixed address", quote(&fixed)));
     } else {
         lines.push(format!("url = {}", quote(&url)));
         decide.push(format!(
@@ -818,8 +828,8 @@ fn heal(host: &dyn Host, legacy: &Legacy, pushers: &[Pusher], containers: &[Valu
         |needle: &str| -> Vec<String> { service_script.map(|s| reports_after(&s.text, needle)).unwrap_or_default() };
     // a service that keeps a container on a network: `docker network connect <net> <container>`
     for unit in legacy.units.iter().filter(|u| u.kind() == "service") {
-        let Some(program) = unit.program() else { continue };
-        let Some(script) = legacy.script(program) else { continue };
+        let Some(script) = legacy.runs(unit) else { continue };
+        let program = script.path.as_str();
         // a check that also reconnects (service-check.sh) is the services check's heal, from the unit that only does that
         if pushers.iter().any(|p| p.path == script.path) {
             continue;
@@ -856,8 +866,8 @@ fn heal(host: &dyn Host, legacy: &Legacy, pushers: &[Pusher], containers: &[Valu
     for unit in legacy.units.iter().filter(|u| u.kind() == "path") {
         let Some(watched) = unit.get("PathChanged").or_else(|| unit.get("PathModified")) else { continue };
         let service = unit.get("Unit").map_or_else(|| format!("{}.service", unit.stem()), str::to_string);
-        let Some(program) = legacy.unit(&service).and_then(Unit::program) else { continue };
-        let Some(script) = legacy.script(program) else { continue };
+        let Some(script) = legacy.unit(&service).and_then(|u| legacy.runs(u)) else { continue };
+        let program = script.path.as_str();
         let file = program.rsplit('/').next().unwrap_or_default();
         let hook = format!("{HOOK_DIR}/{file}");
         adoption.files.push((PathBuf::from(&hook), script.text.clone().into_bytes(), 0o700));
@@ -967,23 +977,40 @@ fn boot(
     };
     // (unit, directories it starts stacks under)
     let mut boot_units: Vec<(String, Vec<String>)> = Vec::new();
-    for unit in legacy.units.iter().filter(|u| u.kind() == "service") {
+    for unit in legacy.units.iter().filter(|u| u.kind() == "service" && u.boots()) {
         let exec = unit.all("ExecStart").join("\n");
         if starts(&exec) {
-            if let Some(dir) = unit.get("WorkingDirectory") {
-                boot_units.push((unit.name.clone(), vec![dir.to_string()]));
+            // its own directory, or an inline loop: `bash -c 'find /opt/services … compose up -d'`
+            let dirs = unit
+                .get("WorkingDirectory")
+                .map_or_else(|| crate::migrate::stack_dirs(&exec), |dir| vec![dir.to_string()]);
+            if !dirs.is_empty() {
+                boot_units.push((unit.name.clone(), dirs));
             }
-        } else if let Some(script) = unit.program().and_then(|p| legacy.script(p)).filter(|s| starts(&s.text)) {
+        } else if let Some(script) = legacy.runs(unit).filter(|s| starts(&s.text)) {
             // `for d in /opt/services/*/` → everything under /opt/services
-            let dirs: Vec<String> = script
-                .text
-                .split_whitespace()
-                .filter(|w| w.starts_with('/') && w.contains('*'))
-                .map(|w| w.split('*').next().unwrap_or_default().trim_end_matches('/').to_string())
-                .collect();
-            boot_units.push((unit.name.clone(), dirs));
+            boot_units.push((unit.name.clone(), crate::migrate::stack_dirs(&script.text)));
         }
     }
+    // in the order systemd starts them: a unit `After=` another comes after it
+    let after = |name: &str| -> Vec<String> {
+        legacy
+            .unit(name)
+            .map(|u| u.all("After").join(" "))
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect()
+    };
+    let mut ordered_units: Vec<(String, Vec<String>)> = Vec::new();
+    while !boot_units.is_empty() {
+        let next = boot_units
+            .iter()
+            .position(|(name, _)| !boot_units.iter().any(|(other, _)| other != name && after(name).contains(other)))
+            .unwrap_or(0);
+        ordered_units.push(boot_units.remove(next));
+    }
+    let boot_units = ordered_units;
     if boot_units.is_empty() {
         return;
     }
@@ -1069,15 +1096,13 @@ fn boot(
 
 /// `[firewall]`: managed when a unit loads rules at boot; the rules files are the live chains.
 fn firewall(host: &dyn Host, legacy: &Legacy, adoption: &mut Adoption) {
-    let loads = |text: &str| {
-        ["iptables-restore", "ip6tables-restore", "iptables -A", "iptables -I", "nft -f"]
-            .iter()
-            .any(|w| text.contains(w))
-    };
-    let loader = legacy.units.iter().filter(|u| u.kind() == "service").find(|u| {
-        u.all("ExecStart").iter().any(|e| loads(e))
-            || u.program().and_then(|p| legacy.script(p)).is_some_and(|s| loads(&s.text))
-    });
+    let loads = crate::migrate::loads_rules;
+    // a unit that runs at boot and loads rules: not a timer's job, not the prototype's rebuild code
+    let loader = legacy
+        .units
+        .iter()
+        .filter(|u| u.kind() == "service" && u.boots())
+        .find(|u| u.all("ExecStart").iter().any(|e| loads(e)) || legacy.runs(u).is_some_and(|s| loads(&s.text)));
     let Some(loader) = loader else { return };
     adoption.legacy = true;
     const OWNED: [&str; 4] = ["INPUT", "OUTPUT", "FORWARD", "DOCKER-USER"];
@@ -1112,7 +1137,11 @@ fn firewall(host: &dyn Host, legacy: &Legacy, adoption: &mut Adoption) {
                 }
                 chains.insert(chain.to_string());
                 rules.push(line.to_string());
-            } else if !(chain.starts_with("DOCKER") || chain.starts_with("f2b-") || chain == "FORWARD" && docker) {
+            } else if !(chain.starts_with("DOCKER")
+                || chain.starts_with("f2b-")
+                || chain == "FORWARD" && docker
+                || crate::snapshot::firewall::docker_owned(&table, line))
+            {
                 left_out.push(format!("{tool}: `{line}` (table {table}, chain {chain})"));
             }
         }
