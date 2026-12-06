@@ -666,7 +666,7 @@ fn migrate_plan_on_the_adopted_configuration_finds_every_legacy_piece() {
     assert_eq!(s.host.metadata(Path::new("/etc/moi/hooks/traefik-config-guard.py")).unwrap().mode & 0o777, 0o700);
     assert_eq!(
         s.host.read_to_string(Path::new("/etc/moi/firewall/rules4.txt")).unwrap(),
-        "-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n-A DOCKER-USER -m comment --comment \"Intra-network container traffic\" -j RETURN\n-A DOCKER-USER -m comment --comment \"Swarm outbound Internet\" -j RETURN\n-A DOCKER-USER -j DROP\n"
+        "-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n-A DOCKER-USER -m comment --comment \"Intra-network container traffic\" -j RETURN\n-A DOCKER-USER -m comment --comment \"Swarm outbound Internet\" -j RETURN\n-A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT\n-A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT\n-A DOCKER-USER -i br-+ -o eno1 -m comment --comment \"Docker outbound Internet (all bridges)\" -j ACCEPT\n-A DOCKER-USER -i docker0 -o eno1 -m comment --comment \"Docker default bridge outbound Internet\" -j ACCEPT\n-A DOCKER-USER -j DROP\n"
     );
     // nobody was there to say yes: the shadow is not started
     assert!(out.contains("`moi migrate shadow` starts it"), "{out}");
@@ -822,4 +822,35 @@ fn the_server_s_own_units_are_read_as_they_are() {
     }
     assert!(!text.contains("serverstate-"), "serverstate's units are the serverstate item only:\n{text}");
     assert!(!text.contains("not managed by moi"), "Docker's raw and nat rules are Docker's:\n{text}");
+}
+
+#[test]
+fn a_chain_that_holds_dockers_rules_is_left_to_docker_and_the_owners_rules_are_kept_whole() {
+    let s = fresh("init-adopt-forward");
+    s.restic_env();
+    // the live rules, with a rule of the owner's in FORWARD next to Docker's
+    let save = std::fs::read_to_string(common::fixture_dir("cestmoi").join("commands/b5bc9739cc304ad9.out"))
+        .unwrap()
+        .replace("-A FORWARD -j DOCKER-USER\n", "-A FORWARD -j DOCKER-USER\n-A FORWARD -s 10.9.0.0/24 -j ACCEPT\n");
+    s.fixture.add_command("iptables-save", 0, &save);
+    let (code, out) = s.moi_out(&["init", "--dry-run"]);
+    assert_eq!(code, 1, "decisions are left: {out}");
+    // FORWARD is not moi's: flushing it would take Docker's rules with it
+    assert!(out.contains("chains = [\"INPUT\", \"DOCKER-USER\"]"), "{out}");
+    assert!(out.contains("  - firewall: FORWARD holds Docker's rules (iptables-save: `-A FORWARD -j DOCKER-USER`) and 1 of yours, which moi leaves where they are: move them to DOCKER-USER to have moi keep them\n"), "{out}");
+}
+
+#[test]
+fn init_puts_this_boot_on_record_so_the_services_first_start_is_not_taken_for_a_boot() {
+    // a fresh install's daemon has no boot of its own on record; without this it would load the
+    // firewall and start stacks at once, before the owner has decided about the legacy units
+    let s = fresh("init-boot-record");
+    s.restic_env();
+    let (code, out) = s.moi_out(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}");
+    let this_boot = s.host.read_to_string(Path::new("/proc/sys/kernel/random/boot_id")).unwrap();
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
+    let recorded: String =
+        db.conn().query_row("SELECT value FROM settings WHERE key = 'daemon.boot_id'", [], |r| r.get(0)).unwrap();
+    assert_eq!(recorded, this_boot.trim());
 }

@@ -1142,13 +1142,14 @@ fn firewall(host: &dyn Host, legacy: &Legacy, adoption: &mut Adoption) {
     let Some(loader) = loader else { return };
     adoption.legacy = true;
     const OWNED: [&str; 4] = ["INPUT", "OUTPUT", "FORWARD", "DOCKER-USER"];
-    let mut chains: BTreeSet<String> = BTreeSet::new();
+    // per family and chain: the rules moi takes over, and those it cannot (Docker's, in FORWARD)
+    let mut taken: Vec<(&str, BTreeMap<String, Vec<String>>)> = Vec::new();
+    let mut foreign: BTreeMap<String, String> = BTreeMap::new();
     let mut left_out: Vec<String> = Vec::new();
-    let mut files = Vec::new();
     for (tool, file) in [("iptables-save", "rules4.txt"), ("ip6tables-save", "rules6.txt")] {
         let raw = crate::snapshot::run_tool(host, tool, &[]).unwrap_or_default();
         let mut table = String::new();
-        let mut rules = Vec::new();
+        let mut chains: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for line in raw.lines() {
             if let Some(t) = line.strip_prefix('*') {
                 table = t.to_string();
@@ -1161,35 +1162,56 @@ fn firewall(host: &dyn Host, legacy: &Legacy, adoption: &mut Adoption) {
             }
             let jump =
                 words.iter().position(|w| *w == "-j").and_then(|i| words.get(i + 1)).copied().unwrap_or_default();
-            let docker = jump.starts_with("DOCKER") || line.contains("docker0") || line.contains(" br-");
-            if table == "filter" && OWNED.contains(&chain) && !docker {
-                let custom = !["ACCEPT", "DROP", "REJECT", "RETURN", "LOG"].contains(&jump);
-                // fail2ban adds its jump itself; another chain is somebody's to decide about
-                if custom {
+            if table == "filter" && OWNED.contains(&chain) {
+                // Docker writes into FORWARD only; INPUT, OUTPUT and DOCKER-USER are the owner's, bridge
+                // names and all (a DOCKER-USER rule for `br-…` or `docker0` is how containers get out)
+                let docker = chain == "FORWARD"
+                    && (jump.starts_with("DOCKER") || line.contains("docker0") || line.contains(" br-"));
+                if docker {
+                    foreign.entry(chain.to_string()).or_insert_with(|| format!("{tool}: `{line}`"));
+                    continue;
+                }
+                // a jump into another tool's chain stays where it is: `moi firewall apply` keeps it
+                if !crate::firewall::standard_target(jump) {
                     if !jump.starts_with("f2b-") {
-                        left_out.push(format!("{tool}: `{line}` jumps to chain {jump}"));
+                        left_out.push(format!("{tool}: `{line}` jumps to chain {jump}, which stays as it is"));
                     }
                     continue;
                 }
-                chains.insert(chain.to_string());
-                rules.push(line.to_string());
+                chains.entry(chain.to_string()).or_default().push(line.to_string());
             } else if !(chain.starts_with("DOCKER")
                 || chain.starts_with("f2b-")
-                || chain == "FORWARD" && docker
                 || crate::snapshot::firewall::docker_owned(&table, line))
             {
                 left_out.push(format!("{tool}: `{line}` (table {table}, chain {chain})"));
             }
         }
-        let path = format!("/etc/moi/firewall/{file}");
-        let mut text = rules.join("\n");
+        taken.push((file, chains));
+    }
+    // a chain Docker writes into is not moi's: flushing it would take Docker's rules with it
+    for (chain, example) in &foreign {
+        let mine: usize = taken.iter().filter_map(|(_, c)| c.get(chain)).map(Vec::len).sum();
+        if mine > 0 {
+            adoption.decide.push(format!(
+                "firewall: {chain} holds Docker's rules ({example}) and {mine} of yours, which moi leaves where they are: move them to DOCKER-USER to have moi keep them"
+            ));
+        }
+    }
+    let chains: Vec<String> = OWNED
+        .iter()
+        .filter(|c| !foreign.contains_key(**c) && taken.iter().any(|(_, t)| t.contains_key(**c)))
+        .map(ToString::to_string)
+        .collect();
+    let mut files = Vec::new();
+    for (file, by_chain) in &taken {
+        let rules: Vec<&String> = chains.iter().filter_map(|c| by_chain.get(c)).flatten().collect();
+        let mut text = rules.iter().map(|r| r.as_str()).collect::<Vec<_>>().join("\n");
         if !text.is_empty() {
             text.push('\n');
         }
-        files.push((PathBuf::from(&path), text.into_bytes(), 0o644));
+        files.push((PathBuf::from(format!("/etc/moi/firewall/{file}")), text.into_bytes(), 0o644));
     }
     adoption.files.extend(files);
-    let chains: Vec<String> = OWNED.iter().filter(|c| chains.contains(**c)).map(ToString::to_string).collect();
     adoption.firewall = Some(vec![
         format!("manage = true        # {} loads rules at boot", loader.name),
         format!("chains = {}        # the chains that hold rules now", list(&chains)),
