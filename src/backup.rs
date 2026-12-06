@@ -86,6 +86,8 @@ fn text(v: &Value) -> &str {
 
 /// Postgres or MySQL/MariaDB, recognised by the environment their images define or by the image's own
 /// name (`postgres`, `pgvector`, `supabase/postgres` — but not `postgrest` or `postgres-meta`).
+/// `POSTGRES_PASSWORD`, `POSTGRES_USER` and `POSTGRES_DB` alone do not make a database: apps carry
+/// them to connect to one (Supabase's studio and pooler, most web apps). Postgres images set `PGDATA`.
 pub(crate) fn database_engine(image: &str, env: &Value) -> Option<&'static str> {
     let has = |key: &str| env.as_array().into_iter().flatten().filter_map(|e| e.as_str()).any(|e| e.starts_with(key));
     let lower = image.to_lowercase();
@@ -100,10 +102,7 @@ pub(crate) fn database_engine(image: &str, env: &Value) -> Option<&'static str> 
         .next()
         .unwrap_or_default();
     if has("PGDATA=")
-        || has("POSTGRES_PASSWORD")
-        || has("POSTGRES_USER=")
-        || has("POSTGRES_DB=")
-        || ["postgres", "pgvector", "postgis", "timescaledb"].contains(&name)
+        || ["postgres", "postgresql", "pgvector", "postgis", "timescaledb", "timescaledb-ha"].contains(&name)
     {
         Some("postgres")
     } else if has("MARIADB_ROOT_PASSWORD") || has("MYSQL_ROOT_PASSWORD") || ["mariadb", "mysql"].contains(&name) {
@@ -260,5 +259,25 @@ impl Identity {
     /// Declared fungible paths with their reasons.
     pub fn fungible(&self) -> &[(String, String)] {
         &self.fungible
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::database_engine;
+    use serde_json::json;
+
+    #[test]
+    fn a_database_by_its_image_not_by_the_settings_an_app_connects_with() {
+        let app = json!(["POSTGRES_PASSWORD=x", "POSTGRES_USER=app", "POSTGRES_DB=app"]);
+        assert_eq!(database_engine("supabase/studio:2026.11", &app), None);
+        assert_eq!(database_engine("ghcr.io/example/bookorbit:latest", &app), None);
+        assert_eq!(database_engine("supabase/postgres:15.8", &json!([])), Some("postgres"));
+        assert_eq!(database_engine("postgres:16", &app), Some("postgres"));
+        assert_eq!(
+            database_engine("example/custom-pg:1", &json!(["PGDATA=/var/lib/postgresql/data"])),
+            Some("postgres")
+        );
+        assert_eq!(database_engine("mariadb:11", &json!([])), Some("mysql"));
     }
 }

@@ -3,5 +3,7 @@ docker.service enabled
 homelab-services.service enabled
 host-firewall.service enabled
 server-backup.service static
+serverstate-snapshot.service static
+serverstate-watch.service enabled
 ssh.service disabled
 yams.service enabled

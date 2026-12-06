@@ -78,6 +78,7 @@ struct Unit {
     path: String,
     name: String,
     exec: Vec<String>,
+    wanted_by: Vec<String>,
 }
 
 impl Unit {
@@ -85,12 +86,80 @@ impl Unit {
         self.name.rsplit_once('.').map_or(self.name.as_str(), |(stem, _)| stem)
     }
 
-    /// The program a unit starts, if it is a file of its own (not `/usr/bin/docker`).
+    /// The script a unit runs, if it runs a file of its own (not just `/usr/bin/docker`), looking past
+    /// wrappers such as `flock` and interpreters such as `python3`.
     fn script(&self, host: &dyn Host) -> Option<String> {
-        let program = self.exec.first()?.split_whitespace().next()?.trim_start_matches(['-', '@', '+', '!']);
-        (!program.starts_with("/usr/bin/") && !program.starts_with("/bin/") && host.exists(Path::new(program)))
-            .then(|| program.to_string())
+        let is_script = |w: &str| host.metadata(Path::new(w)).is_ok_and(|m| m.kind == crate::host::FileKind::File);
+        self.exec.iter().find_map(|e| exec_script(e, is_script)).map(str::to_string)
     }
+
+    /// Enabled into a boot target, and not one of the prototype's own units.
+    fn boots(&self) -> bool {
+        let wanted: Vec<&str> = self.wanted_by.iter().map(String::as_str).collect();
+        boots(&wanted) && !is_serverstate(&self.name)
+    }
+}
+
+/// The script an `ExecStart=` line runs: its first path that `is_script` accepts, looking past
+/// wrappers and interpreters (`/usr/bin/flock -n /run/x.lock /opt/scripts/backup.sh`,
+/// `/usr/bin/python3 /opt/scripts/guard.py`). Programs of the system (`/usr/bin`, `/bin`, `/usr/sbin`,
+/// `/sbin`) are never the script.
+pub(crate) fn exec_script(exec: &str, is_script: impl Fn(&str) -> bool) -> Option<&str> {
+    exec.split_whitespace()
+        .map(|w| w.trim_start_matches(['-', '@', '+', '!']).trim_matches(['"', '\'', ';']))
+        .filter(|w| w.starts_with('/'))
+        .filter(|w| !["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/"].iter().any(|d| w.starts_with(d)))
+        .find(|w| is_script(w))
+}
+
+/// Text that loads firewall rules, not text that only looks at them: a restore, an `nft -f`, or
+/// iptables (by name or through a variable, `$ipt -F INPUT`) changing the host's own chains.
+pub(crate) fn loads_rules(text: &str) -> bool {
+    ["iptables-restore", "ip6tables-restore", "iptables -A", "iptables -I", "nft -f"].iter().any(|w| text.contains(w))
+        || (text.contains("iptables")
+            && ["-P INPUT", "-F INPUT", "-A INPUT", "-I INPUT", "-F DOCKER-USER", "-A DOCKER-USER", "-I DOCKER-USER"]
+                .iter()
+                .any(|w| text.contains(w)))
+}
+
+/// A unit enabled into a boot target: only such a unit can be what loads the firewall or starts the
+/// stacks at boot. A unit run by a timer or by hand cannot.
+pub(crate) fn boots(wanted_by: &[&str]) -> bool {
+    const TARGETS: [&str; 7] = [
+        "multi-user.target",
+        "default.target",
+        "graphical.target",
+        "basic.target",
+        "sysinit.target",
+        "network.target",
+        "network-pre.target",
+    ];
+    wanted_by.iter().flat_map(|v| v.split_whitespace()).any(|t| TARGETS.contains(&t))
+}
+
+/// The prototype's own units are the `serverstate` item and nothing else, whatever its text says
+/// (its rebuild code mentions `iptables-restore` and `compose … up`).
+pub(crate) fn is_serverstate(unit: &str) -> bool {
+    unit.starts_with("serverstate")
+}
+
+/// The stack directories a boot command starts: `find /opt/services …` and `for d in /opt/services/*/`.
+pub(crate) fn stack_dirs(text: &str) -> Vec<String> {
+    let words: Vec<&str> = text.split_whitespace().map(|w| w.trim_matches(['"', '\'', ';'])).collect();
+    let mut dirs: Vec<String> = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let dir = if *w == "find" {
+            words.get(i + 1).filter(|d| d.starts_with('/')).map(|d| d.trim_end_matches('/').to_string())
+        } else if w.starts_with('/') && w.contains('*') {
+            Some(w.split('*').next().unwrap_or_default().trim_end_matches('/').to_string())
+        } else {
+            None
+        };
+        if let Some(dir) = dir.filter(|d| !d.is_empty() && !dirs.contains(d)) {
+            dirs.push(dir);
+        }
+    }
+    dirs
 }
 
 fn file_name(path: &str) -> &str {
@@ -148,9 +217,13 @@ pub fn plan(host: &dyn Host, config: &Config, state: &StateDir) -> Plan {
         .into_iter()
         .filter(|path| !path.ends_with(".conf") && !path.ends_with("/moi.service"))
         .map(|path| {
-            let exec =
-                read(&path).lines().filter_map(|l| l.trim().strip_prefix("ExecStart=")).map(str::to_string).collect();
-            Unit { name: file_name(&path).to_string(), path, exec }
+            let text = read(&path);
+            let values = |key: &str| -> Vec<String> {
+                text.lines().filter_map(|l| l.trim().strip_prefix(key)).map(str::to_string).collect()
+            };
+            let (exec, mut wanted_by) = (values("ExecStart="), values("WantedBy="));
+            wanted_by.extend(values("RequiredBy="));
+            Unit { name: file_name(&path).to_string(), path, exec, wanted_by }
         })
         .collect();
     let script_dirs: Vec<&str> = config.capture.script_dirs.iter().map(String::as_str).collect();
@@ -201,7 +274,7 @@ pub fn plan(host: &dyn Host, config: &Config, state: &StateDir) -> Plan {
     // ---- stacks started at boot
     if !config.boot.compose_up.is_empty() {
         let mut legacy = Vec::new();
-        for unit in &units {
+        for unit in units.iter().filter(|u| u.boots()) {
             let script = unit.script(host).unwrap_or_default();
             // `compose … up` on one line: options may stand between the two words
             let starts = |text: &str| {
@@ -225,20 +298,23 @@ pub fn plan(host: &dyn Host, config: &Config, state: &StateDir) -> Plan {
     if config.firewall.manage {
         let mut legacy = Vec::new();
         let mut keeps = Vec::new();
-        for unit in &units {
+        for unit in units.iter().filter(|u| u.boots()) {
             let script = unit.script(host).unwrap_or_default();
-            // loading rules, not looking at them (a health check may list the chains)
-            let loads = |text: &str| {
-                ["iptables-restore", "ip6tables-restore", "iptables -A", "iptables -I", "nft -f"]
-                    .iter()
-                    .any(|w| text.contains(w))
-            };
-            if unit.exec.iter().any(|e| loads(e)) || (!script.is_empty() && loads(&read(&script))) {
+            let script_text = if script.is_empty() { String::new() } else { read(&script) };
+            // loading rules at boot, not looking at them (a health check may list the chains)
+            if unit.exec.iter().any(|e| loads_rules(e)) || loads_rules(&script_text) {
                 legacy.extend(family(unit.stem()));
                 with_script(unit, &mut legacy);
-                // the rules files it was given
-                for argument in unit.exec.iter().flat_map(|e| e.split_whitespace().skip(1)) {
-                    if argument.starts_with('/') && host.exists(Path::new(argument)) {
+                // the rules files it is given, or that its script names under /etc
+                let words = unit
+                    .exec
+                    .iter()
+                    .flat_map(|e| e.split_whitespace().skip(1))
+                    .chain(script_text.split_whitespace().filter(|w| w.starts_with("/etc/")));
+                for argument in words {
+                    let argument = argument.trim_matches(['"', '\'', ';']);
+                    let file = host.metadata(Path::new(argument)).is_ok_and(|m| m.kind == crate::host::FileKind::File);
+                    if argument.starts_with('/') && argument != script && file {
                         legacy.push(Legacy { kind: Kind::File, path: argument.to_string() });
                     }
                 }
@@ -436,4 +512,48 @@ pub fn render(plan: &Plan) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{boots, exec_script, is_serverstate, loads_rules, stack_dirs};
+
+    #[test]
+    fn the_script_behind_wrappers_and_interpreters() {
+        let script = |w: &str| w.starts_with("/opt/scripts/") || w == "/usr/local/sbin/host-firewall";
+        assert_eq!(
+            exec_script("/usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh", script),
+            Some("/opt/scripts/backup.sh")
+        );
+        assert_eq!(exec_script("/usr/bin/python3 /opt/scripts/guard.py", script), Some("/opt/scripts/guard.py"));
+        assert_eq!(exec_script("-/usr/local/sbin/host-firewall", script), Some("/usr/local/sbin/host-firewall"));
+        assert_eq!(exec_script("/usr/bin/docker compose up -d", script), None);
+    }
+
+    #[test]
+    fn loading_rules_is_not_looking_at_them() {
+        assert!(loads_rules("$ipt -F INPUT\napply iptables /etc/host-firewall/rules4.txt"));
+        assert!(loads_rules("iptables-restore < /etc/iptables/rules.v4"));
+        assert!(!loads_rules("iptables -S DOCKER-USER | grep -q DROP"));
+    }
+
+    #[test]
+    fn boot_targets_and_the_prototype() {
+        assert!(boots(&["multi-user.target"]));
+        assert!(!boots(&["timers.target"]));
+        assert!(!boots(&[]));
+        assert!(is_serverstate("serverstate-watch.service"));
+        assert!(!is_serverstate("host-firewall.service"));
+    }
+
+    #[test]
+    fn stack_directories_of_a_loop() {
+        let inline =
+            "bash -c 'find /opt/services -type f -print0 | while read f; do cd \"$dir\" && docker compose up -d; done'";
+        assert_eq!(stack_dirs(inline), ["/opt/services"]);
+        assert_eq!(
+            stack_dirs("for d in /opt/services/*/; do (cd $d && docker compose up -d); done"),
+            ["/opt/services"]
+        );
+    }
 }

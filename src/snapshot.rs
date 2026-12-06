@@ -17,7 +17,7 @@ mod devbox;
 mod docker;
 mod etc;
 mod files;
-mod firewall;
+pub(crate) mod firewall;
 mod incus;
 mod meta;
 mod monitoring;

@@ -10,7 +10,6 @@ heal:traefik-config-guard  →  heal rule traefik-config-guard
 boot  →  boot.compose_up
   unit   /etc/systemd/system/homelab-services.service
   unit   /etc/systemd/system/yams.service
-  file   /opt/scripts/homelab-up.sh
 
 firewall  →  firewall
   unit   /etc/systemd/system/host-firewall.service
@@ -57,6 +56,9 @@ stale  →  nothing (stale copies and what `migrate.remove` names)
   file   /opt/scripts/disk-audit.sh
 
 serverstate  →  moi's state (snapshot, history, context)
+  unit   /etc/systemd/system/serverstate-snapshot.service
+  unit   /etc/systemd/system/serverstate-snapshot.timer
+  unit   /etc/systemd/system/serverstate-watch.service
   file   /etc/serverstate.conf
   file   /usr/local/bin/serverstate
   file   /usr/local/lib/serverstate

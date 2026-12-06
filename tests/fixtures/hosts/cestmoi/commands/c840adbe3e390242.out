@@ -5,3 +5,5 @@ server-backup.service                    static     enabled
 homelab-services.service                 enabled    enabled
 yams.service                             enabled    enabled
 cron.service                             enabled    enabled
+serverstate-snapshot.service             static     -
+serverstate-watch.service                enabled    enabled
