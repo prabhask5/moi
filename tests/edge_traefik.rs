@@ -24,7 +24,9 @@ fn server(test: &str) -> Arc<FixtureHost> {
 const DERIVED: &str = r#"public_urls = "traefik"
 paths = { "database.example.com" = "/auth/v1/health", "shortless.example.com" = "/api/health", "compiler.example.com" = "/healthz" }
 # on the LAN only, or not meant to be watched from outside
-exclude = ["dokploy.home", "jellyfin.home", "tv.example.com", "stellar.example.com"]
+exclude = ["dokploy.home", "jellyfin.home", "tv.example.com", "uptime.home", "stellar.example.com"]
+# served by the tunnel straight to Uptime Kuma, not by Traefik
+also = ["https://status.example.com/"]
 "#;
 
 fn use_traefik(host: &FixtureHost, extra: &str) {
@@ -190,7 +192,7 @@ fn exclude_paths_and_entrypoints_are_honoured() {
     let public = traefik::public(&routers, &[], &[], &how);
     // on `web` only: http; the books router on web counts, its websecure twin does not
     assert!(public.urls.contains(&"http://books.example.com/healthz".to_string()), "{:?}", public.urls);
-    assert!(public.urls.contains(&"http://status.example.com/".to_string()));
+    assert!(public.urls.contains(&"http://media.example.com/".to_string()), "{:?}", public.urls);
     assert!(!public.urls.iter().any(|u| u.contains("notes.example.com")));
     assert!(!public.urls.iter().any(|u| u.contains("database.example.com")), "websecure only");
 }

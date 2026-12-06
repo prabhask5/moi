@@ -133,6 +133,7 @@
       "custom": [],
       "default_interval": "5m",
       "edge": {
+        "also": [],
         "enabled": false,
         "entrypoints": [
           "web",

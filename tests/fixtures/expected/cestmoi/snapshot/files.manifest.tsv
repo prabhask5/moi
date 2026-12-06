@@ -10,7 +10,7 @@
 644	root	root	/etc/dokploy/traefik/dynamic/database.yml	694	ca3a73ff4b9590b9eb001acb6d4b2d495bab7f89cbfe36c5394261d596aa9e7b
 644	root	root	/etc/dokploy/traefik/dynamic/dokploy.yml	101	4215879c133ba278aae55c6c0a15dfcdd2b9ac1ccd2b2f619612775f9257ba12
 644	root	root	/etc/dokploy/traefik/dynamic/middlewares.yml	88	283577f607a718bae9cd0072b34eaef6e5536c4c825133ec540d9187367d8c18
-644	root	root	/etc/dokploy/traefik/dynamic/uptime-kuma.yml	523	34c7c2367f8d53ca92526a14485a60adb7b1f519e9075bd7eb4c69e596900db2
+644	root	root	/etc/dokploy/traefik/dynamic/uptime-kuma.yml	509	ebc5002e2f7145537542c3424c5a77128bf4c62d9ccd40aee07f902ea78cc28d
 644	root	root	/etc/dokploy/traefik/traefik.yml	620	447ac60c005ce9665320ebdaebb92019f52059859e62d50338c0bd0e21790f5d
 644	root	root	/etc/fstab	178	6304401bbfbcba122ce32c2bb7b8f1ba69abaa7378667bc1491524c16dab82fe
 644	root	root	/etc/group	163	7e80d6e84ce516f0142dea292779382a6bf89e1afbba9105121dbbd69c4b2a71
