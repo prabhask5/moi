@@ -451,6 +451,11 @@ fn firewall_stable_rules_drop_counters_docker_chains_and_bans() {
             "-A FORWARD -j DOCKER-USER",
             "-A DOCKER-USER -m comment --comment \"Intra-network container traffic\" -j RETURN",
             "-A DOCKER-USER -m comment --comment \"Swarm outbound Internet\" -j RETURN",
+            // the owner's bridge rules are kept: DOCKER-USER is not Docker's
+            "-A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT",
+            "-A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT",
+            "-A DOCKER-USER -i br-+ -o eno1 -m comment --comment \"Docker outbound Internet (all bridges)\" -j ACCEPT",
+            "-A DOCKER-USER -i docker0 -o eno1 -m comment --comment \"Docker default bridge outbound Internet\" -j ACCEPT",
             "-A DOCKER-USER -j DROP",
             "-A f2b-sshd -j RETURN",
             "COMMIT",

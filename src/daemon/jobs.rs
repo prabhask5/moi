@@ -223,6 +223,17 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
 }
 
 /// This boot's id, as the kernel gives it.
+/// The boot the server is in counts as dealt with: what `moi init` does before it starts the
+/// service, so that the daemon's first start (no boot of its own on record) does not take itself for a
+/// boot and load the firewall or start stacks the legacy setup still looks after.
+pub fn record_boot(host: &dyn crate::host::Host, db: &crate::state::db::Db) -> Result<(), Error> {
+    let Some(id) = boot_id(host) else { return Ok(()) };
+    db.conn()
+        .execute("INSERT INTO settings (key, value) VALUES ('daemon.boot_id', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [id])
+        .map(|_| ())
+        .map_err(|e| Error::Db(e.to_string()))
+}
+
 pub(crate) fn boot_id(host: &dyn crate::host::Host) -> Option<String> {
     host.read_to_string(std::path::Path::new("/proc/sys/kernel/random/boot_id"))
         .ok()

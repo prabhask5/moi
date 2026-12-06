@@ -1777,10 +1777,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         if !args.observe && !host.exists(Path::new(init::UNIT_PATH)) && init::binary(host.as_ref()).is_ok() {
             let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
             state.ensure(host.as_ref())?;
+            let db = state.open_db(host.as_ref())?;
             if !host.exists(&state.snapshot()) {
-                let db = state.open_db(host.as_ref())?;
                 crate::snapshot::capture(&host, &Arc::new(loaded.config.clone()), &state, &db, &loaded.masker)?;
             }
+            crate::daemon::record_boot(host.as_ref(), &db)?;
             let binary = init::install_service(host.as_ref())?;
             if !cli.json {
                 let _ = writeln!(out, "moi.service installed and started ({binary} daemon)");
@@ -1890,7 +1891,9 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     let db = state.open_db(host.as_ref())?;
     let config = Arc::new(loaded.config);
     let (report, _) = crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
-    // the service last: its first act is a check cycle, and it should find the snapshot there
+    // the service last: its first act is a check cycle, and it should find the snapshot there; this
+    // boot is on record first, so that the service's first start is not taken for one
+    crate::daemon::record_boot(host.as_ref(), &db)?;
     let service = if args.observe { None } else { Some(init::install_service(host.as_ref())?) };
     if cli.json {
         print_json(

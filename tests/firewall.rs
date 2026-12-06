@@ -142,9 +142,14 @@ fn apply_saves_what_was_there_and_touches_nothing_but_the_owned_chains() {
         [
             "iptables-save",
             "ip6tables-save",
+            // the live chains first: another tool's jumps in them are kept
+            "iptables -S INPUT",
+            "iptables -S DOCKER-USER",
             "iptables-restore --noflush",
             "iptables -S INPUT",
             "iptables -S DOCKER-USER",
+            "ip6tables -S INPUT",
+            "ip6tables -S DOCKER-USER",
             "ip6tables-restore --noflush",
             "ip6tables -S INPUT",
             "ip6tables -S DOCKER-USER"
@@ -558,4 +563,21 @@ fn real_iptables_replaces_only_the_owned_chains_and_all_or_nothing() {
     // and the full set on that machine creates the missing chain
     let (ok, out) = in_new_netns(&format!("iptables-restore --noflush < {d}/moi.rules\niptables -S DOCKER-USER"));
     assert!(ok && out.contains("-N DOCKER-USER") && out.contains("-A DOCKER-USER -j DROP"), "{out}");
+}
+
+#[test]
+fn another_tools_jump_in_an_owned_chain_survives_an_apply() {
+    // fail2ban put its jump into INPUT; it adds it again only when it restarts
+    let s = server("firewall-f2b");
+    let jump = "-A INPUT -p tcp -m multiport --dports 22 -j f2b-sshd";
+    s.fixture.add_command("iptables -S INPUT", 0, &format!("-P INPUT DROP\n{jump}\n-A INPUT -i lo -j ACCEPT\n"));
+    let (code, out) = s.moi(&["firewall", "apply"]);
+    assert_eq!(code, 0, "{out}");
+    let input = &s.restored("iptables")[0];
+    // first, as fail2ban inserts it, then moi's rules as the file has them
+    assert!(
+        input.starts_with(&format!("*filter\n:DOCKER-USER - [0:0]\n-F INPUT\n{jump}\n-A INPUT -i lo -j ACCEPT\n")),
+        "{input}"
+    );
+    assert_eq!(input.matches("f2b-sshd").count(), 1);
 }

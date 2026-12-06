@@ -236,7 +236,7 @@ fn the_firewall_is_safe_when_a_unit_reapplies_it_and_a_gap_when_nothing_does() {
     s.config(|t| t.replace("[firewall]\nmanage = true", "[firewall]\nmanage = false"));
     let audit = s.audit();
     assert!(
-        has(&audit, "reboot", Level::Ok, "6 custom iptables rules are re-applied at boot by host-firewall.service"),
+        has(&audit, "reboot", Level::Ok, "10 custom iptables rules are re-applied at boot by host-firewall.service"),
         "{:#?}",
         texts(&audit, "reboot", Level::Ok)
     );
@@ -246,7 +246,12 @@ fn the_firewall_is_safe_when_a_unit_reapplies_it_and_a_gap_when_nothing_does() {
         out.lines().filter(|l| !l.starts_with("host-firewall.service")).map(|l| format!("{l}\n")).collect()
     });
     let audit = s.audit();
-    assert!(has(&audit, "reboot", Level::Gap, "6 custom iptables rules are live but nothing saves or re-applies them"));
+    assert!(has(
+        &audit,
+        "reboot",
+        Level::Gap,
+        "10 custom iptables rules are live but nothing saves or re-applies them"
+    ));
     assert!(audit.markdown(1).contains("filter -A DOCKER-USER -j DROP"));
 
     // iptables-persistent with a complete rules file is fine; with a rule missing it says which

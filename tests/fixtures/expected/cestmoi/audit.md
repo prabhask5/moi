@@ -4,7 +4,7 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 ## Would it survive a reboot?
 - ✓ service **ssh.service** is disabled but started on demand by ssh.socket
 - ✓ `/var/lib/incus/storage-pools/default` (a loop image) is mounted at boot by incus-startup.service
-- ✓ 6 custom firewall rules: chains INPUT, DOCKER-USER are applied at boot by moi (`firewall.manage`)
+- ✓ 10 custom firewall rules: chains INPUT, DOCKER-USER are applied at boot by moi (`firewall.manage`)
 - ✓ docker.service is enabled
 - docker.service drop-in `10-boot-order.conf`: After=host-firewall.service
 - docker.service drop-in `storage.conf`: Environment=DOCKER_TMPDIR=/mnt/storage/docker-tmp

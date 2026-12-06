@@ -482,6 +482,10 @@ Active managers: none detected (raw iptables / Docker only) — the owned chains
 -A FORWARD -j DOCKER-USER
 -A DOCKER-USER -m comment --comment "Intra-network container traffic" -j RETURN
 -A DOCKER-USER -m comment --comment "Swarm outbound Internet" -j RETURN
+-A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT
+-A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT
+-A DOCKER-USER -i br-+ -o eno1 -m comment --comment "Docker outbound Internet (all bridges)" -j ACCEPT
+-A DOCKER-USER -i docker0 -o eno1 -m comment --comment "Docker default bridge outbound Internet" -j ACCEPT
 -A DOCKER-USER -j DROP
 ```
 _Custom DOCKER-USER rules exist: they filter traffic to published container ports._
@@ -643,7 +647,7 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 ### Would it survive a reboot?
 - ✓ service **ssh.service** is disabled but started on demand by ssh.socket
 - ✓ `/var/lib/incus/storage-pools/default` (a loop image) is mounted at boot by incus-startup.service
-- ✓ 6 custom firewall rules: chains INPUT, DOCKER-USER are applied at boot by moi (`firewall.manage`)
+- ✓ 10 custom firewall rules: chains INPUT, DOCKER-USER are applied at boot by moi (`firewall.manage`)
 - ✓ docker.service is enabled
 - docker.service drop-in `10-boot-order.conf`: After=host-firewall.service
 - docker.service drop-in `storage.conf`: Environment=DOCKER_TMPDIR=/mnt/storage/docker-tmp
