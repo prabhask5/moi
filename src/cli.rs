@@ -618,13 +618,22 @@ pub enum ConfigCommand {
 }
 
 /// Parse arguments and run the command. Returns the process exit code.
+///
+/// A command that needs root, started by another user, is started again through sudo
+/// ([`crate::elevate`]); this process then only waits for it and passes its exit code on.
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    let result = select_host().and_then(|host| dispatch(&cli, host, &mut out));
+    let result = select_host().and_then(|host| match elevate(&cli, host.as_ref())? {
+        crate::elevate::Decision::Run => dispatch(&cli, host, &mut out).map(|()| ExitCode::SUCCESS),
+        crate::elevate::Decision::Sudo(cmd) => {
+            let code = host.run_interactive(&cmd).map_err(|e| Error::host("cannot start sudo", e))?;
+            Ok(ExitCode::from(u8::try_from(code).unwrap_or(2)))
+        }
+    });
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             report_error(&cli, &e, &mut out);
             ExitCode::from(e.exit_code())
@@ -632,11 +641,20 @@ pub fn run() -> ExitCode {
     }
 }
 
+/// The process's own facts [`crate::elevate::decide`] needs: this binary, the arguments as given, and
+/// the names of the variables set (part of argument parsing: see [`select_host`]).
+fn elevate(cli: &Cli, host: &dyn Host) -> Result<crate::elevate::Decision, Error> {
+    let exe = std::env::current_exe().map_err(|e| Error::host("cannot find moi's own binary", e))?;
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let env: Vec<String> = std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).collect();
+    crate::elevate::decide(host, cli, &exe, &args, &env)
+}
+
 /// The machine to act on: the real one, or — when `MOI_ROOT` names a fixture directory
 /// (`tests/fixtures/hosts/<name>`) — a fake one that never runs a command or touches the real system.
 /// Its writes go to `MOI_ROOT_OVERLAY` if set and are refused otherwise.
 ///
-/// This and argument parsing are the only places that read the process environment directly;
+/// This, [`elevate`] and argument parsing are the only places that read the process environment directly;
 /// everything after goes through the host.
 fn select_host() -> Result<Arc<dyn Host>, Error> {
     let Some(root) = std::env::var_os("MOI_ROOT") else { return Ok(Arc::new(RealHost::new())) };
