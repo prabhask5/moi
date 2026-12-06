@@ -128,7 +128,11 @@ report_cooldown = "[auto-restart already tried in the last 30 min, needs a look]
 [boot]
 wait_for_mounts = ["/mnt/storage"]
 compose_up = ["/opt/services/**", "/opt/yams"]
-verify_after = "4m"
+verify_after = "4m"        # replaces homelab-selfcheck.timer
+reach = [
+  { name = "supabase containers reach db", network = "supabase_default", host = "db", port = 5432 },
+  { name = "apps can reach supabase pooler", network = "dokploy-network", host = "supabase-pooler", port = 5432 },
+]
 
 # ------------------------------------------------------------------ firewall (replaces host-firewall.service)
 [firewall]

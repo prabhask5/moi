@@ -82,6 +82,7 @@ max_storage = "8GB"
 
 [boot]
 compose_up = []
+reach = []
 verify_after = "4m"
 wait_for_mounts = []
 

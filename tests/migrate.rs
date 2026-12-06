@@ -89,6 +89,7 @@ fn plan_as_json_lists_items_with_their_legacy_pieces() {
             "heal:traefik-config-guard",
             "boot",
             "firewall",
+            "verify",
             "backup",
             "resources",
             "services",

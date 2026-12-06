@@ -445,7 +445,7 @@ Kuma database: `/opt/services/monitoring/uptime-kuma/data/kuma.db` — 21 monito
 | /opt/scripts/backup.sh | uptime-kuma-push | …0004 | /etc/systemd/system/server-backup.service: ExecStart=/usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh |
 | /opt/scripts/backup.sh.bak | uptime-kuma-push | …pTok | (not scheduled by cron or systemd) |
 | /opt/scripts/resource-check.sh | uptime-kuma-push | …ok01 | /etc/cron.d/resource-check: */5 * * * * root flock -n /run/resource-check.lock /opt/scripts/resource-check.sh 2>&1 \| systemd-cat -t resource-check |
-| /opt/scripts/service-check.sh | uptime-kuma-push | …k002 | /etc/cron.d/service-check: */5 * * * * root flock -n /run/service-check.lock /opt/scripts/service-check.sh 2>&1 \| systemd-cat -t service-check; /etc/systemd/system/homelab-selfcheck.service: ExecStart… |
+| /opt/scripts/service-check.sh | uptime-kuma-push | …k002 | /etc/cron.d/service-check: */5 * * * * root flock -n /run/service-check.lock /opt/scripts/service-check.sh 2>&1 \| systemd-cat -t service-check |
 | /opt/scripts/storage-check.sh | uptime-kuma-push | …0003 | /etc/cron.d/storage-check: */5 * * * * root flock -n /run/storage-check.lock /opt/scripts/storage-check.sh 2>&1 \| systemd-cat -t storage-check |
 | /opt/services/ddns/.env | uptime-kuma-push | …sh01 | (not scheduled by cron or systemd) |
 | container ddns | uptime-kuma-push | …sh01 | env UPTIMEKUMA |
@@ -502,7 +502,7 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 | Timer | Origin | Schedule | Runs |
 |---|---|---|---|
 | server-backup.timer | custom | OnCalendar=*-*-* 03:30:00 | /usr/bin/flock -n /run/server-backup.lock /opt/scripts/backup.sh |
-| homelab-selfcheck.timer | custom | OnBootSec=4min | /opt/scripts/service-check.sh |
+| homelab-selfcheck.timer | custom | OnBootSec=4min | /usr/local/sbin/homelab-selfcheck |
 | apt-daily.timer | package |  |  |
 
 ## Services (systemd)
@@ -511,8 +511,8 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 - drop-in `/etc/systemd/system/docker.service.d/10-boot-order.conf`
 - drop-in `/etc/systemd/system/docker.service.d/storage.conf`
 - drop-in `/etc/systemd/system/docker.service.d/wait-for-storage.conf`
-- **homelab-selfcheck.service** (not enabled) — Post-boot self-check
-  - ExecStart: `/opt/scripts/service-check.sh`
+- **homelab-selfcheck.service** (not enabled) — Homelab post-boot self-check
+  - ExecStart: `/usr/local/sbin/homelab-selfcheck`
 - **homelab-selfcheck.timer** (enabled) — Run homelab self-check 4 minutes after boot
   - OnBootSec: `4min`
 - **homelab-services.service** (enabled) — Homelab Docker Services
@@ -550,11 +550,12 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 | /opt/scripts/disk-audit.sh | disk-audit.sh — map every running container's mounts to SSD / HDD / RAM and flag likely mistakes. Read-only: it changes nothing. Run with: sudo bash disk-audit.sh |  | docker | 87 |
 | /opt/scripts/offsite-backup.sh | offsite-backup.sh: encrypted, deduplicated copy of tonight's backup to Cloudflare R2 (restic). Called by backup.sh after the local backup:  offsite-backup.sh <tonight's backup dir> <config dir>... Sta… |  | backup/sync, docker | 109 |
 | /opt/scripts/resource-check.sh | cestmoi resource check -> one Uptime Kuma push monitor ("Server Resources"). Run every 5 min by cron as root. Reads the kernel directly (works even if Glances is down). Checks (sustained, so short spi… | cron (/etc/cron.d/resource-check, */5 * * * *) | docker | 95 |
-| /opt/scripts/service-check.sh | cestmoi service check -> one Uptime Kuma push monitor ("cestmoi: services"). Run every 5 min by cron as root. Storage checks live in storage-check.sh. Checks: | cron (/etc/cron.d/service-check, */5 * * * *), homelab-selfcheck.service | docker | 230 |
+| /opt/scripts/service-check.sh | cestmoi service check -> one Uptime Kuma push monitor ("cestmoi: services"). Run every 5 min by cron as root. Storage checks live in storage-check.sh. Checks: | cron (/etc/cron.d/service-check, */5 * * * *) | docker | 230 |
 | /opt/scripts/storage-check.sh | cestmoi storage check -> one Uptime Kuma push monitor ("cestmoi: storage"). Run every 5 min by cron as root (smartctl and the kernel log need root). Checks: | cron (/etc/cron.d/storage-check, */5 * * * *) |  | 94 |
 | /opt/scripts/traefik-config-guard.py |  | traefik-config-guard.service | docker | 37 |
 | /opt/scripts/traefik-homelab.sh | Keeps dokploy-traefik attached to the "homelab" network. Dokploy (re)creates Traefik with only its own network; this reattaches it within ~1s. | traefik-homelab.service | docker | 11 |
 | /usr/local/bin/serverstate | serverstate prototype (replaced by moi). On the server this is the whole tool; the lines below are its restore code as it stands there (`serverstate restore`), which mentions loading firewall rules an… | serverstate-snapshot.service, serverstate-watch.service | docker | 9 |
+| /usr/local/sbin/homelab-selfcheck | Post-boot health check. Results in /var/log/homelab-selfcheck.log and the journal. | homelab-selfcheck.service | docker | 18 |
 | /usr/local/sbin/host-firewall | Applies ONLY our own rules (INPUT + DOCKER-USER). Docker manages every other chain. To change rules: edit /etc/host-firewall/rules4.txt (and rules6.txt), then: sudo systemctl restart host-firewall | host-firewall.service |  | 19 |
 
 ## Installed software

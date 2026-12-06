@@ -1,0 +1,18 @@
+#!/bin/bash
+# Post-boot health check. Results in /var/log/homelab-selfcheck.log and the journal.
+exec > >(tee -a /var/log/homelab-selfcheck.log) 2>&1
+fail=0
+echo "=== $(date '+%F %T') | kernel $(uname -r)"
+for br in $(iptables-save 2>/dev/null | grep -oE 'br-[0-9a-f]{12}' | sort -u); do
+  ip link show "$br" >/dev/null 2>&1 || { echo "FAIL firewall rule references missing bridge $br (stale rules)"; fail=1; }
+done
+n=$(iptables -S DOCKER-USER | grep -c '^-A' || true)
+if [ "$n" -gt 1 ] && iptables -S DOCKER-USER | tail -1 | grep -q -- '-j DROP'; then echo "OK   firewall rules loaded ($n DOCKER-USER rules)"; else echo "FAIL firewall rules missing"; fail=1; fi
+if docker run --rm --network supabase_default busybox nc -z -w 3 db 5432 >/dev/null 2>&1; then echo "OK   supabase containers reach db"; else echo "FAIL supabase containers cannot reach db"; fail=1; fi
+if docker run --rm --network dokploy-network busybox nc -z -w 3 supabase-pooler 5432 >/dev/null 2>&1; then echo "OK   apps can reach supabase pooler"; else echo "FAIL apps cannot reach supabase pooler"; fail=1; fi
+bad=$(docker ps --filter health=unhealthy --format '{{.Names}}' | tr '\n' ' ')
+[ -z "$bad" ] && echo "OK   no unhealthy containers" || { echo "FAIL unhealthy: $bad"; fail=1; }
+svc=$(docker service ls --format '{{.Name}} {{.Replicas}}' | awk '{split($2,a,"/"); if (a[1]!=a[2]) print $1" "$2}' | tr '\n' ' ')
+[ -z "$svc" ] && echo "OK   all Dokploy/swarm services running" || { echo "FAIL swarm services down: $svc"; fail=1; }
+[ $fail -eq 0 ] && echo "RESULT: ALL GOOD" || echo "RESULT: PROBLEMS FOUND"
+exit $fail

@@ -232,10 +232,7 @@ fn the_view_reads_jobs_units_and_callers_from_a_snapshot() {
         view.unit_info("/etc/systemd/system/host-firewall.service")["Description"],
         ["Host firewall (own rules only; Docker manages its own)"]
     );
-    assert_eq!(
-        view.callers("/opt/scripts/service-check.sh"),
-        ["cron (/etc/cron.d/service-check, */5 * * * *)", "homelab-selfcheck.service"]
-    );
+    assert_eq!(view.callers("/opt/scripts/service-check.sh"), ["cron (/etc/cron.d/service-check, */5 * * * *)"]);
     assert_eq!(view.callers("/opt/scripts/backup.sh.bak"), Vec::<String>::new());
     assert_eq!(view.incus_instances(), ["devbox"]);
     assert_eq!(view.container_states()["jellyfin"], "running");

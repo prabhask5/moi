@@ -544,7 +544,8 @@ fn every_adopted_value_says_where_it_came_from() {
         "  { device = \"/dev/sda\", type = \"sat\", temp_max = 55 },        # DISKS in /opt/scripts/storage-check.sh",
         "network = \"homelab\"        # the network /opt/scripts/service-check.sh reaches containers on",
         "schedule = \"03:30\"        # OnCalendar of server-backup.timer",
-        "verify_after = \"4m\"        # OnBootSec of homelab-selfcheck.timer",
+        "verify_after = \"4m\"        # OnBootSec of homelab-selfcheck.timer, which runs /usr/local/sbin/homelab-selfcheck once after boot",
+        "  { name = \"supabase containers reach db\", network = \"supabase_default\", host = \"db\", port = 5432 },",
         "manage = true        # host-firewall.service loads rules at boot",
         "url = \"http://uptime.home\"        # the address the legacy scripts push to",
         "notifications = [\"Email\"]        # what the monitors of the legacy scripts notify",
@@ -596,6 +597,7 @@ fn the_adopted_configuration_is_the_hand_written_one() {
     // start /opt/services/old-wiki, a stack that only exists on disk)
     assert_eq!(generated.boot.wait_for_mounts, hand.boot.wait_for_mounts);
     assert_eq!(generated.boot.verify_after, hand.boot.verify_after);
+    assert_eq!(generated.boot.reach, hand.boot.reach);
     assert_eq!(generated.boot.compose_up.len(), 13);
     assert!(!generated.boot.compose_up.iter().any(|p| p.contains("old-wiki")));
     // in systemd's order: homelab-services.service runs `After=yams.service`
@@ -807,7 +809,8 @@ fn the_server_s_own_units_are_read_as_they_are() {
         "action = { run = \"/etc/moi/hooks/traefik-config-guard.py\" }        # a copy of /opt/scripts/traefik-config-guard.py",
         // the stacks: an inline loop over /opt/services after yams.service, as systemd orders them
         "# running now, in the order yams.service and homelab-services.service start them",
-        "verify_after = \"4m\"        # OnBootSec of homelab-selfcheck.timer",
+        "verify_after = \"4m\"        # OnBootSec of homelab-selfcheck.timer, which runs /usr/local/sbin/homelab-selfcheck once after boot",
+        "  { name = \"supabase containers reach db\", network = \"supabase_default\", host = \"db\", port = 5432 },",
         // the firewall: the unit that runs at boot, not serverstate's
         "manage = true        # host-firewall.service loads rules at boot",
         "url = \"http://uptime.home\"        # the address the legacy scripts push to",
