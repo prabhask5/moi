@@ -804,10 +804,10 @@ fn edge(host: &Arc<dyn Host>, legacy: &Legacy, pushers: &[Pusher], containers: &
             lines
                 .push(format!("exclude = {}        # routed by Traefik, not in EDGE_PUBLIC in {from}", list(&exclude)));
         }
-        for (h, _) in listed.iter().filter(|(h, _)| !routed.contains(*h)) {
-            adoption.decide.push(format!(
-                "checks.edge: {h} is in EDGE_PUBLIC in {from} and no Traefik router serves it: add `public_urls` entries by hand or drop it"
-            ));
+        // probed today and served by something other than Traefik: still probed, as the script did
+        let also: Vec<String> = public.iter().filter(|u| !routed.contains(&host_of(u).0)).cloned().collect();
+        if !also.is_empty() {
+            lines.push(format!("also = {}        # in EDGE_PUBLIC in {from}, served outside Traefik", list(&also)));
         }
     } else if !public.is_empty() {
         lines.push(format!("public_urls = {}        # EDGE_PUBLIC in {from}", list(&public)));
