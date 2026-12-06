@@ -58,6 +58,8 @@ sudo moi init
 
 Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`, default `secrets.toml` next to the config), `--json`, `--quiet`.
 
+Every command needs root except `completions` and `config path`. Typed without `sudo`, moi starts itself again through `sudo` with the same arguments, so sudo asks for your password and the command runs as if you had typed `sudo moi …`. `MOI_CONFIG`, `MOI_SECRETS` and `MOI_SECRET_*` go along; `MOI_NO_SUDO=1` turns this off.
+
 Exit codes: `0` ok · `1` problems found · `2` error.
 
 ## Quickstart

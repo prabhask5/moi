@@ -43,6 +43,7 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | Module | Responsibility |
 |---|---|
 | `cli` | clap definitions, output formatting (human / `--json`), exit codes |
+| `elevate` | Running as root without typing `sudo`: which commands need it, and the `sudo` command line that starts moi again (§ Security) |
 | `config` | `moi.toml` + `secrets.toml` schema (serde), defaults, validation, `secret:NAME` references |
 | `host` | **All system access**: files under a root prefix, `/proc`, `/sys`, commands, time, sockets, DNS, inotify, sd_notify. `RealHost` and `FixtureHost` (tests). Nothing else touches the OS directly |
 | `docker` | Docker Engine API over the unix socket (containers, networks, volumes, services/swarm, events, exec, logs): a small blocking HTTP/1.1 client on a connection from `Host`, payloads as JSON values. No `docker` CLI, no HTTP crate |
@@ -577,6 +578,12 @@ Code: `budgets.toml`, `scripts/budgets.sh`, `src/daemon.rs` (`Work::limit`), `sr
 moi runs as root and holds the keys to the server's backups and monitoring.
 
 **Secrets.** Only in `/etc/moi/secrets.toml` (0600 root; refused if group or others have any access) or `MOI_SECRET_<NAME>` in the environment. Never in `moi.toml`, logs, the journal, CONTEXT.md, `--json`, panic messages or commit messages. Credentials are held in a type (`config::Secret`) whose debug and serialized forms are `***`; every value loaded from `secrets.toml` or a resolved `MOI_SECRET_*` is masked wherever it appears in logs and output, and `redact` is applied to every string that leaves the process except a push to its own endpoint.
+
+**Running as root** (`src/elevate.rs`). Every command but `completions`, `config path` and `man` reads or changes root's files, so one run by another user is started again as `sudo --preserve-env=<names> -- <this binary> <the same arguments>`, and the first process only waits and passes the exit code on. sudo asks for the password at the terminal and fails at once when there is none, so nothing hangs.
+- Only moi's own variables go along, by name (`MOI_CONFIG`, `MOI_SECRETS`, `MOI_SECRET_*`): their values never reach a command line, and nothing else of the user's environment reaches root. A sudoers rule that allows the command (`ALL` implies `SETENV`) lets them through.
+- Not elevated: root; `MOI_NO_SUDO` set to anything but `0` (the command then fails on the first file it cannot read, as before); a fixture machine (`MOI_ROOT`), which is not this machine. No sudo at all: `needs root: run it as root (there is no sudo on this machine)`, exit 2.
+- The moi that sudo starts carries `MOI_ELEVATED=1`; if it still is not root (a sudo rule with another target user), it refuses instead of asking again.
+- *Why a child and not `exec`:* `Host::run_interactive` already runs a command attached to the terminal, so no new kind of OS access is needed, and the whole decision is testable against a fixture host (`tests/elevate.rs`). The cost is one waiting process for the length of the command.
 
 **State dir.** `/var/lib/moi` is 0700 root (enforced on open): it holds copies of `/etc/shadow`, `.env` files and SSH keys. Off-site it is protected by restic's encryption.
 
