@@ -60,7 +60,9 @@ pub fn stable_rules(raw: &str) -> String {
             _ => line,
         };
         let docker_generated = line.contains("DOCKER") && !line.contains("DOCKER-USER");
-        let bridge = line.contains("docker0") || line.contains("docker_gwbridge") || has_bridge_id(line);
+        // Docker's bridge rules live in its own chains and FORWARD; the owner's chains keep theirs
+        let owners = matches!(line.split_whitespace().nth(1), Some("INPUT" | "OUTPUT" | "DOCKER-USER"));
+        let bridge = !owners && (line.contains("docker0") || line.contains("docker_gwbridge") || has_bridge_id(line));
         let ban = line.starts_with("-A f2b-") && line.split_whitespace().nth(2) == Some("-s");
         if !(docker_generated || bridge || ban) {
             out.push(line);

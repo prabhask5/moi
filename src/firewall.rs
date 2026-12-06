@@ -57,6 +57,42 @@ impl Family {
 }
 
 /// Whether a chain exists without Docker having to create it.
+/// A target that ends a rule's work here, not a jump into another chain.
+pub fn standard_target(jump: &str) -> bool {
+    matches!(
+        jump,
+        "" | "ACCEPT" | "DROP" | "REJECT" | "RETURN" | "LOG" | "NFLOG" | "MARK" | "CONNMARK" | "TCPMSS" | "CT"
+    )
+}
+
+/// The live rules of these chains that jump into a chain of another tool (fail2ban's `f2b-…`,
+/// CrowdSec's, anyone's but moi's and Docker's): kept in front when moi replaces the chain, because
+/// that tool added them and will not add them again until it restarts.
+pub fn others_jumps(host: &dyn Host, family: Family, chains: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for chain in chains {
+        let Ok(listed) = host.run(&Cmd::new(family.tool()).args(["-S", chain.as_str()]).timeout(TOOL_TIMEOUT)) else {
+            continue;
+        };
+        if listed.status != 0 {
+            continue;
+        }
+        for line in listed.stdout_str().lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let jump =
+                words.iter().position(|w| *w == "-j").and_then(|i| words.get(i + 1)).copied().unwrap_or_default();
+            if words.first() == Some(&"-A")
+                && !standard_target(jump)
+                && !jump.starts_with("DOCKER")
+                && !chains.iter().any(|c| c == jump)
+            {
+                out.push(line.to_string());
+            }
+        }
+    }
+    out
+}
+
 pub fn builtin(chain: &str) -> bool {
     BUILTIN.contains(&chain)
 }
@@ -194,7 +230,11 @@ pub struct Applied {
 /// Replace these owned chains of a family with the rules from its file.
 pub fn apply(host: &dyn Host, config: &Config, db: &Db, family: Family, chains: &[String]) -> Result<Applied, Error> {
     let rules = rules(host, config, family)?;
-    let input = restore_input(chains, &rules);
+    // another tool's jumps first, as that tool put them (`-I … 1`), then moi's rules
+    let mut with_theirs = others_jumps(host, family, chains);
+    with_theirs.retain(|jump| !rules.contains(jump));
+    with_theirs.extend(rules.iter().cloned());
+    let input = restore_input(chains, &with_theirs);
     let tool = format!("{}-restore", family.tool());
     let out = host
         .run(&Cmd::new(&tool).arg("--noflush").stdin(input.into_bytes()).timeout(TOOL_TIMEOUT))
