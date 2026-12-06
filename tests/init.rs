@@ -580,7 +580,10 @@ fn the_adopted_configuration_is_the_hand_written_one() {
     let mut listed = h.public_urls.list().to_vec();
     listed.sort();
     assert_eq!(derived, listed);
-    (g.public_urls, g.paths, g.exclude) = (h.public_urls.clone(), h.paths.clone(), h.exclude.clone());
+    // status is served outside Traefik (by the tunnel): kept as `also`, as the script probed it
+    assert_eq!(g.also, ["https://status.example.com/"]);
+    (g.public_urls, g.paths, g.exclude, g.also) =
+        (h.public_urls.clone(), h.paths.clone(), h.exclude.clone(), h.also.clone());
     assert_eq!(g, h);
     // the heal rules, named after the units they replace; the VPN rule had no unit
     let mut heal = generated.heal.clone();

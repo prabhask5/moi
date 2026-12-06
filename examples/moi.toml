@@ -140,6 +140,7 @@ default_interval = "5m"
 [checks.backup]
 
 [checks.edge]
+also = []
 enabled = false
 entrypoints = [
     "web",

@@ -691,6 +691,9 @@ pub struct EdgeCheck {
     pub paths: BTreeMap<String, String>,
     /// With `public_urls = "traefik"`: hosts left out.
     pub exclude: Vec<String>,
+    /// With `public_urls = "traefik"`: URLs probed as well, served outside Traefik (a Cloudflare
+    /// page, a tunnel straight to a container, another host).
+    pub also: Vec<String>,
     /// `2xx`-style classes or exact codes.
     pub ok_status: Vec<String>,
     pub public_retry_after: Dur,
@@ -722,6 +725,7 @@ impl EdgeCheck {
                 })
                 .collect(),
             exclude: t.strings_or(cx, "exclude", &[]).into_iter().map(|h| h.to_ascii_lowercase()).collect(),
+            also: t.checked_list(cx, "also", &[], http_url),
             ok_status: t.checked_list(cx, "ok_status", &["2xx", "3xx", "401"], |s| {
                 let b = s.as_bytes();
                 let class = b.len() == 3 && (b'1'..=b'5').contains(&b[0]) && &s[1..] == "xx";

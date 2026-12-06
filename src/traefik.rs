@@ -365,7 +365,14 @@ pub fn derive(host: &Arc<dyn Host>, docker: &Docker, edge: &EdgeCheck) -> Public
     let containers = docker.containers(true).unwrap_or_default();
     let services = docker.services().unwrap_or_default();
     let how = Derive { entrypoints: &edge.entrypoints, paths: &edge.paths, exclude: &edge.exclude };
-    public(&routers, &containers, &services, &how)
+    let mut found = public(&routers, &containers, &services, &how);
+    // served outside Traefik, probed all the same (`also`)
+    for url in &edge.also {
+        if !found.urls.contains(url) {
+            found.urls.push(url.clone());
+        }
+    }
+    found
 }
 
 /// `paused: a, b (0 replicas), c (stopped)`: hosts grouped by reason, in host order.
