@@ -69,6 +69,18 @@ pub struct Record {
     pub wrote_config: bool,
     pub secret_added: bool,
     pub undone: bool,
+    /// The tunnel of moi's that carries SSH (`Plan::own`): its id, and whether this `up` created it.
+    #[serde(default)]
+    pub own_tunnel: Option<(String, bool)>,
+    /// The server's tunnel, when SSH moved off it.
+    #[serde(default)]
+    pub shared_tunnel: Option<String>,
+    /// The rule for the hostname taken off the server's tunnel.
+    #[serde(default)]
+    pub removed_rule: Option<Value>,
+    /// The CNAME pointed at the own tunnel: zone, record id, the target it had.
+    #[serde(default)]
+    pub repointed: Option<(String, String, String)>,
 }
 
 #[derive(Debug)]
@@ -176,14 +188,48 @@ pub fn handshake(host: &Arc<dyn Host>, hostname: &str) -> Result<u64, crate::net
 /// Each change is in the record before it is made. Returns what was done, in words.
 pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
-    let Some(tunnel) = &plan.tunnel else { return Ok(Vec::new()) };
+    let Some(shared) = &plan.tunnel else { return Ok(Vec::new()) };
     let settings = &plan.settings;
     let mut record = load(host, archive).unwrap_or_default();
     record.hostname.clone_from(&settings.hostname);
-    record.account.clone_from(&tunnel.account);
+    record.account.clone_from(&shared.account);
+    let mut done = Vec::new();
+    // SSH on a tunnel of moi's: made (or found again) first, its token stored before anything runs it
+    let own_tunnel = match &plan.own {
+        None => None,
+        Some(own) => {
+            let api = cx.api(settings)?;
+            let found = match &own.id {
+                Some(id) => Some(id.clone()),
+                None => {
+                    api.find_tunnel(&shared.account, &own.name).map_err(|e| format!("cannot list the tunnels: {e}"))?
+                }
+            };
+            let (id, created) = match found {
+                Some(id) => (id, false),
+                None => {
+                    let id = api
+                        .create_tunnel(&shared.account, &own.name)
+                        .map_err(|e| format!("cannot create the tunnel {}: {e}", own.name))?;
+                    (id, true)
+                }
+            };
+            record.own_tunnel = Some((id.clone(), created));
+            record.shared_tunnel = Some(shared.id.clone());
+            save(host, archive, &record)?;
+            if created {
+                done.push(format!("tunnel {} ({id}) created for SSH", own.name));
+            }
+            let token = api
+                .tunnel_token(&shared.account, &id)
+                .map_err(|e| format!("cannot read the token of {}: {e}", own.name))?;
+            store_token(cx, &token, &mut record, archive)?;
+            Some(Tunnel { account: shared.account.clone(), id, token: Some(token), source: cloudflare::Source::Config })
+        }
+    };
+    let tunnel = own_tunnel.as_ref().unwrap_or(shared);
     record.tunnel.clone_from(&tunnel.id);
     save(host, archive, &record)?;
-    let mut done = Vec::new();
 
     // 3. the connector
     if plan.install_binary {
@@ -333,6 +379,33 @@ pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, St
         save(host, archive, &record)?;
         done.push(format!("CNAME {} → {}", settings.hostname, tunnel.target()));
     }
+    if let Some(own) = &plan.own {
+        let api = cx.api(settings)?;
+        if let Some(id) = &own.repoint {
+            let zone = plan.zone.clone().unwrap_or_default().0;
+            record.repointed = Some((zone.clone(), id.clone(), shared.target()));
+            save(host, archive, &record)?;
+            api.patch_record(&zone, id, &serde_json::json!({ "content": tunnel.target() }))
+                .map_err(|e| format!("cannot point the DNS record at {}: {e}", own.name))?;
+            done.push(format!("CNAME {} now → {} ({})", settings.hostname, tunnel.target(), own.name));
+        }
+        // last: the old way stays until the new one answers for the name
+        if own.remove_rule {
+            let mut config = api
+                .configuration(shared)
+                .map_err(|e| format!("cannot read the configuration of {}: {e}", shared.id))?;
+            let mut rules = config["ingress"].as_array().cloned().unwrap_or_default();
+            if let Some(rule) = rules.iter().find(|r| r["hostname"] == settings.hostname.as_str()).cloned() {
+                record.removed_rule = Some(rule);
+                save(host, archive, &record)?;
+                rules.retain(|r| r["hostname"] != settings.hostname.as_str());
+                config["ingress"] = Value::Array(rules);
+                api.put_configuration(shared, &config)
+                    .map_err(|e| format!("cannot change the ingress of {}: {e}", shared.id))?;
+                done.push(format!("the rule for {} is off {} (its other rules stay)", settings.hostname, shared.id));
+            }
+        }
+    }
     Ok(done)
 }
 
@@ -343,27 +416,15 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<Str
     let mut record = load(host, archive).unwrap_or_default();
     let mut done = Vec::new();
     let paths = &cx.loaded.paths;
-    // the token found on the machine becomes a secret, so that a rebuild has it
-    let token = plan.tunnel.as_ref().and_then(|t| t.token.clone());
-    let have_secret = crate::config::secret_named(host, paths, super::TUNNEL_TOKEN_SECRET).is_some();
-    if let (Some(token), false) = (&token, have_secret) {
-        let mut text = host.read_to_string(&paths.secrets).unwrap_or_default();
-        if !text.lines().any(|l| l.trim() == "[secrets]") {
-            text.push_str("[secrets]\n");
-        } else if !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str(&format!(
-            "{} = {}\n",
-            super::TUNNEL_TOKEN_SECRET,
-            toml::Value::String(token.expose().to_string())
-        ));
-        record.secret_added = true;
-        save(host, archive, &record)?;
-        host.write(&paths.secrets, text.as_bytes(), 0o600)
-            .map_err(|e| format!("cannot write {}: {e}", paths.secrets.display()))?;
+    // the token found on the machine becomes a secret, so that a rebuild has it (the own tunnel's
+    // token was stored when the tunnel was set up)
+    let token = if plan.own.is_some() { None } else { plan.tunnel.as_ref().and_then(|t| t.token.clone()) };
+    if let Some(token) = &token
+        && store_token(cx, token, &mut record, archive)?
+    {
         done.push(format!("the tunnel's token is in {} as {}", paths.secrets.display(), super::TUNNEL_TOKEN_SECRET));
     }
+    let token = token.or_else(|| plan.own.as_ref().map(|_| Secret::new(String::new())));
     if !settings.recorded {
         let config_path = paths.config.to_string_lossy().into_owned();
         keep_file(host, archive, &config_path)?;
@@ -400,6 +461,28 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<Str
         done.push(format!("[ssh] written to {config_path}"));
     }
     Ok(done)
+}
+
+/// The tunnel's token into secrets.toml as `cloudflare_tunnel_token`, unless a value is there. Whether
+/// it was written.
+fn store_token(cx: &Cx<'_>, token: &Secret, record: &mut Record, archive: &Path) -> Result<bool, String> {
+    let host = cx.host.as_ref();
+    let paths = &cx.loaded.paths;
+    if crate::config::secret_named(host, paths, super::TUNNEL_TOKEN_SECRET).is_some() {
+        return Ok(false);
+    }
+    let mut text = host.read_to_string(&paths.secrets).unwrap_or_default();
+    if !text.lines().any(|l| l.trim() == "[secrets]") {
+        text.push_str("[secrets]\n");
+    } else if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!("{} = {}\n", super::TUNNEL_TOKEN_SECRET, toml::Value::String(token.expose().to_string())));
+    record.secret_added = true;
+    save(host, archive, record)?;
+    host.write(&paths.secrets, text.as_bytes(), 0o600)
+        .map_err(|e| format!("cannot write {}: {e}", paths.secrets.display()))?;
+    Ok(true)
 }
 
 /// `moi.toml` without moi's `[ssh]` block.
@@ -441,6 +524,42 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
         source: cloudflare::Source::Config,
     };
     let api = settings_token.map(|token| Api::new(cx.host, token));
+    let need_api = |what: &str| {
+        api.as_ref().ok_or_else(|| format!("the API token is needed to {what} (secret {})", super::API_TOKEN_SECRET))
+    };
+    let created_own = record.own_tunnel.as_ref().filter(|(_, created)| *created).map(|(id, _)| id.clone());
+
+    // SSH on the server's tunnel again: its rule back, then the name pointed at it
+    if let (Some(shared), Some(rule)) = (&record.shared_tunnel, &record.removed_rule) {
+        let shared = Tunnel {
+            account: record.account.clone(),
+            id: shared.clone(),
+            token: None,
+            source: cloudflare::Source::Config,
+        };
+        act(format!("put the rule for {} back on {}", record.hostname, shared.id), &mut || {
+            let api = need_api("put the rule back")?;
+            let mut config =
+                api.configuration(&shared).map_err(|e| format!("cannot read the tunnel's configuration: {e}"))?;
+            let rules = config["ingress"].as_array().cloned().unwrap_or_default();
+            if !rules.iter().any(|r| r["hostname"] == record.hostname.as_str()) {
+                let (merged, _) =
+                    cloudflare::merge_ingress(&rules, &record.hostname, rule["service"].as_str().unwrap_or_default());
+                config["ingress"] = Value::Array(merged);
+                api.put_configuration(&shared, &config)
+                    .map_err(|e| format!("cannot change the tunnel's ingress: {e}"))?;
+            }
+            Ok(())
+        })?;
+    }
+    if let Some((zone, id, target)) = &record.repointed {
+        act(format!("point CNAME {} back to {target}", record.hostname), &mut || {
+            need_api("point the DNS record back")?
+                .patch_record(zone, id, &serde_json::json!({ "content": target }))
+                .map(|_| ())
+                .map_err(|e| format!("cannot change the DNS record: {e}"))
+        })?;
+    }
 
     // the old connector first: a way in exists again before the new one is taken away
     let docker = Docker::new(Arc::clone(cx.host));
@@ -469,7 +588,7 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
             let old = host.read(&copy).map_err(|e| format!("the archived copy of {path} cannot be read: {e}"))?;
             host.write(Path::new(path), &old, 0o644).map_err(|e| format!("cannot write {path}: {e}"))
         })?;
-    } else if record.ingress_changed {
+    } else if record.ingress_changed && created_own.is_none() {
         let what = match &record.rule_before {
             Some(rule) => format!(
                 "set the ingress rule of {} back to {}",
@@ -539,6 +658,14 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
     } else if record.drop_in_written || record.local_config.is_some() {
         act("restart cloudflared.service".to_string(), &mut || {
             cx.run("systemctl", &["restart", "cloudflared.service"])
+        })?;
+    }
+    if let Some(id) = &created_own {
+        act(format!("delete the tunnel {id} (moi created it for SSH)"), &mut || match need_api("delete the tunnel")?
+            .delete_tunnel(&record.account, id)
+        {
+            Ok(()) | Err(cloudflare::ApiError::NotFound) => Ok(()),
+            Err(e) => Err(format!("cannot delete the tunnel {id}: {e}")),
         })?;
     }
     if record.wrote_config {

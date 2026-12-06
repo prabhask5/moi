@@ -31,6 +31,8 @@ pub struct State {
     /// `METHOD /path?query`, in order.
     pub requests: Vec<String>,
     next_record: u32,
+    /// Tunnels created through the API: id, name, remote configuration, deleted.
+    pub created: Vec<(String, String, Value, bool)>,
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +56,11 @@ fn base64(data: &[u8]) -> String {
 /// Built at run time so that no token-shaped string is committed.
 pub fn tunnel_token() -> String {
     base64(json!({ "a": ACCOUNT, "t": TUNNEL, "s": "FAKEtunnelsecret" }).to_string().as_bytes())
+}
+
+/// The connector token of a tunnel the fake created.
+pub fn token_of(tunnel: &str) -> String {
+    base64(json!({ "a": ACCOUNT, "t": tunnel, "s": "FAKEtunnelsecret" }).to_string().as_bytes())
 }
 
 /// A token of some other tunnel.
@@ -88,6 +95,7 @@ impl FakeCloudflare {
             records: Vec::new(),
             requests: Vec::new(),
             next_record: 1,
+            created: Vec::new(),
         })))
     }
 
@@ -108,6 +116,17 @@ impl FakeCloudflare {
 
     pub fn set_ingress(&self, rules: Value) {
         self.state().config["ingress"] = rules;
+    }
+
+    /// The tunnels created through the API that are not deleted: id and ingress.
+    pub fn created(&self) -> Vec<(String, Vec<Value>)> {
+        let state = self.state();
+        state
+            .created
+            .iter()
+            .filter(|t| !t.3)
+            .map(|t| (t.0.clone(), t.2["ingress"].as_array().cloned().unwrap_or_default()))
+            .collect()
     }
 
     pub fn add_record(&self, kind: &str, name: &str, content: &str) {
@@ -160,9 +179,53 @@ impl FakeCloudflare {
             .unwrap_or_default()
             .replace("%2A", "*")
             .replace("%2a", "*");
+        let created = |state: &State, id: &str| state.created.iter().position(|t| t.0 == id && !t.3);
         match (method, segments.as_slice()) {
             (_, ["accounts", _, "cfd_tunnel", ..]) if !state.may_edit_tunnels => {
                 error(403, 10000, "Authentication error")
+            }
+            ("GET", ["accounts", _, "cfd_tunnel"]) => {
+                let mut found: Vec<Value> = state
+                    .created
+                    .iter()
+                    .filter(|t| !t.3 && t.1 == wanted)
+                    .map(|t| json!({ "id": t.0, "name": t.1 }))
+                    .collect();
+                if wanted == "fake" && state.tunnel_exists {
+                    found.push(json!({ "id": TUNNEL, "name": "fake" }));
+                }
+                ok(Value::Array(found))
+            }
+            ("POST", ["accounts", _, "cfd_tunnel"]) => {
+                let sent: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                assert_eq!(sent["config_src"], "cloudflare", "a tunnel moi creates is remotely managed");
+                let id = format!("FAKEtunn-moi0-4000-8000-{:012}", state.created.len() + 1);
+                let name = sent["name"].as_str().unwrap_or_default().to_string();
+                state.created.push((id.clone(), name.clone(), Value::Null, false));
+                ok(json!({ "id": id, "name": name }))
+            }
+            (_, ["accounts", account, "cfd_tunnel", tunnel, rest @ ..])
+                if *account == ACCOUNT && created(&state, tunnel).is_some() =>
+            {
+                let at = created(&state, tunnel).unwrap();
+                match (method, rest) {
+                    ("GET", ["token"]) => ok(json!(token_of(tunnel))),
+                    ("GET", []) => ok(json!({ "id": tunnel, "name": state.created[at].1, "status": "healthy" })),
+                    ("GET", ["configurations"]) => {
+                        ok(json!({ "tunnel_id": tunnel, "version": 1, "config": state.created[at].2 }))
+                    }
+                    ("PUT", ["configurations"]) => {
+                        let sent: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                        state.created[at].2 = sent["config"].clone();
+                        ok(json!({ "tunnel_id": tunnel, "version": 2, "config": sent["config"] }))
+                    }
+                    ("DELETE", ["connections"]) => ok(Value::Null),
+                    ("DELETE", []) => {
+                        state.created[at].3 = true;
+                        ok(json!({ "id": tunnel }))
+                    }
+                    _ => error(404, 7003, "No route for that URI"),
+                }
             }
             (_, ["accounts", account, "cfd_tunnel", tunnel, ..])
                 if *account != ACCOUNT || *tunnel != TUNNEL || !state.tunnel_exists =>

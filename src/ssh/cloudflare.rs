@@ -237,7 +237,7 @@ pub fn discover(host: &dyn Host, docker: &Docker, configured: Option<&Secret>) -
             source: Source::LocalConfig(path.to_string()),
         });
     }
-    Err("no Cloudflare Tunnel was found on this machine (no [ssh] tunnel_token, no cloudflared container or service, no /etc/cloudflared/config.yml).\nCreate one in the Cloudflare dashboard — Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared — and put the token of its install command into secrets.toml as cloudflare_tunnel_token (moi never creates tunnels)".to_string())
+    Err("no Cloudflare Tunnel was found on this machine (no [ssh] tunnel_token, no cloudflared container or service, no /etc/cloudflared/config.yml).\nCreate one in the Cloudflare dashboard — Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared — and put the token of its install command into secrets.toml as cloudflare_tunnel_token (moi does not create the server's tunnel)".to_string())
 }
 
 // ------------------------------------------------------------------------------------------------ ingress
@@ -500,6 +500,71 @@ impl Api {
     pub fn delete_record(&self, zone: &str, id: &str) -> Result<(), ApiError> {
         self.call("DELETE", &format!("/zones/{zone}/dns_records/{id}"), None).map(|_| ())
     }
+
+    /// The id of the account's tunnel with this name, if it has one that is not deleted.
+    pub fn find_tunnel(&self, account: &str, name: &str) -> Result<Option<String>, ApiError> {
+        let found = self.call(
+            "GET",
+            &format!("/accounts/{account}/cfd_tunnel?name={}&is_deleted=false", crate::net::encode(name)),
+            None,
+        )?;
+        Ok(found.as_array().and_then(|t| t.first()).map(|t| text(&t["id"]).to_string()).filter(|id| !id.is_empty()))
+    }
+
+    /// A remotely managed tunnel (its ingress kept by Cloudflare). Returns its id.
+    pub fn create_tunnel(&self, account: &str, name: &str) -> Result<String, ApiError> {
+        let created = self.call(
+            "POST",
+            &format!("/accounts/{account}/cfd_tunnel"),
+            Some(&json!({ "name": name, "config_src": "cloudflare" })),
+        )?;
+        Ok(text(&created["id"]).to_string())
+    }
+
+    /// The token a connector runs the tunnel with.
+    pub fn tunnel_token(&self, account: &str, id: &str) -> Result<Secret, ApiError> {
+        let token = self.call("GET", &format!("/accounts/{account}/cfd_tunnel/{id}/token"), None)?;
+        Ok(Secret::new(text(&token).to_string()))
+    }
+
+    /// Delete a tunnel: its stale connections first, which Cloudflare requires.
+    pub fn delete_tunnel(&self, account: &str, id: &str) -> Result<(), ApiError> {
+        match self.call("DELETE", &format!("/accounts/{account}/cfd_tunnel/{id}/connections"), None) {
+            Ok(_) | Err(ApiError::NotFound) => {}
+            Err(e) => return Err(e),
+        }
+        self.call("DELETE", &format!("/accounts/{account}/cfd_tunnel/{id}"), None).map(|_| ())
+    }
+}
+
+/// The name of the tunnel moi gives SSH when the server's tunnel cannot move to the host.
+pub fn own_tunnel_name(hostname: &str) -> String {
+    format!("moi-ssh-{hostname}")
+}
+
+/// The host a rule's service names when only a container network resolves it: one label, not
+/// `localhost` (`http://uptime-kuma:3001`). Addresses the host reaches itself (an IP, `localhost`, a
+/// name with dots) and services that are not addresses (`http_status:404`) give `None`.
+pub fn container_host(service: &str) -> Option<String> {
+    let (_, rest) = service.split_once("://")?;
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if host.starts_with('[') { return None } else { host.split(':').next().unwrap_or_default() };
+    let one_label = !host.is_empty() && !host.contains('.') && host.parse::<std::net::IpAddr>().is_err();
+    (one_label && host != "localhost").then(|| host.to_string())
+}
+
+/// The tunnel's rules besides the SSH hostname's that reach a container by name: `host → service`.
+pub fn container_rules(rules: &[Value], hostname: &str) -> Vec<String> {
+    rules
+        .iter()
+        .filter(|r| r["hostname"] != hostname)
+        .filter(|r| container_host(text(&r["service"])).is_some())
+        .map(|r| {
+            let host = r["hostname"].as_str().unwrap_or("everything else");
+            format!("{host} → {}", text(&r["service"]))
+        })
+        .collect()
 }
 
 /// What to do about the DNS record of the hostname.

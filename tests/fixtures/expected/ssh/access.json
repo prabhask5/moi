@@ -20,10 +20,6 @@
       "service": "ssh://localhost:22"
     },
     {
-      "hostname": "status.example.com",
-      "service": "http://uptime-kuma:3001"
-    },
-    {
       "hostname": null,
       "service": "http_status:404"
     }
