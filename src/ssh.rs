@@ -38,6 +38,8 @@ pub struct Settings {
     pub monitor: Option<String>,
     /// Whether `up` turns password logins off.
     pub keys_only: bool,
+    /// Whether `up` turns on the terminal in a browser (Cloudflare Access, short-lived certificates).
+    pub browser: bool,
     /// Whether `[ssh]` in `moi.toml` already says all of this.
     pub recorded: bool,
 }
@@ -62,6 +64,7 @@ pub fn settings_of(host: &dyn Host, config: &crate::config::Config) -> Option<Se
         metrics: ssh.metrics.clone(),
         monitor: ssh.monitor.clone(),
         keys_only: ssh.keys_only,
+        browser: ssh.browser,
         recorded: true,
     })
 }
@@ -91,6 +94,7 @@ pub fn settings(host: &dyn Host, loaded: &Loaded, hostname: Option<&str>) -> Res
         metrics: ssh.metrics.clone(),
         monitor: if ssh.enabled { ssh.monitor.clone() } else { Some(crate::config::SSH_MONITOR.to_string()) },
         keys_only: ssh.keys_only,
+        browser: ssh.browser,
     })
 }
 
@@ -139,8 +143,58 @@ pub struct Plan {
     pub close_passwords: bool,
     /// SSH on a tunnel of its own, the server's tunnel left as it is (its rules need its container).
     pub own: Option<Own>,
-    /// The secret the run stopped for: asked for, and the plan made again with it.
+    /// The terminal in a browser, when `up` changes something of it.
+    pub browser: Option<Browser>,
+    /// The secret the run stopped for (or, for the terminal in a browser, went on without): asked
+    /// for, and the plan made again with it.
     pub wants: Option<Want>,
+}
+
+/// The terminal in a browser: Cloudflare Access renders SSH at the hostname, and signs a short-lived
+/// certificate for each session, which sshd trusts through the application's certificate authority.
+#[derive(Debug, Clone)]
+pub struct Browser {
+    pub account: String,
+    pub app: AccessApp,
+    /// The certificate authority's public key, when the application has one.
+    pub ca_key: Option<String>,
+    /// Names before `@` that log in as `[ssh] user` besides the user's own; empty: none needed.
+    pub principals: Vec<String>,
+}
+
+/// The Access application that is to render SSH.
+#[derive(Debug, Clone)]
+pub enum AccessApp {
+    /// It does already.
+    Ready { id: String, name: String },
+    /// It names the hostname and is turned to render SSH: its type was `from`.
+    Turn { id: String, name: String, from: String },
+    /// One for the hostname alone, with the policies of `from` (an application for `*.` the zone).
+    Create { name: String, from: String, body: Value },
+}
+
+/// The file sshd reads the certificate authority from, the drop-in that names it, and the
+/// directory of principals (one file per user, when an address's name is not the user's).
+pub const ACCESS_CA: &str = "/etc/ssh/moi-access-ca.pub";
+pub const ACCESS_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-access.conf";
+pub const ACCESS_PRINCIPALS: &str = "/etc/ssh/moi-access-principals";
+
+/// What moi's drop-in for the terminal in a browser says.
+pub fn access_drop_in(principals: bool) -> String {
+    let mut text = format!(
+        "# Written by `moi ssh up`; removed by `moi ssh down`. Cloudflare Access signs a short-lived certificate for each\n# terminal opened in a browser; `[ssh] browser = false` in moi.toml leaves this out.\nTrustedUserCAKeys {ACCESS_CA}\n"
+    );
+    if principals {
+        text.push_str(&format!("AuthorizedPrincipalsFile {ACCESS_PRINCIPALS}/%u\n"));
+    }
+    text
+}
+
+/// The principals file of the user: their own name, then the names of the addresses that sign in as them.
+pub fn principals_file(user: &str, names: &[String]) -> String {
+    let mut lines = vec![user.to_string()];
+    lines.extend(names.iter().filter(|n| *n != user).cloned());
+    lines.join("\n") + "\n"
 }
 
 /// A secret `moi ssh up` cannot go on without.
@@ -162,7 +216,7 @@ impl Want {
 
 /// Where a Cloudflare API token is made and what it may do. One token serves `moi ssh up` and
 /// `moi devbox up`, so whichever asks first says what both need.
-pub const TOKEN_HOWTO: &str = "Create it in the Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Cloudflare Tunnel → Edit\n  Zone → DNS → Edit (Zone Resources: your domain)\n";
+pub const TOKEN_HOWTO: &str = "Create it in the Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Cloudflare Tunnel → Edit\n  Account → Access: Apps and Policies → Edit (the terminal in a browser)\n  Zone → DNS → Edit (Zone Resources: your domain)\n";
 
 /// The plan, made again with each secret it stopped for: asked for at the terminal, and stored once it
 /// works. Nobody answering leaves the plan as it is, with its STOP.
@@ -174,7 +228,12 @@ pub fn ask_for_what_is_wanted(
     // both secrets may be wanted, one after the other
     for _ in 0..2 * crate::secret::TRIES {
         let Some(want) = plan.wants else { break };
-        let why = plan.stopped().map(|s| s.text.clone()).unwrap_or_default();
+        // a STOP, or the terminal in a browser, which the run would otherwise go on without
+        let why = plan
+            .stopped()
+            .or_else(|| plan.steps.iter().find(|s| s.name == "browser"))
+            .map(|s| s.text.clone())
+            .unwrap_or_default();
         let question = match want {
             Want::ApiToken if plan.settings.api_token.is_none() => format!(
                 "`moi ssh up` needs a Cloudflare API token.\n{TOKEN_HOWTO}Cloudflare API token (not shown as you type): "
@@ -232,6 +291,7 @@ impl Plan {
             create_dns: false,
             close_passwords: false,
             own: None,
+            browser: None,
             wants: None,
         }
     }
@@ -385,6 +445,156 @@ fn sshd_step(host: &dyn Host, plan: &mut Plan) {
             "turn password logins off, for every user ({}; sshd is reloaded, open sessions stay): keys only from then on",
             apply::SSHD_DROP_IN
         ),
+    );
+}
+
+/// Step 8: the terminal in a browser. Only where Cloudflare Access already stands in front of the
+/// hostname: moi never puts a terminal on the internet without a sign-in in front of it, and never
+/// changes who may sign in.
+fn browser_step(host: &dyn Host, plan: &mut Plan, api: &Api, account: &str) {
+    if !plan.settings.browser {
+        return;
+    }
+    let hostname = plan.settings.hostname.clone();
+    let user = plan.settings.user.clone();
+    let apps = match api.access_apps(account) {
+        Ok(apps) => apps,
+        Err(ApiError::Forbidden) => {
+            plan.wants = plan.wants.or(Some(Want::ApiToken));
+            return plan.step(
+                "browser",
+                Action::Note,
+                format!("a terminal in the browser at https://{hostname}/ needs the API token to have Account → Access: Apps and Policies → Edit as well; without it, nothing of Access is changed"),
+            );
+        }
+        Err(e) => {
+            return plan.step(
+                "browser",
+                Action::Note,
+                format!("Cloudflare Access cannot be asked ({e}): no terminal in the browser this time"),
+            );
+        }
+    };
+    let Some((app, exact)) = cloudflare::access_app_for(&apps, &hostname) else {
+        return plan.step(
+            "browser",
+            Action::Note,
+            format!("{hostname} is not behind Cloudflare Access, so moi opens no terminal in the browser there: add an Access application for it (Zero Trust → Access → Applications), then `moi ssh up` again"),
+        );
+    };
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let (id, name, kind) = (text(&app["id"]), text(&app["name"]), text(&app["type"]));
+    let refused = cloudflare::unrenderable_policies(app);
+    if !refused.is_empty() {
+        return plan.step(
+            "browser",
+            Action::Note,
+            format!(
+                "the Access application \"{name}\" has policies a terminal in the browser cannot take (only Allow and Block): {} — moi leaves it as it is",
+                refused.join(", ")
+            ),
+        );
+    }
+    let names = cloudflare::allowed_names(app);
+    let principals: Vec<String> = names.clone().unwrap_or_default().into_iter().filter(|n| *n != user).collect();
+    // certificates sshd already trusts are the owner's, and so is a principals file of theirs
+    if let Some(sshd) = Sshd::ask(host) {
+        let ca = sshd.value("trustedusercakeys");
+        if !matches!(ca, "" | "none" | ACCESS_CA) {
+            return plan.step(
+                "browser",
+                Action::Note,
+                format!("sshd trusts certificates from {ca} already: moi leaves sshd's certificates as they are, so no terminal in the browser"),
+            );
+        }
+        let file = sshd.value("authorizedprincipalsfile");
+        if !principals.is_empty() && !matches!(file, "" | "none") && !file.starts_with(ACCESS_PRINCIPALS) {
+            return plan.step(
+                "browser",
+                Action::Note,
+                format!(
+                    "sshd reads principals from {file} already: moi does not change it, so no terminal in the browser"
+                ),
+            );
+        }
+    }
+    let app_kind = if exact && kind == "ssh" {
+        AccessApp::Ready { id: id.clone(), name: name.clone() }
+    } else if exact {
+        let domains = cloudflare::app_domains(app);
+        if domains.len() > 1 {
+            return plan.step(
+                "browser",
+                Action::Note,
+                format!("the Access application \"{name}\" covers other names too ({}): turn on browser rendering for SSH in it by hand if you want it for all of them", domains.join(", ")),
+            );
+        }
+        AccessApp::Turn { id: id.clone(), name: name.clone(), from: kind }
+    } else {
+        let mut body = serde_json::json!({
+            "name": format!("SSH {hostname} (moi)"),
+            "domain": hostname,
+            "type": "ssh",
+            "policies": cloudflare::policy_links(app),
+        });
+        for key in ["allowed_idps", "auto_redirect_to_identity", "session_duration"] {
+            if let Some(value) = app.get(key).filter(|v| !v.is_null()) {
+                body[key] = value.clone();
+            }
+        }
+        AccessApp::Create { name: format!("SSH {hostname} (moi)"), from: name.clone(), body }
+    };
+    let ca_key = match &app_kind {
+        AccessApp::Create { .. } => None,
+        AccessApp::Ready { .. } | AccessApp::Turn { .. } => match api.access_ca(account, &id) {
+            Ok(key) if !key.trim().is_empty() => Some(key.trim().to_string()),
+            Ok(_) | Err(ApiError::NotFound) => None,
+            Err(e) => {
+                return plan.step(
+                    "browser",
+                    Action::Note,
+                    format!("the certificate authority of \"{name}\" cannot be read ({e}): no terminal in the browser this time"),
+                );
+            }
+        },
+    };
+    let who = match &names {
+        Some(_) if principals.is_empty() => format!("you sign in as {user}"),
+        Some(_) => format!(
+            "{} sign{} in as {user}",
+            principals.iter().map(|n| format!("{n}@…")).collect::<Vec<_>>().join(", "),
+            if principals.len() == 1 { "s" } else { "" }
+        ),
+        None => format!("an address whose name before @ is {user} signs in as {user}"),
+    };
+    let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
+    let files_ready = ca_key.as_deref().is_some_and(|key| on_disk(ACCESS_CA).trim() == key)
+        && on_disk(ACCESS_DROP_IN) == access_drop_in(!principals.is_empty())
+        && (principals.is_empty()
+            || on_disk(&format!("{ACCESS_PRINCIPALS}/{user}")) == principals_file(&user, &principals));
+    if let (AccessApp::Ready { name, .. }, true) = (&app_kind, files_ready) {
+        return plan.step(
+            "browser",
+            Action::Ok,
+            format!("https://{hostname}/ opens a terminal: Access application \"{name}\", short-lived certificates trusted by sshd; {who}"),
+        );
+    }
+    let what = match &app_kind {
+        AccessApp::Ready { name, .. } => format!("the Access application \"{name}\" renders SSH already"),
+        AccessApp::Turn { name, from, .. } => {
+            format!(
+                "the Access application \"{name}\" renders SSH in the browser (its type {from} → ssh; its policies stay)"
+            )
+        }
+        AccessApp::Create { name, from, .. } => format!(
+            "a new Access application \"{name}\" for {hostname} alone, rendering SSH, with the policies of \"{from}\""
+        ),
+    };
+    plan.browser = Some(Browser { account: account.to_string(), app: app_kind, ca_key, principals });
+    plan.step(
+        "browser",
+        Action::Change,
+        format!("a terminal in the browser at https://{hostname}/: {what}; its short-lived certificate authority trusted by sshd ({ACCESS_DROP_IN}; sshd is reloaded, open sessions stay); {who}"),
     );
 }
 
@@ -644,8 +854,9 @@ impl Provider for Cloudflare {
             }
         }
 
-        // 7–9
+        // 7–10
         sshd_step(host.as_ref(), &mut plan);
+        browser_step(host.as_ref(), &mut plan, &api, &tunnel.account);
         plan.step("verify", Action::Note, format!("afterwards: an SSH handshake through https://{hostname}/"));
         records_step(&mut plan);
         plan
@@ -802,8 +1013,10 @@ fn plan_own(
     }
     plan.own = Some(Own { name, id, shared, remove_rule, repoint });
 
-    // 7–9
+    // 7–10
     sshd_step(host.as_ref(), &mut plan);
+    let account = plan.own.as_ref().map(|o| o.shared.account.clone()).unwrap_or_default();
+    browser_step(host.as_ref(), &mut plan, api, &account);
     plan.step("verify", Action::Note, format!("afterwards: an SSH handshake through https://{hostname}/"));
     records_step(&mut plan);
     plan

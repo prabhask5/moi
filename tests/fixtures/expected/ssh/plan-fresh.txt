@@ -5,5 +5,6 @@ moi ssh up — ssh.example.com (Cloudflare Tunnel)
   change  ingress      add ssh.example.com → ssh://localhost:22 (every other rule stays, the catch-all stays last)
   change  dns          create a proxied CNAME ssh.example.com → FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com
   ok      sshd         public keys only, no root login with a password
+  note    browser      ssh.example.com is not behind Cloudflare Access, so moi opens no terminal in the browser there: add an Access application for it (Zero Trust → Access → Applications), then `moi ssh up` again
   note    verify       afterwards: an SSH handshake through https://ssh.example.com/
   change  records      write [ssh] to moi.toml; snapshot, CONTEXT.md, the `ssh` check and its monitor "SSH tunnel"

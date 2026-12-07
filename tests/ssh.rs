@@ -1479,3 +1479,147 @@ fn ssh_on_its_own_tunnel_leaves_the_servers_tunnel_and_container_and_down_puts_i
     assert!(!s.read("/etc/moi/secrets.toml").contains("cloudflare_tunnel_token"));
     assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
 }
+
+// ------------------------------------------------------------------------------------------------ the terminal in a browser
+
+const ACCESS_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-access.conf";
+const ACCESS_CA: &str = "/etc/ssh/moi-access-ca.pub";
+
+/// An Allow policy for one address.
+fn allow(address: &str) -> Value {
+    json!({ "id": "FAKEpolicy-0001", "name": "Owner", "decision": "allow", "precedence": 1, "reusable": true,
+            "include": [{ "email": { "email": address } }], "exclude": [], "require": [] })
+}
+
+/// cestmoi set up, with sshd ready to check and reload a configuration.
+fn behind_access(test: &str) -> Server {
+    let s = set_up(test);
+    s.fixture.add_command("sshd -t", 0, "");
+    s.fixture.add_command("systemctl try-reload-or-restart ssh.service", 0, "");
+    s
+}
+
+#[test]
+fn without_access_in_front_no_terminal_is_opened_in_the_browser() {
+    let s = behind_access("ssh-browser-no-access");
+    let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("  note    browser      ssh.example.com is not behind Cloudflare Access"), "{out}");
+    // a token without Access is said, and nothing of Access is asked again
+    s.api.add_app(
+        json!({ "name": "SSH", "domain": HOSTNAME, "type": "self_hosted", "policies": [allow("prabhas@example.com")] }),
+    );
+    s.api.state().may_edit_access = false;
+    let (_, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert!(out.contains("needs the API token to have Account → Access: Apps and Policies → Edit"), "{out}");
+    // `[ssh] browser = false`: not even a word
+    s.api.state().may_edit_access = true;
+    let config = s.read("/etc/moi/moi.toml").replace("[ssh]\n", "[ssh]\nbrowser = false\n");
+    s.write("/etc/moi/moi.toml", &config, 0o644);
+    assert!(!s.moi(&["ssh", "up", "--dry-run"]).1.contains("browser"));
+}
+
+#[test]
+fn the_access_application_of_the_name_renders_ssh_and_down_turns_it_back() {
+    let s = behind_access("ssh-browser-turn");
+    let app = s.api.add_app(json!({
+        "name": "SSH", "domain": HOSTNAME, "type": "self_hosted", "session_duration": "24h",
+        "policies": [allow("prabhask5@example.com")],
+    }));
+    let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("  change  browser      a terminal in the browser at https://ssh.example.com/: the Access application \"SSH\" renders SSH in the browser (its type self_hosted → ssh; its policies stay); its short-lived certificate authority trusted by sshd (/etc/ssh/sshd_config.d/00-moi-access.conf; sshd is reloaded, open sessions stay); prabhask5@… signs in as prabhas\n"),
+        "{out}"
+    );
+    assert!(s.api.changes().is_empty() && !s.host.exists(Path::new(ACCESS_DROP_IN)), "a plan changes nothing");
+
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("  done   a terminal in the browser: https://ssh.example.com/"), "{out}");
+    let now = s.api.app(&app).unwrap();
+    assert_eq!((&now["type"], &now["session_duration"]), (&json!("ssh"), &json!("24h")));
+    assert_eq!(now["policies"], json!([allow("prabhask5@example.com")]), "the same policy, linked");
+    let key = s.api.state().cas[0].1.clone();
+    assert_eq!(s.read(ACCESS_CA), format!("{key}\n"));
+    let drop_in = s.read(ACCESS_DROP_IN);
+    assert!(
+        drop_in.ends_with(
+            "TrustedUserCAKeys /etc/ssh/moi-access-ca.pub\nAuthorizedPrincipalsFile /etc/ssh/moi-access-principals/%u\n"
+        ),
+        "{drop_in}"
+    );
+    assert_eq!(s.read("/etc/ssh/moi-access-principals/prabhas"), "prabhas\nprabhask5\n");
+    assert_eq!(reloads(&s), 1);
+
+    // again: nothing to do
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert!(code == 0 && out.contains("  ok      browser      https://ssh.example.com/ opens a terminal"), "{out}");
+    assert_eq!(reloads(&s), 1);
+
+    // one `down` for both runs
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("turn the Access application of ssh.example.com back to self_hosted"), "{out}");
+    assert_eq!(s.api.app(&app).unwrap()["type"], "self_hosted");
+    assert!(s.api.state().cas.is_empty(), "the certificate authority moi generated is gone");
+    for gone in [ACCESS_DROP_IN, ACCESS_CA, "/etc/ssh/moi-access-principals"] {
+        assert!(!s.host.exists(Path::new(gone)), "{gone}");
+    }
+}
+
+#[test]
+fn under_a_wildcard_application_ssh_gets_one_of_its_own_with_the_same_policies() {
+    let s = behind_access("ssh-browser-wildcard");
+    s.api.add_app(json!({ "name": "Everything", "domain": "*.example.com", "type": "self_hosted", "policies": [allow("prabhas@example.com")] }));
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("a new Access application \"SSH ssh.example.com (moi)\" for ssh.example.com alone, rendering SSH, with the policies of \"Everything\"; "), "{out}");
+    assert!(out.contains("you sign in as prabhas"), "{out}");
+    let created = s.api.state().apps.iter().find(|a| a["domain"] == HOSTNAME).cloned().unwrap();
+    assert_eq!(created["type"], "ssh");
+    assert_eq!(created["policies"], json!([allow("prabhas@example.com")]), "the wildcard's policy, linked");
+    // the address is the user's: no principals
+    assert!(!s.read(ACCESS_DROP_IN).contains("AuthorizedPrincipalsFile"));
+    assert!(!s.host.exists(Path::new("/etc/ssh/moi-access-principals")));
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.api.state().apps.iter().all(|a| a["domain"] != HOSTNAME), "the application moi created is gone");
+    assert!(s.api.state().apps.iter().any(|a| a["domain"] == "*.example.com"), "the owner's stays");
+}
+
+#[test]
+fn what_is_the_owner_s_is_left_alone_and_a_configuration_sshd_refuses_goes_again() {
+    let s = behind_access("ssh-browser-left-alone");
+    let mut bypass = allow("prabhas@example.com");
+    bypass["decision"] = json!("bypass");
+    bypass["name"] = json!("Open");
+    let app = s.api.add_app(json!({ "name": "SSH", "domain": HOSTNAME, "type": "self_hosted", "policies": [bypass] }));
+    let plan = || s.moi(&["ssh", "up", "--dry-run"]).1;
+    assert!(
+        plan().contains("has policies a terminal in the browser cannot take (only Allow and Block): Open (bypass)"),
+        "{}",
+        plan()
+    );
+    s.api.state().apps.retain(|a| a["id"] != app);
+    s.api.add_app(
+        json!({ "name": "SSH", "domain": HOSTNAME, "type": "self_hosted", "policies": [allow("prabhas@example.com")] }),
+    );
+    s.fixture.add_command(
+        "sshd -T",
+        0,
+        "permitrootlogin no\npasswordauthentication no\ntrustedusercakeys /etc/ssh/my-ca.pub\n",
+    );
+    assert!(plan().contains("sshd trusts certificates from /etc/ssh/my-ca.pub already"), "{}", plan());
+
+    s.fixture.add_command("sshd -T", 0, "permitrootlogin no\npasswordauthentication no\ntrustedusercakeys none\n");
+    s.fixture.add_command("sshd -t", 255, "");
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("✗ the terminal in the browser is not on: `sshd -t` failed"), "{out}");
+    assert!(!s.host.exists(Path::new(ACCESS_DROP_IN)) && !s.host.exists(Path::new(ACCESS_CA)));
+    assert_eq!(reloads(&s), 0);
+    // `down` still turns the application back
+    assert_eq!(s.moi(&["ssh", "down"]).0, 0);
+    assert!(s.api.state().apps.iter().all(|a| a["type"] == "self_hosted") && s.api.state().cas.is_empty());
+}
