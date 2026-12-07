@@ -572,25 +572,36 @@ fn heal_requests(s: &Server) -> Vec<String> {
     s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST") && !r.contains("/exec")).collect()
 }
 
-/// The cestmoi fixture with Gluetun exited (and therefore without an address).
-fn gluetun_down(s: &Server) {
+/// The cestmoi fixture's container `name`, as Docker would answer for it.
+fn container(name: &str) -> (String, serde_json::Value) {
     let list: serde_json::Value = serde_json::from_slice(
         &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
     )
     .unwrap();
-    let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == "/gluetun").unwrap()["Id"]
+    let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == format!("/{name}")).unwrap()["Id"]
         .as_str()
         .unwrap()
         .to_string();
     let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"));
-    let mut gluetun: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    (id, serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap())
+}
+
+/// Gluetun not running (and therefore without an address), its state set by `edit`.
+fn gluetun_stopped(s: &Server, edit: impl Fn(&mut serde_json::Value)) {
+    let (id, mut gluetun) = container("gluetun");
     gluetun["State"]["Status"] = "exited".into();
     gluetun["State"]["Running"] = false.into();
+    edit(&mut gluetun["State"]);
     for (_, network) in gluetun["NetworkSettings"]["Networks"].as_object_mut().unwrap() {
         network["IPAddress"] = "".into();
     }
     s.fixture.set_docker(&format!("/containers/{id}/json"), &gluetun.to_string());
     s.fixture.set_docker("/containers/gluetun/json", &gluetun.to_string());
+}
+
+/// Gluetun crashed: exited with an error.
+fn gluetun_down(s: &Server) {
+    gluetun_stopped(s, |state| state["ExitCode"] = 1.into());
 }
 
 const VPN_DOWN: &str = "Failing: gluetun (exited) qbittorrent (no IP) sabnzbd (no IP) gluetun-portforward (no IP) ";
@@ -670,6 +681,71 @@ fn a_rule_without_reports_gets_plain_ones_and_a_failed_action_says_why() {
     s.fixture.add_command("/usr/local/bin/fix-vpn --now", 0, "restarted\n");
     let healed = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
     assert_eq!(healed.message, format!("{VPN_DOWN}[vpn: healed; next check confirms] "));
+}
+
+#[test]
+fn a_container_stopped_on_purpose_is_not_failing() {
+    // `docker stop` ends with 0, 130, 137 or 143: someone stopped it, so it is not news by itself
+    for code in [0, 130, 137, 143] {
+        let s = server(&format!("checks-services-stopped-{code}"));
+        gluetun_stopped(&s, |state| state["ExitCode"] = code.into());
+        let result = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
+        // what depends on it still cannot be reached and says so (and the owner's rule for those still applies)
+        assert_eq!(
+            result.message,
+            "Failing: qbittorrent (no IP) sabnzbd (no IP) gluetun-portforward (no IP) [vpn-stack: not healed by a manual check] ",
+            "exit {code}"
+        );
+    }
+}
+
+#[test]
+fn a_container_in_trouble_is_failing_whatever_its_restart_policy() {
+    type Edit = fn(&mut serde_json::Value);
+    let trouble: [(&str, Edit); 4] = [
+        ("gluetun (exited) ", |state| {
+            state["ExitCode"] = 137.into();
+            state["OOMKilled"] = true.into();
+        }),
+        ("gluetun (restarting) ", |state| state["Status"] = "restarting".into()),
+        ("gluetun (dead) ", |state| state["Status"] = "dead".into()),
+        ("gluetun (exited) ", |state| state["ExitCode"] = 2.into()),
+    ];
+    for (i, (shown, edit)) in trouble.into_iter().enumerate() {
+        let s = server(&format!("checks-services-trouble-{i}"));
+        gluetun_stopped(&s, edit);
+        let result = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
+        assert!(result.message.starts_with(&format!("Failing: {shown}qbittorrent (no IP)")), "{}", result.message);
+    }
+}
+
+#[test]
+fn a_swarm_task_is_judged_by_its_service_unless_it_says_it_is_unhealthy() {
+    let s = server("checks-services-swarm-task");
+    let tasks: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    let task = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["Labels"]["com.docker.swarm.service.name"] == "stellar-planner-x7k2");
+    let id = task.unwrap()["Id"].as_str().unwrap().to_string();
+    let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"));
+    let mut inspect: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    // a task that stopped is the service's business (its replicas), not a failing container
+    inspect["State"]["Status"] = "exited".into();
+    inspect["State"]["ExitCode"] = 1.into();
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
+    let stopped = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
+    assert!(!stopped.message.contains("stellar-planner"), "{}", stopped.message);
+    // a running task whose health check fails is named by its service
+    inspect["State"]["Status"] = "running".into();
+    inspect["State"]["Health"] = serde_json::json!({"Status": "unhealthy"});
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
+    let sick = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
+    assert!(sick.message.contains("stellar-planner-x7k2 (unhealthy) "), "{}", sick.message);
 }
 
 #[test]

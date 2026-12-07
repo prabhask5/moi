@@ -140,13 +140,38 @@ fn public_check(host: &std::sync::Arc<dyn Host>, edge: &EdgeCheck, url: &str) ->
     Some((format!("public:{shown} ({}; {again}; DNS now: {now})", first.message()), !ok(&second)))
 }
 
+/// A container that is in trouble, as opposed to one that is not running because someone stopped it.
+/// Trouble: unhealthy, restarting (a crash loop), dead, or exited on its own: killed for memory, or with an
+/// exit code other than a clean stop's (0, or 130/137/143 from SIGINT/SIGKILL/SIGTERM). Docker restarts an
+/// `always` or `unless-stopped` container that dies, so one that stays exited after a clean stop was
+/// stopped by a person (`docker stop`, `compose stop`), and that, like `created` or `paused`, is expected
+/// (ARCHITECTURE.md § Checks, deviation 10).
+fn failing(container: &serde_json::Value) -> bool {
+    let state = &container["State"];
+    let status = state["Status"].as_str().unwrap_or_default();
+    let crashed = status == "exited"
+        && (state["OOMKilled"].as_bool() == Some(true)
+            || !matches!(state["ExitCode"].as_i64().unwrap_or(0), 0 | 130 | 137 | 143));
+    state["Health"]["Status"] == "unhealthy" || matches!(status, "restarting" | "dead") || crashed
+}
+
 impl Services {
     fn internal(cx: &Cx, bad: &mut Failing, healer: &Healer) -> String {
         let settings = &cx.config.checks.services;
-        // 1. containers: stopped, exited, restarting or unhealthy (swarm tasks are judged by their service)
+        // 1. containers in trouble (`failing`; one stopped on purpose is not; swarm tasks are counted by their
+        // service, below; a running task that says it is unhealthy is named by its service here: a
+        // swarm service scaled to 0 has no task and is not missed, one that is sick is)
         let mut total = 0;
         for container in cx.docker.containers_inspect().unwrap_or_default() {
-            if container["Config"]["Labels"]["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty()) {
+            let labels = &container["Config"]["Labels"];
+            if labels["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty()) {
+                let running = container["State"]["Status"] == "running";
+                if running && container["State"]["Health"]["Status"] == "unhealthy" {
+                    let service = labels["com.docker.swarm.service.name"].as_str().unwrap_or_default();
+                    if !settings.ignore.iter().any(|ignored| ignored == service) {
+                        bad.entry(service, "unhealthy");
+                    }
+                }
                 continue;
             }
             total += 1;
@@ -156,7 +181,7 @@ impl Services {
             }
             let state = container["State"]["Status"].as_str().unwrap_or_default();
             let health = container["State"]["Health"]["Status"].as_str().unwrap_or_default();
-            if state != "running" || health == "unhealthy" {
+            if failing(&container) {
                 let health = if health.is_empty() { String::new() } else { format!(", {health}") };
                 bad.entry(name, &format!("{state}{health}"));
             }

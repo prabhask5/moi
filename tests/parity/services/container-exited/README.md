@@ -1,1 +1,1 @@
-`[ $state != running ]` with no health check: `name (state)`. An exited container has no address either, so its app check says `(no IP)`.
+`[ $state != running ]` with no health check: `name (state)`. Sonarr exited with an error (exit code 1), so moi counts it as crashed too (a container stopped cleanly is expected in moi: ARCHITECTURE.md § Checks, deviation 10, held in `tests/checks.rs`). An exited container has no address either, so its app check says `(no IP)`.

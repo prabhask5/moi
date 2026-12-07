@@ -738,7 +738,9 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         .and_then(|db| {
             let cx = crate::ssh::apply::Cx { host: run.host, loaded: &old, state: &state, db: &db };
             let archive = crate::ssh::apply::new_archive(run.host.as_ref(), &state);
-            provider.apply(&cx, &plan, &archive)
+            let mut lines = provider.apply(&cx, &plan, &archive)?;
+            lines.extend(crate::ssh::apply::close_passwords(&cx, &plan, &archive)?);
+            Ok(lines)
         });
     match done {
         Ok(lines) => {
@@ -755,6 +757,10 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         match crate::ssh::apply::handshake(run.host, &plan.settings.hostname) {
             Ok(ms) => run.ok(&format!(
                 "an SSH server answers at https://{}/ ({ms} ms): `ssh {}` works again",
+                plan.settings.hostname, plan.settings.alias
+            )),
+            Err(e) if e.stage == "access" => run.ok(&format!(
+                "the tunnel answers at https://{}/, behind Cloudflare Access: `ssh {}` works again",
                 plan.settings.hostname, plan.settings.alias
             )),
             Err(e) => run.warn(&format!(

@@ -34,6 +34,7 @@
 11. From the internet
     left to you: on your router, forward TCP port 22 to this host's port 2222
     left to you: a DNS record devbox.example.com for your public address, DNS only (not proxied); if that address changes, keep the record current with DDNS
+      moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `moi devbox up` asks for one ([devbox] dns = "off" in moi.toml: never)
     then `devbox doctor` checks both from outside, and `devbox ssh status` shows the host key your computers pin
 12. Monitors
     the health URL for a monitor is https://code.example.com/__devbox/health

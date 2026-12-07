@@ -477,7 +477,10 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
         (2, "which repository? `moi pull --repository <URL>` (the URL is on your recovery card)".to_string())
     );
     s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
+    s.fixture.set_env("AWS_ACCESS_KEY_ID", "FAKE-id");
+    s.fixture.set_env("AWS_SECRET_ACCESS_KEY", "FAKE-key");
     let (code, out) = s.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
+    assert!(s.fixture.asked().is_empty(), "everything is in the environment");
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
@@ -514,6 +517,21 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     );
     // asked without echo: what is typed is not shown
     assert_eq!(s2.fixture.asked_secret(), ["Repository password (not shown as you type): ".to_string()]);
+    // an S3 repository's keys too
+    let s5 = bare("bundle-pull-s3");
+    s5.fixture.add_command("restic snapshots --tag moi-bundle --json", 0, "[]");
+    for answer in ["FAKE-typed-password", "FAKE-typed-id", "FAKE-typed-key"] {
+        s5.fixture.answer(answer);
+    }
+    s5.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
+    assert_eq!(s5.fixture.asked_secret().len(), 3);
+    assert_eq!(
+        s5.fixture.environment_of("restic snapshots")[2..],
+        [
+            ("AWS_ACCESS_KEY_ID".to_string(), "FAKE-typed-id".to_string()),
+            ("AWS_SECRET_ACCESS_KEY".to_string(), "FAKE-typed-key".to_string())
+        ]
+    );
     // no password anywhere and nobody answers: restic is not even started
     let s4 = bare("bundle-pull-silent");
     let (code, err) = s4.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
