@@ -385,14 +385,41 @@ fn what_the_api_token_lacks_is_named() {
     );
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
     assert_eq!(code, 1);
-    assert!(
-        out.contains("an API token is needed") && out.contains("put it into secrets.toml as cloudflare_api_token"),
-        "{out}"
-    );
+    assert!(out.contains("an API token is needed") && out.contains("`moi ssh up` asks for it"), "{out}");
     // and no hostname: asked for
     let (code, out) = fresh("ssh-plan-no-hostname").moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 2);
     assert!(out.contains("--hostname ssh.example.com"), "{out}");
+}
+
+#[test]
+fn up_asks_for_the_tokens_it_lacks_and_keeps_those_that_work() {
+    // neither token: the tunnel's first, then the API token; a wrong one is said and asked for again
+    let s = fresh("ssh-up-asks");
+    s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
+    let tunnel = cloudflare::tunnel_token();
+    for answer in ["FAKE-not-a-tunnel", &tunnel, "FAKE-wrong", cloudflare::API_TOKEN, "n"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.ends_with("nothing was changed\n"), "{out}");
+    let asked = s.fixture.asked_secret();
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(asked[0].starts_with("no Cloudflare Tunnel was found on this machine"), "{asked:?}");
+    assert!(asked[1].contains("is not a Cloudflare Tunnel token"), "{asked:?}");
+    assert!(asked[2].starts_with("`moi ssh up` needs a Cloudflare API token.\n"), "{asked:?}");
+    assert!(asked[2].contains("Account → Cloudflare Tunnel → Edit") && asked[2].contains("Zone → DNS → Edit"));
+    assert!(asked[3].starts_with("Cloudflare does not accept the API token"), "{asked:?}");
+    let secrets = s.read("/etc/moi/secrets.toml");
+    assert_eq!(
+        secrets,
+        format!(
+            "[secrets]\ncloudflare_tunnel_token = \"{tunnel}\"\ncloudflare_api_token = \"{}\"\n",
+            cloudflare::API_TOKEN
+        ),
+        "only what works is kept"
+    );
 }
 
 #[test]

@@ -398,7 +398,7 @@ pub fn config_text(found: &Found, adoption: &adopt::Adoption, observe: bool) -> 
         if adoption.kuma_login {
             out.push_str("username = \"secret:kuma_username\"\npassword = \"secret:kuma_password\"\n");
         } else {
-            out.push_str("# username = \"secret:kuma_username\"     # a login is only needed to create monitors;\n# password = \"secret:kuma_password\"     # put the values into secrets.toml\n");
+            out.push_str("# username = \"secret:kuma_username\"     # a login is only needed to create monitors:\n# password = \"secret:kuma_password\"     # `moi monitors sync` asks for it and fills these in\n");
         }
     }
     if let Some(backup) = &adoption.backup {
@@ -615,22 +615,29 @@ pub fn fresh(host: &Arc<dyn Host>, paths: &crate::config::Paths) -> Result<Vec<S
 /// (said in `decide`).
 pub fn ask_kuma_login(host: &Arc<dyn Host>, url: &str, decide: &mut Vec<String>) -> Option<(String, String)> {
     let wait = std::time::Duration::from_secs(300);
-    let username =
-        host.ask("Uptime Kuma username (Enter to skip): ", wait).ok().flatten().filter(|u| !u.trim().is_empty())?;
-    let password = host
-        .ask_secret("Uptime Kuma password (not shown as you type): ", wait)
-        .ok()
-        .flatten()
-        .filter(|p| !p.is_empty())?;
-    let tried =
-        crate::monitors::kuma::Kuma::connect(host, url).and_then(|mut kuma| kuma.login(username.trim(), &password));
-    match tried {
-        Ok(()) => Some((username.trim().to_string(), password)),
-        Err(e) => {
-            decide.push(format!("monitors.kuma: the login was refused ({e}): `moi secret set kuma_username` and `kuma_password`, then uncomment them"));
-            None
+    let mut refused: Option<String> = None;
+    for _ in 0..crate::secret::TRIES {
+        let said = refused.as_ref().map(|why| format!("That one does not work: {why}.\n")).unwrap_or_default();
+        let username = host
+            .ask(&format!("{said}Uptime Kuma username (Enter to skip): "), wait)
+            .ok()
+            .flatten()
+            .filter(|u| !u.trim().is_empty());
+        let Some(username) = username else { break };
+        let Some(password) = crate::secret::ask(host.as_ref(), "Uptime Kuma password (not shown as you type): ") else {
+            break;
+        };
+        let tried =
+            crate::monitors::kuma::Kuma::connect(host, url).and_then(|mut kuma| kuma.login(username.trim(), &password));
+        match tried {
+            Ok(()) => return Some((username.trim().to_string(), password)),
+            Err(e) => refused = Some(e),
         }
     }
+    if let Some(e) = refused {
+        decide.push(format!("monitors.kuma: the login was refused ({e}): `moi monitors sync` asks for it again"));
+    }
+    None
 }
 
 pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<String> {

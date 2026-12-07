@@ -197,6 +197,9 @@ fn yaml_value(yaml: &str, key: &str) -> Option<String> {
     })
 }
 
+/// What [`discover`] says when the machine has no tunnel: the one case where its token is asked for.
+pub const NO_TUNNEL: &str = "no Cloudflare Tunnel was found on this machine (no [ssh] tunnel_token, no cloudflared container or service, no /etc/cloudflared/config.yml).\nCreate one in the Cloudflare dashboard — Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared — and give `moi ssh up` the token of its install command when it asks (moi does not create the server's tunnel)";
+
 /// Find the tunnel, in the order ARCHITECTURE.md § SSH gives. `Err` says what was looked at.
 pub fn discover(host: &dyn Host, docker: &Docker, configured: Option<&Secret>) -> Result<Tunnel, String> {
     let from_token = |token: &str, source: Source| -> Result<Tunnel, String> {
@@ -237,7 +240,7 @@ pub fn discover(host: &dyn Host, docker: &Docker, configured: Option<&Secret>) -
             source: Source::LocalConfig(path.to_string()),
         });
     }
-    Err("no Cloudflare Tunnel was found on this machine (no [ssh] tunnel_token, no cloudflared container or service, no /etc/cloudflared/config.yml).\nCreate one in the Cloudflare dashboard — Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared — and put the token of its install command into secrets.toml as cloudflare_tunnel_token (moi does not create the server's tunnel)".to_string())
+    Err(NO_TUNNEL.to_string())
 }
 
 // ------------------------------------------------------------------------------------------------ ingress
@@ -472,6 +475,23 @@ impl Api {
             }
         }
         Ok(None)
+    }
+
+    /// What is wrong with the token for the DNS of `hostname`: `Ok(None)` when it can read its records,
+    /// `Ok(Some(why))` when the token is at fault, `Err` when Cloudflare could not be asked.
+    pub fn lacks_dns(&self, hostname: &str) -> Result<Option<String>, ApiError> {
+        let read = self.zone(hostname).and_then(|zone| match zone {
+            Some((id, _)) => self.dns_records(&id, hostname).map(|_| true),
+            None => Ok(false),
+        });
+        match read {
+            Ok(true) => Ok(None),
+            Ok(false) | Err(ApiError::Forbidden) => Ok(Some(format!(
+                "the token cannot see the zone of {hostname}: it needs Zone → DNS → Edit, with that zone among its Zone Resources"
+            ))),
+            Err(ApiError::Unauthorized) => Ok(Some("Cloudflare does not accept the token".to_string())),
+            Err(e) => Err(e),
+        }
     }
 
     pub fn dns_records(&self, zone: &str, hostname: &str) -> Result<Vec<Value>, ApiError> {

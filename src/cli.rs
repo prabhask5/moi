@@ -802,6 +802,10 @@ pub fn execute(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<()
 }
 
 fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    // a secret moi.toml refers to and nobody entered is asked for by whichever command is run first
+    if !cli.json && cli.command.asks_for_missing_secrets() {
+        crate::secret::ask_for_missing(host.as_ref(), &cli.paths())?;
+    }
     match &cli.command {
         Command::Config(cmd) => config(cli, cmd, host, out),
         Command::Secret(cmd) => secret(cli, cmd, host, out),
@@ -857,6 +861,41 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Migrate(MigrateCommand::Switch { only, force }) => migrate_switch(cli, only, *force, host, out),
         Command::Migrate(MigrateCommand::Rollback { only }) => migrate_rollback(cli, only, host, out),
         Command::Migrate(MigrateCommand::Finish { now }) => migrate_finish(cli, *now, host, out),
+    }
+}
+
+impl Command {
+    /// Whether the command asks for the secrets `moi.toml` refers to that are defined nowhere, before it
+    /// loads it. Every command a person runs that needs the configuration does. Not those that look at
+    /// the configuration or the secrets themselves, dry runs (they write nothing), what runs without a
+    /// person (the daemon, `ssh up`'s unit), and those that work without a configuration or fill it
+    /// themselves first (`init`, `migrate shadow`, a rebuild).
+    fn asks_for_missing_secrets(&self) -> bool {
+        match self {
+            Command::Config(_)
+            | Command::Secret(_)
+            | Command::Daemon
+            | Command::Init(_)
+            | Command::Uninstall { .. }
+            | Command::Pull { .. }
+            | Command::Restore(_)
+            | Command::Completions { .. }
+            | Command::Man
+            | Command::Migrate(MigrateCommand::Shadow)
+            | Command::Monitors(MonitorsCommand::Sync { dry_run: true, .. })
+            | Command::Ssh(
+                SshCommand::Up { dry_run: true, .. }
+                | SshCommand::Up { inner: Some(_), .. }
+                | SshCommand::Down { dry_run: true, .. }
+                | SshCommand::Down { rollback: Some(_), .. },
+            )
+            | Command::Devbox(
+                DevboxCommand::Down { dry_run: true, .. } | DevboxCommand::Update { dry_run: true, .. },
+            ) => false,
+            Command::Devbox(DevboxCommand::Up(args)) => !args.dry_run,
+            Command::Backup(args) => !args.dry_run,
+            _ => true,
+        }
     }
 }
 
@@ -1452,7 +1491,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 }
                 return Ok(());
             }
-            let mut kuma = monitors::connect(&host, config)?;
+            let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
             let inventory = kuma.inventory().map_err(Error::Monitors)?;
             let mut plan = monitors::plan_for(host.as_ref(), config, &docker, &state, &db, &inventory, options)?;
             // deleting what moi did not create is asked for, once, with the whole list
@@ -1855,6 +1894,8 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             let prompt = format!("{name} (not shown as you type; Enter to skip): ");
             match host.ask_secret(&prompt, std::time::Duration::from_secs(300)) {
                 Ok(Some(value)) if !value.is_empty() => crate::secret::set(host.as_ref(), &paths, &name, &value)?,
+                // skipped: the others are still asked for
+                Ok(Some(_)) => {}
                 _ => break,
             }
         }
@@ -1879,7 +1920,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             let _ = writeln!(out, "secrets still missing: {}", missing.join(", "));
             let _ = writeln!(
                 out,
-                "enter each with `moi secret set NAME`; then `moi init` again takes the first snapshot and starts the service"
+                "run `moi init` again: it asks for them, takes the first snapshot and starts the service"
             );
             print_decide(out, &adoption.decide);
         }
@@ -2227,6 +2268,16 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
                     }
                 }
             }
+            // the keys of an S3 repository, unless restic finds them by itself; Enter leaves them out
+            let keys = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
+            let elsewhere = ["AWS_PROFILE", "AWS_SHARED_CREDENTIALS_FILE"].iter().any(|name| host.env(name).is_some());
+            if url.starts_with("s3:") && !elsewhere && keys.iter().any(|name| host.env(name).is_none()) {
+                for (name, what) in keys.into_iter().zip(["Access key ID", "Secret access key"]) {
+                    let question = format!("{what} of the repository (not shown as you type; Enter to skip): ");
+                    let Some(value) = crate::secret::ask(host.as_ref(), &question) else { break };
+                    env.push((name.to_string(), value));
+                }
+            }
             Restic::with_env(&host, env)
         }
         (None, None) => {
@@ -2310,7 +2361,10 @@ fn migrate_plan(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(
             "no snapshot yet: run `moi snapshot` first — the plan is made from what it records".to_string(),
         ));
     }
-    let plan = crate::migrate::plan(host.as_ref(), &loaded.config, &state);
+    let mut plan = crate::migrate::plan(host.as_ref(), &loaded.config, &state);
+    if host.exists(&state.db()) {
+        plan = crate::migrate::under_way(plan, &state.open_db(host.as_ref())?);
+    }
     if cli.json {
         print_json(out, &json!({ "ok": true, "items": plan.items, "untouched": plan.untouched }));
     } else {
@@ -2323,6 +2377,9 @@ fn migrate_shadow(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result
     use crate::migrate::{self, shadow};
     // first, because a configuration that refers to a secret nobody has entered yet does not load
     let secrets = shadow::import_secrets(host.as_ref(), &cli.paths())?;
+    if !cli.json {
+        crate::secret::ask_for_missing(host.as_ref(), &cli.paths())?;
+    }
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     if !host.exists(&state.snapshot()) {
@@ -2331,7 +2388,7 @@ fn migrate_shadow(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result
         ));
     }
     let db = state.open_db(host.as_ref())?;
-    let plan = migrate::plan(host.as_ref(), &loaded.config, &state);
+    let plan = migrate::under_way(migrate::plan(host.as_ref(), &loaded.config, &state), &db);
     if plan.items.is_empty() {
         let _ =
             writeln!(out, "nothing to migrate: no legacy script, cron job or unit does what moi is configured to do");
@@ -2404,7 +2461,7 @@ fn migration(
         ));
     }
     let db = state.open_db(host.as_ref())?;
-    let plan = crate::migrate::plan(host.as_ref(), &loaded.config, &state);
+    let plan = crate::migrate::under_way(crate::migrate::plan(host.as_ref(), &loaded.config, &state), &db);
     Ok((loaded, state, db, plan))
 }
 
@@ -2530,6 +2587,7 @@ fn devbox_monitors(
     host: &Arc<dyn Host>,
     config: &crate::config::Config,
     state: &StateDir,
+    (paths, may_ask): (&Paths, bool),
     keep: &dyn Fn(&str) -> bool,
     out: &mut dyn Write,
 ) {
@@ -2545,7 +2603,7 @@ fn devbox_monitors(
     if steps.is_empty() {
         return;
     }
-    let applied = monitors::connect(host, config).and_then(|mut kuma| {
+    let applied = crate::secret::kuma_login(host, config, paths, may_ask).and_then(|mut kuma| {
         let inventory = kuma.inventory().map_err(Error::Monitors)?;
         let steps = devbox_monitor_steps(host, config, state, &db, &inventory, keep)?;
         let plan = monitors::Plan { steps, warnings: Vec::new() };
@@ -2571,6 +2629,7 @@ fn devbox_updates_url(
     host: &Arc<dyn Host>,
     config: &crate::config::Config,
     state: &StateDir,
+    (paths, may_ask): (&Paths, bool),
     create: bool,
     out: &mut dyn Write,
 ) -> Option<String> {
@@ -2594,7 +2653,7 @@ fn devbox_updates_url(
     if !create {
         return None;
     }
-    devbox_monitors(host, config, state, &|owner| owner == DEVBOX_UPDATES, out);
+    devbox_monitors(host, config, state, (paths, may_ask), &|owner| owner == DEVBOX_UPDATES, out);
     monitors::bound_push_url(config, &db, DEVBOX_UPDATES)
 }
 
@@ -2602,11 +2661,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     use crate::devbox;
     use devbox_core::commands;
     use devbox_core::setup::{Routing, SecretString, UpOptions};
-    if let DevboxCommand::Up(args) = command
-        && !args.dry_run
-    {
-        crate::secret::ask_for_missing(host.as_ref(), &cli.paths())?;
-    }
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if loaded.config.devbox.enabled == Some(false) {
         return Err(Error::Usage(
@@ -2621,7 +2675,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         )));
     }
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    let cx = devbox::Cx { host: &host, config: &loaded.config, state: &state };
+    let cx = devbox::Cx { host: &host, config: &loaded.config, paths: &loaded.paths, state: &state };
     // what `up` sets up is devbox, also before /etc/devbox/devbox.toml says so
     let mut on = loaded.config.clone();
     on.devbox.enabled = Some(true);
@@ -2674,12 +2728,19 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 dns_token: devbox::dns::token(host.as_ref(), &loaded),
                 adopt_dns: args.adopt_dns,
             };
-            let mut updates = |create: bool, out: &mut dyn Write| devbox_updates_url(&host, &on, &state, create, out);
+            let mut updates = |create: bool, out: &mut dyn Write| {
+                devbox_updates_url(&host, &on, &state, (&loaded.paths, !args.yes), create, out)
+            };
             devbox::up(&cx, &up, &mut updates, out)?
         }
         DevboxCommand::Down { destroy, dry_run, yes, keep_vm: _ } => {
             state.ensure(host.as_ref())?;
-            devbox::down(&cx, (*destroy, *dry_run, *yes), devbox::dns::token(host.as_ref(), &loaded), out)?
+            let mut token = devbox::dns::token(host.as_ref(), &loaded);
+            if token.is_none() && !*dry_run && devbox::dns::kept(&state.open_db(host.as_ref())?).is_some() {
+                let what = "the Cloudflare API token, to take devbox's DNS record away";
+                token = crate::secret::ask_and_store(host.as_ref(), &cli.paths(), crate::ssh::API_TOKEN_SECRET, what)?;
+            }
+            devbox::down(&cx, (*destroy, *dry_run, *yes), token, out)?
         }
         DevboxCommand::Update { release, dry_run, yes } => {
             state.ensure(host.as_ref())?;
@@ -2726,8 +2787,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     };
     // the monitors: adopted by name, pointed at the health URL — shown, then done, because running
     // `moi devbox up` is asking for them
-    if matches!(command, DevboxCommand::Up(args) if !args.dry_run) && loaded.config.monitors.kuma.enabled {
-        devbox_monitors(&host, &on, &state, &|owner| owner.starts_with("devbox"), out);
+    if let DevboxCommand::Up(args) = command
+        && !args.dry_run
+        && loaded.config.monitors.kuma.enabled
+    {
+        let ask = (&loaded.paths, !args.yes);
+        devbox_monitors(&host, &on, &state, ask, &|owner| owner.starts_with("devbox"), out);
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file
@@ -2752,9 +2817,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
 fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::ssh::{self, apply};
     let asks = matches!(command, SshCommand::Up { dry_run: false, inner: None, .. });
-    if asks {
-        crate::secret::ask_for_missing(host.as_ref(), &cli.paths())?;
-    }
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     state.ensure(host.as_ref())?;
@@ -2777,13 +2839,11 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
     };
     match command {
         SshCommand::Up { hostname, dry_run, yes, inner } => {
-            let mut settings = ssh::settings(host.as_ref(), &loaded, hostname.as_deref())?;
-            if asks && settings.api_token.is_none() {
-                let what = "the Cloudflare API token `moi ssh up` works with";
-                settings.api_token =
-                    crate::secret::ask_and_store(host.as_ref(), &cli.paths(), ssh::API_TOKEN_SECRET, what)?;
+            let settings = ssh::settings(host.as_ref(), &loaded, hostname.as_deref())?;
+            let mut plan = ssh::provider(settings.provider).plan(&host, settings);
+            if asks {
+                plan = ssh::ask_for_what_is_wanted(&host, &cli.paths(), plan)?;
             }
-            let plan = ssh::provider(settings.provider).plan(&host, settings);
             // the unit behind the rollback timer: the tunnel steps only, into the record it was given
             if let Some(archive) = inner {
                 if let Some(stop) = plan.stopped() {
@@ -2946,12 +3006,18 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 say(out, "nothing to restore: `moi ssh up` has changed nothing on this server");
                 return Ok(());
             }
-            let token = loaded
+            let mut token = loaded
                 .config
                 .ssh
                 .api_token
                 .clone()
                 .or_else(|| crate::config::secret_named(host.as_ref(), &loaded.paths, ssh::API_TOKEN_SECRET));
+            let needs_token =
+                found.iter().filter_map(|dir| apply::load(host.as_ref(), dir)).any(|record| record.needs_token());
+            if token.is_none() && needs_token && !*dry_run && rollback.is_none() {
+                let what = "the Cloudflare API token, to put back what `moi ssh up` changed there";
+                token = crate::secret::ask_and_store(host.as_ref(), &cli.paths(), ssh::API_TOKEN_SECRET, what)?;
+            }
             let mut said = Vec::new();
             for archive in &found {
                 said.extend(
