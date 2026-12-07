@@ -385,14 +385,41 @@ fn what_the_api_token_lacks_is_named() {
     );
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
     assert_eq!(code, 1);
-    assert!(
-        out.contains("an API token is needed") && out.contains("put it into secrets.toml as cloudflare_api_token"),
-        "{out}"
-    );
+    assert!(out.contains("an API token is needed") && out.contains("`moi ssh up` asks for it"), "{out}");
     // and no hostname: asked for
     let (code, out) = fresh("ssh-plan-no-hostname").moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 2);
     assert!(out.contains("--hostname ssh.example.com"), "{out}");
+}
+
+#[test]
+fn up_asks_for_the_tokens_it_lacks_and_keeps_those_that_work() {
+    // neither token: the tunnel's first, then the API token; a wrong one is said and asked for again
+    let s = fresh("ssh-up-asks");
+    s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
+    let tunnel = cloudflare::tunnel_token();
+    for answer in ["FAKE-not-a-tunnel", &tunnel, "FAKE-wrong", cloudflare::API_TOKEN, "n"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.ends_with("nothing was changed\n"), "{out}");
+    let asked = s.fixture.asked_secret();
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(asked[0].starts_with("no Cloudflare Tunnel was found on this machine"), "{asked:?}");
+    assert!(asked[1].contains("is not a Cloudflare Tunnel token"), "{asked:?}");
+    assert!(asked[2].starts_with("`moi ssh up` needs a Cloudflare API token.\n"), "{asked:?}");
+    assert!(asked[2].contains("Account → Cloudflare Tunnel → Edit") && asked[2].contains("Zone → DNS → Edit"));
+    assert!(asked[3].starts_with("Cloudflare does not accept the API token"), "{asked:?}");
+    let secrets = s.read("/etc/moi/secrets.toml");
+    assert_eq!(
+        secrets,
+        format!(
+            "[secrets]\ncloudflare_tunnel_token = \"{tunnel}\"\ncloudflare_api_token = \"{}\"\n",
+            cloudflare::API_TOKEN
+        ),
+        "only what works is kept"
+    );
 }
 
 #[test]
@@ -555,7 +582,7 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert_eq!(code, 0, "{out}");
     common::assert_golden(&golden("connect.txt"), &out);
     // only public values; the computer's client is Cloudflare's own
-    assert!(out.contains("\nHost cestmoi\n  HostName ssh.example.com\n  User owner\n  ProxyCommand cloudflared access ssh --hostname %h\n  UserKnownHostsFile ~/.ssh/known_hosts_cestmoi\n  StrictHostKeyChecking yes\n"), "{out}");
+    assert!(out.contains("\nHost cestmoi\n  HostName ssh.example.com\n  User owner\n  ProxyCommand $cf access ssh --hostname %h\n  UserKnownHostsFile ~/.ssh/known_hosts_cestmoi\n  StrictHostKeyChecking yes\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv COLORTERM\nMatch all\n"), "{out}");
     assert!(out.contains("printf '%s\\n' 'ssh.example.com ssh-ed25519 AAAAC3"), "{out}");
     assert!(!out.contains("root@server") && !out.contains("FAKEcloudflare"), "{out}");
 
@@ -569,7 +596,7 @@ fn connect_prints_the_one_command_for_a_computer() {
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("cloudflared"), "#!/bin/sh\nexit 0\n").unwrap();
     std::fs::set_permissions(bin.join("cloudflared"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(home.join("dotfiles-ssh-config"), "Host *\n  ServerAliveInterval 30\n").unwrap();
+    std::fs::write(home.join("dotfiles-ssh-config"), "Compression yes\nHost *\n  ServerAliveInterval 30\n").unwrap();
     std::os::unix::fs::symlink(home.join("dotfiles-ssh-config"), home.join(".ssh/config")).unwrap();
     let run = || {
         let done = std::process::Command::new("sh")
@@ -586,7 +613,12 @@ fn connect_prints_the_one_command_for_a_computer() {
     let first = std::fs::read_to_string(home.join(".ssh/config")).unwrap();
     assert!(
         first.starts_with("# >>> moi ssh cestmoi\nHost cestmoi\n")
-            && first.ends_with("# <<< moi ssh cestmoi\nHost *\n  ServerAliveInterval 30\n"),
+            && first.ends_with("Match all\n# <<< moi ssh cestmoi\nCompression yes\nHost *\n  ServerAliveInterval 30\n"),
+        "{first}"
+    );
+    // cloudflared by its full path: a program started outside a shell has no Homebrew in its PATH
+    assert!(
+        first.contains(&format!("\n  ProxyCommand {}/cloudflared access ssh --hostname %h\n", bin.display())),
         "{first}"
     );
     assert!(std::fs::symlink_metadata(home.join(".ssh/config")).unwrap().file_type().is_symlink());
@@ -901,6 +933,26 @@ fn up_on_cestmoi_retires_the_container_and_down_gives_it_back() {
     assert_eq!(db.setting("ssh.retired_stacks"), None);
 }
 
+#[test]
+fn a_later_up_does_not_hide_what_an_earlier_one_did_from_down() {
+    let s = cestmoi("ssh-up-twice");
+    s.world();
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    // a later run that found the container stopped already: its record retires nothing (on
+    // cestmoi, the first run stopped it and failed, the second changed the rule)
+    let later = cestmoi::ssh::apply::Record { hostname: HOSTNAME.to_string(), ..Default::default() };
+    let dir = Path::new("/var/lib/moi/archive/ssh/99991231T000000Z");
+    s.host.create_dir_all(dir, 0o700).unwrap();
+    s.host.write(&dir.join("record.json"), serde_json::to_string(&later).unwrap().as_bytes(), 0o600).unwrap();
+
+    // one `down` undoes both, the newest first: the container comes back
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("give container cloudflared its restart policy `unless-stopped` back and start it"), "{out}");
+    assert_eq!(s.moi(&["ssh", "down"]).1, "nothing to restore: `moi ssh up` has changed nothing on this server\n");
+}
+
 /// cestmoi reached over its tunnel, whose rule still names the Docker bridge: the change touches the
 /// path the session runs on.
 fn over_the_tunnel(test: &str) -> Server {
@@ -1049,6 +1101,21 @@ fn the_health_messages_are_what_the_check_will_say() {
                 .to_string()
         )
     );
+    // Cloudflare Access in front of the name: the tunnel answers with its sign-in, which the client's
+    // `cloudflared access ssh` goes through; that is up, and said
+    let handler: cestmoi::host::HttpHandler = Arc::new(|_, _| {
+        b"HTTP/1.1 302 Found\r\nLocation: https://team.cloudflareaccess.com/cdn-cgi/access/login/ssh.example.com?kid=FAKE\r\nContent-Length: 0\r\n\r\n".to_vec()
+    });
+    s.fixture.set_http_at(&format!("{HOSTNAME}:443"), handler);
+    assert_eq!(
+        health(&s.host, &settings, true),
+        (true, "SSH tunnel up: 4 edge connections (ssh.example.com), behind Cloudflare Access".to_string())
+    );
+    // another redirect is not that
+    let handler: cestmoi::host::HttpHandler =
+        Arc::new(|_, _| b"HTTP/1.1 302 Found\r\nLocation: https://example.com/\r\nContent-Length: 0\r\n\r\n".to_vec());
+    s.fixture.set_http_at(&format!("{HOSTNAME}:443"), handler);
+    assert!(!health(&s.host, &settings, true).0, "another redirect is not Access");
     cloudflare::serve_metrics(&s.fixture, METRICS, 0);
     assert_eq!(health(&s.host, &settings, true), (false, "SSH tunnel down: no edge connections".to_string()));
     let handler: cestmoi::host::HttpHandler =

@@ -192,49 +192,31 @@ pub fn ddns_containers(host: &Arc<dyn Host>, name: &str) -> Vec<String> {
     )
 }
 
-/// What `up` would do about the record of `name`. `explicit`: `[devbox] dns = "cloudflare"`, where
-/// anything in the way is a STOP; with `"auto"` a token that cannot see the zone leaves the record
-/// to the owner, as devbox does. `None`: nothing for moi to do (the plan keeps devbox's line).
-pub fn plan(
-    api: &Api,
-    name: &str,
-    public: &Public,
-    adopt: bool,
-    explicit: bool,
-    writers: &[String],
-    db: &Db,
-) -> Option<Plan> {
+/// What `up` would do about the record of `name`, with a token that may edit its zone
+/// ([`Api::lacks_dns`]); anything in the way is a STOP.
+pub fn plan(api: &Api, name: &str, public: &Public, adopt: bool, writers: &[String], db: &Db) -> Plan {
     let mut plan = Plan { host: name.to_string(), ..Plan::default() };
     let zone = match api.zone(name) {
-        Ok(Some((id, zone))) => {
-            plan.zone = Some(id.clone());
-            (id, zone)
-        }
-        Ok(None) if explicit => {
-            return Some(plan.stop(format!("{name} is in no zone the Cloudflare API token can see: give the token Zone → DNS → Edit for its zone, or set [devbox] dns = \"off\" and keep the record yourself")));
-        }
-        Ok(None) => return None,
-        Err(ApiError::Forbidden) if explicit => {
-            return Some(plan.stop(format!("the Cloudflare API token may not read DNS: give it Zone → DNS → Edit for the zone of {name}, or set [devbox] dns = \"off\"")));
-        }
-        Err(ApiError::Forbidden) => return None,
-        Err(e) => return Some(plan.stop(format!("Cloudflare: {e}"))),
+        Ok(Some(zone)) => zone,
+        Ok(None) => return plan.stop(format!("{name} is in no zone the Cloudflare API token can see")),
+        Err(e) => return plan.stop(format!("Cloudflare: {e}")),
     };
+    plan.zone = Some(zone.0.clone());
     let records = match api.dns_records(&zone.0, name) {
         Ok(records) => records,
-        Err(e) => return Some(plan.stop(format!("the records of {name} cannot be read: {e}"))),
+        Err(e) => return plan.stop(format!("the records of {name} cannot be read: {e}")),
     };
     let wanted = wanted(public);
     if wanted.is_empty() {
-        return Some(plan.stop(
+        return plan.stop(
             "this server's public address could not be found (https://api.ipify.org does not answer)".to_string(),
-        ));
+        );
     }
     if let Some(cname) = records.iter().find(|r| text(&r["type"]) == "CNAME") {
-        return Some(plan.stop(format!(
+        return plan.stop(format!(
             "{name} is a CNAME ({}): an address record cannot stand next to it; delete it in Cloudflare, or set [devbox] dns = \"off\"",
             shown(cname)
-        )));
+        ));
     }
     let kept = kept(db).filter(|k| k.host == name);
     let mut blocked: Vec<String> = Vec::new();
@@ -274,10 +256,10 @@ pub fn plan(
         }
     }
     if !blocked.is_empty() {
-        return Some(plan.stop(format!(
+        return plan.stop(format!(
             "{name} already has a record that is not moi's ({}): moi never changes another tool's record by itself; `moi devbox up --adopt-dns` takes it over (and `down` puts it back), or set [devbox] dns = \"off\"",
             blocked.join("; ")
-        )));
+        ));
     }
     // a name covered only by a proxied wildcard gets a record of its own: it wins for this name alone
     if records.is_empty()
@@ -290,7 +272,7 @@ pub fn plan(
     for container in writers {
         plan.say(format!("warning: the DDNS container {container} also writes {name}: two writers fight over the record; take {name} out of its settings"));
     }
-    Some(plan)
+    plan
 }
 
 /// Make the plan's changes and write down what moi keeps.

@@ -236,7 +236,8 @@ impl Client {
 /// Why a WebSocket did not deliver its first message: where it stopped, and what was said there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandshakeError {
-    /// `connect`, `tls`, `http`, `websocket` or `message`.
+    /// `connect`, `tls`, `http`, `websocket`, `message`, or `access`: the name answered with Cloudflare
+    /// Access's sign-in redirect, so what is behind it is reached only after a login.
     pub stage: &'static str,
     pub error: String,
 }
@@ -277,6 +278,20 @@ impl Client {
             upgrade: true,
         };
         let response = http1::request(conn, &request).map_err(fail("http"))?;
+        let location = response
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("location"))
+            .map(|(_, value)| value.to_ascii_lowercase())
+            .unwrap_or_default();
+        if (300..400).contains(&response.status)
+            && (location.contains(".cloudflareaccess.com/") || location.contains("/cdn-cgi/access/"))
+        {
+            return Err(HandshakeError {
+                stage: "access",
+                error: "Cloudflare Access asks to sign in first".to_string(),
+            });
+        }
         if response.status != 101 {
             return Err(HandshakeError {
                 stage: "websocket",

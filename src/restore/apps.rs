@@ -759,6 +759,10 @@ pub(super) fn ssh(run: &mut Run<'_>) {
                 "an SSH server answers at https://{}/ ({ms} ms): `ssh {}` works again",
                 plan.settings.hostname, plan.settings.alias
             )),
+            Err(e) if e.stage == "access" => run.ok(&format!(
+                "the tunnel answers at https://{}/, behind Cloudflare Access: `ssh {}` works again",
+                plan.settings.hostname, plan.settings.alias
+            )),
             Err(e) => run.warn(&format!(
                 "the public SSH handshake failed ({}: {}): `moi ssh status` after the restore",
                 e.stage, e.error

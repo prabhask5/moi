@@ -33,6 +33,16 @@ const DOKPLOY_NETWORK: &str = r#"[{"Name": "dokploy-network", "Driver": "bridge"
 /// What `moi devbox up` asks when no GitHub token is found, as `devbox up` asks it.
 const TOKEN_QUESTION: &str = "There is no GitHub token on this host, so the VM would not clone or sync your repositories.\nMake one at https://github.com/settings/tokens/new?scopes=repo,read:org&description=devbox\nwith the scopes repo, and read:org for repositories of organizations; or run `gh auth login`\nand then moi devbox up again. It is kept in /etc/devbox/github-token (mode 0600).\nGitHub token (not shown; Enter to go on without): ";
 
+const NO_TOKEN_YET: &str = "there is no Cloudflare API token yet";
+
+/// What `up` asks when moi has no token that can keep the SSH host's DNS record.
+fn dns_question(why: &str) -> String {
+    format!(
+        "moi can make the DNS record devbox.example.com and keep it on this server's address, with a Cloudflare API token: {why}.\n{}(Changing the permissions of a token you have works too: then type the same one.)\nCloudflare API token (not shown as you type; Enter to keep the record yourself): ",
+        cestmoi::ssh::TOKEN_HOWTO
+    )
+}
+
 fn golden(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/devbox").join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -364,6 +374,7 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     let same = |text: &str| -> Vec<String> {
         text.lines()
             .filter(|l| !l.starts_with("    + moi: ") && !l.contains("left to you: allow") && !l.contains("changes."))
+            .filter(|l| !l.starts_with("      moi does this for you with a Cloudflare API token"))
             .map(|l| l.replace("firewall: none", "firewall: moi"))
             .collect()
     };
@@ -410,8 +421,8 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert_eq!(code, 0, "{again}");
     assert!(again.contains("\nEverything is already up to date.\n"), "{again}");
     assert!(again.contains("10. Firewall\n    up to date: moi: allow tcp 2222 from anywhere"), "{again}");
-    assert_eq!(s.fixture.asked()[asked..], [TOKEN_QUESTION.to_string()]);
-    assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string()]);
+    assert_eq!(s.fixture.asked()[asked..], [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
+    assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
 }
 
 #[test]
@@ -425,11 +436,12 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
 
     // asked without echo before the plan, which then stores it and gives it to the VM
     s.fixture.answer("FAKEghpTOKENtyped0123456789");
+    s.fixture.answer(""); // the DNS record is the owner's to keep
     s.fixture.answer("y");
     let (code, out) = s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string()]);
-    assert_eq!(s.fixture.asked()[..2], [TOKEN_QUESTION.to_string(), "Apply? [y/N] ".to_string()]);
+    assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
+    assert_eq!(s.fixture.asked()[2], "Apply? [y/N] ");
     assert!(
         out.contains(
             "+ store the GitHub token you gave in /etc/devbox/github-token (mode 0600), and use it from now on"
@@ -447,14 +459,15 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     // found from then on: not asked again
     let asked = s.fixture.asked().len();
     assert_eq!(s.moi(&["devbox", "up"]).0, 0);
-    assert_eq!(s.fixture.asked().len(), asked);
+    assert_eq!(s.fixture.asked()[asked..], [dns_question(NO_TOKEN_YET)], "only what is still missing");
 
     // one in the environment is used as it is, and --yes never asks
     let s = server("devbox-github-token-env");
     s.fixture.set_env("GITHUB_TOKEN", "FAKEghpTOKENfromENV");
+    s.fixture.answer("");
     s.fixture.answer("n");
     let (_, out) = s.moi(&["devbox", "up", "--domain", "example.com"]);
-    assert_eq!(s.fixture.asked(), ["Apply? [y/N] ".to_string()], "{out}");
+    assert_eq!(s.fixture.asked()[..], [dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()], "{out}");
     let s = server("devbox-github-token-yes");
     assert_eq!(s.up().0, 0);
     assert!(s.fixture.asked().is_empty());
@@ -1561,6 +1574,48 @@ fn a_dns_only_record_at_the_right_address_is_adopted_and_a_wildcard_is_named() {
     assert!(plan.contains("    ~ moi: adopt A devbox.example.com (A 203.0.113.7): DNS only → 203.0.113.7, commented \"managed by moi (devbox)\"; `moi devbox down` puts it back as it was\n"), "{plan}");
     assert_eq!(s.up().0, 0);
     assert!(!devbox::dns::kept(&s.db()).unwrap().records[0].created, "adopted, not made");
+}
+
+#[test]
+fn up_asks_for_a_cloudflare_token_where_it_needs_one_and_keeps_the_one_that_works() {
+    let up = ["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"];
+    // none yet: the wrong one is said and asked for again, the right one stored and used
+    let (s, api) = with_cloudflare("devbox-dns-ask");
+    let secrets = s.read("/etc/moi/secrets.toml");
+    let token_line = format!("cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN);
+    s.write("/etc/moi/secrets.toml", &secrets.replace(&token_line, ""), 0o600);
+    for answer in ["", "FAKE-wrong", cloudflare::API_TOKEN, "y"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&up);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked_secret();
+    assert_eq!(asked[1], dns_question(NO_TOKEN_YET));
+    assert_eq!(
+        asked[2],
+        "That one does not work: Cloudflare does not accept the token.\nCloudflare API token (not shown as you type; Enter to keep the record yourself): "
+    );
+    assert!(out.contains("created A devbox.example.com → 203.0.113.7, DNS only\n"), "{out}");
+    assert_eq!(api.records_of(SSH_HOST).len(), 1);
+    assert!(s.read("/etc/moi/secrets.toml").contains(&token_line));
+
+    // down without it any more: asked for as well
+    s.write("/etc/moi/secrets.toml", &secrets.replace(&token_line, ""), 0o600);
+    s.fixture.answer(cloudflare::API_TOKEN);
+    let (code, out) = s.moi(&["devbox", "down", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(api.records_of(SSH_HOST).is_empty());
+
+    // a token that cannot see the zone: a dry run says why moi leaves the record, `up` asks
+    let (s, api) = with_cloudflare("devbox-dns-no-zone");
+    api.state().may_edit_dns = false;
+    let why = "the token cannot see the zone of devbox.example.com: it needs Zone → DNS → Edit, with that zone among its Zone Resources";
+    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert!(plan.contains(&format!("    left to you: a DNS record devbox.example.com for your public address, DNS only (not proxied); if that address changes, keep the record current with DDNS\n      moi does this for you with a Cloudflare API token: {why}. `moi devbox up` asks for one ([devbox] dns = \"off\" in moi.toml: never)\n")), "{plan}");
+    assert!(s.fixture.asked().is_empty(), "a dry run asks nothing");
+    let (_, out) = s.moi(&up);
+    assert_eq!(s.fixture.asked_secret()[1], dns_question(why), "{out}");
 }
 
 #[test]

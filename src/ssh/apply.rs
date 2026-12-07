@@ -88,6 +88,17 @@ pub struct Record {
     pub passwords_closed: bool,
 }
 
+impl Record {
+    /// Whether taking it back changes something at Cloudflare.
+    pub fn needs_token(&self) -> bool {
+        self.created_dns.is_some()
+            || (self.ingress_changed && self.local_config.is_none())
+            || self.repointed.is_some()
+            || self.removed_rule.is_some()
+            || self.own_tunnel.as_ref().is_some_and(|(_, created)| *created)
+    }
+}
+
 #[derive(Debug)]
 pub struct Cx<'a> {
     pub host: &'a Arc<dyn Host>,
@@ -130,8 +141,10 @@ pub fn load(host: &dyn Host, archive: &Path) -> Option<Record> {
     serde_json::from_slice(&host.read(&archive.join("record.json")).ok()?).ok()
 }
 
-/// The newest record that has not been undone.
-pub fn latest(host: &dyn Host, state: &StateDir) -> Option<(PathBuf, Record)> {
+/// Every record that has not been undone, the newest first: each `up` writes its own, and one that
+/// found its work partly done (a container an earlier run stopped) records only what it did itself.
+/// `down` undoes them all in this order, and what they retired is retired until then.
+pub fn active(host: &dyn Host, state: &StateDir) -> Vec<(PathBuf, Record)> {
     let root = archive_root(state);
     let mut names = host.read_dir(&root).unwrap_or_default();
     names.sort();
@@ -139,7 +152,8 @@ pub fn latest(host: &dyn Host, state: &StateDir) -> Option<(PathBuf, Record)> {
         .into_iter()
         .rev()
         .map(|n| root.join(n))
-        .find_map(|dir| load(host, &dir).filter(|r| !r.undone).map(|r| (dir, r)))
+        .filter_map(|dir| load(host, &dir).filter(|r| !r.undone).map(|r| (dir, r)))
+        .collect()
 }
 
 /// A new archive directory, named by the time.

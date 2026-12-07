@@ -483,6 +483,28 @@ fn a_binding_that_existed_before_the_switch_survives_the_rollback() {
 }
 
 #[test]
+fn an_item_switched_is_found_again_after_a_snapshot_no_longer_sees_it() {
+    let s = shadowed("migrate-switch-again");
+    assert_eq!(s.moi(&["migrate", "switch", "--force", "--only", "resources"]).0, 0);
+    // the daemon's next snapshot: the cron file is gone, so nothing calls the script any more
+    assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
+    let (code, out) = s.moi(&["migrate", "plan"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("resources"), "the plan still has it: {out}");
+    let (code, out) = s.moi(&["migrate", "rollback", "--only", "resources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("resources: rolled back — back: /etc/cron.d/resource-check"), "{out}");
+    // and straight back, before any snapshot has seen the cron file again
+    let (code, out) = s.moi(&["migrate", "switch", "--force", "--only", "resources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.host.exists(Path::new("/etc/cron.d/resource-check")), "{out}");
+    assert!(shadow::switched(&s.db()).contains(&"resources".to_string()));
+    // a new shadow (after a config change) keeps it in the migration
+    assert_eq!(s.moi(&["migrate", "shadow"]).0, 0);
+    assert!(shadow::items(&s.db()).contains(&"resources".to_string()));
+}
+
+#[test]
 fn finish_waits_for_everything_then_removes_what_is_in_the_archive() {
     let s = shadowed("migrate-finish");
     let before = legacy_tree(s.host.as_ref());
