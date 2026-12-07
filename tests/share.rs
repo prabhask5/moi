@@ -416,7 +416,7 @@ fn every_share_is_recorded_in_the_journal() {
 
 #[test]
 fn errors_say_what_is_wrong() {
-    // not configured
+    // not set up, and nobody answers
     let overlay = common::scratch("share-not-configured");
     let host: Arc<dyn Host> =
         Arc::new(FixtureHost::open(&common::fixture_dir("minimal")).unwrap().with_overlay(&overlay).unwrap());
@@ -424,7 +424,7 @@ fn errors_say_what_is_wrong() {
     let err = cli::execute(&cli::parse(&["context", "share"]).unwrap(), host, &mut out).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "context share: not configured: add a [context.share] section to moi.toml (endpoint, bucket, access_key_id, secret_access_key)"
+        "context share: not set up, and nothing was stored: run `moi context share` at a terminal and answer its questions"
     );
     assert_eq!(err.exit_code(), 2);
 
@@ -445,6 +445,165 @@ fn errors_say_what_is_wrong() {
     let mut out = Vec::new();
     let err = cli::execute(&cli::parse(&["context", "share"]).unwrap(), host, &mut out).unwrap_err().to_string();
     assert!(err.starts_with("context share: cannot reach the share bucket: fixture host has no network"), "{err}");
+}
+
+// ------------------------------------------------------------------ the first share sets its bucket up
+
+const ACCOUNT: &str = "0123456789abcdef0123456789abcdef";
+const MOI_TOML: &str = "/etc/moi/moi.toml";
+const SECRETS_TOML: &str = "/etc/moi/secrets.toml";
+
+/// The minimal fixture with `config` as its moi.toml, and a service that has the bucket `moi-share` and
+/// lets in the key `FAKEnewkeyid` only.
+fn not_set_up(test: &str, config: &str) -> Server {
+    let overlay = common::scratch(test);
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("minimal")).unwrap().with_overlay(&overlay).unwrap());
+    fixture.write(Path::new(MOI_TOML), config.as_bytes(), 0o640).unwrap();
+    let s3: Arc<Mutex<FakeS3>> = Arc::default();
+    let bucket = fake_s3(s3.clone());
+    fixture.set_http(Arc::new(move |authority, raw| {
+        let head = String::from_utf8_lossy(raw).into_owned();
+        if !head.contains("Credential=FAKEnewkeyid/") {
+            return respond(
+                "403 Forbidden",
+                "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>",
+            );
+        }
+        let path = head.split(' ').nth(1).unwrap_or_default();
+        // keys for the bucket's objects only
+        if path.ends_with("?lifecycle=") {
+            return respond(
+                "403 Forbidden",
+                "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>",
+            );
+        }
+        if !path.starts_with("/moi-share") {
+            return respond("404 Not Found", "<Error><Code>NoSuchBucket</Code><Message>none</Message></Error>");
+        }
+        bucket(authority, raw)
+    }));
+    Server { host: fixture.clone(), fixture, state: StateDir::new("/var/lib/moi"), s3 }
+}
+
+impl Server {
+    fn answers(&self, answers: &[&str]) {
+        for a in answers {
+            self.fixture.answer(a);
+        }
+    }
+
+    fn text(&self, path: &str) -> String {
+        self.host.read_to_string(Path::new(path)).unwrap_or_default()
+    }
+}
+
+#[test]
+fn the_first_share_asks_for_its_bucket_writes_it_down_and_shares() {
+    // the account is typed wrong once; Enter takes the usual bucket name
+    let s = not_set_up("share-setup", "# mine\n[context]\nclaude_pointer = false\n");
+    s.answers(&["prabhas", ACCOUNT, "", "FAKEnewkeyid", "FAKEnewsecret000"]);
+    let out = s.moi(&["context", "share"]).unwrap();
+    assert!(out.starts_with(&format!("https://{ACCOUNT}.r2.cloudflarestorage.com/moi-share/ctx/")), "{out}");
+}
+
+#[test]
+fn setting_up_tries_the_keys_and_the_bucket_before_anything_is_stored() {
+    let before = "# mine\n[context]\nclaude_pointer = false\n";
+    let s = not_set_up("share-setup-trial", before);
+    s.answers(&[
+        "http://s3.test:9000/some-bucket",
+        "",
+        "typo",
+        "FAKEwrongkeyid",
+        "FAKEwrongsecret0",
+        "FAKEnewkeyid",
+        "FAKEnewsecret000",
+        "moi-share",
+    ]);
+    let out = s.moi(&["context", "share"]).unwrap();
+    assert!(out.starts_with("http://s3.test:9000/moi-share/ctx/"), "{out}");
+    assert!(out.contains("%2Fus-east-1%2Fs3%2F"), "{out}");
+
+    let asked = s.fixture.asked();
+    assert!(
+        asked[5].starts_with(
+            "These do not work for the bucket typo: upload failed: HTTP 403 AccessDenied Access Denied.\nAccess Key ID"
+        ),
+        "{asked:#?}"
+    );
+    assert!(asked[7].starts_with("The keys work, but there is no bucket typo there."), "{asked:#?}");
+    assert_eq!(s.fixture.asked_secret().len(), 4, "the keys, and only they, are typed without echo");
+
+    // the owner's text stays; the keys are references
+    assert_eq!(
+        s.text(MOI_TOML),
+        format!(
+            "{before}\n# Written by `moi context share`.\n[context.share]\nbucket = \"moi-share\"\nregion = \"us-east-1\"\nendpoint = \"secret:share_endpoint\"\naccess_key_id = \"secret:share_key_id\"\nsecret_access_key = \"secret:share_secret\"\n"
+        )
+    );
+    assert_eq!(s.host.metadata(Path::new(MOI_TOML)).unwrap().mode & 0o777, 0o640);
+    assert_eq!(s.host.metadata(Path::new(SECRETS_TOML)).unwrap().mode & 0o777, 0o600);
+    let secrets = s.text(SECRETS_TOML);
+    assert!(secrets.contains("share_secret = \"FAKEnewsecret000\"") && !secrets.contains("wrong"), "{secrets}");
+    // the trial file is gone: the one object is the shared one
+    assert_eq!(s.s3.lock().unwrap().objects.len(), 1);
+
+    // the second share asks nothing, and does not try again what these keys may not do
+    let v: serde_json::Value = serde_json::from_str(&s.moi(&["context", "share", "--json"]).unwrap()).unwrap();
+    assert!(v["share"]["lifecycle"].is_null(), "{v}");
+    assert_eq!(s.fixture.asked().len(), asked.len());
+}
+
+#[test]
+fn the_backups_r2_account_is_not_asked_for() {
+    let config = format!(
+        "[backup]\nlocal_dir = \"/var/backups/moi\"\n[backup.offsite]\nrepository = \"s3:https://{ACCOUNT}.r2.cloudflarestorage.com/backups\"\npassword = \"secret:restic\"\n"
+    );
+    let s = not_set_up("share-setup-backup", &config);
+    s.host.write(Path::new(SECRETS_TOML), b"[secrets]\nrestic = \"FAKErestic000\"\n", 0o600).unwrap();
+    s.moi(&["context", "share"]).unwrap_err();
+    let asked = s.fixture.asked();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].contains("the Cloudflare R2 account the backup uses"), "{asked:#?}");
+    assert!(asked[0].ends_with("Bucket name [moi-share]: "), "{asked:#?}");
+}
+
+#[test]
+fn nothing_is_stored_when_setting_up_does_not_finish_and_nothing_is_asked_when_it_should_not() {
+    let s = not_set_up("share-setup-refused", "");
+    s.answers(&["http://s3.test:9000", "", ""]);
+    s.answers(&["FAKEwrong", "FAKEwrong"].repeat(3));
+    assert_eq!(
+        s.moi(&["context", "share"]).unwrap_err(),
+        "context share: the keys do not work for the bucket moi-share (upload failed: HTTP 403 AccessDenied Access Denied): nothing was stored"
+    );
+    assert_eq!((s.text(MOI_TOML), s.text(SECRETS_TOML)), (String::new(), String::new()));
+
+    let quiet = not_set_up("share-setup-quiet", "");
+    for args in [["context", "share", "--json"], ["context", "share", "--list"], ["context", "share", "--revoke"]] {
+        assert_eq!(
+            quiet.moi(&args).unwrap_err(),
+            "context share: not set up: `moi context share`, run at a terminal without --json, asks for the bucket and sets it up"
+        );
+    }
+    let off = not_set_up("share-setup-off", "[context.share]\nenabled = false\n");
+    assert_eq!(
+        off.moi(&["context", "share"]).unwrap_err(),
+        "context share: switched off ([context.share] enabled = false in moi.toml)"
+    );
+    assert!(quiet.fixture.asked().is_empty() && off.fixture.asked().is_empty());
+}
+
+#[test]
+fn an_endpoint_is_an_account_id_or_an_address() {
+    use cestmoi::context::share::setup::endpoint_from;
+    let r2 = format!("https://{ACCOUNT}.r2.cloudflarestorage.com");
+    assert_eq!(endpoint_from(ACCOUNT).as_deref(), Some(r2.as_str()));
+    assert_eq!(endpoint_from(&format!(" {r2}/moi-share ")).as_deref(), Some(r2.as_str()));
+    assert_eq!(endpoint_from("http://s3.test:9000").as_deref(), Some("http://s3.test:9000"));
+    for wrong in ["", "prabhas", "s3.test", "ftp://s3.test", "https://", "https://user:pass@s3.test"] {
+        assert_eq!(endpoint_from(wrong), None, "{wrong}");
+    }
 }
 
 // ------------------------------------------------------------------ against a real S3-compatible server (CI)

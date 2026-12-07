@@ -96,7 +96,7 @@ complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_sub
 complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link'
+complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
 complete -c moi -n "__fish_moi_using_subcommand context; and not __fish_seen_subcommand_from share help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l ttl -d 'Link lifetime such as 30m or 2h (default from config, capped at context.share.max_ttl)' -r
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -l config -d 'Config file' -r -F
@@ -107,7 +107,7 @@ complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcomm
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from share" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from help" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link'
+complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from help" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
 complete -c moi -n "__fish_moi_using_subcommand context; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand notes" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand notes" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -599,7 +599,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config secret status daemon uninstall ssh devbox completions man help" -f -a "completions" -d 'Print a shell completion script (bash, zsh, fish)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config secret status daemon uninstall ssh devbox completions man help" -f -a "man" -d 'Print the man page (roff)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config secret status daemon uninstall ssh devbox completions man help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from context" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from context" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "sync" -d 'Adopt existing monitors and create missing ones'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "list" -d 'List monitors and which check owns each'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
