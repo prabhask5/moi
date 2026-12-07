@@ -87,8 +87,8 @@ pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
         s.review(format!("`sshd -T` could not be asked: check by hand that passwords and root logins are off — sshd answers at the public name {hostname}"));
         return Some(s);
     }
-    if sshd["passwordauthentication"] != "no" {
-        s.gap(format!("sshd accepts passwords, and it answers at the public name {hostname}: set `PasswordAuthentication no` (moi does not edit sshd)"));
+    if sshd["passwordauthentication"] != "no" || sshd["kbdinteractiveauthentication"] == "yes" {
+        s.gap(format!("sshd accepts passwords, and it answers at the public name {hostname}: `moi ssh up` turns that off, or says why it cannot"));
     }
     if sshd["permitrootlogin"] == "yes" {
         s.gap(format!("sshd lets root log in with a password, and it answers at the public name {hostname}: set `PermitRootLogin prohibit-password` or `no`"));

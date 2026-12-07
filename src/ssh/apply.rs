@@ -35,6 +35,8 @@ pub const KEY_URL: &str = "https://pkg.cloudflare.com/cloudflare-main.gpg";
 pub const KEY_SHA256: &str = "1bd95f4082b320d541bee351560fc2765aa9f9cd8efa4c9e32135e63f252721d";
 const KEYRING: &str = "/usr/share/keyrings/cloudflare-main.gpg";
 const APT_LIST: &str = "/etc/apt/sources.list.d/cloudflared.list";
+/// Password logins off. First in its directory: sshd takes the first value it reads.
+pub const SSHD_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-keys-only.conf";
 const BLOCK_BEGIN: &str = "# >>> moi ssh up (managed block: `moi ssh down` removes it)";
 const BLOCK_END: &str = "# <<< moi ssh up";
 
@@ -81,6 +83,20 @@ pub struct Record {
     /// The CNAME pointed at the own tunnel: zone, record id, the target it had.
     #[serde(default)]
     pub repointed: Option<(String, String, String)>,
+    /// `SSHD_DROP_IN` was written.
+    #[serde(default)]
+    pub passwords_closed: bool,
+}
+
+impl Record {
+    /// Whether taking it back changes something at Cloudflare.
+    pub fn needs_token(&self) -> bool {
+        self.created_dns.is_some()
+            || (self.ingress_changed && self.local_config.is_none())
+            || self.repointed.is_some()
+            || self.removed_rule.is_some()
+            || self.own_tunnel.as_ref().is_some_and(|(_, created)| *created)
+    }
 }
 
 #[derive(Debug)]
@@ -125,8 +141,10 @@ pub fn load(host: &dyn Host, archive: &Path) -> Option<Record> {
     serde_json::from_slice(&host.read(&archive.join("record.json")).ok()?).ok()
 }
 
-/// The newest record that has not been undone.
-pub fn latest(host: &dyn Host, state: &StateDir) -> Option<(PathBuf, Record)> {
+/// Every record that has not been undone, the newest first: each `up` writes its own, and one that
+/// found its work partly done (a container an earlier run stopped) records only what it did itself.
+/// `down` undoes them all in this order, and what they retired is retired until then.
+pub fn active(host: &dyn Host, state: &StateDir) -> Vec<(PathBuf, Record)> {
     let root = archive_root(state);
     let mut names = host.read_dir(&root).unwrap_or_default();
     names.sort();
@@ -134,7 +152,8 @@ pub fn latest(host: &dyn Host, state: &StateDir) -> Option<(PathBuf, Record)> {
         .into_iter()
         .rev()
         .map(|n| root.join(n))
-        .find_map(|dir| load(host, &dir).filter(|r| !r.undone).map(|r| (dir, r)))
+        .filter_map(|dir| load(host, &dir).filter(|r| !r.undone).map(|r| (dir, r)))
+        .collect()
 }
 
 /// A new archive directory, named by the time.
@@ -409,6 +428,49 @@ pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, St
     Ok(done)
 }
 
+/// Tell the running sshd about its configuration. One that is not running (it is started by its
+/// socket) reads it when it starts.
+fn reload_sshd(cx: &Cx<'_>) -> Result<(), String> {
+    // Debian's unit, then everyone else's
+    cx.run("systemctl", &["try-reload-or-restart", "ssh.service"])
+        .or_else(|_| cx.run("systemctl", &["try-reload-or-restart", "sshd.service"]))
+}
+
+/// Step 7: password logins off, when the plan says so. sshd checks the configuration before it is
+/// told about it, and has to say that passwords are off; otherwise the file goes again.
+pub fn close_passwords(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Option<String>, String> {
+    if !plan.close_passwords {
+        return Ok(None);
+    }
+    let host = cx.host.as_ref();
+    let file = Path::new(SSHD_DROP_IN);
+    let mut record = load(host, archive).unwrap_or_default();
+    record.hostname.clone_from(&plan.settings.hostname);
+    record.passwords_closed = true;
+    save(host, archive, &record)?;
+    let text = "# Written by `moi ssh up`; removed by `moi ssh down`. `[ssh] keys_only = false` in moi.toml keeps passwords.\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n";
+    let done = host
+        .create_dir_all(file.parent().unwrap_or(Path::new("/")), 0o755)
+        .and_then(|()| host.write(file, text.as_bytes(), 0o644))
+        .map_err(|e| format!("cannot write {SSHD_DROP_IN}: {e}"))
+        .and_then(|()| cx.run("sshd", &["-t"]))
+        .and_then(|()| match super::Sshd::ask(host) {
+            Some(sshd) if !sshd.takes_passwords() => Ok(()),
+            _ => Err(
+                "another setting of sshd's wins (does /etc/ssh/sshd_config include sshd_config.d/*.conf at its top?)"
+                    .to_string(),
+            ),
+        })
+        .and_then(|()| reload_sshd(cx));
+    if let Err(why) = done {
+        let _ = host.remove_file(file);
+        record.passwords_closed = false;
+        save(host, archive, &record)?;
+        return Err(format!("password logins are still on: {why}. {SSHD_DROP_IN} was taken away again"));
+    }
+    Ok(Some("password logins are off: keys only".to_string()))
+}
+
 /// Step 9: `[ssh]` in `moi.toml` as a marked block, and the tunnel's token among the secrets.
 pub fn write_records(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
@@ -528,6 +590,18 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
         api.as_ref().ok_or_else(|| format!("the API token is needed to {what} (secret {})", super::API_TOKEN_SECRET))
     };
     let created_own = record.own_tunnel.as_ref().filter(|(_, created)| *created).map(|(id, _)| id.clone());
+
+    if record.passwords_closed {
+        act(format!("remove {SSHD_DROP_IN} and reload sshd (password logins are as they were)"), &mut || {
+            match host.remove_file(Path::new(SSHD_DROP_IN)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("cannot remove {SSHD_DROP_IN}: {e}"));
+                }
+                _ => {}
+            }
+            reload_sshd(cx)
+        })?;
+    }
 
     // SSH on the server's tunnel again: its rule back, then the name pointed at it
     if let (Some(shared), Some(rule)) = (&record.shared_tunnel, &record.removed_rule) {
@@ -711,6 +785,12 @@ pub enum Outcome {
 /// rollback timer and in a unit of its own.
 pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
     let host = cx.host.as_ref();
+    // passwords and nothing else: part of the `up` that set the path up, so that one `down` undoes both
+    if plan.close_passwords && plan.changes() == 1 {
+        let archive =
+            active(host, cx.state).into_iter().next().map_or_else(|| new_archive(host, cx.state), |(dir, _)| dir);
+        return Ok((Outcome::Applied(Vec::new()), archive));
+    }
     let archive = new_archive(host, cx.state);
     let usage = Error::Usage;
     // through the tunnel: the rule the session came in by exists and is about to be touched
