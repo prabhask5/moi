@@ -158,8 +158,12 @@ pub struct Browser {
     pub app: AccessApp,
     /// The certificate authority's public key, when the application has one.
     pub ca_key: Option<String>,
-    /// Names before `@` that log in as `[ssh] user` besides the user's own; empty: none needed.
-    pub principals: Vec<String>,
+    /// Second names to create for `[ssh] user` (same uid, groups and home): the names before `@` of
+    /// the addresses that may sign in, where they are not the user's. Cloudflare's terminal logs in
+    /// as that name and as no other.
+    pub aliases: Vec<String>,
+    /// The principals directory of an earlier moi is there and goes.
+    pub old_principals: bool,
 }
 
 /// The Access application that is to render SSH.
@@ -174,27 +178,37 @@ pub enum AccessApp {
 }
 
 /// The file sshd reads the certificate authority from, the drop-in that names it, and the
-/// directory of principals (one file per user, when an address's name is not the user's).
+/// directory of principals moi 0.3.8 wrote (taken away: a name that differs is a second user name now).
 pub const ACCESS_CA: &str = "/etc/ssh/moi-access-ca.pub";
 pub const ACCESS_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-access.conf";
 pub const ACCESS_PRINCIPALS: &str = "/etc/ssh/moi-access-principals";
 
 /// What moi's drop-in for the terminal in a browser says.
-pub fn access_drop_in(principals: bool) -> String {
-    let mut text = format!(
+pub fn access_drop_in() -> String {
+    format!(
         "# Written by `moi ssh up`; removed by `moi ssh down`. Cloudflare Access signs a short-lived certificate for each\n# terminal opened in a browser; `[ssh] browser = false` in moi.toml leaves this out.\nTrustedUserCAKeys {ACCESS_CA}\n"
-    );
-    if principals {
-        text.push_str(&format!("AuthorizedPrincipalsFile {ACCESS_PRINCIPALS}/%u\n"));
-    }
-    text
+    )
 }
 
-/// The principals file of the user: their own name, then the names of the addresses that sign in as them.
-pub fn principals_file(user: &str, names: &[String]) -> String {
-    let mut lines = vec![user.to_string()];
-    lines.extend(names.iter().filter(|n| *n != user).cloned());
-    lines.join("\n") + "\n"
+/// One line of `/etc/passwd`: (uid, gid, home, shell).
+pub fn passwd_entry(host: &dyn Host, name: &str) -> Option<(String, String, String, String)> {
+    let passwd = host.read_to_string(Path::new("/etc/passwd")).ok()?;
+    passwd.lines().find_map(|line| {
+        let f: Vec<&str> = line.split(':').collect();
+        (f.len() >= 7 && f[0] == name).then(|| (f[2].to_string(), f[3].to_string(), f[5].to_string(), f[6].to_string()))
+    })
+}
+
+/// The supplementary groups `name` is listed in, from `/etc/group`.
+pub fn groups_of(host: &dyn Host, name: &str) -> Vec<String> {
+    let group = host.read_to_string(Path::new("/etc/group")).unwrap_or_default();
+    group
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split(':').collect();
+            (f.len() >= 4 && f[3].split(',').any(|m| m == name)).then(|| f[0].to_string())
+        })
+        .collect()
 }
 
 /// A secret `moi ssh up` cannot go on without.
@@ -496,7 +510,31 @@ fn browser_step(host: &dyn Host, plan: &mut Plan, api: &Api, account: &str) {
         );
     }
     let names = cloudflare::allowed_names(app);
-    let principals: Vec<String> = names.clone().unwrap_or_default().into_iter().filter(|n| *n != user).collect();
+    let others: Vec<String> = names.clone().unwrap_or_default().into_iter().filter(|n| *n != user).collect();
+    // Cloudflare's terminal logs in as the name before `@` (measured 2026-12-07: "Invalid user
+    // prabhas.kurapati"), so an address that is not the user's needs that name as a second name of
+    // the user's account, Cloudflare's documented way. A name that is someone else's is left alone.
+    let Some((uid, ..)) = passwd_entry(host, &user) else {
+        return plan.step(
+            "browser",
+            Action::Note,
+            format!("there is no user {user} on this machine: no terminal in the browser"),
+        );
+    };
+    let mut aliases = Vec::new();
+    for other in &others {
+        match passwd_entry(host, other) {
+            None => aliases.push(other.clone()),
+            Some((their_uid, ..)) if their_uid == uid => {}
+            Some(_) => {
+                return plan.step(
+                    "browser",
+                    Action::Note,
+                    format!("{other}@… would sign in as the user {other}, who is someone else on this machine: moi leaves that as it is, so no terminal in the browser"),
+                );
+            }
+        }
+    }
     // certificates sshd already trusts are the owner's, and so is a principals file of theirs
     if let Some(sshd) = Sshd::ask(host) {
         let ca = sshd.value("trustedusercakeys");
@@ -508,7 +546,7 @@ fn browser_step(host: &dyn Host, plan: &mut Plan, api: &Api, account: &str) {
             );
         }
         let file = sshd.value("authorizedprincipalsfile");
-        if !principals.is_empty() && !matches!(file, "" | "none") && !file.starts_with(ACCESS_PRINCIPALS) {
+        if !matches!(file, "" | "none") && !file.starts_with(ACCESS_PRINCIPALS) {
             return plan.step(
                 "browser",
                 Action::Note,
@@ -559,19 +597,23 @@ fn browser_step(host: &dyn Host, plan: &mut Plan, api: &Api, account: &str) {
         },
     };
     let who = match &names {
-        Some(_) if principals.is_empty() => format!("you sign in as {user}"),
-        Some(_) => format!(
-            "{} sign{} in as {user}",
-            principals.iter().map(|n| format!("{n}@…")).collect::<Vec<_>>().join(", "),
-            if principals.len() == 1 { "s" } else { "" }
-        ),
+        Some(_) if others.is_empty() => format!("you sign in as {user}"),
+        Some(_) => others
+            .iter()
+            .map(|n| {
+                let new = if aliases.contains(n) { " (a second name of the account, created)" } else { "" };
+                format!("{n}@… signs in as {n}, which is {user}{new}")
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
         None => format!("an address whose name before @ is {user} signs in as {user}"),
     };
     let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
+    let old_principals = host.exists(Path::new(ACCESS_PRINCIPALS));
     let files_ready = ca_key.as_deref().is_some_and(|key| on_disk(ACCESS_CA).trim() == key)
-        && on_disk(ACCESS_DROP_IN) == access_drop_in(!principals.is_empty())
-        && (principals.is_empty()
-            || on_disk(&format!("{ACCESS_PRINCIPALS}/{user}")) == principals_file(&user, &principals));
+        && on_disk(ACCESS_DROP_IN) == access_drop_in()
+        && aliases.is_empty()
+        && !old_principals;
     if let (AccessApp::Ready { name, .. }, true) = (&app_kind, files_ready) {
         return plan.step(
             "browser",
@@ -590,7 +632,7 @@ fn browser_step(host: &dyn Host, plan: &mut Plan, api: &Api, account: &str) {
             "a new Access application \"{name}\" for {hostname} alone, rendering SSH, with the policies of \"{from}\""
         ),
     };
-    plan.browser = Some(Browser { account: account.to_string(), app: app_kind, ca_key, principals });
+    plan.browser = Some(Browser { account: account.to_string(), app: app_kind, ca_key, aliases, old_principals });
     plan.step(
         "browser",
         Action::Change,
