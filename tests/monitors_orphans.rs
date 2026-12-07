@@ -163,6 +163,12 @@ fn a_monitor_of_a_container_moi_retired_is_replaced_by_moi_s_monitor() {
     let dir = Path::new("/var/lib/moi/archive/ssh/1764000000");
     s.host.create_dir_all(dir, 0o700).unwrap();
     s.host.write(&dir.join("record.json"), serde_json::to_string(&record).unwrap().as_bytes(), 0o600).unwrap();
+    // a later run found the container stopped already: its own record retires nothing, and the
+    // earlier one still counts (as on cestmoi, a run that failed and one that finished)
+    let later = cestmoi::ssh::apply::Record { hostname: "ssh.example.com".to_string(), ..Default::default() };
+    let dir = Path::new("/var/lib/moi/archive/ssh/1764000600");
+    s.host.create_dir_all(dir, 0o700).unwrap();
+    s.host.write(&dir.join("record.json"), serde_json::to_string(&later).unwrap().as_bytes(), 0o600).unwrap();
     let lines = s.orphan_lines();
     let line = line_of(&lines, "cloudflared ready").unwrap_or_else(|| panic!("{lines:#?}"));
     assert!(

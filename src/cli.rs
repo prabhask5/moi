@@ -2888,6 +2888,12 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             for line in apply::write_records(&cx, &plan, &archive).map_err(Error::Usage)? {
                 say(out, &format!("  done   {line}"));
             }
+            let passwords = apply::close_passwords(&cx, &plan, &archive);
+            match &passwords {
+                Ok(Some(line)) => say(out, &format!("  done   {line}")),
+                Ok(None) => {}
+                Err(why) => say(out, &format!("  ✗ {why}")),
+            }
             record(out);
             for line in crate::monitors::orphan_report(&host, &loaded.config, &state, &db) {
                 say(out, &format!("  {line}"));
@@ -2899,6 +2905,16 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                         say(
                             out,
                             &format!("  ✓ an SSH server answers at https://{}/ ({ms} ms)", plan.settings.hostname),
+                        );
+                        true
+                    }
+                    Err(e) if e.stage == "access" => {
+                        say(
+                            out,
+                            &format!(
+                                "  ✓ the tunnel answers at https://{}/, behind Cloudflare Access: `cloudflared access ssh` on your computer signs in first",
+                                plan.settings.hostname
+                            ),
                         );
                         true
                     }
@@ -2929,7 +2945,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             } else {
                 say(out, "next: `moi ssh connect` prints the command for your computers");
             }
-            if verified { Ok(()) } else { Err(Error::ProblemsFound) }
+            if verified && passwords.is_ok() { Ok(()) } else { Err(Error::ProblemsFound) }
         }
         SshCommand::Status => {
             let settings = ssh::settings(host.as_ref(), &loaded, None)?;
@@ -2987,26 +3003,35 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             Ok(())
         }
         SshCommand::Down { dry_run, rollback } => {
-            let found = match rollback {
-                Some(dir) => apply::load(host.as_ref(), dir).map(|record| (dir.clone(), record)),
-                None => apply::latest(host.as_ref(), &state),
+            // one run's rollback, or every run's, the newest first: each put back what it found
+            let found: Vec<PathBuf> = match rollback {
+                Some(dir) => apply::load(host.as_ref(), dir).map(|_| dir.clone()).into_iter().collect(),
+                None => apply::active(host.as_ref(), &state).into_iter().map(|(dir, _)| dir).collect(),
             };
-            let Some((archive, before)) = found else {
+            if found.is_empty() {
                 say(out, "nothing to restore: `moi ssh up` has changed nothing on this server");
                 return Ok(());
-            };
+            }
             let mut token = loaded
                 .config
                 .ssh
                 .api_token
                 .clone()
                 .or_else(|| crate::config::secret_named(host.as_ref(), &loaded.paths, ssh::API_TOKEN_SECRET));
-            if token.is_none() && before.needs_token() && !*dry_run && rollback.is_none() {
+            let needs_token =
+                found.iter().filter_map(|dir| apply::load(host.as_ref(), dir)).any(|record| record.needs_token());
+            if token.is_none() && needs_token && !*dry_run && rollback.is_none() {
                 let what = "the Cloudflare API token, to put back what `moi ssh up` changed there";
                 token = crate::secret::ask_and_store(host.as_ref(), &cli.paths(), ssh::API_TOKEN_SECRET, what)?;
             }
-            let said =
-                ssh::provider(loaded.config.ssh.provider).down(&cx, &archive, token, *dry_run).map_err(Error::Usage)?;
+            let mut said = Vec::new();
+            for archive in &found {
+                said.extend(
+                    ssh::provider(loaded.config.ssh.provider)
+                        .down(&cx, archive, token.clone(), *dry_run)
+                        .map_err(Error::Usage)?,
+                );
+            }
             if cli.json {
                 print_json(out, &json!({ "ok": true, "dry_run": dry_run, "restored": said }));
             } else {
