@@ -312,9 +312,47 @@ pub fn try_kuma_login(host: &Arc<dyn Host>, paths: &Paths, name: &str) -> Result
     Ok(Some(said))
 }
 
+/// How often the same secret is asked for when what was typed does not work.
+pub const TRIES: usize = 3;
+
+/// One question without echo. `None` when there is no terminal, nobody answers or nothing is typed.
+pub fn ask(host: &dyn Host, prompt: &str) -> Option<String> {
+    host.ask_secret(prompt, ASK_TIMEOUT).ok().flatten().map(|a| a.trim().to_string()).filter(|a| !a.is_empty())
+}
+
+/// Ask for a secret that may be left out, until `refused` finds nothing wrong with it (it gives the
+/// reason, said with the next question), and store it under `name`. `None`: nothing stored.
+pub fn ask_until_it_works(
+    host: &dyn Host,
+    paths: &Paths,
+    name: &str,
+    question: &str,
+    refused: &dyn Fn(&Secret) -> Option<String>,
+) -> Result<Option<Secret>, Error> {
+    let mut prompt = question.to_string();
+    for _ in 0..TRIES {
+        let Some(value) = ask(host, &prompt) else { return Ok(None) };
+        let secret = Secret::new(value);
+        let Some(why) = refused(&secret) else {
+            set(host, paths, name, secret.expose())?;
+            return Ok(Some(secret));
+        };
+        prompt = format!("That one does not work: {why}.\n{}", question.lines().last().unwrap_or_default());
+    }
+    Ok(None)
+}
+
+/// The name of the secret a setting refers to (`ssh.api_token`), else `usual`.
+pub fn name_for(host: &dyn Host, paths: &Paths, key: &str, usual: &str) -> String {
+    references(host, paths)
+        .ok()
+        .and_then(|refs| refs.into_iter().find(|r| r.key == key))
+        .map_or_else(|| usual.to_string(), |r| r.name)
+}
+
 /// Ask for a secret at the terminal, without echo, and store it. `None` when there is no terminal
-/// (the caller goes on as it would without the secret); asked and not answered, an error naming the
-/// `moi secret set` command to run instead.
+/// (the caller goes on as it would without the secret); asked and not answered, an error: the command
+/// asks again when it is run again.
 pub fn ask_and_store(host: &dyn Host, paths: &Paths, name: &str, what: &str) -> Result<Option<Secret>, Error> {
     let prompt = format!("{name} ({what}; not shown as you type): ");
     let answer = match host.ask_secret(&prompt, ASK_TIMEOUT) {
@@ -323,7 +361,7 @@ pub fn ask_and_store(host: &dyn Host, paths: &Paths, name: &str, what: &str) -> 
         Err(e) => return Err(Error::host("ask at the terminal", e)),
     };
     let Some(value) = answer else {
-        return Err(Error::Usage(format!("{name} is needed ({what}): run `moi secret set {name}`, then try again")));
+        return Err(Error::Usage(format!("{name} is needed ({what}): run this again and type it when asked")));
     };
     set(host, paths, name, &value)?;
     Ok(Some(Secret::new(value)))
@@ -339,6 +377,120 @@ pub fn ask_for_missing(host: &dyn Host, paths: &Paths) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+const KUMA: [(&str, &str); 2] = [("username", "kuma_username"), ("password", "kuma_password")];
+
+/// Log in to Kuma for a command somebody runs. Without a login in the configuration, or with one that
+/// Kuma refuses, the login is asked for (`may_ask`), tried, and kept: the values in `secrets.toml`, the
+/// references in `[monitors.kuma]`. The configuration is read again here, because an earlier question of
+/// the same command may have just written it.
+pub fn kuma_login(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    paths: &Paths,
+    may_ask: bool,
+) -> Result<crate::monitors::kuma::Kuma, Error> {
+    use crate::monitors::{self, kuma::Kuma};
+    let now = crate::config::load(host.as_ref(), paths).ok();
+    let settings = now.as_ref().map_or(&config.monitors.kuma, |l| &l.config.monitors.kuma);
+    let connected = match &now {
+        Some(loaded) => monitors::connect(host, &loaded.config),
+        None => monitors::connect(host, config),
+    };
+    let (Some(url), true, true) = (&settings.url, settings.enabled, may_ask) else { return connected };
+    let has_login = settings.username.is_some() && settings.password.is_some();
+    let error = match connected {
+        Ok(kuma) => return Ok(kuma),
+        // not reached at all: another login would not help
+        Err(error) if Kuma::connect(host, url).is_err() => return Err(error),
+        Err(error) => error,
+    };
+    let mut said = if has_login {
+        format!("Uptime Kuma refuses the login moi has ({error}).\n")
+    } else {
+        "Changing monitors needs an Uptime Kuma login. It is asked for once and kept in secrets.toml.\n".to_string()
+    };
+    for _ in 0..TRIES {
+        let username = host
+            .ask(&format!("{said}Uptime Kuma username (Enter to skip): "), ASK_TIMEOUT)
+            .ok()
+            .flatten()
+            .map(|u| u.trim().to_string())
+            .filter(|u| !u.is_empty());
+        let Some(username) = username else { return Err(error) };
+        let Some(password) = ask(host.as_ref(), "Uptime Kuma password (not shown as you type): ") else {
+            return Err(error);
+        };
+        let mut kuma = Kuma::connect(host, url).map_err(Error::Monitors)?;
+        match kuma.login(&username, &password) {
+            Ok(()) => {
+                keep_kuma_login(host.as_ref(), paths, [&username, &password])?;
+                return Ok(kuma);
+            }
+            Err(why) => said = format!("That one does not work: {why}.\n"),
+        }
+    }
+    Err(error)
+}
+
+fn keep_kuma_login(host: &dyn Host, paths: &Paths, values: [&str; 2]) -> Result<(), Error> {
+    let refs = references(host, paths)?;
+    let mut lines = Vec::new();
+    for ((key, usual), value) in KUMA.into_iter().zip(values) {
+        let full = format!("monitors.kuma.{key}");
+        let name = refs.iter().find(|r| r.key == full).map_or(usual, |r| r.name.as_str());
+        set(host, paths, name, value)?;
+        lines.push(format!("{key} = \"secret:{name}\""));
+    }
+    if KUMA.iter().all(|(key, _)| refs.iter().any(|r| r.key == format!("monitors.kuma.{key}"))) {
+        return Ok(());
+    }
+    let by_hand = || {
+        Error::Usage(format!(
+            "the login works and is in {}, but moi cannot find where to refer to it: add to [monitors.kuma] in {}\n  {}",
+            paths.secrets.display(),
+            paths.config.display(),
+            lines.join("\n  ")
+        ))
+    };
+    let before =
+        host.read_to_string(&paths.config).map_err(|e| Error::host(format!("read {}", paths.config.display()), e))?;
+    let after = with_kuma_login(&before, &lines).ok_or_else(by_hand)?;
+    let mode = host.metadata(&paths.config).map_or(0o644, |m| m.mode & 0o777);
+    let write = |text: &str| {
+        host.write(&paths.config, text.as_bytes(), mode)
+            .map_err(|e| Error::host(format!("write {}", paths.config.display()), e))
+    };
+    write(&after)?;
+    // what is written must still be a configuration moi accepts
+    if crate::config::load(host, paths).is_err() {
+        write(&before)?;
+        return Err(by_hand());
+    }
+    Ok(())
+}
+
+/// `moi.toml` with the login's references under `[monitors.kuma]`, in place of what is there (the
+/// commented ones `moi init` writes, or one that says something else). `None` without that header.
+pub fn with_kuma_login(text: &str, login: &[String]) -> Option<String> {
+    let header = |l: &str| l.split('#').next().unwrap_or_default().trim().replace(' ', "");
+    let lines: Vec<&str> = text.lines().collect();
+    let table = lines.iter().position(|l| header(l) == "[monitors.kuma]")?;
+    let end = lines
+        .iter()
+        .skip(table + 1)
+        .position(|l| l.trim_start().starts_with('['))
+        .map_or(lines.len(), |n| table + 1 + n);
+    let is_login = |line: &str| {
+        let bare = line.trim_start().trim_start_matches('#').trim_start();
+        KUMA.iter().any(|(key, _)| bare.strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('=')))
+    };
+    let mut out: Vec<String> = lines[..=table].iter().map(ToString::to_string).collect();
+    out.extend(login.iter().cloned());
+    out.extend(lines[table + 1..end].iter().filter(|l| !is_login(l)).map(ToString::to_string));
+    out.extend(lines[end..].iter().map(ToString::to_string));
+    Some(out.join("\n") + "\n")
 }
 
 /// Validate a name and say whether the config knows it, for `set`'s answer.
