@@ -239,33 +239,64 @@ fn setting_the_kuma_login_tries_it() {
 }
 
 #[test]
-fn a_command_that_needs_a_missing_secret_asks_for_it_and_stores_it() {
-    let host = common::minimal_rw("secrets-ask");
-    common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
-    host.answer("FAKE-typed");
-    // the Cloudflare token is asked for next, and nobody answers
-    let (code, out) = moi(&host, &["ssh", "up", "--hostname", "ssh.example.com"]);
-    assert_eq!(code, 2, "{out}");
-    assert!(out.contains("run `moi secret set cloudflare_api_token`"), "{out}");
-    assert_eq!(
-        host.asked_secret(),
-        vec![
-            "kuma_password (monitors.kuma.password; not shown as you type): ".to_string(),
-            "cloudflare_api_token (the Cloudflare API token `moi ssh up` works with; not shown as you type): "
-                .to_string(),
-        ]
-    );
-    assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"admin\"\nkuma_password = \"FAKE-typed\"\n");
+fn whichever_command_needs_the_configuration_asks_for_a_missing_secret_and_stores_it() {
+    for args in [
+        &["snapshot"][..],
+        &["audit"],
+        &["context"],
+        &["check"],
+        &["log"],
+        &["verify"],
+        &["status"],
+        &["firewall", "status"],
+        &["recovery-card"],
+        &["backup"],
+        &["push"],
+        &["monitors", "sync"],
+        &["migrate", "plan"],
+        &["migrate", "shadow"],
+        &["ssh", "up", "--hostname", "ssh.example.com"],
+        &["ssh", "down"],
+        &["devbox", "up", "--domain", "example.com"],
+        &["devbox", "status"],
+    ] {
+        let host = common::minimal_rw("secrets-ask");
+        common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
+        host.answer("FAKE-typed");
+        let (_, out) = moi(&host, args);
+        assert_eq!(
+            host.asked_secret().first().map(String::as_str),
+            Some("kuma_password (monitors.kuma.password; not shown as you type): "),
+            "{args:?}: {out}"
+        );
+        assert_eq!(
+            secrets(&host),
+            "[secrets]\nkuma_username = \"admin\"\nkuma_password = \"FAKE-typed\"\n",
+            "{args:?}"
+        );
+        assert!(!out.contains("is not defined"), "{args:?}: {out}");
+    }
 }
 
 #[test]
-fn an_unanswered_prompt_exits_2_with_the_command_to_run() {
+fn an_unanswered_prompt_exits_2_and_the_next_run_asks_again() {
     let host = common::minimal_rw("secrets-ask-unanswered");
     common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
     let (code, out) = moi(&host, &["devbox", "up", "--domain", "example.com"]);
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("run `moi secret set kuma_password`"), "{out}");
+    assert_eq!(out, "kuma_password is needed (monitors.kuma.password): run this again and type it when asked");
     assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"admin\"\n");
+}
+
+#[test]
+fn the_kuma_login_goes_under_its_header_in_place_of_what_is_there() {
+    let login = ["username = \"secret:kuma_username\"".to_string(), "password = \"secret:kuma_password\"".to_string()];
+    let with = |text: &str| cestmoi::secret::with_kuma_login(text, &login);
+    assert_eq!(
+        with("[monitors.kuma] # mine\nurl = \"http://k\"\n# username = \"secret:kuma_username\"     # why\n# password = \"x\"\ncontainers = true\n\n[backup]\npassword = \"kept\"\n").unwrap(),
+        "[monitors.kuma] # mine\nusername = \"secret:kuma_username\"\npassword = \"secret:kuma_password\"\nurl = \"http://k\"\ncontainers = true\n\n[backup]\npassword = \"kept\"\n"
+    );
+    assert_eq!(with("monitors.kuma.url = \"http://k\"\n"), None);
 }
 
 #[test]

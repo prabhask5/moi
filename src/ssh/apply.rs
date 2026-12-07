@@ -83,6 +83,17 @@ pub struct Record {
     pub repointed: Option<(String, String, String)>,
 }
 
+impl Record {
+    /// Whether taking it back changes something at Cloudflare.
+    pub fn needs_token(&self) -> bool {
+        self.created_dns.is_some()
+            || (self.ingress_changed && self.local_config.is_none())
+            || self.repointed.is_some()
+            || self.removed_rule.is_some()
+            || self.own_tunnel.as_ref().is_some_and(|(_, created)| *created)
+    }
+}
+
 #[derive(Debug)]
 pub struct Cx<'a> {
     pub host: &'a Arc<dyn Host>,

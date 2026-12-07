@@ -384,6 +384,43 @@ fn sync_says_what_it_needs_when_it_cannot_log_in() {
 }
 
 #[test]
+fn sync_asks_for_a_login_that_is_missing_or_refused_and_keeps_the_one_that_works() {
+    // none in the configuration: asked for, tried, and both files filled in
+    let s = server("sync-asks-missing", "1.23.17");
+    s.edit_config(|t| {
+        t.replace("username = \"secret:kuma_username\"\n", "").replace("password = \"secret:kuma_password\"\n", "")
+    });
+    for answer in [USER, "FAKE-wrong", USER, PASSWORD] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    assert!(asked[0].starts_with("Changing monitors needs an Uptime Kuma login."), "{asked:?}");
+    assert!(asked[2].starts_with("That one does not work: login failed: Incorrect username or password."), "{asked:?}");
+    assert_eq!(s.fixture.asked_secret().len(), 2, "passwords are not shown");
+    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(
+        config.contains("[monitors.kuma]\nusername = \"secret:kuma_username\"\npassword = \"secret:kuma_password\"\n"),
+        "{config}"
+    );
+    // and the next run needs nobody
+    assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
+    assert_eq!(s.fixture.asked().len(), asked.len());
+
+    // one that Kuma refuses now: replaced
+    let s = server("sync-asks-refused", "1.23.17");
+    s.kuma.state().users[0].1 = "FAKE-changed".to_string();
+    s.fixture.answer(USER);
+    s.fixture.answer("FAKE-changed");
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.fixture.asked()[0].starts_with("Uptime Kuma refuses the login moi has"), "{:?}", s.fixture.asked());
+    let secrets = s.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
+    assert!(secrets.contains("kuma_password = \"FAKE-changed\""), "stored in place of the old one");
+}
+
+#[test]
 fn sharing_the_context_is_announced_on_the_freshness_monitor() {
     let s = server("sync-share-notify", "1.23.17");
     s.edit_config(|t| t.replace("containers = true", "containers = false"));
