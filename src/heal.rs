@@ -35,10 +35,19 @@ impl Healer {
         }
         let now = host::unix_seconds(self.host.now());
         // The run is noted before acting: a heal that takes the check past its timeout must still count.
+        let log = Logger::new(Arc::clone(&self.host), "moi");
         match self.note_run(name, now, rule.cooldown.map(|c| c.as_secs())) {
             Ok(true) => {}
             Ok(false) => {
                 let cooldown = rule.cooldown.map(|c| c.to_string()).unwrap_or_default();
+                // said in the journal too, where the heals are: a heal that did not happen must not
+                // look like one that was never needed
+                log.warn(
+                    &format!(
+                        "heal {name} not run: {why}, but it ran less than {cooldown} ago (its cooldown); needs a look"
+                    ),
+                    &[("rule", name)],
+                );
                 return Some(
                     rule.report_cooldown
                         .clone()
@@ -47,7 +56,6 @@ impl Healer {
             }
             Err(e) => return Some(self.failed(rule, &format!("cannot record the run: {e}"))),
         }
-        let log = Logger::new(Arc::clone(&self.host), "moi");
         log.info(&format!("heal {name}: {why}"), &[("rule", name)]);
         match self.run(&rule.action) {
             Ok(stdout) if rule.report_stdout => {
