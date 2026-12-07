@@ -64,6 +64,20 @@ pub struct Desired {
     pub url: Option<String>,
 }
 
+/// The push monitors moi itself feeds (its checks, the drill, the snapshot's freshness, boot
+/// verification, devbox's updates): what `desired` pushes, without asking Docker.
+pub fn pushed_by_moi(config: &Config) -> Vec<String> {
+    let mut names: Vec<String> = crate::checks::enabled(config).iter().filter_map(|c| c.monitor(config)).collect();
+    names.extend(config.checks.backup.monitor.clone());
+    names.extend(config.checks.backup.drill_monitor.clone().filter(|_| config.backup.drill.is_some()));
+    if config.monitors.kuma.freshness {
+        names.push(format!("{}: snapshot", config.server.name));
+    }
+    names.extend(config.boot.verify_monitor.clone());
+    names.extend(config.devbox.updates_monitor.clone());
+    names
+}
+
 /// What moi wants monitored, in plan order.
 pub fn desired(config: &Config, docker: &Docker) -> Vec<Desired> {
     let kuma = &config.monitors.kuma;

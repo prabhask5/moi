@@ -162,7 +162,9 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config) -> Section {
     };
 
     if !monitors.is_empty() {
-        for m in monitors.iter().filter(|m| m["type"] == "push") {
+        // moi's own monitors are fed by moi's daemon, which no captured file shows
+        let own = crate::monitors::pushed_by_moi(config);
+        for m in monitors.iter().filter(|m| m["type"] == "push" && !own.contains(&text(&m["name"]))) {
             let token = text(&m["push_token"]);
             if !pushes.iter().any(|i| i["stale_copy"] != true && text(&i["token"]) == token) {
                 s.review(format!(

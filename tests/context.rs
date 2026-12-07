@@ -167,6 +167,7 @@ fn the_attention_list_gathers_what_needs_a_look() {
             "audit: container supabase-pooler has 350 MB written inside the container itself (not in a volume): lost when it is recreated",
             "audit: not in the backup: `/var/lib/private-app`",
             "audit: supabase-db `/etc/postgresql-custom` ← `/mnt/storage/database/db-config`: database/config on HDD",
+            "audit: supabase-db `/var/lib/postgresql/data` ← `/mnt/storage/database/db-data`: database/config on HDD",
         ]
     );
 

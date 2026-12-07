@@ -60,13 +60,9 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 ## Storage placement
 - Docker data root `/var/lib/docker` is on SSD
 - review **portainer** `/data` ← `/opt/yams/config/portainer`: bulk data on SSD
-- review **qbittorrent** `/config` ← `/opt/yams/config/qbittorrent`: bulk data on SSD
-- review **qbittorrent** has 2 separate bulk mounts: hardlinks between them cannot work — use one `/data` mount
 - ✗ **supabase-db** `/etc/postgresql-custom` ← `/mnt/storage/database/db-config`: database/config on HDD
-- review **uptime-kuma** `/app/data` ← `/opt/services/monitoring/uptime-kuma/data`: bulk data on SSD
-- review **dokploy-postgres** `/var/lib/postgresql/data` ← `/var/lib/docker/volumes/dokploy-postgres-database/_data`: bulk data on SSD
+- ✗ **supabase-db** `/var/lib/postgresql/data` ← `/mnt/storage/database/db-data`: database/config on HDD
 - review **shortless-redis-m3n4** `/data` ← `/var/lib/docker/volumes/shortless-redis-m3n4-data/_data`: bulk data on SSD
-- review **stellar-planner-x7k2** `/app/data` ← `/var/lib/docker/volumes/stellar-data/_data`: bulk data on SSD
 | Container | Disk | Type | Mounted at | Source | Flag |
 |---|---|---|---|---|---|
 | adguard | SSD | bind | /opt/adguardhome/conf | /opt/services/adguard/conf |  |
@@ -85,7 +81,7 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 | portainer | SSD | bind | /data | /opt/yams/config/portainer | bulk data on SSD |
 | prowlarr | SSD | bind | /config | /opt/yams/config/prowlarr |  |
 | prowlarr | HDD | bind | /data | /mnt/storage/media |  |
-| qbittorrent | SSD | bind | /config | /opt/yams/config/qbittorrent | bulk data on SSD |
+| qbittorrent | SSD | bind | /config | /opt/yams/config/qbittorrent |  |
 | qbittorrent | HDD | bind | /downloads | /mnt/storage/media/downloads |  |
 | radarr | SSD | bind | /config | /opt/yams/config/radarr |  |
 | radarr | HDD | bind | /data | /mnt/storage/media |  |
@@ -96,14 +92,14 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 | sonarr | SSD | bind | /config | /opt/yams/config/sonarr |  |
 | sonarr | HDD | bind | /data | /mnt/storage/media |  |
 | supabase-db | HDD | bind | /etc/postgresql-custom | /mnt/storage/database/db-config | database/config on HDD |
-| supabase-db | HDD | bind | /var/lib/postgresql/data | /mnt/storage/database/db-data |  |
+| supabase-db | HDD | bind | /var/lib/postgresql/data | /mnt/storage/database/db-data | database/config on HDD |
 | supabase-storage | HDD | bind | /var/lib/storage | /mnt/storage/database/storage |  |
-| uptime-kuma | SSD | bind | /app/data | /opt/services/monitoring/uptime-kuma/data | bulk data on SSD |
+| uptime-kuma | SSD | bind | /app/data | /opt/services/monitoring/uptime-kuma/data |  |
 | dokploy | SSD | bind | /etc/dokploy | /etc/dokploy |  |
 | dokploy | SSD | volume | /root/.docker | /var/lib/docker/volumes/dokploy-docker-config/_data |  |
-| dokploy-postgres | SSD | volume | /var/lib/postgresql/data | /var/lib/docker/volumes/dokploy-postgres-database/_data | bulk data on SSD |
+| dokploy-postgres | SSD | volume | /var/lib/postgresql/data | /var/lib/docker/volumes/dokploy-postgres-database/_data |  |
 | shortless-redis-m3n4 | SSD | volume | /data | /var/lib/docker/volumes/shortless-redis-m3n4-data/_data | bulk data on SSD |
-| stellar-planner-x7k2 | SSD | volume | /app/data | /var/lib/docker/volumes/stellar-data/_data | bulk data on SSD |
+| stellar-planner-x7k2 | SSD | volume | /app/data | /var/lib/docker/volumes/stellar-data/_data |  |
 _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 
 ## Secrets written into scripts
