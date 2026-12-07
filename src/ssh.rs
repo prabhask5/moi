@@ -938,6 +938,10 @@ pub fn health(host: &Arc<dyn Host>, settings: &Settings, probe: bool) -> (bool, 
     }
     match apply::handshake(host, hostname) {
         Ok(ms) => (true, format!("SSH tunnel up: {connections} edge connections ({hostname}), handshake {ms} ms")),
+        // the tunnel answers; the client's `cloudflared access ssh` signs in before SSH goes through
+        Err(e) if e.stage == "access" => {
+            (true, format!("SSH tunnel up: {connections} edge connections ({hostname}), behind Cloudflare Access"))
+        }
         Err(e) => (false, format!("SSH tunnel down: public handshake failed ({}: {})", e.stage, e.error)),
     }
 }

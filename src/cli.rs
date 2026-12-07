@@ -2842,6 +2842,16 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                         );
                         true
                     }
+                    Err(e) if e.stage == "access" => {
+                        say(
+                            out,
+                            &format!(
+                                "  ✓ the tunnel answers at https://{}/, behind Cloudflare Access: `cloudflared access ssh` on your computer signs in first",
+                                plan.settings.hostname
+                            ),
+                        );
+                        true
+                    }
                     Err(e) => {
                         say(
                             out,

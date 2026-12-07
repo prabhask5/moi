@@ -918,6 +918,21 @@ fn the_health_messages_are_what_the_check_will_say() {
                 .to_string()
         )
     );
+    // Cloudflare Access in front of the name: the tunnel answers with its sign-in, which the client's
+    // `cloudflared access ssh` goes through; that is up, and said
+    let handler: cestmoi::host::HttpHandler = Arc::new(|_, _| {
+        b"HTTP/1.1 302 Found\r\nLocation: https://team.cloudflareaccess.com/cdn-cgi/access/login/ssh.example.com?kid=FAKE\r\nContent-Length: 0\r\n\r\n".to_vec()
+    });
+    s.fixture.set_http_at(&format!("{HOSTNAME}:443"), handler);
+    assert_eq!(
+        health(&s.host, &settings, true),
+        (true, "SSH tunnel up: 4 edge connections (ssh.example.com), behind Cloudflare Access".to_string())
+    );
+    // another redirect is not that
+    let handler: cestmoi::host::HttpHandler =
+        Arc::new(|_, _| b"HTTP/1.1 302 Found\r\nLocation: https://example.com/\r\nContent-Length: 0\r\n\r\n".to_vec());
+    s.fixture.set_http_at(&format!("{HOSTNAME}:443"), handler);
+    assert!(!health(&s.host, &settings, true).0, "another redirect is not Access");
     cloudflare::serve_metrics(&s.fixture, METRICS, 0);
     assert_eq!(health(&s.host, &settings, true), (false, "SSH tunnel down: no edge connections".to_string()));
     let handler: cestmoi::host::HttpHandler =
