@@ -2888,6 +2888,12 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             for line in apply::write_records(&cx, &plan, &archive).map_err(Error::Usage)? {
                 say(out, &format!("  done   {line}"));
             }
+            let passwords = apply::close_passwords(&cx, &plan, &archive);
+            match &passwords {
+                Ok(Some(line)) => say(out, &format!("  done   {line}")),
+                Ok(None) => {}
+                Err(why) => say(out, &format!("  ✗ {why}")),
+            }
             record(out);
             for line in crate::monitors::orphan_report(&host, &loaded.config, &state, &db) {
                 say(out, &format!("  {line}"));
@@ -2939,7 +2945,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             } else {
                 say(out, "next: `moi ssh connect` prints the command for your computers");
             }
-            if verified { Ok(()) } else { Err(Error::ProblemsFound) }
+            if verified && passwords.is_ok() { Ok(()) } else { Err(Error::ProblemsFound) }
         }
         SshCommand::Status => {
             let settings = ssh::settings(host.as_ref(), &loaded, None)?;
