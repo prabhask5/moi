@@ -2310,7 +2310,10 @@ fn migrate_plan(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(
             "no snapshot yet: run `moi snapshot` first — the plan is made from what it records".to_string(),
         ));
     }
-    let plan = crate::migrate::plan(host.as_ref(), &loaded.config, &state);
+    let mut plan = crate::migrate::plan(host.as_ref(), &loaded.config, &state);
+    if host.exists(&state.db()) {
+        plan = crate::migrate::under_way(plan, &state.open_db(host.as_ref())?);
+    }
     if cli.json {
         print_json(out, &json!({ "ok": true, "items": plan.items, "untouched": plan.untouched }));
     } else {
@@ -2331,7 +2334,7 @@ fn migrate_shadow(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result
         ));
     }
     let db = state.open_db(host.as_ref())?;
-    let plan = migrate::plan(host.as_ref(), &loaded.config, &state);
+    let plan = migrate::under_way(migrate::plan(host.as_ref(), &loaded.config, &state), &db);
     if plan.items.is_empty() {
         let _ =
             writeln!(out, "nothing to migrate: no legacy script, cron job or unit does what moi is configured to do");
@@ -2404,7 +2407,7 @@ fn migration(
         ));
     }
     let db = state.open_db(host.as_ref())?;
-    let plan = crate::migrate::plan(host.as_ref(), &loaded.config, &state);
+    let plan = crate::migrate::under_way(crate::migrate::plan(host.as_ref(), &loaded.config, &state), &db);
     Ok((loaded, state, db, plan))
 }
 

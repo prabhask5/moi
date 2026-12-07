@@ -16,7 +16,7 @@ pub mod switch;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::Config;
@@ -24,7 +24,7 @@ use crate::host::Host;
 use crate::state::StateDir;
 
 /// What kind of thing a legacy piece is — which decides how it is switched off and put back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     /// A file in `/etc/cron.d`: moved away to stop it.
@@ -48,14 +48,14 @@ impl Kind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Legacy {
     pub kind: Kind,
     pub path: String,
 }
 
 /// One thing that moves from legacy to moi as a whole.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     /// `resources`, `backup`, `heal:<rule>`, `boot`, `firewall`, `stale`, `serverstate`.
     pub name: String,
@@ -603,6 +603,35 @@ pub fn plan(host: &dyn Host, config: &Config, state: &StateDir) -> Plan {
 }
 
 /// The plan as people read it.
+/// The plan with what this migration already did to the server: an item that was switched is not seen
+/// in a snapshot taken since (its cron file is gone, so no script looks called), and one rolled back is
+/// not seen until the next snapshot. Every item `switch` touched is remembered until `finish`, so that
+/// `rollback`, a second `switch` and `finish` find it; its legacy pieces are the ones seen now and then.
+pub fn under_way(mut plan: Plan, db: &crate::state::db::Db) -> Plan {
+    let order = shadow::items(db);
+    for name in order.iter().chain(&shadow::switched(db)) {
+        let Some(remembered) =
+            db.setting(&switch::remembered_key(name)).and_then(|v| serde_json::from_str::<Item>(&v).ok())
+        else {
+            continue;
+        };
+        match plan.items.iter_mut().find(|i| &i.name == name) {
+            Some(item) => {
+                for legacy in remembered.legacy {
+                    if !item.legacy.contains(&legacy) {
+                        item.legacy.push(legacy);
+                    }
+                }
+                item.legacy.sort();
+            }
+            None => plan.items.push(remembered),
+        }
+    }
+    // in the order the migration began with; what it did not have keeps its place at the end
+    plan.items.sort_by_key(|i| order.iter().position(|o| o == &i.name).unwrap_or(usize::MAX));
+    plan
+}
+
 pub fn render(plan: &Plan) -> String {
     let mut out = String::new();
     if plan.items.is_empty() {
