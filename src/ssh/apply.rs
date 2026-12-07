@@ -787,7 +787,8 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
     let host = cx.host.as_ref();
     // passwords and nothing else: part of the `up` that set the path up, so that one `down` undoes both
     if plan.close_passwords && plan.changes() == 1 {
-        let archive = latest(host, cx.state).map_or_else(|| new_archive(host, cx.state), |(dir, _)| dir);
+        let archive =
+            active(host, cx.state).into_iter().next().map_or_else(|| new_archive(host, cx.state), |(dir, _)| dir);
         return Ok((Outcome::Applied(Vec::new()), archive));
     }
     let archive = new_archive(host, cx.state);
