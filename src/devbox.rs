@@ -422,47 +422,71 @@ pub type UpdatesUrl<'a> = &'a mut dyn FnMut(bool, &mut dyn Write) -> Option<Stri
 pub struct Cx<'a> {
     pub host: &'a Arc<dyn Host>,
     pub config: &'a Config,
+    pub paths: &'a crate::config::Paths,
     pub state: &'a StateDir,
 }
 
 impl Cx<'_> {
-    /// What moi would do about the SSH host's DNS record; `None` where the record is left to the
-    /// owner (`[devbox] dns = "off"`, no token, or with `"auto"` no zone of the token's), and where
-    /// devbox's plan has no record to leave (SSH turned off).
+    /// What moi would do about the SSH host's DNS record; `None` where moi has no part in it
+    /// (`[devbox] dns = "off"`, or devbox's plan has no record to leave: SSH turned off). A token that is
+    /// missing or cannot edit the zone is asked for here, where the plan needs it (not in a dry run, nor
+    /// with `--yes`). Left unanswered, `"auto"` leaves the record to the owner and says why.
     fn dns_plan(
         &self,
         args: &UpArgs,
         planned: &setup::UpReport,
         db: &crate::state::db::Db,
-    ) -> Option<(crate::ssh::cloudflare::Api, dns::Plan)> {
+    ) -> Result<Option<(crate::ssh::cloudflare::Api, dns::Plan)>, Error> {
         use crate::config::DevboxDns;
+        use crate::ssh::cloudflare::Api;
         let name = planned.ssh_host.as_str();
-        let wanted = render::human(planned).lines().any(|l| l.trim_start().starts_with(LEFT_TO_YOU_DNS));
-        if self.config.devbox.dns == DevboxDns::Off || name.is_empty() || !wanted {
-            return None;
-        }
-        let explicit = self.config.devbox.dns == DevboxDns::Cloudflare;
-        let Some(token) = args.dns_token.clone() else {
-            if !explicit {
-                return None;
-            }
-            let why = format!(
-                "[devbox] dns = \"cloudflare\" needs a Cloudflare API token with Zone → DNS → Edit: put it into secrets.toml as {}",
-                crate::ssh::API_TOKEN_SECRET
-            );
-            let plan = dns::Plan {
-                host: name.to_string(),
-                lines: vec![format!("STOP: {why}")],
-                stop: Some(why),
-                ..dns::Plan::default()
-            };
-            let api = crate::ssh::cloudflare::Api::new(self.host, crate::config::Secret::new(String::new()));
-            return Some((api, plan));
+        let text = render::human(planned);
+        let left = text.lines().map(str::trim_start).find(|l| l.starts_with(LEFT_TO_YOU_DNS));
+        let Some(left) = left.filter(|_| self.config.devbox.dns != DevboxDns::Off && !name.is_empty()) else {
+            return Ok(None);
         };
-        let api = crate::ssh::cloudflare::Api::new(self.host, token);
+        let explicit = self.config.devbox.dns == DevboxDns::Cloudflare;
+        let refused = |token: &crate::config::Secret| Api::new(self.host, token.clone()).lacks_dns(name);
+        let mut token = args.dns_token.clone();
+        let mut why = match &token {
+            None => Some("there is no Cloudflare API token yet".to_string()),
+            // Cloudflare not reached: the plan says so, and another token would not help
+            Some(token) => refused(token).unwrap_or_default(),
+        };
+        if let Some(reason) = why.clone().filter(|_| !args.flags.dry_run && !args.flags.yes) {
+            let question = format!(
+                "moi can make the DNS record {name} and keep it on this server's address, with a Cloudflare API token: {reason}.\n{}(Changing the permissions of a token you have works too: then type the same one.)\nCloudflare API token (not shown as you type; Enter to keep the record yourself): ",
+                crate::ssh::TOKEN_HOWTO
+            );
+            let key =
+                crate::secret::name_for(self.host.as_ref(), self.paths, "ssh.api_token", crate::ssh::API_TOKEN_SECRET);
+            let check = |token: &crate::config::Secret| refused(token).unwrap_or_else(|e| Some(e.to_string()));
+            if let Some(typed) =
+                crate::secret::ask_until_it_works(self.host.as_ref(), self.paths, &key, &question, &check)?
+            {
+                token = Some(typed);
+                why = None;
+            }
+        }
+        let api = Api::new(self.host, token.clone().unwrap_or_else(|| crate::config::Secret::new(String::new())));
+        if let Some(why) = why {
+            let mut plan = dns::Plan { host: name.to_string(), ..dns::Plan::default() };
+            if explicit {
+                let why = format!(
+                    "[devbox] dns = \"cloudflare\" needs a Cloudflare API token with Zone → DNS → Edit: {why}. `moi devbox up` at a terminal asks for one"
+                );
+                plan.lines.push(format!("STOP: {why}"));
+                plan.stop = Some(why);
+            } else {
+                plan.lines.push(left.to_string());
+                plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `moi devbox up` asks for one ([devbox] dns = \"off\" in moi.toml: never)"));
+            }
+            return Ok(Some((api, plan)));
+        }
         let public = dns::public(self.host.as_ref());
         let writers = dns::ddns_containers(self.host, name);
-        dns::plan(&api, name, &public, args.adopt_dns, explicit, &writers, db).map(|plan| (api, plan))
+        let plan = dns::plan(&api, name, &public, args.adopt_dns, &writers, db);
+        Ok(Some((api, plan)))
     }
 
     fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
@@ -506,7 +530,7 @@ impl UpExtras for MoiUp<'_, '_> {
     }
 
     fn plan(&mut self, planned: &setup::UpReport, text: String) -> Result<Shown, String> {
-        self.dns = self.cx.dns_plan(self.args, planned, &self.db);
+        self.dns = self.cx.dns_plan(self.args, planned, &self.db).map_err(|e| e.to_string())?;
         let plan = self.dns.as_ref().map(|(_, plan)| plan);
         Ok(Shown {
             text: with_dns(&text, planned.changes, plan),
