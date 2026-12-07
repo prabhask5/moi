@@ -2937,22 +2937,29 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             Ok(())
         }
         SshCommand::Down { dry_run, rollback } => {
-            let found = match rollback {
-                Some(dir) => apply::load(host.as_ref(), dir).map(|record| (dir.clone(), record)),
-                None => apply::latest(host.as_ref(), &state),
+            // one run's rollback, or every run's, the newest first: each put back what it found
+            let found: Vec<PathBuf> = match rollback {
+                Some(dir) => apply::load(host.as_ref(), dir).map(|_| dir.clone()).into_iter().collect(),
+                None => apply::active(host.as_ref(), &state).into_iter().map(|(dir, _)| dir).collect(),
             };
-            let Some((archive, _)) = found else {
+            if found.is_empty() {
                 say(out, "nothing to restore: `moi ssh up` has changed nothing on this server");
                 return Ok(());
-            };
+            }
             let token = loaded
                 .config
                 .ssh
                 .api_token
                 .clone()
                 .or_else(|| crate::config::secret_named(host.as_ref(), &loaded.paths, ssh::API_TOKEN_SECRET));
-            let said =
-                ssh::provider(loaded.config.ssh.provider).down(&cx, &archive, token, *dry_run).map_err(Error::Usage)?;
+            let mut said = Vec::new();
+            for archive in &found {
+                said.extend(
+                    ssh::provider(loaded.config.ssh.provider)
+                        .down(&cx, archive, token.clone(), *dry_run)
+                        .map_err(Error::Usage)?,
+                );
+            }
             if cli.json {
                 print_json(out, &json!({ "ok": true, "dry_run": dry_run, "restored": said }));
             } else {

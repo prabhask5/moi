@@ -770,6 +770,26 @@ fn up_on_cestmoi_retires_the_container_and_down_gives_it_back() {
     assert_eq!(db.setting("ssh.retired_stacks"), None);
 }
 
+#[test]
+fn a_later_up_does_not_hide_what_an_earlier_one_did_from_down() {
+    let s = cestmoi("ssh-up-twice");
+    s.world();
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    // a later run that found the container stopped already: its record retires nothing (on
+    // cestmoi, the first run stopped it and failed, the second changed the rule)
+    let later = cestmoi::ssh::apply::Record { hostname: HOSTNAME.to_string(), ..Default::default() };
+    let dir = Path::new("/var/lib/moi/archive/ssh/99991231T000000Z");
+    s.host.create_dir_all(dir, 0o700).unwrap();
+    s.host.write(&dir.join("record.json"), serde_json::to_string(&later).unwrap().as_bytes(), 0o600).unwrap();
+
+    // one `down` undoes both, the newest first: the container comes back
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("give container cloudflared its restart policy `unless-stopped` back and start it"), "{out}");
+    assert_eq!(s.moi(&["ssh", "down"]).1, "nothing to restore: `moi ssh up` has changed nothing on this server\n");
+}
+
 /// cestmoi reached over its tunnel, whose rule still names the Docker bridge: the change touches the
 /// path the session runs on.
 fn over_the_tunnel(test: &str) -> Server {
