@@ -178,7 +178,7 @@ etc_paths = ["/etc/dokploy", "/etc/systemd/resolved.conf"]
 # ------------------------------------------------------------------ monitors
 [monitors.kuma]
 url = "http://uptime.home"
-username = "secret:kuma_username"
+username = "admin"
 password = "secret:kuma_password"
 notifications = ["Email"]
 containers = true

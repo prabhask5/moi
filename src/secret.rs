@@ -141,7 +141,7 @@ fn parse(src: &str, paths: &Paths) -> Result<Layout, Error> {
 }
 
 /// `"…"`, a TOML basic string.
-fn quote(value: &str) -> String {
+pub(crate) fn quote(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
     for c in value.chars() {
@@ -433,12 +433,10 @@ pub fn ask_for_missing(host: &dyn Host, paths: &Paths) -> Result<(), Error> {
     Ok(())
 }
 
-const KUMA: [(&str, &str); 2] = [("username", "kuma_username"), ("password", "kuma_password")];
-
 /// Log in to Kuma for a command somebody runs. Without a login in the configuration, or with one that
-/// Kuma refuses, the login is asked for (`may_ask`), tried, and kept: the values in `secrets.toml`, the
-/// references in `[monitors.kuma]`. The configuration is read again here, because an earlier question of
-/// the same command may have just written it.
+/// Kuma refuses, the login is asked for (`may_ask`), tried, and kept: the password in `secrets.toml`, the
+/// username and the reference to the password in `[monitors.kuma]`. The configuration is read again
+/// here, because an earlier question of the same command may have just written it.
 pub fn kuma_login(
     host: &Arc<dyn Host>,
     config: &crate::config::Config,
@@ -463,7 +461,7 @@ pub fn kuma_login(
     let mut said = if has_login {
         format!("Uptime Kuma refuses the login moi has ({error}).\n")
     } else {
-        "Changing monitors needs an Uptime Kuma login. It is asked for once and kept in secrets.toml.\n".to_string()
+        "Changing monitors needs an Uptime Kuma login. It is asked for once and kept: the username in moi.toml, the password in secrets.toml.\n".to_string()
     };
     said.push_str("It is the login you sign in to Uptime Kuma's web page with (a user without two-factor sign-in: moi signs in unattended).\n");
     for _ in 0..TRIES {
@@ -480,7 +478,7 @@ pub fn kuma_login(
         let mut kuma = Kuma::connect(host, url).map_err(Error::Monitors)?;
         match kuma.login(&username, &password) {
             Ok(()) => {
-                keep_kuma_login(host.as_ref(), paths, [&username, &password])?;
+                keep_kuma_login(host.as_ref(), paths, &username, &password)?;
                 return Ok(kuma);
             }
             Err(why) => said = format!("That one does not work: {why}.\n"),
@@ -489,21 +487,30 @@ pub fn kuma_login(
     Err(error)
 }
 
-fn keep_kuma_login(host: &dyn Host, paths: &Paths, values: [&str; 2]) -> Result<(), Error> {
+fn keep_kuma_login(host: &dyn Host, paths: &Paths, username: &str, password: &str) -> Result<(), Error> {
     let refs = references(host, paths)?;
-    let mut lines = Vec::new();
-    for ((key, usual), value) in KUMA.into_iter().zip(values) {
-        let full = format!("monitors.kuma.{key}");
-        let name = refs.iter().find(|r| r.key == full).map_or(usual, |r| r.name.as_str());
-        set(host, paths, name, value)?;
-        lines.push(format!("{key} = \"secret:{name}\""));
-    }
-    if KUMA.iter().all(|(key, _)| refs.iter().any(|r| r.key == format!("monitors.kuma.{key}"))) {
+    let name_of = |key: &str| refs.iter().find(|r| r.key == key).map(|r| r.name.as_str());
+    let kept_password = name_of("monitors.kuma.password");
+    let password_name = kept_password.unwrap_or("kuma_password");
+    set(host, paths, password_name, password)?;
+    // the username belongs in moi.toml; one the owner refers to as a secret stays where it is
+    let (username_line, kept_username) = match name_of("monitors.kuma.username") {
+        Some(name) => {
+            set(host, paths, name, username)?;
+            (format!("username = \"secret:{name}\""), true)
+        }
+        None => {
+            let there = crate::config::load(host, paths).ok().and_then(|l| l.config.monitors.kuma.username);
+            (format!("username = {}", quote(username)), there.as_deref() == Some(username))
+        }
+    };
+    if kept_username && kept_password.is_some() {
         return Ok(());
     }
+    let lines = [username_line, format!("password = \"secret:{password_name}\"")];
     let by_hand = || {
         Error::Usage(format!(
-            "the login works and is in {}, but moi cannot find where to refer to it: add to [monitors.kuma] in {}\n  {}",
+            "the login works and its password is in {}, but moi cannot find where to write the rest: add to [monitors.kuma] in {}\n  {}",
             paths.secrets.display(),
             paths.config.display(),
             lines.join("\n  ")
@@ -526,7 +533,7 @@ fn keep_kuma_login(host: &dyn Host, paths: &Paths, values: [&str; 2]) -> Result<
     Ok(())
 }
 
-/// `moi.toml` with the login's references under `[monitors.kuma]`, in place of what is there (the
+/// `moi.toml` with the login's lines under `[monitors.kuma]`, in place of what is there (the
 /// commented ones `moi init` writes, or one that says something else). `None` without that header.
 pub fn with_kuma_login(text: &str, login: &[String]) -> Option<String> {
     let header = |l: &str| l.split('#').next().unwrap_or_default().trim().replace(' ', "");
@@ -539,7 +546,9 @@ pub fn with_kuma_login(text: &str, login: &[String]) -> Option<String> {
         .map_or(lines.len(), |n| table + 1 + n);
     let is_login = |line: &str| {
         let bare = line.trim_start().trim_start_matches('#').trim_start();
-        KUMA.iter().any(|(key, _)| bare.strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('=')))
+        ["username", "password"]
+            .iter()
+            .any(|key| bare.strip_prefix(key).is_some_and(|rest| rest.trim_start().starts_with('=')))
     };
     let mut out: Vec<String> = lines[..=table].iter().map(ToString::to_string).collect();
     out.extend(login.iter().cloned());

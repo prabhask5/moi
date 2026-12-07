@@ -20,5 +20,5 @@ env = { AWS_ACCESS_KEY_ID = "secret:r2_key_id", AWS_SECRET_ACCESS_KEY = "secret:
 
 [monitors.kuma]
 url = "http://kuma.lan:3001"
-username = "secret:kuma_username"
+username = "admin"
 password = "secret:kuma_password"

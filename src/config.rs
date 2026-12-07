@@ -8,7 +8,7 @@ mod reader;
 mod schema;
 mod units;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -43,7 +43,8 @@ impl Paths {
 pub struct Loaded {
     pub config: Config,
     pub paths: Paths,
-    /// Knows every secret value from `secrets.toml` and every `MOI_SECRET_*` that was used.
+    /// Knows every secret value from `secrets.toml` and every `MOI_SECRET_*` that was used, but for the
+    /// Kuma username.
     pub masker: Masker,
     /// Things that are allowed but probably not intended.
     pub warnings: Vec<Diagnostic>,
@@ -77,6 +78,7 @@ pub fn load(host: &dyn Host, paths: &Paths) -> Result<Loaded, Error> {
         warnings: Vec::new(),
         secrets: &store,
         resolved: BTreeMap::new(),
+        confidential: BTreeSet::new(),
     };
     for e in &syntax {
         cx.err(&e.span().unwrap_or(0..0), "", e.message());
@@ -90,18 +92,29 @@ pub fn load(host: &dyn Host, paths: &Paths) -> Result<Loaded, Error> {
         config
     });
 
-    let Ctx { errors: mut config_errors, mut warnings, resolved, .. } = cx;
+    let Ctx { errors: mut config_errors, mut warnings, resolved, confidential, .. } = cx;
     config_errors.sort_by_key(|d| d.offset);
     warnings.sort_by_key(|d| d.offset);
     config_errors.append(&mut errors);
     match config {
-        Some(config) if config_errors.is_empty() => Ok(Loaded {
-            config,
-            paths: paths.clone(),
-            masker: Masker::new(store.file.values().cloned().chain(resolved.values().cloned())),
-            warnings,
-            secrets_resolved: resolved.len(),
-        }),
+        Some(config) if config_errors.is_empty() => {
+            // the Kuma username is no secret, also where secrets.toml has it: masking it would take the
+            // owner's name out of every path and domain
+            let username = config.monitors.kuma.username.as_deref();
+            let masked = store
+                .file
+                .iter()
+                .chain(&resolved)
+                .filter(|(name, value)| confidential.contains(*name) || username != Some(value.as_str()))
+                .map(|(_, value)| value.clone());
+            Ok(Loaded {
+                masker: Masker::new(masked),
+                config,
+                paths: paths.clone(),
+                warnings,
+                secrets_resolved: resolved.len(),
+            })
+        }
         _ => Err(Error::ConfigInvalid(config_errors)),
     }
 }

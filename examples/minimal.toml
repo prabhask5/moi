@@ -26,5 +26,5 @@ password = "secret:restic_password"
 
 [monitors.kuma]
 url = "http://kuma.lan:3001"
-username = "secret:kuma_username"
+username = "admin"
 password = "secret:kuma_password"

@@ -1210,7 +1210,7 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         let db = state.open_db(host.as_ref())?;
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
-    let audit = crate::audit::run(&host, &config, &state)?;
+    let audit = crate::audit::run(&host, &config, &state, &loaded.masker)?;
     // the context file embeds the audit and lists its gaps under "Attention"
     crate::context::write(host.as_ref(), &config, &state, &loaded.masker)?;
     let gaps = audit.gaps();
@@ -1860,7 +1860,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         (Some(url), false) => init::ask_kuma_login(&host, url, &mut adoption.decide),
         _ => None,
     };
-    adoption.kuma_login = login.is_some();
+    adoption.kuma_login = login.as_ref().map(|(username, _)| username.clone());
     let text = init::config_text(&found, &adoption, args.observe);
     let dir = paths.config.parent().unwrap_or(Path::new("/etc/moi"));
     host.create_dir_all(dir, 0o755).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
@@ -1878,8 +1878,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         host.write(&paths.secrets, note.as_bytes(), 0o600)
             .map_err(|e| Error::host(format!("cannot write {}", paths.secrets.display()), e))?;
     }
-    if let Some((username, password)) = &login {
-        crate::secret::set(host.as_ref(), &paths, "kuma_username", username)?;
+    if let Some((_, password)) = &login {
         crate::secret::set(host.as_ref(), &paths, "kuma_password", password)?;
     }
     // the values the legacy scripts kept, then what is still missing, asked for at the terminal

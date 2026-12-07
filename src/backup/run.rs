@@ -424,7 +424,7 @@ fn finish(
         .map_err(|e| Error::Db(e.to_string()))?;
     // what is covered may have changed with what exists
     if host.exists(&state.snapshot()) {
-        let _ = crate::audit::run(host, config, state);
+        let _ = crate::audit::run(host, config, state, masker);
         let _ = crate::context::write(host.as_ref(), config, state, masker);
     }
     report.lines = std::mem::take(&mut log.lines);

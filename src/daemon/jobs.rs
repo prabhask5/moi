@@ -111,7 +111,7 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     let log = Logger::new(Arc::clone(host), "moi").with_masker(core.masker.clone());
     let done = (|| -> Result<String, Error> {
         let (report, _) = crate::snapshot::capture(host, &core.config, &core.state, &db, &core.masker)?;
-        let audit = crate::audit::run(host, &core.config, &core.state)?;
+        let audit = crate::audit::run(host, &core.config, &core.state, &core.masker)?;
         crate::context::write(host.as_ref(), &core.config, &core.state, &core.masker)?;
         // what changed since yesterday's run: the commits of the last day
         let since = crate::host::unix_seconds(host.now()) - 86_400;

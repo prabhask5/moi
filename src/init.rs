@@ -395,10 +395,13 @@ pub fn config_text(found: &Found, adoption: &adopt::Adoption, observe: bool) -> 
             }
             _ => out.push_str(&format!("url = {url:?}\n")),
         }
-        if adoption.kuma_login {
-            out.push_str("username = \"secret:kuma_username\"\npassword = \"secret:kuma_password\"\n");
+        if let Some(username) = &adoption.kuma_login {
+            out.push_str(&format!(
+                "username = {}\npassword = \"secret:kuma_password\"\n",
+                crate::secret::quote(username)
+            ));
         } else {
-            out.push_str("# username = \"secret:kuma_username\"     # a login is only needed to create monitors:\n# password = \"secret:kuma_password\"     # `moi monitors sync` asks for it and fills these in\n");
+            out.push_str("# username = \"admin\"                    # a login is only needed to create monitors:\n# password = \"secret:kuma_password\"     # `moi monitors sync` asks for it and fills these in\n");
         }
     }
     if let Some(backup) = &adoption.backup {
