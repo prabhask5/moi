@@ -36,6 +36,8 @@ pub struct Settings {
     pub tunnel_token: Option<Secret>,
     pub metrics: String,
     pub monitor: Option<String>,
+    /// Whether `up` turns password logins off.
+    pub keys_only: bool,
     /// Whether `[ssh]` in `moi.toml` already says all of this.
     pub recorded: bool,
 }
@@ -59,6 +61,7 @@ pub fn settings_of(host: &dyn Host, config: &crate::config::Config) -> Option<Se
         tunnel_token: ssh.tunnel_token.clone(),
         metrics: ssh.metrics.clone(),
         monitor: ssh.monitor.clone(),
+        keys_only: ssh.keys_only,
         recorded: true,
     })
 }
@@ -87,6 +90,7 @@ pub fn settings(host: &dyn Host, loaded: &Loaded, hostname: Option<&str>) -> Res
         tunnel_token: secret(&ssh.tunnel_token, TUNNEL_TOKEN_SECRET),
         metrics: ssh.metrics.clone(),
         monitor: if ssh.enabled { ssh.monitor.clone() } else { Some(crate::config::SSH_MONITOR.to_string()) },
+        keys_only: ssh.keys_only,
     })
 }
 
@@ -131,8 +135,69 @@ pub struct Plan {
     pub ingress: Option<Vec<Value>>,
     pub local_config: Option<String>,
     pub create_dns: bool,
+    /// Password logins are on and can be turned off without locking the owner out.
+    pub close_passwords: bool,
     /// SSH on a tunnel of its own, the server's tunnel left as it is (its rules need its container).
     pub own: Option<Own>,
+    /// The secret the run stopped for: asked for, and the plan made again with it.
+    pub wants: Option<Want>,
+}
+
+/// A secret `moi ssh up` cannot go on without.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Want {
+    ApiToken,
+    TunnelToken,
+}
+
+impl Want {
+    /// The setting that refers to it, and the secret's usual name.
+    pub fn secret(self) -> (&'static str, &'static str) {
+        match self {
+            Want::ApiToken => ("ssh.api_token", API_TOKEN_SECRET),
+            Want::TunnelToken => ("ssh.tunnel_token", TUNNEL_TOKEN_SECRET),
+        }
+    }
+}
+
+/// Where a Cloudflare API token is made and what it may do. One token serves `moi ssh up` and
+/// `moi devbox up`, so whichever asks first says what both need.
+pub const TOKEN_HOWTO: &str = "Create it in the Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Cloudflare Tunnel → Edit\n  Zone → DNS → Edit (Zone Resources: your domain)\n";
+
+/// The plan, made again with each secret it stopped for: asked for at the terminal, and stored once it
+/// works. Nobody answering leaves the plan as it is, with its STOP.
+pub fn ask_for_what_is_wanted(
+    host: &Arc<dyn Host>,
+    paths: &crate::config::Paths,
+    mut plan: Plan,
+) -> Result<Plan, Error> {
+    // both secrets may be wanted, one after the other
+    for _ in 0..2 * crate::secret::TRIES {
+        let Some(want) = plan.wants else { break };
+        let why = plan.stopped().map(|s| s.text.clone()).unwrap_or_default();
+        let question = match want {
+            Want::ApiToken if plan.settings.api_token.is_none() => format!(
+                "`moi ssh up` needs a Cloudflare API token.\n{TOKEN_HOWTO}Cloudflare API token (not shown as you type): "
+            ),
+            Want::ApiToken => {
+                format!("{why}.\n{TOKEN_HOWTO}Cloudflare API token (not shown as you type): ")
+            }
+            Want::TunnelToken => format!("{why}.\nCloudflare Tunnel token (not shown as you type): "),
+        };
+        let Some(value) = crate::secret::ask(host.as_ref(), &question) else { break };
+        let mut settings = plan.settings.clone();
+        match want {
+            Want::ApiToken => settings.api_token = Some(Secret::new(value.clone())),
+            Want::TunnelToken => settings.tunnel_token = Some(Secret::new(value.clone())),
+        }
+        plan = provider(settings.provider).plan(host, settings);
+        if plan.wants != Some(want) {
+            let (key, usual) = want.secret();
+            let name = crate::secret::name_for(host.as_ref(), paths, key, usual);
+            crate::secret::set(host.as_ref(), paths, &name, &value)?;
+        }
+    }
+    Ok(plan)
 }
 
 /// SSH on a tunnel of moi's: the server's tunnel has rules that reach containers by name, which only
@@ -165,7 +230,9 @@ impl Plan {
             ingress: None,
             local_config: None,
             create_dns: false,
+            close_passwords: false,
             own: None,
+            wants: None,
         }
     }
 
@@ -228,40 +295,97 @@ pub fn drop_in(metrics: &str) -> String {
     format!("# Written by `moi ssh up`; removed by `moi ssh down`.\n[Service]\nEnvironment=TUNNEL_METRICS={metrics}\n")
 }
 
+/// sshd's effective settings, as `sshd -T` prints them, in lower case.
+struct Sshd(String);
+
+impl Sshd {
+    /// `None`: sshd could not be asked.
+    fn ask(host: &dyn Host) -> Option<Self> {
+        let out = host.run(&Cmd::new("sshd").arg("-T")).ok().filter(|o| o.status == 0)?;
+        Some(Self(out.stdout_str().to_lowercase()))
+    }
+
+    fn value(&self, key: &str) -> &str {
+        self.0.lines().filter_map(|l| l.split_once(' ')).find(|(k, _)| *k == key).map_or("", |(_, v)| v.trim())
+    }
+
+    /// Whether a password gets anyone in: asked for directly, or through PAM's questions.
+    fn takes_passwords(&self) -> bool {
+        self.value("passwordauthentication") != "no" || self.value("kbdinteractiveauthentication") == "yes"
+    }
+
+    /// Why turning password logins off could lock the owner out, if it could.
+    fn needs_passwords(&self, host: &dyn Host, user: &str) -> Option<String> {
+        if !matches!(self.value("authenticationmethods"), "" | "any") {
+            return Some("AuthenticationMethods asks for a combination of its own".to_string());
+        }
+        if self.value("pubkeyauthentication") == "no" {
+            return Some("PubkeyAuthentication is `no`".to_string());
+        }
+        let files = self.value("authorizedkeysfile");
+        if !files.is_empty() && !files.split_whitespace().any(|f| f.trim_start_matches("%h/") == ".ssh/authorized_keys")
+        {
+            return Some(format!("keys are read from {files}, where moi does not look"));
+        }
+        // a key with options may be for one command only, or from one address: it is no way in
+        if !authorized_key_lines(host, user).iter().any(|line| valid_key(line).is_ok()) {
+            return Some(format!(
+                "no key may log in as {user} yet: `moi ssh authorize` with your computer's key, then `moi ssh up` again"
+            ));
+        }
+        None
+    }
+}
+
 /// sshd's own settings that matter once it has a public name. `None`: sshd could not be asked.
 pub fn sshd_findings(host: &dyn Host) -> Option<Vec<String>> {
-    let out = host.run(&Cmd::new("sshd").arg("-T")).ok().filter(|o| o.status == 0)?;
-    let settings = out.stdout_str().to_lowercase();
-    let value = |key: &str| {
-        settings.lines().find_map(|l| l.strip_prefix(key).map(|v| v.trim().to_string())).unwrap_or_default()
-    };
+    Sshd::ask(host).map(|sshd| findings(&sshd))
+}
+
+fn findings(sshd: &Sshd) -> Vec<String> {
     let mut found = Vec::new();
-    if value("passwordauthentication ") != "no" {
+    if sshd.value("passwordauthentication") != "no" {
         found.push("sshd accepts passwords (PasswordAuthentication is not `no`)".to_string());
+    } else if sshd.takes_passwords() {
+        found.push("sshd accepts passwords (KbdInteractiveAuthentication is `yes`)".to_string());
     }
-    if value("permitrootlogin ") == "yes" {
+    if sshd.value("permitrootlogin") == "yes" {
         found.push("sshd lets root log in with a password (PermitRootLogin yes)".to_string());
     }
-    Some(found)
+    found
 }
 
 fn sshd_step(host: &dyn Host, plan: &mut Plan) {
-    match sshd_findings(host) {
-        None => plan.step(
+    let Some(sshd) = Sshd::ask(host) else {
+        return plan.step(
             "sshd",
             Action::Note,
             "could not be asked (`sshd -T`): check that passwords and root logins are off",
-        ),
-        Some(found) if found.is_empty() => {
-            plan.step("sshd", Action::Ok, "public keys only, no root login with a password")
-        }
-        // an Attention entry of the audit, not a change: moi does not edit sshd
-        Some(found) => plan.step(
-            "sshd",
-            Action::Note,
-            format!("{} — moi does not change sshd; with a public name this is worth fixing", found.join("; ")),
-        ),
+        );
+    };
+    let found = findings(&sshd);
+    if found.is_empty() {
+        return plan.step("sshd", Action::Ok, "public keys only, no root login with a password");
     }
+    let kept = if !sshd.takes_passwords() {
+        Some("moi turns off passwords only; with a public name this is worth fixing".to_string())
+    } else if !plan.settings.keys_only {
+        Some("left as it is ([ssh] keys_only = false)".to_string())
+    } else {
+        sshd.needs_passwords(host, &plan.settings.user).map(|why| format!("not turned off: {why}"))
+    };
+    if let Some(why) = kept {
+        return plan.step("sshd", Action::Note, format!("{} — {why}", found.join("; ")));
+    }
+    plan.close_passwords = true;
+    plan.step(
+        "sshd",
+        Action::Change,
+        format!(
+            "turn password logins off, for every user ({}; sshd is reloaded, open sessions stay): keys only from then on",
+            apply::SSHD_DROP_IN
+        ),
+    );
 }
 
 fn records_step(plan: &mut Plan) {
@@ -344,6 +468,9 @@ impl Provider for Cloudflare {
         let tunnel = match cloudflare::discover(host.as_ref(), &docker, plan.settings.tunnel_token.as_ref()) {
             Ok(tunnel) => tunnel,
             Err(why) => {
+                if why == cloudflare::NO_TUNNEL || plan.settings.tunnel_token.is_some() {
+                    plan.wants = Some(Want::TunnelToken);
+                }
                 plan.step("tunnel", Action::Stop, why);
                 return plan;
             }
@@ -362,10 +489,11 @@ impl Provider for Cloudflare {
 
         // 2. what the API token may do
         let Some(token) = plan.settings.api_token.clone() else {
+            plan.wants = Some(Want::ApiToken);
             plan.step(
                 "credentials",
                 Action::Stop,
-                format!("an API token is needed: create one in the Cloudflare dashboard (My Profile → API Tokens) with Account → Cloudflare Tunnel → Edit and Zone → DNS → Edit for the zone of {hostname}, and put it into secrets.toml as {API_TOKEN_SECRET}"),
+                format!("an API token is needed: create one in the Cloudflare dashboard (My Profile → API Tokens) with Account → Cloudflare Tunnel → Edit and Zone → DNS → Edit for the zone of {hostname}; `moi ssh up` asks for it and keeps it as the secret {API_TOKEN_SECRET}"),
             );
             return plan;
         };
@@ -376,6 +504,7 @@ impl Provider for Cloudflare {
             Ok(_) => {}
             Err(ApiError::Forbidden) => missing.push("Account → Cloudflare Tunnel → Edit".to_string()),
             Err(ApiError::Unauthorized) => {
+                plan.wants = Some(Want::ApiToken);
                 trouble = Some(format!(
                     "Cloudflare does not accept the API token (secret {API_TOKEN_SECRET}): create a new one"
                 ))
@@ -402,6 +531,7 @@ impl Provider for Cloudflare {
             return plan;
         }
         if !missing.is_empty() {
+            plan.wants = Some(Want::ApiToken);
             plan.step(
                 "credentials",
                 Action::Stop,
@@ -763,6 +893,7 @@ fn quoted(value: &str) -> String {
 /// own client, `cloudflared access ssh`, as a `ProxyCommand` (ARCHITECTURE.md § SSH (The client)): the command
 /// checks it is there, pins the server's host key in a file of its own, and puts one marked `Host`
 /// block in front of `~/.ssh/config`, replacing an earlier one. Running it again changes nothing.
+/// The block names cloudflared by its full path, for programs that start `ssh` without the shell's `PATH`.
 pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     let key_file = "/etc/ssh/ssh_host_ed25519_key.pub";
     let key = host
@@ -787,17 +918,22 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     Ok(format!(
         "(\n\
          set -e\n\
-         command -v cloudflared >/dev/null || {{ echo 'First install cloudflared: brew install cloudflared (macOS), or from https://pkg.cloudflare.com (Linux).' >&2; exit 1; }}\n\
+         cf=$(command -v cloudflared) || {{ echo 'First install cloudflared: brew install cloudflared (macOS), or from https://pkg.cloudflare.com (Linux).' >&2; exit 1; }}\n\
+         case $cf in (*' '*) cf=cloudflared ;; (/*) ;; (*) cf=cloudflared ;; esac\n\
          mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/config\n\
          printf '%s\\n' {pin} > {known}\n\
-         {{ cat <<'EOF'\n\
+         {{ cat <<EOF\n\
          {begin}\n\
          Host {alias}\n\
          \x20 HostName {hostname}\n\
          \x20 User {user}\n\
-         \x20 ProxyCommand cloudflared access ssh --hostname %h\n\
+         \x20 ProxyCommand $cf access ssh --hostname %h\n\
          \x20 UserKnownHostsFile {known}\n\
          \x20 StrictHostKeyChecking yes\n\
+         \x20 ServerAliveInterval 15\n\
+         \x20 ServerAliveCountMax 3\n\
+         \x20 SendEnv COLORTERM\n\
+         Match all\n\
          {end}\n\
          EOF\n\
          sed '/^{begin}$/,/^{end}$/d' ~/.ssh/config; }} > ~/.ssh/config.moi-new\n\
@@ -938,6 +1074,10 @@ pub fn health(host: &Arc<dyn Host>, settings: &Settings, probe: bool) -> (bool, 
     }
     match apply::handshake(host, hostname) {
         Ok(ms) => (true, format!("SSH tunnel up: {connections} edge connections ({hostname}), handshake {ms} ms")),
+        // the tunnel answers; the client's `cloudflared access ssh` signs in before SSH goes through
+        Err(e) if e.stage == "access" => {
+            (true, format!("SSH tunnel up: {connections} edge connections ({hostname}), behind Cloudflare Access"))
+        }
         Err(e) => (false, format!("SSH tunnel down: public handshake failed ({}: {})", e.stage, e.error)),
     }
 }
@@ -949,8 +1089,8 @@ pub fn fingerprint(blob: &str) -> Option<String> {
     Some(format!("SHA256:{}", crate::context::share::base64(&Sha256::digest(&raw)).trim_end_matches('=')))
 }
 
-/// The keys that may log in as `user`: fingerprint and comment, never the key.
-pub fn authorized_keys(host: &dyn Host, user: &str) -> Vec<(String, String)> {
+/// The lines of `user`'s `authorized_keys`, without comments and empty ones.
+fn authorized_key_lines(host: &dyn Host, user: &str) -> Vec<String> {
     let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap_or_default();
     let Some(home) = passwd
         .lines()
@@ -961,8 +1101,13 @@ pub fn authorized_keys(host: &dyn Host, user: &str) -> Vec<(String, String)> {
         return Vec::new();
     };
     let file = host.read_to_string(&Path::new(&home).join(".ssh/authorized_keys")).unwrap_or_default();
-    file.lines()
-        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+    file.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')).map(str::to_string).collect()
+}
+
+/// The keys that may log in as `user`: fingerprint and comment, never the key.
+pub fn authorized_keys(host: &dyn Host, user: &str) -> Vec<(String, String)> {
+    authorized_key_lines(host, user)
+        .iter()
         .filter_map(|line| {
             // options may come first: the key is the word after its type
             let words: Vec<&str> = line.split_whitespace().collect();

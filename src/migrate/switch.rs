@@ -112,6 +112,11 @@ fn unit_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// Where an item that was switched is remembered (`super::under_way`).
+pub fn remembered_key(item: &str) -> String {
+    format!("migrate.item.{item}")
+}
+
 /// The checks whose messages are compared before they may be switched.
 fn is_check(config: &Config, item: &str) -> bool {
     crate::checks::enabled(config).iter().any(|c| c.name() == item)
@@ -185,6 +190,7 @@ fn switch_item(cx: &Cx<'_>, item: &Item) -> Result<String, String> {
         undo.push(Undo { kind: legacy.kind.as_str().to_string(), path: legacy.path.clone(), enabled, active });
     }
     cx.db.set_setting(&format!("migrate.undo.{}", item.name), &serde_json::to_string(&undo).unwrap_or_default());
+    cx.db.set_setting(&remembered_key(&item.name), &serde_json::to_string(item).unwrap_or_default());
     cx.log(&format!("switch {}: {archived} files archived", item.name));
 
     // 2. the legacy triggers stop
@@ -470,6 +476,7 @@ pub fn finish(cx: &Cx<'_>, plan: &Plan, now: bool) -> Result<Vec<String>, Error>
             }
         }
         cx.db.unset_setting(&format!("migrate.undo.{}", item.name));
+        cx.db.unset_setting(&remembered_key(&item.name));
         cx.db.unset_setting(&format!("migrate.bound.{}", item.name));
         cx.db.unset_setting(&format!("migrate.switched_at.{}", item.name));
     }

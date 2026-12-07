@@ -698,7 +698,7 @@ fn services(
                 Some(var) => var.trim_matches(['{', '}']).to_lowercase(),
                 None => {
                     adoption.decide.push(format!(
-                        "checks.services.http {name}: {from} has its API key written in; put it in with `moi secret set {name}_key`"
+                        "checks.services.http {name}: {from} has its API key written in; `moi init` asks for it as {name}_key"
                     ));
                     format!("{name}_key")
                 }
@@ -1375,7 +1375,7 @@ fn offsite_lines(host: &dyn Host, script: &Script, adoption: &mut Adoption) {
         lines.push(format!("password = \"secret:restic_password\"        # RESTIC_PASSWORD(_FILE) in {shown}"));
     } else {
         adoption.decide.push(format!(
-            "backup.offsite.password: {shown} names no restic password; `moi secret set restic_password`"
+            "backup.offsite.password: {shown} names no restic password; `moi init` asks for it as restic_password"
         ));
         lines.push("password = \"secret:restic_password\"".to_string());
     }
