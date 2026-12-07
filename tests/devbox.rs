@@ -23,7 +23,7 @@ use devbox_core::system::{self as dsys, System};
 const HEALTH_OK: &str =
     r#"{"v":1,"status":"ok","problems":[],"vm":"running","phase":"idle","checkedAt":1790000000000}"#;
 const GATEWAY_STATUS: &str = r#"{"v":1,"version":"3f9c2d1","phase":"idle","vm":"running","lastStop":{"at":1789990000000,"reason":"idle","mode":"stateful","ms":4200},"ssh":{"banned":1,"bans":2,"failures":14}}"#;
-const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nagent_codex=yes\nagent_opencode=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles=0 0\n";
+const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nagent_codex=yes\nagent_opencode=yes\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles=0 0\n";
 const INCUS: &str = "/var/lib/incus/unix.socket";
 const GATEWAY_SSH: &str = "/var/lib/devbox/gateway/ssh";
 const KEYS: &str = "/etc/devbox/authorized_keys";
@@ -31,7 +31,7 @@ const TRAEFIK_ID: &str = "53d84987f78e5788d4d86806a800f9afdee2b907e9116bc8cc7f7e
 const TRAEFIK_CONTAINER: &str = r#"[{"Id": "53d84987f78e5788d4d86806a800f9afdee2b907e9116bc8cc7f7e06c5b6b5d8", "Name": "/dokploy-traefik", "Config": {"Image": "traefik:v3.6.1", "Labels": {}}, "Mounts": [{"Source": "/etc/dokploy/traefik/dynamic"}], "NetworkSettings": {"Networks": {"dokploy-network": {"IPAddress": "172.18.0.3"}}}}]"#;
 const DOKPLOY_NETWORK: &str = r#"[{"Name": "dokploy-network", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.0/16", "Gateway": "172.18.0.1"}]}}]"#;
 /// What `moi devbox up` asks when no GitHub token is found, as `devbox up` asks it.
-const TOKEN_QUESTION: &str = "There is no GitHub token on this host, so the VM would not clone or sync your repositories.\nMake one at https://github.com/settings/tokens/new?scopes=repo,read:org&description=devbox\nwith the scopes repo, and read:org for repositories of organizations; or run `gh auth login`\nand then moi devbox up again. It is kept in /etc/devbox/github-token (mode 0600).\nGitHub token (not shown; Enter to go on without): ";
+const TOKEN_QUESTION: &str = "There is no GitHub token on this host, so the VM would not clone or sync your repositories,\nand agents could not open pull requests.\nMake one at https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\nwith the scopes repo, workflow (to push changes to GitHub Actions) and read:org (which gh needs);\nor run `gh auth login --scopes workflow` and then moi devbox up again.\nIt is kept in /etc/devbox/github-token (mode 0600).\nGitHub token (not shown; Enter to go on without): ";
 
 fn golden(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/devbox").join(name);
