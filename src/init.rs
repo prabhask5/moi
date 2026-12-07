@@ -619,7 +619,12 @@ pub fn ask_kuma_login(host: &Arc<dyn Host>, url: &str, decide: &mut Vec<String>)
     for _ in 0..crate::secret::TRIES {
         let said = refused.as_ref().map(|why| format!("That one does not work: {why}.\n")).unwrap_or_default();
         let username = host
-            .ask(&format!("{said}Uptime Kuma username (Enter to skip): "), wait)
+            .ask(
+                &format!(
+                    "{said}The login you sign in to Uptime Kuma's web page with (a user without two-factor sign-in: moi signs in unattended).\nUptime Kuma username (Enter to skip): "
+                ),
+                wait,
+            )
             .ok()
             .flatten()
             .filter(|u| !u.trim().is_empty());

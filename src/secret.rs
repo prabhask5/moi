@@ -312,6 +312,60 @@ pub fn try_kuma_login(host: &Arc<dyn Host>, paths: &Paths, name: &str) -> Result
     Ok(Some(said))
 }
 
+/// Where to get a secret and what it must be allowed to do, for the setting that uses it (`key`, as
+/// `moi secret list` names it): said with every question for it. A new secret setting gets a line
+/// here, and a change in what a token needs changes its line (tests/secret.rs holds every setting to one).
+pub fn howto(key: &str) -> Option<String> {
+    const R2_KEYS: &str = "Cloudflare dashboard → R2 Object Storage → Manage API tokens (API → Manage API tokens) → Create API token, with Permissions: Object Read & Write, Specify bucket(s): only the bucket this is for. It shows the Access Key ID and the Secret Access Key once.";
+    let text = match key {
+        "ssh.api_token" => crate::ssh::TOKEN_HOWTO.trim_end().to_string(),
+        "ssh.tunnel_token" => crate::ssh::TUNNEL_HOWTO.to_string(),
+        "monitors.kuma.username" | "monitors.kuma.password" => {
+            "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.".to_string()
+        }
+        "backup.offsite.repository" => {
+            "The restic repository's URL. For Cloudflare R2: s3:https://<account ID>.r2.cloudflarestorage.com/<bucket> (Cloudflare dashboard → R2 Object Storage → the bucket → Settings → S3 API).".to_string()
+        }
+        "backup.offsite.password" => {
+            "The restic repository's password, chosen when the repository was made (`restic init`). It is on your recovery card (`moi recovery-card`); without it no backup can be read.".to_string()
+        }
+        "backup.offsite.env.AWS_ACCESS_KEY_ID" | "backup.offsite.env.AWS_SECRET_ACCESS_KEY" => {
+            format!("The repository's access keys. For Cloudflare R2: {R2_KEYS}")
+        }
+        "backup.offsite.r2_guard.account_id" => {
+            "Your Cloudflare account ID: Cloudflare dashboard → Account Home → the account's ⋯ menu → Copy account ID (it is also the part after dash.cloudflare.com/ in the address).".to_string()
+        }
+        "backup.offsite.r2_guard.api_token" => {
+            "Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Account Analytics → Read (moi reads R2's usage to stay inside the free tier)".to_string()
+        }
+        "context.share.endpoint" => {
+            "The bucket's S3 address. For Cloudflare R2: https://<account ID>.r2.cloudflarestorage.com (Cloudflare dashboard → R2 Object Storage → the bucket → Settings → S3 API).".to_string()
+        }
+        "context.share.access_key_id" | "context.share.secret_access_key" => {
+            format!("Keys for the bucket CONTEXT.md is shared from. {R2_KEYS}")
+        }
+        _ => return None,
+    };
+    Some(text)
+}
+
+/// The question for a secret: where to get it (when known), then the line typed on.
+pub fn question(host: &dyn Host, paths: &Paths, name: &str, line: &str) -> String {
+    let mut keys: Vec<String> = references(host, paths)
+        .map(|refs| refs.into_iter().filter(|r| r.name == name).map(|r| r.key).collect())
+        .unwrap_or_default();
+    if keys.is_empty() && name == crate::ssh::API_TOKEN_SECRET {
+        keys.push("ssh.api_token".to_string());
+    }
+    let mut said: Vec<String> = Vec::new();
+    for text in keys.iter().filter_map(|k| howto(k)) {
+        if !said.contains(&text) {
+            said.push(text);
+        }
+    }
+    if said.is_empty() { line.to_string() } else { format!("{}\n{line}", said.join("\n")) }
+}
+
 /// How often the same secret is asked for when what was typed does not work.
 pub const TRIES: usize = 3;
 
@@ -354,7 +408,7 @@ pub fn name_for(host: &dyn Host, paths: &Paths, key: &str, usual: &str) -> Strin
 /// (the caller goes on as it would without the secret); asked and not answered, an error: the command
 /// asks again when it is run again.
 pub fn ask_and_store(host: &dyn Host, paths: &Paths, name: &str, what: &str) -> Result<Option<Secret>, Error> {
-    let prompt = format!("{name} ({what}; not shown as you type): ");
+    let prompt = question(host, paths, name, &format!("{name} ({what}; not shown as you type): "));
     let answer = match host.ask_secret(&prompt, ASK_TIMEOUT) {
         Ok(answer) => answer.filter(|a| !a.is_empty()),
         Err(e) if e.kind() == ErrorKind::NotConnected => return Ok(None),
@@ -411,6 +465,7 @@ pub fn kuma_login(
     } else {
         "Changing monitors needs an Uptime Kuma login. It is asked for once and kept in secrets.toml.\n".to_string()
     };
+    said.push_str("It is the login you sign in to Uptime Kuma's web page with (a user without two-factor sign-in: moi signs in unattended).\n");
     for _ in 0..TRIES {
         let username = host
             .ask(&format!("{said}Uptime Kuma username (Enter to skip): "), ASK_TIMEOUT)
@@ -500,7 +555,13 @@ pub fn referenced(host: &dyn Host, paths: &Paths, name: &str) -> bool {
 
 /// Read a value for `moi secret set`: from a file (one trailing newline trimmed), from one line of
 /// stdin, or asked for without echo.
-pub fn read_value(host: &dyn Host, name: &str, stdin: bool, from_file: Option<&Path>) -> Result<String, Error> {
+pub fn read_value(
+    host: &dyn Host,
+    paths: &Paths,
+    name: &str,
+    stdin: bool,
+    from_file: Option<&Path>,
+) -> Result<String, Error> {
     if let Some(file) = from_file {
         let text = host.read_to_string(file).map_err(|e| Error::host(format!("read {}", file.display()), e))?;
         let text = text.strip_suffix('\n').unwrap_or(&text);
@@ -514,7 +575,7 @@ pub fn read_value(host: &dyn Host, name: &str, stdin: bool, from_file: Option<&P
             "no terminal to ask for {name} on: pipe the value with `moi secret set {name} --stdin`, or use --from-file"
         ))
     };
-    match host.ask_secret(&format!("{name} (not shown as you type): "), ASK_TIMEOUT) {
+    match host.ask_secret(&question(host, paths, name, &format!("{name} (not shown as you type): ")), ASK_TIMEOUT) {
         Ok(Some(value)) => Ok(value),
         Ok(None) => Err(Error::Usage(format!("nothing was typed: {name} is unchanged"))),
         Err(e) if e.kind() == ErrorKind::NotConnected => Err(no_terminal()),
