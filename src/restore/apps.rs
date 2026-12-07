@@ -299,24 +299,17 @@ impl Run<'_> {
             return;
         };
         // accepting connections is more than running
-        let ready: Vec<&str> = if db.engine == "postgres" {
-            vec!["pg_isready", "-q", "-U", &db.user]
-        } else {
-            // MariaDB's images no longer carry the `mysql*` names: whichever client the image has
-            vec![
-                "sh",
-                "-c",
-                "if command -v mariadb-admin >/dev/null 2>&1; then exec mariadb-admin ping --silent; else exec mysqladmin ping --silent; fi",
-            ]
-        };
+        let ready = crate::backup::ready_script(db.engine, &db.user);
         let options = ExecOptions { env: db.env.clone(), ..ExecOptions::default() };
         let mut waited = 0;
-        while !docker.exec(container, &ready, &options).is_ok_and(|o| o.success()) && waited < 120 {
+        while !docker.exec(container, &["sh", "-c", &ready], &options).is_ok_and(|o| o.success())
+            && waited < crate::backup::DATABASE_STARTUP
+        {
             self.host.sleep(Duration::from_secs(2));
             waited += 2;
         }
         let client: Vec<&str> = if db.engine == "postgres" {
-            vec!["psql", "-q", "-U", &db.user, "-d", "postgres", "-f", "-"]
+            vec!["psql", "-q", "-h", "127.0.0.1", "-U", &db.user, "-d", "postgres", "-f", "-"]
         } else {
             vec![
                 "sh",
@@ -332,8 +325,13 @@ impl Run<'_> {
                 .map_err(|e| e.to_string())
         });
         match loaded {
-            // a cluster dump recreates roles that exist: psql reports those and goes on
-            Ok(_) => self.ok(&format!("{}: dump loaded ({dump})", db.name)),
+            // a cluster dump recreates roles that exist: psql reports those, goes on and exits 0
+            Ok((0, _)) => self.ok(&format!("{}: dump loaded ({dump})", db.name)),
+            Ok((code, said)) => {
+                let said = String::from_utf8_lossy(&said);
+                let why = said.trim().lines().last().unwrap_or("no message");
+                self.warn(&format!("{}: could not load all of {dump}: exit {code}: {why}", db.name));
+            }
             Err(e) => self.warn(&format!("{}: could not load {dump}: {e}", db.name)),
         }
     }
