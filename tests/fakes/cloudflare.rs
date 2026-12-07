@@ -33,6 +33,13 @@ pub struct State {
     next_record: u32,
     /// Tunnels created through the API: id, name, remote configuration, deleted.
     pub created: Vec<(String, String, Value, bool)>,
+    /// Account → Access: Apps and Policies → Edit.
+    pub may_edit_access: bool,
+    /// Access applications, as Cloudflare describes them.
+    pub apps: Vec<Value>,
+    /// Certificate authorities: application id and public key.
+    pub cas: Vec<(String, String)>,
+    next_app: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +103,10 @@ impl FakeCloudflare {
             requests: Vec::new(),
             next_record: 1,
             created: Vec::new(),
+            may_edit_access: true,
+            apps: Vec::new(),
+            cas: Vec::new(),
+            next_app: 1,
         })))
     }
 
@@ -144,6 +155,43 @@ impl FakeCloudflare {
         record["id"] = json!(id);
         state.records.push(record);
         id
+    }
+
+    /// An Access application as given (with an id added); returns the id.
+    pub fn add_app(&self, mut app: Value) -> String {
+        let mut state = self.state();
+        let id = format!("FAKEapp-{:04}", state.next_app);
+        state.next_app += 1;
+        app["id"] = json!(id);
+        state.apps.push(app);
+        id
+    }
+
+    /// Links to policies, as Cloudflare answers them afterwards: the whole policy, with the link's precedence.
+    fn expand(state: &State, links: &Value) -> Value {
+        let known: Vec<Value> =
+            state.apps.iter().flat_map(|a| a["policies"].as_array().cloned().unwrap_or_default()).collect();
+        Value::Array(
+            links
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|link| {
+                    let mut policy = known
+                        .iter()
+                        .find(|p| p["id"] == link["id"] && p.get("decision").is_some())
+                        .cloned()
+                        .unwrap_or_else(|| link.clone());
+                    policy["precedence"] = link["precedence"].clone();
+                    policy
+                })
+                .collect(),
+        )
+    }
+
+    /// The application with this id.
+    pub fn app(&self, id: &str) -> Option<Value> {
+        self.state().apps.iter().find(|a| a["id"] == id).cloned()
     }
 
     /// The records of a name.
@@ -255,6 +303,68 @@ impl FakeCloudflare {
                 ok(json!({ "tunnel_id": tunnel, "version": 2, "config": state.config }))
             }
             ("DELETE", ["accounts", _, "cfd_tunnel", _]) => panic!("moi tried to delete a tunnel"),
+            (_, ["accounts", _, "access", ..]) if !state.may_edit_access => error(403, 10000, "Authentication error"),
+            ("GET", ["accounts", _, "access", "apps"]) => ok(Value::Array(state.apps.clone())),
+            ("POST", ["accounts", _, "access", "apps"]) => {
+                let mut app: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                assert!(app["policies"].as_array().is_some_and(|p| !p.is_empty()), "an application without policies");
+                if state.apps.iter().any(|a| a["domain"] == app["domain"]) {
+                    return error(400, 12130, "access.api.error.conflict: domain already in use");
+                }
+                app["policies"] = Self::expand(&state, &app["policies"]);
+                app["id"] = json!(format!("FAKEapp-{:04}", state.next_app));
+                state.next_app += 1;
+                state.apps.push(app.clone());
+                ok(app)
+            }
+            (_, ["accounts", _, "access", "apps", id, rest @ ..]) => {
+                let Some(at) = state.apps.iter().position(|a| a["id"] == *id) else {
+                    return error(404, 12130, "access.api.error.not_found");
+                };
+                let ca = state.cas.iter().position(|c| c.0 == *id);
+                match (method, rest) {
+                    ("GET", []) => ok(state.apps[at].clone()),
+                    ("PUT", []) => {
+                        let mut app: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                        assert!(app.get("id").is_none(), "read-only fields sent back");
+                        assert!(
+                            app["policies"]
+                                .as_array()
+                                .is_some_and(|p| p.iter().all(|l| l.as_object().is_some_and(|o| o.len() == 2))),
+                            "policies are sent back as links"
+                        );
+                        app["id"] = json!(id);
+                        app["policies"] = Self::expand(&state, &app["policies"]);
+                        state.apps[at] = app.clone();
+                        ok(app)
+                    }
+                    ("DELETE", []) => {
+                        state.apps.remove(at);
+                        state.cas.retain(|c| c.0 != *id);
+                        ok(json!({ "id": id }))
+                    }
+                    ("GET", ["ca"]) => match ca {
+                        Some(i) => ok(json!({ "id": "FAKEca", "aud": "FAKEaud", "public_key": state.cas[i].1 })),
+                        None => error(404, 12130, "access.api.error.not_found"),
+                    },
+                    ("POST", ["ca"]) => {
+                        if ca.is_some() {
+                            return error(400, 12130, "access.api.error.conflict");
+                        }
+                        let key = format!("ecdsa-sha2-nistp256 AAAAFAKEca{id} open-ssh-ca@cloudflareaccess.org");
+                        state.cas.push(((*id).to_string(), key.clone()));
+                        ok(json!({ "id": "FAKEca", "aud": "FAKEaud", "public_key": key }))
+                    }
+                    ("DELETE", ["ca"]) => match ca {
+                        Some(i) => {
+                            state.cas.remove(i);
+                            ok(json!({ "id": "FAKEca" }))
+                        }
+                        None => error(404, 12130, "access.api.error.not_found"),
+                    },
+                    _ => error(404, 7003, "No route for that URI"),
+                }
+            }
             (_, ["zones", ..]) if !state.may_edit_dns => error(403, 10000, "Authentication error"),
             ("GET", ["zones"]) => ok(Value::Array(
                 state.zones.iter().filter(|z| **z == wanted).map(|z| json!({ "id": ZONE, "name": z })).collect(),

@@ -740,6 +740,7 @@ pub(super) fn ssh(run: &mut Run<'_>) {
             let archive = crate::ssh::apply::new_archive(run.host.as_ref(), &state);
             let mut lines = provider.apply(&cx, &plan, &archive)?;
             lines.extend(crate::ssh::apply::close_passwords(&cx, &plan, &archive)?);
+            lines.extend(crate::ssh::apply::open_browser(&cx, &plan, &archive)?);
             Ok(lines)
         });
     match done {

@@ -547,6 +547,46 @@ impl Api {
         Ok(Secret::new(text(&token).to_string()))
     }
 
+    /// The account's Access applications, as Cloudflare describes them (`policies` among them).
+    pub fn access_apps(&self, account: &str) -> Result<Vec<Value>, ApiError> {
+        self.call("GET", &format!("/accounts/{account}/access/apps"), None)
+            .map(|r| r.as_array().cloned().unwrap_or_default())
+    }
+
+    pub fn access_app(&self, account: &str, id: &str) -> Result<Value, ApiError> {
+        self.call("GET", &format!("/accounts/{account}/access/apps/{id}"), None)
+    }
+
+    /// An application; returns it as created, its id among it.
+    pub fn create_access_app(&self, account: &str, app: &Value) -> Result<Value, ApiError> {
+        self.call("POST", &format!("/accounts/{account}/access/apps"), Some(app))
+    }
+
+    /// Replace an application: `app` is all of it, as read, with the change made.
+    pub fn put_access_app(&self, account: &str, id: &str, app: &Value) -> Result<Value, ApiError> {
+        self.call("PUT", &format!("/accounts/{account}/access/apps/{id}"), Some(app))
+    }
+
+    pub fn delete_access_app(&self, account: &str, id: &str) -> Result<(), ApiError> {
+        self.call("DELETE", &format!("/accounts/{account}/access/apps/{id}"), None).map(|_| ())
+    }
+
+    /// The public key of the application's short-lived certificate authority. `NotFound`: it has none.
+    pub fn access_ca(&self, account: &str, app: &str) -> Result<String, ApiError> {
+        self.call("GET", &format!("/accounts/{account}/access/apps/{app}/ca"), None)
+            .map(|ca| text(&ca["public_key"]).to_string())
+    }
+
+    /// Generate the application's certificate authority; returns its public key.
+    pub fn create_access_ca(&self, account: &str, app: &str) -> Result<String, ApiError> {
+        self.call("POST", &format!("/accounts/{account}/access/apps/{app}/ca"), None)
+            .map(|ca| text(&ca["public_key"]).to_string())
+    }
+
+    pub fn delete_access_ca(&self, account: &str, app: &str) -> Result<(), ApiError> {
+        self.call("DELETE", &format!("/accounts/{account}/access/apps/{app}/ca"), None).map(|_| ())
+    }
+
     /// Delete a tunnel: its stale connections first, which Cloudflare requires.
     pub fn delete_tunnel(&self, account: &str, id: &str) -> Result<(), ApiError> {
         match self.call("DELETE", &format!("/accounts/{account}/cfd_tunnel/{id}/connections"), None) {
@@ -615,4 +655,94 @@ pub fn dns_action(records: &[Value], target: &str) -> Dns {
                 .join(", "),
         ),
     }
+}
+
+// ------------------------------------------------------------------------------------------------ Access
+
+/// The names an Access application covers: its domain, its other domains and its public
+/// destinations. A name with a path is left out: browser rendering takes whole names only.
+pub fn app_domains(app: &Value) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut add = |v: &Value| {
+        let name = text(v).trim().trim_end_matches('/').to_lowercase();
+        if !name.is_empty() && !name.contains('/') && !names.contains(&name) {
+            names.push(name);
+        }
+    };
+    add(&app["domain"]);
+    for domain in app["self_hosted_domains"].as_array().into_iter().flatten() {
+        add(domain);
+    }
+    for destination in app["destinations"].as_array().into_iter().flatten() {
+        if destination["type"].as_str().is_none_or(|t| t == "public") {
+            add(&destination["uri"]);
+        }
+    }
+    names
+}
+
+/// The Access application in front of `hostname`: the one naming it, else one whose `*.` name
+/// covers it. The flag says it names the hostname itself.
+pub fn access_app_for<'a>(apps: &'a [Value], hostname: &str) -> Option<(&'a Value, bool)> {
+    let hostname = hostname.to_lowercase();
+    let kinds = |app: &Value| matches!(text(&app["type"]), "self_hosted" | "ssh");
+    let exact = apps.iter().filter(|a| kinds(a)).find(|a| app_domains(a).contains(&hostname));
+    if let Some(app) = exact {
+        return Some((app, true));
+    }
+    let parent = hostname.split_once('.').map(|(_, rest)| format!("*.{rest}")).unwrap_or_default();
+    apps.iter().filter(|a| kinds(a)).find(|a| app_domains(a).contains(&parent)).map(|a| (a, false))
+}
+
+/// The application's policies that a terminal in the browser cannot take (only Allow and Block):
+/// their names.
+pub fn unrenderable_policies(app: &Value) -> Vec<String> {
+    app["policies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| !matches!(text(&p["decision"]), "allow" | "deny"))
+        .map(|p| format!("{} ({})", text(&p["name"]), text(&p["decision"])))
+        .collect()
+}
+
+/// The part before `@` of each address the Allow policies let in by name; `None` when a policy lets
+/// people in some other way too (a domain, a group, everyone), so the names cannot all be known.
+pub fn allowed_names(app: &Value) -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    for policy in app["policies"].as_array().into_iter().flatten().filter(|p| p["decision"] == "allow") {
+        for rule in policy["include"].as_array().into_iter().flatten() {
+            let address = rule["email"]["email"].as_str()?;
+            let name = address.split('@').next().unwrap_or_default().to_string();
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    (!names.is_empty()).then_some(names)
+}
+
+/// The application's policies as links, for another application to use the same ones.
+pub fn policy_links(app: &Value) -> Value {
+    Value::Array(
+        app["policies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(i, p)| json!({ "id": text(&p["id"]), "precedence": p["precedence"].as_u64().unwrap_or(i as u64 + 1) }))
+            .collect(),
+    )
+}
+
+/// An application as it is sent back: what Cloudflare fills in itself left out, the policies as links.
+pub fn app_to_send(app: &Value) -> Value {
+    let mut sent = app.clone();
+    if let Some(fields) = sent.as_object_mut() {
+        for key in ["id", "aud", "created_at", "updated_at"] {
+            fields.remove(key);
+        }
+    }
+    sent["policies"] = policy_links(app);
+    sent
 }

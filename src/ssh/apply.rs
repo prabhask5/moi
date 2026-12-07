@@ -86,6 +86,30 @@ pub struct Record {
     /// `SSHD_DROP_IN` was written.
     #[serde(default)]
     pub passwords_closed: bool,
+    /// What the terminal in a browser changed.
+    #[serde(default)]
+    pub access: Option<AccessRecord>,
+}
+
+/// What `up` changed for the terminal in a browser.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AccessRecord {
+    pub account: String,
+    /// The Access application moi created for the hostname.
+    pub created_app: Option<String>,
+    /// The application turned to render SSH, and the type it had.
+    pub type_before: Option<(String, String)>,
+    /// The application whose certificate authority moi generated.
+    pub created_ca: Option<String>,
+    /// The CA's key, the drop-in (and the principals of this user) were written.
+    pub files: bool,
+    pub principals_user: Option<String>,
+}
+
+impl AccessRecord {
+    fn needs_token(&self) -> bool {
+        self.created_app.is_some() || self.type_before.is_some() || self.created_ca.is_some()
+    }
 }
 
 impl Record {
@@ -96,6 +120,7 @@ impl Record {
             || self.repointed.is_some()
             || self.removed_rule.is_some()
             || self.own_tunnel.as_ref().is_some_and(|(_, created)| *created)
+            || self.access.as_ref().is_some_and(AccessRecord::needs_token)
     }
 }
 
@@ -471,7 +496,127 @@ pub fn close_passwords(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Optio
     Ok(Some("password logins are off: keys only".to_string()))
 }
 
-/// Step 9: `[ssh]` in `moi.toml` as a marked block, and the tunnel's token among the secrets.
+/// Step 8: the terminal in a browser, when the plan says so: the Access application renders SSH,
+/// has a certificate authority, and sshd trusts it. sshd checks the configuration before it is
+/// told about it; otherwise the files go again. Everything is recorded before it is changed.
+pub fn open_browser(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Option<String>, String> {
+    use super::{ACCESS_CA, ACCESS_DROP_IN, ACCESS_PRINCIPALS, AccessApp};
+    let Some(browser) = &plan.browser else { return Ok(None) };
+    let host = cx.host.as_ref();
+    let settings = &plan.settings;
+    let api = cx.api(settings)?;
+    let account = browser.account.as_str();
+    let mut record = load(host, archive).unwrap_or_default();
+    record.hostname.clone_from(&settings.hostname);
+    let mut access = record.access.clone().unwrap_or_default();
+    access.account = account.to_string();
+    let keep = |record: &mut Record, access: &AccessRecord| {
+        record.access = Some(access.clone());
+        save(host, archive, record)
+    };
+
+    // the application
+    let id = match &browser.app {
+        AccessApp::Ready { id, .. } => id.clone(),
+        AccessApp::Turn { id, name, from } => {
+            let app = api
+                .access_app(account, id)
+                .map_err(|e| format!("cannot read the Access application \"{name}\": {e}"))?;
+            access.type_before = Some((id.clone(), from.clone()));
+            keep(&mut record, &access)?;
+            let mut sent = cloudflare::app_to_send(&app);
+            sent["type"] = Value::String("ssh".to_string());
+            api.put_access_app(account, id, &sent)
+                .map_err(|e| format!("cannot turn on SSH in the browser for \"{name}\": {e}"))?;
+            id.clone()
+        }
+        AccessApp::Create { name, body, .. } => {
+            let created = api
+                .create_access_app(account, body)
+                .map_err(|e| format!("cannot create the Access application \"{name}\": {e}"))?;
+            let id = created["id"].as_str().unwrap_or_default().to_string();
+            access.created_app = Some(id.clone());
+            keep(&mut record, &access)?;
+            id
+        }
+    };
+
+    // its certificate authority
+    let key = match &browser.ca_key {
+        Some(key) => key.clone(),
+        None => match api.access_ca(account, &id) {
+            Ok(key) if !key.trim().is_empty() => key,
+            Ok(_) | Err(cloudflare::ApiError::NotFound) => {
+                access.created_ca = Some(id.clone());
+                keep(&mut record, &access)?;
+                api.create_access_ca(account, &id).map_err(|e| {
+                    format!("cannot generate the certificate authority for short-lived certificates: {e}")
+                })?
+            }
+            Err(e) => return Err(format!("cannot read the certificate authority for short-lived certificates: {e}")),
+        },
+    };
+    if !key.trim().starts_with("ecdsa-") && !key.trim().starts_with("ssh-") {
+        return Err("Cloudflare gave no public key for the certificate authority".to_string());
+    }
+
+    // sshd trusts it
+    let principals = !browser.principals.is_empty();
+    let principals_path = format!("{ACCESS_PRINCIPALS}/{}", settings.user);
+    access.files = true;
+    access.principals_user = principals.then(|| settings.user.clone());
+    keep(&mut record, &access)?;
+    let write = |path: &str, text: &str| {
+        let path = Path::new(path);
+        host.create_dir_all(path.parent().unwrap_or(Path::new("/")), 0o755)
+            .and_then(|()| host.write(path, text.as_bytes(), 0o644))
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))
+    };
+    let done = write(ACCESS_CA, &format!("{}\n", key.trim()))
+        .and_then(|()| {
+            if principals {
+                write(&principals_path, &super::principals_file(&settings.user, &browser.principals))
+            } else {
+                Ok(())
+            }
+        })
+        .and_then(|()| write(ACCESS_DROP_IN, &super::access_drop_in(principals)))
+        .and_then(|()| cx.run("sshd", &["-t"]))
+        .and_then(|()| reload_sshd(cx));
+    if let Err(why) = done {
+        remove_access_files(host, access.principals_user.as_deref());
+        access.files = false;
+        keep(&mut record, &access)?;
+        return Err(format!(
+            "the terminal in the browser is not on: {why}. {ACCESS_DROP_IN} and {ACCESS_CA} were taken away again"
+        ));
+    }
+    Ok(Some(format!(
+        "a terminal in the browser: https://{}/ (sign in through Cloudflare Access; a short-lived certificate logs you in)",
+        settings.hostname
+    )))
+}
+
+/// The files of the terminal in a browser, gone; a file that is not there is no error.
+fn remove_access_files(host: &dyn Host, principals_user: Option<&str>) -> Option<String> {
+    use super::{ACCESS_CA, ACCESS_DROP_IN, ACCESS_PRINCIPALS};
+    let mut paths = vec![ACCESS_DROP_IN.to_string(), ACCESS_CA.to_string()];
+    if let Some(user) = principals_user {
+        paths.push(format!("{ACCESS_PRINCIPALS}/{user}"));
+    }
+    for path in &paths {
+        match host.remove_file(Path::new(path)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Some(format!("cannot remove {path}: {e}")),
+            _ => {}
+        }
+    }
+    if host.read_dir(Path::new(ACCESS_PRINCIPALS)).is_ok_and(|names| names.is_empty()) {
+        let _ = host.remove_dir(Path::new(ACCESS_PRINCIPALS));
+    }
+    None
+}
+
+/// Step 10: `[ssh]` in `moi.toml` as a marked block, and the tunnel's token among the secrets.
 pub fn write_records(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
     let settings = &plan.settings;
@@ -601,6 +746,62 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
             }
             reload_sshd(cx)
         })?;
+    }
+
+    if let Some(access) = &record.access {
+        if access.files {
+            act(
+                format!(
+                    "remove {} and {} and reload sshd (no certificates from Cloudflare Access)",
+                    super::ACCESS_DROP_IN,
+                    super::ACCESS_CA
+                ),
+                &mut || match remove_access_files(host, access.principals_user.as_deref()) {
+                    Some(why) => Err(why),
+                    None => reload_sshd(cx),
+                },
+            )?;
+        }
+        let account = access.account.clone();
+        if let Some(id) = &access.created_ca {
+            act("delete the certificate authority moi generated in Cloudflare Access".to_string(), &mut || {
+                match need_api("delete the certificate authority")?.delete_access_ca(&account, id) {
+                    Ok(()) | Err(cloudflare::ApiError::NotFound) => Ok(()),
+                    Err(e) => Err(format!("cannot delete the certificate authority: {e}")),
+                }
+            })?;
+        }
+        if let Some((id, from)) = &access.type_before {
+            act(
+                format!(
+                    "turn the Access application of {} back to {from} (no terminal in the browser)",
+                    record.hostname
+                ),
+                &mut || {
+                    let api = need_api("turn the Access application back")?;
+                    let app = match api.access_app(&account, id) {
+                        Ok(app) => app,
+                        Err(cloudflare::ApiError::NotFound) => return Ok(()),
+                        Err(e) => return Err(format!("cannot read the Access application: {e}")),
+                    };
+                    let mut sent = cloudflare::app_to_send(&app);
+                    sent["type"] = Value::String(from.clone());
+                    api.put_access_app(&account, id, &sent)
+                        .map(|_| ())
+                        .map_err(|e| format!("cannot change the Access application: {e}"))
+                },
+            )?;
+        }
+        if let Some(id) = &access.created_app {
+            act(format!("delete the Access application moi created for {}", record.hostname), &mut || match need_api(
+                "delete the Access application",
+            )?
+            .delete_access_app(&account, id)
+            {
+                Ok(()) | Err(cloudflare::ApiError::NotFound) => Ok(()),
+                Err(e) => Err(format!("cannot delete the Access application: {e}")),
+            })?;
+        }
     }
 
     // SSH on the server's tunnel again: its rule back, then the name pointed at it
@@ -785,8 +986,11 @@ pub enum Outcome {
 /// rollback timer and in a unit of its own.
 pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
     let host = cx.host.as_ref();
-    // passwords and nothing else: part of the `up` that set the path up, so that one `down` undoes both
-    if plan.close_passwords && plan.changes() == 1 {
+    // sshd's settings and nothing else (passwords, the terminal in a browser): part of the `up` that
+    // set the path up, so that one `down` undoes everything
+    if plan.changes() > 0
+        && plan.steps.iter().filter(|s| s.action == super::Action::Change).all(|s| matches!(s.name, "sshd" | "browser"))
+    {
         let archive =
             active(host, cx.state).into_iter().next().map_or_else(|| new_archive(host, cx.state), |(dir, _)| dir);
         return Ok((Outcome::Applied(Vec::new()), archive));

@@ -1,6 +1,6 @@
 [package]
 name = "cestmoi"
-version = "0.3.7"
+version = "0.3.8"
 edition = "2024"
 rust-version = "1.89"
 description = "moi — one binary that runs a Linux server: state capture, AI context, health checks, Uptime Kuma sync, backups and one-command rebuilds"
