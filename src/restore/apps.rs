@@ -738,7 +738,9 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         .and_then(|db| {
             let cx = crate::ssh::apply::Cx { host: run.host, loaded: &old, state: &state, db: &db };
             let archive = crate::ssh::apply::new_archive(run.host.as_ref(), &state);
-            provider.apply(&cx, &plan, &archive)
+            let mut lines = provider.apply(&cx, &plan, &archive)?;
+            lines.extend(crate::ssh::apply::close_passwords(&cx, &plan, &archive)?);
+            Ok(lines)
         });
     match done {
         Ok(lines) => {

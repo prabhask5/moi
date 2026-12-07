@@ -36,6 +36,8 @@ pub struct Settings {
     pub tunnel_token: Option<Secret>,
     pub metrics: String,
     pub monitor: Option<String>,
+    /// Whether `up` turns password logins off.
+    pub keys_only: bool,
     /// Whether `[ssh]` in `moi.toml` already says all of this.
     pub recorded: bool,
 }
@@ -59,6 +61,7 @@ pub fn settings_of(host: &dyn Host, config: &crate::config::Config) -> Option<Se
         tunnel_token: ssh.tunnel_token.clone(),
         metrics: ssh.metrics.clone(),
         monitor: ssh.monitor.clone(),
+        keys_only: ssh.keys_only,
         recorded: true,
     })
 }
@@ -87,6 +90,7 @@ pub fn settings(host: &dyn Host, loaded: &Loaded, hostname: Option<&str>) -> Res
         tunnel_token: secret(&ssh.tunnel_token, TUNNEL_TOKEN_SECRET),
         metrics: ssh.metrics.clone(),
         monitor: if ssh.enabled { ssh.monitor.clone() } else { Some(crate::config::SSH_MONITOR.to_string()) },
+        keys_only: ssh.keys_only,
     })
 }
 
@@ -131,6 +135,8 @@ pub struct Plan {
     pub ingress: Option<Vec<Value>>,
     pub local_config: Option<String>,
     pub create_dns: bool,
+    /// Password logins are on and can be turned off without locking the owner out.
+    pub close_passwords: bool,
     /// SSH on a tunnel of its own, the server's tunnel left as it is (its rules need its container).
     pub own: Option<Own>,
 }
@@ -165,6 +171,7 @@ impl Plan {
             ingress: None,
             local_config: None,
             create_dns: false,
+            close_passwords: false,
             own: None,
         }
     }
@@ -228,40 +235,97 @@ pub fn drop_in(metrics: &str) -> String {
     format!("# Written by `moi ssh up`; removed by `moi ssh down`.\n[Service]\nEnvironment=TUNNEL_METRICS={metrics}\n")
 }
 
+/// sshd's effective settings, as `sshd -T` prints them, in lower case.
+struct Sshd(String);
+
+impl Sshd {
+    /// `None`: sshd could not be asked.
+    fn ask(host: &dyn Host) -> Option<Self> {
+        let out = host.run(&Cmd::new("sshd").arg("-T")).ok().filter(|o| o.status == 0)?;
+        Some(Self(out.stdout_str().to_lowercase()))
+    }
+
+    fn value(&self, key: &str) -> &str {
+        self.0.lines().filter_map(|l| l.split_once(' ')).find(|(k, _)| *k == key).map_or("", |(_, v)| v.trim())
+    }
+
+    /// Whether a password gets anyone in: asked for directly, or through PAM's questions.
+    fn takes_passwords(&self) -> bool {
+        self.value("passwordauthentication") != "no" || self.value("kbdinteractiveauthentication") == "yes"
+    }
+
+    /// Why turning password logins off could lock the owner out, if it could.
+    fn needs_passwords(&self, host: &dyn Host, user: &str) -> Option<String> {
+        if !matches!(self.value("authenticationmethods"), "" | "any") {
+            return Some("AuthenticationMethods asks for a combination of its own".to_string());
+        }
+        if self.value("pubkeyauthentication") == "no" {
+            return Some("PubkeyAuthentication is `no`".to_string());
+        }
+        let files = self.value("authorizedkeysfile");
+        if !files.is_empty() && !files.split_whitespace().any(|f| f.trim_start_matches("%h/") == ".ssh/authorized_keys")
+        {
+            return Some(format!("keys are read from {files}, where moi does not look"));
+        }
+        // a key with options may be for one command only, or from one address: it is no way in
+        if !authorized_key_lines(host, user).iter().any(|line| valid_key(line).is_ok()) {
+            return Some(format!(
+                "no key may log in as {user} yet: `moi ssh authorize` with your computer's key, then `moi ssh up` again"
+            ));
+        }
+        None
+    }
+}
+
 /// sshd's own settings that matter once it has a public name. `None`: sshd could not be asked.
 pub fn sshd_findings(host: &dyn Host) -> Option<Vec<String>> {
-    let out = host.run(&Cmd::new("sshd").arg("-T")).ok().filter(|o| o.status == 0)?;
-    let settings = out.stdout_str().to_lowercase();
-    let value = |key: &str| {
-        settings.lines().find_map(|l| l.strip_prefix(key).map(|v| v.trim().to_string())).unwrap_or_default()
-    };
+    Sshd::ask(host).map(|sshd| findings(&sshd))
+}
+
+fn findings(sshd: &Sshd) -> Vec<String> {
     let mut found = Vec::new();
-    if value("passwordauthentication ") != "no" {
+    if sshd.value("passwordauthentication") != "no" {
         found.push("sshd accepts passwords (PasswordAuthentication is not `no`)".to_string());
+    } else if sshd.takes_passwords() {
+        found.push("sshd accepts passwords (KbdInteractiveAuthentication is `yes`)".to_string());
     }
-    if value("permitrootlogin ") == "yes" {
+    if sshd.value("permitrootlogin") == "yes" {
         found.push("sshd lets root log in with a password (PermitRootLogin yes)".to_string());
     }
-    Some(found)
+    found
 }
 
 fn sshd_step(host: &dyn Host, plan: &mut Plan) {
-    match sshd_findings(host) {
-        None => plan.step(
+    let Some(sshd) = Sshd::ask(host) else {
+        return plan.step(
             "sshd",
             Action::Note,
             "could not be asked (`sshd -T`): check that passwords and root logins are off",
-        ),
-        Some(found) if found.is_empty() => {
-            plan.step("sshd", Action::Ok, "public keys only, no root login with a password")
-        }
-        // an Attention entry of the audit, not a change: moi does not edit sshd
-        Some(found) => plan.step(
-            "sshd",
-            Action::Note,
-            format!("{} — moi does not change sshd; with a public name this is worth fixing", found.join("; ")),
-        ),
+        );
+    };
+    let found = findings(&sshd);
+    if found.is_empty() {
+        return plan.step("sshd", Action::Ok, "public keys only, no root login with a password");
     }
+    let kept = if !sshd.takes_passwords() {
+        Some("moi turns off passwords only; with a public name this is worth fixing".to_string())
+    } else if !plan.settings.keys_only {
+        Some("left as it is ([ssh] keys_only = false)".to_string())
+    } else {
+        sshd.needs_passwords(host, &plan.settings.user).map(|why| format!("not turned off: {why}"))
+    };
+    if let Some(why) = kept {
+        return plan.step("sshd", Action::Note, format!("{} — {why}", found.join("; ")));
+    }
+    plan.close_passwords = true;
+    plan.step(
+        "sshd",
+        Action::Change,
+        format!(
+            "turn password logins off, for every user ({}; sshd is reloaded, open sessions stay): keys only from then on",
+            apply::SSHD_DROP_IN
+        ),
+    );
 }
 
 fn records_step(plan: &mut Plan) {
@@ -949,8 +1013,8 @@ pub fn fingerprint(blob: &str) -> Option<String> {
     Some(format!("SHA256:{}", crate::context::share::base64(&Sha256::digest(&raw)).trim_end_matches('=')))
 }
 
-/// The keys that may log in as `user`: fingerprint and comment, never the key.
-pub fn authorized_keys(host: &dyn Host, user: &str) -> Vec<(String, String)> {
+/// The lines of `user`'s `authorized_keys`, without comments and empty ones.
+fn authorized_key_lines(host: &dyn Host, user: &str) -> Vec<String> {
     let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap_or_default();
     let Some(home) = passwd
         .lines()
@@ -961,8 +1025,13 @@ pub fn authorized_keys(host: &dyn Host, user: &str) -> Vec<(String, String)> {
         return Vec::new();
     };
     let file = host.read_to_string(&Path::new(&home).join(".ssh/authorized_keys")).unwrap_or_default();
-    file.lines()
-        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+    file.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')).map(str::to_string).collect()
+}
+
+/// The keys that may log in as `user`: fingerprint and comment, never the key.
+pub fn authorized_keys(host: &dyn Host, user: &str) -> Vec<(String, String)> {
+    authorized_key_lines(host, user)
+        .iter()
         .filter_map(|line| {
             // options may come first: the key is the word after its type
             let words: Vec<&str> = line.split_whitespace().collect();

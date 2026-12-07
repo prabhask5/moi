@@ -1273,6 +1273,8 @@ pub struct Ssh {
     pub metrics: String,
     /// Push monitor of the `ssh` check; `None` for none.
     pub monitor: Option<String>,
+    /// `moi ssh up` turns sshd's password logins off once a key may log in.
+    pub keys_only: bool,
 }
 
 pub const SSH_METRICS: &str = "127.0.0.1:20241";
@@ -1328,6 +1330,7 @@ impl Ssh {
                 })
                 .unwrap_or_else(|| SSH_METRICS.to_string()),
             monitor,
+            keys_only: t.bool_or(cx, "keys_only", true),
         };
         t.finish(cx);
         this

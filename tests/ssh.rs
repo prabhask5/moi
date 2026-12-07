@@ -407,6 +407,137 @@ fn dns_that_points_elsewhere_stops_the_run() {
     assert_eq!(s.api.state().records.len(), 1);
 }
 
+// ------------------------------------------------------------------------------------------------ password logins
+
+const KEYS_ONLY: &str = "/etc/ssh/sshd_config.d/00-moi-keys-only.conf";
+const PASSWORDS_ON: &str = "port 22\npermitrootlogin prohibit-password\npubkeyauthentication yes\npasswordauthentication yes\nkbdinteractiveauthentication no\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\nauthenticationmethods any\n";
+
+/// A server whose sshd takes passwords, and stops when moi's file tells it to.
+fn with_passwords(test: &str) -> Server {
+    let s = fresh(test);
+    s.world();
+    s.fixture.add_command("sshd -T", 0, PASSWORDS_ON);
+    s.fixture.add_command("sshd -t", 0, "");
+    s.fixture.add_command("systemctl try-reload-or-restart ssh.service", 0, "");
+    let host = s.fixture.clone();
+    s.fixture.on_command(
+        "sshd -t",
+        Arc::new(move || {
+            if host.exists(Path::new(KEYS_ONLY)) {
+                host.add_command(
+                    "sshd -T",
+                    0,
+                    &PASSWORDS_ON.replace("passwordauthentication yes", "passwordauthentication no"),
+                );
+            }
+        }),
+    );
+    s
+}
+
+fn reloads(s: &Server) -> usize {
+    s.fixture.commands_run().iter().filter(|c| c.contains("try-reload-or-restart")).count()
+}
+
+#[test]
+fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_puts_them_back() {
+    let s = with_passwords("ssh-passwords");
+    // no key yet: that would lock the owner out, so it is said and the rest is done
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("  note    sshd         sshd accepts passwords (PasswordAuthentication is not `no`) — not turned off: no key may log in as owner yet: `moi ssh authorize`"),
+        "{out}"
+    );
+    assert!(!s.host.exists(Path::new(KEYS_ONLY)));
+    // a key for one command only is no way in either
+    s.write("/home/owner/.ssh/authorized_keys", &format!("command=\"backup\" {LAPTOP_KEY}\n"), 0o600);
+    assert!(s.moi(&["ssh", "up", "--dry-run"]).1.contains("not turned off: no key may log in as owner"));
+    s.host.remove_file(Path::new("/home/owner/.ssh/authorized_keys")).unwrap();
+
+    assert_eq!(s.moi(&["ssh", "authorize", LAPTOP_KEY]).0, 0);
+    let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("  change  sshd         turn password logins off, for every user (/etc/ssh/sshd_config.d/00-moi-keys-only.conf; "), "{out}");
+    assert!(!s.host.exists(Path::new(KEYS_ONLY)), "a dry run writes nothing");
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("  done   password logins are off: keys only\n"), "{out}");
+    let text = s.read(KEYS_ONLY);
+    assert!(text.ends_with("\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"), "{text}");
+    assert_eq!(reloads(&s), 1);
+    // again: nothing to do
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert!(code == 0 && out.contains("  ok      sshd         public keys only"), "{out}");
+    assert_eq!(reloads(&s), 1);
+
+    // one `down` undoes both runs: the passwords and the tunnel
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("remove /etc/ssh/sshd_config.d/00-moi-keys-only.conf and reload sshd"), "{out}");
+    assert!(out.contains("uninstall cloudflared.service"), "{out}");
+    assert!(!s.host.exists(Path::new(KEYS_ONLY)));
+    assert_eq!(reloads(&s), 2);
+    assert!(s.moi(&["ssh", "down"]).1.contains("nothing to restore"));
+}
+
+#[test]
+fn one_up_does_the_tunnel_and_the_passwords() {
+    let s = with_passwords("ssh-passwords-one-run");
+    assert_eq!(s.moi(&["ssh", "authorize", LAPTOP_KEY]).0, 0);
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("cloudflared.service installed") && out.contains("password logins are off"), "{out}");
+    assert!(s.host.exists(Path::new(KEYS_ONLY)));
+    let (_, out) = s.moi(&["ssh", "down"]);
+    assert!(out.contains("uninstall cloudflared.service") && !s.host.exists(Path::new(KEYS_ONLY)), "{out}");
+}
+
+#[test]
+fn password_logins_stay_where_turning_them_off_is_not_moi_s_to_do() {
+    let s = with_passwords("ssh-passwords-kept");
+    assert_eq!(s.moi(&["ssh", "authorize", LAPTOP_KEY]).0, 0);
+    let sshd = |from: &str, to: &str| s.fixture.add_command("sshd -T", 0, &PASSWORDS_ON.replace(from, to));
+    let plan = || s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]).1;
+    sshd("authenticationmethods any", "authenticationmethods publickey,keyboard-interactive");
+    assert!(plan().contains("not turned off: AuthenticationMethods asks for a combination of its own"));
+    sshd("pubkeyauthentication yes", "pubkeyauthentication no");
+    assert!(plan().contains("not turned off: PubkeyAuthentication is `no`"));
+    sshd(".ssh/authorized_keys .ssh/authorized_keys2", "/etc/ssh/keys/%u");
+    assert!(plan().contains("not turned off: keys are read from /etc/ssh/keys/%u"));
+    // PAM's questions take a password too
+    sshd(
+        "passwordauthentication yes\nkbdinteractiveauthentication no",
+        "passwordauthentication no\nkbdinteractiveauthentication yes",
+    );
+    assert!(plan().contains("change  sshd         turn password logins off"));
+    // the owner wants them
+    sshd("", "");
+    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap_or_default();
+    s.write("/etc/moi/moi.toml", &format!("{config}\n[ssh]\nhostname = \"{HOSTNAME}\"\nkeys_only = false\n"), 0o644);
+    assert!(plan().contains("left as it is ([ssh] keys_only = false)"), "{}", plan());
+}
+
+#[test]
+fn a_file_that_does_not_turn_passwords_off_is_taken_away_again() {
+    let s = fresh("ssh-passwords-refused");
+    s.world();
+    assert_eq!(s.moi(&["ssh", "authorize", LAPTOP_KEY]).0, 0);
+    // sshd_config does not read the directory: the answer stays the same
+    s.fixture.add_command("sshd -T", 0, PASSWORDS_ON);
+    s.fixture.add_command("sshd -t", 0, "");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("✗ password logins are still on: another setting of sshd's wins"), "{out}");
+    assert!(!s.host.exists(Path::new(KEYS_ONLY)));
+    // a configuration sshd refuses is never loaded
+    s.fixture.add_command("sshd -t", 255, "");
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert!(code == 1 && out.contains("password logins are still on: `sshd -t` failed"), "{out}");
+    assert!(!s.host.exists(Path::new(KEYS_ONLY)));
+    assert_eq!(reloads(&s), 0);
+}
+
 // ------------------------------------------------------------------------------------------------ the client side
 
 #[test]

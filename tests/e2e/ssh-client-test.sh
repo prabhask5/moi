@@ -108,5 +108,17 @@ fi
 sudo SUDO_USER="$me" moi ssh status | tee "$work/status.txt"
 grep -q "keys       1 allowed to log in" "$work/status.txt"
 
+# password logins: `up` turns them off in the real sshd's configuration, past a file that turns them
+# on, and `down` puts them back
+passwords() { sudo sshd -T | grep -E '^(password|kbdinteractive)authentication ' | sort | tr '\n' ' '; }
+printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/01-e2e.conf
+test "$(passwords)" = "kbdinteractiveauthentication yes passwordauthentication yes "
+sudo SUDO_USER="$me" moi ssh up --yes | tee "$work/up.txt"
+grep -q "password logins are off: keys only" "$work/up.txt"
+test "$(passwords)" = "kbdinteractiveauthentication no passwordauthentication no "
+sudo SUDO_USER="$me" moi ssh down
+test "$(passwords)" = "kbdinteractiveauthentication yes passwordauthentication yes "
+sudo rm /etc/ssh/sshd_config.d/01-e2e.conf
+
 sudo kill "$(sudo cat "$work/sshd.pid")" || true
 echo "ssh client end to end: ok"
