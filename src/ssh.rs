@@ -763,6 +763,7 @@ fn quoted(value: &str) -> String {
 /// own client, `cloudflared access ssh`, as a `ProxyCommand` (ARCHITECTURE.md § SSH (The client)): the command
 /// checks it is there, pins the server's host key in a file of its own, and puts one marked `Host`
 /// block in front of `~/.ssh/config`, replacing an earlier one. Running it again changes nothing.
+/// The block names cloudflared by its full path, for programs that start `ssh` without the shell's `PATH`.
 pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     let key_file = "/etc/ssh/ssh_host_ed25519_key.pub";
     let key = host
@@ -787,17 +788,22 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
     Ok(format!(
         "(\n\
          set -e\n\
-         command -v cloudflared >/dev/null || {{ echo 'First install cloudflared: brew install cloudflared (macOS), or from https://pkg.cloudflare.com (Linux).' >&2; exit 1; }}\n\
+         cf=$(command -v cloudflared) || {{ echo 'First install cloudflared: brew install cloudflared (macOS), or from https://pkg.cloudflare.com (Linux).' >&2; exit 1; }}\n\
+         case $cf in (*' '*) cf=cloudflared ;; (/*) ;; (*) cf=cloudflared ;; esac\n\
          mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/config\n\
          printf '%s\\n' {pin} > {known}\n\
-         {{ cat <<'EOF'\n\
+         {{ cat <<EOF\n\
          {begin}\n\
          Host {alias}\n\
          \x20 HostName {hostname}\n\
          \x20 User {user}\n\
-         \x20 ProxyCommand cloudflared access ssh --hostname %h\n\
+         \x20 ProxyCommand $cf access ssh --hostname %h\n\
          \x20 UserKnownHostsFile {known}\n\
          \x20 StrictHostKeyChecking yes\n\
+         \x20 ServerAliveInterval 15\n\
+         \x20 ServerAliveCountMax 3\n\
+         \x20 SendEnv COLORTERM\n\
+         Match all\n\
          {end}\n\
          EOF\n\
          sed '/^{begin}$/,/^{end}$/d' ~/.ssh/config; }} > ~/.ssh/config.moi-new\n\

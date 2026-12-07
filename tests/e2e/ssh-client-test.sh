@@ -69,7 +69,6 @@ sudo -u laptop -H ssh-keygen -q -t ed25519 -N '' -f /srv/laptop/.ssh/id_ed25519
 sudo moi ssh connect | tee "$work/connect.txt"
 # the command is everything up to the first empty line
 sed '/^$/q' "$work/connect.txt" > "$work/command.sh"
-grep -q "ProxyCommand cloudflared access ssh --hostname %h" "$work/command.sh"
 grep -q "HostName $name" "$work/command.sh"
 chmod 644 "$work/command.sh"; chmod 755 "$work"
 
@@ -77,6 +76,13 @@ chmod 644 "$work/command.sh"; chmod 755 "$work"
 sudo -u laptop -H bash "$work/command.sh" | tee "$work/first.txt"
 grep -q "Done. Connect with: ssh e2e" "$work/first.txt"
 sudo -u laptop -H grep -q "StrictHostKeyChecking yes" /srv/laptop/.ssh/config
+sudo -u laptop -H grep -q "ProxyCommand /.*/cloudflared access ssh --hostname %h" /srv/laptop/.ssh/config
+# what OpenSSH makes of the block, and that none of it reaches another host
+sudo -u laptop -H ssh -G e2e > "$work/e2e.txt"
+grep -qx "serveraliveinterval 15" "$work/e2e.txt"
+grep -qx "sendenv COLORTERM" "$work/e2e.txt"
+sudo -u laptop -H ssh -G other.example.com > "$work/other.txt"
+grep -qx "serveraliveinterval 0" "$work/other.txt"
 # again: still one block
 sudo -u laptop -H bash "$work/command.sh" > /dev/null
 test "$(sudo -u laptop -H grep -c '^# >>> moi ssh e2e$' /srv/laptop/.ssh/config)" = 1

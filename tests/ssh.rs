@@ -424,7 +424,7 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert_eq!(code, 0, "{out}");
     common::assert_golden(&golden("connect.txt"), &out);
     // only public values; the computer's client is Cloudflare's own
-    assert!(out.contains("\nHost cestmoi\n  HostName ssh.example.com\n  User owner\n  ProxyCommand cloudflared access ssh --hostname %h\n  UserKnownHostsFile ~/.ssh/known_hosts_cestmoi\n  StrictHostKeyChecking yes\n"), "{out}");
+    assert!(out.contains("\nHost cestmoi\n  HostName ssh.example.com\n  User owner\n  ProxyCommand $cf access ssh --hostname %h\n  UserKnownHostsFile ~/.ssh/known_hosts_cestmoi\n  StrictHostKeyChecking yes\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv COLORTERM\nMatch all\n"), "{out}");
     assert!(out.contains("printf '%s\\n' 'ssh.example.com ssh-ed25519 AAAAC3"), "{out}");
     assert!(!out.contains("root@server") && !out.contains("FAKEcloudflare"), "{out}");
 
@@ -438,7 +438,7 @@ fn connect_prints_the_one_command_for_a_computer() {
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("cloudflared"), "#!/bin/sh\nexit 0\n").unwrap();
     std::fs::set_permissions(bin.join("cloudflared"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(home.join("dotfiles-ssh-config"), "Host *\n  ServerAliveInterval 30\n").unwrap();
+    std::fs::write(home.join("dotfiles-ssh-config"), "Compression yes\nHost *\n  ServerAliveInterval 30\n").unwrap();
     std::os::unix::fs::symlink(home.join("dotfiles-ssh-config"), home.join(".ssh/config")).unwrap();
     let run = || {
         let done = std::process::Command::new("sh")
@@ -455,7 +455,12 @@ fn connect_prints_the_one_command_for_a_computer() {
     let first = std::fs::read_to_string(home.join(".ssh/config")).unwrap();
     assert!(
         first.starts_with("# >>> moi ssh cestmoi\nHost cestmoi\n")
-            && first.ends_with("# <<< moi ssh cestmoi\nHost *\n  ServerAliveInterval 30\n"),
+            && first.ends_with("Match all\n# <<< moi ssh cestmoi\nCompression yes\nHost *\n  ServerAliveInterval 30\n"),
+        "{first}"
+    );
+    // cloudflared by its full path: a program started outside a shell has no Homebrew in its PATH
+    assert!(
+        first.contains(&format!("\n  ProxyCommand {}/cloudflared access ssh --hostname %h\n", bin.display())),
         "{first}"
     );
     assert!(std::fs::symlink_metadata(home.join(".ssh/config")).unwrap().file_type().is_symlink());

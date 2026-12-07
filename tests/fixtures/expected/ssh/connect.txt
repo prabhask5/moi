@@ -1,16 +1,21 @@
 (
 set -e
-command -v cloudflared >/dev/null || { echo 'First install cloudflared: brew install cloudflared (macOS), or from https://pkg.cloudflare.com (Linux).' >&2; exit 1; }
+cf=$(command -v cloudflared) || { echo 'First install cloudflared: brew install cloudflared (macOS), or from https://pkg.cloudflare.com (Linux).' >&2; exit 1; }
+case $cf in (*' '*) cf=cloudflared ;; (/*) ;; (*) cf=cloudflared ;; esac
 mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/config
 printf '%s\n' 'ssh.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEhostkeyFAKEhostkeyFAKEhostkeyFAKEhostkey0' > ~/.ssh/known_hosts_cestmoi
-{ cat <<'EOF'
+{ cat <<EOF
 # >>> moi ssh cestmoi
 Host cestmoi
   HostName ssh.example.com
   User owner
-  ProxyCommand cloudflared access ssh --hostname %h
+  ProxyCommand $cf access ssh --hostname %h
   UserKnownHostsFile ~/.ssh/known_hosts_cestmoi
   StrictHostKeyChecking yes
+  ServerAliveInterval 15
+  ServerAliveCountMax 3
+  SendEnv COLORTERM
+Match all
 # <<< moi ssh cestmoi
 EOF
 sed '/^# >>> moi ssh cestmoi$/,/^# <<< moi ssh cestmoi$/d' ~/.ssh/config; } > ~/.ssh/config.moi-new
