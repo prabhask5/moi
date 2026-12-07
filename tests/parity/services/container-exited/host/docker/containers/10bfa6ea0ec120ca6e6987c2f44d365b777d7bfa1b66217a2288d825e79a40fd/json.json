@@ -6,7 +6,7 @@
  "State": {
   "Status": "exited",
   "Running": false,
-  "ExitCode": 0,
+  "ExitCode": 1,
   "StartedAt": "2026-11-21T09:00:12.123456789Z",
   "Pid": 1026
  },
