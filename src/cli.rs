@@ -1218,19 +1218,30 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         print_json(out, &json!({ "ok": true, "gaps": gaps, "file": state.audit(), "audit": audit }));
     } else {
         for section in &audit.sections {
-            let lines: Vec<String> = section
-                .blocks
-                .iter()
-                .filter_map(|b| match b {
+            let mut lines: Vec<String> = Vec::new();
+            // a list that follows a printed finding is its list: shown under it, cut after ten lines
+            let mut shown = false;
+            for block in &section.blocks {
+                match block {
                     crate::audit::Block::Finding { level: crate::audit::Level::Gap, text } => {
-                        Some(format!("  ✗ {text}"))
+                        lines.push(format!("  ✗ {text}"));
+                        shown = true;
                     }
                     crate::audit::Block::Finding { level: crate::audit::Level::Review, text } if !cli.quiet => {
-                        Some(format!("  review {text}"))
+                        lines.push(format!("  review {text}"));
+                        shown = true;
                     }
-                    _ => None,
-                })
-                .collect();
+                    crate::audit::Block::Code { text } if shown => {
+                        let all: Vec<&str> = text.lines().collect();
+                        lines.extend(all.iter().take(10).map(|l| format!("      {l}")));
+                        if all.len() > 10 {
+                            lines.push(format!("      … {} more in the full report", all.len() - 10));
+                        }
+                        shown = false;
+                    }
+                    _ => shown = false,
+                }
+            }
             if !lines.is_empty() {
                 let _ = writeln!(out, "{}\n{}", section.title, lines.join("\n"));
             }

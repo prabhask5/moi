@@ -646,6 +646,18 @@ fn a_recorded_check_restarts_the_vpn_stack_in_order_and_then_waits_out_the_coold
     let second = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
     assert_eq!(second.message, format!("{VPN_DOWN}[auto-restart already tried in the last 30 min, needs a look] "));
     assert_eq!(heal_requests(&s).len(), 3);
+    // and the journal says it was held back, under the rule's name, as the heal was
+    let held = s
+        .fixture
+        .journal_entries()
+        .into_iter()
+        .find(|e| e[0].1.starts_with("heal vpn-stack not run"))
+        .expect("a heal held back by its cooldown is logged");
+    assert_eq!(
+        held[0].1,
+        "heal vpn-stack not run: gluetun is failing, but it ran less than 30m ago (its cooldown); needs a look"
+    );
+    assert!(held.contains(&("MOI_RULE".to_string(), "vpn-stack".to_string())), "{held:?}");
     // after the cooldown it is tried again
     s.fixture.advance(Duration::from_secs(1500));
     let third = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();

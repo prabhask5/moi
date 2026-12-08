@@ -176,7 +176,7 @@ fn real_problems_are_found() {
     );
     // tokens are never printed in full
     assert!(!audit.markdown(1).contains("FAKEoldBackupTok") && !audit.markdown(1).contains("FAKEsonarr"));
-    assert_eq!(audit.gaps(), 5);
+    assert_eq!(audit.gaps(), 6);
 }
 
 #[test]
@@ -185,9 +185,13 @@ fn storage_placement_follows_the_disk_audit_script() {
     let audit = s.audit();
     assert!(has(&audit, "placement", Level::Info, "Docker data root `/var/lib/docker` is on SSD"));
     // HOT keyword (database) on the USB hard disk
+    // … its data directory too: `/var/lib/postgresql/data` is a database before it is a `/data`
     assert_eq!(
         texts(&audit, "placement", Level::Gap),
-        ["**supabase-db** `/etc/postgresql-custom` ← `/mnt/storage/database/db-config`: database/config on HDD"]
+        [
+            "**supabase-db** `/etc/postgresql-custom` ← `/mnt/storage/database/db-config`: database/config on HDD",
+            "**supabase-db** `/var/lib/postgresql/data` ← `/mnt/storage/database/db-data`: database/config on HDD"
+        ]
     );
     let reviews = texts(&audit, "placement", Level::Review);
     // BULK keywords on the NVMe: `/data$` matches a mount point named /data or ending in /data
@@ -195,27 +199,23 @@ fn storage_placement_follows_the_disk_audit_script() {
         reviews.contains(&"**portainer** `/data` ← `/opt/yams/config/portainer`: bulk data on SSD".to_string()),
         "{reviews:#?}"
     );
-    assert!(reviews.contains(
-        &"**uptime-kuma** `/app/data` ← `/opt/services/monitoring/uptime-kuma/data`: bulk data on SSD".to_string()
-    ));
-    // two bulk mounts in one container: hardlinks cannot cross them
-    assert!(
-        reviews.contains(
-            &"**qbittorrent** has 2 separate bulk mounts: hardlinks between them cannot work — use one `/data` mount"
-                .to_string()
-        )
-    );
-    // bulk on the big disk is where it belongs; single files are skipped; the keyword order is the script's (bulk first)
+    // where the container mounts it decides first, and a hot word before a bulk one: `/app/data` is
+    // hot (it is in the hot list), `/config` too, and `/var/lib/postgresql/data` a database
+    for app in ["uptime-kuma", "qbittorrent", "dokploy-postgres", "stellar-planner-x7k2"] {
+        assert!(!reviews.iter().any(|r| r.starts_with(&format!("**{app}**"))), "{app}: {reviews:#?}");
+    }
+    // bulk on the big disk is where it belongs, `/var/lib/storage` ← `…/database/storage` included
+    // (the mount point is bulk before the source's `database` is hot); single files are skipped
     let report = audit.markdown(1);
     assert!(report.contains("| jellyfin | HDD | bind | /data | /mnt/storage/media |  |"));
-    assert!(
-        report.contains("| supabase-db | HDD | bind | /var/lib/postgresql/data | /mnt/storage/database/db-data |  |")
-    );
+    assert!(report.contains("| supabase-storage | HDD | bind | /var/lib/storage | /mnt/storage/database/storage |  |"));
     assert!(
         !report.contains("envoy.yaml") && !report.contains("| host-logs |"),
         "single-file mounts are configuration"
     );
-    assert!(report.contains("| stellar-planner-x7k2 | SSD | volume | /app/data | /var/lib/docker/volumes/stellar-data/_data | bulk data on SSD |"));
+    assert!(report.contains(
+        "| stellar-planner-x7k2 | SSD | volume | /app/data | /var/lib/docker/volumes/stellar-data/_data |  |"
+    ));
 }
 
 #[test]
@@ -504,7 +504,9 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
         "{text}"
     );
     assert!(text.contains("\n  review "), "{text}");
-    assert!(text.ends_with("5 gap(s), 19 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
+    // a finding's list is shown under it, not only in the report
+    assert!(text.contains("restore.etc_paths`:\n      /etc/sysctl.d/99-homelab.conf\n"), "{text}");
+    assert!(text.ends_with("6 gap(s), 14 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
     assert!(s.host.exists(&s.state.snapshot().join("meta/hostname")), "the audit took the missing snapshot itself");
 
     // --quiet keeps the gaps only
@@ -518,7 +520,7 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
     let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(
         (v["ok"].as_bool(), v["gaps"].as_u64(), v["file"].as_str()),
-        (Some(true), Some(5), Some("/var/lib/moi/state/audit.md"))
+        (Some(true), Some(6), Some("/var/lib/moi/state/audit.md"))
     );
     let ids: Vec<&str> = v["audit"]["sections"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
     assert_eq!(
@@ -528,5 +530,21 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
     assert_eq!(
         v["audit"]["sections"][0]["blocks"][0],
         serde_json::json!({ "kind": "finding", "level": "ok", "text": "service **ssh.service** is disabled but started on demand by ssh.socket" })
+    );
+}
+
+#[test]
+fn moi_s_own_monitors_are_not_said_to_have_no_pusher() {
+    // once the legacy resource check is gone, moi's daemon is what pushes "Server Resources"
+    let s = server("audit-own-monitors");
+    s.host.write(Path::new("/opt/scripts/resource-check.sh"), b"#!/bin/sh\n", 0o755).unwrap();
+    let reviews = texts(&s.audit(), "monitoring", Level::Review);
+    assert!(!reviews.iter().any(|r| r.contains("**Server Resources**")), "{reviews:#?}");
+    // fed by nothing at all, it is said
+    s.config(|t| t.replacen("monitor = \"Server Resources\"", "monitor = \"Resources\"", 1));
+    let reviews = texts(&s.audit(), "monitoring", Level::Review);
+    assert!(
+        reviews.iter().any(|r| r.contains("push monitor **Server Resources**") && r.contains("nothing captured")),
+        "{reviews:#?}"
     );
 }

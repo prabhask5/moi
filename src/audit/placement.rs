@@ -118,15 +118,29 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
             let class = disk_class(view, &source);
             let lower = format!("{source} {destination}").to_lowercase();
             let mut flag = "";
-            if matches(&placement.bulk, &lower) {
+            // where the container mounts it says what it is before where it comes from, and a
+            // database or configuration word before a bulk one: `/var/lib/postgresql/data` is a
+            // database and `/config` ← `…/qbittorrent` configuration, while `/var/lib/storage` ←
+            // `…/database/storage` is bulk (ARCHITECTURE.md § Audit, deviation from the script)
+            let target = destination.to_lowercase();
+            let hot = if matches(&placement.hot, &target) {
+                true
+            } else if matches(&placement.bulk, &target) {
+                false
+            } else {
+                matches(&placement.hot, &lower)
+            };
+            if hot {
+                if class == "HDD" {
+                    flag = "database/config on HDD";
+                    s.gap(format!("**{name}** `{destination}` ← `{source}`: database/config on HDD"));
+                }
+            } else if matches(&placement.bulk, &lower) {
                 bulk_mounts += 1;
                 if class == "SSD" {
                     flag = "bulk data on SSD";
                     s.review(format!("**{name}** `{destination}` ← `{source}`: bulk data on SSD"));
                 }
-            } else if matches(&placement.hot, &lower) && class == "HDD" {
-                flag = "database/config on HDD";
-                s.gap(format!("**{name}** `{destination}` ← `{source}`: database/config on HDD"));
             }
             rows.push(vec![
                 name.clone(),
