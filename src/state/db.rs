@@ -134,6 +134,14 @@ pub const MIGRATIONS: &[Migration] = &[
         );
     ",
     },
+    Migration {
+        version: 5,
+        name: "settings nothing reads",
+        sql: "
+        -- what moving a server over step by step remembered, and the stacks `moi ssh` once stopped
+        DELETE FROM settings WHERE key LIKE 'migrate.%' OR key = 'ssh.retired_stacks';
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

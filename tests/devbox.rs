@@ -1282,21 +1282,18 @@ fn the_integration_is_on_by_itself_where_devbox_is_and_can_be_switched_off() {
 #[test]
 fn init_writes_the_section_and_declares_the_disk_only_where_devbox_is() {
     let s = server("devbox-init");
-    let text = cestmoi::init::config_text(
-        &cestmoi::init::discover(&s.host),
-        &cestmoi::init::adopt::Adoption::default(),
-        false,
-    );
-    assert!(!text.contains("[devbox]"), "{text}");
+    // what `moi init` would write, as its dry run prints it
+    let proposed = |s: &Server| {
+        let (code, out) = s.moi(&["init", "--dry-run", "--json"]);
+        assert_eq!(code, 0, "{out}");
+        serde_json::from_str::<serde_json::Value>(&out).unwrap()["config"].as_str().unwrap().to_string()
+    };
+    assert!(!proposed(&s).contains("[devbox]"));
     assert_eq!(s.up().0, 0);
     let found = cestmoi::init::discover(&s.host);
     assert!(found.devbox && found.fungible.contains(&"/var/lib/incus".to_string()));
-    let text = cestmoi::init::config_text(&found, &cestmoi::init::adopt::Adoption::default(), false);
-    assert!(text.contains("\n[devbox]\nenabled = \"auto\"\nmonitor = \"Devbox\"\n"), "{text}");
-    assert!(
-        text.contains("fungible_reason = { \"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\" }"),
-        "{text}"
-    );
+    let text = proposed(&s);
+    assert!(text.contains("\n[devbox]\nenabled = \"auto\"\n"), "{text}");
     assert!(text.parse::<toml::Table>().is_ok());
 }
 

@@ -315,6 +315,9 @@ pub fn install_service(host: &dyn Host) -> Result<String, Error> {
     let binary = binary(host)?;
     // a package brought the unit with it: it is the package's file, only switched on here
     if !(host.exists(Path::new(PACKAGED_UNIT)) && binary == "/usr/bin/moi") {
+        if let Some(dir) = Path::new(UNIT_PATH).parent() {
+            host.create_dir_all(dir, 0o755).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
+        }
         host.write(Path::new(UNIT_PATH), unit_text(binary).as_bytes(), 0o644)
             .map_err(|e| Error::host(format!("cannot write {UNIT_PATH}"), e))?;
     }

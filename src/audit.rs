@@ -67,7 +67,7 @@ pub enum Block {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Section {
     /// Stable identifier: `reboot`, `large`, `docker`, `config`, `state`, `placement`, `secrets`,
-    /// `listeners`, `monitoring`.
+    /// `listeners`, `monitoring`, `foreign`.
     pub id: &'static str,
     pub title: &'static str,
     pub blocks: Vec<Block>,
@@ -320,6 +320,37 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>) -> Live {
     live
 }
 
+/// What is on the server that is none of moi's, the system's or a workload's: the list `moi init`
+/// offers to remove, from the same function.
+fn foreign(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Section {
+    let mut s = Section::new("foreign", "Left over from another way of running this server");
+    let items = crate::init::inventory::inventory(host, config, state);
+    for group in crate::init::inventory::Group::ALL {
+        let rows: Vec<Vec<String>> = items
+            .iter()
+            .filter(|item| item.group == group)
+            .map(|item| {
+                vec![
+                    item.key.clone(),
+                    item.starts.clone(),
+                    if item.size > 0 { human(item.size) } else { String::new() },
+                ]
+            })
+            .collect();
+        if !rows.is_empty() {
+            let keys: Vec<&str> = rows.iter().map(|row| row[0].as_str()).collect();
+            s.review(format!(
+                "{} ({}): {} — `moi init` shows each and removes what you approve, or keeps it for good",
+                group.name(),
+                rows.len(),
+                keys.join(", ")
+            ));
+            s.table(&["what", "started by", "size"], rows);
+        }
+    }
+    s.or_nothing("nothing: everything here is moi's, the system's, a workload's, or kept by you")
+}
+
 /// Audit the server from its last snapshot and write `state/audit.md`. `masker` knows the configured
 /// secrets, so none of them is in the file or in what is returned.
 pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Masker) -> Result<Audit, Error> {
@@ -344,6 +375,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
             misc::secrets(&view),
             misc::listeners(&view),
             misc::monitoring(&view, config),
+            foreign(host, config, state),
         ]
         .into_iter()
         .chain(misc::devbox(&view, &identity, kept_dns.as_ref()))

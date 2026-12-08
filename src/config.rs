@@ -146,7 +146,7 @@ pub fn secret_named(host: &dyn Host, paths: &Paths, name: &str) -> Option<Secret
 /// `secrets.toml`: a single `[secrets]` table of strings, readable by its owner only. A missing file is
 /// fine (secrets may all come from the environment).
 fn read_secrets<'h>(host: &'h dyn Host, path: &Path, errors: &mut Vec<Diagnostic>) -> SecretStore<'h> {
-    let mut store = SecretStore { file: BTreeMap::new(), path: path.to_path_buf(), host };
+    let mut store = SecretStore { file: BTreeMap::new(), host };
     let src = match host.read_to_string(path) {
         Ok(src) => src,
         Err(e) if e.kind() == ErrorKind::NotFound => return store,

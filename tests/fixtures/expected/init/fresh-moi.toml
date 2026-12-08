@@ -1,0 +1,22 @@
+# moi.toml: how moi runs this server. Written by `moi init`, which is also how to change it:
+# run it again, pick a section, answer. `moi config check` prints every setting with its default.
+
+# this server, and what was found here that you chose to keep
+[server]
+name = "myserver"
+
+# health checks
+[checks.resources]
+
+[checks.storage]
+mounts = ["/"]
+
+# the firewall: moi applies its rules files at boot
+[firewall]
+chains = ["INPUT"]
+manage = true
+
+# backups
+[backup]
+local_dir = "/var/backups/moi"
+paths = ["/etc/moi"]

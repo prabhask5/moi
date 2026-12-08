@@ -23,6 +23,8 @@ pub enum Flow {
     Next,
     /// `back` at a section's first question: the section before is asked again.
     Back,
+    /// The section had nothing to ask and only said how it stands: `back` passes over it.
+    Said,
 }
 
 /// Everything a section works with.
@@ -324,6 +326,15 @@ fn walk_checks(cx: &mut Cx<'_>) -> Flow {
     about.push_str(
         "Type an app's name to change or drop its check, \"add\" for the new ones, or Enter to try them all.",
     );
+    if http.is_empty() && exec.is_empty() && new.is_empty() {
+        // nothing to choose: said, not asked
+        let title =
+            cx.step.map_or_else(|| "Apps to check".to_string(), |(at, of)| format!("Step {at} of {of}: Apps to check"));
+        cx.say(&format!(
+            "\n{title}\n  moi watches the machine (CPU, memory, disks and their health) without being told how.\n  It found no container it could ask whether it is well. Once apps run here, `moi init` proposes a check for each."
+        ));
+        return Flow::Said;
+    }
     loop {
         let question = cx.first(Question {
             title: "Apps to check",
@@ -685,7 +696,11 @@ fn open_table(cx: &Cx<'_>) -> String {
     }
     let others = firewall::other_rules(&rules);
     if !others.is_empty() {
-        let _ = writeln!(text, "  and {} that moi keeps exactly as they are:", plural(others.len(), "other rule"));
+        let _ = writeln!(
+            text,
+            "  and {} that is not about one port, kept exactly as written:",
+            plural(others.len(), "rule")
+        );
         for rule in others {
             let _ = writeln!(text, "    {rule}");
         }
@@ -695,18 +710,31 @@ fn open_table(cx: &Cx<'_>) -> String {
 
 fn walk_firewall(cx: &mut Cx<'_>) -> Flow {
     if cx.seen.v4.is_none() {
-        cx.say("Firewall: this server has no iptables, so moi manages no firewall here.");
-        cx.off.push("the firewall is not managed (no iptables on this server)".to_string());
-        return Flow::Next;
+        let title = cx.step.map_or_else(|| "Firewall".to_string(), |(at, of)| format!("Step {at} of {of}: Firewall"));
+        cx.say(&format!("\n{title}\n  This server has no iptables, so moi manages no firewall here."));
+        let off = "the firewall is not managed (no iptables on this server)".to_string();
+        if !cx.off.contains(&off) {
+            cx.off.push(off);
+        }
+        return Flow::Said;
     }
     let fresh = !cx.host.exists(Path::new(RULES4)) && cx.files.iter().any(|(file, _, _)| file == Path::new(RULES4));
     let kept = firewall::propose(cx.seen, &[]).is_some_and(|p| p.kept);
     if fresh && !kept {
         // the baseline: every other port that listens for the world is a question
         let mut also: Vec<(String, u16)> = Vec::new();
-        for listener in firewall::unsettled(cx.seen) {
+        let unsettled = firewall::unsettled(cx.seen);
+        if !unsettled.is_empty() {
+            let title =
+                cx.step.map_or_else(|| "Firewall".to_string(), |(at, of)| format!("Step {at} of {of}: Firewall"));
+            cx.say(&format!(
+                "\n{title}\n  This server has no firewall rules of its own, so moi proposes a small set, shown next.\n  First, what listens here for anyone who asks:"
+            ));
+            cx.step = None;
+        }
+        for listener in unsettled {
             let question = format!(
-                "\n{} listens on port {}/{} for the whole internet. Keep it reachable from outside? [y/N] ",
+                "  {} listens on port {}/{}. Keep it reachable from the internet? [y/N] ",
                 listener.process, listener.port, listener.proto
             );
             if cx.person.yes_to(&question, false) {
@@ -722,7 +750,7 @@ fn walk_firewall(cx: &mut Cx<'_>) -> Flow {
         let mut about = String::from(if fresh && kept {
             "This server has firewall rules. moi takes them as they are, rule for rule, and applies them at every boot.\n"
         } else if fresh {
-            "This server has no firewall rules of its own, so moi proposes a small set: loopback, answers to what\nthe server asked, ping, SSH, your local network, containers and VMs to the host, and the web ports if served.\n"
+            "moi proposes a small set of rules for a server that had none: loopback, answers to what the server\nasked, ping, SSH, your local network, containers and VMs to the host, and the web ports if served.\nEverything else from outside is dropped.\n"
         } else {
             "moi applies these rules at every boot.\n"
         });

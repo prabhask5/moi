@@ -1,0 +1,18 @@
+/etc/moi/moi.toml does not load as it is. moi can put it right:
+
+checks.resources.cpu_limit
+  checks.resources.cpu_limit: expected an integer, found string. It is "high" now.
+  Type the value it should have, as it is written in moi.toml.
+  Enter skips this: the setting is taken out and moi uses its default.
+  > high⏎
+  That did not work: expected an integer, found string
+  > 85⏎
+The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.
+kuma_pass (monitors.kuma.password needs the secret kuma_pass; not shown as you type): (typed, not shown)⏎
+  server.colour: moi has no such setting: removed
+  server.nmae: moi has no such setting; it looks like a typo of `name`: renamed
+  checks.resources.cpu_limit: expected an integer, found string: set to 85
+  monitors.kuma.password: the secret kuma_pass was entered
+Write /etc/moi/moi.toml with these 4 changes? [Y/n] n⏎
+nothing was written
+moi: /etc/moi/moi.toml still does not load: run `moi init` again to go through it

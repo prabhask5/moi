@@ -157,3 +157,22 @@ fn a_misnumbered_migration_list_is_rejected() {
     let err = Db::open_with(host.as_ref(), Path::new("/moi.db"), &[V2]).unwrap_err();
     assert!(err.to_string().contains("migrations must be numbered 1, 2, 3"), "{err}");
 }
+
+#[test]
+fn settings_that_nothing_reads_any_more_are_deleted_and_the_rest_is_kept() {
+    let host = common::minimal_rw("db-dead-settings");
+    let path = Path::new("/moi.db");
+    {
+        let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..4]).unwrap();
+        for key in ["migrate.phase", "migrate.shadow.since", "ssh.retired_stacks", "daemon.boot_id", "firewall.v4.file"]
+        {
+            db.conn().execute("INSERT INTO settings (key, value) VALUES (?1, 'x')", [key]).unwrap();
+        }
+    }
+    let db = Db::open(host.as_ref(), path).unwrap();
+    let left: Vec<String> = {
+        let mut st = db.conn().prepare("SELECT key FROM settings ORDER BY key").unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(left, ["daemon.boot_id", "firewall.v4.file"]);
+}

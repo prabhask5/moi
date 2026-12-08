@@ -113,7 +113,30 @@ impl<'a> Run<'a> {
             }
         }
         // the old server's settings say where its data lives and how to get it back
-        let old = crate::config::load(host.as_ref(), &Paths::new(etc_moi.join("moi.toml"), None)).ok();
+        // (a bundle from an older moi may hold settings this one no longer has: the same repair as
+        // `moi init`'s puts the file right, in the bundle, before anything is restored from it)
+        let paths = Paths::new(etc_moi.join("moi.toml"), None);
+        let old = match crate::config::load(host.as_ref(), &paths) {
+            Ok(loaded) => Some(loaded),
+            Err(_) if host.exists(&paths.config) => {
+                let person = crate::init::questions::Person { host: host.as_ref(), yes: options.yes };
+                if options.dry_run {
+                    // nothing is written: what the repair would make of it is what the plan goes by
+                    let nobody = crate::init::questions::Person { host: host.as_ref(), yes: true };
+                    let mut draft = crate::init::draft::Draft::read(host.as_ref(), &paths.config).unwrap_or_default();
+                    let (changes, _) = crate::init::repair::mend(&nobody, host.as_ref(), &paths, &mut draft);
+                    for change in changes {
+                        let _ = writeln!(out, "the bundle's moi.toml: {change}");
+                    }
+                    draft.check(host.as_ref(), &paths).ok()
+                } else if crate::init::repair::repair(&person, host.as_ref(), &paths, out)? {
+                    crate::config::load(host.as_ref(), &paths).ok()
+                } else {
+                    None
+                }
+            }
+            Err(_) => None,
+        };
         Ok(Self {
             host,
             options,

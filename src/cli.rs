@@ -879,7 +879,10 @@ fn report_error(cli: &Cli, e: &Error, out: &mut dyn Write) {
                 eprintln!("{d}");
             }
             let n = diagnostics.len();
-            format!("configuration is invalid ({n} error{})", if n == 1 { "" } else { "s" })
+            format!(
+                "configuration is invalid ({n} error{}): `moi init` shows each one and puts it right",
+                if n == 1 { "" } else { "s" }
+            )
         }
         other => other.to_string(),
     };

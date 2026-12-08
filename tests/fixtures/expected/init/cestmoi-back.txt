@@ -1,0 +1,176 @@
+moi runs this server's checks, monitors, backups, firewall and boot. It looked at what runs here and
+proposes a setup in 8 steps. Enter takes what is proposed; nothing changes until you have seen all of it.
+
+Step 1 of 8: Apps to check
+  moi watches the machine (CPU, memory, disks and their health) without being told how.
+  For each app it asks the app itself whether it is well. This is what it would ask:
+    gluetun                  answers on port and path 8080/
+    bookorbit-db             `pg_isready -q` works inside it
+    outline-postgres         `pg_isready -q` works inside it
+    outline-redis            `redis-cli ping` works inside it
+    supabase-db              `pg_isready -q` works inside it
+  Type an app's name to change or drop its check, "add" for the new ones, or Enter to try them all.
+  Enter skips this: the checks stay as listed.
+  > ⏎
+
+Step 2 of 8: Heal rules
+  A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
+  moi proposes only what follows from Docker itself.
+    1. gluetun-network: when { docker_event = { action = "start", container = "gluetun" } } → { restart = ["qbittorrent", "sabnzbd"] }
+  Type "add" to build another, or a rule's number to take it out.
+  Enter skips this: the rules stay as listed.
+  "back" returns to the question before.
+  > ⏎
+
+Step 3 of 8: Firewall
+  This server has firewall rules. moi takes them as they are, rule for rule, and applies them at every boot.
+    22/tcp    open to anywhere           used by sshd
+    and 8 rules that is not about one port, kept exactly as written:
+      -A INPUT -i lo -j ACCEPT
+      -A DOCKER-USER -m comment --comment "Intra-network container traffic" -j RETURN
+      -A DOCKER-USER -m comment --comment "Swarm outbound Internet" -j RETURN
+      -A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT
+      -A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT
+      -A DOCKER-USER -i br-+ -o eno1 -m comment --comment "Docker outbound Internet (all bridges)" -j ACCEPT
+      -A DOCKER-USER -i docker0 -o eno1 -m comment --comment "Docker default bridge outbound Internet" -j ACCEPT
+      -A DOCKER-USER -j DROP
+  Type "open 8080", "open 51820/udp", "open 9000 from 192.168.1.0/24" or "close 8080".
+  Nothing changes now: the rules are applied at the end, and taken back by themselves if they lock you out.
+  Enter skips this: the rules stay as shown.
+  "back" returns to the question before.
+  > back⏎
+
+Step 2 of 8: Heal rules
+  A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
+  moi proposes only what follows from Docker itself.
+    1. gluetun-network: when { docker_event = { action = "start", container = "gluetun" } } → { restart = ["qbittorrent", "sabnzbd"] }
+  Type "add" to build another, or a rule's number to take it out.
+  Enter skips this: the rules stay as listed.
+  "back" returns to the question before.
+  > back⏎
+
+Step 1 of 8: Apps to check
+  moi watches the machine (CPU, memory, disks and their health) without being told how.
+  For each app it asks the app itself whether it is well. This is what it would ask:
+    gluetun                  answers on port and path 8080/
+    bookorbit-db             `pg_isready -q` works inside it
+    outline-postgres         `pg_isready -q` works inside it
+    outline-redis            `redis-cli ping` works inside it
+    supabase-db              `pg_isready -q` works inside it
+  Type an app's name to change or drop its check, "add" for the new ones, or Enter to try them all.
+  Enter skips this: the checks stay as listed.
+  > ⏎
+
+Step 2 of 8: Heal rules
+  A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
+  moi proposes only what follows from Docker itself.
+    1. gluetun-network: when { docker_event = { action = "start", container = "gluetun" } } → { restart = ["qbittorrent", "sabnzbd"] }
+  Type "add" to build another, or a rule's number to take it out.
+  Enter skips this: the rules stay as listed.
+  "back" returns to the question before.
+  > ⏎
+
+Step 3 of 8: Firewall
+  This server has firewall rules. moi takes them as they are, rule for rule, and applies them at every boot.
+    22/tcp    open to anywhere           used by sshd
+    and 8 rules that is not about one port, kept exactly as written:
+      -A INPUT -i lo -j ACCEPT
+      -A DOCKER-USER -m comment --comment "Intra-network container traffic" -j RETURN
+      -A DOCKER-USER -m comment --comment "Swarm outbound Internet" -j RETURN
+      -A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT
+      -A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT
+      -A DOCKER-USER -i br-+ -o eno1 -m comment --comment "Docker outbound Internet (all bridges)" -j ACCEPT
+      -A DOCKER-USER -i docker0 -o eno1 -m comment --comment "Docker default bridge outbound Internet" -j ACCEPT
+      -A DOCKER-USER -j DROP
+  Type "open 8080", "open 51820/udp", "open 9000 from 192.168.1.0/24" or "close 8080".
+  Nothing changes now: the rules are applied at the end, and taken back by themselves if they lock you out.
+  Enter skips this: the rules stay as shown.
+  "back" returns to the question before.
+  > ⏎
+
+Step 4 of 8: Backup
+  Every night moi dumps the databases it finds and archives the directories that make this server
+  what it is, so that `moi restore` can rebuild it on a new machine. Where should the archives be kept?
+  A directory on another disk than the system's is best. "off" means no backups: moi then has no copy of
+  anything, and removes nothing that holds data.
+  Now: /mnt/storage/backups. Enter keeps it.
+  "back" returns to the question before.
+  > ⏎
+
+When
+  The time of day the backup runs, in the server's own time zone.
+  Now: 03:30. Enter keeps it.
+  > ⏎
+
+What is backed up
+  These directories are archived (databases are dumped besides, whatever is listed here):
+    /mnt/storage/database/db-config
+    /mnt/storage/outline/data
+    /opt/services
+    /opt/yams
+    /etc/moi
+  Type "+ /a/path" to add one, "- /a/path" to take one out.
+  Enter skips this: the list stays as shown.
+  > ⏎
+
+What is replaceable
+  These hold what could be downloaded or built again (media, downloads, a VM's disk): they are never
+  backed up, and never reported as unprotected.
+    /mnt/storage/media
+  Type "+ /a/path" to add one, "- /a/path" to take one out.
+  Enter skips this: the list stays as shown.
+  > ⏎
+
+Off-site copy
+  A second copy of every backup somewhere else, encrypted, with restic. Type the repository as restic
+  writes it: s3:https://<account>.r2.cloudflarestorage.com/<bucket> for Cloudflare R2 or any S3,
+  b2:<bucket>:<path> for Backblaze, sftp:user@host:/path for another machine.
+  One that exists already is used as it is and never initialised over.
+  Enter skips this: there is no copy of the backups outside this server.
+  > ⏎
+
+Step 5 of 8: Monitors
+  moi reports every check to Uptime Kuma, which is what tells your phone. It makes the monitors itself
+  and keeps them as they should be. Where is your Uptime Kuma? Its address as this server reaches it,
+  like http://127.0.0.1:3001.
+  Now: http://172.19.0.33:3001. Enter keeps it.
+  "back" returns to the question before.
+  > ⏎
+
+Step 6 of 8: Boot order
+  After a boot moi applies the firewall, waits for the data disks, starts the compose projects in this
+  order, and a few minutes later checks that everything that ran before is running again.
+    1. /opt/services/adguard
+    2. /opt/services/cloudflared
+    3. /opt/services/database
+    4. /opt/services/ddns
+    5. /opt/services/dozzle
+    6. /opt/services/homepage
+    7. /opt/services/host-logs
+    8. /opt/services/monitoring/glances
+    9. /opt/services/monitoring/scrutiny
+    10. /opt/services/monitoring/uptime-kuma
+    11. /opt/services/outline
+    12. /opt/services/seerr
+    13. /opt/yams
+  To change the order, type the numbers in the order to start them, like 2 1 3.
+  Enter skips this: the order stays as shown.
+  "back" returns to the question before.
+  > ⏎
+
+Step 7 of 8: From anywhere
+  Three things moi can set up now or later, each with its own questions:
+    ssh     SSH to this server from anywhere, through a Cloudflare Tunnel of its own (needs a domain on
+            Cloudflare and an API token; no port is opened)
+    devbox  a development VM that sleeps when idle, with an editor in the browser
+    share   an expiring link to this server's description, for pasting into an AI chat (needs an R2 bucket)
+  Type the ones you want, separated by spaces.
+  Enter skips this: none is set up now; `moi init` offers them again.
+  "back" returns to the question before.
+  > ⏎
+
+Step 8 of 8: This server
+  The server's name, as it shows in monitor names and backups.
+  Now: cestmoi. Enter keeps it.
+  "back" returns to the question before.
+  > ⏎

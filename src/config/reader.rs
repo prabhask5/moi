@@ -64,7 +64,6 @@ impl Diagnostic {
 /// Secrets by name: `secrets.toml` first, then `MOI_SECRET_<NAME>` from the environment.
 pub(crate) struct SecretStore<'h> {
     pub file: BTreeMap<String, String>,
-    pub path: PathBuf,
     pub host: &'h dyn Host,
 }
 
@@ -128,8 +127,7 @@ impl Ctx<'_> {
             }
             None => {
                 let message = format!(
-                    "secret `{name}` is not defined: add `{name} = \"…\"` under [secrets] in {} or set {}",
-                    self.secrets.path.display(),
+                    "secret `{name}` is not defined: `moi secret set {name}` asks for it and stores it (or set {})",
                     SecretStore::env_name(name)
                 );
                 self.err(span, key, message);

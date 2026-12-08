@@ -61,12 +61,21 @@ fn summary(cx: &Cx<'_>) -> String {
 fn walkthrough(cx: &mut Cx<'_>) {
     let total = SECTIONS.len();
     let mut at = 0;
+    let mut back = false;
     while at < total {
         cx.step = Some((at + 1, total));
         cx.back = at > 0;
         match (SECTIONS[at].walk)(cx) {
-            Flow::Back => at = at.saturating_sub(1),
-            Flow::Next => at += 1,
+            Flow::Back if at > 0 => {
+                back = true;
+                at -= 1;
+            }
+            // on the way back, a section that only says something is passed over
+            Flow::Said if back && at > 0 => at -= 1,
+            _ => {
+                back = false;
+                at += 1;
+            }
         }
     }
     cx.step = None;
@@ -75,16 +84,13 @@ fn walkthrough(cx: &mut Cx<'_>) {
 /// A later run: how each section stands, and the one to change.
 fn revisit(cx: &mut Cx<'_>) {
     loop {
-        let about = format!(
-            "This is how moi runs this server:\n{}Type a section's number to change it. Enter goes on.",
-            summary(cx)
-        );
+        let about = format!("This is how moi runs this server:\n{}Type a section's number to change it.", summary(cx));
         let total = SECTIONS.len();
         let answer = cx.person.ask(
             &Question {
                 title: "moi on this server",
                 about: &about,
-                skipped: Some("nothing changes"),
+                skipped: Some("nothing changes, and moi goes on to check that all of it works"),
                 ..Question::default()
             },
             &mut |value| match value.parse::<usize>() {

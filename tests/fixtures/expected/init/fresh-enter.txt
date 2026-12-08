@@ -1,0 +1,146 @@
+moi runs this server's checks, monitors, backups, firewall and boot. It looked at what runs here and
+proposes a setup in 8 steps. Enter takes what is proposed; nothing changes until you have seen all of it.
+
+Step 1 of 8: Apps to check
+  moi watches the machine (CPU, memory, disks and their health) without being told how.
+  It found no container it could ask whether it is well. Once apps run here, `moi init` proposes a check for each.
+
+Step 2 of 8: Heal rules
+  A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
+  moi proposes only what follows from Docker itself.
+  There is no rule now.
+  Type "add" to build another, or a rule's number to take it out.
+  Enter skips this: the rules stay as listed.
+  "back" returns to the question before.
+  > ⏎
+
+Step 3 of 8: Firewall
+  This server has no firewall rules of its own, so moi proposes a small set, shown next.
+  First, what listens here for anyone who asks:
+  python3 listens on port 8000/tcp. Keep it reachable from the internet? [y/N] ⏎
+
+Firewall
+  moi proposes a small set of rules for a server that had none: loopback, answers to what the server
+  asked, ping, SSH, your local network, containers and VMs to the host, and the web ports if served.
+  Everything else from outside is dropped.
+    22/tcp    open to anywhere           used by sshd
+    and 5 rules that is not about one port, kept exactly as written:
+      -A INPUT -i lo -j ACCEPT
+      -A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+      -A INPUT -p icmp -j ACCEPT
+      -A INPUT -s 192.168.1.0/24 -j ACCEPT
+      -A INPUT -j DROP
+  Type "open 8080", "open 51820/udp", "open 9000 from 192.168.1.0/24" or "close 8080".
+  Nothing changes now: the rules are applied at the end, and taken back by themselves if they lock you out.
+  Enter skips this: the rules stay as shown.
+  "back" returns to the question before.
+  > ⏎
+
+Step 4 of 8: Backup
+  Every night moi dumps the databases it finds and archives the directories that make this server
+  what it is, so that `moi restore` can rebuild it on a new machine. Where should the archives be kept?
+  A directory on another disk than the system's is best. "off" means no backups: moi then has no copy of
+  anything, and removes nothing that holds data.
+  Now: /var/backups/moi. Enter keeps it.
+  "back" returns to the question before.
+  > ⏎
+
+When
+  The time of day the backup runs, in the server's own time zone.
+  Now: 03:30. Enter keeps it.
+  > ⏎
+
+What is backed up
+  These directories are archived (databases are dumped besides, whatever is listed here):
+    /etc/moi
+  Type "+ /a/path" to add one, "- /a/path" to take one out.
+  Enter skips this: the list stays as shown.
+  > ⏎
+
+What is replaceable
+  These hold what could be downloaded or built again (media, downloads, a VM's disk): they are never
+  backed up, and never reported as unprotected.
+  Type "+ /a/path" to add one, "- /a/path" to take one out.
+  Enter skips this: the list stays as shown.
+  > ⏎
+
+Off-site copy
+  A second copy of every backup somewhere else, encrypted, with restic. Type the repository as restic
+  writes it: s3:https://<account>.r2.cloudflarestorage.com/<bucket> for Cloudflare R2 or any S3,
+  b2:<bucket>:<path> for Backblaze, sftp:user@host:/path for another machine.
+  One that exists already is used as it is and never initialised over.
+  Enter skips this: there is no copy of the backups outside this server.
+  > ⏎
+
+Step 5 of 8: Monitors
+  moi reports every check to Uptime Kuma, which is what tells your phone. It makes the monitors itself
+  and keeps them as they should be. Where is your Uptime Kuma? Its address as this server reaches it,
+  like http://127.0.0.1:3001.
+  Enter skips this: moi runs its checks and nobody is told when one fails.
+  "back" returns to the question before.
+  > ⏎
+
+Step 6 of 8: Boot order
+  After a boot moi applies the firewall, waits for the data disks, starts the compose projects in this
+  order, and a few minutes later checks that everything that ran before is running again.
+    (no compose project runs here: Docker starts its own containers)
+  To change the order, type the numbers in the order to start them, like 2 1 3.
+  Enter skips this: the order stays as shown.
+  "back" returns to the question before.
+  > ⏎
+
+Step 7 of 8: From anywhere
+  Three things moi can set up now or later, each with its own questions:
+    ssh     SSH to this server from anywhere, through a Cloudflare Tunnel of its own (needs a domain on
+            Cloudflare and an API token; no port is opened)
+    devbox  a development VM that sleeps when idle, with an editor in the browser
+    share   an expiring link to this server's description, for pasting into an AI chat (needs an R2 bucket)
+  Type the ones you want, separated by spaces.
+  Enter skips this: none is set up now; `moi init` offers them again.
+  "back" returns to the question before.
+  > ⏎
+
+Step 8 of 8: This server
+  The server's name, as it shows in monitor names and backups.
+  Now: myserver. Enter keeps it.
+  "back" returns to the question before.
+  > ⏎
+
+This is what moi will set up:
+  1. Apps to check  CPU, memory and disks, 0 apps
+  2. Heal rules     none
+  3. Firewall       open: 22/tcp
+  4. Backup         03:30 to /var/backups/moi, 1 path, off-site off
+  5. Monitors       off
+  6. Boot order     nothing to start
+  7. From anywhere  SSH off · devbox off · context share off
+  8. This server    myserver, 0 found items kept
+
+Set this up now? [Y/n] ⏎
+wrote /etc/moi/moi.toml
+applied 6 rules (v4), 5 rules (v6) to INPUT
+previous rules saved in /var/lib/moi/archive/firewall
+
+Nothing on this server is left over from another way of running it.
+
+moi init: report
+moi now runs:
+  the daemon runs and answers
+  every enabled check ran
+  the firewall is as moi applied it
+  a full backup succeeded (on this server only: no off-site copy)
+off, because a question was skipped (`moi init` asks again):
+  no off-site copy of the backups: a fire or a theft takes the backups with the server
+  no monitors: nobody is told when a check fails
+the server against what ran before:
+  ✓ listening ports: all 3
+  ✓ mounts: all 1
+  ✓ cron entries: all 0
+  ✓ the moi daemon is running (0 jobs)
+  ✓ firewall (v4): the managed chains are what moi applied
+  ✓ firewall (v6): the managed chains are what moi applied
+  ✓ check resources: OK: RAM 0%
+  ✓ check storage: OK: / 31% used
+  all 8 checks passed
+The proof that all of this survives a boot is a reboot: afterwards the daemon checks by itself that
+everything is back, and `moi verify` shows it.

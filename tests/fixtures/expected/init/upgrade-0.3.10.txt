@@ -1,0 +1,21 @@
+/etc/moi/moi.toml does not load as it is. moi can put it right:
+  migrate: moi has no such setting: removed
+  backup.log_file: moi has no such setting: removed
+  checks.storage.journal_tag: moi has no such setting: removed
+  checks.services.journal_tag: moi has no such setting: removed
+  checks.resources.journal_tag: moi has no such setting: removed
+  checks.edge.public_log: moi has no such setting: removed
+Write /etc/moi/moi.toml with these 6 changes? [Y/n] ⏎
+the file as it was: /var/lib/moi/archive/moi.toml-1795712400
+wrote /etc/moi/moi.toml
+
+moi on this server
+  This is how moi runs this server:
+    1. Apps to check  CPU, memory and disks, 21 apps
+    2. Heal rules     traefik-homelab, traefik-config-guard, vpn-stack
+    3. Firewall       open: 22/tcp
+    4. Backup         03:30 to /mnt/storage/backups, 12 paths, off-site on
+    5. Monitors       Uptime Kuma at http://uptime.home, with a login
+    6. Boot order     2 compose projects started in order
+    7. From anywhere  SSH off · devbox off · context share on
+    8. This server    cestmoi, 0 found items kept

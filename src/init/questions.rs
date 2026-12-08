@@ -58,7 +58,8 @@ impl Person<'_> {
         match self.put(question, false).as_deref().map(str::trim) {
             Some("") => proposed,
             Some(answer) => matches!(answer, "y" | "Y" | "yes"),
-            None => false,
+            // nobody there: what moi proposes, as for every other setup question
+            None => proposed,
         }
     }
 }

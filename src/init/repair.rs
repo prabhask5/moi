@@ -44,8 +44,9 @@ pub fn mend(person: &Person<'_>, host: &dyn Host, paths: &Paths, draft: &mut Dra
         };
         let before = draft.clone();
         left.clear();
-        // from the end of the file: taking an entry out of a list must not move the ones still to do
-        for problem in problems.iter().rev() {
+        // in the file's order; a key is taken out of its table, never an entry out of a list, so
+        // the places of the problems still to do stay what they are
+        for problem in &problems {
             let key = problem.key.as_str();
             let message = problem.message.as_str();
             if let Some(name) = message.strip_prefix("unknown key (did you mean `").and_then(|m| m.split('`').next()) {

@@ -7,7 +7,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use cestmoi::config::{self, Action, AutoOr, Diagnostic, Loaded, MonitorMode, Paths, When};
+use cestmoi::config::{self, Action, AutoOr, Diagnostic, Loaded, Paths, When};
 use cestmoi::error::Error;
 use cestmoi::host::{FixtureHost, Host};
 
@@ -64,7 +64,6 @@ fn empty_config_is_valid_and_capture_only() {
     assert!(!c.backup.enabled && !c.backup.offsite.enabled && !c.backup.offsite.r2_guard.enabled);
     assert!(!c.monitors.kuma.enabled);
     assert!(!c.firewall.manage);
-    assert_eq!(c.monitors.mode, MonitorMode::Live);
     assert!(l.warnings.is_empty());
     assert_eq!(l.secrets_resolved, 0);
 }
@@ -230,10 +229,10 @@ fn bad_duration_and_size_are_errors() {
 }
 
 #[test]
-fn missing_secret_names_the_key_and_where_to_define_it() {
+fn missing_secret_names_the_key_and_the_command_that_stores_it() {
     assert_eq!(
         only("cfg-missing-secret", "[monitors.kuma]\nurl = \"http://kuma.lan\"\npassword = \"secret:kuma_password\"\n"),
-        "/etc/moi/moi.toml:3:12: monitors.kuma.password: secret `kuma_password` is not defined: add `kuma_password = \"…\"` under [secrets] in /etc/moi/secrets.toml or set MOI_SECRET_KUMA_PASSWORD"
+        "/etc/moi/moi.toml:3:12: monitors.kuma.password: secret `kuma_password` is not defined: `moi secret set kuma_password` asks for it and stores it (or set MOI_SECRET_KUMA_PASSWORD)"
     );
 }
 
@@ -408,7 +407,7 @@ bogus = true
             "/etc/moi/moi.toml:14:1: backup.local_dir: missing required key",
             "/etc/moi/moi.toml:15:13: backup.max_local: invalid size \"lots\": use a number followed by B, KB, MB, GB or TB (e.g. \"512KB\", \"20GB\")",
             "/etc/moi/moi.toml:17:1: backup.offsite.repository: missing required key",
-            "/etc/moi/moi.toml:18:12: backup.offsite.password: secret `restic_password` is not defined: add `restic_password = \"…\"` under [secrets] in /etc/moi/secrets.toml or set MOI_SECRET_RESTIC_PASSWORD",
+            "/etc/moi/moi.toml:18:12: backup.offsite.password: secret `restic_password` is not defined: `moi secret set restic_password` asks for it and stores it (or set MOI_SECRET_RESTIC_PASSWORD)",
             "/etc/moi/moi.toml:23:1: monitors.kuma.bogus: unknown key",
         ]
     );

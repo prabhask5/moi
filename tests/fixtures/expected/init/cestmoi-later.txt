@@ -1,0 +1,148 @@
+
+moi on this server
+  This is how moi runs this server:
+    1. Apps to check  CPU, memory and disks, 5 apps, every site Traefik serves
+    2. Heal rules     gluetun-network
+    3. Firewall       open: 22/tcp
+    4. Backup         03:30 to /mnt/storage/backups, 5 paths, off-site off
+    5. Monitors       Uptime Kuma at http://172.19.0.33:3001, without a login
+    6. Boot order     13 compose projects started in order
+    7. From anywhere  SSH off · devbox off · context share off
+    8. This server    cestmoi, 5 found items kept
+  Type a section's number to change it. Enter goes on.
+  Enter skips this: nothing changes.
+  > 4⏎
+
+Backup
+  Every night moi dumps the databases it finds and archives the directories that make this server
+  what it is, so that `moi restore` can rebuild it on a new machine. Where should the archives be kept?
+  A directory on another disk than the system's is best. "off" means no backups: moi then has no copy of
+  anything, and removes nothing that holds data.
+  Now: /mnt/storage/backups. Enter keeps it.
+  > ⏎
+
+When
+  The time of day the backup runs, in the server's own time zone.
+  Now: 03:30. Enter keeps it.
+  > 04:15⏎
+
+What is backed up
+  These directories are archived (databases are dumped besides, whatever is listed here):
+    /mnt/storage/database/db-config
+    /mnt/storage/outline/data
+    /opt/services
+    /opt/yams
+    /etc/moi
+  Type "+ /a/path" to add one, "- /a/path" to take one out.
+  Enter skips this: the list stays as shown.
+  > ⏎
+
+What is replaceable
+  These hold what could be downloaded or built again (media, downloads, a VM's disk): they are never
+  backed up, and never reported as unprotected.
+    /mnt/storage/media
+  Type "+ /a/path" to add one, "- /a/path" to take one out.
+  Enter skips this: the list stays as shown.
+  > ⏎
+
+Off-site copy
+  A second copy of every backup somewhere else, encrypted, with restic. Type the repository as restic
+  writes it: s3:https://<account>.r2.cloudflarestorage.com/<bucket> for Cloudflare R2 or any S3,
+  b2:<bucket>:<path> for Backblaze, sftp:user@host:/path for another machine.
+  One that exists already is used as it is and never initialised over.
+  Enter skips this: there is no copy of the backups outside this server.
+  > ⏎
+Change one of this section's less common settings? [y/N] ⏎
+
+moi on this server
+  This is how moi runs this server:
+    1. Apps to check  CPU, memory and disks, 5 apps, every site Traefik serves
+    2. Heal rules     gluetun-network
+    3. Firewall       open: 22/tcp
+    4. Backup         04:15 to /mnt/storage/backups, 5 paths, off-site off
+    5. Monitors       Uptime Kuma at http://172.19.0.33:3001, without a login
+    6. Boot order     13 compose projects started in order
+    7. From anywhere  SSH off · devbox off · context share off
+    8. This server    cestmoi, 5 found items kept
+  Type a section's number to change it. Enter goes on.
+  Enter skips this: nothing changes.
+  > ⏎
+Set this up now? [Y/n] ⏎
+wrote /etc/moi/moi.toml
+The checks found problems this server has now (they block nothing):
+  [services] down: Failing: public:compiler.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.17) public:database.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.15) public:dokploy.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:jellyfin.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:shortless.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.16) public:stellar.example.com/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:tv.example.com/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:uptime.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) 
+
+moi found 17 things that nothing of moi's, the system's or a running app uses. Each group is shown with what moi
+would do; nothing is removed before the last question.
+
+cron jobs (4)
+  Jobs cron runs on a schedule. moi's daemon runs the checks, backups and snapshots now.
+   1. [x] /etc/cron.d/resource-check   cron, */5 * * * *   3.9 KB
+         with /opt/scripts/resource-check.sh
+   2. [x] /etc/cron.d/service-check   cron, */5 * * * *   9.8 KB
+         with /opt/scripts/service-check.sh
+   3. [x] /etc/cron.d/storage-check   cron, */5 * * * *   4.5 KB
+         with /opt/scripts/storage-check.sh
+   4. [x] crontab:prabhas:0 9 * * 1 /home/prabhas/bin/weekly-note.sh   prabhas's crontab, 0 9 * * 1   42 B
+         with /var/spool/cron/crontabs/prabhas
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+timers and one-off units (7)
+  systemd timers, path units and one-off services somebody wrote. moi starts the stacks, applies the firewall and repairs what its heal rules name.
+   1. [x] /etc/systemd/system/homelab-selfcheck.timer   timer, OnBootSec=4min   1.8 KB
+         with /etc/systemd/system/homelab-selfcheck.service, /usr/local/sbin/homelab-selfcheck
+   2. [x] /etc/systemd/system/homelab-services.service   once at boot   525 B
+   3. [x] /etc/systemd/system/host-firewall.service   once at boot   1023 B
+         with /usr/local/sbin/host-firewall
+   4. [x] /etc/systemd/system/server-backup.timer   timer, OnCalendar=*-*-* 03:30:00   4.9 KB   last run Thu 2026-11-26 03:30:04
+         with /etc/systemd/system/server-backup.service, /opt/scripts/backup.sh
+   5. [x] /etc/systemd/system/serverstate-snapshot.timer   timer, OnCalendar=*-*-* 04:15:00   1.1 KB
+         with /etc/systemd/system/serverstate-snapshot.service, /usr/local/bin/serverstate
+   6. [x] /etc/systemd/system/traefik-config-guard.path   when /etc/dokploy/traefik/traefik.yml changes   1.7 KB
+         with /etc/systemd/system/traefik-config-guard.service, /opt/scripts/traefik-config-guard.py
+   7. [x] /etc/systemd/system/yams.service   once at boot   324 B
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+scripts (5)
+  Scripts no package owns, with the files only they use.
+   1. [x] /opt/scripts/README.md   nothing starts it   21 B
+   2. [x] /opt/scripts/backup.sh.bak   nothing starts it   134 B
+   3. [x] /opt/scripts/disk-audit.sh   nothing starts it   3.5 KB
+   4. [x] /opt/scripts/offsite-backup.sh   nothing starts it   6.6 KB
+   5. [x] /usr/local/bin/yt-dlp   nothing starts it   167 B
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+unused Docker images and networks (1)
+  Images no container or service uses, networks nothing is on, and the build cache.
+   1. [x] docker:build-cache   what image builds left behind   700 MB
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+moi will now remove:
+  /etc/cron.d/resource-check (cron jobs)
+  /etc/cron.d/service-check (cron jobs)
+  /etc/cron.d/storage-check (cron jobs)
+  crontab:prabhas:0 9 * * 1 /home/prabhas/bin/weekly-note.sh (cron jobs)
+  /etc/systemd/system/homelab-selfcheck.timer (timers and one-off units)
+  /etc/systemd/system/homelab-services.service (timers and one-off units)
+  /etc/systemd/system/host-firewall.service (timers and one-off units)
+  /etc/systemd/system/server-backup.timer (timers and one-off units)
+  /etc/systemd/system/serverstate-snapshot.timer (timers and one-off units)
+  /etc/systemd/system/traefik-config-guard.path (timers and one-off units)
+  /etc/systemd/system/yams.service (timers and one-off units)
+  /opt/scripts/README.md (scripts)
+  /opt/scripts/backup.sh.bak (scripts)
+  /opt/scripts/disk-audit.sh (scripts)
+  /opt/scripts/offsite-backup.sh (scripts)
+  /usr/local/bin/yt-dlp (scripts)
+  docker:build-cache (unused Docker images and networks)
+700 MB in all. Files go into one archive first, except data. There is no undo command.
+Remove them? Type yes: ⏎
+nothing was removed
