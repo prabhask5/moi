@@ -353,16 +353,8 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     act: true,
                 };
                 let mut started = 0;
-                // a stack whose only job was the tunnel connector that `moi ssh up` replaced stays down
-                let retired: Vec<String> = core
-                    .state
-                    .open_db(host.as_ref())
-                    .ok()
-                    .and_then(|db| db.setting(crate::ssh::apply::RETIRED_STACKS))
-                    .and_then(|v| serde_json::from_str(&v).ok())
-                    .unwrap_or_default();
                 for dir in stacks.iter().flat_map(|entry| compose_dirs(host.as_ref(), entry)) {
-                    if running.contains(&dir) || retired.contains(&dir) {
+                    if running.contains(&dir) {
                         continue;
                     }
                     match healer.compose_up(&dir) {
@@ -385,10 +377,6 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     // not found", seen on cestmoi 2026-12-07) is left exited for good, with every site behind it
     if wait(&|| docker.ping(), if needs_docker { 0 } else { 30 }) {
         let (started, failed) = start_what_docker_gave_up_on(&docker, &|| host.sleep(Duration::from_secs(30)));
-        let stopped = crate::ssh::apply::stop_retired(host.as_ref(), &core.state, &docker);
-        if !stopped.is_empty() {
-            done.push(format!("stopped the retired tunnel connector again: {}", stopped.join(", ")));
-        }
         if !started.is_empty() {
             done.push(format!("started what Docker gave up on at boot: {}", started.join(", ")));
         }

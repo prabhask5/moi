@@ -538,7 +538,11 @@ impl<'a, 'i> Tbl<'a, 'i> {
             if self.known.contains(&name) {
                 continue;
             }
+            let path = self.key(name);
             let message = match closest(name, &self.known) {
+                _ if let Some((_, instead)) = REMOVED.iter().find(|(key, _)| *key == path) => {
+                    format!("moi 1.0 has no such key: {instead}")
+                }
                 Some(suggestion) => format!("unknown key (did you mean `{suggestion}`?)"),
                 None if hint.is_empty() => "unknown key".to_string(),
                 None => format!("unknown key ({hint})"),
@@ -547,6 +551,17 @@ impl<'a, 'i> Tbl<'a, 'i> {
         }
     }
 }
+
+/// The keys moi 0.3 had and moi 1.0 does not, with what to do about each. An unknown key is an
+/// error; for these the error says what to do. The release notes list the same.
+pub const REMOVED: &[(&str, &str)] = &[
+    ("ssh.provider", "delete the line (SSH always has a Cloudflare Tunnel of its own)"),
+    (
+        "ssh.tunnel_token",
+        "delete the line and run `moi secret unset cloudflare_tunnel_token` (`moi ssh up` creates SSH's tunnel itself and needs only the API token)",
+    ),
+    ("ssh.client_release", "delete the line"),
+];
 
 pub(crate) const NOT_A_REFERENCE: &str = "must be a \"secret:NAME\" reference (secrets never live in moi.toml)";
 

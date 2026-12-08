@@ -1,8 +1,8 @@
-//! Doing what a plan says, undoing it, and the safeguard for doing either through the tunnel itself.
+//! Doing what a plan says, removing it again, and the safeguard for changing the tunnel through itself.
 //!
-//! Everything `up` changes is written into a record (`<state>/archive/ssh/<time>/record.json`, with
-//! copies of the files it replaces) *before* it is changed, so that `down` — by hand, or by the
-//! rollback timer when a change made over the tunnel is not confirmed — puts back exactly that.
+//! Everything `up` makes or changes is written into a record (`<state>/archive/ssh/<time>/record.json`)
+//! *before* it is done: `down` removes what the records say moi made, and the rollback timer of a
+//! change made over the tunnel that is not confirmed puts back what that one change replaced.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::cloudflare::{self, Api, Merge, Tunnel};
-use super::{Plan, Settings};
+use super::{Plan, Service, Settings};
 use crate::config::{Loaded, Secret};
 use crate::docker::Docker;
 use crate::error::Error;
@@ -26,8 +26,6 @@ pub const CONFIRM: Duration = Duration::from_secs(300);
 pub const ROLLBACK_UNIT: &str = "moi-ssh-rollback";
 pub const APPLY_UNIT: &str = "moi-ssh-apply";
 const PENDING: &str = "ssh.pending";
-/// Compose stacks whose only job was the connector moi retired: the boot job leaves them alone.
-pub const RETIRED_STACKS: &str = "ssh.retired_stacks";
 
 /// Cloudflare's package signing key, as published at `KEY_URL`: the SHA-256 of the file. A different
 /// file stops the installation (ARCHITECTURE.md § Security).
@@ -40,58 +38,52 @@ pub const SSHD_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-keys-only.conf";
 const BLOCK_BEGIN: &str = "# >>> moi ssh up (managed block: `moi ssh down` removes it)";
 const BLOCK_END: &str = "# <<< moi ssh up";
 
+/// A connector of the server's, in a container, that an `up` of moi stopped.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Retired {
     pub id: String,
     pub name: String,
+    /// The restart policy it had.
     pub restart: String,
     pub running: bool,
-    pub compose_dir: Option<String>,
-    /// Its stack's compose files, renamed `<file>.pre-moi` so that no `docker compose up` (the
-    /// legacy boot scripts run one for every stack) starts it again; `down` names them back.
-    #[serde(default)]
+    /// Its stack's compose files, which were renamed `<file>.pre-moi`.
     pub compose_moved: Vec<String>,
 }
 
-/// What an `up` changed, for putting it back.
+/// What an `up` made and changed: what `down` removes, and what the rollback of a change made over
+/// the tunnel puts back.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Record {
     pub hostname: String,
     pub account: String,
-    pub tunnel: String,
-    /// The locally managed tunnel's config file, when it was edited (its old content is in `files/`).
-    pub local_config: Option<String>,
-    /// The ingress was changed; `rule_before` is the rule for the hostname as it was (`None`: there was none).
-    pub ingress_changed: bool,
-    pub rule_before: Option<Value>,
+    /// SSH's tunnel: its id, and whether this `up` created it.
+    pub own_tunnel: Option<(String, bool)>,
     /// The DNS record moi created: zone id and record id.
     pub created_dns: Option<(String, String)>,
+    /// The CNAME pointed at SSH's tunnel: zone, record id, the target it had.
+    pub repointed: Option<(String, String, String)>,
+    /// The tunnel of the server's that carried SSH before, and its rule for the hostname, taken off it.
+    pub shared_tunnel: Option<String>,
+    pub removed_rule: Option<Value>,
+    /// Connectors of the server's that moi stopped and has not started again.
     pub retired: Vec<Retired>,
+    /// Those this `up` started again.
+    pub restarted: Vec<Retired>,
+    /// `cloudflared.service` ran another tunnel and was installed again for SSH's (the unit and its
+    /// token file as they were are in `files/`).
+    pub unit_moved: bool,
     pub drop_in_written: bool,
     pub drop_in_before: Option<String>,
     pub service_installed: bool,
     pub service_started: bool,
     pub binary_installed: bool,
     pub wrote_config: bool,
-    pub secret_added: bool,
     pub undone: bool,
-    /// The tunnel of moi's that carries SSH (`Plan::own`): its id, and whether this `up` created it.
-    #[serde(default)]
-    pub own_tunnel: Option<(String, bool)>,
-    /// The server's tunnel, when SSH moved off it.
-    #[serde(default)]
-    pub shared_tunnel: Option<String>,
-    /// The rule for the hostname taken off the server's tunnel.
-    #[serde(default)]
-    pub removed_rule: Option<Value>,
-    /// The CNAME pointed at the own tunnel: zone, record id, the target it had.
-    #[serde(default)]
-    pub repointed: Option<(String, String, String)>,
     /// `SSHD_DROP_IN` was written.
-    #[serde(default)]
     pub passwords_closed: bool,
     /// What the terminal in a browser changed.
-    #[serde(default)]
     pub access: Option<AccessRecord>,
 }
 
@@ -125,9 +117,7 @@ impl Record {
     /// Whether taking it back changes something at Cloudflare.
     pub fn needs_token(&self) -> bool {
         self.created_dns.is_some()
-            || (self.ingress_changed && self.local_config.is_none())
             || self.repointed.is_some()
-            || self.removed_rule.is_some()
             || self.own_tunnel.as_ref().is_some_and(|(_, created)| *created)
             || self.access.as_ref().is_some_and(AccessRecord::needs_token)
     }
@@ -175,95 +165,8 @@ pub fn load(host: &dyn Host, archive: &Path) -> Option<Record> {
     serde_json::from_slice(&host.read(&archive.join("record.json")).ok()?).ok()
 }
 
-/// The tunnel connectors `up` retired that are running again, stopped once more (restart policy
-/// `no`): their names. A connector in a container that holds the tunnel's token takes a share of
-/// the connections, and its `localhost:22` is the container's, where nothing answers ("Unable to
-/// connect to origin"). The legacy boot scripts start every compose stack, the retired one too
-/// (cestmoi, 2026-12-07, until `migrate finish`). A retired stack whose compose files are still in
-/// place has them taken out of reach too (`take_out_of_reach`), and its record says so.
-pub fn stop_retired(host: &dyn Host, state: &StateDir, docker: &Docker) -> Vec<String> {
-    let retired: Vec<Retired> = active(host, state).into_iter().flat_map(|(_, record)| record.retired).collect();
-    if retired.is_empty() {
-        return Vec::new();
-    }
-    let mut stopped = Vec::new();
-    for container in docker.containers(false).unwrap_or_default() {
-        let id = container["Id"].as_str().unwrap_or_default();
-        let name = container["Names"][0].as_str().unwrap_or_default().trim_start_matches('/');
-        let dir = container["Labels"]["com.docker.compose.project.working_dir"].as_str();
-        let service = container["Labels"]["com.docker.compose.service"].as_str();
-        let is_retired = retired.iter().any(|r| {
-            r.id == id
-                || r.name == name
-                || (r.compose_dir.as_deref().is_some()
-                    && r.compose_dir.as_deref() == dir
-                    && service.is_some_and(|s| r.name.contains(s)))
-        });
-        if is_retired && docker.set_restart_policy(id, "no").is_ok() && docker.stop(id).is_ok() {
-            stopped.push(name.to_string());
-        }
-    }
-    // and out of reach of `docker compose up`, recorded where the retirement is
-    for (archive, mut record) in active(host, state) {
-        let mut changed = false;
-        for retired in &mut record.retired {
-            if retired.compose_moved.is_empty()
-                && let Some(dir) = retired.compose_dir.clone()
-            {
-                retired.compose_moved = take_out_of_reach(host, docker, &dir, &retired.name);
-                changed |= !retired.compose_moved.is_empty();
-            }
-        }
-        if changed {
-            let _ = save(host, &archive, &record);
-        }
-    }
-    stopped
-}
-
-/// The compose files of a retired connector's stack, renamed `<file>.pre-moi`: only when the stack
-/// runs nothing else (another container with its directory keeps everything where it is). Returns
-/// the files renamed.
-pub fn take_out_of_reach(host: &dyn Host, docker: &Docker, dir: &str, connector: &str) -> Vec<String> {
-    let others = docker.containers(true).unwrap_or_default().iter().any(|c| {
-        c["Labels"]["com.docker.compose.project.working_dir"].as_str() == Some(dir)
-            && c["Names"][0].as_str().unwrap_or_default().trim_start_matches('/') != connector
-    });
-    if others {
-        return Vec::new();
-    }
-    let mut moved = Vec::new();
-    for name in ["compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"] {
-        let path = Path::new(dir).join(name);
-        let (Ok(data), Ok(md)) = (host.read(&path), host.metadata(&path)) else { continue };
-        let aside = Path::new(dir).join(format!("{name}.pre-moi"));
-        if host.write(&aside, &data, md.mode & 0o7777).is_err() {
-            continue;
-        }
-        if host.remove_file(&path).is_ok() {
-            moved.push(path.to_string_lossy().into_owned());
-        } else {
-            let _ = host.remove_file(&aside);
-        }
-    }
-    moved
-}
-
-/// Compose files `take_out_of_reach` renamed, named back.
-fn put_back_in_reach(host: &dyn Host, files: &[String]) -> Result<(), String> {
-    for file in files {
-        let aside = format!("{file}.pre-moi");
-        let Ok(data) = host.read(Path::new(&aside)) else { continue };
-        let mode = host.metadata(Path::new(&aside)).map(|md| md.mode & 0o7777).unwrap_or(0o644);
-        host.write(Path::new(file), &data, mode).map_err(|e| format!("cannot put {file} back: {e}"))?;
-        let _ = host.remove_file(Path::new(&aside));
-    }
-    Ok(())
-}
-
-/// Every record that has not been undone, the newest first: each `up` writes its own, and one that
-/// found its work partly done (a container an earlier run stopped) records only what it did itself.
-/// `down` undoes them all in this order, and what they retired is retired until then.
+/// Every record that has not been undone, the newest first: each `up` writes its own, of what it did
+/// itself, and `down` takes them all in this order.
 pub fn active(host: &dyn Host, state: &StateDir) -> Vec<(PathBuf, Record)> {
     let root = archive_root(state);
     let mut names = host.read_dir(&root).unwrap_or_default();
@@ -323,54 +226,60 @@ pub fn handshake(host: &Arc<dyn Host>, hostname: &str) -> Result<u64, crate::net
     Ok(u64::try_from(host.monotonic().saturating_sub(started).as_millis()).unwrap_or(u64::MAX))
 }
 
-/// Steps 3 to 6 of the plan: the connector on the host, the old container, the ingress, the DNS.
-/// Each change is in the record before it is made. Returns what was done, in words.
+/// The file cloudflared's unit reads the tunnel's token from, when it names one.
+const TOKEN_FILE: &str = "/etc/cloudflared/token";
+
+/// A connector of the server's that moi stopped, as it was: its compose files named back, its
+/// restart policy, and running if it ran.
+fn start_again(host: &dyn Host, docker: &Docker, stopped: &Retired) -> Result<(), String> {
+    for file in &stopped.compose_moved {
+        let aside = format!("{file}.pre-moi");
+        let Ok(data) = host.read(Path::new(&aside)) else { continue };
+        let mode = host.metadata(Path::new(&aside)).map(|md| md.mode & 0o7777).unwrap_or(0o644);
+        host.write(Path::new(file), &data, mode).map_err(|e| format!("cannot put {file} back: {e}"))?;
+        let _ = host.remove_file(Path::new(&aside));
+    }
+    docker
+        .set_restart_policy(&stopped.id, &stopped.restart)
+        .map_err(|e| format!("cannot restore the restart policy of {}: {e}", stopped.name))?;
+    if stopped.running {
+        docker.start(&stopped.id).map_err(|e| format!("cannot start {}: {e}", stopped.name))?;
+    }
+    Ok(())
+}
+
+/// The tunnel's steps of the plan: the tunnel, the connector on the host, the ingress, the DNS. The
+/// new way in is connected before the name is pointed at it, and only then is anything of the old
+/// way touched. Each change is in the record before it is made. Returns what was done, in words.
 pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
-    let Some(shared) = &plan.tunnel else { return Ok(Vec::new()) };
     let settings = &plan.settings;
+    let api = cx.api(settings)?;
     let mut record = load(host, archive).unwrap_or_default();
     record.hostname.clone_from(&settings.hostname);
-    record.account.clone_from(&shared.account);
+    record.account.clone_from(&plan.account);
     let mut done = Vec::new();
-    // SSH on a tunnel of moi's: made (or found again) first, its token stored before anything runs it
-    let own_tunnel = match &plan.own {
-        None => None,
-        Some(own) => {
-            let api = cx.api(settings)?;
-            let found = match &own.id {
-                Some(id) => Some(id.clone()),
-                None => {
-                    api.find_tunnel(&shared.account, &own.name).map_err(|e| format!("cannot list the tunnels: {e}"))?
-                }
-            };
-            let (id, created) = match found {
-                Some(id) => (id, false),
-                None => {
-                    let id = api
-                        .create_tunnel(&shared.account, &own.name)
-                        .map_err(|e| format!("cannot create the tunnel {}: {e}", own.name))?;
-                    (id, true)
-                }
-            };
-            record.own_tunnel = Some((id.clone(), created));
-            record.shared_tunnel = Some(shared.id.clone());
-            save(host, archive, &record)?;
-            if created {
-                done.push(format!("tunnel {} ({id}) created for SSH", own.name));
-            }
-            let token = api
-                .tunnel_token(&shared.account, &id)
-                .map_err(|e| format!("cannot read the token of {}: {e}", own.name))?;
-            store_token(cx, &token, &mut record, archive)?;
-            Some(Tunnel { account: shared.account.clone(), id, token: Some(token), source: cloudflare::Source::Config })
-        }
-    };
-    let tunnel = own_tunnel.as_ref().unwrap_or(shared);
-    record.tunnel.clone_from(&tunnel.id);
-    save(host, archive, &record)?;
 
-    // 3. the connector
+    // the tunnel: found again, or made
+    let found = match &plan.tunnel {
+        Some(id) => Some(id.clone()),
+        None => api.find_tunnel(&plan.account, &plan.name).map_err(|e| format!("cannot list the tunnels: {e}"))?,
+    };
+    let created = found.is_none();
+    let id = match found {
+        Some(id) => id,
+        None => api
+            .create_tunnel(&plan.account, &plan.name)
+            .map_err(|e| format!("cannot create the tunnel {}: {e}", plan.name))?,
+    };
+    record.own_tunnel = Some((id.clone(), created));
+    save(host, archive, &record)?;
+    if created {
+        done.push(format!("tunnel {} ({id}) created for SSH", plan.name));
+    }
+    let tunnel = Tunnel { account: plan.account.clone(), id };
+
+    // the connector
     if plan.install_binary {
         let key = Client::new(Arc::clone(cx.host))
             .with_timeout(Duration::from_secs(60))
@@ -403,26 +312,29 @@ pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, St
         cx.run("apt-get", &["install", "-y", "-q", "cloudflared"])?;
         done.push("cloudflared installed from Cloudflare's repository".to_string());
     }
-    if plan.install_service {
-        let unit = host.read_to_string(Path::new(cloudflare::UNIT)).unwrap_or_default();
-        if unit.is_empty() {
-            record.service_installed = true;
-            save(host, archive, &record)?;
-            match &tunnel.token {
-                Some(token) => cx.run("cloudflared", &["service", "install", token.expose()])?,
-                None => cx.run("cloudflared", &["service", "install"])?,
-            }
-            done.push("cloudflared.service installed".to_string());
-        } else if plan.steps.iter().any(|s| s.name == "connector" && s.text.contains("start cloudflared.service")) {
+    match plan.service {
+        Service::Ready => {}
+        Service::Start => {
             record.service_started = true;
             save(host, archive, &record)?;
             cx.run("systemctl", &["enable", "--now", "cloudflared.service"])?;
             done.push("cloudflared.service started".to_string());
-        } else {
-            return Err(format!(
-                "{} belongs to another tunnel: moi does not replace it. Remove it (`cloudflared service uninstall`) or use that tunnel",
-                cloudflare::UNIT
-            ));
+        }
+        Service::Install | Service::Move => {
+            let token = api
+                .tunnel_token(&tunnel.account, &tunnel.id)
+                .map_err(|e| format!("cannot read the token of {}: {e}", plan.name))?;
+            if plan.service == Service::Move {
+                keep_file(host, archive, cloudflare::UNIT)?;
+                keep_file(host, archive, TOKEN_FILE)?;
+                record.unit_moved = true;
+                save(host, archive, &record)?;
+                cx.run("cloudflared", &["service", "uninstall"])?;
+            }
+            record.service_installed = true;
+            save(host, archive, &record)?;
+            cx.run("cloudflared", &["service", "install", token.expose()])?;
+            done.push(format!("cloudflared.service installed for {}", plan.name));
         }
     }
     if plan.write_drop_in {
@@ -437,15 +349,15 @@ pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, St
         cx.run("systemctl", &["restart", "cloudflared.service"])?;
         done.push(format!("metrics on {}", settings.metrics));
     }
-    if plan.install_binary || plan.install_service || plan.write_drop_in {
-        // an edge connection of the host's connector, before anything that worked is taken away
+    if plan.install_binary || plan.service != Service::Ready || plan.write_drop_in {
+        // an edge connection of the host's connector, before the name is pointed at it
         let mut waited = 0;
         let connections = loop {
             match ready(cx.host, &settings.metrics) {
                 Ok(n) if n > 0 => break n,
                 last if waited >= 60 => {
                     return Err(format!(
-                        "cloudflared.service has no connection to Cloudflare after 60 s ({}): journalctl -u cloudflared. Nothing that worked before was changed; `moi ssh down` removes what was installed",
+                        "cloudflared.service has no connection to Cloudflare after 60 s ({}): journalctl -u cloudflared. The name still points where it did; `moi ssh down` removes what was installed",
                         last.map_or_else(|e| e, |_| "no edge connections".to_string())
                     ));
                 }
@@ -457,103 +369,68 @@ pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, St
         done.push(format!("the host's connector has {connections} edge connections"));
     }
 
-    // 4. the container that did this before
-    if !plan.retire.is_empty() {
-        let docker = Docker::new(Arc::clone(cx.host));
-        for connector in &plan.retire {
-            record.retired.push(Retired {
-                id: connector.id.clone(),
-                name: connector.name.clone(),
-                restart: connector.restart.clone(),
-                running: connector.running,
-                compose_dir: connector.compose_dir.clone(),
-                compose_moved: Vec::new(),
-            });
-            save(host, archive, &record)?;
-            docker
-                .set_restart_policy(&connector.id, "no")
-                .map_err(|e| format!("cannot change the restart policy of {}: {e}", connector.name))?;
-            docker.stop(&connector.id).map_err(|e| format!("cannot stop {}: {e}", connector.name))?;
-            done.push(format!("container {} stopped (restart policy `no`)", connector.name));
-            if let Some(dir) = &connector.compose_dir {
-                let moved = take_out_of_reach(host, &docker, dir, &connector.name);
-                if !moved.is_empty() {
-                    done.push(format!("{} renamed .pre-moi: no `docker compose up` starts it again", moved.join(", ")));
-                    if let Some(last) = record.retired.last_mut() {
-                        last.compose_moved = moved;
-                    }
-                    save(host, archive, &record)?;
-                }
-            }
-        }
-        let stacks: Vec<&String> = record.retired.iter().filter_map(|r| r.compose_dir.as_ref()).collect();
-        cx.db.set_setting(RETIRED_STACKS, &serde_json::to_string(&stacks).unwrap_or_default());
-    }
-
-    // 5. the ingress rule
-    if let (Some(new), Some(path)) = (&plan.local_config, tunnel.local_config()) {
-        keep_file(host, archive, path)?;
-        record.local_config = Some(path.to_string());
-        record.ingress_changed = true;
-        save(host, archive, &record)?;
-        host.write(Path::new(path), new.as_bytes(), 0o644).map_err(|e| format!("cannot write {path}: {e}"))?;
-        cx.run("systemctl", &["restart", "cloudflared.service"])?;
-        done.push(format!("ingress rule for {} in {path}", settings.hostname));
-    } else if plan.ingress.is_some() {
-        let api = cx.api(settings)?;
-        // merged into what the tunnel has *now*, not what it had when the plan was made
-        let mut config =
-            api.configuration(tunnel).map_err(|e| format!("cannot read the tunnel's configuration: {e}"))?;
+    // the ingress rule, merged into what the tunnel has *now*, not what it had when the plan was made
+    if plan.ingress.is_some() {
+        let mut config = if created {
+            Value::Null
+        } else {
+            api.configuration(&tunnel).map_err(|e| format!("cannot read the tunnel's configuration: {e}"))?
+        };
         let rules = config["ingress"].as_array().cloned().unwrap_or_default();
-        record.rule_before = rules.iter().find(|r| r["hostname"] == settings.hostname.as_str()).cloned();
-        record.ingress_changed = true;
-        save(host, archive, &record)?;
         let (merged, change) = cloudflare::merge_ingress(&rules, &settings.hostname, cloudflare::SERVICE);
         if change != Merge::Unchanged {
             if !config.is_object() {
                 config = serde_json::json!({});
             }
             config["ingress"] = Value::Array(merged);
-            api.put_configuration(tunnel, &config).map_err(|e| format!("cannot change the tunnel's ingress: {e}"))?;
+            api.put_configuration(&tunnel, &config).map_err(|e| format!("cannot change the tunnel's ingress: {e}"))?;
         }
         done.push(format!("ingress rule {} → {}", settings.hostname, cloudflare::SERVICE));
     }
 
-    // 6. DNS
+    // DNS: the name is the tunnel's
+    let zone = plan.zone.clone().unwrap_or_default().0;
     if plan.create_dns {
-        let (api, zone) = (cx.api(settings)?, plan.zone.clone().unwrap_or_default());
         let id = api
-            .create_cname(&zone.0, &settings.hostname, &tunnel.target())
+            .create_cname(&zone, &settings.hostname, &tunnel.target())
             .map_err(|e| format!("cannot create the DNS record: {e}"))?;
-        record.created_dns = Some((zone.0, id));
+        record.created_dns = Some((zone.clone(), id));
         save(host, archive, &record)?;
         done.push(format!("CNAME {} → {}", settings.hostname, tunnel.target()));
     }
-    if let Some(own) = &plan.own {
-        let api = cx.api(settings)?;
-        if let Some(id) = &own.repoint {
-            let zone = plan.zone.clone().unwrap_or_default().0;
-            record.repointed = Some((zone.clone(), id.clone(), shared.target()));
+    if let Some((id, was)) = &plan.repoint {
+        record.repointed = Some((zone.clone(), id.clone(), was.clone()));
+        save(host, archive, &record)?;
+        api.patch_record(&zone, id, &serde_json::json!({ "content": tunnel.target(), "proxied": true }))
+            .map_err(|e| format!("cannot point the DNS record at {}: {e}", plan.name))?;
+        done.push(format!("CNAME {} now → {} ({})", settings.hostname, tunnel.target(), plan.name));
+    }
+
+    // last, what was the way in before: the server's tunnel loses its SSH rule, and gets back a
+    // connector moi had stopped
+    if let Some(other) = &plan.remove_rule {
+        let other = Tunnel { account: plan.account.clone(), id: other.clone() };
+        let mut config =
+            api.configuration(&other).map_err(|e| format!("cannot read the configuration of {}: {e}", other.id))?;
+        let mut rules = config["ingress"].as_array().cloned().unwrap_or_default();
+        if let Some(rule) = rules.iter().find(|r| r["hostname"] == settings.hostname.as_str()).cloned() {
+            record.shared_tunnel = Some(other.id.clone());
+            record.removed_rule = Some(rule);
             save(host, archive, &record)?;
-            api.patch_record(&zone, id, &serde_json::json!({ "content": tunnel.target() }))
-                .map_err(|e| format!("cannot point the DNS record at {}: {e}", own.name))?;
-            done.push(format!("CNAME {} now → {} ({})", settings.hostname, tunnel.target(), own.name));
+            rules.retain(|r| r["hostname"] != settings.hostname.as_str());
+            config["ingress"] = Value::Array(rules);
+            api.put_configuration(&other, &config)
+                .map_err(|e| format!("cannot change the ingress of {}: {e}", other.id))?;
+            done.push(format!("the rule for {} is off {} (its other rules stay)", settings.hostname, other.id));
         }
-        // last: the old way stays until the new one answers for the name
-        if own.remove_rule {
-            let mut config = api
-                .configuration(shared)
-                .map_err(|e| format!("cannot read the configuration of {}: {e}", shared.id))?;
-            let mut rules = config["ingress"].as_array().cloned().unwrap_or_default();
-            if let Some(rule) = rules.iter().find(|r| r["hostname"] == settings.hostname.as_str()).cloned() {
-                record.removed_rule = Some(rule);
-                save(host, archive, &record)?;
-                rules.retain(|r| r["hostname"] != settings.hostname.as_str());
-                config["ingress"] = Value::Array(rules);
-                api.put_configuration(shared, &config)
-                    .map_err(|e| format!("cannot change the ingress of {}: {e}", shared.id))?;
-                done.push(format!("the rule for {} is off {} (its other rules stay)", settings.hostname, shared.id));
-            }
+    }
+    if !plan.restart.is_empty() {
+        let docker = Docker::new(Arc::clone(cx.host));
+        for stopped in &plan.restart {
+            record.restarted.push(stopped.clone());
+            save(host, archive, &record)?;
+            start_again(host, &docker, stopped)?;
+            done.push(format!("container {} serves the server's tunnel again", stopped.name));
         }
     }
     Ok(done)
@@ -740,22 +617,13 @@ fn remove_principals(host: &dyn Host) {
     let _ = host.remove_dir(dir);
 }
 
-/// Step 10: `[ssh]` in `moi.toml` as a marked block, and the tunnel's token among the secrets.
+/// Step 10: `[ssh]` in `moi.toml` as a marked block.
 pub fn write_records(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
     let settings = &plan.settings;
     let mut record = load(host, archive).unwrap_or_default();
     let mut done = Vec::new();
     let paths = &cx.loaded.paths;
-    // the token found on the machine becomes a secret, so that a rebuild has it (the own tunnel's
-    // token was stored when the tunnel was set up)
-    let token = if plan.own.is_some() { None } else { plan.tunnel.as_ref().and_then(|t| t.token.clone()) };
-    if let Some(token) = &token
-        && store_token(cx, token, &mut record, archive)?
-    {
-        done.push(format!("the tunnel's token is in {} as {}", paths.secrets.display(), super::TUNNEL_TOKEN_SECRET));
-    }
-    let token = token.or_else(|| plan.own.as_ref().map(|_| Secret::new(String::new())));
     if !settings.recorded {
         let config_path = paths.config.to_string_lossy().into_owned();
         keep_file(host, archive, &config_path)?;
@@ -770,21 +638,15 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<Str
             text.push('\n');
         }
         let quote = |s: &str| toml::Value::String(s.to_string()).to_string();
-        let mut block = format!(
-            "\n{BLOCK_BEGIN}\n[ssh]\nprovider = {}\nhostname = {}\nalias = {}\nuser = {}\n",
-            quote(if plan.tunnel.is_some() { "cloudflare" } else { "none" }),
+        let block = format!(
+            "\n{BLOCK_BEGIN}\n[ssh]\nhostname = {}\nalias = {}\nuser = {}\napi_token = \"secret:{}\"\nmetrics = {}\nmonitor = {}\n{BLOCK_END}\n",
             quote(&settings.hostname),
             quote(&settings.alias),
-            quote(&settings.user)
+            quote(&settings.user),
+            super::API_TOKEN_SECRET,
+            quote(&settings.metrics),
+            quote(settings.monitor.as_deref().unwrap_or_default())
         );
-        if plan.tunnel.is_some() {
-            block.push_str(&format!("api_token = \"secret:{}\"\n", super::API_TOKEN_SECRET));
-            if token.is_some() {
-                block.push_str(&format!("tunnel_token = \"secret:{}\"\n", super::TUNNEL_TOKEN_SECRET));
-            }
-            block.push_str(&format!("metrics = {}\n", quote(&settings.metrics)));
-        }
-        block.push_str(&format!("monitor = {}\n{BLOCK_END}\n", quote(settings.monitor.as_deref().unwrap_or_default())));
         text.push_str(&block);
         record.wrote_config = true;
         save(host, archive, &record)?;
@@ -792,28 +654,6 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<Str
         done.push(format!("[ssh] written to {config_path}"));
     }
     Ok(done)
-}
-
-/// The tunnel's token into secrets.toml as `cloudflare_tunnel_token`, unless a value is there. Whether
-/// it was written.
-fn store_token(cx: &Cx<'_>, token: &Secret, record: &mut Record, archive: &Path) -> Result<bool, String> {
-    let host = cx.host.as_ref();
-    let paths = &cx.loaded.paths;
-    if crate::config::secret_named(host, paths, super::TUNNEL_TOKEN_SECRET).is_some() {
-        return Ok(false);
-    }
-    let mut text = host.read_to_string(&paths.secrets).unwrap_or_default();
-    if !text.lines().any(|l| l.trim() == "[secrets]") {
-        text.push_str("[secrets]\n");
-    } else if !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(&format!("{} = {}\n", super::TUNNEL_TOKEN_SECRET, toml::Value::String(token.expose().to_string())));
-    record.secret_added = true;
-    save(host, archive, record)?;
-    host.write(&paths.secrets, text.as_bytes(), 0o600)
-        .map_err(|e| format!("cannot write {}: {e}", paths.secrets.display()))?;
-    Ok(true)
 }
 
 /// `moi.toml` without moi's `[ssh]` block.
@@ -831,8 +671,16 @@ fn remove_block(text: &str) -> String {
     }
 }
 
-/// What `down` would do / did, in words.
-pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run: bool) -> Result<Vec<String>, String> {
+/// Remove what the `up` recorded in `archive` made: what was done (or would be), in words. Nothing
+/// that was there before is built again, except by `rollback`: a change made over the tunnel that
+/// was not confirmed is undone whole, so that the way in is the one the session came by.
+pub fn down(
+    cx: &Cx<'_>,
+    archive: &Path,
+    settings_token: Option<Secret>,
+    dry_run: bool,
+    rollback: bool,
+) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
     let Some(mut record) = load(host, archive) else {
         return Err(format!("{} holds no record of an `up`", archive.display()));
@@ -848,28 +696,25 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
             Ok(())
         }
     };
-    let tunnel = Tunnel {
-        account: record.account.clone(),
-        id: record.tunnel.clone(),
-        token: None,
-        source: cloudflare::Source::Config,
-    };
     let api = settings_token.map(|token| Api::new(cx.host, token));
     let need_api = |what: &str| {
         api.as_ref().ok_or_else(|| format!("the API token is needed to {what} (secret {})", super::API_TOKEN_SECRET))
     };
-    let created_own = record.own_tunnel.as_ref().filter(|(_, created)| *created).map(|(id, _)| id.clone());
+    let created = record.own_tunnel.as_ref().filter(|(_, created)| *created).map(|(id, _)| id.clone());
 
     if record.passwords_closed {
-        act(format!("remove {SSHD_DROP_IN} and reload sshd (password logins are as they were)"), &mut || {
-            match host.remove_file(Path::new(SSHD_DROP_IN)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(format!("cannot remove {SSHD_DROP_IN}: {e}"));
+        act(
+            format!("remove {SSHD_DROP_IN} and reload sshd (password logins are as sshd's own configuration says)"),
+            &mut || {
+                match host.remove_file(Path::new(SSHD_DROP_IN)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(format!("cannot remove {SSHD_DROP_IN}: {e}"));
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
-            reload_sshd(cx)
-        })?;
+                reload_sshd(cx)
+            },
+        )?;
     }
 
     if let Some(access) = &record.access {
@@ -939,103 +784,78 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
         }
     }
 
-    // SSH on the server's tunnel again: its rule back, then the name pointed at it
-    if let (Some(shared), Some(rule)) = (&record.shared_tunnel, &record.removed_rule) {
-        let shared = Tunnel {
-            account: record.account.clone(),
-            id: shared.clone(),
-            token: None,
-            source: cloudflare::Source::Config,
-        };
-        act(format!("put the rule for {} back on {}", record.hostname, shared.id), &mut || {
-            let api = need_api("put the rule back")?;
-            let mut config =
-                api.configuration(&shared).map_err(|e| format!("cannot read the tunnel's configuration: {e}"))?;
-            let rules = config["ingress"].as_array().cloned().unwrap_or_default();
-            if !rules.iter().any(|r| r["hostname"] == record.hostname.as_str()) {
-                let (merged, _) =
-                    cloudflare::merge_ingress(&rules, &record.hostname, rule["service"].as_str().unwrap_or_default());
-                config["ingress"] = Value::Array(merged);
-                api.put_configuration(&shared, &config)
-                    .map_err(|e| format!("cannot change the tunnel's ingress: {e}"))?;
-            }
-            Ok(())
-        })?;
-    }
-    if let Some((zone, id, target)) = &record.repointed {
-        act(format!("point CNAME {} back to {target}", record.hostname), &mut || {
-            need_api("point the DNS record back")?
-                .patch_record(zone, id, &serde_json::json!({ "content": target }))
-                .map(|_| ())
-                .map_err(|e| format!("cannot change the DNS record: {e}"))
-        })?;
-    }
-
-    // the old connector first: a way in exists again before the new one is taken away
-    let docker = Docker::new(Arc::clone(cx.host));
-    for retired in &record.retired {
-        act(
-            format!(
-                "give container {} its restart policy `{}` back{}",
-                retired.name,
-                retired.restart,
-                if retired.running { " and start it" } else { "" }
-            ),
-            &mut || {
-                put_back_in_reach(host, &retired.compose_moved)?;
-                docker
-                    .set_restart_policy(&retired.id, &retired.restart)
-                    .map_err(|e| format!("cannot restore the restart policy of {}: {e}", retired.name))?;
-                if retired.running {
-                    docker.start(&retired.id).map_err(|e| format!("cannot start {}: {e}", retired.name))?;
+    // a change made over the tunnel and not kept: the way in that was there before, first
+    if rollback {
+        if let (Some(other), Some(rule)) = (&record.shared_tunnel, &record.removed_rule) {
+            let other = Tunnel { account: record.account.clone(), id: other.clone() };
+            act(format!("put the rule for {} back on {}", record.hostname, other.id), &mut || {
+                let api = need_api("put the rule back")?;
+                let mut config =
+                    api.configuration(&other).map_err(|e| format!("cannot read the tunnel's configuration: {e}"))?;
+                let rules = config["ingress"].as_array().cloned().unwrap_or_default();
+                if !rules.iter().any(|r| r["hostname"] == record.hostname.as_str()) {
+                    let (merged, _) = cloudflare::merge_ingress(
+                        &rules,
+                        &record.hostname,
+                        rule["service"].as_str().unwrap_or_default(),
+                    );
+                    config["ingress"] = Value::Array(merged);
+                    api.put_configuration(&other, &config)
+                        .map_err(|e| format!("cannot change the tunnel's ingress: {e}"))?;
                 }
                 Ok(())
-            },
-        )?;
-    }
-    if let Some(path) = &record.local_config {
-        let copy = archive.join("files").join(path.trim_start_matches('/'));
-        act(format!("put {path} back as it was"), &mut || {
-            let old = host.read(&copy).map_err(|e| format!("the archived copy of {path} cannot be read: {e}"))?;
-            host.write(Path::new(path), &old, 0o644).map_err(|e| format!("cannot write {path}: {e}"))
-        })?;
-    } else if record.ingress_changed && created_own.is_none() {
-        let what = match &record.rule_before {
-            Some(rule) => format!(
-                "set the ingress rule of {} back to {}",
-                record.hostname,
-                rule["service"].as_str().unwrap_or_default()
-            ),
-            None => format!("remove the ingress rule of {} (every other rule stays)", record.hostname),
-        };
-        act(what, &mut || {
-            let api = api.as_ref().ok_or_else(|| {
-                format!("the API token is needed to put the ingress back (secret {})", super::API_TOKEN_SECRET)
             })?;
-            let mut config =
-                api.configuration(&tunnel).map_err(|e| format!("cannot read the tunnel's configuration: {e}"))?;
-            let mut rules = config["ingress"].as_array().cloned().unwrap_or_default();
-            match &record.rule_before {
-                Some(before) => {
-                    for rule in rules.iter_mut().filter(|r| r["hostname"] == record.hostname.as_str()) {
-                        *rule = before.clone();
+        }
+        if let Some((zone, id, target)) = &record.repointed {
+            act(format!("point CNAME {} back to {target}", record.hostname), &mut || {
+                need_api("point the DNS record back")?
+                    .patch_record(zone, id, &serde_json::json!({ "content": target }))
+                    .map(|_| ())
+                    .map_err(|e| format!("cannot change the DNS record: {e}"))
+            })?;
+        }
+        let docker = Docker::new(Arc::clone(cx.host));
+        for started in &record.restarted {
+            act(format!("stop container {} again (restart policy `no`)", started.name), &mut || {
+                docker
+                    .set_restart_policy(&started.id, "no")
+                    .and_then(|()| docker.stop(&started.id))
+                    .map_err(|e| format!("cannot stop {}: {e}", started.name))
+            })?;
+        }
+        if record.unit_moved {
+            act("put cloudflared.service back on the tunnel it ran".to_string(), &mut || {
+                cx.run("cloudflared", &["service", "uninstall"])?;
+                for path in [cloudflare::UNIT, TOKEN_FILE] {
+                    let copy = archive.join("files").join(path.trim_start_matches('/'));
+                    if let Ok(old) = host.read(&copy) {
+                        host.write(Path::new(path), &old, 0o600).map_err(|e| format!("cannot write {path}: {e}"))?;
                     }
                 }
-                None => rules.retain(|r| r["hostname"] != record.hostname.as_str()),
-            }
-            config["ingress"] = Value::Array(rules);
-            api.put_configuration(&tunnel, &config).map_err(|e| format!("cannot change the tunnel's ingress: {e}"))
+                cx.run("systemctl", &["daemon-reload"])?;
+                cx.run("systemctl", &["enable", "--now", "cloudflared.service"])
+            })?;
+        }
+    } else if let Some((zone, id)) =
+        record.created_dns.clone().or_else(|| record.repointed.clone().map(|(zone, id, _)| (zone, id)))
+    {
+        act(format!("delete the DNS record of {} (it names moi's tunnel)", record.hostname), &mut || match need_api(
+            "delete the DNS record",
+        )?
+        .delete_record(&zone, &id)
+        {
+            Ok(()) | Err(cloudflare::ApiError::NotFound) => Ok(()),
+            Err(e) => Err(format!("cannot delete the DNS record: {e}")),
         })?;
     }
-    if let Some((zone, id)) = &record.created_dns {
-        act(format!("delete the DNS record of {} (moi created it)", record.hostname), &mut || {
-            let api = api.as_ref().ok_or_else(|| {
-                format!("the API token is needed to delete the DNS record (secret {})", super::API_TOKEN_SECRET)
-            })?;
-            match api.delete_record(zone, id) {
-                Ok(()) | Err(cloudflare::ApiError::NotFound) => Ok(()),
-                Err(e) => Err(format!("cannot delete the DNS record: {e}")),
-            }
+    if rollback && let Some((zone, id)) = &record.created_dns {
+        act(format!("delete the DNS record of {} (moi created it)", record.hostname), &mut || match need_api(
+            "delete the DNS record",
+        )?
+        .delete_record(zone, id)
+        {
+            Ok(()) | Err(cloudflare::ApiError::NotFound) => Ok(()),
+            Err(e) => Err(format!("cannot delete the DNS record: {e}")),
         })?;
     }
     if record.drop_in_written {
@@ -1058,7 +878,7 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
             cx.run("systemctl", &["daemon-reload"])
         })?;
     }
-    if record.service_installed {
+    if record.service_installed && !(rollback && record.unit_moved) && host.exists(Path::new(cloudflare::UNIT)) {
         act("uninstall cloudflared.service (`cloudflared service uninstall`)".to_string(), &mut || {
             cx.run("cloudflared", &["service", "uninstall"])
         })?;
@@ -1066,12 +886,12 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
         act("stop and disable cloudflared.service (it was not running before)".to_string(), &mut || {
             cx.run("systemctl", &["disable", "--now", "cloudflared.service"])
         })?;
-    } else if record.drop_in_written || record.local_config.is_some() {
+    } else if record.drop_in_written {
         act("restart cloudflared.service".to_string(), &mut || {
             cx.run("systemctl", &["restart", "cloudflared.service"])
         })?;
     }
-    if let Some(id) = &created_own {
+    if let Some(id) = &created {
         act(format!("delete the tunnel {id} (moi created it for SSH)"), &mut || match need_api("delete the tunnel")?
             .delete_tunnel(&record.account, id)
         {
@@ -1086,22 +906,10 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
             host.write(&path, remove_block(&text).as_bytes(), 0o644).map_err(|e| e.to_string())
         })?;
     }
-    if record.secret_added {
-        let path = cx.loaded.paths.secrets.clone();
-        act(format!("remove {} from {}", super::TUNNEL_TOKEN_SECRET, path.display()), &mut || {
-            let text = host.read_to_string(&path).map_err(|e| e.to_string())?;
-            let kept: Vec<&str> = text
-                .lines()
-                .filter(|l| l.split('=').next().map(str::trim) != Some(super::TUNNEL_TOKEN_SECRET))
-                .collect();
-            host.write(&path, (kept.join("\n") + "\n").as_bytes(), 0o600).map_err(|e| e.to_string())
-        })?;
-    }
     if record.binary_installed {
         said.push("the cloudflared package and Cloudflare's apt repository stay installed (`apt-get remove cloudflared` if you do not want them)".to_string());
     }
     if !dry_run {
-        cx.db.unset_setting(RETIRED_STACKS);
         cx.db.unset_setting(PENDING);
         record.undone = true;
         save(host, archive, &record)?;
@@ -1133,13 +941,11 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
     }
     let archive = new_archive(host, cx.state);
     let usage = Error::Usage;
-    // through the tunnel: the rule the session came in by exists and is about to be touched
-    let rule_exists = plan.steps.iter().any(|s| s.name == "ingress" && !s.text.starts_with("add "));
-    let over_tunnel = host.env("SSH_CONNECTION").is_some() && rule_exists && plan.touches_the_path();
+    // through the tunnel: the name the session may have come in by exists and is about to be touched
+    let over_tunnel = host.env("SSH_CONNECTION").is_some() && plan.in_use && plan.touches_the_path();
     if !over_tunnel {
-        let done = super::provider(plan.settings.provider)
-            .apply(cx, plan, &archive)
-            .map_err(|why| usage(format!("{why}\n`moi ssh down` puts back what was changed so far")))?;
+        let done = apply(cx, plan, &archive)
+            .map_err(|why| usage(format!("{why}\n`moi ssh down` removes what was made so far")))?;
         return Ok((Outcome::Applied(done), archive));
     }
     let moi = crate::init::binary(host)?;
@@ -1179,8 +985,7 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
         ])
         .timeout(Duration::from_secs(900));
     if !host.run(&inner).is_ok_and(|o| o.status == 0) {
-        let put_back =
-            super::provider(plan.settings.provider).down(cx, &archive, plan.settings.api_token.clone(), false);
+        let put_back = down(cx, &archive, plan.settings.api_token.clone(), false, true);
         let _ = host.run(&Cmd::new("systemctl").args(["stop", &format!("{ROLLBACK_UNIT}.timer")]));
         return Err(usage(format!(
             "the change failed (journalctl -u {APPLY_UNIT}); {}",

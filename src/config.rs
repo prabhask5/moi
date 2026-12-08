@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 
 use toml::de::{DeTable, DeValue};
 
-pub use reader::Diagnostic;
 use reader::{Ctx, SecretStore, Tbl};
+pub use reader::{Diagnostic, REMOVED};
 pub use schema::*;
 pub use units::{AutoOr, Dur, Secret, Size};
 

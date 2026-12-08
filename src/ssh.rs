@@ -1,9 +1,7 @@
 //! `moi ssh`: reaching the server with `ssh <name>` from any computer, through a path that does not
-//! depend on Docker or the reverse proxy (ARCHITECTURE.md § SSH).
-//!
-//! The way in is a [`Provider`]: `cloudflare` (a tunnel connector as a host service, its ingress rule
-//! and DNS record) or `none` (the server is reachable already). Everything that is not the provider's
-//! — the client command, authorizing keys, the look at sshd — is here.
+//! depend on Docker or the reverse proxy (ARCHITECTURE.md § SSH): a Cloudflare Tunnel of its own, its
+//! connector as a host service, its ingress rule and DNS record; the client command, authorizing keys
+//! and the look at sshd.
 
 pub mod apply;
 pub mod cloudflare;
@@ -14,26 +12,23 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::config::{Loaded, Secret, SshProvider};
-use crate::docker::Docker;
+use crate::config::{Loaded, Secret};
 use crate::error::Error;
 use crate::host::{Cmd, Host};
+use crate::state::StateDir;
 
-use cloudflare::{Api, ApiError, Connector, Dns, Merge, Tunnel};
+use cloudflare::{Api, ApiError, Merge, Tunnel};
 
-/// The secrets `moi ssh up` looks for before `[ssh]` exists, and writes references to.
+/// The secret `moi ssh up` looks for before `[ssh]` exists, and writes a reference to.
 pub const API_TOKEN_SECRET: &str = "cloudflare_api_token";
-pub const TUNNEL_TOKEN_SECRET: &str = "cloudflare_tunnel_token";
 
 /// What `[ssh]` says, with every default filled in.
 #[derive(Debug, Clone)]
 pub struct Settings {
-    pub provider: SshProvider,
     pub hostname: String,
     pub alias: String,
     pub user: String,
     pub api_token: Option<Secret>,
-    pub tunnel_token: Option<Secret>,
     pub metrics: String,
     pub monitor: Option<String>,
     /// Whether `up` turns password logins off.
@@ -50,7 +45,6 @@ pub fn settings_of(host: &dyn Host, config: &crate::config::Config) -> Option<Se
     let ssh = &config.ssh;
     let hostname = ssh.hostname.clone().filter(|_| ssh.enabled)?;
     Some(Settings {
-        provider: ssh.provider,
         hostname,
         alias: ssh.alias.clone().unwrap_or_else(|| config.server.name.clone()),
         user: ssh
@@ -60,7 +54,6 @@ pub fn settings_of(host: &dyn Host, config: &crate::config::Config) -> Option<Se
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| "root".to_string()),
         api_token: ssh.api_token.clone(),
-        tunnel_token: ssh.tunnel_token.clone(),
         metrics: ssh.metrics.clone(),
         monitor: ssh.monitor.clone(),
         keys_only: ssh.keys_only,
@@ -79,7 +72,6 @@ pub fn settings(host: &dyn Host, loaded: &Loaded, hostname: Option<&str>) -> Res
         configured.clone().or_else(|| crate::config::secret_named(host, &loaded.paths, name))
     };
     Ok(Settings {
-        provider: ssh.provider,
         recorded: ssh.enabled && ssh.hostname.as_deref() == Some(name.as_str()),
         hostname: name,
         alias: ssh.alias.clone().unwrap_or_else(|| loaded.config.server.name.clone()),
@@ -90,7 +82,6 @@ pub fn settings(host: &dyn Host, loaded: &Loaded, hostname: Option<&str>) -> Res
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| "root".to_string()),
         api_token: secret(&ssh.api_token, API_TOKEN_SECRET),
-        tunnel_token: secret(&ssh.tunnel_token, TUNNEL_TOKEN_SECRET),
         metrics: ssh.metrics.clone(),
         monitor: if ssh.enabled { ssh.monitor.clone() } else { Some(crate::config::SSH_MONITOR.to_string()) },
         keys_only: ssh.keys_only,
@@ -104,8 +95,6 @@ pub fn settings(host: &dyn Host, loaded: &Loaded, hostname: Option<&str>) -> Res
 pub enum Action {
     /// As it should be.
     Ok,
-    /// Exists and becomes moi's to look after; nothing changes.
-    Adopt,
     /// Will be created or changed.
     Change,
     /// Said, not done: something for the owner.
@@ -126,27 +115,47 @@ pub struct Step {
 pub struct Plan {
     pub settings: Settings,
     pub steps: Vec<Step>,
-    pub tunnel: Option<Tunnel>,
+    /// The Cloudflare account the hostname's zone belongs to.
+    pub account: String,
     /// The zone of the hostname: id and name.
     pub zone: Option<(String, String)>,
+    /// SSH's tunnel: `moi-ssh-<hostname>`, and its id once it exists.
+    pub name: String,
+    pub tunnel: Option<String>,
     /// What has to happen on the host: install the binary, the service, the drop-in.
     pub install_binary: bool,
-    pub install_service: bool,
+    pub service: Service,
     pub write_drop_in: bool,
-    /// Containers to stop.
-    pub retire: Vec<Connector>,
-    /// The ingress to put (remote), or the new `config.yml` (local), when it changes.
+    /// The tunnel's ingress to put, when it changes.
     pub ingress: Option<Vec<Value>>,
-    pub local_config: Option<String>,
     pub create_dns: bool,
+    /// The hostname's CNAME that points elsewhere and is pointed at the tunnel: its id and target.
+    pub repoint: Option<(String, String)>,
+    /// A tunnel of the server's whose rule for the hostname is taken off it.
+    pub remove_rule: Option<String>,
+    /// Connectors of the server's that moi stopped, started again.
+    pub restart: Vec<apply::Retired>,
+    /// The name has a record already: a session may have come in by it.
+    pub in_use: bool,
     /// Password logins are on and can be turned off without locking the owner out.
     pub close_passwords: bool,
-    /// SSH on a tunnel of its own, the server's tunnel left as it is (its rules need its container).
-    pub own: Option<Own>,
     /// The terminal in a browser, when `up` changes something of it.
     pub browser: Option<Browser>,
-    /// The secret the run stopped for: asked for, and the plan made again with it.
-    pub wants: Option<Want>,
+    /// The run stopped for the API token: asked for, and the plan made again with it.
+    pub wants: bool,
+}
+
+/// What `up` does about `cloudflared.service`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    /// It runs the tunnel.
+    Ready,
+    /// There is none: `cloudflared service install`.
+    Install,
+    /// It is there for this tunnel and does not run.
+    Start,
+    /// moi installed it for another tunnel: uninstalled, then installed for this one.
+    Move,
 }
 
 /// The terminal in a browser: Cloudflare Access renders SSH at the hostname, and signs a short-lived
@@ -210,99 +219,63 @@ pub fn groups_of(host: &dyn Host, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// A secret `moi ssh up` cannot go on without.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Want {
-    ApiToken,
-    TunnelToken,
-}
-
-impl Want {
-    /// The setting that refers to it, and the secret's usual name.
-    pub fn secret(self) -> (&'static str, &'static str) {
-        match self {
-            Want::ApiToken => ("ssh.api_token", API_TOKEN_SECRET),
-            Want::TunnelToken => ("ssh.tunnel_token", TUNNEL_TOKEN_SECRET),
-        }
-    }
-}
-
 /// Where a Cloudflare API token is made and what it may do. One token serves `moi ssh up` and
 /// `moi devbox up`, so whichever asks first says what both need.
-/// Where the tunnel's token is, said when it is asked for.
-pub const TUNNEL_HOWTO: &str = "Cloudflare dashboard: Zero Trust → Networks → Tunnels → your tunnel → Configure (Edit) → Install and run a connector: the token is the long value after `--token` in the command shown there.";
 pub const TOKEN_HOWTO: &str = "Create it in the Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Cloudflare Tunnel → Edit\n  Account → Access: Apps and Policies → Edit (the terminal in a browser)\n  Zone → DNS → Edit (Zone Resources: your domain)\n";
 
-/// The plan, made again with each secret it stopped for: asked for at the terminal, and stored once it
-/// works. Nobody answering leaves the plan as it is, with its STOP.
+/// The plan, made again with the API token it stopped for: asked for at the terminal, and stored once
+/// it works. Nobody answering leaves the plan as it is, with its STOP.
 pub fn ask_for_what_is_wanted(
     host: &Arc<dyn Host>,
     paths: &crate::config::Paths,
+    state: &StateDir,
     mut plan: Plan,
 ) -> Result<Plan, Error> {
-    // both secrets may be wanted, one after the other
-    for _ in 0..2 * crate::secret::TRIES {
-        let Some(want) = plan.wants else { break };
+    for _ in 0..crate::secret::TRIES {
+        if !plan.wants {
+            break;
+        }
         let why = plan.stopped().map(|s| s.text.clone()).unwrap_or_default();
-        let question = match want {
-            Want::ApiToken if plan.settings.api_token.is_none() => format!(
+        let question = if plan.settings.api_token.is_none() {
+            format!(
                 "`moi ssh up` needs a Cloudflare API token.\n{TOKEN_HOWTO}Cloudflare API token (not shown as you type): "
-            ),
-            Want::ApiToken => {
-                format!("{why}.\n{TOKEN_HOWTO}Cloudflare API token (not shown as you type): ")
-            }
-            Want::TunnelToken => format!("{why}.\n{TUNNEL_HOWTO}\nCloudflare Tunnel token (not shown as you type): "),
+            )
+        } else {
+            format!("{why}.\n{TOKEN_HOWTO}Cloudflare API token (not shown as you type): ")
         };
         let Some(value) = crate::secret::ask(host.as_ref(), &question) else { break };
         let mut settings = plan.settings.clone();
-        match want {
-            Want::ApiToken => settings.api_token = Some(Secret::new(value.clone())),
-            Want::TunnelToken => settings.tunnel_token = Some(Secret::new(value.clone())),
-        }
-        plan = provider(settings.provider).plan(host, settings);
-        if plan.wants != Some(want) {
-            let (key, usual) = want.secret();
-            let name = crate::secret::name_for(host.as_ref(), paths, key, usual);
+        settings.api_token = Some(Secret::new(value.clone()));
+        plan = self::plan(host, state, settings);
+        if !plan.wants {
+            let name = crate::secret::name_for(host.as_ref(), paths, "ssh.api_token", API_TOKEN_SECRET);
             crate::secret::set(host.as_ref(), paths, &name, &value)?;
         }
     }
     Ok(plan)
 }
 
-/// SSH on a tunnel of moi's: the server's tunnel has rules that reach containers by name, which only
-/// a connector inside Docker resolves, so it cannot move to the host's connector.
-#[derive(Debug, Clone)]
-pub struct Own {
-    /// `moi-ssh-<hostname>`.
-    pub name: String,
-    /// It exists already (an earlier `up` made it): adopted.
-    pub id: Option<String>,
-    /// The server's tunnel: it keeps its container and its other rules.
-    pub shared: Tunnel,
-    /// The shared tunnel's rule for the hostname goes (remote configuration only).
-    pub remove_rule: bool,
-    /// The id of the hostname's CNAME to the shared tunnel, pointed at the own one.
-    pub repoint: Option<String>,
-}
-
 impl Plan {
     fn new(settings: Settings) -> Self {
         Self {
+            name: cloudflare::tunnel_name(&settings.hostname),
             settings,
             steps: Vec::new(),
-            tunnel: None,
+            account: String::new(),
             zone: None,
+            tunnel: None,
             install_binary: false,
-            install_service: false,
+            service: Service::Ready,
             write_drop_in: false,
-            retire: Vec::new(),
             ingress: None,
-            local_config: None,
             create_dns: false,
+            repoint: None,
+            remove_rule: None,
+            restart: Vec::new(),
+            in_use: false,
             close_passwords: false,
-            own: None,
             browser: None,
-            wants: None,
+            wants: false,
         }
     }
 
@@ -321,41 +294,7 @@ impl Plan {
 
     /// Whether applying it touches the path a session over the tunnel runs on.
     pub fn touches_the_path(&self) -> bool {
-        self.install_service
-            || self.write_drop_in
-            || !self.retire.is_empty()
-            || self.ingress.is_some()
-            || self.local_config.is_some()
-            || self.own.is_some()
-    }
-}
-
-/// A way into the server. Another one (Tailscale, a plain public port) is another implementation;
-/// nothing else in `moi ssh` knows which it is.
-pub trait Provider {
-    /// Look at everything and say what `up` would do. Reads only.
-    fn plan(&self, host: &Arc<dyn Host>, settings: Settings) -> Plan;
-
-    /// Do the provider's part of a plan, every change recorded in `archive` before it is made.
-    fn apply(&self, cx: &apply::Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, String>;
-
-    /// Put back what the record in `archive` says was changed.
-    fn down(
-        &self,
-        cx: &apply::Cx<'_>,
-        archive: &Path,
-        api_token: Option<Secret>,
-        dry_run: bool,
-    ) -> Result<Vec<String>, String>;
-
-    /// Whether the way in works right now, in the `ssh` check's words.
-    fn status(&self, host: &Arc<dyn Host>, settings: &Settings, probe: bool) -> (bool, String);
-}
-
-pub fn provider(kind: SshProvider) -> Box<dyn Provider> {
-    match kind {
-        SshProvider::Cloudflare => Box::new(Cloudflare),
-        SshProvider::None => Box::new(Reachable),
+        self.service != Service::Ready || self.write_drop_in || self.ingress.is_some() || self.repoint.is_some()
     }
 }
 
@@ -658,422 +597,208 @@ fn records_step(plan: &mut Plan) {
     }
 }
 
-/// The server is reachable already: nothing to set up but the records.
-struct Reachable;
+/// Look at everything and say what `up` would do. Reads only.
+///
+/// SSH has a tunnel of its own, `moi-ssh-<hostname>`: the host's connector runs it and nothing else,
+/// so the way in never depends on a tunnel, a container or a rule that is the server's.
+pub fn plan(host: &Arc<dyn Host>, state: &StateDir, settings: Settings) -> Plan {
+    let mut plan = Plan::new(settings);
+    let hostname = plan.settings.hostname.clone();
+    let name = plan.name.clone();
 
-impl Provider for Reachable {
-    fn plan(&self, host: &Arc<dyn Host>, settings: Settings) -> Plan {
-        let mut plan = Plan::new(settings);
+    // 1. what the API token may do
+    let Some(token) = plan.settings.api_token.clone() else {
+        plan.wants = true;
         plan.step(
-            "path",
-            Action::Ok,
-            format!("provider `none`: {} is reachable as it is; moi sets up nothing", plan.settings.hostname),
+            "credentials",
+            Action::Stop,
+            format!("an API token is needed: create one in the Cloudflare dashboard (My Profile → API Tokens) with Account → Cloudflare Tunnel → Edit and Zone → DNS → Edit for the zone of {hostname}; `moi ssh up` asks for it and keeps it as the secret {API_TOKEN_SECRET}"),
         );
-        sshd_step(host.as_ref(), &mut plan);
-        records_step(&mut plan);
-        plan
-    }
-
-    fn apply(&self, _cx: &apply::Cx<'_>, _plan: &Plan, _archive: &Path) -> Result<Vec<String>, String> {
-        Ok(Vec::new())
-    }
-
-    fn down(
-        &self,
-        cx: &apply::Cx<'_>,
-        archive: &Path,
-        _api_token: Option<Secret>,
-        dry_run: bool,
-    ) -> Result<Vec<String>, String> {
-        // only the records were written
-        apply::down(cx, archive, None, dry_run)
-    }
-
-    fn status(&self, _host: &Arc<dyn Host>, _settings: &Settings, _probe: bool) -> (bool, String) {
-        (true, "provider `none`: nothing of moi's is in the path".to_string())
-    }
-}
-
-struct Cloudflare;
-
-impl Provider for Cloudflare {
-    fn apply(&self, cx: &apply::Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, String> {
-        apply::apply(cx, plan, archive)
-    }
-
-    fn down(
-        &self,
-        cx: &apply::Cx<'_>,
-        archive: &Path,
-        api_token: Option<Secret>,
-        dry_run: bool,
-    ) -> Result<Vec<String>, String> {
-        apply::down(cx, archive, api_token, dry_run)
-    }
-
-    fn status(&self, host: &Arc<dyn Host>, settings: &Settings, probe: bool) -> (bool, String) {
-        health(host, settings, probe)
-    }
-
-    fn plan(&self, host: &Arc<dyn Host>, settings: Settings) -> Plan {
-        let docker = Docker::new(Arc::clone(host));
-        let mut plan = Plan::new(settings);
-        let hostname = plan.settings.hostname.clone();
-
-        // 1. the tunnel
-        let tunnel = match cloudflare::discover(host.as_ref(), &docker, plan.settings.tunnel_token.as_ref()) {
-            Ok(tunnel) => tunnel,
-            Err(why) => {
-                if why == cloudflare::NO_TUNNEL || plan.settings.tunnel_token.is_some() {
-                    plan.wants = Some(Want::TunnelToken);
-                }
-                plan.step("tunnel", Action::Stop, why);
-                return plan;
-            }
-        };
-        let stored = if tunnel.token.is_some() && plan.settings.tunnel_token.is_none() {
-            format!("; its token is stored as secret {TUNNEL_TOKEN_SECRET}")
-        } else {
-            String::new()
-        };
+        return plan;
+    };
+    let api = Api::new(host, token);
+    let lacks = |plan: &mut Plan, what: String| {
+        plan.wants = true;
         plan.step(
+            "credentials",
+            Action::Stop,
+            format!("the API token lacks: {what} — add it to the token (secret {API_TOKEN_SECRET})"),
+        );
+    };
+    let refused = |plan: &mut Plan| {
+        plan.wants = true;
+        plan.step(
+            "credentials",
+            Action::Stop,
+            format!("Cloudflare does not accept the API token (secret {API_TOKEN_SECRET}): create a new one"),
+        );
+    };
+    let zone = match api.zone_of(&hostname) {
+        Ok(Some(zone)) => zone,
+        Ok(None) | Err(ApiError::Forbidden) => {
+            lacks(&mut plan, format!("Zone → DNS → Edit for the zone of {hostname}"));
+            return plan;
+        }
+        Err(ApiError::Unauthorized) => {
+            refused(&mut plan);
+            return plan;
+        }
+        Err(e) => {
+            plan.step("credentials", Action::Stop, e.to_string());
+            return plan;
+        }
+    };
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let (zone_id, zone_name) = (text(&zone["id"]), text(&zone["name"]));
+    plan.account = text(&zone["account"]["id"]);
+    plan.zone = Some((zone_id.clone(), zone_name.clone()));
+    if plan.account.is_empty() {
+        plan.step(
+            "credentials",
+            Action::Stop,
+            format!("Cloudflare did not say which account the zone {zone_name} belongs to"),
+        );
+        return plan;
+    }
+    match api.find_tunnel(&plan.account, &name) {
+        Ok(id) => plan.tunnel = id,
+        Err(ApiError::Forbidden) => {
+            lacks(&mut plan, "Account → Cloudflare Tunnel → Edit".to_string());
+            return plan;
+        }
+        Err(ApiError::Unauthorized) => {
+            refused(&mut plan);
+            return plan;
+        }
+        Err(e) => {
+            plan.step("credentials", Action::Stop, format!("the account's tunnels cannot be listed: {e}"));
+            return plan;
+        }
+    }
+    plan.step(
+        "credentials",
+        Action::Ok,
+        format!("the API token may edit the account's tunnels and the DNS of {zone_name}"),
+    );
+
+    // 2. the tunnel
+    let own = plan.tunnel.clone().map(|id| Tunnel { account: plan.account.clone(), id });
+    match &own {
+        Some(tunnel) => plan.step(
             "tunnel",
             Action::Ok,
-            format!("{} of account {}, found in {}{stored}", tunnel.id, tunnel.account, tunnel.source.describe()),
-        );
-        plan.tunnel = Some(tunnel.clone());
-
-        // 2. what the API token may do
-        let Some(token) = plan.settings.api_token.clone() else {
-            plan.wants = Some(Want::ApiToken);
-            plan.step(
-                "credentials",
-                Action::Stop,
-                format!("an API token is needed: create one in the Cloudflare dashboard (My Profile → API Tokens) with Account → Cloudflare Tunnel → Edit and Zone → DNS → Edit for the zone of {hostname}; `moi ssh up` asks for it and keeps it as the secret {API_TOKEN_SECRET}"),
-            );
-            return plan;
-        };
-        let api = Api::new(host, token);
-        let mut missing: Vec<String> = Vec::new();
-        let mut trouble: Option<String> = None;
-        match api.tunnel(&tunnel) {
-            Ok(_) => {}
-            Err(ApiError::Forbidden) => missing.push("Account → Cloudflare Tunnel → Edit".to_string()),
-            Err(ApiError::Unauthorized) => {
-                plan.wants = Some(Want::ApiToken);
-                trouble = Some(format!(
-                    "Cloudflare does not accept the API token (secret {API_TOKEN_SECRET}): create a new one"
-                ))
-            }
-            Err(ApiError::NotFound) => {
-                trouble = Some(format!(
-                    "Cloudflare knows no tunnel {} in account {}: was it deleted?",
-                    tunnel.id, tunnel.account
-                ))
-            }
-            Err(e) => trouble = Some(e.to_string()),
-        }
-        if trouble.is_none() {
-            match api.zone(&hostname) {
-                Ok(Some(zone)) => plan.zone = Some(zone),
-                Ok(None) | Err(ApiError::Forbidden) => {
-                    missing.push(format!("Zone → DNS → Edit for the zone of {hostname}"))
-                }
-                Err(e) => trouble = Some(e.to_string()),
-            }
-        }
-        if let Some(why) = trouble {
-            plan.step("credentials", Action::Stop, why);
-            return plan;
-        }
-        if !missing.is_empty() {
-            plan.wants = Some(Want::ApiToken);
-            plan.step(
-                "credentials",
-                Action::Stop,
-                format!(
-                    "the API token lacks: {} — add {} to the token (secret {API_TOKEN_SECRET})",
-                    missing.join(" and "),
-                    if missing.len() == 1 { "it" } else { "them" }
-                ),
-            );
-            return plan;
-        }
-        let zone = plan.zone.clone().unwrap_or_default();
-        plan.step("credentials", Action::Ok, format!("the API token may edit the tunnel and the DNS of {}", zone.1));
-
-        // can the host serve every rule of the tunnel? A rule that reaches a container by name cannot
-        let rules = match tunnel.local_config() {
-            Some(path) => Ok(cloudflare::local_ingress(&host.read_to_string(Path::new(path)).unwrap_or_default())),
-            None => api.configuration(&tunnel).map(|c| c["ingress"].as_array().cloned().unwrap_or_default()),
-        };
-        let rules = match rules {
-            Ok(rules) => rules,
-            Err(e) => {
-                plan.step("ingress", Action::Stop, format!("the tunnel's configuration cannot be read: {e}"));
-                return plan;
-            }
-        };
-        let bound = cloudflare::container_rules(&rules, &hostname);
-        if !bound.is_empty() {
-            return plan_own(host, &docker, plan, &api, &rules, &bound);
-        }
-
-        // 3. the connector as a service of the host
-        let unit = host.read_to_string(Path::new(cloudflare::UNIT)).unwrap_or_default();
-        let serves_this = match tunnel.local_config() {
-            Some(_) => !unit.is_empty(),
-            None => cloudflare::unit_token(host.as_ref(), &unit)
-                .as_deref()
-                .and_then(cloudflare::decode_token)
-                .is_some_and(|(_, id)| id == tunnel.id),
-        };
-        if !connector_step(host, &mut plan, serves_this) {
-            return plan;
-        }
-
-        // 4. a container that serves the same tunnel
-        for connector in cloudflare::connectors(&docker) {
-            let same =
-                connector.token.as_deref().and_then(cloudflare::decode_token).is_some_and(|(_, id)| id == tunnel.id);
-            if !same || (!connector.running && connector.restart == "no") {
-                continue;
-            }
-            match &connector.orchestrator {
-                // it would be brought back: said, never stopped
-                Some(how) => plan.step("container", Action::Note, format!("{} also serves this tunnel and is managed by {how} — moi does not stop it; `moi ssh status` shows the second connector until it is gone", connector.name)),
-                None => {
-                    let boot = connector.compose_dir.as_ref().map(|dir| format!("; its stack {dir} is left out of moi's boot.compose_up from now on, and its compose file is renamed `.pre-moi` so that no other `docker compose up` starts it")).unwrap_or_default();
-                    plan.step("container", Action::Change, format!("stop {} and set its restart policy to `no` (was `{}`){boot}. Nothing is deleted", connector.name, connector.restart));
-                    plan.retire.push(connector);
-                }
-            }
-        }
-
-        // 5. the ingress rule
-        let merged = match tunnel.local_config() {
-            Some(path) => {
-                let yaml = host.read_to_string(Path::new(path)).unwrap_or_default();
-                let (new, merge) = cloudflare::local_config_with(&yaml, &hostname, cloudflare::SERVICE);
-                if merge != Merge::Unchanged {
-                    plan.local_config = Some(new);
-                }
-                Ok(merge)
-            }
-            None => api.configuration(&tunnel).map(|config| {
-                let rules = config["ingress"].as_array().cloned().unwrap_or_default();
-                let (new, merge) = cloudflare::merge_ingress(&rules, &hostname, cloudflare::SERVICE);
-                if merge != Merge::Unchanged {
-                    plan.ingress = Some(new);
-                }
-                merge
-            }),
-        };
-        match merged {
-            Ok(Merge::Unchanged) => plan.step("ingress", Action::Adopt, format!("{hostname} → {} is there already: adopted, unchanged", cloudflare::SERVICE)),
-            Ok(Merge::Service(old)) => plan.step("ingress", Action::Change, format!("{hostname} exists: adopted, its service changes from {old} to {} (every other rule stays as it is)", cloudflare::SERVICE)),
-            Ok(Merge::Added) => plan.step("ingress", Action::Change, format!("add {hostname} → {} (every other rule stays, the catch-all stays last)", cloudflare::SERVICE)),
-            Err(e) => {
-                plan.step("ingress", Action::Stop, format!("the tunnel's configuration cannot be read: {e}"));
-                return plan;
-            }
-        }
-
-        // 6. DNS
-        match api.dns_records(&zone.0, &hostname).map(|records| cloudflare::dns_action(&records, &tunnel.target())) {
-            Ok(Dns::Adopt) => plan.step(
-                "dns",
-                Action::Adopt,
-                format!("CNAME {hostname} → {} is there already: adopted", tunnel.target()),
-            ),
-            Ok(Dns::Create) => {
-                plan.create_dns = true;
-                plan.step("dns", Action::Change, format!("create a proxied CNAME {hostname} → {}", tunnel.target()));
-            }
-            Ok(Dns::Elsewhere(what)) => {
-                plan.step("dns", Action::Stop, format!("{hostname} already points somewhere else ({what}). moi does not overwrite DNS it did not create: remove that record or choose another name"));
-                return plan;
-            }
-            Err(e) => {
-                plan.step("dns", Action::Stop, format!("the DNS records of {} cannot be read: {e}", zone.1));
-                return plan;
-            }
-        }
-
-        // 7–10
-        sshd_step(host.as_ref(), &mut plan);
-        browser_step(host.as_ref(), &mut plan, &api, &tunnel.account);
-        plan.step("verify", Action::Note, format!("afterwards: an SSH handshake through https://{hostname}/"));
-        records_step(&mut plan);
-        plan
-    }
-}
-
-/// The plan when the server's tunnel must stay with its container: SSH on a tunnel of moi's
-/// (created, or adopted from an earlier `up`), the host's connector for it alone, the SSH rule moved
-/// over and the hostname's DNS pointed at it. The server's tunnel, its container and its other rules
-/// stay as they are.
-fn plan_own(
-    host: &Arc<dyn Host>,
-    docker: &Docker,
-    mut plan: Plan,
-    api: &Api,
-    rules: &[Value],
-    bound: &[String],
-) -> Plan {
-    let hostname = plan.settings.hostname.clone();
-    let Some(shared) = plan.tunnel.clone() else { return plan };
-    let zone = plan.zone.clone().unwrap_or_default();
-    let name = cloudflare::own_tunnel_name(&hostname);
-    if plan.settings.tunnel_token.is_some() {
-        plan.step("tunnel", Action::Stop, format!(
-            "the tunnel in secret {TUNNEL_TOKEN_SECRET} has rules that reach containers by name ({}), which a connector on the host cannot serve. Remove that secret and run `moi ssh up` again: moi then gives SSH a tunnel of its own and leaves that one as it is",
-            bound.join(", ")
-        ));
-        return plan;
-    }
-    let id = match api.find_tunnel(&shared.account, &name) {
-        Ok(id) => id,
-        Err(e) => {
-            plan.step("own tunnel", Action::Stop, format!("the account's tunnels cannot be listed: {e}"));
-            return plan;
-        }
-    };
-    let why = format!(
-        "the rules of {} reach containers by name ({}), which only a connector inside Docker resolves",
-        shared.id,
-        bound.join(", ")
-    );
-    match &id {
-        Some(id) => plan.step("own tunnel", Action::Adopt, format!("{name} ({id}) carries SSH alone: adopted ({why})")),
+            format!("{name} ({}) carries SSH to this server and nothing else", tunnel.id),
+        ),
         None => plan.step(
-            "own tunnel",
+            "tunnel",
             Action::Change,
-            format!("create {name}, a tunnel for SSH alone: {why}. That tunnel, its other rules and its container stay as they are"),
+            format!("create {name}, a tunnel that carries SSH to this server and nothing else"),
         ),
     }
-    let own_tunnel = |id: &str| Tunnel {
-        account: shared.account.clone(),
-        id: id.to_string(),
-        token: None,
-        source: cloudflare::Source::Config,
-    };
 
-    // 3. the connector, for the own tunnel
-    let unit = host.read_to_string(Path::new(cloudflare::UNIT)).unwrap_or_default();
-    let serves_this = id.as_deref().is_some_and(|id| {
-        cloudflare::unit_token(host.as_ref(), &unit)
-            .as_deref()
-            .and_then(cloudflare::decode_token)
-            .is_some_and(|(_, t)| t == id)
-    });
-    if !connector_step(host, &mut plan, serves_this) {
+    // 3. the connector as a service of the host
+    if !connector_step(host, state, &mut plan) {
         return plan;
     }
 
-    // 4. the container keeps the server's tunnel
-    for connector in cloudflare::connectors(docker) {
-        let same = connector.token.as_deref().and_then(cloudflare::decode_token).is_some_and(|(_, t)| t == shared.id);
-        if same && (connector.running || connector.restart != "no") {
-            plan.step(
-                "container",
-                Action::Note,
-                format!("{} keeps serving {} and its other rules: it stays as it is", connector.name, shared.id),
-            );
-        }
-    }
-
-    // 5. the ingress: the rule on the own tunnel, and off the server's
-    let own_rules = id
-        .as_deref()
-        .and_then(|id| api.configuration(&own_tunnel(id)).ok())
+    // 4. the ingress: the SSH rule and the catch-all
+    let rules = own
+        .as_ref()
+        .and_then(|tunnel| api.configuration(tunnel).ok())
         .and_then(|c| c["ingress"].as_array().cloned())
         .unwrap_or_default();
-    let (merged, merge) = cloudflare::merge_ingress(&own_rules, &hostname, cloudflare::SERVICE);
+    let (merged, merge) = cloudflare::merge_ingress(&rules, &hostname, cloudflare::SERVICE);
     if merge == Merge::Unchanged {
-        plan.step("ingress", Action::Adopt, format!("{name}: {hostname} → {} is there already", cloudflare::SERVICE));
+        plan.step("ingress", Action::Ok, format!("{hostname} → {}", cloudflare::SERVICE));
     } else {
         plan.ingress = Some(merged);
-        plan.step(
-            "ingress",
-            Action::Change,
-            format!("{name}: {hostname} → {}, then the catch-all", cloudflare::SERVICE),
-        );
-    }
-    let mut remove_rule = false;
-    if let Some(rule) = rules.iter().find(|r| r["hostname"] == hostname.as_str()) {
-        match shared.local_config() {
-            Some(path) => plan.step(
-                "ingress",
-                Action::Note,
-                format!("{path} keeps its rule for {hostname}, which nothing reaches once DNS points at {name}: take it out when convenient"),
-            ),
-            None => {
-                remove_rule = true;
-                plan.step(
-                    "ingress",
-                    Action::Change,
-                    format!(
-                        "remove the rule {hostname} → {} from {} once DNS points at {name} (every other rule stays)",
-                        rule["service"].as_str().unwrap_or_default(),
-                        shared.id
-                    ),
-                );
-            }
-        }
+        plan.step("ingress", Action::Change, format!("{hostname} → {}, then the catch-all", cloudflare::SERVICE));
     }
 
-    // 6. DNS: at the own tunnel
-    let records = match api.dns_records(&zone.0, &hostname) {
+    // 5. DNS: the name is this tunnel's
+    let records = match api.dns_records(&zone_id, &hostname) {
         Ok(records) => records,
         Err(e) => {
-            plan.step("dns", Action::Stop, format!("the DNS records of {} cannot be read: {e}", zone.1));
+            plan.step("dns", Action::Stop, format!("the DNS records of {zone_name} cannot be read: {e}"));
             return plan;
         }
     };
-    let cname_to = |target: &str| {
-        records
-            .iter()
-            .find(|r| r["type"] == "CNAME" && r["content"].as_str().unwrap_or_default().trim_end_matches('.') == target)
-    };
-    let mut repoint = None;
-    if let Some(id) = id.as_deref()
-        && cname_to(&own_tunnel(id).target()).is_some()
-    {
-        plan.step("dns", Action::Adopt, format!("CNAME {hostname} → {name} is there already: adopted"));
-    } else if let Some(record) = cname_to(&shared.target()) {
-        repoint = Some(record["id"].as_str().unwrap_or_default().to_string());
-        plan.step("dns", Action::Change, format!("point CNAME {hostname} from {} to {name}", shared.target()));
-    } else if records.is_empty() {
-        plan.create_dns = true;
-        plan.step("dns", Action::Change, format!("create a proxied CNAME {hostname} → {name}"));
-    } else {
-        let what: Vec<String> = records
-            .iter()
-            .map(|r| {
-                format!("{} {}", r["type"].as_str().unwrap_or_default(), r["content"].as_str().unwrap_or_default())
-            })
-            .collect();
-        plan.step("dns", Action::Stop, format!("{hostname} already points somewhere else ({}). moi does not overwrite DNS it did not create: remove that record or choose another name", what.join(", ")));
-        return plan;
+    plan.in_use = !records.is_empty();
+    let target = |r: &Value| text(&r["content"]).trim_end_matches('.').to_string();
+    match records.as_slice() {
+        [] => {
+            plan.create_dns = true;
+            plan.step("dns", Action::Change, format!("create a proxied CNAME {hostname} → {name}"));
+        }
+        [record] if record["type"] == "CNAME" && own.as_ref().is_some_and(|t| t.target() == target(record)) => {
+            plan.step("dns", Action::Ok, format!("CNAME {hostname} → {name}"));
+        }
+        [record] if record["type"] == "CNAME" => {
+            let was = target(record);
+            plan.step("dns", Action::Change, format!("point CNAME {hostname} from {was} to {name}"));
+            // a tunnel of the server's that carried SSH until now keeps everything but that rule
+            if let Some(id) = was.strip_suffix(".cfargotunnel.com") {
+                let other = Tunnel { account: plan.account.clone(), id: id.to_string() };
+                let rule = api.configuration(&other).ok().and_then(|c| {
+                    c["ingress"].as_array().into_iter().flatten().find(|r| r["hostname"] == hostname.as_str()).cloned()
+                });
+                if let Some(rule) = rule {
+                    plan.remove_rule = Some(other.id.clone());
+                    plan.step(
+                        "ingress",
+                        Action::Change,
+                        format!(
+                            "take the rule {hostname} → {} off the tunnel {}, once the name is on {name} (its other rules and its connector stay as they are)",
+                            text(&rule["service"]),
+                            other.id
+                        ),
+                    );
+                }
+            }
+            plan.repoint = Some((text(&record["id"]), was));
+        }
+        records => {
+            let what: Vec<String> =
+                records.iter().map(|r| format!("{} {}", text(&r["type"]), text(&r["content"]))).collect();
+            plan.step("dns", Action::Stop, format!("{hostname} has records that cannot become a tunnel's name ({}): remove them or choose another name", what.join(", ")));
+            return plan;
+        }
     }
-    plan.own = Some(Own { name, id, shared, remove_rule, repoint });
+
+    // 6. a connector of the server's that an earlier `up` stopped serves its tunnel again
+    let records = apply::active(host.as_ref(), state);
+    let started: Vec<&str> = records.iter().flat_map(|(_, r)| r.restarted.iter().map(|c| c.id.as_str())).collect();
+    for (_, record) in &records {
+        for stopped in record.retired.iter().filter(|c| !started.contains(&c.id.as_str())).cloned() {
+            let files = if stopped.compose_moved.is_empty() {
+                String::new()
+            } else {
+                format!("; {} named back from `.pre-moi`", stopped.compose_moved.join(", "))
+            };
+            plan.step(
+                "container",
+                Action::Change,
+                format!("start {} again with its restart policy `{}`{files}: moi stopped it, and the server's tunnel is its to serve", stopped.name, stopped.restart),
+            );
+            plan.restart.push(stopped);
+        }
+    }
 
     // 7–10
     sshd_step(host.as_ref(), &mut plan);
-    let account = plan.own.as_ref().map(|o| o.shared.account.clone()).unwrap_or_default();
-    browser_step(host.as_ref(), &mut plan, api, &account);
+    let account = plan.account.clone();
+    browser_step(host.as_ref(), &mut plan, &api, &account);
     plan.step("verify", Action::Note, format!("afterwards: an SSH handshake through https://{hostname}/"));
     records_step(&mut plan);
     plan
 }
 
-/// Step 3: the connector as a service of the host, for the tunnel the unit should serve
-/// (`serves_this`: the unit there serves it already). False when the plan stops here.
-fn connector_step(host: &Arc<dyn Host>, plan: &mut Plan, serves_this: bool) -> bool {
+/// Step 3: the connector as a service of the host, running moi's tunnel. False when the plan stops here.
+fn connector_step(host: &Arc<dyn Host>, state: &StateDir, plan: &mut Plan) -> bool {
     let have = |tool: &str| {
         ["/usr/bin", "/usr/local/bin", "/usr/sbin", "/bin"].iter().any(|dir| host.exists(&Path::new(dir).join(tool)))
     };
+    let name = plan.name.clone();
     let mut todo: Vec<String> = Vec::new();
     if !have("cloudflared") {
         if !have("apt-get") {
@@ -1086,17 +811,33 @@ fn connector_step(host: &Arc<dyn Host>, plan: &mut Plan, serves_this: bool) -> b
                 .to_string(),
         );
     }
+    let unit = host.read_to_string(Path::new(cloudflare::UNIT)).unwrap_or_default();
+    let runs =
+        cloudflare::unit_token(host.as_ref(), &unit).as_deref().and_then(cloudflare::decode_token).map(|(_, id)| id);
+    let serves_this = runs.is_some() && runs == plan.tunnel;
     let active = serves_this
         && host
             .run(&Cmd::new("systemctl").args(["is-active", "--quiet", "cloudflared.service"]))
             .is_ok_and(|o| o.status == 0);
-    if !active {
-        plan.install_service = true;
-        todo.push(if serves_this {
-            "start cloudflared.service".to_string()
-        } else {
-            "`cloudflared service install` (its own unit, started at boot)".to_string()
-        });
+    if unit.is_empty() {
+        plan.service = Service::Install;
+        todo.push("`cloudflared service install` (its own unit, started at boot)".to_string());
+    } else if !serves_this {
+        let other = runs.map(|id| format!(" ({id})")).unwrap_or_default();
+        // one unit, one tunnel: only a unit moi installed is moi's to give another tunnel
+        if !apply::active(host.as_ref(), state).iter().any(|(_, record)| record.service_installed) {
+            plan.step(
+                "connector",
+                Action::Stop,
+                format!("cloudflared.service on this host runs another tunnel{other}, and moi did not install it: it is the server's and stays as it is. cloudflared keeps one such unit, and SSH's tunnel needs it: run that tunnel's connector in a container instead, `cloudflared service uninstall`, then `moi ssh up` again"),
+            );
+            return false;
+        }
+        plan.service = Service::Move;
+        todo.push(format!("cloudflared.service, which moi installed for the server's tunnel{other}, runs {name} instead (`cloudflared service uninstall`, then `install`)"));
+    } else if !active {
+        plan.service = Service::Start;
+        todo.push("start cloudflared.service".to_string());
     }
     if host.read_to_string(Path::new(cloudflare::DROP_IN)).ok().as_deref()
         != Some(drop_in(&plan.settings.metrics).as_str())
@@ -1108,7 +849,7 @@ fn connector_step(host: &Arc<dyn Host>, plan: &mut Plan, serves_this: bool) -> b
         plan.step(
             "connector",
             Action::Ok,
-            format!("cloudflared.service runs this tunnel on the host, metrics on {}", plan.settings.metrics),
+            format!("cloudflared.service runs {name} on the host, metrics on {}", plan.settings.metrics),
         );
     } else {
         plan.step("connector", Action::Change, format!("{}; then wait for an edge connection", todo.join("; ")));
@@ -1118,15 +859,10 @@ fn connector_step(host: &Arc<dyn Host>, plan: &mut Plan, serves_this: bool) -> b
 
 /// The plan as people read it.
 pub fn render(plan: &Plan) -> String {
-    let mut out = format!(
-        "moi ssh up — {} ({})\n",
-        plan.settings.hostname,
-        if plan.settings.provider == SshProvider::None { "provider none" } else { "Cloudflare Tunnel" }
-    );
+    let mut out = format!("moi ssh up — {} (Cloudflare Tunnel)\n", plan.settings.hostname);
     for step in &plan.steps {
         let mark = match step.action {
             Action::Ok => "ok    ",
-            Action::Adopt => "adopt ",
             Action::Change => "change",
             Action::Note => "note  ",
             Action::Stop => "STOP  ",
@@ -1382,13 +1118,10 @@ pub fn authorized_keys(host: &dyn Host, user: &str) -> Vec<(String, String)> {
 pub struct Status {
     pub hostname: String,
     pub alias: String,
-    pub provider: SshProvider,
     /// The tunnel's health: the check's message, with the public handshake.
     pub up: bool,
     pub message: String,
     pub connector_version: Option<String>,
-    /// Containers that connect the same tunnel besides the host's service.
-    pub other_connectors: Vec<String>,
     /// The ingress rule's service, when Cloudflare could be asked.
     pub ingress: Option<String>,
     pub dns: Option<String>,
@@ -1399,64 +1132,48 @@ pub struct Status {
 }
 
 pub fn status(host: &Arc<dyn Host>, settings: &Settings, awaiting_confirmation: bool) -> Status {
-    let docker = Docker::new(Arc::clone(host));
+    let (up, message) = health(host, settings, true);
     let mut status = Status {
         hostname: settings.hostname.clone(),
         alias: settings.alias.clone(),
-        provider: settings.provider,
-        up: true,
-        message: "provider `none`: nothing of moi's is in the path".to_string(),
-        connector_version: None,
-        other_connectors: Vec::new(),
+        up,
+        message,
+        connector_version: host
+            .run(&Cmd::new("cloudflared").arg("--version"))
+            .ok()
+            .filter(|o| o.status == 0)
+            .map(|o| o.stdout_str().trim().to_string()),
         ingress: None,
         dns: None,
         sshd: sshd_findings(host.as_ref()).unwrap_or_default(),
         keys: authorized_keys(host.as_ref(), &settings.user),
         awaiting_confirmation,
     };
-    (status.up, status.message) = provider(settings.provider).status(host, settings, true);
-    if settings.provider == SshProvider::None {
-        return status;
-    }
-    status.connector_version = host
-        .run(&Cmd::new("cloudflared").arg("--version"))
-        .ok()
-        .filter(|o| o.status == 0)
-        .map(|o| o.stdout_str().trim().to_string());
-    if let Ok(tunnel) = cloudflare::discover(host.as_ref(), &docker, settings.tunnel_token.as_ref()) {
-        status.other_connectors = cloudflare::connectors(&docker)
-            .into_iter()
-            .filter(|c| {
-                c.running
-                    && c.token.as_deref().and_then(cloudflare::decode_token).is_some_and(|(_, id)| id == tunnel.id)
-            })
-            .map(|c| c.name)
-            .collect();
-        if let Some(token) = settings.api_token.clone() {
-            let api = Api::new(host, token);
-            let rules = match tunnel.local_config() {
-                Some(path) => {
-                    Some(cloudflare::local_ingress(&host.read_to_string(Path::new(path)).unwrap_or_default()))
-                }
-                None => api.configuration(&tunnel).ok().map(|c| c["ingress"].as_array().cloned().unwrap_or_default()),
-            };
-            status.ingress = rules.map(|rules| {
-                rules.iter().find(|r| r["hostname"] == settings.hostname.as_str()).map_or_else(
+    // the tunnel the host's connector runs, as Cloudflare has it
+    let unit = host.read_to_string(Path::new(cloudflare::UNIT)).unwrap_or_default();
+    let tunnel = cloudflare::unit_token(host.as_ref(), &unit)
+        .as_deref()
+        .and_then(cloudflare::decode_token)
+        .map(|(account, id)| Tunnel { account, id });
+    if let (Some(tunnel), Some(token)) = (tunnel, settings.api_token.clone()) {
+        let api = Api::new(host, token);
+        status.ingress = api.configuration(&tunnel).ok().map(|config| {
+            config["ingress"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|r| r["hostname"] == settings.hostname.as_str())
+                .map_or_else(
                     || "no rule for this name".to_string(),
                     |r| r["service"].as_str().unwrap_or_default().to_string(),
                 )
-            });
-            status.dns = api
-                .zone(&settings.hostname)
-                .ok()
-                .flatten()
-                .and_then(|zone| api.dns_records(&zone.0, &settings.hostname).ok())
-                .map(|records| match cloudflare::dns_action(&records, &tunnel.target()) {
-                    Dns::Adopt => format!("CNAME → {}", tunnel.target()),
-                    Dns::Create => "no record".to_string(),
-                    Dns::Elsewhere(what) => format!("points elsewhere: {what}"),
-                });
-        }
+        });
+        status.dns = api
+            .zone(&settings.hostname)
+            .ok()
+            .flatten()
+            .and_then(|zone| api.dns_records(&zone.0, &settings.hostname).ok())
+            .map(|records| cloudflare::dns_state(&records, &tunnel.target()));
     }
     status
 }
@@ -1471,9 +1188,6 @@ pub fn render_status(status: &Status) -> String {
     );
     if let Some(version) = &status.connector_version {
         out.push_str(&format!("  connector  {version}\n"));
-    }
-    for name in &status.other_connectors {
-        out.push_str(&format!("  ⚠ container {name} still connects the same tunnel: stop it where it is managed\n"));
     }
     if let Some(ingress) = &status.ingress {
         out.push_str(&format!("  ingress    {} → {ingress}\n", status.hostname));

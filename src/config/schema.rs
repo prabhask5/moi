@@ -1246,21 +1246,10 @@ impl Devbox {
     }
 }
 
-/// How the server is reached from outside (ARCHITECTURE.md § SSH).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SshProvider {
-    /// A Cloudflare Tunnel connector on the host.
-    Cloudflare,
-    /// The server is reachable already: only checks, records and the client command.
-    None,
-}
-
 /// SSH from anywhere (ARCHITECTURE.md § SSH): on when the section is present; written by `moi ssh up`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Ssh {
     pub enabled: bool,
-    pub provider: SshProvider,
     /// The public name the tunnel answers SSH on.
     pub hostname: Option<String>,
     /// What `ssh <alias>` is on a computer; default `server.name`.
@@ -1268,7 +1257,6 @@ pub struct Ssh {
     /// The login the printed command uses.
     pub user: Option<String>,
     pub api_token: Option<Secret>,
-    pub tunnel_token: Option<Secret>,
     /// Where cloudflared's metrics listen (moi's drop-in adds it).
     pub metrics: String,
     /// Push monitor of the `ssh` check; `None` for none.
@@ -1285,15 +1273,6 @@ pub const SSH_MONITOR: &str = "SSH tunnel";
 impl Ssh {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, used: &mut MonitorNames) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
-        let provider = match t.string(cx, "provider") {
-            None => SshProvider::Cloudflare,
-            Some(s) if s.value == "cloudflare" => SshProvider::Cloudflare,
-            Some(s) if s.value == "none" => SshProvider::None,
-            Some(s) => {
-                cx.err(&s.span, &t.key("provider"), "must be \"cloudflare\" or \"none\"");
-                SshProvider::Cloudflare
-            }
-        };
         let hostname = t.checked(cx, "hostname", |s| {
             let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
             if s.contains('.') && s.split('.').all(label) {
@@ -1308,23 +1287,12 @@ impl Ssh {
         } else {
             enabled.then(|| SSH_MONITOR.to_string())
         };
-        // written by `moi ssh up` before 0.2, when the computer's client was devbox's; read so that
-        // such a file still loads
-        if let Some(old) = t.string(cx, "client_release") {
-            cx.warn(
-                &old.span,
-                &t.key("client_release"),
-                "no longer used: computers connect with Cloudflare's cloudflared (`moi ssh connect`); delete this line",
-            );
-        }
         let this = Self {
             enabled,
-            provider,
             hostname,
             alias: t.string_opt(cx, "alias"),
             user: t.string_opt(cx, "user"),
             api_token: t.secret(cx, "api_token", true),
-            tunnel_token: t.secret(cx, "tunnel_token", true),
             metrics: t
                 .checked(cx, "metrics", |s| match s.rsplit_once(':') {
                     Some((host, port)) if !host.is_empty() && port.parse::<u16>().is_ok() => Ok(()),

@@ -38,8 +38,6 @@ pub struct Facts {
     pub tokens: BTreeSet<String>,
     /// Kuma docker hosts that are this machine's Docker.
     pub local_docker_hosts: BTreeSet<i64>,
-    /// Containers moi retired, and the monitor of moi's that replaces them.
-    pub retired: BTreeMap<String, String>,
     pub now: i64,
     pub orphan_after: i64,
 }
@@ -150,13 +148,6 @@ pub fn gather(host: &dyn Host, config: &Config, docker: &Docker, state: &StateDi
             facts.local_docker_hosts.insert(h.id);
         }
     }
-    // the connector container `moi ssh up` stopped: what replaces it is the ssh check's monitor
-    let replacement = config.ssh.monitor.clone().unwrap_or_else(|| crate::config::SSH_MONITOR.to_string());
-    for (_, record) in crate::ssh::apply::active(host, state) {
-        for retired in &record.retired {
-            facts.retired.insert(retired.name.clone(), replacement.clone());
-        }
-    }
     facts
 }
 
@@ -197,16 +188,10 @@ pub fn judge(host: &dyn Host, m: &KumaMonitor, facts: &Facts) -> Option<String> 
             if !m.docker_host.is_some_and(|h| facts.local_docker_hosts.contains(&h)) {
                 return None;
             }
-            if let Some(by) = facts.retired.get(container) {
-                return Some(format!("orphan (replaced by {by}): container {container} was retired by `moi ssh up`"));
-            }
             (!facts.containers.contains(container)).then(|| format!("orphan: container {container} does not exist"))
         }
         "http" | "keyword" | "json-query" | "port" | "ping" => {
             let (name, port) = target(m)?;
-            if let Some(by) = facts.retired.get(&name) {
-                return Some(format!("orphan (replaced by {by}): container {name} was retired by `moi ssh up`"));
-            }
             let addresses: Vec<IpAddr> = if let Ok(ip) = name.parse::<IpAddr>() {
                 vec![ip]
             } else if name == "localhost" {

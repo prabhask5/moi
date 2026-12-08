@@ -319,7 +319,6 @@ pub fn howto(key: &str) -> Option<String> {
     const R2_KEYS: &str = "Cloudflare dashboard → R2 Object Storage → Manage API tokens (API → Manage API tokens) → Create API token, with Permissions: Object Read & Write, Specify bucket(s): only the bucket this is for. It shows the Access Key ID and the Secret Access Key once.";
     let text = match key {
         "ssh.api_token" => crate::ssh::TOKEN_HOWTO.trim_end().to_string(),
-        "ssh.tunnel_token" => crate::ssh::TUNNEL_HOWTO.to_string(),
         "monitors.kuma.username" | "monitors.kuma.password" => {
             "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.".to_string()
         }

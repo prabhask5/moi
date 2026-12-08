@@ -54,7 +54,7 @@ if [ -z "$up" ]; then cat "$work/bridge.log"; echo "the WebSocket origin did not
 # ---- moi on the server
 sudo install -m 755 "$moi" /usr/local/bin/moi
 sudo mkdir -p /etc/moi
-printf '[server]\nname = "e2e"\n\n[ssh]\nprovider = "none"\nhostname = "%s"\nuser = "%s"\n' "$name" "$me" | sudo tee /etc/moi/moi.toml
+printf '[server]\nname = "e2e"\n\n[ssh]\nhostname = "%s"\nuser = "%s"\n' "$name" "$me" | sudo tee /etc/moi/moi.toml
 sudo moi config check > /dev/null
 
 # moi's own look from outside, through a real TLS handshake and a WebSocket server it has never met

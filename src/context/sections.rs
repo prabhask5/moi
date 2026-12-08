@@ -874,13 +874,9 @@ fn ssh_access(doc: &mut Doc<'_>) {
     let (Some(hostname), Some(alias)) = (access["hostname"].as_str(), access["alias"].as_str()) else { return };
     doc.heading(3, "SSH access");
     let user = access["user"].as_str().unwrap_or("root");
-    let via = if access["provider"] == "none" {
-        format!("`{hostname}` (reachable as it is; moi set up nothing in the path)")
-    } else {
-        format!(
-            "`{hostname}`: a Cloudflare Tunnel whose connector runs on the host as `cloudflared.service` and hands connections to sshd on port 22 — independent of Docker and the reverse proxy"
-        )
-    };
+    let via = format!(
+        "`{hostname}`: a Cloudflare Tunnel of its own, whose connector runs on the host as `cloudflared.service` and hands connections to sshd on port 22 — independent of Docker and the reverse proxy"
+    );
     doc.line(format!(
         "- **This server:** `ssh {alias}` (user `{user}`) from a computer set up with `moi ssh connect`, via {via}."
     ));

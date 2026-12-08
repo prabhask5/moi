@@ -368,7 +368,7 @@ pub struct DevboxUpArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum SshCommand {
-    /// Set up or adopt the tunnel path (idempotent)
+    /// Set up SSH's own tunnel, its connector and its name (idempotent)
     Up {
         /// The public host name that answers SSH (default: `[ssh] hostname`)
         #[arg(long)]
@@ -397,9 +397,9 @@ pub enum SshCommand {
     },
     /// Keep a change made over the tunnel
     Confirm,
-    /// Restore what `up` replaced
+    /// Remove what `up` made
     Down {
-        /// Print what would be restored without changing anything
+        /// Print what would be removed without changing anything
         #[arg(long)]
         dry_run: bool,
         /// Used by moi itself: undo this record (the rollback timer)
@@ -2867,16 +2867,16 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
     match command {
         SshCommand::Up { hostname, dry_run, yes, inner } => {
             let settings = ssh::settings(host.as_ref(), &loaded, hostname.as_deref())?;
-            let mut plan = ssh::provider(settings.provider).plan(&host, settings);
+            let mut plan = ssh::plan(&host, &state, settings);
             if asks {
-                plan = ssh::ask_for_what_is_wanted(&host, &cli.paths(), plan)?;
+                plan = ssh::ask_for_what_is_wanted(&host, &cli.paths(), &state, plan)?;
             }
             // the unit behind the rollback timer: the tunnel steps only, into the record it was given
             if let Some(archive) = inner {
                 if let Some(stop) = plan.stopped() {
                     return Err(Error::Usage(stop.text.clone()));
                 }
-                ssh::provider(plan.settings.provider).apply(&cx, &plan, archive).map_err(Error::Usage)?;
+                apply::apply(&cx, &plan, archive).map_err(Error::Usage)?;
                 return Ok(());
             }
             if cli.json && *dry_run {
@@ -2932,38 +2932,31 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 say(out, &format!("  {line}"));
             }
             // the proof: an SSH server answers behind the public name
-            let verified = if plan.tunnel.is_some() {
-                match apply::handshake(&host, &plan.settings.hostname) {
-                    Ok(ms) => {
-                        say(
-                            out,
-                            &format!("  ✓ an SSH server answers at https://{}/ ({ms} ms)", plan.settings.hostname),
-                        );
-                        true
-                    }
-                    Err(e) if e.stage == "access" => {
-                        say(
-                            out,
-                            &format!(
-                                "  ✓ the tunnel answers at https://{}/, behind Cloudflare Access: `cloudflared access ssh` on your computer signs in first",
-                                plan.settings.hostname
-                            ),
-                        );
-                        true
-                    }
-                    Err(e) => {
-                        say(
-                            out,
-                            &format!(
-                                "  ✗ the public handshake failed ({}: {}). DNS may need a minute: `moi ssh status`; `moi ssh down` puts everything back",
-                                e.stage, e.error
-                            ),
-                        );
-                        false
-                    }
+            let verified = match apply::handshake(&host, &plan.settings.hostname) {
+                Ok(ms) => {
+                    say(out, &format!("  ✓ an SSH server answers at https://{}/ ({ms} ms)", plan.settings.hostname));
+                    true
                 }
-            } else {
-                true
+                Err(e) if e.stage == "access" => {
+                    say(
+                        out,
+                        &format!(
+                            "  ✓ the tunnel answers at https://{}/, behind Cloudflare Access: `cloudflared access ssh` on your computer signs in first",
+                            plan.settings.hostname
+                        ),
+                    );
+                    true
+                }
+                Err(e) => {
+                    say(
+                        out,
+                        &format!(
+                            "  ✗ the public handshake failed ({}: {}). DNS may need a minute: `moi ssh status`; `moi ssh down` removes what was made",
+                            e.stage, e.error
+                        ),
+                    );
+                    false
+                }
             };
             if waiting {
                 say(
@@ -3042,7 +3035,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 None => apply::active(host.as_ref(), &state).into_iter().map(|(dir, _)| dir).collect(),
             };
             if found.is_empty() {
-                say(out, "nothing to restore: `moi ssh up` has changed nothing on this server");
+                say(out, "nothing to remove: `moi ssh up` has made nothing on this server");
                 return Ok(());
             }
             let mut token = loaded
@@ -3054,19 +3047,17 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             let needs_token =
                 found.iter().filter_map(|dir| apply::load(host.as_ref(), dir)).any(|record| record.needs_token());
             if token.is_none() && needs_token && !*dry_run && rollback.is_none() {
-                let what = "the Cloudflare API token, to put back what `moi ssh up` changed there";
+                let what = "the Cloudflare API token, to remove what `moi ssh up` made there";
                 token = crate::secret::ask_and_store(host.as_ref(), &cli.paths(), ssh::API_TOKEN_SECRET, what)?;
             }
             let mut said = Vec::new();
             for archive in &found {
                 said.extend(
-                    ssh::provider(loaded.config.ssh.provider)
-                        .down(&cx, archive, token.clone(), *dry_run)
-                        .map_err(Error::Usage)?,
+                    apply::down(&cx, archive, token.clone(), *dry_run, rollback.is_some()).map_err(Error::Usage)?,
                 );
             }
             if cli.json {
-                print_json(out, &json!({ "ok": true, "dry_run": dry_run, "restored": said }));
+                print_json(out, &json!({ "ok": true, "dry_run": dry_run, "removed": said }));
             } else {
                 for line in &said {
                     say(out, &format!("  {line}"));

@@ -1,9 +1,9 @@
 moi ssh up — ssh.example.com (Cloudflare Tunnel)
-  ok      tunnel       FAKEtunn-0000-4000-8000-000000000001 of account FAKEaccount0000000000000000000001, found in [ssh] tunnel_token
-  ok      credentials  the API token may edit the tunnel and the DNS of example.com
+  ok      credentials  the API token may edit the account's tunnels and the DNS of example.com
+  change  tunnel       create moi-ssh-ssh.example.com, a tunnel that carries SSH to this server and nothing else
   change  connector    install cloudflared from Cloudflare's apt repository (signing key checked against the one moi knows); `cloudflared service install` (its own unit, started at boot); drop-in /etc/systemd/system/cloudflared.service.d/moi.conf (metrics on 127.0.0.1:20241); then wait for an edge connection
-  change  ingress      add ssh.example.com → ssh://localhost:22 (every other rule stays, the catch-all stays last)
-  change  dns          create a proxied CNAME ssh.example.com → FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com
+  change  ingress      ssh.example.com → ssh://localhost:22, then the catch-all
+  change  dns          create a proxied CNAME ssh.example.com → moi-ssh-ssh.example.com
   ok      sshd         public keys only, no root login with a password
   note    browser      Cloudflare lists no Access application in this account: either none guards ssh.example.com, or the API token lacks Account → Access: Apps and Policies → Edit (a token without it is shown an empty list). For a terminal in the browser, add that permission to the token in the Cloudflare dashboard (My Profile → API Tokens → the token → Edit; its value stays the same) or add an Access application for ssh.example.com, then `moi ssh up` again
   note    verify       afterwards: an SSH handshake through https://ssh.example.com/

@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """The few calls of Cloudflare's API that `moi ssh up` makes, for a machine that has no account:
-one tunnel with a remote configuration, one zone, DNS records. State is kept in memory and printed
-on request (GET /state), so the test can see what moi sent.
+one zone, DNS records, and tunnels created through the API, each with a remote configuration.
+TUNNEL is the id the first created tunnel gets. State is kept in memory and printed on request
+(GET /state), so the test can see what moi sent.
 
-    fake-cloudflare.py PORT ACCOUNT TUNNEL ZONE_NAME
+    fake-cloudflare.py PORT ACCOUNT TUNNEL ZONE_NAME TOKEN
 """
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
-PORT, ACCOUNT, TUNNEL, ZONE = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
-state = {"config": {"ingress": [{"service": "http_status:404"}]}, "records": [], "requests": []}
+PORT, ACCOUNT, TUNNEL, ZONE, TOKEN = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+state = {"tunnels": [], "config": None, "records": [], "requests": []}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -37,15 +38,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, state)
         if not self.headers.get("Authorization", "").startswith("Bearer "):
             return self.answer(401, error="no token")
-        if self.command == "GET" and path == tunnel:
-            return self.answer(200, {"id": TUNNEL, "name": "e2e"})
+        tunnels = f"/accounts/{ACCOUNT}/cfd_tunnel"
+        if path == tunnels and self.command == "POST":
+            state["tunnels"].append({"id": TUNNEL, "name": body["name"]})
+            return self.answer(200, state["tunnels"][-1])
+        if path == tunnels:
+            name = query.get("name", [""])[0]
+            return self.answer(200, [t for t in state["tunnels"] if t["name"] == name])
+        if not state["tunnels"] and path.startswith(tunnel):
+            return self.answer(404, error="no such tunnel")
+        if self.command == "GET" and path == tunnel + "/token":
+            return self.answer(200, TOKEN)
+        if self.command == "DELETE" and path in (tunnel, tunnel + "/connections"):
+            if path == tunnel:
+                state["tunnels"] = []
+            return self.answer(200, {})
         if path == tunnel + "/configurations":
             if self.command == "PUT":
                 state["config"] = body["config"]
             return self.answer(200, {"tunnel_id": TUNNEL, "config": state["config"]})
         if self.command == "GET" and path == "/zones":
             name = query.get("name", [""])[0]
-            return self.answer(200, [{"id": "zone1", "name": ZONE}] if name == ZONE else [])
+            return self.answer(200, [{"id": "zone1", "name": ZONE, "account": {"id": ACCOUNT}}] if name == ZONE else [])
         if path == "/zones/zone1/dns_records":
             if self.command == "POST":
                 record = dict(body, id=f"record{len(state['records']) + 1}")

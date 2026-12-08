@@ -1,4 +1,5 @@
-//! The `ssh` check: is the tunnel that `ssh <server>` comes in by connected (ARCHITECTURE.md § SSH). On when `[ssh]` is present with the `cloudflare` provider. The one thing it changes, when the daemon runs it: a connector container `moi ssh up` retired that is running again is stopped again.
+//! The `ssh` check: is the tunnel that `ssh <server>` comes in by connected (ARCHITECTURE.md § SSH). On when `[ssh]` is
+//! present. It never changes anything.
 
 use std::time::Duration;
 
@@ -37,25 +38,11 @@ impl Check for Ssh {
         let Some(settings) = crate::ssh::settings_of(cx.host.as_ref(), &cx.config) else {
             return Outcome::down("SSH tunnel down: [ssh] has no hostname");
         };
-        // a retired connector that is running again answers part of the connections from the wrong
-        // `localhost`: stopped again by the daemon, said in either case
-        let back = if cx.mode == Mode::Dry {
-            Vec::new()
-        } else {
-            crate::ssh::apply::stop_retired(cx.host.as_ref(), &cx.state, &cx.docker)
-        };
-        let retired_running = if cx.mode == Mode::Dry { retired_running(cx) } else { Vec::new() };
-        if !retired_running.is_empty() {
-            return Outcome::down(format!(
-                "SSH tunnel broken: the retired connector {} is running again and takes connections it cannot serve (the daemon stops it)",
-                retired_running.join(", ")
-            ));
-        }
         let now = host::unix_seconds(cx.host.now());
         let last = memory.values.get("probed_at").and_then(|v| v.parse::<i64>().ok());
         // a run by hand always looks all the way; the daemon's runs every quarter of an hour
         let probe = cx.mode == Mode::Dry || last.is_none_or(|at| now - at >= PROBE_EVERY);
-        let (up, mut message) = crate::ssh::provider(settings.provider).status(&cx.host, &settings, probe);
+        let (up, message) = crate::ssh::health(&cx.host, &settings, probe);
         if probe {
             memory.values.insert("probed_at".to_string(), now.to_string());
             // remembered, so that the runs in between keep saying what the last look found
@@ -66,33 +53,6 @@ impl Check for Ssh {
             // the connector is connected, but the last look from outside did not get through
             return Outcome::down(failed.clone());
         }
-        if !back.is_empty() {
-            message.push_str(&format!(
-                " [stopped the retired connector {} again: something had started it]",
-                back.join(", ")
-            ));
-        }
-        if up { Outcome::up(std::mem::take(&mut message)) } else { Outcome::down(message) }
+        if up { Outcome::up(message) } else { Outcome::down(message) }
     }
-}
-
-/// The retired connectors that run, without touching them (a run by hand).
-fn retired_running(cx: &Cx) -> Vec<String> {
-    let retired: Vec<crate::ssh::apply::Retired> = crate::ssh::apply::active(cx.host.as_ref(), &cx.state)
-        .into_iter()
-        .flat_map(|(_, record)| record.retired)
-        .collect();
-    if retired.is_empty() {
-        return Vec::new();
-    }
-    cx.docker
-        .containers(false)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|c| {
-            let name = c["Names"][0].as_str().unwrap_or_default().trim_start_matches('/');
-            let id = c["Id"].as_str().unwrap_or_default();
-            retired.iter().any(|r| r.id == id || r.name == name).then(|| name.to_string())
-        })
-        .collect()
 }

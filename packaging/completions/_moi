@@ -939,7 +939,7 @@ _arguments "${_arguments_options[@]}" : \
 '--rollback=[Used by moi itself\: undo this record (the rollback timer)]:DIR:_files' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--dry-run[Print what would be restored without changing anything]' \
+'--dry-run[Print what would be removed without changing anything]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -2917,12 +2917,12 @@ _moi__subcmd__help__subcmd__snapshot_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__ssh_commands] )) ||
 _moi__subcmd__help__subcmd__ssh_commands() {
     local commands; commands=(
-'up:Set up or adopt the tunnel path (idempotent)' \
+'up:Set up SSH'\''s own tunnel, its connector and its name (idempotent)' \
 'status:Connector, ingress, DNS, public handshake, keys' \
 'connect:Print the one command to run on a computer' \
 'authorize:Allow a computer'\''s key to log in' \
 'confirm:Keep a change made over the tunnel' \
-'down:Restore what \`up\` replaced' \
+'down:Remove what \`up\` made' \
     )
     _describe -t commands 'moi help ssh commands' commands "$@"
 }
@@ -3208,12 +3208,12 @@ _moi__subcmd__snapshot_commands() {
 (( $+functions[_moi__subcmd__ssh_commands] )) ||
 _moi__subcmd__ssh_commands() {
     local commands; commands=(
-'up:Set up or adopt the tunnel path (idempotent)' \
+'up:Set up SSH'\''s own tunnel, its connector and its name (idempotent)' \
 'status:Connector, ingress, DNS, public handshake, keys' \
 'connect:Print the one command to run on a computer' \
 'authorize:Allow a computer'\''s key to log in' \
 'confirm:Keep a change made over the tunnel' \
-'down:Restore what \`up\` replaced' \
+'down:Remove what \`up\` made' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi ssh commands' commands "$@"
@@ -3241,12 +3241,12 @@ _moi__subcmd__ssh__subcmd__down_commands() {
 (( $+functions[_moi__subcmd__ssh__subcmd__help_commands] )) ||
 _moi__subcmd__ssh__subcmd__help_commands() {
     local commands; commands=(
-'up:Set up or adopt the tunnel path (idempotent)' \
+'up:Set up SSH'\''s own tunnel, its connector and its name (idempotent)' \
 'status:Connector, ingress, DNS, public handshake, keys' \
 'connect:Print the one command to run on a computer' \
 'authorize:Allow a computer'\''s key to log in' \
 'confirm:Keep a change made over the tunnel' \
-'down:Restore what \`up\` replaced' \
+'down:Remove what \`up\` made' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi ssh help commands' commands "$@"

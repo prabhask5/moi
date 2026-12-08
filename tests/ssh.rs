@@ -13,12 +13,15 @@ use std::sync::Arc;
 use cestmoi::cli;
 use cestmoi::docker::Docker;
 use cestmoi::host::{FixtureHost, Host};
-use cestmoi::ssh::cloudflare::{self as cf, Dns, Merge, Source};
+use cestmoi::ssh::cloudflare::{self as cf, Merge};
 use cloudflare::FakeCloudflare;
 use serde_json::{Value, json};
 
 const HOSTNAME: &str = "ssh.example.com";
 const METRICS: &str = "127.0.0.1:20241";
+/// The tunnel the fake creates first: SSH's own.
+const OWN: &str = "FAKEtunn-moi0-4000-8000-000000000001";
+const OWN_NAME: &str = "moi-ssh-ssh.example.com";
 const CONNECTOR: &str = "54aff3c942f75987e7342d00d19fb4b4cf7af729799af8751599b3304cfc2ec5";
 const HOST_KEY: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEhostkeyFAKEhostkeyFAKEhostkeyFAKEhostkey0 root@server\n";
@@ -68,14 +71,10 @@ impl Server {
     }
 }
 
-/// A server with nothing on it but a tunnel token and an API token among its secrets, apt and sshd.
+/// A server with nothing on it but an API token among its secrets, apt and sshd.
 fn fresh(test: &str) -> Server {
     let s = Server::with(common::minimal().with_overlay(&common::scratch(test)).unwrap());
-    s.secrets(&format!(
-        "cloudflare_api_token = \"{}\"\ncloudflare_tunnel_token = \"{}\"\n",
-        cloudflare::API_TOKEN,
-        cloudflare::tunnel_token()
-    ));
+    s.secrets(&format!("cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN));
     for tool in ["/usr/bin/apt-get", "/usr/sbin/sshd"] {
         s.write(tool, "", 0o755);
     }
@@ -88,8 +87,8 @@ fn fresh(test: &str) -> Server {
     s
 }
 
-/// The cestmoi server: a cloudflared container of a plain Compose project connects the tunnel, whose
-/// ingress already has a rule for `ssh.example.com` and nothing else (as on the server, 2026-12-06).
+/// The cestmoi server: a cloudflared container of a plain Compose project connects the server's own
+/// tunnel, whose ingress has a rule for `ssh.example.com`, and the name points at that tunnel.
 fn cestmoi(test: &str) -> Server {
     let s = Server::with(
         FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&common::scratch(test)).unwrap(),
@@ -97,7 +96,8 @@ fn cestmoi(test: &str) -> Server {
     s.secrets(&format!("cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN));
     s.connector(|_| {});
     s.api.set_ingress(json!([
-        { "hostname": HOSTNAME, "service": "ssh://localhost:22" },
+        { "hostname": HOSTNAME, "service": "ssh://172.17.0.1:22" },
+        { "hostname": "status.example.com", "service": "http://uptime-kuma:3001" },
         { "service": "http_status:404" },
     ]));
     s.api.add_record("CNAME", HOSTNAME, &format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
@@ -105,18 +105,6 @@ fn cestmoi(test: &str) -> Server {
     s.write("/etc/ssh/ssh_host_ed25519_key.pub", HOST_KEY, 0o644);
     s.fixture.set_env("SUDO_USER", "prabhas");
     s.fixture.add_command("sshd -T", 0, "permitrootlogin no\npasswordauthentication no\n");
-    s
-}
-
-/// cestmoi whose tunnel also serves a site from a container by name: only the container's connector
-/// can serve that rule, so the tunnel stays with it.
-fn shared(test: &str) -> Server {
-    let s = cestmoi(test);
-    s.api.set_ingress(json!([
-        { "hostname": HOSTNAME, "service": "ssh://localhost:22" },
-        { "hostname": "status.example.com", "service": "http://uptime-kuma:3001" },
-        { "service": "http_status:404" },
-    ]));
     s
 }
 
@@ -162,7 +150,7 @@ fn the_ssh_rule_is_merged_by_hostname_and_nothing_else_moves() {
     assert_eq!((&merged[0], &merged[1]), (&rules[0], &rules[1]));
     assert_eq!(merged[2], json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" }));
     assert_eq!(merged[3], json!({ "service": "http_status:404" }));
-    // there already and right: adopted as it is
+    // there already and right: as it is
     assert_eq!(cf::merge_ingress(&merged, HOSTNAME, cf::SERVICE), (merged.clone(), Merge::Unchanged));
     // there with another origin: only its service changes, its other settings and its place stay
     let mut old = merged.clone();
@@ -184,112 +172,12 @@ fn the_ssh_rule_is_merged_by_hostname_and_nothing_else_moves() {
     );
 }
 
-#[test]
-fn a_locally_managed_config_keeps_every_line_but_the_rule() {
-    let yaml = "tunnel: abc\ncredentials-file: /etc/cloudflared/abc.json\n\ningress:\n  - hostname: status.example.com\n    service: http://localhost:3001\n  # everything else\n  - service: http_status:404\n";
-    assert_eq!(cf::local_ingress(yaml).len(), 2);
-    let (added, what) = cf::local_config_with(yaml, HOSTNAME, cf::SERVICE);
-    assert_eq!(what, Merge::Added);
-    assert_eq!(
-        added,
-        "tunnel: abc\ncredentials-file: /etc/cloudflared/abc.json\n\ningress:\n  - hostname: status.example.com\n    service: http://localhost:3001\n  # everything else\n  - hostname: ssh.example.com\n    service: ssh://localhost:22\n  - service: http_status:404\n"
-    );
-    assert_eq!(cf::local_config_with(&added, HOSTNAME, cf::SERVICE), (added.clone(), Merge::Unchanged));
-    let other = added.replace("ssh://localhost:22", "ssh://172.17.0.1:22");
-    let (back, what) = cf::local_config_with(&other, HOSTNAME, cf::SERVICE);
-    assert_eq!((back, what), (added, Merge::Service("ssh://172.17.0.1:22".to_string())));
-}
-
-#[test]
-fn dns_is_adopted_created_or_refused() {
-    let target = "t.cfargotunnel.com";
-    assert_eq!(cf::dns_action(&[], target), Dns::Create);
-    assert_eq!(cf::dns_action(&[json!({ "type": "CNAME", "content": "t.cfargotunnel.com" })], target), Dns::Adopt);
-    assert_eq!(
-        cf::dns_action(&[json!({ "type": "A", "content": "203.0.113.7" })], target),
-        Dns::Elsewhere("A 203.0.113.7".to_string())
-    );
-    assert_eq!(
-        cf::dns_action(&[json!({ "type": "CNAME", "content": "other.cfargotunnel.com" })], target),
-        Dns::Elsewhere("CNAME other.cfargotunnel.com".to_string())
-    );
-}
-
 // ------------------------------------------------------------------------------------------------ discovery
-
-#[test]
-fn the_tunnel_is_found_in_a_container_a_unit_a_local_config_or_the_secrets() {
-    let find = |s: &Server, configured: Option<&str>| {
-        let secret = configured.map(|t| cestmoi::config::Secret::new(t.to_string()));
-        cf::discover(s.host.as_ref(), &Docker::new(s.host.clone()), secret.as_ref())
-    };
-    // a container's environment
-    let s = cestmoi("ssh-discover-container");
-    let tunnel = find(&s, None).unwrap();
-    assert_eq!(
-        (tunnel.id.as_str(), tunnel.account.as_str(), &tunnel.source),
-        (cloudflare::TUNNEL, cloudflare::ACCOUNT, &Source::Container("cloudflared".to_string()))
-    );
-    // … or its arguments
-    s.connector(|inspect| {
-        inspect["Config"]["Env"] = json!(["PATH=/usr/bin"]);
-        inspect["Config"]["Cmd"] = json!(["tunnel", "--no-autoupdate", "run", "--token", cloudflare::tunnel_token()]);
-    });
-    assert_eq!(find(&s, None).unwrap().source, Source::Container("cloudflared".to_string()));
-    // the secret wins over what is found
-    assert_eq!(find(&s, Some(&cloudflare::tunnel_token())).unwrap().source, Source::Config);
-
-    // a unit's --token
-    let s = fresh("ssh-discover-unit");
-    s.write(
-        cf::UNIT,
-        &format!(
-            "[Service]\nExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run --token {}\n",
-            cloudflare::tunnel_token()
-        ),
-        0o644,
-    );
-    assert_eq!(find(&s, None).unwrap().source, Source::Unit(cf::UNIT.to_string()));
-
-    // … or, as cloudflared installs it since 2026.7.2, the file its --token-file names
-    for exec in ["--token-file /etc/cloudflared/token", "--token-file=/etc/cloudflared/token"] {
-        let s = fresh("ssh-discover-unit-file");
-        s.write(
-            cf::UNIT,
-            &format!("[Service]\nExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run {exec}\n"),
-            0o644,
-        );
-        assert!(find(&s, None).is_err(), "no token file yet");
-        s.write("/etc/cloudflared/token", &format!("{}\n", cloudflare::tunnel_token()), 0o600);
-        assert_eq!(find(&s, None).unwrap().source, Source::Unit(cf::UNIT.to_string()));
-    }
-
-    // a locally managed tunnel
-    let s = fresh("ssh-discover-local");
-    s.write("/etc/cloudflared/config.yml", "tunnel: FAKEtunn-local\ncredentials-file: /etc/cloudflared/creds.json\ningress:\n  - service: http_status:404\n", 0o644);
-    s.write(
-        "/etc/cloudflared/creds.json",
-        r#"{"AccountTag":"FAKEaccountlocal","TunnelID":"FAKEtunn-local","TunnelSecret":"FAKEsecret"}"#,
-        0o600,
-    );
-    let tunnel = find(&s, None).unwrap();
-    assert_eq!((tunnel.id.as_str(), tunnel.local_config()), ("FAKEtunn-local", Some("/etc/cloudflared/config.yml")));
-    assert!(tunnel.token.is_none());
-
-    // nothing: what to do about it
-    let s = fresh("ssh-discover-none");
-    let why = find(&s, None).unwrap_err();
-    assert!(why.starts_with("no Cloudflare Tunnel was found on this machine"), "{why}");
-    assert!(why.contains("Create a tunnel") && why.contains("moi does not create the server's tunnel"), "{why}");
-    // a token that is not one
-    let why = find(&s, Some("FAKEnotatoken")).unwrap_err();
-    assert!(why.contains("is not a Cloudflare Tunnel token"), "{why}");
-}
 
 // ------------------------------------------------------------------------------------------------ plans
 
 #[test]
-fn plan_for_a_fresh_host_with_a_tunnel() {
+fn plan_for_a_fresh_host() {
     let s = fresh("ssh-plan-fresh");
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
     assert_eq!(code, 0, "{out}");
@@ -302,59 +190,7 @@ fn plan_for_a_fresh_host_with_a_tunnel() {
             .iter()
             .any(|c| c.starts_with("apt-get") || c.starts_with("cloudflared") || c.starts_with("systemd-run"))
     );
-    assert!(
-        !out.contains(&cloudflare::tunnel_token()) && !out.contains(cloudflare::API_TOKEN),
-        "a secret in the plan:\n{out}"
-    );
-}
-
-#[test]
-fn plan_for_cestmoi_adopts_the_rule_and_retires_the_container() {
-    let s = cestmoi("ssh-plan-cestmoi");
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
-    assert_eq!(code, 0, "{out}");
-    common::assert_golden(&golden("plan-cestmoi.txt"), &out);
-    assert!(
-        out.contains(
-            "  adopt   ingress      ssh.example.com → ssh://localhost:22 is there already: adopted, unchanged\n"
-        ),
-        "{out}"
-    );
-    assert!(out.contains("stop cloudflared and set its restart policy to `no` (was `unless-stopped`)"), "{out}");
-    assert!(s.api.changes().is_empty() && !s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
-    let (_, json) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run", "--json"]);
-    let v: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(
-        v["steps"][4],
-        json!({ "name": "ingress", "action": "adopt", "text": "ssh.example.com → ssh://localhost:22 is there already: adopted, unchanged" })
-    );
-}
-
-#[test]
-fn a_container_that_an_orchestrator_would_bring_back_is_reported_not_stopped() {
-    let s = cestmoi("ssh-plan-orchestrated");
-    s.connector(|inspect| {
-        inspect["Config"]["Labels"] =
-            json!({ "com.docker.swarm.service.name": "cloudflared", "com.docker.swarm.task.id": "FAKEtask" });
-    });
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
-    assert_eq!(code, 0, "{out}");
-    common::assert_golden(&golden("plan-orchestrated.txt"), &out);
-    assert!(
-        out.contains(
-            "  note    container    cloudflared also serves this tunnel and is managed by the swarm service cloudflared"
-        ),
-        "{out}"
-    );
-    assert!(!out.contains("stop cloudflared and set"), "{out}");
-    // Dokploy's stacks are Dokploy's as well
-    s.connector(|inspect| {
-        inspect["Config"]["Labels"]["com.docker.compose.project.working_dir"] =
-            json!("/etc/dokploy/compose/cloudflared-ab12/code");
-        inspect["Config"]["Labels"].as_object_mut().unwrap().remove("com.docker.swarm.service.name");
-    });
-    let (_, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
-    assert!(out.contains("is managed by Dokploy: stop or delete it in Dokploy's interface"), "{out}");
+    assert!(!out.contains(cloudflare::API_TOKEN), "a secret in the plan:\n{out}");
 }
 
 #[test]
@@ -378,11 +214,7 @@ fn what_the_api_token_lacks_is_named() {
     assert!(out.contains("Cloudflare does not accept the API token (secret cloudflare_api_token)"), "{out}");
     // no token at all: how to make one
     let s = fresh("ssh-plan-no-token");
-    s.write(
-        "/etc/moi/secrets.toml",
-        &format!("[secrets]\ncloudflare_tunnel_token = \"{}\"\n", cloudflare::tunnel_token()),
-        0o600,
-    );
+    s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
     assert_eq!(code, 1);
     assert!(out.contains("an API token is needed") && out.contains("`moi ssh up` asks for it"), "{out}");
@@ -390,48 +222,6 @@ fn what_the_api_token_lacks_is_named() {
     let (code, out) = fresh("ssh-plan-no-hostname").moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 2);
     assert!(out.contains("--hostname ssh.example.com"), "{out}");
-}
-
-#[test]
-fn up_asks_for_the_tokens_it_lacks_and_keeps_those_that_work() {
-    // neither token: the tunnel's first, then the API token; a wrong one is said and asked for again
-    let s = fresh("ssh-up-asks");
-    s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
-    let tunnel = cloudflare::tunnel_token();
-    for answer in ["FAKE-not-a-tunnel", &tunnel, "FAKE-wrong", cloudflare::API_TOKEN, "n"] {
-        s.fixture.answer(answer);
-    }
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME]);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.ends_with("nothing was changed\n"), "{out}");
-    let asked = s.fixture.asked_secret();
-    assert_eq!(asked.len(), 4, "{asked:?}");
-    assert!(asked[0].starts_with("no Cloudflare Tunnel was found on this machine"), "{asked:?}");
-    assert!(asked[1].contains("is not a Cloudflare Tunnel token"), "{asked:?}");
-    assert!(asked[2].starts_with("`moi ssh up` needs a Cloudflare API token.\n"), "{asked:?}");
-    assert!(asked[2].contains("Account → Cloudflare Tunnel → Edit") && asked[2].contains("Zone → DNS → Edit"));
-    assert!(asked[3].starts_with("Cloudflare does not accept the API token"), "{asked:?}");
-    let secrets = s.read("/etc/moi/secrets.toml");
-    assert_eq!(
-        secrets,
-        format!(
-            "[secrets]\ncloudflare_tunnel_token = \"{tunnel}\"\ncloudflare_api_token = \"{}\"\n",
-            cloudflare::API_TOKEN
-        ),
-        "only what works is kept"
-    );
-}
-
-#[test]
-fn dns_that_points_elsewhere_stops_the_run() {
-    let s = fresh("ssh-plan-dns-elsewhere");
-    s.api.add_record("A", HOSTNAME, "203.0.113.7");
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 1, "{out}");
-    assert!(out.contains("STOP    dns          ssh.example.com already points somewhere else (A 203.0.113.7). moi does not overwrite DNS it did not create"), "{out}");
-    assert!(s.api.changes().is_empty(), "{:?}", s.api.changes());
-    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("apt-get") || c.starts_with("cloudflared")));
-    assert_eq!(s.api.state().records.len(), 1);
 }
 
 // ------------------------------------------------------------------------------------------------ password logins
@@ -467,7 +257,7 @@ fn reloads(s: &Server) -> usize {
 }
 
 #[test]
-fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_puts_them_back() {
+fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_removes_the_file() {
     let s = with_passwords("ssh-passwords");
     // no key yet: that would lock the owner out, so it is said and the rest is done
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
@@ -498,14 +288,14 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_puts_them_back() 
     assert!(code == 0 && out.contains("  ok      sshd         public keys only"), "{out}");
     assert_eq!(reloads(&s), 1);
 
-    // one `down` undoes both runs: the passwords and the tunnel
+    // one `down` removes what both runs made: the file and the tunnel
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("remove /etc/ssh/sshd_config.d/00-moi-keys-only.conf and reload sshd"), "{out}");
     assert!(out.contains("uninstall cloudflared.service"), "{out}");
     assert!(!s.host.exists(Path::new(KEYS_ONLY)));
     assert_eq!(reloads(&s), 2);
-    assert!(s.moi(&["ssh", "down"]).1.contains("nothing to restore"));
+    assert!(s.moi(&["ssh", "down"]).1.contains("nothing to remove"));
 }
 
 #[test]
@@ -687,6 +477,14 @@ fn authorize_appends_a_valid_key_once_with_the_right_modes_and_owner() {
 
 // ------------------------------------------------------------------------------------------------ up, down, confirm
 
+/// The unit `cloudflared service install` writes for a tunnel's token.
+fn unit_for(tunnel: &str) -> String {
+    format!(
+        "[Unit]\nDescription=cloudflared\n\n[Service]\nExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run --token {}\n\n[Install]\nWantedBy=multi-user.target\n",
+        cloudflare::token_of(tunnel)
+    )
+}
+
 impl Server {
     /// Everything an apply talks to: Cloudflare's package server, apt, cloudflared, systemd, the
     /// connector's metrics and the public name.
@@ -698,6 +496,7 @@ impl Server {
             "apt-get update -q",
             "systemctl daemon-reload",
             "systemctl restart cloudflared.service",
+            "systemctl enable --now cloudflared.service",
             "systemctl is-active --quiet cloudflared.service",
             "systemctl stop moi-ssh-rollback.timer",
             "cloudflared --version",
@@ -715,15 +514,13 @@ impl Server {
             "apt-get install -y -q cloudflared",
             Arc::new(move || host.write(Path::new("/usr/bin/cloudflared"), b"", 0o755).unwrap()),
         );
-        let install = format!("cloudflared service install {}", cloudflare::tunnel_token());
+        // the connector the host installs runs the token of SSH's own tunnel
+        let install = format!("cloudflared service install {}", cloudflare::token_of(OWN));
         let host = self.fixture.clone();
         self.fixture.add_command(&install, 0, "");
         self.fixture.on_command(
             &install,
-            Arc::new(move || {
-                let unit = format!("[Unit]\nDescription=cloudflared\n\n[Service]\nExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run --token {}\n\n[Install]\nWantedBy=multi-user.target\n", cloudflare::tunnel_token());
-                host.write(Path::new(cf::UNIT), unit.as_bytes(), 0o644).unwrap();
-            }),
+            Arc::new(move || host.write(Path::new(cf::UNIT), unit_for(OWN).as_bytes(), 0o644).unwrap()),
         );
         let host = self.fixture.clone();
         self.fixture.add_command("cloudflared service uninstall", 0, "");
@@ -750,113 +547,6 @@ impl Server {
 }
 
 #[test]
-fn up_on_a_fresh_host_installs_the_connector_adds_rule_and_record_and_down_puts_everything_back() {
-    let s = fresh("ssh-up-fresh");
-    s.world();
-    let (config_before, secrets_before) = (s.read("/etc/moi/moi.toml"), s.read("/etc/moi/secrets.toml"));
-    let ingress_before = s.api.ingress();
-
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 0, "{out}");
-    for line in [
-        "  done   cloudflared installed from Cloudflare's repository\n",
-        "  done   cloudflared.service installed\n",
-        "  done   the host's connector has 4 edge connections\n",
-        "  done   ingress rule ssh.example.com → ssh://localhost:22\n",
-        "  done   CNAME ssh.example.com → FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com\n",
-        "  done   [ssh] written to /etc/moi/moi.toml\n",
-        "  ✓ an SSH server answers at https://ssh.example.com/",
-        "next: `moi ssh connect` prints the command for your computers\n",
-    ] {
-        assert!(out.contains(line), "missing {line:?} in:\n{out}");
-    }
-    assert!(!out.contains(&cloudflare::tunnel_token()), "the token was printed:\n{out}");
-    // on the machine
-    assert_eq!(
-        s.read(cf::DROP_IN),
-        "# Written by `moi ssh up`; removed by `moi ssh down`.\n[Service]\nEnvironment=TUNNEL_METRICS=127.0.0.1:20241\n"
-    );
-    assert_eq!(
-        s.read("/etc/apt/sources.list.d/cloudflared.list"),
-        "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main\n"
-    );
-    let config = s.read("/etc/moi/moi.toml");
-    assert!(config.starts_with(&config_before), "what was in moi.toml is untouched");
-    assert!(
-        config.ends_with("# >>> moi ssh up (managed block: `moi ssh down` removes it)\n[ssh]\nprovider = \"cloudflare\"\nhostname = \"ssh.example.com\"\nalias = \"myserver\"\nuser = \"owner\"\napi_token = \"secret:cloudflare_api_token\"\ntunnel_token = \"secret:cloudflare_tunnel_token\"\nmetrics = \"127.0.0.1:20241\"\nmonitor = \"SSH tunnel\"\n# <<< moi ssh up\n"),
-        "{config}"
-    );
-    assert_eq!(s.moi(&["config", "check", "--quiet"]).0, 0, "the configuration it wrote loads");
-    // at Cloudflare: the rule before the catch-all, one record, nothing else
-    assert_eq!(
-        s.api.ingress(),
-        [json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" }), json!({ "service": "http_status:404" })]
-    );
-    assert_eq!(
-        s.api.state().config["warp-routing"],
-        json!({ "enabled": false }),
-        "the rest of the tunnel's configuration is kept"
-    );
-    assert_eq!(s.api.state().records.len(), 1);
-    assert_eq!(s.api.state().records[0]["content"], format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
-    assert_eq!(s.api.state().records[0]["proxied"], true);
-    // the connector was connected before the rule pointed anyone at it
-    let commands = s.fixture.commands_run();
-    let at = |needle: &str| {
-        commands.iter().position(|c| c.starts_with(needle)).unwrap_or_else(|| panic!("{needle} not run: {commands:?}"))
-    };
-    assert!(
-        at("apt-get install") < at("cloudflared service install")
-            && at("cloudflared service install") < at("systemctl restart cloudflared.service")
-    );
-
-    // again: nothing to do
-    let changes = s.api.changes().len();
-    let (code, out) = s.moi(&["ssh", "up"]);
-    assert_eq!(code, 0, "{out}");
-    common::assert_golden(&golden("plan-up-to-date.txt"), &out);
-    assert!(out.ends_with("everything already up to date\n"), "{out}");
-    assert_eq!(s.api.changes().len(), changes);
-
-    // status: one line of health, then the parts
-    let (code, out) = s.moi(&["ssh", "status"]);
-    assert_eq!(code, 0, "{out}");
-    assert!(
-        out.starts_with(
-            "ssh myserver — ssh.example.com\n  ✓ SSH tunnel up: 4 edge connections (ssh.example.com), handshake "
-        ),
-        "{out}"
-    );
-    assert!(out.contains("  connector  cloudflared version 2026.10.0\n  ingress    ssh.example.com → ssh://localhost:22\n  dns        CNAME → FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com\n  keys       0 allowed to log in\n"), "{out}");
-
-    // down: what would be done, then done
-    let (_, would) = s.moi(&["ssh", "down", "--dry-run"]);
-    assert!(
-        would.contains("would remove the ingress rule of ssh.example.com (every other rule stays)")
-            && would.contains("would delete the DNS record"),
-        "{would}"
-    );
-    assert_eq!(s.api.state().records.len(), 1, "a dry run changes nothing");
-    let (code, out) = s.moi(&["ssh", "down"]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(s.read("/etc/moi/moi.toml"), config_before, "moi.toml byte for byte");
-    assert_eq!(s.read("/etc/moi/secrets.toml"), secrets_before);
-    assert!(!s.host.exists(Path::new(cf::DROP_IN)) && !s.host.exists(Path::new(cf::DROP_IN).parent().unwrap()));
-    assert!(
-        !s.host.exists(Path::new(cf::UNIT)),
-        "the unit cloudflared wrote is gone with `cloudflared service uninstall`"
-    );
-    assert_eq!(s.api.ingress(), ingress_before);
-    assert!(s.api.state().records.is_empty());
-    assert!(out.contains("the cloudflared package and Cloudflare's apt repository stay installed"), "{out}");
-    assert!(
-        !s.api.state().requests.iter().any(|r| r.starts_with("DELETE") && r.contains("cfd_tunnel")),
-        "the tunnel is never deleted"
-    );
-    assert_eq!(s.moi(&["ssh", "down"]).1, "nothing to restore: `moi ssh up` has changed nothing on this server\n");
-}
-
-#[test]
 fn a_package_key_that_is_not_the_one_moi_knows_stops_the_install() {
     let s = fresh("ssh-up-wrong-key");
     s.world();
@@ -866,208 +556,6 @@ fn a_package_key_that_is_not_the_one_moi_knows_stops_the_install() {
     assert!(out.contains("is not the one moi knows (sha256 ") && out.contains("cloudflared is not installed"), "{out}");
     assert!(s.ran("apt-get").is_empty() && s.ran("cloudflared").is_empty());
     assert!(!s.host.exists(Path::new("/usr/share/keyrings/cloudflare-main.gpg")) && s.api.changes().is_empty());
-}
-
-#[test]
-fn a_connector_that_does_not_connect_stops_the_run_before_anything_that_worked_is_touched() {
-    let s = cestmoi("ssh-up-not-ready");
-    s.world();
-    cloudflare::serve_metrics(&s.fixture, METRICS, 0);
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 2, "{out}");
-    assert!(
-        out.contains("cloudflared.service has no connection to Cloudflare after 60 s (no edge connections)"),
-        "{out}"
-    );
-    // the container that still carries the tunnel was not stopped
-    assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")), "{:?}", s.fixture.docker_requests());
-    assert!(s.api.changes().is_empty());
-}
-
-#[test]
-fn up_on_cestmoi_retires_the_container_and_down_gives_it_back() {
-    let s = cestmoi("ssh-up-cestmoi");
-    s.world();
-    // in the overlay, where the fixture can rename it (its own files are read-only)
-    let compose = s.read("/opt/services/cloudflared/docker-compose.yml");
-    s.write("/opt/services/cloudflared/docker-compose.yml", &compose, 0o644);
-    let ingress_before = s.api.ingress();
-    let config_before = s.read("/etc/moi/moi.toml");
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("  done   container cloudflared stopped (restart policy `no`)\n"), "{out}");
-    // through the Docker API: the policy first, so that it cannot come back between the two
-    let posts: Vec<String> = s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).collect();
-    assert_eq!(posts, [format!("POST /containers/{CONNECTOR}/update"), format!("POST /containers/{CONNECTOR}/stop")]);
-    let sent = s.fixture.docker_sent();
-    assert_eq!(String::from_utf8_lossy(&sent[0].1), r#"{"RestartPolicy":{"Name":"no"}}"#);
-    // the host's connector was up before that
-    let commands = s.fixture.commands_run();
-    assert!(commands.iter().any(|c| c == "systemctl restart cloudflared.service"));
-    // the rule and the record were there: adopted, nothing sent to Cloudflare
-    assert!(s.api.changes().is_empty(), "{:?}", s.api.changes());
-    assert_eq!(s.api.ingress(), ingress_before);
-    // the token found in the container is a secret now, and [ssh] refers to it
-    assert!(
-        s.read("/etc/moi/secrets.toml")
-            .contains(&format!("cloudflare_tunnel_token = \"{}\"\n", cloudflare::tunnel_token()))
-    );
-    assert!(s.read("/etc/moi/moi.toml").contains("alias = \"cestmoi\"\nuser = \"prabhas\"\n"));
-    // moi's own boot job does not start the retired stack again
-    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
-    assert_eq!(db.setting("ssh.retired_stacks").as_deref(), Some(r#"["/opt/services/cloudflared"]"#));
-    // … and nobody else's does either: its compose file is out of reach (the legacy boot scripts
-    // run `docker compose up` for every stack until `migrate finish`)
-    assert!(
-        out.contains("  done   /opt/services/cloudflared/docker-compose.yml renamed .pre-moi: no `docker compose up` starts it again\n"),
-        "{out}"
-    );
-    assert!(!s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml")));
-    assert_eq!(s.read("/opt/services/cloudflared/docker-compose.yml.pre-moi"), compose);
-
-    let (code, out) = s.moi(&["ssh", "down"]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(s.read("/opt/services/cloudflared/docker-compose.yml"), compose, "named back by down");
-    assert!(!s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml.pre-moi")));
-    assert!(out.contains("give container cloudflared its restart policy `unless-stopped` back and start it"), "{out}");
-    let posts: Vec<String> =
-        s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).skip(2).collect();
-    assert_eq!(posts, [format!("POST /containers/{CONNECTOR}/update"), format!("POST /containers/{CONNECTOR}/start")]);
-    assert_eq!(
-        String::from_utf8_lossy(&s.fixture.docker_sent()[1].1),
-        r#"{"RestartPolicy":{"Name":"unless-stopped"}}"#
-    );
-    assert_eq!(s.read("/etc/moi/moi.toml"), config_before);
-    assert!(!s.read("/etc/moi/secrets.toml").contains("cloudflare_tunnel_token"));
-    // what moi adopted is not moi's to remove
-    assert_eq!(s.api.ingress(), ingress_before);
-    assert_eq!(s.api.state().records.len(), 1);
-    assert!(s.api.changes().is_empty());
-    assert_eq!(db.setting("ssh.retired_stacks"), None);
-}
-
-#[test]
-fn a_later_up_does_not_hide_what_an_earlier_one_did_from_down() {
-    let s = cestmoi("ssh-up-twice");
-    s.world();
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 0, "{out}");
-    // a later run that found the container stopped already: its record retires nothing (on
-    // cestmoi, the first run stopped it and failed, the second changed the rule)
-    let later = cestmoi::ssh::apply::Record { hostname: HOSTNAME.to_string(), ..Default::default() };
-    let dir = Path::new("/var/lib/moi/archive/ssh/99991231T000000Z");
-    s.host.create_dir_all(dir, 0o700).unwrap();
-    s.host.write(&dir.join("record.json"), serde_json::to_string(&later).unwrap().as_bytes(), 0o600).unwrap();
-
-    // one `down` undoes both, the newest first: the container comes back
-    let (code, out) = s.moi(&["ssh", "down"]);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("give container cloudflared its restart policy `unless-stopped` back and start it"), "{out}");
-    assert_eq!(s.moi(&["ssh", "down"]).1, "nothing to restore: `moi ssh up` has changed nothing on this server\n");
-}
-
-/// cestmoi reached over its tunnel, whose rule still names the Docker bridge: the change touches the
-/// path the session runs on.
-fn over_the_tunnel(test: &str) -> Server {
-    let s = cestmoi(test);
-    s.world();
-    s.api.set_ingress(
-        json!([{ "hostname": HOSTNAME, "service": "ssh://172.17.0.1:22" }, { "service": "http_status:404" }]),
-    );
-    s.fixture.set_env("SSH_CONNECTION", "127.0.0.1 50000 127.0.0.1 22");
-    s.write("/usr/local/bin/moi", "", 0o755);
-    s
-}
-
-fn archive(s: &Server) -> String {
-    let names = s.host.read_dir(Path::new("/var/lib/moi/archive/ssh")).unwrap();
-    format!("/var/lib/moi/archive/ssh/{}", names[0])
-}
-
-#[test]
-fn over_the_tunnel_the_way_back_is_armed_first_and_confirm_keeps_the_change() {
-    let s = over_the_tunnel("ssh-safety-confirm");
-    s.fixture.add_command_then("systemd-run ...", 0, "");
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 0, "{out}");
-    let dir = archive(&s);
-    let runs = s.ran("systemd-run");
-    assert_eq!(
-        runs,
-        [
-            format!(
-                "systemd-run --quiet --collect --unit=moi-ssh-rollback --on-active=300s /usr/local/bin/moi ssh down --rollback {dir}"
-            ),
-            format!(
-                "systemd-run --quiet --collect --wait --unit=moi-ssh-apply /usr/local/bin/moi ssh up --hostname ssh.example.com --yes --inner {dir}"
-            ),
-        ]
-    );
-    // this process changed nothing of the path itself: that is the unit's work
-    assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")) && s.api.changes().is_empty());
-    assert!(s.ran("cloudflared service").is_empty());
-    assert!(out.contains("Now open a NEW connection (`ssh cestmoi`) and run `sudo moi ssh confirm` within 5 minutes.\nWithout it, everything is put back as it was.\n"), "{out}");
-    let (_, status) = s.moi(&["ssh", "status"]);
-    assert!(status.contains("waits for `moi ssh confirm`"), "{status}");
-
-    // what the unit does: the tunnel steps, into the same record
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes", "--inner", &dir]);
-    assert_eq!((code, out.as_str()), (0, ""));
-    assert_eq!(s.api.ingress()[0], json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" }));
-    assert!(s.fixture.docker_requests().contains(&format!("POST /containers/{CONNECTOR}/stop")));
-
-    // from a new connection
-    assert_eq!(s.moi(&["ssh", "confirm"]).1, format!("kept: the change is permanent (its record is in {dir})\n"));
-    assert_eq!(s.ran("systemctl stop moi-ssh-rollback.timer").len(), 1);
-    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation\n");
-    assert_eq!(s.api.ingress()[0]["service"], "ssh://localhost:22");
-}
-
-#[test]
-fn without_a_confirmation_the_timer_puts_connector_container_and_ingress_back() {
-    let s = over_the_tunnel("ssh-safety-rollback");
-    s.fixture.add_command_then("systemd-run ...", 0, "");
-    let config_before = s.read("/etc/moi/moi.toml");
-    assert_eq!(s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]).0, 0);
-    let dir = archive(&s);
-    assert_eq!(s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes", "--inner", &dir]).0, 0);
-    assert_eq!(s.api.ingress()[0]["service"], "ssh://localhost:22");
-
-    // five minutes pass without `moi ssh confirm`: this is what the timer runs
-    let (code, out) = s.moi(&["ssh", "down", "--rollback", &dir]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(
-        s.api.ingress(),
-        [json!({ "hostname": HOSTNAME, "service": "ssh://172.17.0.1:22" }), json!({ "service": "http_status:404" })],
-        "the rule as it was"
-    );
-    let posts: Vec<String> = s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).collect();
-    assert_eq!(
-        posts[2..],
-        [format!("POST /containers/{CONNECTOR}/update"), format!("POST /containers/{CONNECTOR}/start")],
-        "the container carries the tunnel again"
-    );
-    assert!(!s.host.exists(Path::new(cf::DROP_IN)) && !s.host.exists(Path::new(cf::UNIT)));
-    assert_eq!(s.read("/etc/moi/moi.toml"), config_before);
-    // the old connector came back before the new one went
-    let commands = s.fixture.commands_run();
-    assert!(commands.iter().any(|c| c == "cloudflared service uninstall"));
-    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation\n");
-}
-
-#[test]
-fn when_the_way_back_cannot_be_armed_nothing_is_changed() {
-    let s = over_the_tunnel("ssh-safety-no-timer");
-    s.fixture.add_command_then("systemd-run ...", 1, "");
-    let config_before = s.read("/etc/moi/moi.toml");
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 2, "{out}");
-    assert!(out.contains("not changing the tunnel through itself without a way back: systemd-run could not schedule the rollback. Nothing was changed"), "{out}");
-    assert_eq!(s.ran("systemd-run").len(), 1, "the apply unit was never started");
-    assert!(s.api.changes().is_empty() && !s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
-    assert!(s.ran("cloudflared service").is_empty() && s.ran("apt-get").is_empty());
-    assert_eq!(s.read("/etc/moi/moi.toml"), config_before);
-    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation\n");
 }
 
 #[test]
@@ -1154,20 +642,7 @@ fn set_up(test: &str) -> Server {
     s.write("/home/prabhas/.ssh/authorized_keys", &format!("{LAPTOP_KEY}\n"), 0o600);
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
     assert_eq!(code, 0, "{out}");
-    // the connector container `up` stopped is not running any more
-    s.fixture.set_docker("/containers/json", &running_without("cloudflared").to_string());
     s
-}
-
-/// The fixture's running containers, `name` left out.
-fn running_without(name: &str) -> serde_json::Value {
-    let list: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
-    )
-    .unwrap();
-    serde_json::Value::Array(
-        list.as_array().unwrap().iter().filter(|c| c["Names"][0] != format!("/{name}")).cloned().collect(),
-    )
 }
 
 #[test]
@@ -1253,7 +728,7 @@ fn snapshot_context_and_audit_describe_the_way_in() {
             && !access.contains("AAAAC3NzaC1lZDI1NTE5AAAAIOMq"),
         "{access}"
     );
-    assert!(!access.contains(&cloudflare::tunnel_token()) && !access.contains(cloudflare::API_TOKEN));
+    assert!(!access.contains(&cloudflare::token_of(OWN)) && !access.contains(cloudflare::API_TOKEN));
     assert_eq!(s.read("/var/lib/moi/state/volatile/ssh-connector.txt"), "cloudflared.service unknown\n");
 
     // Cloudflare is asked once a day: a second snapshot reads the cache
@@ -1311,200 +786,7 @@ fn a_server_without_ssh_configured_records_nothing_of_it() {
     assert_eq!(code, 2, "{out}");
 }
 
-#[test]
-fn a_rebuild_brings_the_connector_back_from_the_old_servers_ssh_section() {
-    // the new machine: nothing but the bundle
-    let s = fresh("ssh-restore");
-    s.world();
-    s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
-    let bundle = "/root/moi-bundle";
-    s.host.create_dir_all(&Path::new(bundle).join("var/lib/moi/state/snapshot"), 0o700).unwrap();
-    s.write(
-        &format!("{bundle}/etc/moi/moi.toml"),
-        "[server]\nname = \"oldserver\"\n\n[ssh]\nhostname = \"ssh.example.com\"\nuser = \"owner\"\napi_token = \"secret:cloudflare_api_token\"\ntunnel_token = \"secret:cloudflare_tunnel_token\"\n",
-        0o644,
-    );
-    s.write(
-        &format!("{bundle}/etc/moi/secrets.toml"),
-        &format!(
-            "[secrets]\ncloudflare_api_token = \"{}\"\ncloudflare_tunnel_token = \"{}\"\n",
-            cloudflare::API_TOKEN,
-            cloudflare::tunnel_token()
-        ),
-        0o600,
-    );
-    // at Cloudflare everything is as the old server left it
-    s.api.set_ingress(
-        json!([{ "hostname": HOSTNAME, "service": "ssh://localhost:22" }, { "service": "http_status:404" }]),
-    );
-    s.api.add_record("CNAME", HOSTNAME, &format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
-
-    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "ssh", "--dry-run"]);
-    assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("==> phase: ssh — ")
-            && out.contains(
-                "    adopt   ingress      ssh.example.com → ssh://localhost:22 is there already: adopted, unchanged"
-            ),
-        "{out}"
-    );
-    assert!(out.contains("    [dry-run] moi ssh up --yes; then the SSH handshake through the public name"), "{out}");
-    assert!(s.ran("apt-get").is_empty() && s.ran("cloudflared").is_empty());
-
-    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "ssh", "--yes"]);
-    assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("    cloudflared.service installed\n")
-            && out.contains("  ✓ an SSH server answers at https://ssh.example.com/"),
-        "{out}"
-    );
-    assert!(out.contains("`ssh oldserver` works again"), "{out}");
-    assert_eq!(s.ran("cloudflared service install").len(), 1);
-    assert!(s.host.exists(Path::new(cf::DROP_IN)));
-    // ingress and DNS were what they should be: confirmed, not rewritten
-    assert!(s.api.changes().is_empty(), "{:?}", s.api.changes());
-    // the phase comes after config and before the stacks: it does not wait for Docker
-    let phases: Vec<&str> = cestmoi::restore::PHASES.iter().map(|(name, _)| *name).collect();
-    let at = |name: &str| phases.iter().position(|p| *p == name).unwrap();
-    assert!(at("config") < at("ssh") && at("ssh") < at("docker"));
-}
-
-#[test]
-fn init_says_that_a_tunnel_is_there_to_be_adopted() {
-    let s = cestmoi("ssh-init");
-    let found = cestmoi::init::discover(&s.host);
-    assert_eq!(found.tunnel.as_deref(), Some("container cloudflared"));
-    let text = cestmoi::init::config_text(&found, &cestmoi::init::adopt::Adoption::default(), false);
-    assert!(text.contains("# A Cloudflare Tunnel connects this server (container cloudflared). `moi ssh up --hostname ssh.<your zone>` makes\n# `ssh cestmoi` work from any computer through it"), "{text}");
-    assert!(!text.contains("\n[ssh]"), "the section is `moi ssh up`'s to write");
-    assert_eq!(cestmoi::init::discover(&fresh("ssh-init-none").host).tunnel, None);
-}
-
 // ------------------------------------------------------------------------------------------------ own tunnel
-
-#[test]
-fn a_rule_that_names_a_container_is_one_only_its_container_can_serve() {
-    for (service, host) in [
-        ("http://uptime-kuma:3001", Some("uptime-kuma")),
-        ("http://dokploy-traefik", Some("dokploy-traefik")),
-        ("https://user@app:8443/path", Some("app")),
-        ("ssh://localhost:22", None),
-        ("ssh://172.19.0.1:22", None),
-        ("http://[::1]:80", None),
-        ("http://status.internal.example.com:80", None),
-        ("http_status:404", None),
-        ("hello_world", None),
-    ] {
-        assert_eq!(cf::container_host(service).as_deref(), host, "{service}");
-    }
-    let rules = json!([
-        { "hostname": HOSTNAME, "service": "ssh://sshd:22" },
-        { "hostname": "status.example.com", "service": "http://uptime-kuma:3001" },
-        { "service": "http_status:404" },
-    ]);
-    // the SSH rule itself is moi's to change, so it does not count
-    assert_eq!(
-        cf::container_rules(rules.as_array().unwrap(), HOSTNAME),
-        ["status.example.com → http://uptime-kuma:3001"]
-    );
-}
-
-#[test]
-fn a_tunnel_whose_rules_need_its_container_stays_and_ssh_gets_its_own() {
-    let s = shared("ssh-plan-shared");
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
-    assert_eq!(code, 0, "{out}");
-    for line in [
-        "create moi-ssh-ssh.example.com, a tunnel for SSH alone: the rules of FAKEtunn-0000-4000-8000-000000000001 reach containers by name (status.example.com → http://uptime-kuma:3001), which only a connector inside Docker resolves",
-        "cloudflared keeps serving FAKEtunn-0000-4000-8000-000000000001 and its other rules: it stays as it is",
-        "moi-ssh-ssh.example.com: ssh.example.com → ssh://localhost:22, then the catch-all",
-        "remove the rule ssh.example.com → ssh://localhost:22 from FAKEtunn-0000-4000-8000-000000000001 once DNS points at moi-ssh-ssh.example.com (every other rule stays)",
-        "point CNAME ssh.example.com from FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com to moi-ssh-ssh.example.com",
-    ] {
-        assert!(out.contains(line), "missing: {line}\n{out}");
-    }
-    assert!(!out.contains("stop cloudflared"), "{out}");
-    assert!(s.api.changes().is_empty() && !s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
-}
-
-#[test]
-fn ssh_on_its_own_tunnel_leaves_the_servers_tunnel_and_container_and_down_puts_it_all_back() {
-    let s = shared("ssh-up-shared");
-    s.world();
-    let own = "FAKEtunn-moi0-4000-8000-000000000001";
-    // the connector the host installs runs the own tunnel's token
-    let install = format!("cloudflared service install {}", cloudflare::token_of(own));
-    let host = s.fixture.clone();
-    let token = cloudflare::token_of(own);
-    s.fixture.add_command(&install, 0, "");
-    s.fixture.on_command(
-        &install,
-        Arc::new(move || {
-            let unit =
-                format!("[Service]\nExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run --token {token}\n");
-            host.write(Path::new(cf::UNIT), unit.as_bytes(), 0o644).unwrap();
-        }),
-    );
-    let config_before = s.read("/etc/moi/moi.toml");
-    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
-    assert_eq!(code, 0, "{out}");
-    // the own tunnel carries SSH alone
-    assert_eq!(
-        s.api.created(),
-        [(
-            own.to_string(),
-            vec![
-                json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" }),
-                json!({ "service": "http_status:404" })
-            ]
-        )]
-    );
-    // the server's tunnel keeps everything but the SSH rule, and its container runs on
-    assert_eq!(
-        s.api.ingress(),
-        [
-            json!({ "hostname": "status.example.com", "service": "http://uptime-kuma:3001" }),
-            json!({ "service": "http_status:404" })
-        ]
-    );
-    assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")), "{:?}", s.fixture.docker_requests());
-    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{own}.cfargotunnel.com"));
-    // the change order: the new way answers before the old one goes
-    let changes = s.api.changes();
-    let at =
-        |what: &str| changes.iter().position(|c| c.starts_with(what)).unwrap_or_else(|| panic!("{what}: {changes:?}"));
-    assert!(at("POST /client/v4/accounts/") < at("PATCH /client/v4/zones/"));
-    assert!(
-        at("PATCH /client/v4/zones/")
-            < at(&format!("PUT /client/v4/accounts/{}/cfd_tunnel/{}/", cloudflare::ACCOUNT, cloudflare::TUNNEL))
-    );
-    // the own tunnel's token is the secret now, and a second run has nothing to do
-    assert!(
-        s.read("/etc/moi/secrets.toml")
-            .contains(&format!("cloudflare_tunnel_token = \"{}\"\n", cloudflare::token_of(own)))
-    );
-    assert!(s.read("/etc/moi/moi.toml").contains("tunnel_token = \"secret:cloudflare_tunnel_token\"\n"));
-    let (code, again) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
-    assert_eq!(code, 0, "{again}");
-    assert!(!again.contains("  change "), "{again}");
-
-    let (code, out) = s.moi(&["ssh", "down"]);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains(&format!("delete the tunnel {own} (moi created it for SSH)")), "{out}");
-    assert!(s.api.created().is_empty());
-    assert_eq!(
-        s.api.ingress(),
-        [
-            json!({ "hostname": "status.example.com", "service": "http://uptime-kuma:3001" }),
-            json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" }),
-            json!({ "service": "http_status:404" })
-        ]
-    );
-    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
-    assert_eq!(s.read("/etc/moi/moi.toml"), config_before);
-    assert!(!s.read("/etc/moi/secrets.toml").contains("cloudflare_tunnel_token"));
-    assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
-}
 
 // ------------------------------------------------------------------------------------------------ the terminal in a browser
 
@@ -1668,48 +950,6 @@ fn what_is_the_owner_s_is_left_alone_and_a_configuration_sshd_refuses_goes_again
 }
 
 #[test]
-fn a_retired_connector_that_comes_back_is_stopped_again() {
-    // the legacy boot scripts start every compose stack, the connector `up` retired too: it holds the
-    // tunnel's token, takes a share of the connections and answers them from its own localhost
-    use cestmoi::checks::{self, Mode};
-    let s = set_up("ssh-retired-back");
-    // its compose file still in place (as before moi took it out of reach), in the overlay, where
-    // the fixture can rename it
-    let compose = s.read("/opt/services/cloudflared/docker-compose.yml");
-    s.write("/opt/services/cloudflared/docker-compose.yml", &compose, 0o644);
-    let list: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
-    )
-    .unwrap();
-    s.fixture.set_docker("/containers/json", &list.to_string());
-    let loaded =
-        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
-    let config = Arc::new(loaded.config);
-    let check = checks::enabled(&config).into_iter().find(|c| c.name() == "ssh").unwrap();
-    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
-    // by hand: said, not touched
-    let dry = checks::run(&s.host, &config, &db, &check, Mode::Dry).unwrap();
-    assert!(
-        dry.message.starts_with("SSH tunnel broken: the retired connector cloudflared is running again"),
-        "{}",
-        dry.message
-    );
-    let stops = || s.fixture.docker_requests().into_iter().filter(|r| r.ends_with("/stop")).count();
-    let before = stops();
-    // the daemon: stopped again, and said
-    let recorded = checks::run(&s.host, &config, &db, &check, Mode::Record).unwrap();
-    assert!(
-        recorded.message.ends_with(" [stopped the retired connector cloudflared again: something had started it]"),
-        "{}",
-        recorded.message
-    );
-    assert_eq!(stops(), before + 1);
-    // and its stack is out of reach of the next `docker compose up`
-    assert!(!s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml")));
-    assert!(s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml.pre-moi")));
-}
-
-#[test]
 fn a_name_that_is_someone_else_s_is_left_alone_and_moi_0_3_8_s_principals_go() {
     let s = behind_access("ssh-browser-aliases");
     s.api.add_app(json!({ "name": "SSH", "domain": HOSTNAME, "type": "ssh", "policies": [allow("dev@example.com")] }));
@@ -1733,4 +973,514 @@ fn a_name_that_is_someone_else_s_is_left_alone_and_moi_0_3_8_s_principals_go() {
     assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("useradd")), "nothing to create");
     assert!(!s.host.exists(Path::new("/etc/ssh/moi-access-principals")));
     assert!(!s.read(ACCESS_DROP_IN).contains("AuthorizedPrincipalsFile"));
+}
+
+// ------------------------------------------------------------------------------------------------ SSH's own tunnel
+
+#[test]
+fn the_unit_says_which_tunnel_the_host_runs_and_status_says_where_the_name_points() {
+    let s = fresh("ssh-unit-token");
+    s.write(cf::UNIT, &unit_for(OWN), 0o644);
+    let token = |s: &Server| cf::unit_token(s.host.as_ref(), &s.read(cf::UNIT));
+    assert_eq!(token(&s), Some(cloudflare::token_of(OWN)));
+    // as cloudflared installs it since 2026.7.2: the file its --token-file names
+    for exec in ["--token-file /etc/cloudflared/token", "--token-file=/etc/cloudflared/token"] {
+        s.write(
+            cf::UNIT,
+            &format!("[Service]\nExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run {exec}\n"),
+            0o644,
+        );
+        assert_eq!(token(&s), None, "no token file yet");
+        s.write("/etc/cloudflared/token", &format!("{}\n", cloudflare::token_of(OWN)), 0o600);
+        assert_eq!(token(&s), Some(cloudflare::token_of(OWN)));
+        s.host.remove_file(Path::new("/etc/cloudflared/token")).unwrap();
+    }
+    let target = "t.cfargotunnel.com";
+    assert_eq!(cf::dns_state(&[], target), "no record");
+    assert_eq!(
+        cf::dns_state(&[json!({ "type": "CNAME", "content": "t.cfargotunnel.com." })], target),
+        "CNAME → t.cfargotunnel.com"
+    );
+    assert_eq!(
+        cf::dns_state(&[json!({ "type": "A", "content": "203.0.113.7" })], target),
+        "points elsewhere: A 203.0.113.7"
+    );
+}
+
+#[test]
+fn up_asks_for_the_api_token_and_keeps_one_that_works() {
+    let s = fresh("ssh-up-asks");
+    s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
+    for answer in ["FAKE-wrong", cloudflare::API_TOKEN, "n"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.ends_with("nothing was changed\n"), "{out}");
+    let asked = s.fixture.asked_secret();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[0].starts_with("`moi ssh up` needs a Cloudflare API token.\n"), "{asked:?}");
+    assert!(asked[0].contains("Account → Cloudflare Tunnel → Edit") && asked[0].contains("Zone → DNS → Edit"));
+    assert!(asked[1].starts_with("Cloudflare does not accept the API token"), "{asked:?}");
+    assert_eq!(
+        s.read("/etc/moi/secrets.toml"),
+        format!("[secrets]\ncloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN),
+        "only what works is kept"
+    );
+}
+
+#[test]
+fn a_name_with_an_address_record_stops_the_run() {
+    let s = fresh("ssh-plan-dns-address");
+    s.api.add_record("A", HOSTNAME, "203.0.113.7");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("STOP    dns          ssh.example.com has records that cannot become a tunnel's name (A 203.0.113.7): remove them or choose another name"), "{out}");
+    assert!(s.api.changes().is_empty(), "{:?}", s.api.changes());
+    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("apt-get") || c.starts_with("cloudflared")));
+    assert_eq!(s.api.state().records.len(), 1);
+}
+
+#[test]
+fn up_on_a_fresh_host_makes_the_tunnel_the_connector_the_rule_and_the_record_and_down_removes_them() {
+    let s = fresh("ssh-up-fresh");
+    s.world();
+    let (config_before, secrets_before) = (s.read("/etc/moi/moi.toml"), s.read("/etc/moi/secrets.toml"));
+    let ingress_before = s.api.ingress();
+
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    for line in [
+        "  done   tunnel moi-ssh-ssh.example.com (FAKEtunn-moi0-4000-8000-000000000001) created for SSH\n",
+        "  done   cloudflared installed from Cloudflare's repository\n",
+        "  done   cloudflared.service installed for moi-ssh-ssh.example.com\n",
+        "  done   the host's connector has 4 edge connections\n",
+        "  done   ingress rule ssh.example.com → ssh://localhost:22\n",
+        "  done   CNAME ssh.example.com → FAKEtunn-moi0-4000-8000-000000000001.cfargotunnel.com\n",
+        "  done   [ssh] written to /etc/moi/moi.toml\n",
+        "  ✓ an SSH server answers at https://ssh.example.com/",
+        "next: `moi ssh connect` prints the command for your computers\n",
+    ] {
+        assert!(out.contains(line), "missing {line:?} in:\n{out}");
+    }
+    assert!(!out.contains(&cloudflare::token_of(OWN)), "the token was printed:\n{out}");
+    // on the machine
+    assert_eq!(
+        s.read(cf::DROP_IN),
+        "# Written by `moi ssh up`; removed by `moi ssh down`.\n[Service]\nEnvironment=TUNNEL_METRICS=127.0.0.1:20241\n"
+    );
+    assert_eq!(
+        s.read("/etc/apt/sources.list.d/cloudflared.list"),
+        "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main\n"
+    );
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(config.starts_with(&config_before), "what was in moi.toml is untouched");
+    assert!(
+        config.ends_with("# >>> moi ssh up (managed block: `moi ssh down` removes it)\n[ssh]\nhostname = \"ssh.example.com\"\nalias = \"myserver\"\nuser = \"owner\"\napi_token = \"secret:cloudflare_api_token\"\nmetrics = \"127.0.0.1:20241\"\nmonitor = \"SSH tunnel\"\n# <<< moi ssh up\n"),
+        "{config}"
+    );
+    assert_eq!(s.moi(&["config", "check", "--quiet"]).0, 0, "the configuration it wrote loads");
+    assert_eq!(s.read("/etc/moi/secrets.toml"), secrets_before, "the tunnel's token is no secret of moi's");
+    // at Cloudflare: a tunnel with the rule and the catch-all, one record; the account's other tunnel as it was
+    let rule = json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" });
+    assert_eq!(s.api.created(), [(OWN.to_string(), vec![rule, json!({ "service": "http_status:404" })])]);
+    assert_eq!(s.api.ingress(), ingress_before);
+    assert_eq!(s.api.state().records.len(), 1);
+    assert_eq!(s.api.state().records[0]["content"], format!("{OWN}.cfargotunnel.com"));
+    assert_eq!(s.api.state().records[0]["proxied"], true);
+    // the connector was connected before the name pointed anyone at it
+    let commands = s.fixture.commands_run();
+    let at = |needle: &str| {
+        commands.iter().position(|c| c.starts_with(needle)).unwrap_or_else(|| panic!("{needle} not run: {commands:?}"))
+    };
+    assert!(
+        at("apt-get install") < at("cloudflared service install")
+            && at("cloudflared service install") < at("systemctl restart cloudflared.service")
+    );
+    let changes = s.api.changes();
+    let sent =
+        |what: &str| changes.iter().position(|c| c.starts_with(what)).unwrap_or_else(|| panic!("{what}: {changes:?}"));
+    assert!(sent("PUT /client/v4/accounts/") < sent("POST /client/v4/zones/"));
+
+    // again: nothing to do
+    let (code, out) = s.moi(&["ssh", "up"]);
+    assert_eq!(code, 0, "{out}");
+    common::assert_golden(&golden("plan-up-to-date.txt"), &out);
+    assert!(out.ends_with("everything already up to date\n"), "{out}");
+    assert_eq!(s.api.changes().len(), changes.len());
+
+    // status: one line of health, then the parts
+    let (code, out) = s.moi(&["ssh", "status"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.starts_with(
+            "ssh myserver — ssh.example.com\n  ✓ SSH tunnel up: 4 edge connections (ssh.example.com), handshake "
+        ),
+        "{out}"
+    );
+    assert!(out.contains("  connector  cloudflared version 2026.10.0\n  ingress    ssh.example.com → ssh://localhost:22\n  dns        CNAME → FAKEtunn-moi0-4000-8000-000000000001.cfargotunnel.com\n  keys       0 allowed to log in\n"), "{out}");
+
+    // down: what would be removed, then removed
+    let (_, would) = s.moi(&["ssh", "down", "--dry-run"]);
+    assert!(
+        would.contains("would delete the DNS record of ssh.example.com")
+            && would.contains(&format!("would delete the tunnel {OWN} (moi created it for SSH)")),
+        "{would}"
+    );
+    assert_eq!(s.api.state().records.len(), 1, "a dry run changes nothing");
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.read("/etc/moi/moi.toml"), config_before, "moi.toml byte for byte");
+    assert!(!s.host.exists(Path::new(cf::DROP_IN)) && !s.host.exists(Path::new(cf::DROP_IN).parent().unwrap()));
+    assert!(!s.host.exists(Path::new(cf::UNIT)), "the unit is gone with `cloudflared service uninstall`");
+    assert!(s.api.created().is_empty() && s.api.state().records.is_empty());
+    assert_eq!(s.api.ingress(), ingress_before);
+    assert!(out.contains("the cloudflared package and Cloudflare's apt repository stay installed"), "{out}");
+    assert_eq!(s.moi(&["ssh", "down"]).1, "nothing to remove: `moi ssh up` has made nothing on this server\n");
+}
+
+#[test]
+fn plan_for_cestmoi_leaves_the_servers_tunnel_and_container_and_takes_the_name() {
+    let s = cestmoi("ssh-plan-cestmoi");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    common::assert_golden(&golden("plan-cestmoi.txt"), &out);
+    for line in [
+        "  change  tunnel       create moi-ssh-ssh.example.com, a tunnel that carries SSH to this server and nothing else\n",
+        "  change  dns          point CNAME ssh.example.com from FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com to moi-ssh-ssh.example.com\n",
+        "  change  ingress      take the rule ssh.example.com → ssh://172.17.0.1:22 off the tunnel FAKEtunn-0000-4000-8000-000000000001, once the name is on moi-ssh-ssh.example.com (its other rules and its connector stay as they are)\n",
+    ] {
+        assert!(out.contains(line), "missing {line:?} in:\n{out}");
+    }
+    assert!(!out.contains("container"), "the server's connector is not moi's to touch:\n{out}");
+    assert!(s.api.changes().is_empty() && !s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
+    let (_, json) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run", "--json"]);
+    let v: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        v["steps"][1],
+        json!({ "name": "tunnel", "action": "change", "text": "create moi-ssh-ssh.example.com, a tunnel that carries SSH to this server and nothing else" })
+    );
+}
+
+#[test]
+fn a_connector_that_does_not_connect_stops_the_run_before_the_name_is_touched() {
+    let s = cestmoi("ssh-up-not-ready");
+    s.world();
+    cloudflare::serve_metrics(&s.fixture, METRICS, 0);
+    let ingress_before = s.api.ingress();
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("cloudflared.service has no connection to Cloudflare after 60 s (no edge connections)"),
+        "{out}"
+    );
+    // the way in that works is as it was: the name, the server's tunnel, its container
+    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
+    assert_eq!(s.api.ingress(), ingress_before);
+    assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")), "{:?}", s.fixture.docker_requests());
+    // and `down` removes the tunnel and the connector that were made
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.api.created().is_empty() && !s.host.exists(Path::new(cf::UNIT)), "{out}");
+    assert_eq!(s.api.records_of(HOSTNAME).len(), 1);
+}
+
+#[test]
+fn a_unit_of_the_servers_own_tunnel_is_not_moi_s_to_replace() {
+    let s = fresh("ssh-plan-foreign-unit");
+    s.write("/usr/bin/cloudflared", "", 0o755);
+    s.write(cf::UNIT, &unit_for(cloudflare::TUNNEL), 0o644);
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("STOP    connector    cloudflared.service on this host runs another tunnel (FAKEtunn-0000-4000-8000-000000000001), and moi did not install it: it is the server's and stays as it is."), "{out}");
+    assert!(s.api.changes().is_empty() && s.ran("cloudflared").is_empty());
+}
+
+/// cestmoi reached over the server's tunnel: the change takes the name the session came in by.
+fn over_the_tunnel(test: &str) -> Server {
+    let s = cestmoi(test);
+    s.world();
+    s.fixture.set_env("SSH_CONNECTION", "127.0.0.1 50000 127.0.0.1 22");
+    s.write("/usr/local/bin/moi", "", 0o755);
+    s
+}
+
+fn archive(s: &Server) -> String {
+    // the newest: an earlier `up` may have left one
+    let mut names = s.host.read_dir(Path::new("/var/lib/moi/archive/ssh")).unwrap();
+    names.sort();
+    format!("/var/lib/moi/archive/ssh/{}", names.last().unwrap())
+}
+
+#[test]
+fn over_the_tunnel_the_way_back_is_armed_first_and_confirm_keeps_the_change() {
+    let s = over_the_tunnel("ssh-safety-confirm");
+    s.fixture.add_command_then("systemd-run ...", 0, "");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    let dir = archive(&s);
+    let runs = s.ran("systemd-run");
+    assert_eq!(
+        runs,
+        [
+            format!(
+                "systemd-run --quiet --collect --unit=moi-ssh-rollback --on-active=300s /usr/local/bin/moi ssh down --rollback {dir}"
+            ),
+            format!(
+                "systemd-run --quiet --collect --wait --unit=moi-ssh-apply /usr/local/bin/moi ssh up --hostname ssh.example.com --yes --inner {dir}"
+            ),
+        ]
+    );
+    // this process changed nothing of the path itself: that is the unit's work
+    assert!(s.api.changes().is_empty() && s.ran("cloudflared service").is_empty());
+    assert!(out.contains("Now open a NEW connection (`ssh cestmoi`) and run `sudo moi ssh confirm` within 5 minutes.\nWithout it, everything is put back as it was.\n"), "{out}");
+    let (_, status) = s.moi(&["ssh", "status"]);
+    assert!(status.contains("waits for `moi ssh confirm`"), "{status}");
+
+    // what the unit does: the tunnel steps, into the same record
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes", "--inner", &dir]);
+    assert_eq!((code, out.as_str()), (0, ""));
+    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{OWN}.cfargotunnel.com"));
+    // the new way was connected and had its rule before the name moved, and the old rule went last
+    let changes = s.api.changes();
+    let at =
+        |what: &str| changes.iter().position(|c| c.starts_with(what)).unwrap_or_else(|| panic!("{what}: {changes:?}"));
+    let put = |tunnel: &str| format!("PUT /client/v4/accounts/{}/cfd_tunnel/{tunnel}/", cloudflare::ACCOUNT);
+    assert!(
+        at(&put(OWN)) < at("PATCH /client/v4/zones/") && at("PATCH /client/v4/zones/") < at(&put(cloudflare::TUNNEL))
+    );
+    assert_eq!(
+        s.api.ingress(),
+        [
+            json!({ "hostname": "status.example.com", "service": "http://uptime-kuma:3001" }),
+            json!({ "service": "http_status:404" })
+        ],
+        "the server's tunnel keeps everything but the SSH rule"
+    );
+    assert!(!s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")), "its container runs on");
+
+    // from a new connection
+    assert_eq!(s.moi(&["ssh", "confirm"]).1, format!("kept: the change is permanent (its record is in {dir})\n"));
+    assert_eq!(s.ran("systemctl stop moi-ssh-rollback.timer").len(), 1);
+    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation\n");
+
+    // `down` removes what moi made and builds nothing again: the name is gone with the tunnel
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.api.created().is_empty() && s.api.records_of(HOSTNAME).is_empty(), "{out}");
+    assert_eq!(s.api.ingress().len(), 2, "the server's tunnel does not get the rule back");
+}
+
+#[test]
+fn without_a_confirmation_the_timer_puts_the_name_and_the_rule_back() {
+    let s = over_the_tunnel("ssh-safety-rollback");
+    s.fixture.add_command_then("systemd-run ...", 0, "");
+    let config_before = s.read("/etc/moi/moi.toml");
+    let ingress_before = s.api.ingress();
+    assert_eq!(s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]).0, 0);
+    let dir = archive(&s);
+    assert_eq!(s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes", "--inner", &dir]).0, 0);
+    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{OWN}.cfargotunnel.com"));
+
+    // five minutes pass without `moi ssh confirm`: this is what the timer runs
+    let (code, out) = s.moi(&["ssh", "down", "--rollback", &dir]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
+    let mut ingress = s.api.ingress();
+    ingress.sort_by_key(|r| r["hostname"].as_str().unwrap_or("~").to_string());
+    let mut before = ingress_before.clone();
+    before.sort_by_key(|r| r["hostname"].as_str().unwrap_or("~").to_string());
+    assert_eq!(ingress, before, "the server's tunnel carries SSH again");
+    assert_eq!(s.api.ingress().last(), ingress_before.last(), "the catch-all is last");
+    assert!(!s.host.exists(Path::new(cf::DROP_IN)) && !s.host.exists(Path::new(cf::UNIT)));
+    assert!(s.api.created().is_empty(), "the tunnel made for the change is gone");
+    assert_eq!(s.read("/etc/moi/moi.toml"), config_before);
+    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation\n");
+}
+
+#[test]
+fn when_the_way_back_cannot_be_armed_nothing_is_changed() {
+    let s = over_the_tunnel("ssh-safety-no-timer");
+    s.fixture.add_command_then("systemd-run ...", 1, "");
+    let config_before = s.read("/etc/moi/moi.toml");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("not changing the tunnel through itself without a way back: systemd-run could not schedule the rollback. Nothing was changed"), "{out}");
+    assert_eq!(s.ran("systemd-run").len(), 1, "the apply unit was never started");
+    assert!(s.api.changes().is_empty() && !s.fixture.docker_requests().iter().any(|r| r.starts_with("POST")));
+    assert!(s.ran("cloudflared service").is_empty() && s.ran("apt-get").is_empty());
+    assert_eq!(s.read("/etc/moi/moi.toml"), config_before);
+    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation\n");
+}
+
+/// cestmoi as moi 0.3 left it: the host's connector runs the server's tunnel, the container that
+/// did so before is stopped with its compose file out of reach, and the owner is logged in through
+/// that tunnel. `[ssh]` is what the release notes say to leave of it.
+fn set_up_by_0_3(test: &str) -> (Server, String) {
+    let s = over_the_tunnel(test);
+    s.write("/usr/bin/cloudflared", "", 0o755);
+    s.write(cf::UNIT, &unit_for(cloudflare::TUNNEL), 0o644);
+    s.write(cf::DROP_IN, &cestmoi::ssh::drop_in(METRICS), 0o644);
+    s.api.set_ingress(
+        json!([{ "hostname": HOSTNAME, "service": "ssh://localhost:22" }, { "service": "http_status:404" }]),
+    );
+    let compose = s.read("/opt/services/cloudflared/docker-compose.yml");
+    s.write("/opt/services/cloudflared/docker-compose.yml.pre-moi", &compose, 0o644);
+    // through the overlay, where the fixture can remove it (its own files are read-only)
+    s.write("/opt/services/cloudflared/docker-compose.yml", &compose, 0o644);
+    s.host.remove_file(Path::new("/opt/services/cloudflared/docker-compose.yml")).unwrap();
+    s.connector(|inspect| {
+        inspect["State"]["Running"] = json!(false);
+        inspect["HostConfig"]["RestartPolicy"]["Name"] = json!("no");
+    });
+    // the record of that `up`, with the fields 0.3.10 wrote
+    let record = json!({
+        "hostname": HOSTNAME, "account": cloudflare::ACCOUNT, "tunnel": cloudflare::TUNNEL, "local_config": null,
+        "ingress_changed": true, "rule_before": { "hostname": HOSTNAME, "service": "ssh://172.17.0.1:22" },
+        "created_dns": null,
+        "retired": [{ "id": CONNECTOR, "name": "cloudflared", "restart": "unless-stopped", "running": true,
+            "compose_dir": "/opt/services/cloudflared",
+            "compose_moved": ["/opt/services/cloudflared/docker-compose.yml"] }],
+        "drop_in_written": true, "drop_in_before": null, "service_installed": true, "service_started": false,
+        "binary_installed": true, "wrote_config": false, "secret_added": true, "undone": false,
+    });
+    s.write("/var/lib/moi/archive/ssh/20200101T000000Z/record.json", &record.to_string(), 0o600);
+    let config = s.read("/etc/moi/moi.toml");
+    s.write(
+        "/etc/moi/moi.toml",
+        &format!("{config}\n[ssh]\nhostname = \"{HOSTNAME}\"\napi_token = \"secret:cloudflare_api_token\"\n"),
+        0o644,
+    );
+    (s, compose)
+}
+
+#[test]
+fn a_server_that_moi_0_3_put_on_the_servers_tunnel_moves_to_its_own_over_that_tunnel() {
+    let (s, compose) = set_up_by_0_3("ssh-move");
+    s.fixture.add_command_then("systemd-run ...", 0, "");
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    for line in [
+        "cloudflared.service, which moi installed for the server's tunnel (FAKEtunn-0000-4000-8000-000000000001), runs moi-ssh-ssh.example.com instead (`cloudflared service uninstall`, then `install`)",
+        "point CNAME ssh.example.com from FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com to moi-ssh-ssh.example.com",
+        "take the rule ssh.example.com → ssh://localhost:22 off the tunnel FAKEtunn-0000-4000-8000-000000000001",
+        "start cloudflared again with its restart policy `unless-stopped`; /opt/services/cloudflared/docker-compose.yml named back from `.pre-moi`: moi stopped it, and the server's tunnel is its to serve",
+    ] {
+        assert!(out.contains(line), "missing {line:?} in:\n{out}");
+    }
+    // through the tunnel being changed: the way back first, the change in a unit of its own
+    let dir = archive(&s);
+    assert_eq!(s.ran("systemd-run").len(), 2);
+    assert!(s.ran("cloudflared service").is_empty() && s.api.changes().is_empty());
+    assert!(out.contains("run `sudo moi ssh confirm` within 5 minutes"), "{out}");
+
+    assert_eq!(s.moi(&["ssh", "up", "--yes", "--inner", &dir]).0, 0);
+    assert_eq!(s.read(cf::UNIT), unit_for(OWN), "the host's connector runs SSH's tunnel");
+    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{OWN}.cfargotunnel.com"));
+    assert_eq!(s.api.ingress(), [json!({ "service": "http_status:404" })], "the server's tunnel carries no SSH");
+    // the server's own connector serves its tunnel again, last
+    assert_eq!(s.read("/opt/services/cloudflared/docker-compose.yml"), compose);
+    assert!(!s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml.pre-moi")));
+    let posts: Vec<String> = s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).collect();
+    assert_eq!(posts, [format!("POST /containers/{CONNECTOR}/update"), format!("POST /containers/{CONNECTOR}/start")]);
+    assert_eq!(
+        String::from_utf8_lossy(&s.fixture.docker_sent()[0].1),
+        r#"{"RestartPolicy":{"Name":"unless-stopped"}}"#
+    );
+    let commands = s.fixture.commands_run();
+    let at = |needle: &str| {
+        commands.iter().position(|c| c.starts_with(needle)).unwrap_or_else(|| panic!("{needle}: {commands:?}"))
+    };
+    assert!(at("cloudflared service uninstall") < at("cloudflared service install"));
+
+    // kept, and a second run has nothing to move
+    assert!(s.moi(&["ssh", "confirm"]).1.starts_with("kept: "));
+    s.connector(|_| {});
+    let (code, again) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert_eq!(code, 0, "{again}");
+    assert!(!again.contains("  change ") && !again.contains("container"), "{again}");
+}
+
+#[test]
+fn a_move_that_is_not_confirmed_is_undone_whole() {
+    let (s, _) = set_up_by_0_3("ssh-move-rollback");
+    s.fixture.add_command_then("systemd-run ...", 0, "");
+    assert_eq!(s.moi(&["ssh", "up", "--yes"]).0, 0);
+    let dir = archive(&s);
+    assert_eq!(s.moi(&["ssh", "up", "--yes", "--inner", &dir]).0, 0);
+
+    let (code, out) = s.moi(&["ssh", "down", "--rollback", &dir]);
+    assert_eq!(code, 0, "{out}");
+    // the way the session came in by: the name, the rule, the host's connector on the server's tunnel
+    assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{}.cfargotunnel.com", cloudflare::TUNNEL));
+    assert_eq!(s.api.ingress()[0], json!({ "hostname": HOSTNAME, "service": "ssh://localhost:22" }));
+    assert_eq!(s.read(cf::UNIT), unit_for(cloudflare::TUNNEL));
+    assert!(s.host.exists(Path::new(cf::DROP_IN)), "the drop-in was there before and stays");
+    // and no second connector answers for that tunnel from inside a container
+    let posts: Vec<String> = s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).collect();
+    assert_eq!(
+        posts[2..],
+        [format!("POST /containers/{CONNECTOR}/update"), format!("POST /containers/{CONNECTOR}/stop")]
+    );
+    assert!(s.api.created().is_empty());
+    // the next `up` plans the same move again
+    let (_, plan) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert!(
+        plan.contains("start cloudflared again") && plan.contains("runs moi-ssh-ssh.example.com instead"),
+        "{plan}"
+    );
+}
+
+#[test]
+fn a_rebuild_brings_the_connector_back_from_the_old_servers_ssh_section() {
+    // the new machine: nothing but the bundle
+    let s = fresh("ssh-restore");
+    s.world();
+    s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
+    let bundle = "/root/moi-bundle";
+    s.host.create_dir_all(&Path::new(bundle).join("var/lib/moi/state/snapshot"), 0o700).unwrap();
+    s.write(
+        &format!("{bundle}/etc/moi/moi.toml"),
+        "[server]\nname = \"oldserver\"\n\n[ssh]\nhostname = \"ssh.example.com\"\nuser = \"owner\"\napi_token = \"secret:cloudflare_api_token\"\n",
+        0o644,
+    );
+    s.write(
+        &format!("{bundle}/etc/moi/secrets.toml"),
+        &format!("[secrets]\ncloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN),
+        0o600,
+    );
+    // at Cloudflare everything is as the old server left it: SSH's tunnel, its rule, the name
+    let own = s.api.add_tunnel(
+        OWN_NAME,
+        json!([{ "hostname": HOSTNAME, "service": "ssh://localhost:22" }, { "service": "http_status:404" }]),
+    );
+    assert_eq!(own, OWN);
+    s.api.add_record("CNAME", HOSTNAME, &format!("{OWN}.cfargotunnel.com"));
+
+    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "ssh", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("==> phase: ssh — ")
+            && out.contains("    ok      ingress      ssh.example.com → ssh://localhost:22"),
+        "{out}"
+    );
+    assert!(out.contains("    [dry-run] moi ssh up --yes; then the SSH handshake through the public name"), "{out}");
+    assert!(s.ran("apt-get").is_empty() && s.ran("cloudflared").is_empty());
+
+    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "ssh", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("    cloudflared.service installed for moi-ssh-ssh.example.com\n")
+            && out.contains("  ✓ an SSH server answers at https://ssh.example.com/"),
+        "{out}"
+    );
+    assert!(out.contains("`ssh oldserver` works again"), "{out}");
+    assert_eq!(s.ran("cloudflared service install").len(), 1);
+    assert!(s.host.exists(Path::new(cf::DROP_IN)));
+    // the tunnel, its rule and the name were what they should be: confirmed, not rewritten
+    assert!(s.api.changes().is_empty(), "{:?}", s.api.changes());
+    // the phase comes after config and before the stacks: it does not wait for Docker
+    let phases: Vec<&str> = cestmoi::restore::PHASES.iter().map(|(name, _)| *name).collect();
+    let at = |name: &str| phases.iter().position(|p| *p == name).unwrap();
+    assert!(at("config") < at("ssh") && at("ssh") < at("docker"));
 }

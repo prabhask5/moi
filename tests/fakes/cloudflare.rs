@@ -70,11 +70,6 @@ pub fn token_of(tunnel: &str) -> String {
     base64(json!({ "a": ACCOUNT, "t": tunnel, "s": "FAKEtunnelsecret" }).to_string().as_bytes())
 }
 
-/// A token of some other tunnel.
-pub fn other_tunnel_token() -> String {
-    base64(json!({ "a": ACCOUNT, "t": "FAKEtunn-other", "s": "FAKEtunnelsecret" }).to_string().as_bytes())
-}
-
 fn respond(status: u16, body: &Value) -> Vec<u8> {
     let body = body.to_string();
     format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len())
@@ -138,6 +133,14 @@ impl FakeCloudflare {
             .filter(|t| !t.3)
             .map(|t| (t.0.clone(), t.2["ingress"].as_array().cloned().unwrap_or_default()))
             .collect()
+    }
+
+    /// A tunnel an earlier `moi ssh up` created, with its ingress; returns its id.
+    pub fn add_tunnel(&self, name: &str, ingress: Value) -> String {
+        let mut state = self.state();
+        let id = format!("FAKEtunn-moi0-4000-8000-{:012}", state.created.len() + 1);
+        state.created.push((id.clone(), name.to_string(), json!({ "ingress": ingress }), false));
+        id
     }
 
     pub fn add_record(&self, kind: &str, name: &str, content: &str) {
@@ -369,7 +372,12 @@ impl FakeCloudflare {
             }
             (_, ["zones", ..]) if !state.may_edit_dns => error(403, 10000, "Authentication error"),
             ("GET", ["zones"]) => ok(Value::Array(
-                state.zones.iter().filter(|z| **z == wanted).map(|z| json!({ "id": ZONE, "name": z })).collect(),
+                state
+                    .zones
+                    .iter()
+                    .filter(|z| **z == wanted)
+                    .map(|z| json!({ "id": ZONE, "name": z, "account": { "id": ACCOUNT } }))
+                    .collect(),
             )),
             ("GET", ["zones", _, "dns_records"]) => {
                 ok(Value::Array(state.records.iter().filter(|r| r["name"] == wanted.as_str()).cloned().collect()))

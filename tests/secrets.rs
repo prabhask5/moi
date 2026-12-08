@@ -344,7 +344,6 @@ password = \"secret:b2\"
 [ssh]
 hostname = \"ssh.example.com\"
 api_token = \"secret:b3\"
-tunnel_token = \"secret:b4\"
 ";
     common::write_config(&host, config, Some("[secrets]\n"));
     let (_, out) = moi(&host, &["secret", "list"]);

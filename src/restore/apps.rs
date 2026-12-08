@@ -715,8 +715,8 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         run.info("the old server had no [ssh]");
         return;
     };
-    let provider = crate::ssh::provider(settings.provider);
-    let plan = provider.plan(run.host, settings);
+    let state = StateDir::new(old.config.state.dir.clone());
+    let plan = crate::ssh::plan(run.host, &state, settings);
     for line in crate::ssh::render(&plan).lines().filter(|l| l.starts_with("  ")) {
         run.say(&format!("  {line}"));
     }
@@ -728,7 +728,6 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         run.say("    [dry-run] moi ssh up --yes; then the SSH handshake through the public name");
         return;
     }
-    let state = StateDir::new(old.config.state.dir.clone());
     let done = state
         .ensure(run.host.as_ref())
         .and_then(|()| state.open_db(run.host.as_ref()))
@@ -736,7 +735,7 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         .and_then(|db| {
             let cx = crate::ssh::apply::Cx { host: run.host, loaded: &old, state: &state, db: &db };
             let archive = crate::ssh::apply::new_archive(run.host.as_ref(), &state);
-            let mut lines = provider.apply(&cx, &plan, &archive)?;
+            let mut lines = crate::ssh::apply::apply(&cx, &plan, &archive)?;
             lines.extend(crate::ssh::apply::close_passwords(&cx, &plan, &archive)?);
             lines.extend(crate::ssh::apply::open_browser(&cx, &plan, &archive)?);
             Ok(lines)
@@ -752,21 +751,19 @@ pub(super) fn ssh(run: &mut Run<'_>) {
             return;
         }
     }
-    if plan.tunnel.is_some() {
-        match crate::ssh::apply::handshake(run.host, &plan.settings.hostname) {
-            Ok(ms) => run.ok(&format!(
-                "an SSH server answers at https://{}/ ({ms} ms): `ssh {}` works again",
-                plan.settings.hostname, plan.settings.alias
-            )),
-            Err(e) if e.stage == "access" => run.ok(&format!(
-                "the tunnel answers at https://{}/, behind Cloudflare Access: `ssh {}` works again",
-                plan.settings.hostname, plan.settings.alias
-            )),
-            Err(e) => run.warn(&format!(
-                "the public SSH handshake failed ({}: {}): `moi ssh status` after the restore",
-                e.stage, e.error
-            )),
-        }
+    match crate::ssh::apply::handshake(run.host, &plan.settings.hostname) {
+        Ok(ms) => run.ok(&format!(
+            "an SSH server answers at https://{}/ ({ms} ms): `ssh {}` works again",
+            plan.settings.hostname, plan.settings.alias
+        )),
+        Err(e) if e.stage == "access" => run.ok(&format!(
+            "the tunnel answers at https://{}/, behind Cloudflare Access: `ssh {}` works again",
+            plan.settings.hostname, plan.settings.alias
+        )),
+        Err(e) => run.warn(&format!(
+            "the public SSH handshake failed ({}: {}): `moi ssh status` after the restore",
+            e.stage, e.error
+        )),
     }
 }
 

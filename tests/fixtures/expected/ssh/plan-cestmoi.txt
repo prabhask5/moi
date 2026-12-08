@@ -1,10 +1,10 @@
 moi ssh up — ssh.example.com (Cloudflare Tunnel)
-  ok      tunnel       FAKEtunn-0000-4000-8000-000000000001 of account FAKEaccount0000000000000000000001, found in container cloudflared; its token is stored as secret cloudflare_tunnel_token
-  ok      credentials  the API token may edit the tunnel and the DNS of example.com
+  ok      credentials  the API token may edit the account's tunnels and the DNS of example.com
+  change  tunnel       create moi-ssh-ssh.example.com, a tunnel that carries SSH to this server and nothing else
   change  connector    install cloudflared from Cloudflare's apt repository (signing key checked against the one moi knows); `cloudflared service install` (its own unit, started at boot); drop-in /etc/systemd/system/cloudflared.service.d/moi.conf (metrics on 127.0.0.1:20241); then wait for an edge connection
-  change  container    stop cloudflared and set its restart policy to `no` (was `unless-stopped`); its stack /opt/services/cloudflared is left out of moi's boot.compose_up from now on, and its compose file is renamed `.pre-moi` so that no other `docker compose up` starts it. Nothing is deleted
-  adopt   ingress      ssh.example.com → ssh://localhost:22 is there already: adopted, unchanged
-  adopt   dns          CNAME ssh.example.com → FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com is there already: adopted
+  change  ingress      ssh.example.com → ssh://localhost:22, then the catch-all
+  change  dns          point CNAME ssh.example.com from FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com to moi-ssh-ssh.example.com
+  change  ingress      take the rule ssh.example.com → ssh://172.17.0.1:22 off the tunnel FAKEtunn-0000-4000-8000-000000000001, once the name is on moi-ssh-ssh.example.com (its other rules and its connector stay as they are)
   ok      sshd         public keys only, no root login with a password
   note    browser      Cloudflare lists no Access application in this account: either none guards ssh.example.com, or the API token lacks Account → Access: Apps and Policies → Edit (a token without it is shown an empty list). For a terminal in the browser, add that permission to the token in the Cloudflare dashboard (My Profile → API Tokens → the token → Edit; its value stays the same) or add an Access application for ssh.example.com, then `moi ssh up` again
   note    verify       afterwards: an SSH handshake through https://ssh.example.com/

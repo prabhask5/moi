@@ -381,12 +381,12 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcomm
 complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "up" -d 'Set up or adopt the tunnel path (idempotent)'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "up" -d 'Set up SSH\'s own tunnel, its connector and its name (idempotent)'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "status" -d 'Connector, ingress, DNS, public handshake, keys'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "connect" -d 'Print the one command to run on a computer'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "authorize" -d 'Allow a computer\'s key to log in'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "down" -d 'Restore what `up` replaced'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "down" -d 'Remove what `up` made'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and not __fish_seen_subcommand_from up status connect authorize confirm down help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l hostname -d 'The public host name that answers SSH (default: `[ssh] hostname`)' -r
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from up" -l inner -d 'Used by moi itself: apply the tunnel steps into this record (the unit behind the rollback timer)' -r -F
@@ -426,17 +426,17 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l rollback -d 'Used by moi itself: undo this record (the rollback timer)' -r -F
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l dry-run -d 'Print what would be restored without changing anything'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l dry-run -d 'Print what would be removed without changing anything'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from down" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "up" -d 'Set up or adopt the tunnel path (idempotent)'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "up" -d 'Set up SSH\'s own tunnel, its connector and its name (idempotent)'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "status" -d 'Connector, ingress, DNS, public handshake, keys'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "connect" -d 'Print the one command to run on a computer'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "authorize" -d 'Allow a computer\'s key to log in'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "down" -d 'Restore what `up` replaced'
+complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `up` made'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -616,12 +616,12 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from secret" -f -a "set" -d 'Store a secret: asked for without echo, or from --stdin or --from-file'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from secret" -f -a "list" -d 'List the secrets and the settings that use them (never their values)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from secret" -f -a "unset" -d 'Remove a secret'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "up" -d 'Set up or adopt the tunnel path (idempotent)'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "up" -d 'Set up SSH\'s own tunnel, its connector and its name (idempotent)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "status" -d 'Connector, ingress, DNS, public handshake, keys'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "connect" -d 'Print the one command to run on a computer'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "authorize" -d 'Allow a computer\'s key to log in'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "confirm" -d 'Keep a change made over the tunnel'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "down" -d 'Restore what `up` replaced'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "down" -d 'Remove what `up` made'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "up" -d 'Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "down" -d 'Undo routing, firewall and config changes, restoring what was there'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'

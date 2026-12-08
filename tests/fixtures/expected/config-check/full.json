@@ -272,8 +272,7 @@
       "browser": true,
       "enabled": false,
       "keys_only": true,
-      "metrics": "127.0.0.1:20241",
-      "provider": "cloudflare"
+      "metrics": "127.0.0.1:20241"
     },
     "state": {
       "dir": "/var/lib/moi"

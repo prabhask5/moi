@@ -11,7 +11,6 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::config::Secret;
-use crate::docker::Docker;
 use crate::host::Host;
 use crate::net::Client;
 
@@ -20,8 +19,6 @@ pub const API: &str = "https://api.cloudflare.com/client/v4";
 pub const SERVICE: &str = "ssh://localhost:22";
 pub const UNIT: &str = "/etc/systemd/system/cloudflared.service";
 pub const DROP_IN: &str = "/etc/systemd/system/cloudflared.service.d/moi.conf";
-const LOCAL_CONFIGS: [&str; 3] =
-    ["/etc/cloudflared/config.yml", "/etc/cloudflared/config.yaml", "/root/.cloudflared/config.yml"];
 
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -50,51 +47,23 @@ pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Where a tunnel was found.
+/// A tunnel of the account.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Source {
-    /// `[ssh] tunnel_token`.
-    Config,
-    /// A cloudflared container's environment or arguments.
-    Container(String),
-    /// The `--token` of a cloudflared unit.
-    Unit(String),
-    /// A locally managed tunnel: `config.yml` with `tunnel:` and `credentials-file:`.
-    LocalConfig(String),
-}
-
-impl Source {
-    pub fn describe(&self) -> String {
-        match self {
-            Source::Config => "[ssh] tunnel_token".to_string(),
-            Source::Container(name) => format!("container {name}"),
-            Source::Unit(path) => format!("the unit {path}"),
-            Source::LocalConfig(path) => format!("{path} (locally managed)"),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
 pub struct Tunnel {
     pub account: String,
     pub id: String,
-    /// The connector's token; a locally managed tunnel has a credentials file instead.
-    pub token: Option<Secret>,
-    pub source: Source,
 }
 
 impl Tunnel {
-    /// A locally managed tunnel keeps its ingress in a file on this machine.
-    pub fn local_config(&self) -> Option<&str> {
-        match &self.source {
-            Source::LocalConfig(path) => Some(path),
-            _ => None,
-        }
-    }
-
+    /// What a CNAME to it says.
     pub fn target(&self) -> String {
         format!("{}.cfargotunnel.com", self.id)
     }
+}
+
+/// The name of the tunnel that carries SSH to this server, and nothing else.
+pub fn tunnel_name(hostname: &str) -> String {
+    format!("moi-ssh-{hostname}")
 }
 
 /// A token's payload: base64 JSON `{a, t, s}` — account, tunnel, secret.
@@ -102,21 +71,6 @@ pub fn decode_token(token: &str) -> Option<(String, String)> {
     let payload: Value = serde_json::from_slice(&base64_decode(token.trim())?).ok()?;
     let (account, tunnel) = (text(&payload["a"]), text(&payload["t"]));
     (!account.is_empty() && !tunnel.is_empty()).then(|| (account.to_string(), tunnel.to_string()))
-}
-
-/// A cloudflared container on this machine.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Connector {
-    pub id: String,
-    pub name: String,
-    pub running: bool,
-    /// Its restart policy, to put back.
-    pub restart: String,
-    pub token: Option<String>,
-    /// What would start it again if moi stopped it, in words; `None` when nothing would.
-    pub orchestrator: Option<String>,
-    /// The directory of the plain Compose project it belongs to (moi's own boot job would `up` it).
-    pub compose_dir: Option<String>,
 }
 
 /// `--token X` or `--token=X` among arguments.
@@ -143,104 +97,6 @@ pub fn unit_token(host: &dyn Host, unit: &str) -> Option<String> {
             host.read_to_string(Path::new(&file)).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
         })
     })
-}
-
-/// Every cloudflared container, running or not.
-pub fn connectors(docker: &Docker) -> Vec<Connector> {
-    let mut out = Vec::new();
-    for summary in docker.containers(true).unwrap_or_default() {
-        if !text(&summary["Image"]).contains("cloudflared") {
-            continue;
-        }
-        let Some(inspect) = summary["Id"].as_str().and_then(|id| docker.container(id).ok()) else { continue };
-        let labels = &inspect["Config"]["Labels"];
-        let env_token = inspect["Config"]["Env"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .find_map(|e| e.strip_prefix("TUNNEL_TOKEN=").map(str::to_string));
-        let arguments = ["Entrypoint", "Cmd"]
-            .iter()
-            .flat_map(|key| inspect["Config"][*key].as_array().into_iter().flatten().filter_map(Value::as_str));
-        let workdir = text(&labels["com.docker.compose.project.working_dir"]);
-        // Something that would bring a stopped container back by itself: swarm reconciles its
-        // services, Dokploy redeploys its stacks. A plain Compose project has nobody watching it.
-        let orchestrator = if let Some(service) = labels["com.docker.swarm.service.name"].as_str() {
-            Some(format!("the swarm service {service}: `docker service scale {service}=0`"))
-        } else if workdir.starts_with("/etc/dokploy")
-            || labels.as_object().is_some_and(|l| l.keys().any(|k| k.starts_with("dokploy.")))
-        {
-            Some("Dokploy: stop or delete it in Dokploy's interface".to_string())
-        } else {
-            None
-        };
-        out.push(Connector {
-            id: text(&inspect["Id"]).to_string(),
-            name: text(&inspect["Name"]).trim_start_matches('/').to_string(),
-            running: inspect["State"]["Running"].as_bool().unwrap_or(false),
-            restart: text(&inspect["HostConfig"]["RestartPolicy"]["Name"]).to_string(),
-            token: env_token.or_else(|| token_argument(arguments)),
-            compose_dir: (orchestrator.is_none() && !workdir.is_empty()).then(|| workdir.to_string()),
-            orchestrator,
-        });
-    }
-    out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
-}
-
-/// `key: value` at the top level of a small YAML file.
-fn yaml_value(yaml: &str, key: &str) -> Option<String> {
-    yaml.lines().find_map(|line| {
-        let value = line.strip_prefix(key)?.strip_prefix(':')?.trim();
-        (!value.is_empty()).then(|| value.trim_matches(['"', '\'']).to_string())
-    })
-}
-
-/// What [`discover`] says when the machine has no tunnel: the one case where its token is asked for.
-pub const NO_TUNNEL: &str = "no Cloudflare Tunnel was found on this machine (no [ssh] tunnel_token, no cloudflared container or service, no /etc/cloudflared/config.yml).\nCreate one in the Cloudflare dashboard — Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared — and give `moi ssh up` the token of its install command when it asks (moi does not create the server's tunnel)";
-
-/// Find the tunnel, in the order ARCHITECTURE.md § SSH gives. `Err` says what was looked at.
-pub fn discover(host: &dyn Host, docker: &Docker, configured: Option<&Secret>) -> Result<Tunnel, String> {
-    let from_token = |token: &str, source: Source| -> Result<Tunnel, String> {
-        let (account, id) = decode_token(token).ok_or_else(|| format!("the token found in {} is not a Cloudflare Tunnel token (it should be the long string from the tunnel's install command)", source.describe()))?;
-        Ok(Tunnel { account, id, token: Some(Secret::new(token.trim().to_string())), source })
-    };
-    if let Some(token) = configured {
-        return from_token(token.expose(), Source::Config);
-    }
-    if let Some((connector, token)) = connectors(docker).into_iter().find_map(|c| c.token.clone().map(|t| (c, t))) {
-        return from_token(&token, Source::Container(connector.name));
-    }
-    if let Ok(unit) = host.read_to_string(Path::new(UNIT))
-        && let Some(token) = unit_token(host, &unit)
-    {
-        return from_token(&token, Source::Unit(UNIT.to_string()));
-    }
-    for path in LOCAL_CONFIGS {
-        let Ok(yaml) = host.read_to_string(Path::new(path)) else { continue };
-        let (Some(_), Some(credentials)) = (yaml_value(&yaml, "tunnel"), yaml_value(&yaml, "credentials-file")) else {
-            continue;
-        };
-        let file: Value = host
-            .read(Path::new(&credentials))
-            .ok()
-            .and_then(|raw| serde_json::from_slice(&raw).ok())
-            .unwrap_or(Value::Null);
-        let (account, id) = (text(&file["AccountTag"]), text(&file["TunnelID"]));
-        if account.is_empty() || id.is_empty() {
-            return Err(format!(
-                "{path} names the credentials file {credentials}, which cannot be read as a tunnel's credentials"
-            ));
-        }
-        return Ok(Tunnel {
-            account: account.to_string(),
-            id: id.to_string(),
-            token: None,
-            source: Source::LocalConfig(path.to_string()),
-        });
-    }
-    Err(NO_TUNNEL.to_string())
 }
 
 // ------------------------------------------------------------------------------------------------ ingress
@@ -278,100 +134,6 @@ pub fn merge_ingress(rules: &[Value], hostname: &str, service: &str) -> (Vec<Val
         }
     }
     (out, Merge::Added)
-}
-
-/// The `ingress:` rules of a locally managed tunnel's `config.yml` (hostname and service of each).
-pub fn local_ingress(yaml: &str) -> Vec<Value> {
-    let mut rules: Vec<Value> = Vec::new();
-    let mut inside = false;
-    for line in yaml.lines() {
-        if !line.starts_with([' ', '\t', '-']) && !line.trim().is_empty() {
-            inside = line.trim_end() == "ingress:";
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        let trimmed = line.trim();
-        let (starts, body) = match trimmed.strip_prefix("- ") {
-            Some(body) => (true, body),
-            None => (false, trimmed),
-        };
-        if starts {
-            rules.push(json!({}));
-        }
-        if let (Some((key, value)), Some(rule)) = (body.split_once(':'), rules.last_mut())
-            && ["hostname", "service", "path"].contains(&key.trim())
-        {
-            rule[key.trim()] = json!(value.trim().trim_matches(['"', '\'']));
-        }
-    }
-    rules
-}
-
-/// `config.yml` with the SSH rule merged into its `ingress:` block; everything else as it was.
-pub fn local_config_with(yaml: &str, hostname: &str, service: &str) -> (String, Merge) {
-    let (_, merge) = merge_ingress(&local_ingress(yaml), hostname, service);
-    let lines: Vec<&str> = yaml.lines().collect();
-    let mut out: Vec<String> = Vec::new();
-    match &merge {
-        Merge::Unchanged => return (yaml.to_string(), merge),
-        Merge::Service(_) => {
-            // the `service:` line of the rule that names the hostname
-            let mut in_rule = false;
-            for line in &lines {
-                let trimmed = line.trim().trim_start_matches("- ").trim();
-                if line.trim().starts_with("- ") {
-                    in_rule = trimmed
-                        .strip_prefix("hostname:")
-                        .is_some_and(|h| h.trim().trim_matches(['"', '\'']) == hostname);
-                } else if trimmed
-                    .strip_prefix("hostname:")
-                    .is_some_and(|h| h.trim().trim_matches(['"', '\'']) == hostname)
-                {
-                    in_rule = true;
-                }
-                if in_rule && trimmed.starts_with("service:") {
-                    let indent = &line[..line.len() - line.trim_start().len()];
-                    let dash = if line.trim().starts_with("- ") { "- " } else { "" };
-                    out.push(format!("{indent}{dash}service: {service}"));
-                    in_rule = false;
-                } else {
-                    out.push((*line).to_string());
-                }
-            }
-        }
-        Merge::Added => {
-            // before the catch-all: the last `- service:` item that has no hostname
-            let ingress = lines.iter().position(|l| l.trim_end() == "ingress:");
-            let catch_all = ingress.and_then(|start| {
-                lines
-                    .iter()
-                    .enumerate()
-                    .skip(start + 1)
-                    .filter(|(_, l)| l.trim().starts_with("- service:"))
-                    .map(|(i, _)| i)
-                    .next_back()
-            });
-            for (i, line) in lines.iter().enumerate() {
-                if Some(i) == catch_all {
-                    let indent = &line[..line.len() - line.trim_start().len()];
-                    out.push(format!("{indent}- hostname: {hostname}"));
-                    out.push(format!("{indent}  service: {service}"));
-                }
-                out.push((*line).to_string());
-            }
-            if catch_all.is_none() {
-                if ingress.is_none() {
-                    out.push("ingress:".to_string());
-                }
-                out.push(format!("  - hostname: {hostname}"));
-                out.push(format!("    service: {service}"));
-                out.push("  - service: http_status:404".to_string());
-            }
-        }
-    }
-    (out.join("\n") + "\n", merge)
 }
 
 // ------------------------------------------------------------------------------------------------ the API
@@ -443,10 +205,6 @@ impl Api {
         }
     }
 
-    pub fn tunnel(&self, tunnel: &Tunnel) -> Result<Value, ApiError> {
-        self.call("GET", &format!("/accounts/{}/cfd_tunnel/{}", tunnel.account, tunnel.id), None)
-    }
-
     /// The whole remote configuration of a tunnel (`config.ingress` among it).
     pub fn configuration(&self, tunnel: &Tunnel) -> Result<Value, ApiError> {
         self.call("GET", &format!("/accounts/{}/cfd_tunnel/{}/configurations", tunnel.account, tunnel.id), None)
@@ -464,17 +222,23 @@ impl Api {
         .map(|_| ())
     }
 
-    /// The zone a hostname is in: its id and name. The longest suffix that is a zone of this token.
-    pub fn zone(&self, hostname: &str) -> Result<Option<(String, String)>, ApiError> {
+    /// The zone a hostname is in, as Cloudflare describes it (`id`, `name`, `account.id`): the longest
+    /// suffix that is a zone of this token.
+    pub fn zone_of(&self, hostname: &str) -> Result<Option<Value>, ApiError> {
         let labels: Vec<&str> = hostname.split('.').collect();
         for start in 0..labels.len().saturating_sub(1) {
             let name = labels[start..].join(".");
             let zones = self.call("GET", &format!("/zones?name={}", crate::net::encode(&name)), None)?;
             if let Some(zone) = zones.as_array().and_then(|z| z.first()) {
-                return Ok(Some((text(&zone["id"]).to_string(), text(&zone["name"]).to_string())));
+                return Ok(Some(zone.clone()));
             }
         }
         Ok(None)
+    }
+
+    /// The id and name of the zone a hostname is in.
+    pub fn zone(&self, hostname: &str) -> Result<Option<(String, String)>, ApiError> {
+        Ok(self.zone_of(hostname)?.map(|zone| (text(&zone["id"]).to_string(), text(&zone["name"]).to_string())))
     }
 
     /// What is wrong with the token for the DNS of `hostname`: `Ok(None)` when it can read its records,
@@ -597,62 +361,24 @@ impl Api {
     }
 }
 
-/// The name of the tunnel moi gives SSH when the server's tunnel cannot move to the host.
-pub fn own_tunnel_name(hostname: &str) -> String {
-    format!("moi-ssh-{hostname}")
-}
-
-/// The host a rule's service names when only a container network resolves it: one label, not
-/// `localhost` (`http://uptime-kuma:3001`). Addresses the host reaches itself (an IP, `localhost`, a
-/// name with dots) and services that are not addresses (`http_status:404`) give `None`.
-pub fn container_host(service: &str) -> Option<String> {
-    let (_, rest) = service.split_once("://")?;
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = if host.starts_with('[') { return None } else { host.split(':').next().unwrap_or_default() };
-    let one_label = !host.is_empty() && !host.contains('.') && host.parse::<std::net::IpAddr>().is_err();
-    (one_label && host != "localhost").then(|| host.to_string())
-}
-
-/// The tunnel's rules besides the SSH hostname's that reach a container by name: `host → service`.
-pub fn container_rules(rules: &[Value], hostname: &str) -> Vec<String> {
-    rules
-        .iter()
-        .filter(|r| r["hostname"] != hostname)
-        .filter(|r| container_host(text(&r["service"])).is_some())
-        .map(|r| {
-            let host = r["hostname"].as_str().unwrap_or("everything else");
-            format!("{host} → {}", text(&r["service"]))
-        })
-        .collect()
-}
-
-/// What to do about the DNS record of the hostname.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Dns {
-    /// A CNAME to this tunnel exists.
-    Adopt,
-    Create,
-    /// Something else answers for the name: shown, never overwritten.
-    Elsewhere(String),
-}
-
-pub fn dns_action(records: &[Value], target: &str) -> Dns {
+/// Where the hostname's records point, in `moi ssh status`'s words.
+pub fn dns_state(records: &[Value], target: &str) -> String {
     match records.first() {
-        None => Dns::Create,
+        None => "no record".to_string(),
         Some(_)
             if records
                 .iter()
                 .any(|r| text(&r["type"]) == "CNAME" && text(&r["content"]).trim_end_matches('.') == target) =>
         {
-            Dns::Adopt
+            format!("CNAME → {target}")
         }
-        Some(_) => Dns::Elsewhere(
+        Some(_) => format!(
+            "points elsewhere: {}",
             records
                 .iter()
                 .map(|r| format!("{} {}", text(&r["type"]), text(&r["content"])))
                 .collect::<Vec<_>>()
-                .join(", "),
+                .join(", ")
         ),
     }
 }
