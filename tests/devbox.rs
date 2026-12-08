@@ -490,7 +490,6 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
 
 #[test]
 fn the_dry_run_shows_the_release_install_the_detected_traefik_network_and_the_snapshots() {
-    use devbox_core::fake::FakeInstance;
     let s = server("devbox-plan-steps");
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
