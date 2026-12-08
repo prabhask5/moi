@@ -103,7 +103,12 @@ pub struct AccessRecord {
     pub created_ca: Option<String>,
     /// The CA's key, the drop-in (and the principals of this user) were written.
     pub files: bool,
+    /// moi 0.3.8 wrote this user's principals file.
     pub principals_user: Option<String>,
+    /// Second names of `[ssh] user` that moi created (`useradd -o`), removed by `down` (`userdel`,
+    /// the home stays: it is the user's).
+    #[serde(default)]
+    pub aliases: Vec<String>,
 }
 
 impl AccessRecord {
@@ -530,7 +535,7 @@ pub fn close_passwords(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Optio
 /// has a certificate authority, and sshd trusts it. sshd checks the configuration before it is
 /// told about it; otherwise the files go again. Everything is recorded before it is changed.
 pub fn open_browser(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Option<String>, String> {
-    use super::{ACCESS_CA, ACCESS_DROP_IN, ACCESS_PRINCIPALS, AccessApp};
+    use super::{ACCESS_CA, ACCESS_DROP_IN, AccessApp};
     let Some(browser) = &plan.browser else { return Ok(None) };
     let host = cx.host.as_ref();
     let settings = &plan.settings;
@@ -590,11 +595,27 @@ pub fn open_browser(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Option<S
         return Err("Cloudflare gave no public key for the certificate authority".to_string());
     }
 
-    // sshd trusts it
-    let principals = !browser.principals.is_empty();
-    let principals_path = format!("{ACCESS_PRINCIPALS}/{}", settings.user);
+    // the names Cloudflare's terminal logs in as, as second names of the user's account
+    for alias in &browser.aliases {
+        let Some((uid, gid, home, shell)) = super::passwd_entry(host, &settings.user) else {
+            return Err(format!("there is no user {} on this machine", settings.user));
+        };
+        let groups = super::groups_of(host, &settings.user).join(",");
+        let comment = format!("{}, signing in through Cloudflare Access (moi)", settings.user);
+        let mut args = vec!["-o", "-u", &uid, "-g", &gid, "-d", &home, "-M", "-s", &shell, "-c", &comment];
+        if !groups.is_empty() {
+            args.extend(["-G", &groups]);
+        }
+        args.push(alias);
+        access.aliases.push(alias.clone());
+        keep(&mut record, &access)?;
+        cx.run("useradd", &args).and_then(|()| cx.run("passwd", &["-q", "-l", alias]))?;
+    }
+    // sshd trusts it; principals files of moi 0.3.8 go, the second names do their work
+    if browser.old_principals {
+        remove_principals(host);
+    }
     access.files = true;
-    access.principals_user = principals.then(|| settings.user.clone());
     keep(&mut record, &access)?;
     let write = |path: &str, text: &str| {
         let path = Path::new(path);
@@ -603,14 +624,7 @@ pub fn open_browser(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Option<S
             .map_err(|e| format!("cannot write {}: {e}", path.display()))
     };
     let done = write(ACCESS_CA, &format!("{}\n", key.trim()))
-        .and_then(|()| {
-            if principals {
-                write(&principals_path, &super::principals_file(&settings.user, &browser.principals))
-            } else {
-                Ok(())
-            }
-        })
-        .and_then(|()| write(ACCESS_DROP_IN, &super::access_drop_in(principals)))
+        .and_then(|()| write(ACCESS_DROP_IN, &super::access_drop_in()))
         .and_then(|()| cx.run("sshd", &["-t"]))
         .and_then(|()| reload_sshd(cx));
     if let Err(why) = done {
@@ -644,6 +658,15 @@ fn remove_access_files(host: &dyn Host, principals_user: Option<&str>) -> Option
         let _ = host.remove_dir(Path::new(ACCESS_PRINCIPALS));
     }
     None
+}
+
+/// moi 0.3.8's principals directory, every file in it (its own, and one written by hand beside them).
+fn remove_principals(host: &dyn Host) {
+    let dir = Path::new(super::ACCESS_PRINCIPALS);
+    for name in host.read_dir(dir).unwrap_or_default() {
+        let _ = host.remove_file(&dir.join(name));
+    }
+    let _ = host.remove_dir(dir);
 }
 
 /// Step 10: `[ssh]` in `moi.toml` as a marked block, and the tunnel's token among the secrets.
@@ -789,6 +812,17 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
                 &mut || match remove_access_files(host, access.principals_user.as_deref()) {
                     Some(why) => Err(why),
                     None => reload_sshd(cx),
+                },
+            )?;
+        }
+        for alias in &access.aliases {
+            act(
+                format!("remove the user name {alias}, a second name moi gave an account (its home stays)"),
+                &mut || {
+                    if super::passwd_entry(host, alias).is_none() {
+                        return Ok(());
+                    }
+                    cx.run("userdel", &[alias.as_str()])
                 },
             )?;
         }

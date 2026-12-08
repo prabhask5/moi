@@ -25,7 +25,7 @@ Product pillars, used to break ties:
 | `moi init [--dry-run] [--fresh] [--yes]` | Discover the server and adopt its legacy scripts, units and cron jobs, write `/etc/moi/moi.toml` + `secrets.toml`, install `moi.service`, take the first snapshot; `--dry-run` prints the config and the `decide:` list, `--fresh` archives an earlier install, `--yes` starts the migration's shadow |
 | `moi snapshot` / `moi log` / `moi diff [rev]` | Capture full server state into the versioned state dir; show history |
 | `moi context` / `moi notes` | Regenerate `CONTEXT.md`; edit the owner's notes merged into it |
-| `moi context share [--ttl 1h]` | Expiring link to CONTEXT.md (private R2 bucket, presigned) for pasting into AI chats |
+| `moi context share [--ttl 1h]` | Expiring link to CONTEXT.md (private R2 bucket, presigned) for pasting into AI chats; the first one asks for the bucket and its keys, tries them and writes `[context.share]` |
 | `moi audit` | Gaps: not backed up, not restorable, lost on reboot, data on the wrong disk |
 | `moi check [name] [--push]` / `moi check storage --ack [disk]` | Run health checks (built-in + custom) and print/push results; `--ack` makes the disks' current SMART counters (and a failed self-test) their new baseline |
 | `moi monitors sync [--dry-run] [--prune-orphans [--yes]]` | Adopt/create Uptime Kuma monitors for checks, containers, backups; name orphans (others' monitors whose target is gone) and, with `--prune-orphans`, delete them after confirmation with a copy in the archive |
