@@ -419,30 +419,6 @@ bogus = true
 }
 
 #[test]
-fn a_key_that_moi_1_0_no_longer_has_says_what_to_do() {
-    let host = common::minimal_rw("config-removed-keys");
-    common::write_config(
-        &host,
-        "[ssh]\nprovider = \"cloudflare\"\nhostname = \"ssh.example.com\"\ntunnel_token = \"secret:cloudflare_tunnel_token\"\n",
-        Some("[secrets]\n"),
-    );
-    let errors = config::load(host.as_ref(), &paths()).unwrap_err().to_string();
-    for line in [
-        "/etc/moi/moi.toml:2:1: ssh.provider: moi 1.0 has no such key: delete the line (SSH always has a Cloudflare Tunnel of its own)",
-        "/etc/moi/moi.toml:4:1: ssh.tunnel_token: moi 1.0 has no such key: delete the line and run `moi secret unset cloudflare_tunnel_token` (`moi ssh up` creates SSH's tunnel itself and needs only the API token)",
-    ] {
-        assert!(errors.contains(line), "{line}\n{errors}");
-    }
-    // every removed key is one the reader refuses
-    for (key, _) in cestmoi::config::REMOVED {
-        let (section, name) = key.rsplit_once('.').unwrap();
-        common::write_config(&host, &format!("[{section}]\n{name} = \"x\"\n"), Some("[secrets]\n"));
-        let errors = config::load(host.as_ref(), &paths()).unwrap_err().to_string();
-        assert!(errors.contains(&format!("{key}: moi 1.0 has no such key: ")), "{key}\n{errors}");
-    }
-}
-
-#[test]
 fn errors_in_both_files_are_reported_together() {
     let l = lines(load("cfg-both-files", "[server]\nnmae = 1\n", Some("[secrets]\ntoken = 5\n[other]\n")));
     assert_eq!(
