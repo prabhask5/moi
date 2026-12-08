@@ -141,7 +141,7 @@ fn the_dry_run_json_is_pinned() {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/cestmoi/monitors-orphans.json"),
         &format!("{}\n", serde_json::to_string_pretty(&orphans).unwrap()),
     );
-    assert_eq!(doc["changes"], 40, "the adoptions and creations; naming orphans is no change");
+    assert_eq!(doc["changes"], 44, "the bindings, creations and updates; naming orphans is no change");
 }
 
 #[test]
