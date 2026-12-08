@@ -843,7 +843,7 @@ impl Provider for Cloudflare {
                 // it would be brought back: said, never stopped
                 Some(how) => plan.step("container", Action::Note, format!("{} also serves this tunnel and is managed by {how} — moi does not stop it; `moi ssh status` shows the second connector until it is gone", connector.name)),
                 None => {
-                    let boot = connector.compose_dir.as_ref().map(|dir| format!("; its stack {dir} is left out of moi's boot.compose_up from now on")).unwrap_or_default();
+                    let boot = connector.compose_dir.as_ref().map(|dir| format!("; its stack {dir} is left out of moi's boot.compose_up from now on, and its compose file is renamed `.pre-moi` so that no other `docker compose up` starts it")).unwrap_or_default();
                     plan.step("container", Action::Change, format!("stop {} and set its restart policy to `no` (was `{}`){boot}. Nothing is deleted", connector.name, connector.restart));
                     plan.retire.push(connector);
                 }

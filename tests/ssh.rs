@@ -888,6 +888,9 @@ fn a_connector_that_does_not_connect_stops_the_run_before_anything_that_worked_i
 fn up_on_cestmoi_retires_the_container_and_down_gives_it_back() {
     let s = cestmoi("ssh-up-cestmoi");
     s.world();
+    // in the overlay, where the fixture can rename it (its own files are read-only)
+    let compose = s.read("/opt/services/cloudflared/docker-compose.yml");
+    s.write("/opt/services/cloudflared/docker-compose.yml", &compose, 0o644);
     let ingress_before = s.api.ingress();
     let config_before = s.read("/etc/moi/moi.toml");
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
@@ -913,9 +916,19 @@ fn up_on_cestmoi_retires_the_container_and_down_gives_it_back() {
     // moi's own boot job does not start the retired stack again
     let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
     assert_eq!(db.setting("ssh.retired_stacks").as_deref(), Some(r#"["/opt/services/cloudflared"]"#));
+    // … and nobody else's does either: its compose file is out of reach (the legacy boot scripts
+    // run `docker compose up` for every stack until `migrate finish`)
+    assert!(
+        out.contains("  done   /opt/services/cloudflared/docker-compose.yml renamed .pre-moi: no `docker compose up` starts it again\n"),
+        "{out}"
+    );
+    assert!(!s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml")));
+    assert_eq!(s.read("/opt/services/cloudflared/docker-compose.yml.pre-moi"), compose);
 
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
+    assert_eq!(s.read("/opt/services/cloudflared/docker-compose.yml"), compose, "named back by down");
+    assert!(!s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml.pre-moi")));
     assert!(out.contains("give container cloudflared its restart policy `unless-stopped` back and start it"), "{out}");
     let posts: Vec<String> =
         s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).skip(2).collect();
@@ -1660,6 +1673,10 @@ fn a_retired_connector_that_comes_back_is_stopped_again() {
     // tunnel's token, takes a share of the connections and answers them from its own localhost
     use cestmoi::checks::{self, Mode};
     let s = set_up("ssh-retired-back");
+    // its compose file still in place (as before moi took it out of reach), in the overlay, where
+    // the fixture can rename it
+    let compose = s.read("/opt/services/cloudflared/docker-compose.yml");
+    s.write("/opt/services/cloudflared/docker-compose.yml", &compose, 0o644);
     let list: serde_json::Value = serde_json::from_slice(
         &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
     )
@@ -1687,6 +1704,9 @@ fn a_retired_connector_that_comes_back_is_stopped_again() {
         recorded.message
     );
     assert_eq!(stops(), before + 1);
+    // and its stack is out of reach of the next `docker compose up`
+    assert!(!s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml")));
+    assert!(s.host.exists(Path::new("/opt/services/cloudflared/docker-compose.yml.pre-moi")));
 }
 
 #[test]

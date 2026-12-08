@@ -47,6 +47,10 @@ pub struct Retired {
     pub restart: String,
     pub running: bool,
     pub compose_dir: Option<String>,
+    /// Its stack's compose files, renamed `<file>.pre-moi` so that no `docker compose up` (the
+    /// legacy boot scripts run one for every stack) starts it again; `down` names them back.
+    #[serde(default)]
+    pub compose_moved: Vec<String>,
 }
 
 /// What an `up` changed, for putting it back.
@@ -171,14 +175,12 @@ pub fn load(host: &dyn Host, archive: &Path) -> Option<Record> {
     serde_json::from_slice(&host.read(&archive.join("record.json")).ok()?).ok()
 }
 
-/// Every record that has not been undone, the newest first: each `up` writes its own, and one that
-/// found its work partly done (a container an earlier run stopped) records only what it did itself.
-/// `down` undoes them all in this order, and what they retired is retired until then.
 /// The tunnel connectors `up` retired that are running again, stopped once more (restart policy
 /// `no`): their names. A connector in a container that holds the tunnel's token takes a share of
 /// the connections, and its `localhost:22` is the container's, where nothing answers ("Unable to
 /// connect to origin"). The legacy boot scripts start every compose stack, the retired one too
-/// (cestmoi, 2026-12-07, until `migrate finish`).
+/// (cestmoi, 2026-12-07, until `migrate finish`). A retired stack whose compose files are still in
+/// place has them taken out of reach too (`take_out_of_reach`), and its record says so.
 pub fn stop_retired(host: &dyn Host, state: &StateDir, docker: &Docker) -> Vec<String> {
     let retired: Vec<Retired> = active(host, state).into_iter().flat_map(|(_, record)| record.retired).collect();
     if retired.is_empty() {
@@ -201,9 +203,67 @@ pub fn stop_retired(host: &dyn Host, state: &StateDir, docker: &Docker) -> Vec<S
             stopped.push(name.to_string());
         }
     }
+    // and out of reach of `docker compose up`, recorded where the retirement is
+    for (archive, mut record) in active(host, state) {
+        let mut changed = false;
+        for retired in &mut record.retired {
+            if retired.compose_moved.is_empty()
+                && let Some(dir) = retired.compose_dir.clone()
+            {
+                retired.compose_moved = take_out_of_reach(host, docker, &dir, &retired.name);
+                changed |= !retired.compose_moved.is_empty();
+            }
+        }
+        if changed {
+            let _ = save(host, &archive, &record);
+        }
+    }
     stopped
 }
 
+/// The compose files of a retired connector's stack, renamed `<file>.pre-moi`: only when the stack
+/// runs nothing else (another container with its directory keeps everything where it is). Returns
+/// the files renamed.
+pub fn take_out_of_reach(host: &dyn Host, docker: &Docker, dir: &str, connector: &str) -> Vec<String> {
+    let others = docker.containers(true).unwrap_or_default().iter().any(|c| {
+        c["Labels"]["com.docker.compose.project.working_dir"].as_str() == Some(dir)
+            && c["Names"][0].as_str().unwrap_or_default().trim_start_matches('/') != connector
+    });
+    if others {
+        return Vec::new();
+    }
+    let mut moved = Vec::new();
+    for name in ["compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"] {
+        let path = Path::new(dir).join(name);
+        let (Ok(data), Ok(md)) = (host.read(&path), host.metadata(&path)) else { continue };
+        let aside = Path::new(dir).join(format!("{name}.pre-moi"));
+        if host.write(&aside, &data, md.mode & 0o7777).is_err() {
+            continue;
+        }
+        if host.remove_file(&path).is_ok() {
+            moved.push(path.to_string_lossy().into_owned());
+        } else {
+            let _ = host.remove_file(&aside);
+        }
+    }
+    moved
+}
+
+/// Compose files `take_out_of_reach` renamed, named back.
+fn put_back_in_reach(host: &dyn Host, files: &[String]) -> Result<(), String> {
+    for file in files {
+        let aside = format!("{file}.pre-moi");
+        let Ok(data) = host.read(Path::new(&aside)) else { continue };
+        let mode = host.metadata(Path::new(&aside)).map(|md| md.mode & 0o7777).unwrap_or(0o644);
+        host.write(Path::new(file), &data, mode).map_err(|e| format!("cannot put {file} back: {e}"))?;
+        let _ = host.remove_file(Path::new(&aside));
+    }
+    Ok(())
+}
+
+/// Every record that has not been undone, the newest first: each `up` writes its own, and one that
+/// found its work partly done (a container an earlier run stopped) records only what it did itself.
+/// `down` undoes them all in this order, and what they retired is retired until then.
 pub fn active(host: &dyn Host, state: &StateDir) -> Vec<(PathBuf, Record)> {
     let root = archive_root(state);
     let mut names = host.read_dir(&root).unwrap_or_default();
@@ -407,6 +467,7 @@ pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, St
                 restart: connector.restart.clone(),
                 running: connector.running,
                 compose_dir: connector.compose_dir.clone(),
+                compose_moved: Vec::new(),
             });
             save(host, archive, &record)?;
             docker
@@ -414,6 +475,16 @@ pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, St
                 .map_err(|e| format!("cannot change the restart policy of {}: {e}", connector.name))?;
             docker.stop(&connector.id).map_err(|e| format!("cannot stop {}: {e}", connector.name))?;
             done.push(format!("container {} stopped (restart policy `no`)", connector.name));
+            if let Some(dir) = &connector.compose_dir {
+                let moved = take_out_of_reach(host, &docker, dir, &connector.name);
+                if !moved.is_empty() {
+                    done.push(format!("{} renamed .pre-moi: no `docker compose up` starts it again", moved.join(", ")));
+                    if let Some(last) = record.retired.last_mut() {
+                        last.compose_moved = moved;
+                    }
+                    save(host, archive, &record)?;
+                }
+            }
         }
         let stacks: Vec<&String> = record.retired.iter().filter_map(|r| r.compose_dir.as_ref()).collect();
         cx.db.set_setting(RETIRED_STACKS, &serde_json::to_string(&stacks).unwrap_or_default());
@@ -911,6 +982,7 @@ pub fn down(cx: &Cx<'_>, archive: &Path, settings_token: Option<Secret>, dry_run
                 if retired.running { " and start it" } else { "" }
             ),
             &mut || {
+                put_back_in_reach(host, &retired.compose_moved)?;
                 docker
                     .set_restart_policy(&retired.id, &retired.restart)
                     .map_err(|e| format!("cannot restore the restart policy of {}: {e}", retired.name))?;
