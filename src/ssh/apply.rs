@@ -333,7 +333,9 @@ pub fn apply(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String>, St
             }
             record.service_installed = true;
             save(host, archive, &record)?;
-            cx.run("cloudflared", &["service", "install", token.expose()])?;
+            // the token is the tunnel's credential: it is in no secrets file for the masker to know
+            cx.run("cloudflared", &["service", "install", token.expose()])
+                .map_err(|why| why.replace(token.expose(), "***"))?;
             done.push(format!("cloudflared.service installed for {}", plan.name));
         }
     }

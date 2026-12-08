@@ -555,7 +555,13 @@ fn a_package_key_that_is_not_the_one_moi_knows_stops_the_install() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("is not the one moi knows (sha256 ") && out.contains("cloudflared is not installed"), "{out}");
     assert!(s.ran("apt-get").is_empty() && s.ran("cloudflared").is_empty());
-    assert!(!s.host.exists(Path::new("/usr/share/keyrings/cloudflare-main.gpg")) && s.api.changes().is_empty());
+    assert!(!s.host.exists(Path::new("/usr/share/keyrings/cloudflare-main.gpg")));
+    // the tunnel is made first (the connector is installed with its token), and nothing after it
+    assert_eq!(s.api.changes().len(), 1, "{:?}", s.api.changes());
+    assert!(
+        s.api.changes()[0].ends_with("/cfd_tunnel") && out.contains("`moi ssh down` removes what was made so far"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -676,6 +682,7 @@ fn the_ssh_check_runs_with_the_others_and_looks_from_outside_every_quarter_of_an
         out
     });
     s.fixture.set_http_at(&format!("{HOSTNAME}:443"), handler);
+    let made = s.api.changes();
     let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
     let run = || checks::run(&s.host, &config, &db, &check, Mode::Record).unwrap();
     let first = run();
@@ -713,7 +720,7 @@ fn the_ssh_check_runs_with_the_others_and_looks_from_outside_every_quarter_of_an
     s.fixture.add_command("systemctl is-active --quiet cloudflared.service", 3, "");
     assert_eq!(run().message, "SSH tunnel down: cloudflared not running");
     // the check changes nothing
-    assert!(s.api.changes().is_empty());
+    assert_eq!(s.api.changes(), made);
 }
 
 #[test]
@@ -842,13 +849,14 @@ fn the_access_application_of_the_name_renders_ssh_and_down_turns_it_back() {
         "name": "SSH", "domain": HOSTNAME, "type": "self_hosted", "session_duration": "24h",
         "policies": [allow("prabhask5@example.com")],
     }));
+    let made = s.api.changes();
     let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
     assert!(
         out.contains("  change  browser      a terminal in the browser at https://ssh.example.com/: the Access application \"SSH\" renders SSH in the browser (its type self_hosted → ssh; its policies stay); its short-lived certificate authority trusted by sshd (/etc/ssh/sshd_config.d/00-moi-access.conf; sshd is reloaded, open sessions stay); prabhask5@… signs in as prabhask5, which is prabhas (a second name of the account, created)\n"),
         "{out}"
     );
-    assert!(s.api.changes().is_empty() && !s.host.exists(Path::new(ACCESS_DROP_IN)), "a plan changes nothing");
+    assert!(s.api.changes() == made && !s.host.exists(Path::new(ACCESS_DROP_IN)), "a plan changes nothing");
 
     s.fixture.add_command("useradd -o -u 1000 -g 1000 -d /home/prabhas -M -s /bin/bash -c prabhas, signing in through Cloudflare Access (moi) -G sudo,docker,incus-admin prabhask5", 0, "");
     s.fixture.add_command("passwd -q -l prabhask5", 0, "");
