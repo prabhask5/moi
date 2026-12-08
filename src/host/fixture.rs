@@ -31,6 +31,9 @@ pub type HttpHandler = Arc<dyn Fn(&str, &[u8]) -> Vec<u8> + Send + Sync>;
 
 /// Programs a test answers itself: a command no canned output matches is put to it first.
 pub type Programs = Arc<dyn Fn(&Cmd) -> Option<CmdOutput> + Send + Sync>;
+/// Whoever is at the fixture's terminal: the question they read, what they type.
+pub type Person = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// Something that answers on a unix socket of the fixture (a fake Incus, say).
 pub type UnixConnector = Arc<dyn Fn() -> io::Result<Box<dyn Conn>> + Send + Sync>;
 
@@ -85,6 +88,10 @@ struct State {
     asked: Vec<String>,
     /// Which of the questions asked were asked without echo (`Host::ask_secret`).
     asked_secret: Vec<String>,
+    /// Who answers when no queued answer is left: given the question, what they type.
+    person: Option<Person>,
+    /// Where the terminal is written down: each question as it is asked, with what was typed.
+    terminal: Option<Arc<Mutex<Vec<u8>>>>,
     /// What standard input holds, line by line (`Host::stdin_line`).
     stdin: Vec<String>,
     /// Called when a matching command runs.
@@ -217,6 +224,8 @@ impl FixtureHost {
                 answers: Vec::new(),
                 asked: Vec::new(),
                 asked_secret: Vec::new(),
+                person: None,
+                terminal: None,
                 stdin: Vec::new(),
                 hooks: Vec::new(),
                 sequences: BTreeMap::new(),
@@ -389,6 +398,25 @@ impl FixtureHost {
     /// say nothing and the question times out.
     pub fn answer(&self, text: &str) {
         self.state().answers.push(text.to_string());
+    }
+
+    /// What the person types to every question no queued answer is left for.
+    pub fn answer_every(&self, text: &str) {
+        let text = text.to_string();
+        self.answer_with(Arc::new(move |_| Some(text.clone())));
+    }
+
+    /// Someone at the terminal who reads each question and decides what to type (`None`: they
+    /// have walked away). Queued answers come first.
+    pub fn answer_with(&self, person: Person) {
+        self.state().person = Some(person);
+    }
+
+    /// Write the terminal down in `to`: every question with what was typed after it (`⏎` for Enter,
+    /// nothing of a secret). A test that writes the command's output to the same buffer has the
+    /// whole transcript, in order.
+    pub fn record_terminal(&self, to: Arc<Mutex<Vec<u8>>>) {
+        self.state().terminal = Some(to);
     }
 
     /// Every question asked at the terminal so far.
@@ -613,6 +641,19 @@ impl FixtureHost {
     }
 
     /// In the overlay and nowhere else: the only files that may be removed or re-moded.
+    /// Whether removing `path` has something to delete in the overlay. One of the fixture's own
+    /// files is only noted as removed: the fixture stays as it is and the file is gone for the test.
+    fn removes_below(&self, path: &Path) -> io::Result<bool> {
+        if self.overlay.is_none() {
+            return Err(self.read_only(path));
+        }
+        match self.resolve(path, false)?.layer {
+            Some(0) => Ok(true),
+            Some(_) => Ok(false),
+            None => Err(io::Error::new(io::ErrorKind::NotFound, format!("no such file: {}", path.display()))),
+        }
+    }
+
     fn overlay_only(&self, path: &Path) -> io::Result<PathBuf> {
         if self.overlay.is_none() {
             return Err(self.read_only(path));
@@ -724,13 +765,20 @@ impl Host for FixtureHost {
     }
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
-        fs::remove_file(self.overlay_only(path)?)?;
+        if self.removes_below(path)? {
+            fs::remove_file(self.overlay_only(path)?)?;
+        }
         self.note_removed(path);
         Ok(())
     }
 
     fn remove_dir(&self, path: &Path) -> io::Result<()> {
-        fs::remove_dir(self.overlay_only(path)?)?;
+        if !self.read_dir(path)?.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::DirectoryNotEmpty, format!("not empty: {}", path.display())));
+        }
+        if self.removes_below(path)? {
+            fs::remove_dir(self.overlay_only(path)?)?;
+        }
         self.note_removed(path);
         Ok(())
     }
@@ -902,7 +950,22 @@ impl Host for FixtureHost {
     fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
         let mut state = self.state();
         state.asked.push(prompt.to_string());
-        let answer = if state.answers.is_empty() { None } else { Some(state.answers.remove(0)) };
+        let answer = if state.answers.is_empty() {
+            state.person.clone().and_then(|p| p(prompt))
+        } else {
+            Some(state.answers.remove(0))
+        };
+        if let Some(terminal) = &state.terminal {
+            let secret = state.asked_secret.last().is_some_and(|last| last == prompt);
+            let typed = match answer.as_deref() {
+                None => "(nobody answers)".to_string(),
+                Some("") => "⏎".to_string(),
+                Some(_) if secret => "(typed, not shown)⏎".to_string(),
+                Some(text) => format!("{text}⏎"),
+            };
+            let mut terminal = terminal.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            terminal.extend(format!("{prompt}{typed}\n").bytes());
+        }
         drop(state);
         if answer.is_none() {
             // nobody answered: the time to answer passes

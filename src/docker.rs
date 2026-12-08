@@ -309,6 +309,18 @@ impl Docker {
     }
 
     /// Swarm services (an error on engines that are not swarm managers).
+    /// Bytes of build cache that no build is using.
+    pub fn build_cache(&self) -> Result<u64> {
+        let df = self.get("/system/df?type=build-cache")?;
+        Ok(df["BuildCache"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|record| record["InUse"] != true)
+            .filter_map(|record| record["Size"].as_u64())
+            .sum())
+    }
+
     pub fn services(&self) -> Result<Vec<Value>> {
         self.list("/services")
     }
@@ -343,6 +355,26 @@ impl Docker {
     pub fn remove_container(&self, container: &str) -> Result<()> {
         self.send("DELETE", &format!("/containers/{}?force=true&v=true", http::encode(container)), None, false)
             .map(|_| ())
+    }
+
+    /// Remove an image nothing uses, by id. One that a container still uses is refused by the engine.
+    pub fn remove_image(&self, image: &str) -> Result<()> {
+        self.send("DELETE", &format!("/images/{}", http::encode(image)), None, false).map(|_| ())
+    }
+
+    /// Remove a network nothing is on.
+    pub fn remove_network(&self, network: &str) -> Result<()> {
+        self.send("DELETE", &format!("/networks/{}", http::encode(network)), None, false).map(|_| ())
+    }
+
+    /// Remove a volume no container uses, with what is in it.
+    pub fn remove_volume(&self, volume: &str) -> Result<()> {
+        self.send("DELETE", &format!("/volumes/{}", http::encode(volume)), None, false).map(|_| ())
+    }
+
+    /// Drop the build cache.
+    pub fn prune_build_cache(&self) -> Result<()> {
+        self.send("POST", "/build/prune", None, false).map(|_| ())
     }
 
     /// Stop a container, by id or name. One that is not running is fine.

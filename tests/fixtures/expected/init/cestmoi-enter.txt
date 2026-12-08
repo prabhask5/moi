@@ -1,0 +1,288 @@
+moi runs this server's checks, monitors, backups, firewall and boot. It looked at what runs here and
+proposes a setup in 8 steps. Enter takes what is proposed; nothing changes until you have seen all of it.
+
+Step 1 of 8: Apps to check
+  moi watches the machine (CPU, memory, disks and their health) without being told how.
+  For each app it asks the app itself whether it is well. This is what it would ask:
+    gluetun                  answers on port and path 8080/
+    bookorbit-db             `pg_isready -q` works inside it
+    outline-postgres         `pg_isready -q` works inside it
+    outline-redis            `redis-cli ping` works inside it
+    supabase-db              `pg_isready -q` works inside it
+  Type an app's name to change or drop its check, "add" for the new ones, or Enter to try them all.
+  Enter skips this: the checks stay as listed.
+  > ⏎
+Every app answers.
+
+Step 2 of 8: Heal rules
+  A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
+  moi proposes only what follows from Docker itself.
+    1. gluetun-network: when { docker_event = { action = "start", container = "gluetun" } } → { restart = ["qbittorrent", "sabnzbd"] }
+  Type "add" to build another, or a rule's number to take it out.
+  Enter skips this: the rules stay as listed.
+  "back" returns to the question before.
+  > ⏎
+
+Step 3 of 8: Firewall
+  This server has firewall rules. moi takes them as they are, rule for rule, and applies them at every boot.
+    22/tcp    open to anywhere           used by sshd
+    and 8 other rules that moi keeps exactly as they are:
+      -A INPUT -i lo -j ACCEPT
+      -A DOCKER-USER -m comment --comment "Intra-network container traffic" -j RETURN
+      -A DOCKER-USER -m comment --comment "Swarm outbound Internet" -j RETURN
+      -A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT
+      -A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT
+      -A DOCKER-USER -i br-+ -o eno1 -m comment --comment "Docker outbound Internet (all bridges)" -j ACCEPT
+      -A DOCKER-USER -i docker0 -o eno1 -m comment --comment "Docker default bridge outbound Internet" -j ACCEPT
+      -A DOCKER-USER -j DROP
+  Type "open 8080", "open 51820/udp", "open 9000 from 192.168.1.0/24" or "close 8080".
+  Nothing changes now: the rules are applied at the end, and taken back by themselves if they lock you out.
+  Enter skips this: the rules stay as shown.
+  "back" returns to the question before.
+  > ⏎
+
+Step 4 of 8: Backup
+  Every night moi dumps the databases it finds and archives the directories that make this server
+  what it is, so that `moi restore` can rebuild it on a new machine. Where should the archives be kept?
+  A directory on another disk than the system's is best. "off" means no backups: moi then has no copy of
+  anything, and removes nothing that holds data.
+  Now: /mnt/storage/backups. Enter keeps it.
+  "back" returns to the question before.
+  > ⏎
+
+When
+  The time of day the backup runs, in the server's own time zone.
+  Now: 03:30. Enter keeps it.
+  > ⏎
+
+What is backed up
+  These directories are archived (databases are dumped besides, whatever is listed here):
+    /mnt/storage/database/db-config
+    /mnt/storage/outline/data
+    /opt/services
+    /opt/yams
+    /etc/moi
+  Type "+ /a/path" to add one, "- /a/path" to take one out.
+  Enter skips this: the list stays as shown.
+  > ⏎
+
+What is replaceable
+  These hold what could be downloaded or built again (media, downloads, a VM's disk): they are never
+  backed up, and never reported as unprotected.
+    /mnt/storage/media
+  Type "+ /a/path" to add one, "- /a/path" to take one out.
+  Enter skips this: the list stays as shown.
+  > ⏎
+
+Off-site copy
+  A second copy of every backup somewhere else, encrypted, with restic. Type the repository as restic
+  writes it: s3:https://<account>.r2.cloudflarestorage.com/<bucket> for Cloudflare R2 or any S3,
+  b2:<bucket>:<path> for Backblaze, sftp:user@host:/path for another machine.
+  One that exists already is used as it is and never initialised over.
+  Enter skips this: there is no copy of the backups outside this server.
+  > ⏎
+
+Step 5 of 8: Monitors
+  moi reports every check to Uptime Kuma, which is what tells your phone. It makes the monitors itself
+  and keeps them as they should be. Where is your Uptime Kuma? Its address as this server reaches it,
+  like http://127.0.0.1:3001.
+  Now: http://172.19.0.33:3001. Enter keeps it.
+  "back" returns to the question before.
+  > ⏎
+
+Uptime Kuma login
+  The user name you sign in to Uptime Kuma's page with. moi signs in by itself, so it must be a user
+  without two-factor sign-in.
+  Enter skips this: moi cannot make or change monitors, only report to the ones that exist.
+  > ⏎
+
+Step 6 of 8: Boot order
+  After a boot moi applies the firewall, waits for the data disks, starts the compose projects in this
+  order, and a few minutes later checks that everything that ran before is running again.
+    1. /opt/services/adguard
+    2. /opt/services/cloudflared
+    3. /opt/services/database
+    4. /opt/services/ddns
+    5. /opt/services/dozzle
+    6. /opt/services/homepage
+    7. /opt/services/host-logs
+    8. /opt/services/monitoring/glances
+    9. /opt/services/monitoring/scrutiny
+    10. /opt/services/monitoring/uptime-kuma
+    11. /opt/services/outline
+    12. /opt/services/seerr
+    13. /opt/yams
+  To change the order, type the numbers in the order to start them, like 2 1 3.
+  Enter skips this: the order stays as shown.
+  "back" returns to the question before.
+  > ⏎
+
+Step 7 of 8: From anywhere
+  Three things moi can set up now or later, each with its own questions:
+    ssh     SSH to this server from anywhere, through a Cloudflare Tunnel of its own (needs a domain on
+            Cloudflare and an API token; no port is opened)
+    devbox  a development VM that sleeps when idle, with an editor in the browser
+    share   an expiring link to this server's description, for pasting into an AI chat (needs an R2 bucket)
+  Type the ones you want, separated by spaces.
+  Enter skips this: none is set up now; `moi init` offers them again.
+  "back" returns to the question before.
+  > ⏎
+
+Step 8 of 8: This server
+  The server's name, as it shows in monitor names and backups.
+  Now: cestmoi. Enter keeps it.
+  "back" returns to the question before.
+  > ⏎
+
+This is what moi will set up:
+  1. Apps to check  CPU, memory and disks, 5 apps, every site Traefik serves
+  2. Heal rules     gluetun-network
+  3. Firewall       open: 22/tcp
+  4. Backup         03:30 to /mnt/storage/backups, 5 paths, off-site off
+  5. Monitors       Uptime Kuma at http://172.19.0.33:3001, without a login
+  6. Boot order     13 compose projects started in order
+  7. From anywhere  SSH off · devbox off · context share off
+  8. This server    cestmoi, 0 found items kept
+
+Set this up now? [Y/n] ⏎
+wrote /etc/moi/moi.toml
+applied 10 rules (v4), 2 rules (v6) to INPUT, DOCKER-USER
+previous rules saved in /var/lib/moi/archive/firewall
+The checks found problems this server has now (they block nothing):
+  [services] down: Failing: public:compiler.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.17) public:database.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.15) public:dokploy.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:jellyfin.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:shortless.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.16) public:stellar.example.com/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:tv.example.com/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:uptime.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) 
+
+moi found 22 things that nothing of moi's, the system's or a running app uses. Each group is shown with what moi
+would do; nothing is removed before the last question.
+
+cron jobs (4)
+  Jobs cron runs on a schedule. moi's daemon runs the checks, backups and snapshots now.
+   1. [x] /etc/cron.d/resource-check   cron, */5 * * * *   3.9 KB
+         with /opt/scripts/resource-check.sh
+   2. [x] /etc/cron.d/service-check   cron, */5 * * * *   9.8 KB
+         with /opt/scripts/service-check.sh
+   3. [x] /etc/cron.d/storage-check   cron, */5 * * * *   4.5 KB
+         with /opt/scripts/storage-check.sh
+   4. [x] crontab:prabhas:0 9 * * 1 /home/prabhas/bin/weekly-note.sh   prabhas's crontab, 0 9 * * 1   42 B
+         with /var/spool/cron/crontabs/prabhas
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+timers and one-off units (7)
+  systemd timers, path units and one-off services somebody wrote. moi starts the stacks, applies the firewall and repairs what its heal rules name.
+   1. [x] /etc/systemd/system/homelab-selfcheck.timer   timer, OnBootSec=4min   1.8 KB
+         with /etc/systemd/system/homelab-selfcheck.service, /usr/local/sbin/homelab-selfcheck
+   2. [x] /etc/systemd/system/homelab-services.service   once at boot   525 B
+   3. [x] /etc/systemd/system/host-firewall.service   once at boot   1023 B
+         with /usr/local/sbin/host-firewall
+   4. [x] /etc/systemd/system/server-backup.timer   timer, OnCalendar=*-*-* 03:30:00   4.9 KB   last run Thu 2026-11-26 03:30:04
+         with /etc/systemd/system/server-backup.service, /opt/scripts/backup.sh
+   5. [x] /etc/systemd/system/serverstate-snapshot.timer   timer, OnCalendar=*-*-* 04:15:00   1.1 KB
+         with /etc/systemd/system/serverstate-snapshot.service, /usr/local/bin/serverstate
+   6. [x] /etc/systemd/system/traefik-config-guard.path   when /etc/dokploy/traefik/traefik.yml changes   1.7 KB
+         with /etc/systemd/system/traefik-config-guard.service, /opt/scripts/traefik-config-guard.py
+   7. [x] /etc/systemd/system/yams.service   once at boot   324 B
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+scripts (5)
+  Scripts no package owns, with the files only they use.
+   1. [x] /opt/scripts/README.md   nothing starts it   21 B
+   2. [x] /opt/scripts/backup.sh.bak   nothing starts it   134 B
+   3. [x] /opt/scripts/disk-audit.sh   nothing starts it   3.5 KB
+   4. [x] /opt/scripts/offsite-backup.sh   nothing starts it   6.6 KB
+   5. [x] /usr/local/bin/yt-dlp   nothing starts it   167 B
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+unused Docker images and networks (1)
+  Images no container or service uses, networks nothing is on, and the build cache.
+   1. [x] docker:build-cache   what image builds left behind   700 MB
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+services (2)
+  Long-running services somebody wrote. They may be doing something you need: kept unless you say otherwise.
+   1. [ ] /etc/systemd/system/serverstate-watch.service   at boot, keeps running   1.0 KB
+         with /usr/local/bin/serverstate
+   2. [ ] /etc/systemd/system/traefik-homelab.service   at boot, keeps running   806 B
+         with /opt/scripts/traefik-homelab.sh
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+Incus instances (1)
+  Incus instances that are not the devbox VM. Deleting one deletes its disk.
+   1. [ ] instance:devbox   an Incus instance
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+directories (2)
+  Directories in /opt, /srv and /var/lib that no package, workload or tool of moi's owns.
+   1. [ ] /var/lib/AdGuardHome-legacy   a directory no package or workload owns
+   2. [ ] /var/lib/private-app   a directory no package or workload owns   10 B
+  [x] is removed, [ ] is kept and not asked about again.
+  Enter accepts this. A number changes one. "v 2" shows what item 2 holds. "all" or "none" marks them so.
+  > ⏎
+
+moi will now remove:
+  /etc/cron.d/resource-check (cron jobs)
+  /etc/cron.d/service-check (cron jobs)
+  /etc/cron.d/storage-check (cron jobs)
+  crontab:prabhas:0 9 * * 1 /home/prabhas/bin/weekly-note.sh (cron jobs)
+  /etc/systemd/system/homelab-selfcheck.timer (timers and one-off units)
+  /etc/systemd/system/homelab-services.service (timers and one-off units)
+  /etc/systemd/system/host-firewall.service (timers and one-off units)
+  /etc/systemd/system/server-backup.timer (timers and one-off units)
+  /etc/systemd/system/serverstate-snapshot.timer (timers and one-off units)
+  /etc/systemd/system/traefik-config-guard.path (timers and one-off units)
+  /etc/systemd/system/yams.service (timers and one-off units)
+  /opt/scripts/README.md (scripts)
+  /opt/scripts/backup.sh.bak (scripts)
+  /opt/scripts/disk-audit.sh (scripts)
+  /opt/scripts/offsite-backup.sh (scripts)
+  /usr/local/bin/yt-dlp (scripts)
+  docker:build-cache (unused Docker images and networks)
+700 MB in all. Files go into one archive first, except data. There is no undo command.
+Remove them? Type yes: ⏎
+nothing was removed
+
+moi init: report
+moi now runs:
+  the daemon runs and answers
+  every enabled check ran
+  the firewall is as moi applied it
+  a full backup succeeded (on this server only: no off-site copy)
+kept, and not asked about again:
+  /etc/systemd/system/serverstate-watch.service
+  /etc/systemd/system/traefik-homelab.service
+  instance:devbox
+  /var/lib/AdGuardHome-legacy
+  /var/lib/private-app
+off, because a question was skipped (`moi init` asks again):
+  no off-site copy of the backups: a fire or a theft takes the backups with the server
+  moi cannot make monitors in Uptime Kuma (no login)
+the server against what ran before:
+  ✓ containers running: all 35
+  ✓ swarm services at their replicas: all 7
+  ✓ listening ports: all 3
+  ✓ mounts: all 5
+  ✓ /mnt/storage is writable
+  ✓ services running: all 4
+  ✓ timers enabled: all 3
+  ✓ no failed units
+  ✓ cron entries: all 4
+  ✓ the moi daemon is running (0 jobs)
+  ✓ firewall (v4): the managed chains are what moi applied
+  ✓ firewall (v6): the managed chains are what moi applied
+  ✓ check resources: OK: RAM 38%, swap 2%, CPU 48C
+  ✓ check storage: OK: nvme0n1 3% worn, nvme0n1 34C, sda 31C, / 31% used, /mnt/storage 19% used
+  ✗ check services: Failing: public:compiler.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.17) public:database.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.15) public:dokploy.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:jellyfin.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:shortless.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.16) public:stellar.example.com/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:tv.example.com/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:uptime.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) 
+      → moi check services
+  1 of 15 checks FAILED
+The proof that all of this survives a boot is a reboot: afterwards the daemon checks by itself that
+everything is back, and `moi verify` shows it.

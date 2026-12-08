@@ -18,7 +18,7 @@ How `FixtureHost` behaves:
 - **Files** are read from `root/`; absolute symlinks and `..` resolve inside it. The fixture is read-only: a test that writes gives the host an overlay directory (`with_overlay`, under `CARGO_TARGET_TMPDIR`) that shadows `root/`.
 - **Commands** never run. A `.cmd` file (or `add_command` line) ending in `...` answers every command line that starts like it; `add_command_then` queues answers given in order; `on_command` calls a hook when a command runs; `environment_of` and `inputs` say what a command was given. The key of a command line (program and arguments joined by single spaces) is its 64-bit FNV-1a hash in hex, `FixtureHost::command_key`. Running a command with no canned output fails with the exact file name to add, so the easy way to add one is to run the test once. Put the command line in `<key>.cmd` so the directory stays readable. Tests can also can outputs in memory (`add_command`).
 - **Network**: what the `net` file says (below); without one, nothing resolves and every connection is refused. A test can instead install a handler (`set_http`) that answers every raw HTTP request itself. Fixture connections also play the TLS layer: `https://` works without certificates. **Randomness** is a fixed sequence.
-- **The terminal** (`Host::ask`) answers what a test queued with `answer(text)`; with nothing queued the question times out (in virtual time). `inputs()` lists what commands were given on standard input.
+- **The terminal** (`Host::ask`) answers what a test queued with `answer(text)`, then what `answer_every(text)` set; with neither the question times out (in virtual time). `record_terminal(buffer)` writes every question and what was typed into a buffer a test also gives the command as its output: a transcript. `inputs()` lists what commands were given on standard input.
 - **Watches** (`Host::watch`) hear what a test says changed (`file_changed(path)`); `watched()` lists the directories covered.
 - **Clock** is fixed and moves with `advance`/`set_now` — and, per thread, with everything that "waits": `Host::sleep`, a `net` stage that takes time, a timeout that expires. Nothing really waits, so timings are exact. **Environment** is empty unless set. **Journal** entries are collected in memory.
 
@@ -54,7 +54,7 @@ a case or need saying explicitly:
 
 - `statvfs` — `/mount blocks free available inodes inodes-free` per filesystem (what `statvfs` reports). In a case,
   `/mount -` takes the filesystem away and `/mount error` makes asking about it fail.
-- A file a test removes after writing it stays gone even though the fixture below still has it (until the test writes it again). The fixture's own files cannot be removed without that first write.
+- A file that is removed stays gone even though the fixture below still has it (until the test writes it again): the fixture's own files are never touched, only noted as removed for that host.
 - `absent` — host paths that do not exist in this case (a disk that dropped off the bus). A test can create them again in its overlay; what the fixture had below them stays gone.
 - `unwritable` — paths below which writes fail.
 - `commands/<key>.missing` — the tool is not installed; `commands/<key>.timeout` — it never finishes.

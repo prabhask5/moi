@@ -69,11 +69,28 @@ pub fn load(host: &dyn Host, paths: &Paths) -> Result<Loaded, Error> {
             return Err(Error::ConfigInvalid(errors));
         }
     };
+    check(host, paths, &src, store, errors)
+}
 
-    let (doc, syntax) = DeTable::parse_recoverable(&src);
+/// Validate `src` as the text of `moi.toml`, with the secrets that are on the machine: what
+/// `moi init` does with a configuration before it writes it.
+pub fn load_text(host: &dyn Host, paths: &Paths, src: &str) -> Result<Loaded, Error> {
+    let mut errors = Vec::new();
+    let store = read_secrets(host, &paths.secrets, &mut errors);
+    check(host, paths, src, store, errors)
+}
+
+fn check(
+    host: &dyn Host,
+    paths: &Paths,
+    src: &str,
+    store: SecretStore<'_>,
+    mut errors: Vec<Diagnostic>,
+) -> Result<Loaded, Error> {
+    let (doc, syntax) = DeTable::parse_recoverable(src);
     let mut cx = Ctx {
         file: paths.config.clone(),
-        src: &src,
+        src,
         errors: Vec::new(),
         warnings: Vec::new(),
         secrets: &store,

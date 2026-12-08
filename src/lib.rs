@@ -22,7 +22,6 @@ pub mod heal;
 pub mod host;
 pub mod init;
 pub mod log;
-pub mod migrate;
 pub mod monitors;
 pub mod net;
 pub mod redact;

@@ -1,0 +1,53 @@
+moi now runs:
+  the daemon runs and answers
+  every enabled check ran
+  the firewall is as moi applied it
+  a full backup succeeded (on this server only: no off-site copy)
+removed (17, 700 MB freed):
+  /etc/cron.d/resource-check
+  /etc/cron.d/service-check
+  /etc/cron.d/storage-check
+  crontab:prabhas:0 9 * * 1 /home/prabhas/bin/weekly-note.sh
+  /etc/systemd/system/homelab-selfcheck.timer
+  /etc/systemd/system/homelab-services.service
+  /etc/systemd/system/host-firewall.service
+  /etc/systemd/system/server-backup.timer
+  /etc/systemd/system/serverstate-snapshot.timer
+  /etc/systemd/system/traefik-config-guard.path
+  /etc/systemd/system/yams.service
+  /opt/scripts/README.md
+  /opt/scripts/backup.sh.bak
+  /opt/scripts/disk-audit.sh
+  /opt/scripts/offsite-backup.sh
+  /usr/local/bin/yt-dlp
+  docker:build-cache
+  a copy of everything but data: /var/lib/moi/archive/removed-1795712400.tar.gz
+kept, and not asked about again:
+  /etc/systemd/system/serverstate-watch.service
+  /etc/systemd/system/traefik-homelab.service
+  instance:devbox
+  /var/lib/AdGuardHome-legacy
+  /var/lib/private-app
+off, because a question was skipped (`moi init` asks again):
+  no off-site copy of the backups: a fire or a theft takes the backups with the server
+  moi cannot make monitors in Uptime Kuma (no login)
+the server against what ran before, without what was removed:
+  ✓ containers running: all 35
+  ✓ swarm services at their replicas: all 7
+  ✓ listening ports: all 3
+  ✓ mounts: all 5
+  ✓ /mnt/storage is writable
+  ✓ services running: all 4
+  ✓ timers enabled: all 1
+  ✓ no failed units
+  ✓ cron entries: all 1
+  ✓ the moi daemon is running (0 jobs)
+  ✓ firewall (v4): the managed chains are what moi applied
+  ✓ firewall (v6): the managed chains are what moi applied
+  ✓ check resources: OK: RAM 38%, swap 2%, CPU 48C
+  ✓ check storage: OK: nvme0n1 3% worn, nvme0n1 34C, sda 31C, / 31% used, /mnt/storage 19% used
+  ✗ check services: Failing: public:compiler.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.17) public:database.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.15) public:dokploy.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:jellyfin.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:shortless.example.com/ (HTTP 404 in 0.412000s; retry failed: HTTP 404 in 0.412000s; DNS now: 203.0.113.16) public:stellar.example.com/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:tv.example.com/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) public:uptime.home/ (DNS lookup failed after 0.000000s; retry failed: DNS lookup failed after 0.000000s; DNS now: NOT RESOLVING) 
+      → moi check services
+  1 of 15 checks FAILED
+The proof that all of this survives a boot is a reboot: afterwards the daemon checks by itself that
+everything is back, and `moi verify` shows it.

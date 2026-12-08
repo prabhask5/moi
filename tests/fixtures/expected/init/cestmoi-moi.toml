@@ -1,0 +1,93 @@
+# moi.toml: how moi runs this server. Written by `moi init`, which is also how to change it:
+# run it again, pick a section, answer. `moi config check` prints every setting with its default.
+
+# this server, and what was found here that you chose to keep
+[server]
+keep = ["/etc/systemd/system/serverstate-watch.service", "/etc/systemd/system/traefik-homelab.service", "/var/lib/AdGuardHome-legacy", "/var/lib/private-app", "instance:devbox"]
+name = "cestmoi"
+
+# what a snapshot records
+[capture]
+data_roots = ["/home", "/mnt/storage", "/opt"]
+
+# what could be downloaded or built again: never backed up, never reported
+[data]
+fungible = ["/mnt/storage/media"]
+
+# health checks
+[checks.edge]
+proxy_container = "dokploy-traefik"
+public_urls = "traefik"
+
+[checks.resources]
+
+[[checks.services.exec]]
+cmd = "pg_isready -q"
+container = "bookorbit-db"
+name = "bookorbit-db"
+
+[[checks.services.exec]]
+cmd = "pg_isready -q"
+container = "outline-postgres"
+name = "outline-postgres"
+
+[[checks.services.exec]]
+cmd = "redis-cli ping"
+container = "outline-redis"
+expect = "PONG"
+name = "outline-redis"
+
+[[checks.services.exec]]
+cmd = "pg_isready -q"
+container = "supabase-db"
+name = "supabase-db"
+
+[[checks.services.http]]
+name = "gluetun"
+path = "8080/"
+target = "gluetun"
+
+[checks.storage]
+mounts = ["/", "/mnt/storage"]
+writable = ["/mnt/storage"]
+
+[[checks.storage.disks]]
+device = "/dev/nvme0n1"
+temp_max = 70
+type = "nvme"
+
+[[checks.storage.disks]]
+device = "/dev/sda"
+temp_max = 55
+type = "sat"
+
+# what moi repairs by itself
+[[heal]]
+name = "gluetun-network"
+report = "[gluetun restarted: qbittorrent, sabnzbd restarted after it]"
+
+[heal.action]
+restart = ["qbittorrent", "sabnzbd"]
+
+[heal.when.docker_event]
+action = "start"
+container = "gluetun"
+
+# what moi starts after a boot, and proves afterwards
+[boot]
+compose_up = ["/opt/services/adguard", "/opt/services/cloudflared", "/opt/services/database", "/opt/services/ddns", "/opt/services/dozzle", "/opt/services/homepage", "/opt/services/host-logs", "/opt/services/monitoring/glances", "/opt/services/monitoring/scrutiny", "/opt/services/monitoring/uptime-kuma", "/opt/services/outline", "/opt/services/seerr", "/opt/yams"]
+wait_for_mounts = ["/mnt/storage"]
+
+# the firewall: moi applies its rules files at boot
+[firewall]
+chains = ["INPUT", "DOCKER-USER"]
+manage = true
+
+# Uptime Kuma
+[monitors.kuma]
+url = "http://172.19.0.33:3001"
+
+# backups
+[backup]
+local_dir = "/mnt/storage/backups"
+paths = ["/mnt/storage/database/db-config", "/mnt/storage/outline/data", "/opt/services", "/opt/yams", "/etc/moi"]

@@ -35,7 +35,6 @@ pub struct Config {
     pub firewall: Firewall,
     pub backup: Backup,
     pub restore: Restore,
-    pub migrate: Migrate,
     pub ssh: Ssh,
     pub devbox: Devbox,
     pub monitors: Monitors,
@@ -58,7 +57,6 @@ impl Config {
             firewall: Firewall::read(root.table(cx, "firewall"), cx),
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
-            migrate: Migrate::read(root.table(cx, "migrate"), cx),
             ssh: Ssh::read(root.table(cx, "ssh"), cx, &mut used),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             monitors,
@@ -101,6 +99,9 @@ pub struct Server {
     pub name: String,
     /// Informational. Default: the system timezone.
     pub timezone: Option<String>,
+    /// What `moi init` found that is not moi's, the system's or a workload's, and the owner chose
+    /// to keep: never offered for removal again.
+    pub keep: Vec<String>,
 }
 
 impl Server {
@@ -110,6 +111,7 @@ impl Server {
         let this = Self {
             name: name.unwrap_or_else(|| host::short_hostname(host)),
             timezone: t.string_opt(cx, "timezone").or_else(|| host::timezone(host)),
+            keep: t.strings_or(cx, "keep", &[]),
         };
         t.finish(cx);
         this
@@ -1301,32 +1303,7 @@ impl Ssh {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Migrate {
-    /// Legacy files moi replaces that it cannot recognize by itself (a script nothing calls any more):
-    /// archived and removed with the rest by `moi migrate finish`.
-    pub remove: Vec<String>,
-}
-
-impl Migrate {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        let this = Self { remove: t.paths_or(cx, "remove", &[]) };
-        t.finish(cx);
-        this
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MonitorMode {
-    /// Push results.
-    Live,
-    /// Run checks, push nothing (migration, 11).
-    Shadow,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Monitors {
-    pub mode: MonitorMode,
     pub kuma: Kuma,
     pub healthchecks: Healthchecks,
     /// A push monitor nothing here pushes to is an orphan after this long without a heartbeat.
@@ -1335,22 +1312,13 @@ pub struct Monitors {
 
 impl Monitors {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        let mode = match t.string(cx, "mode") {
-            None => MonitorMode::Live,
-            Some(s) if s.value == "live" => MonitorMode::Live,
-            Some(s) if s.value == "shadow" => MonitorMode::Shadow,
-            Some(s) => {
-                cx.err(&s.span, &t.key("mode"), "must be \"live\" or \"shadow\"");
-                MonitorMode::Live
-            }
-        };
         let orphan_after = t.dur_or(cx, "orphan_after", Dur::from_secs(7 * 86_400));
         let kuma = Kuma::read(t.table(cx, "kuma"), cx);
         let mut hc = t.table(cx, "healthchecks");
         let healthchecks = Healthchecks { expect_watchdog: hc.bool_or(cx, "expect_watchdog", false) };
         hc.finish(cx);
         t.finish(cx);
-        Self { mode, kuma, healthchecks, orphan_after }
+        Self { kuma, healthchecks, orphan_after }
     }
 }
 

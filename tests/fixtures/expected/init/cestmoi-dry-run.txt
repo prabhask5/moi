@@ -1,0 +1,177 @@
+moi runs this server's checks, monitors, backups, firewall and boot. It looked at what runs here and
+proposes a setup in 8 steps. Enter takes what is proposed; nothing changes until you have seen all of it.
+
+This is what moi will set up:
+  1. Apps to check  CPU, memory and disks, 5 apps, every site Traefik serves
+  2. Heal rules     gluetun-network
+  3. Firewall       open: 22/tcp
+  4. Backup         03:30 to /mnt/storage/backups, 5 paths, off-site off
+  5. Monitors       Uptime Kuma at http://172.19.0.33:3001, without a login
+  6. Boot order     13 compose projects started in order
+  7. From anywhere  SSH off · devbox off · context share off
+  8. This server    cestmoi, 0 found items kept
+
+# /etc/moi/moi.toml as `moi init` would write it
+# moi.toml: how moi runs this server. Written by `moi init`, which is also how to change it:
+# run it again, pick a section, answer. `moi config check` prints every setting with its default.
+
+# this server, and what was found here that you chose to keep
+[server]
+name = "cestmoi"
+
+# what a snapshot records
+[capture]
+data_roots = ["/home", "/mnt/storage", "/opt"]
+
+# what could be downloaded or built again: never backed up, never reported
+[data]
+fungible = ["/mnt/storage/media"]
+
+# health checks
+[checks.edge]
+proxy_container = "dokploy-traefik"
+public_urls = "traefik"
+
+[checks.resources]
+
+[[checks.services.exec]]
+cmd = "pg_isready -q"
+container = "bookorbit-db"
+name = "bookorbit-db"
+
+[[checks.services.exec]]
+cmd = "pg_isready -q"
+container = "outline-postgres"
+name = "outline-postgres"
+
+[[checks.services.exec]]
+cmd = "redis-cli ping"
+container = "outline-redis"
+expect = "PONG"
+name = "outline-redis"
+
+[[checks.services.exec]]
+cmd = "pg_isready -q"
+container = "supabase-db"
+name = "supabase-db"
+
+[[checks.services.http]]
+name = "gluetun"
+path = "8080/"
+target = "gluetun"
+
+[checks.storage]
+mounts = ["/", "/mnt/storage"]
+writable = ["/mnt/storage"]
+
+[[checks.storage.disks]]
+device = "/dev/nvme0n1"
+temp_max = 70
+type = "nvme"
+
+[[checks.storage.disks]]
+device = "/dev/sda"
+temp_max = 55
+type = "sat"
+
+# what moi repairs by itself
+[[heal]]
+name = "gluetun-network"
+report = "[gluetun restarted: qbittorrent, sabnzbd restarted after it]"
+
+[heal.action]
+restart = ["qbittorrent", "sabnzbd"]
+
+[heal.when.docker_event]
+action = "start"
+container = "gluetun"
+
+# what moi starts after a boot, and proves afterwards
+[boot]
+compose_up = ["/opt/services/adguard", "/opt/services/cloudflared", "/opt/services/database", "/opt/services/ddns", "/opt/services/dozzle", "/opt/services/homepage", "/opt/services/host-logs", "/opt/services/monitoring/glances", "/opt/services/monitoring/scrutiny", "/opt/services/monitoring/uptime-kuma", "/opt/services/outline", "/opt/services/seerr", "/opt/yams"]
+wait_for_mounts = ["/mnt/storage"]
+
+# the firewall: moi applies its rules files at boot
+[firewall]
+chains = ["INPUT", "DOCKER-USER"]
+manage = true
+
+# Uptime Kuma
+[monitors.kuma]
+url = "http://172.19.0.33:3001"
+
+# backups
+[backup]
+local_dir = "/mnt/storage/backups"
+paths = ["/mnt/storage/database/db-config", "/mnt/storage/outline/data", "/opt/services", "/opt/yams", "/etc/moi"]
+
+# /etc/moi/firewall/rules4.txt
+-P INPUT DROP
+-A INPUT -i lo -j ACCEPT
+-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT
+-A DOCKER-USER -m comment --comment "Intra-network container traffic" -j RETURN
+-A DOCKER-USER -m comment --comment "Swarm outbound Internet" -j RETURN
+-A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT
+-A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT
+-A DOCKER-USER -i br-+ -o eno1 -m comment --comment "Docker outbound Internet (all bridges)" -j ACCEPT
+-A DOCKER-USER -i docker0 -o eno1 -m comment --comment "Docker default bridge outbound Internet" -j ACCEPT
+-A DOCKER-USER -j DROP
+
+# /etc/moi/firewall/rules6.txt
+-P INPUT DROP
+-A INPUT -i lo -j ACCEPT
+
+Then `moi init` would:
+  1. write /etc/moi/moi.toml (the file as it was goes to the archive)
+  2. write /etc/moi/firewall/rules4.txt
+  3. write /etc/moi/firewall/rules6.txt
+  4. record the server as it is (`moi snapshot`): what runs now must still run at the end
+  5. install and start moi.service
+  6. apply the firewall (`moi firewall apply`: taken back by itself unless you confirm you can still reach the server)
+  7. prove it: the daemon answers, every check runs, the monitors take a push, the firewall is in force, one full backup
+  8. offer to remove what is listed below, group by group; nothing without your approval at a terminal
+  9. `moi verify` against what ran before, and the report
+
+It would offer to remove:
+cron jobs (4): removed unless you say otherwise
+  /etc/cron.d/resource-check   cron, */5 * * * *   3.9 KB
+         with /opt/scripts/resource-check.sh
+  /etc/cron.d/service-check   cron, */5 * * * *   9.8 KB
+         with /opt/scripts/service-check.sh
+  /etc/cron.d/storage-check   cron, */5 * * * *   4.5 KB
+         with /opt/scripts/storage-check.sh
+  crontab:prabhas:0 9 * * 1 /home/prabhas/bin/weekly-note.sh   prabhas's crontab, 0 9 * * 1   42 B
+         with /var/spool/cron/crontabs/prabhas
+timers and one-off units (7): removed unless you say otherwise
+  /etc/systemd/system/homelab-selfcheck.timer   timer, OnBootSec=4min   1.8 KB
+         with /etc/systemd/system/homelab-selfcheck.service, /usr/local/sbin/homelab-selfcheck
+  /etc/systemd/system/homelab-services.service   once at boot   525 B
+  /etc/systemd/system/host-firewall.service   once at boot   1023 B
+         with /usr/local/sbin/host-firewall
+  /etc/systemd/system/server-backup.timer   timer, OnCalendar=*-*-* 03:30:00   4.9 KB   last run Thu 2026-11-26 03:30:04
+         with /etc/systemd/system/server-backup.service, /opt/scripts/backup.sh
+  /etc/systemd/system/serverstate-snapshot.timer   timer, OnCalendar=*-*-* 04:15:00   1.1 KB
+         with /etc/systemd/system/serverstate-snapshot.service, /usr/local/bin/serverstate
+  /etc/systemd/system/traefik-config-guard.path   when /etc/dokploy/traefik/traefik.yml changes   1.7 KB
+         with /etc/systemd/system/traefik-config-guard.service, /opt/scripts/traefik-config-guard.py
+  /etc/systemd/system/yams.service   once at boot   324 B
+scripts (5): removed unless you say otherwise
+  /opt/scripts/README.md   nothing starts it   21 B
+  /opt/scripts/backup.sh.bak   nothing starts it   134 B
+  /opt/scripts/disk-audit.sh   nothing starts it   3.5 KB
+  /opt/scripts/offsite-backup.sh   nothing starts it   6.6 KB
+  /usr/local/bin/yt-dlp   nothing starts it   167 B
+unused Docker images and networks (1): removed unless you say otherwise
+  docker:build-cache   what image builds left behind   700 MB
+services (2): kept unless you say otherwise
+  /etc/systemd/system/serverstate-watch.service   at boot, keeps running   1.0 KB
+         with /usr/local/bin/serverstate
+  /etc/systemd/system/traefik-homelab.service   at boot, keeps running   806 B
+         with /opt/scripts/traefik-homelab.sh
+Incus instances (1): data: kept unless its group's name is typed
+  instance:devbox   an Incus instance
+directories (2): data: kept unless its group's name is typed
+  /var/lib/AdGuardHome-legacy   a directory no package or workload owns
+  /var/lib/private-app   a directory no package or workload owns   10 B
+
+Nothing was written.

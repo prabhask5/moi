@@ -45,6 +45,10 @@ pub struct Plan {
     pub missing: Vec<String>,
 }
 
+/// Images whose superuser is not the one their `POSTGRES_USER` names: in Supabase's, `postgres` may
+/// not dump every role and `supabase_admin` may. `backup.special_users` wins over this.
+const KNOWN_USERS: [(&str, &str); 1] = [("supabase/postgres", "supabase_admin")];
+
 fn env_value(env: &Value, key: &str) -> Option<String> {
     env.as_array()
         .into_iter()
@@ -175,7 +179,13 @@ impl Plan {
                     .special_users
                     .iter()
                     .find(|(substring, _)| image.contains(substring.as_str()))
-                    .map(|(_, user)| user.clone());
+                    .map(|(_, user)| user.clone())
+                    .or_else(|| {
+                        KNOWN_USERS
+                            .iter()
+                            .find(|(substring, _)| image.contains(substring))
+                            .map(|(_, u)| (*u).to_string())
+                    });
                 let user =
                     special.or_else(|| env_value(env, "POSTGRES_USER")).unwrap_or_else(|| "postgres".to_string());
                 (user, env_value(env, "POSTGRES_PASSWORD").map(|pw| format!("PGPASSWORD={pw}")).into_iter().collect())
