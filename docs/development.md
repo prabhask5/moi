@@ -42,4 +42,4 @@ CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/st
 
 ## Making a change
 
-Follow CLAUDE.md §4: read the section of ARCHITECTURE.md for the area, write the test first against a fixture host, write any decision you made into ARCHITECTURE.md, `cargo fmt --all` and `scripts/ci.sh` green, then a pull request, squash-merged when `ci / required` is green.
+Follow CLAUDE.md §4: read the section of ARCHITECTURE.md for the area, write the test first against a fixture host, write any decision you made into ARCHITECTURE.md. The pull request runs every stage.
