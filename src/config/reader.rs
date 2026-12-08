@@ -539,13 +539,12 @@ impl<'a, 'i> Tbl<'a, 'i> {
                 continue;
             }
             let path = self.key(name);
-            let message = match closest(name, &self.known) {
-                _ if let Some((_, instead)) = REMOVED.iter().find(|(key, _)| *key == path) => {
-                    format!("moi 1.0 has no such key: {instead}")
-                }
-                Some(suggestion) => format!("unknown key (did you mean `{suggestion}`?)"),
-                None if hint.is_empty() => "unknown key".to_string(),
-                None => format!("unknown key ({hint})"),
+            let removed = REMOVED.iter().find(|(key, _)| *key == path);
+            let message = match (removed, closest(name, &self.known)) {
+                (Some((_, instead)), _) => format!("moi 1.0 has no such key: {instead}"),
+                (None, Some(suggestion)) => format!("unknown key (did you mean `{suggestion}`?)"),
+                (None, None) if hint.is_empty() => "unknown key".to_string(),
+                (None, None) => format!("unknown key ({hint})"),
             };
             cx.err(&k.span(), &self.key(&quote_key(name)), message);
         }

@@ -3,7 +3,8 @@
 # by another user of this machine (a clean home) with Cloudflare's released cloudflared installed, and
 # the real OpenSSH client then logs in through `cloudflared access ssh` and a WebSocket origin to a
 # real sshd.
-# What stands in for Cloudflare is tests/e2e/ws-bridge.py: TLS, a WebSocket, bytes to sshd.
+# What stands in for Cloudflare is tests/e2e/ws-bridge.py: TLS, a WebSocket, bytes to sshd. Then
+# `moi ssh up` and `down` against this machine's real sshd, with a fake API and a stand-in connector.
 #
 #   tests/e2e/ssh-client-test.sh path/to/moi        (a CI runner: it uses sudo and creates a user)
 set -euxo pipefail
@@ -110,20 +111,47 @@ if sudo -u laptop -H ssh -o BatchMode=yes -o ConnectTimeout=20 e2e true 2>/dev/n
   echo "connected with a host key that was not pinned" >&2; exit 1
 fi
 
-# moi's view of it
-sudo SUDO_USER="$me" moi ssh status | tee "$work/status.txt"
+# moi's view of it: the key, and no connector yet
+sudo SUDO_USER="$me" moi ssh status > "$work/status.txt" || true
+cat "$work/status.txt"
 grep -q "keys       1 allowed to log in" "$work/status.txt"
 
+# ---- `moi ssh up` for real on this sshd. Cloudflare's API is tests/e2e/fake-cloudflare.py and the
+# connector tests/e2e/stand-in-cloudflared.py (there is no edge to connect to); the name still leads
+# to the WebSocket origin above, so moi's own handshake through it is a real one.
+account=FAKEaccount0000000000000000000001
+tunnel=00000000-0000-4000-8000-00000000e2e0
+token=$(printf '{"a":"%s","t":"%s","s":"%s"}' "$account" "$tunnel" "$(head -c 32 /dev/zero | base64 -w0)" | base64 -w0)
+python3 "$here/fake-cloudflare.py" 8787 "$account" "$tunnel" moi-e2e.test "$token" > "$work/fake-cloudflare.log" 2>&1 &
+for _ in $(seq 20); do curl -fsS http://127.0.0.1:8787/client/v4/state >/dev/null && break; sleep 1; done
+printf '[secrets]\ncloudflare_api_token = "FAKEe2eapitoken"\n' | sudo tee /etc/moi/secrets.toml > /dev/null
+sudo chmod 600 /etc/moi/secrets.toml
+sudo install -m 755 "$here/stand-in-cloudflared.py" /usr/local/sbin/cloudflared
+as_owner() { sudo SUDO_USER="$me" MOI_CF_API_URL=http://127.0.0.1:8787/client/v4 "$@"; }
+
 # password logins: `up` turns them off in the real sshd's configuration, past a file that turns them
-# on, and `down` puts them back
+# on, and `down` removes its file
 passwords() { sudo sshd -T | grep -E '^(password|kbdinteractive)authentication ' | sort | tr '\n' ' '; }
 printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/01-e2e.conf
 test "$(passwords)" = "kbdinteractiveauthentication yes passwordauthentication yes "
-sudo SUDO_USER="$me" moi ssh up --yes | tee "$work/up.txt"
+as_owner moi ssh up --yes 2>&1 | tee "$work/up.txt"
 grep -q "password logins are off: keys only" "$work/up.txt"
 test "$(passwords)" = "kbdinteractiveauthentication no passwordauthentication no "
-sudo SUDO_USER="$me" moi ssh down
+# what `up` made: SSH's own tunnel with its rule, the name pointing at it, the connector's unit
+curl -fsS http://127.0.0.1:8787/client/v4/state | tee "$work/cf-state.json"
+grep -q '"name": "moi-ssh-ssh.moi-e2e.test"' "$work/cf-state.json"
+grep -q '"service": "ssh://localhost:22"' "$work/cf-state.json"
+grep -q "\"content\": \"$tunnel.cfargotunnel.com\"" "$work/cf-state.json"
+systemctl is-active --quiet cloudflared.service
+as_owner moi ssh status | tee "$work/status-up.txt"
+# and `down` removes all of it
+as_owner moi ssh down
 test "$(passwords)" = "kbdinteractiveauthentication yes passwordauthentication yes "
+curl -fsS http://127.0.0.1:8787/client/v4/state | tee "$work/cf-state.json"
+grep -q '"tunnels": \[\]' "$work/cf-state.json"
+grep -q '"records": \[\]' "$work/cf-state.json"
+test ! -e /etc/systemd/system/cloudflared.service
+sudo rm -f /usr/local/sbin/cloudflared
 sudo rm /etc/ssh/sshd_config.d/01-e2e.conf
 
 sudo kill "$(sudo cat "$work/sshd.pid")" || true
