@@ -169,6 +169,36 @@ pub fn load(host: &dyn Host, archive: &Path) -> Option<Record> {
 /// Every record that has not been undone, the newest first: each `up` writes its own, and one that
 /// found its work partly done (a container an earlier run stopped) records only what it did itself.
 /// `down` undoes them all in this order, and what they retired is retired until then.
+/// The tunnel connectors `up` retired that are running again, stopped once more (restart policy
+/// `no`): their names. A connector in a container that holds the tunnel's token takes a share of
+/// the connections, and its `localhost:22` is the container's, where nothing answers ("Unable to
+/// connect to origin"). The legacy boot scripts start every compose stack, the retired one too
+/// (cestmoi, 2026-12-07, until `migrate finish`).
+pub fn stop_retired(host: &dyn Host, state: &StateDir, docker: &Docker) -> Vec<String> {
+    let retired: Vec<Retired> = active(host, state).into_iter().flat_map(|(_, record)| record.retired).collect();
+    if retired.is_empty() {
+        return Vec::new();
+    }
+    let mut stopped = Vec::new();
+    for container in docker.containers(false).unwrap_or_default() {
+        let id = container["Id"].as_str().unwrap_or_default();
+        let name = container["Names"][0].as_str().unwrap_or_default().trim_start_matches('/');
+        let dir = container["Labels"]["com.docker.compose.project.working_dir"].as_str();
+        let service = container["Labels"]["com.docker.compose.service"].as_str();
+        let is_retired = retired.iter().any(|r| {
+            r.id == id
+                || r.name == name
+                || (r.compose_dir.as_deref().is_some()
+                    && r.compose_dir.as_deref() == dir
+                    && service.is_some_and(|s| r.name.contains(s)))
+        });
+        if is_retired && docker.set_restart_policy(id, "no").is_ok() && docker.stop(id).is_ok() {
+            stopped.push(name.to_string());
+        }
+    }
+    stopped
+}
+
 pub fn active(host: &dyn Host, state: &StateDir) -> Vec<(PathBuf, Record)> {
     let root = archive_root(state);
     let mut names = host.read_dir(&root).unwrap_or_default();

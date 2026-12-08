@@ -1141,7 +1141,20 @@ fn set_up(test: &str) -> Server {
     s.write("/home/prabhas/.ssh/authorized_keys", &format!("{LAPTOP_KEY}\n"), 0o600);
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
     assert_eq!(code, 0, "{out}");
+    // the connector container `up` stopped is not running any more
+    s.fixture.set_docker("/containers/json", &running_without("cloudflared").to_string());
     s
+}
+
+/// The fixture's running containers, `name` left out.
+fn running_without(name: &str) -> serde_json::Value {
+    let list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    serde_json::Value::Array(
+        list.as_array().unwrap().iter().filter(|c| c["Names"][0] != format!("/{name}")).cloned().collect(),
+    )
 }
 
 #[test]
@@ -1630,4 +1643,39 @@ fn what_is_the_owner_s_is_left_alone_and_a_configuration_sshd_refuses_goes_again
     // `down` still turns the application back
     assert_eq!(s.moi(&["ssh", "down"]).0, 0);
     assert!(s.api.state().apps.iter().all(|a| a["type"] == "self_hosted") && s.api.state().cas.is_empty());
+}
+
+#[test]
+fn a_retired_connector_that_comes_back_is_stopped_again() {
+    // the legacy boot scripts start every compose stack, the connector `up` retired too: it holds the
+    // tunnel's token, takes a share of the connections and answers them from its own localhost
+    use cestmoi::checks::{self, Mode};
+    let s = set_up("ssh-retired-back");
+    let list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    s.fixture.set_docker("/containers/json", &list.to_string());
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let config = Arc::new(loaded.config);
+    let check = checks::enabled(&config).into_iter().find(|c| c.name() == "ssh").unwrap();
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
+    // by hand: said, not touched
+    let dry = checks::run(&s.host, &config, &db, &check, Mode::Dry).unwrap();
+    assert!(
+        dry.message.starts_with("SSH tunnel broken: the retired connector cloudflared is running again"),
+        "{}",
+        dry.message
+    );
+    let stops = || s.fixture.docker_requests().into_iter().filter(|r| r.ends_with("/stop")).count();
+    let before = stops();
+    // the daemon: stopped again, and said
+    let recorded = checks::run(&s.host, &config, &db, &check, Mode::Record).unwrap();
+    assert!(
+        recorded.message.ends_with(" [stopped the retired connector cloudflared again: something had started it]"),
+        "{}",
+        recorded.message
+    );
+    assert_eq!(stops(), before + 1);
 }

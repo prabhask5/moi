@@ -385,6 +385,10 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     // not found", seen on cestmoi 2026-12-07) is left exited for good, with every site behind it
     if wait(&|| docker.ping(), if needs_docker { 0 } else { 30 }) {
         let (started, failed) = start_what_docker_gave_up_on(&docker, &|| host.sleep(Duration::from_secs(30)));
+        let stopped = crate::ssh::apply::stop_retired(host.as_ref(), &core.state, &docker);
+        if !stopped.is_empty() {
+            done.push(format!("stopped the retired tunnel connector again: {}", stopped.join(", ")));
+        }
         if !started.is_empty() {
             done.push(format!("started what Docker gave up on at boot: {}", started.join(", ")));
         }
