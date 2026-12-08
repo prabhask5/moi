@@ -6,7 +6,7 @@ databases (dumped through docker exec, compressed):
 paths:
   /etc/docker                                               86 B       1 files  backup.paths
   /etc/dokploy                                            2.5 KB       6 files  backup.paths
-  /etc/moi                                                9.1 KB       4 files  backup.paths
+  /etc/moi                                                8.9 KB       4 files  backup.paths
   /etc/ssh/sshd_config.d                                    26 B       1 files  backup.paths
   /etc/systemd/system                                     3.1 KB      17 files  backup.paths
   /mnt/storage/database/db-config                            0 B       0 files  backup.paths
