@@ -167,6 +167,30 @@ fn a_server_in_order_passes_every_check() {
 }
 
 #[test]
+fn a_virtual_machine_that_is_asleep_is_not_a_missing_mount() {
+    let s = Server::healthy("verify-vm-asleep");
+    let state = StateDir::new("/var/lib/moi");
+    // recorded by an older moi while the machine was awake
+    let mut expect = serde_json::to_value(Expect::load(s.host.as_ref(), &state).unwrap()).unwrap();
+    let mounts = expect["mounts"].as_array_mut().unwrap();
+    assert!(!mounts.iter().any(|m| m.as_str().unwrap().contains("/devices/")), "{mounts:?}");
+    mounts.push("/var/lib/incus/devices/devbox/config.mount".into());
+    s.host.write(&Expect::path(&state), expect.to_string().as_bytes(), 0o600).unwrap();
+    let mountinfo = Path::new("/proc/self/mountinfo");
+    let asleep: String = s
+        .host
+        .read_to_string(mountinfo)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.contains("/devices/devbox/"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    s.host.write(mountinfo, asleep.as_bytes(), 0o444).unwrap();
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✓ mounts: all 5\n"), "{out}");
+}
+
+#[test]
 fn each_thing_that_is_missing_is_named_with_what_to_do() {
     let s = Server::healthy("verify-missing");
     s.stop_container("jellyfin");
