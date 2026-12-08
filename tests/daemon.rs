@@ -230,7 +230,7 @@ fn the_daily_job_snapshots_audits_and_reports_freshness() {
     // what a sync would change is said once a day, and never done from here
     let said: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
     assert!(
-        said.iter().any(|m| m == "monitors: 40 changes and 0 differences pending (moi monitors sync --dry-run)"),
+        said.iter().any(|m| m == "monitors: 44 changes and 0 conflicts pending (moi monitors sync --dry-run)"),
         "{said:?}"
     );
     assert!(
