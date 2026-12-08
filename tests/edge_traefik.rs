@@ -212,6 +212,58 @@ fn a_host_that_does_not_resolve_is_reported_as_today() {
 }
 
 #[test]
+fn a_home_name_is_asked_of_the_proxy_on_this_machine_and_never_of_dns() {
+    let host = server("edge-traefik-home");
+    use_traefik(&host, "");
+    // a new LAN route that nobody listed anywhere, and one that only answers HTTPS
+    let route = "http:
+  routers:
+    beszel-home:
+      rule: Host(`beszel.home`)
+      entryPoints: [web]
+      service: beszel
+    secure-home:
+      rule: Host(`secure.home`)
+      entryPoints: [websecure]
+      service: beszel
+      tls: {}
+  services:
+    beszel:
+      loadBalancer:
+        servers: [{url: \"http://beszel:8090\"}]
+";
+    host.write(Path::new("/etc/dokploy/traefik/dynamic/beszel.yml"), route.as_bytes(), 0o644).unwrap();
+    let public = derived(&host);
+    assert_eq!(public.lan, [("beszel.home".to_string(), "/".to_string())], "excluded names stay out");
+    assert!(!public.urls.iter().any(|u| u.contains(".home")), "{:?}", public.urls);
+
+    // the proxy has no such route (404): reported as a LAN name
+    let (status, message) = edge_message(&host);
+    assert_eq!(status, Status::Down);
+    assert!(message.contains("traefik-lan:beszel.home (HTTP 404)"), "{message}");
+    assert!(!message.contains("DNS") && !message.contains("public:"), "{message}");
+
+    // the proxy answers, although the name does not resolve: up, and counted
+    host.set_http_at("127.0.0.1:80", Arc::new(|_, _| b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()));
+    let (status, message) = edge_message(&host);
+    assert_eq!(status, Status::Up, "{message}");
+    assert!(message.ends_with(", 11 edge checks OK"), "{message}");
+}
+
+#[test]
+fn a_home_name_in_lan_hosts_is_checked_once() {
+    let host = server("edge-traefik-home-once");
+    use_traefik(&host, "");
+    let path = Path::new("/etc/moi/moi.toml");
+    let text = host.read_to_string(path).unwrap().replace("exclude = [\"dokploy.home\", ", "exclude = [");
+    host.write(path, text.as_bytes(), 0o644).unwrap();
+    assert_eq!(derived(&host).lan, [("dokploy.home".to_string(), "/".to_string())]);
+    let (status, message) = edge_message(&host);
+    assert_eq!(status, Status::Up, "{message}");
+    assert!(message.ends_with(", 10 edge checks OK"), "{message}");
+}
+
+#[test]
 fn the_config_takes_a_list_or_traefik_and_nothing_else() {
     let host = common::minimal_rw("edge-traefik-config");
     common::write_config(&host, "[checks.edge]\npublic_urls = \"all\"\n", None);

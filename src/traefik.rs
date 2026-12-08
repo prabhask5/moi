@@ -302,11 +302,13 @@ pub fn paused(backend: &Backend, containers: &[Value], services: &[Value]) -> Op
     }
 }
 
-/// The public URLs Traefik routes, as the edge check derives them.
+/// The hosts Traefik routes, as the edge check derives them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Public {
     /// `https://host/path`, in host order.
     pub urls: Vec<String>,
+    /// `.home` names with a plain HTTP router, with the path to probe, in host order.
+    pub lan: Vec<(String, String)>,
     /// Hosts all of whose routers have a paused backend, with why.
     pub paused: Vec<(String, String)>,
 }
@@ -317,6 +319,11 @@ pub struct Derive<'a> {
     pub entrypoints: &'a [String],
     pub paths: &'a BTreeMap<String, String>,
     pub exclude: &'a [String],
+}
+
+/// A name for the LAN only: public DNS does not know it, and the server itself may not either.
+fn lan_only(host: &str) -> bool {
+    host == "home" || host.ends_with(".home")
 }
 
 pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how: &Derive<'_>) -> Public {
@@ -332,9 +339,14 @@ pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how:
             continue;
         }
         let https = r.tls || public.iter().any(|e| e.as_str() != "web");
+        let plain = !r.tls && public.iter().any(|e| e.as_str() == "web");
         let pause = paused(&r.backend, containers, services);
         for h in &r.hosts {
             if how.exclude.iter().any(|x| x.eq_ignore_ascii_case(h)) {
+                continue;
+            }
+            // probed over plain HTTP on this machine, which a router with TLS does not answer
+            if lan_only(h) && !plain {
                 continue;
             }
             let entry = hosts.entry(h.clone()).or_default();
@@ -354,12 +366,17 @@ pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how:
             continue;
         }
         let path = how.paths.get(&h).map_or("/", String::as_str);
+        if lan_only(&h) {
+            let path = path.to_string();
+            out.lan.push((h, path));
+            continue;
+        }
         out.urls.push(format!("{}://{h}{path}", if https { "https" } else { "http" }));
     }
     out
 }
 
-/// The public URLs of `[checks.edge] public_urls = "traefik"`, read now.
+/// The public URLs and LAN names of `[checks.edge] public_urls = "traefik"`, read now.
 pub fn derive(host: &Arc<dyn Host>, docker: &Docker, edge: &EdgeCheck) -> Public {
     let routers = routers(host.as_ref(), docker);
     let containers = docker.containers(true).unwrap_or_default();
