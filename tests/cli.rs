@@ -258,7 +258,8 @@ fn context_share_is_wired() {
     let out = moi_on_fixture(&["context", "share", "--ttl", "1h"], &[]);
     assert_eq!(out.status.code(), Some(2));
     assert!(
-        text(&out.stderr).contains("context share: not configured: add a [context.share] section"),
+        text(&out.stderr)
+            .contains("context share: not set up, and nothing was stored: run `moi context share` at a terminal"),
         "{}",
         text(&out.stderr)
     );

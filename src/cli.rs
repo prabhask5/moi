@@ -470,7 +470,8 @@ pub struct CheckArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum ContextCommand {
-    /// Upload CONTEXT.md to the private share bucket and print an expiring link
+    /// Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for
+    /// the bucket and sets it up)
     Share {
         /// Link lifetime such as 30m or 2h (default from config, capped at context.share.max_ttl)
         #[arg(long)]
@@ -1291,11 +1292,20 @@ fn context_share(
     out: &mut dyn Write,
 ) -> Result<(), Error> {
     use crate::context::share;
-    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    if !loaded.config.context.share.enabled {
+        if share::setup::has_section(host.as_ref(), &cli.paths()) {
+            return Err(Error::Share("switched off ([context.share] enabled = false in moi.toml)".to_string()));
+        }
+        // the first share sets its bucket up; there is nothing to list or revoke before it
+        if !cli.json && !revoke && !list {
+            loaded = share::setup::run(&host, &cli.paths(), &loaded.config)?;
+        }
+    }
     let log = cli.logger(Arc::clone(&host)).with_masker(loaded.masker.clone());
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     let config = Arc::new(loaded.config);
-    // say "not configured" before touching anything
+    // say "not set up" before touching anything
     share::Bucket::new(&host, &config.context.share)?;
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;

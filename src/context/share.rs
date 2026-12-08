@@ -5,6 +5,8 @@
 //! under a random 128-bit key; the link is an S3 presigned GET URL, computed locally. Deleting the
 //! object kills the link before it expires. Only CONTEXT.md — already redacted — is ever uploaded.
 
+pub mod setup;
+
 use std::sync::Arc;
 
 use md5::Md5;
@@ -24,6 +26,8 @@ const PREFIX: &str = "ctx/";
 const S3_MAX_TTL: u64 = 7 * 86_400;
 /// The lifecycle rule moi adds as a safety net.
 const LIFECYCLE_RULE: &str = "moi-ctx-expire";
+/// Keys for one bucket's objects only, the ones setting up asks for, may not do it: said once.
+const LIFECYCLE_REFUSED: &str = "skipped: the keys may not change the bucket's settings";
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Share(message.into())
@@ -175,7 +179,7 @@ impl<'a> Bucket<'a> {
     pub fn new(host: &Arc<dyn Host>, share: &'a ContextShare) -> Result<Self, Error> {
         if !share.enabled {
             return Err(fail(
-                "not configured: add a [context.share] section to moi.toml (endpoint, bucket, access_key_id, secret_access_key)",
+                "not set up: `moi context share`, run at a terminal without --json, asks for the bucket and sets it up",
             ));
         }
         let endpoint =
@@ -298,6 +302,8 @@ impl<'a> Bucket<'a> {
             if body.contains("<Rule>") {
                 return Ok("skipped: the bucket has lifecycle rules of its own");
             }
+        } else if current.status == 403 {
+            return Ok(LIFECYCLE_REFUSED);
         } else if current.status != 404 {
             self.expect("reading the bucket's lifecycle rules", current)?;
         }
@@ -305,7 +311,11 @@ impl<'a> Bucket<'a> {
             "<LifecycleConfiguration><Rule><ID>{LIFECYCLE_RULE}</ID><Filter><Prefix>{PREFIX}</Prefix></Filter><Status>Enabled</Status><Expiration><Days>1</Days></Expiration></Rule></LifecycleConfiguration>"
         );
         let headers = [("content-md5".to_string(), base64(&Md5::digest(xml.as_bytes())))];
-        self.expect("adding the lifecycle rule", self.request("PUT", "", "lifecycle=", &headers, xml.as_bytes())?)?;
+        let added = self.request("PUT", "", "lifecycle=", &headers, xml.as_bytes())?;
+        if added.status == 403 {
+            return Ok(LIFECYCLE_REFUSED);
+        }
+        self.expect("adding the lifecycle rule", added)?;
         Ok("added")
     }
 
