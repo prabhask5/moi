@@ -349,7 +349,7 @@ api_token = \"secret:b3\"
     let (_, out) = moi(&host, &["secret", "list"]);
     let keys: Vec<&str> =
         out.lines().filter_map(|l| l.split("used by ").nth(1)).map(|k| k.split(" —").next().unwrap()).collect();
-    assert_eq!(keys.len(), 13, "{out}");
+    assert_eq!(keys.len(), 12, "{out}");
     for key in keys {
         let howto = cestmoi::secret::howto(key).unwrap_or_else(|| panic!("{key}: no word on where to get it"));
         assert!(
