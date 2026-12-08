@@ -310,21 +310,27 @@ fn the_data_comes_back_from_the_latest_snapshot_of_the_old_servers_repository() 
     assert!(!host.commands_run().iter().any(|c| c.starts_with("restic snapshots")));
 }
 
-#[test]
-fn databases_come_up_first_and_an_empty_one_is_loaded_from_its_dump() {
+const OUTLINE_DUMP: &str = "CREATE ROLE outline;\nCREATE DATABASE outline;\n";
+
+/// A machine where outline's database is empty and has a dump, whose load may fail.
+fn outline_to_load(test: &str, load_fails: Option<(&str, &str)>) -> Arc<FixtureHost> {
     // outline's database has an empty data directory (a new disk); the others kept theirs
-    let case = common::scratch("restore-db-first-case");
+    let case = common::scratch(&format!("{test}-case"));
     std::fs::write(case.join("absent"), "/opt/services/outline/pgdata\n").unwrap();
     let exec = case.join("docker/exec/outline-postgres");
     std::fs::create_dir_all(&exec).unwrap();
-    for line in ["pg_isready -q -U outline", "psql -q -U outline -d postgres -f -"] {
+    for line in ["sh -c pg_isready -q -h 127.0.0.1 -U outline", "psql -q -h 127.0.0.1 -U outline -d postgres -f -"] {
         std::fs::write(exec.join(format!("{}.out", FixtureHost::command_key(line))), "").unwrap();
     }
-    let host = same_machine("restore-db-first", Some(&case));
+    if let Some((exit, said)) = load_fails {
+        let key = FixtureHost::command_key("psql -q -h 127.0.0.1 -U outline -d postgres -f -");
+        std::fs::write(exec.join(format!("{key}.exit")), exit).unwrap();
+        std::fs::write(exec.join(format!("{key}.err")), said).unwrap();
+    }
+    let host = same_machine(test, Some(&case));
     host.create_dir_all(Path::new("/opt/services/outline/pgdata"), 0o700).unwrap();
-    let dump = "CREATE ROLE outline;\nCREATE DATABASE outline;\n";
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    std::io::Write::write_all(&mut gz, dump.as_bytes()).unwrap();
+    std::io::Write::write_all(&mut gz, OUTLINE_DUMP.as_bytes()).unwrap();
     host.create_dir_all(Path::new("/mnt/storage/backups/2026-11-26_0330/db"), 0o700).unwrap();
     host.write(
         Path::new("/mnt/storage/backups/2026-11-26_0330/db/outline-postgres.sql.gz"),
@@ -337,7 +343,23 @@ fn databases_come_up_first_and_an_empty_one_is_loaded_from_its_dump() {
         host.write(&Path::new(kept).join("PG_VERSION"), b"18\n", 0o600).unwrap();
     }
     host.add_command_then("docker compose ...", 0, "");
+    host
+}
 
+#[test]
+fn a_dump_that_is_not_loaded_to_its_end_is_a_warning() {
+    let host = outline_to_load("restore-db-cut-off", Some(("2", "connection to server was lost\n")));
+    let (_, out) = run(&host, &only(&["docker"]));
+    assert!(
+        out.contains("outline-postgres: could not load all of /mnt/storage/backups/2026-11-26_0330/db/outline-postgres.sql.gz: exit 2: connection to server was lost"),
+        "{out}"
+    );
+    assert!(!out.contains("outline-postgres: dump loaded"), "{out}");
+}
+
+#[test]
+fn databases_come_up_first_and_an_empty_one_is_loaded_from_its_dump() {
+    let host = outline_to_load("restore-db-first", None);
     let (_, out) = run(&host, &only(&["docker"]));
     let compose: Vec<String> =
         host.commands_run().into_iter().filter(|c| c.starts_with("docker compose -p outline ")).collect();
@@ -354,7 +376,7 @@ fn databases_come_up_first_and_an_empty_one_is_loaded_from_its_dump() {
         .filter(|(line, _)| line.starts_with("POST /exec/") && line.ends_with("-outline-postgres/start"))
         .collect();
     assert!(
-        loaded.iter().any(|(_, input)| input == dump.as_bytes()),
+        loaded.iter().any(|(_, input)| input == OUTLINE_DUMP.as_bytes()),
         "{:?}",
         sent.iter().map(|(l, _)| l).collect::<Vec<_>>()
     );

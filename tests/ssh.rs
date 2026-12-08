@@ -1504,14 +1504,22 @@ fn without_access_in_front_no_terminal_is_opened_in_the_browser() {
     let s = behind_access("ssh-browser-no-access");
     let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
+    // no application at all reads the same as a token that may not see them: both are said
+    assert!(
+        out.contains("  note    browser      Cloudflare lists no Access application in this account: either none guards ssh.example.com, or the API token lacks Account → Access: Apps and Policies → Edit"),
+        "{out}"
+    );
+    // applications, none for the name
+    s.api.add_app(json!({ "name": "Wiki", "domain": "wiki.example.com", "type": "self_hosted", "policies": [allow("prabhas@example.com")] }));
+    let (_, out) = s.moi(&["ssh", "up", "--dry-run"]);
     assert!(out.contains("  note    browser      ssh.example.com is not behind Cloudflare Access"), "{out}");
-    // a token without Access is said, and nothing of Access is asked again
+    // a token without Access is shown an empty list: the same note, whatever is there
     s.api.add_app(
         json!({ "name": "SSH", "domain": HOSTNAME, "type": "self_hosted", "policies": [allow("prabhas@example.com")] }),
     );
     s.api.state().may_edit_access = false;
     let (_, out) = s.moi(&["ssh", "up", "--dry-run"]);
-    assert!(out.contains("needs the API token to have Account → Access: Apps and Policies → Edit"), "{out}");
+    assert!(out.contains("or the API token lacks Account → Access: Apps and Policies → Edit"), "{out}");
     // `[ssh] browser = false`: not even a word
     s.api.state().may_edit_access = true;
     let config = s.read("/etc/moi/moi.toml").replace("[ssh]\n", "[ssh]\nbrowser = false\n");

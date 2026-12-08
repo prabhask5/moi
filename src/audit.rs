@@ -23,6 +23,7 @@ use crate::config::Config;
 use crate::docker::Docker;
 use crate::error::Error;
 use crate::host::{self, Cmd, Host};
+use crate::redact::Masker;
 use crate::snapshot::View;
 use crate::state::StateDir;
 
@@ -153,6 +154,21 @@ impl Audit {
     /// Number of gaps (✗).
     pub fn gaps(&self) -> usize {
         self.findings(Level::Gap).len()
+    }
+
+    /// With every known secret replaced, whatever the sections put in.
+    fn masked(mut self, masker: &Masker) -> Self {
+        for block in self.sections.iter_mut().flat_map(|section| &mut section.blocks) {
+            match block {
+                Block::Finding { text, .. } | Block::Text { text } | Block::Code { text } => *text = masker.mask(text),
+                Block::Table { rows, .. } => {
+                    for cell in rows.iter_mut().flatten() {
+                        *cell = masker.mask(cell);
+                    }
+                }
+            }
+        }
+        self
     }
 
     /// `audit.md`. `heading` is the level of the title (1 standalone, 2 inside the context file).
@@ -304,8 +320,9 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>) -> Live {
     live
 }
 
-/// Audit the server from its last snapshot and write `state/audit.md`.
-pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Result<Audit, Error> {
+/// Audit the server from its last snapshot and write `state/audit.md`. `masker` knows the configured
+/// secrets, so none of them is in the file or in what is returned.
+pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Masker) -> Result<Audit, Error> {
     let view = View::new(host.as_ref(), state);
     if !view.exists() {
         return Err(Error::Usage("no snapshot yet: run `moi snapshot` first (the audit works from it)".into()));
@@ -332,7 +349,8 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Result<Au
         .chain(misc::devbox(&view, &identity, kept_dns.as_ref()))
         .chain(misc::ssh_access(&view))
         .collect(),
-    };
+    }
+    .masked(masker);
     let path = state.audit();
     host.write(&path, audit.markdown(1).as_bytes(), 0o600)
         .map_err(|e| Error::host(format!("cannot write {}", path.display()), e))?;

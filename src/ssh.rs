@@ -145,8 +145,7 @@ pub struct Plan {
     pub own: Option<Own>,
     /// The terminal in a browser, when `up` changes something of it.
     pub browser: Option<Browser>,
-    /// The secret the run stopped for (or, for the terminal in a browser, went on without): asked
-    /// for, and the plan made again with it.
+    /// The secret the run stopped for: asked for, and the plan made again with it.
     pub wants: Option<Want>,
 }
 
@@ -230,6 +229,8 @@ impl Want {
 
 /// Where a Cloudflare API token is made and what it may do. One token serves `moi ssh up` and
 /// `moi devbox up`, so whichever asks first says what both need.
+/// Where the tunnel's token is, said when it is asked for.
+pub const TUNNEL_HOWTO: &str = "Cloudflare dashboard: Zero Trust → Networks → Tunnels → your tunnel → Configure (Edit) → Install and run a connector: the token is the long value after `--token` in the command shown there.";
 pub const TOKEN_HOWTO: &str = "Create it in the Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Cloudflare Tunnel → Edit\n  Account → Access: Apps and Policies → Edit (the terminal in a browser)\n  Zone → DNS → Edit (Zone Resources: your domain)\n";
 
 /// The plan, made again with each secret it stopped for: asked for at the terminal, and stored once it
@@ -242,12 +243,7 @@ pub fn ask_for_what_is_wanted(
     // both secrets may be wanted, one after the other
     for _ in 0..2 * crate::secret::TRIES {
         let Some(want) = plan.wants else { break };
-        // a STOP, or the terminal in a browser, which the run would otherwise go on without
-        let why = plan
-            .stopped()
-            .or_else(|| plan.steps.iter().find(|s| s.name == "browser"))
-            .map(|s| s.text.clone())
-            .unwrap_or_default();
+        let why = plan.stopped().map(|s| s.text.clone()).unwrap_or_default();
         let question = match want {
             Want::ApiToken if plan.settings.api_token.is_none() => format!(
                 "`moi ssh up` needs a Cloudflare API token.\n{TOKEN_HOWTO}Cloudflare API token (not shown as you type): "
@@ -255,7 +251,7 @@ pub fn ask_for_what_is_wanted(
             Want::ApiToken => {
                 format!("{why}.\n{TOKEN_HOWTO}Cloudflare API token (not shown as you type): ")
             }
-            Want::TunnelToken => format!("{why}.\nCloudflare Tunnel token (not shown as you type): "),
+            Want::TunnelToken => format!("{why}.\n{TUNNEL_HOWTO}\nCloudflare Tunnel token (not shown as you type): "),
         };
         let Some(value) = crate::secret::ask(host.as_ref(), &question) else { break };
         let mut settings = plan.settings.clone();
@@ -472,13 +468,21 @@ fn browser_step(host: &dyn Host, plan: &mut Plan, api: &Api, account: &str) {
     let hostname = plan.settings.hostname.clone();
     let user = plan.settings.user.clone();
     let apps = match api.access_apps(account) {
-        Ok(apps) => apps,
-        Err(ApiError::Forbidden) => {
-            plan.wants = plan.wants.or(Some(Want::ApiToken));
+        // a token without Access's permission is answered an empty list, not a refusal (measured
+        // 2026-12-07): an empty list cannot tell "no applications" from "may not see them"
+        Ok(apps) if apps.is_empty() => {
             return plan.step(
                 "browser",
                 Action::Note,
-                format!("a terminal in the browser at https://{hostname}/ needs the API token to have Account → Access: Apps and Policies → Edit as well; without it, nothing of Access is changed"),
+                format!("Cloudflare lists no Access application in this account: either none guards {hostname}, or the API token lacks Account → Access: Apps and Policies → Edit (a token without it is shown an empty list). For a terminal in the browser, add that permission to the token in the Cloudflare dashboard (My Profile → API Tokens → the token → Edit; its value stays the same) or add an Access application for {hostname}, then `moi ssh up` again"),
+            );
+        }
+        Ok(apps) => apps,
+        Err(ApiError::Forbidden) => {
+            return plan.step(
+                "browser",
+                Action::Note,
+                format!("a terminal in the browser at https://{hostname}/ needs the API token to have Account → Access: Apps and Policies → Edit as well: add it to the token in the Cloudflare dashboard (My Profile → API Tokens → the token → Edit; its value stays the same), then `moi ssh up` again. Until then nothing of Access is changed"),
             );
         }
         Err(e) => {

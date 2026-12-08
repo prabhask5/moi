@@ -76,7 +76,11 @@ fn set_creates_a_missing_file_mode_600_owned_by_root() {
     assert_eq!(code, 0, "{out}");
     assert!(out.starts_with("set kuma_username\n"), "{out}");
     // asked without echo
-    assert_eq!(host.asked_secret(), vec!["kuma_username (not shown as you type): ".to_string()]);
+    // the question says where the value comes from
+    assert_eq!(
+        host.asked_secret(),
+        vec!["The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.\nkuma_username (not shown as you type): ".to_string()]
+    );
     assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"FAKE-typed-value\"\n");
     let md = host.metadata(Path::new(SECRETS)).unwrap();
     assert_eq!(md.mode, 0o600);
@@ -266,7 +270,9 @@ fn whichever_command_needs_the_configuration_asks_for_a_missing_secret_and_store
         let (_, out) = moi(&host, args);
         assert_eq!(
             host.asked_secret().first().map(String::as_str),
-            Some("kuma_password (monitors.kuma.password; not shown as you type): "),
+            Some(
+                "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.\nkuma_password (monitors.kuma.password; not shown as you type): "
+            ),
             "{args:?}: {out}"
         );
         assert_eq!(
@@ -308,4 +314,57 @@ fn a_dry_run_never_asks() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("secret `kuma_password` is not defined"), "{out}");
     assert!(host.asked().is_empty());
+}
+
+#[test]
+fn every_secret_setting_says_where_to_get_it() {
+    // each setting that takes a `secret:` reference, as `moi secret list` names it
+    let host = common::minimal_rw("secrets-howto");
+    let config = "\
+[backup]
+local_dir = \"/var/backups/moi\"
+[backup.offsite]
+repository = \"secret:a1\"
+password = \"secret:a2\"
+[backup.offsite.env]
+AWS_ACCESS_KEY_ID = \"secret:a3\"
+AWS_SECRET_ACCESS_KEY = \"secret:a4\"
+[backup.offsite.r2_guard]
+account_id = \"secret:a5\"
+api_token = \"secret:a6\"
+[context.share]
+bucket = \"context\"
+endpoint = \"secret:a7\"
+access_key_id = \"secret:a8\"
+secret_access_key = \"secret:a9\"
+[monitors.kuma]
+url = \"http://127.0.0.1:3001\"
+username = \"secret:b1\"
+password = \"secret:b2\"
+[ssh]
+hostname = \"ssh.example.com\"
+api_token = \"secret:b3\"
+tunnel_token = \"secret:b4\"
+";
+    common::write_config(&host, config, Some("[secrets]\n"));
+    let (_, out) = moi(&host, &["secret", "list"]);
+    let keys: Vec<&str> =
+        out.lines().filter_map(|l| l.split("used by ").nth(1)).map(|k| k.split(" —").next().unwrap()).collect();
+    assert_eq!(keys.len(), 13, "{out}");
+    for key in keys {
+        let howto = cestmoi::secret::howto(key).unwrap_or_else(|| panic!("{key}: no word on where to get it"));
+        assert!(
+            howto.contains("dashboard") || howto.contains("recovery card") || howto.contains("Uptime Kuma"),
+            "{key}: {howto}"
+        );
+    }
+    // and it is said with the question
+    host.answer("FAKE-typed");
+    moi(&host, &["secret", "set", "b3"]);
+    let asked = host.asked_secret();
+    assert!(
+        asked[0].contains("Account → Access: Apps and Policies → Edit")
+            && asked[0].ends_with("b3 (not shown as you type): "),
+        "{asked:?}"
+    );
 }

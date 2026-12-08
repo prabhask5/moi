@@ -43,7 +43,7 @@ impl Server {
         self.state.ensure(self.host.as_ref()).unwrap();
         let db = self.state.open_db(self.host.as_ref()).unwrap();
         snapshot::capture(&self.host, &config, &self.state, &db, &loaded.masker).unwrap();
-        audit::run(&self.host, &config, &self.state).unwrap()
+        audit::run(&self.host, &config, &self.state, &loaded.masker).unwrap()
     }
 
     fn change_container(&self, name: &str, change: impl FnOnce(&mut serde_json::Value)) {
@@ -464,16 +464,31 @@ fn without_nice_and_ionice_sizes_are_skipped_not_measured_at_full_priority() {
     state.ensure(host.as_ref()).unwrap();
     // no snapshot yet: the audit says what to do
     assert_eq!(
-        audit::run(&host, &config, &state).unwrap_err().to_string(),
+        audit::run(&host, &config, &state, &loaded.masker).unwrap_err().to_string(),
         "no snapshot yet: run `moi snapshot` first (the audit works from it)"
     );
     host.create_dir_all(&state.snapshot(), 0o700).unwrap();
     host.create_dir_all(Path::new("/opt"), 0o755).unwrap();
-    let audit = audit::run(&host, &config, &state).unwrap();
+    let audit = audit::run(&host, &config, &state, &loaded.masker).unwrap();
     assert!(has(&audit, "large", Level::Info, "directory sizes were not measured"), "{:#?}", audit.sections[1]);
     assert!(!fixture.commands_run().iter().any(|c| c.starts_with("du")));
     // an empty server has no gaps
     assert_eq!(audit.gaps(), 0, "{}", audit.markdown(1));
+}
+
+#[test]
+fn a_known_secret_is_in_neither_the_file_nor_the_result() {
+    let s = server("audit-masked");
+    assert!(s.audit().markdown(1).contains("supabase-pooler"), "the name this test makes a secret of");
+    let path = Path::new("/etc/moi/secrets.toml");
+    let secrets = s.host.read_to_string(path).unwrap();
+    let secrets = secrets.replacen("[secrets]\n", "[secrets]\nqa = \"supabase-pooler\"\n", 1);
+    s.host.write(path, secrets.as_bytes(), 0o600).unwrap();
+    let audit = s.audit();
+    let file = s.host.read_to_string(&s.state.audit()).unwrap();
+    for text in [file, serde_json::to_string(&audit).unwrap()] {
+        assert!(text.contains("***") && !text.contains("supabase-pooler"), "{text}");
+    }
 }
 
 #[test]

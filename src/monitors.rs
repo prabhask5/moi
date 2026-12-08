@@ -551,11 +551,11 @@ pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma:
     };
     let (Some(username), Some(password)) = (&settings.username, &settings.password) else {
         return Err(Error::Usage(
-            "changing monitors needs a Uptime Kuma login: set username and password in [monitors.kuma] (as secret:… references) — `moi monitors sync --dry-run` works without".to_string(),
+            "changing monitors needs a Uptime Kuma login: set username and password in [monitors.kuma] (the password as a secret:… reference) — `moi monitors sync --dry-run` works without".to_string(),
         ));
     };
     let mut kuma = kuma::Kuma::connect(host, url).map_err(Error::Monitors)?;
-    kuma.login(username.expose(), password.expose()).map_err(Error::Monitors)?;
+    kuma.login(username, password.expose()).map_err(Error::Monitors)?;
     Ok(kuma)
 }
 

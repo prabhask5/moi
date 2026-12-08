@@ -303,6 +303,8 @@ impl FakeCloudflare {
                 ok(json!({ "tunnel_id": tunnel, "version": 2, "config": state.config }))
             }
             ("DELETE", ["accounts", _, "cfd_tunnel", _]) => panic!("moi tried to delete a tunnel"),
+            // as measured: a token without Access's permission is shown an empty list, and refused the rest
+            ("GET", ["accounts", _, "access", "apps"]) if !state.may_edit_access => ok(json!([])),
             (_, ["accounts", _, "access", ..]) if !state.may_edit_access => error(403, 10000, "Authentication error"),
             ("GET", ["accounts", _, "access", "apps"]) => ok(Value::Array(state.apps.clone())),
             ("POST", ["accounts", _, "access", "apps"]) => {

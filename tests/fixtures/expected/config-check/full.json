@@ -255,7 +255,7 @@
         "password": "***",
         "push_base": "",
         "url": "http://kuma.lan:3001",
-        "username": "***"
+        "username": "admin"
       },
       "mode": "live",
       "orphan_after": "7d"
@@ -284,6 +284,6 @@
     "secrets": "/cases/full/secrets.toml"
   },
   "ok": true,
-  "secrets_resolved": 7,
+  "secrets_resolved": 6,
   "warnings": []
 }
