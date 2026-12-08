@@ -241,17 +241,20 @@ fn the_firewall_is_safe_when_a_unit_reapplies_it_and_a_gap_when_nothing_does() {
         texts(&audit, "reboot", Level::Ok)
     );
 
-    // the unit is no longer enabled: the rules only live in the kernel
+    // no enabled unit loads rules any more (serverstate's command holds an `iptables-restore` too,
+    // so its unit counts as one that does): the rules only live in the kernel
     s.recan(ENABLED, |out| {
-        out.lines().filter(|l| !l.starts_with("host-firewall.service")).map(|l| format!("{l}\n")).collect()
+        out.lines()
+            .filter(|l| !l.starts_with("host-firewall.service") && !l.starts_with("serverstate-watch.service"))
+            .map(|l| format!("{l}\n"))
+            .collect()
     });
     let audit = s.audit();
-    assert!(has(
-        &audit,
-        "reboot",
-        Level::Gap,
-        "10 custom iptables rules are live but nothing saves or re-applies them"
-    ));
+    assert!(
+        has(&audit, "reboot", Level::Gap, "10 custom iptables rules are live but nothing saves or re-applies them"),
+        "{:#?}",
+        texts(&audit, "reboot", Level::Ok)
+    );
     assert!(audit.markdown(1).contains("filter -A DOCKER-USER -j DROP"));
 
     // iptables-persistent with a complete rules file is fine; with a rule missing it says which
