@@ -429,6 +429,13 @@ fn the_daemon_backs_up_at_the_configured_time() {
 
 // ------------------------------------------------------------------ the restore drill
 
+fn drill_load(database: &str, user: &str) -> String {
+    let file = format!("/moi-drill/{database}.sql.gz");
+    format!(
+        "gunzip -t {file} && {{ gunzip -c {file} | psql -h 127.0.0.1 -U {user} -q -d postgres >/dev/null 2>/tmp/moi-drill.err; code=$?; tail -n 1 /tmp/moi-drill.err >&2; exit $code; }}"
+    )
+}
+
 /// The cestmoi fixture where throwaway containers answer the drill's questions.
 fn drill_server(test: &str, tables: &[(&str, &str, &str)]) -> Server {
     let case = common::scratch(&format!("{test}-case"));
@@ -439,14 +446,11 @@ fn drill_server(test: &str, tables: &[(&str, &str, &str)]) -> Server {
             let key = FixtureHost::command_key(&format!("sh -c {script}"));
             std::fs::write(exec.join(format!("{key}.out")), out).unwrap();
         };
-        answer(format!("pg_isready -q -U {user}"), "");
-        answer(
-            format!("gunzip -c /moi-drill/{database}.sql.gz | psql -q -U {user} -d postgres >/dev/null 2>&1; true"),
-            "",
-        );
+        answer(format!("pg_isready -q -h 127.0.0.1 -U {user}"), "");
+        answer(drill_load(database, user), "");
         answer(
             format!(
-                "for d in $(psql -U {user} -d postgres -Atc \"SELECT datname FROM pg_database WHERE NOT datistemplate\"); do psql -U {user} -d \"$d\" -Atc \"SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')\"; done"
+                "all=$(psql -h 127.0.0.1 -U {user} -d postgres -Atc \"SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate\") || exit 1; for d in $all; do psql -h 127.0.0.1 -U {user} -d \"$d\" -Atc \"SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')\" || exit 1; done"
             ),
             counted,
         );
@@ -524,6 +528,31 @@ fn the_drill_restores_every_dump_into_a_throwaway_container_and_compares_files()
     assert!(
         !requests.iter().any(|r| (r.starts_with("POST") || r.starts_with("DELETE")) && !r.contains("moi-drill-")),
         "{requests:?}"
+    );
+}
+
+#[test]
+fn a_load_that_is_cut_off_fails_the_drill_and_says_why() {
+    let s = drill_server(
+        "backup-drill-cut-off",
+        &[
+            ("outline-postgres", "outline", "12\n"),
+            ("bookorbit-db", "bookorbit", "7\n"),
+            ("supabase-db", "supabase_admin", "41\n"),
+            ("dokploy-postgres", "dokploy", "23\n"),
+        ],
+    );
+    // the image's own tables are there, so counting them would not have told
+    let key = FixtureHost::command_key(&format!("sh -c {}", drill_load("supabase-db", "supabase_admin")));
+    let exec = common::scratch_path("backup-drill-cut-off-case").join("docker/exec/moi-drill-supabase-db");
+    std::fs::write(exec.join(format!("{key}.exit")), "2").unwrap();
+    std::fs::write(exec.join(format!("{key}.err")), "connection to server was lost\n").unwrap();
+    assert_eq!(s.moi(&["backup"]).0, 0);
+    let (code, out) = s.moi(&["backup", "--drill"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("  supabase-db: FAILED: the dump could not be loaded: connection to server was lost\n"),
+        "{out}"
     );
 }
 

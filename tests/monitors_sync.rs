@@ -401,7 +401,9 @@ fn sync_asks_for_a_login_that_is_missing_or_refused_and_keeps_the_one_that_works
     assert_eq!(s.fixture.asked_secret().len(), 2, "passwords are not shown");
     let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(
-        config.contains("[monitors.kuma]\nusername = \"secret:kuma_username\"\npassword = \"secret:kuma_password\"\n"),
+        config.contains(
+            "[monitors.kuma]\nusername = \"FAKE-kuma_username-value\"\npassword = \"secret:kuma_password\"\n"
+        ),
         "{config}"
     );
     // and the next run needs nobody
@@ -418,6 +420,16 @@ fn sync_asks_for_a_login_that_is_missing_or_refused_and_keeps_the_one_that_works
     assert!(s.fixture.asked()[0].starts_with("Uptime Kuma refuses the login moi has"), "{:?}", s.fixture.asked());
     let secrets = s.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
     assert!(secrets.contains("kuma_password = \"FAKE-changed\""), "stored in place of the old one");
+
+    // another user than the one in moi.toml: replaced there
+    let s = server("sync-asks-other-user", "1.23.17");
+    s.edit_config(|t| t.replace("username = \"secret:kuma_username\"\n", "username = \"FAKE-old\"\n"));
+    s.fixture.answer(USER);
+    s.fixture.answer(PASSWORD);
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(config.contains(&format!("username = \"{USER}\"\n")) && !config.contains("FAKE-old"), "{config}");
 }
 
 #[test]

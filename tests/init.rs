@@ -685,8 +685,12 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.fixture.asked_secret(), ["Uptime Kuma password (not shown as you type): "]);
     let config = s.config();
-    assert!(config.monitors.kuma.username.is_some() && config.monitors.kuma.password.is_some());
-    assert!(s.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap().contains("kuma_password = "));
+    assert!(config.monitors.kuma.username.as_deref() == Some("admin") && config.monitors.kuma.password.is_some());
+    // the username is a setting, the password a secret
+    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(text.contains("\nusername = \"admin\"\npassword = \"secret:kuma_password\"\n"), "{text}");
+    let secrets = s.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
+    assert!(secrets.contains("kuma_password = ") && !secrets.contains("kuma_username"));
     assert!(s.fixture.asked().iter().any(|q| q == "start the shadow now? [y/N] "));
 
     // not answered: no login written, the rest goes on

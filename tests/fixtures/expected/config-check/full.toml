@@ -255,7 +255,7 @@ notifications = []
 password = "***"
 push_base = ""
 url = "http://kuma.lan:3001"
-username = "***"
+username = "admin"
 
 [restore]
 etc_paths = []

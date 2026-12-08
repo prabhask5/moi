@@ -5,7 +5,7 @@
 //! key as known, reports a wrong type or bad value into [`Ctx`] and returns a usable default, and
 //! [`Tbl::finish`] reports the keys nobody asked for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -94,7 +94,12 @@ pub(crate) struct Ctx<'s> {
     pub secrets: &'s SecretStore<'s>,
     /// Secret name → value, for every reference that resolved.
     pub resolved: BTreeMap<String, String>,
+    /// The names of those that a setting other than the Kuma username refers to.
+    pub confidential: BTreeSet<String>,
 }
+
+/// The one setting whose value is not masked when it is kept as a secret.
+const KUMA_USERNAME: &str = "monitors.kuma.username";
 
 impl Ctx<'_> {
     pub fn err(&mut self, span: &Range<usize>, key: &str, message: impl Into<String>) {
@@ -116,6 +121,9 @@ impl Ctx<'_> {
         match self.secrets.get(name) {
             Some(value) => {
                 self.resolved.insert(name.to_string(), value.clone());
+                if key != KUMA_USERNAME {
+                    self.confidential.insert(name.to_string());
+                }
                 (value, true)
             }
             None => {

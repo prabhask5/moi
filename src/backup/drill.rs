@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::DATABASE_STARTUP;
 use super::plan::{Dump, Plan};
 use crate::config::Config;
 use crate::docker::{Docker, ExecOptions};
@@ -23,8 +24,6 @@ use crate::state::db::Db;
 
 /// Files compared with what is on disk.
 const SAMPLE: usize = 25;
-/// How long a fresh database may take to accept connections.
-const STARTUP: u64 = 90;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
@@ -45,6 +44,10 @@ pub fn latest_run(host: &dyn Host, local_dir: &str) -> Option<String> {
         .collect();
     runs.sort();
     runs.pop().map(|name| format!("{}/{name}", local_dir.trim_end_matches('/')))
+}
+
+fn last_line(said: &[u8]) -> String {
+    String::from_utf8_lossy(said).trim().lines().last().unwrap_or("no message").trim().to_string()
 }
 
 /// Load one dump into a fresh container of the same image and count what came out.
@@ -79,28 +82,25 @@ fn restore_dump(host: &dyn Host, docker: &Docker, job: &Dump, image: &str, dumps
                 &ExecOptions::default(),
             )
         };
-        let ready = if postgres {
-            format!("pg_isready -q -U {}", job.user)
-        } else {
-            // MariaDB's images no longer carry the `mysql*` names: whichever client the image has
-            format!("$(command -v mariadb-admin || command -v mysqladmin) ping --silent -uroot -p{password}")
-        };
+        let ready = super::ready_script(job.engine, &job.user);
         let mut waited = 0;
         while !sh(&ready).is_ok_and(|out| out.success()) {
-            if waited >= STARTUP {
-                return Err(format!("a fresh {image} did not accept connections within {STARTUP}s"));
+            if waited >= DATABASE_STARTUP {
+                return Err(format!("a fresh {image} did not accept connections within {DATABASE_STARTUP}s"));
             }
             host.sleep(Duration::from_secs(2));
             waited += 2;
         }
-        // a cluster dump recreates roles that exist already: such errors are expected, so the measure
-        // is what is there afterwards, not the exit code
+        // a cluster dump recreates roles that exist already: psql reports such errors, goes on and exits 0.
+        // Anything else is a load that did not get to its end
         let (load, count) = if postgres {
+            let psql = format!("psql -h 127.0.0.1 -U {}", job.user);
             (
-                format!("gunzip -c {file} | psql -q -U {} -d postgres >/dev/null 2>&1; true", job.user),
                 format!(
-                    "for d in $(psql -U {u} -d postgres -Atc \"SELECT datname FROM pg_database WHERE NOT datistemplate\"); do psql -U {u} -d \"$d\" -Atc \"SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')\"; done",
-                    u = job.user
+                    "gunzip -t {file} && {{ gunzip -c {file} | {psql} -q -d postgres >/dev/null 2>/tmp/moi-drill.err; code=$?; tail -n 1 /tmp/moi-drill.err >&2; exit $code; }}"
+                ),
+                format!(
+                    "all=$({psql} -d postgres -Atc \"SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate\") || exit 1; for d in $all; do {psql} -d \"$d\" -Atc \"SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')\" || exit 1; done"
                 ),
             )
         } else {
@@ -115,9 +115,12 @@ fn restore_dump(host: &dyn Host, docker: &Docker, job: &Dump, image: &str, dumps
         };
         let loaded = sh(&load).map_err(|e| format!("cannot load the dump: {e}"))?;
         if !loaded.success() {
-            return Err("the dump could not be read".to_string());
+            return Err(format!("the dump could not be loaded: {}", last_line(&loaded.stderr)));
         }
         let counted = sh(&count).map_err(|e| format!("cannot look into the restored database: {e}"))?;
+        if !counted.success() {
+            return Err(format!("cannot look into the restored database: {}", last_line(&counted.stderr)));
+        }
         let tables: u64 = counted.stdout_str().lines().filter_map(|l| l.trim().parse::<u64>().ok()).sum();
         if tables == 0 {
             Err("restored, and there is not a single table in it".to_string())

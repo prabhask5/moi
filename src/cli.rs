@@ -995,7 +995,7 @@ fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Wri
             if !secret::valid_name(name) {
                 return Err(Error::Usage(format!("`{name}` cannot be a secret name: use letters, digits and _ only")));
             }
-            let value = secret::read_value(host.as_ref(), name, *stdin, from_file.as_deref())?;
+            let value = secret::read_value(host.as_ref(), &paths, name, *stdin, from_file.as_deref())?;
             secret::set(host.as_ref(), &paths, name, &value)?;
             let referenced = secret::referenced(host.as_ref(), &paths, name);
             let kuma = secret::try_kuma_login(&host, &paths, name).unwrap_or(None);
@@ -1210,7 +1210,7 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         let db = state.open_db(host.as_ref())?;
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
-    let audit = crate::audit::run(&host, &config, &state)?;
+    let audit = crate::audit::run(&host, &config, &state, &loaded.masker)?;
     // the context file embeds the audit and lists its gaps under "Attention"
     crate::context::write(host.as_ref(), &config, &state, &loaded.masker)?;
     let gaps = audit.gaps();
@@ -1860,7 +1860,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         (Some(url), false) => init::ask_kuma_login(&host, url, &mut adoption.decide),
         _ => None,
     };
-    adoption.kuma_login = login.is_some();
+    adoption.kuma_login = login.as_ref().map(|(username, _)| username.clone());
     let text = init::config_text(&found, &adoption, args.observe);
     let dir = paths.config.parent().unwrap_or(Path::new("/etc/moi"));
     host.create_dir_all(dir, 0o755).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
@@ -1878,8 +1878,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         host.write(&paths.secrets, note.as_bytes(), 0o600)
             .map_err(|e| Error::host(format!("cannot write {}", paths.secrets.display()), e))?;
     }
-    if let Some((username, password)) = &login {
-        crate::secret::set(host.as_ref(), &paths, "kuma_username", username)?;
+    if let Some((_, password)) = &login {
         crate::secret::set(host.as_ref(), &paths, "kuma_password", password)?;
     }
     // the values the legacy scripts kept, then what is still missing, asked for at the terminal
@@ -1891,7 +1890,12 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             .filter(|e| e.state == crate::secret::State::Missing)
             .map(|e| e.name)
         {
-            let prompt = format!("{name} (not shown as you type; Enter to skip): ");
+            let prompt = crate::secret::question(
+                host.as_ref(),
+                &paths,
+                &name,
+                &format!("{name} (not shown as you type; Enter to skip): "),
+            );
             match host.ask_secret(&prompt, std::time::Duration::from_secs(300)) {
                 Ok(Some(value)) if !value.is_empty() => crate::secret::set(host.as_ref(), &paths, &name, &value)?,
                 // skipped: the others are still asked for
@@ -2252,7 +2256,7 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
                 return pull_with(cli, Restic::new(&host, offsite)?, &host, loaded.as_ref(), out);
             }
             if !have_password {
-                let prompt = "Repository password (not shown as you type): ";
+                let prompt = "The restic repository's password, chosen when it was made: it is on your recovery card.\nRepository password (not shown as you type): ";
                 match host
                     .ask_secret(prompt, std::time::Duration::from_secs(300))
                     .ok()
@@ -2273,7 +2277,9 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
             let elsewhere = ["AWS_PROFILE", "AWS_SHARED_CREDENTIALS_FILE"].iter().any(|name| host.env(name).is_some());
             if url.starts_with("s3:") && !elsewhere && keys.iter().any(|name| host.env(name).is_none()) {
                 for (name, what) in keys.into_iter().zip(["Access key ID", "Secret access key"]) {
-                    let question = format!("{what} of the repository (not shown as you type; Enter to skip): ");
+                    let question = format!(
+                        "For Cloudflare R2 they are on your recovery card, or made anew at Cloudflare dashboard → R2 Object Storage → Manage API tokens → Create API token (Object Read & Write, the backup bucket only).\n{what} of the repository (not shown as you type; Enter to skip): "
+                    );
                     let Some(value) = crate::secret::ask(host.as_ref(), &question) else { break };
                     env.push((name.to_string(), value));
                 }

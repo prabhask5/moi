@@ -112,6 +112,23 @@ pub(crate) fn database_engine(image: &str, env: &Value) -> Option<&'static str> 
     }
 }
 
+/// The script that succeeds once a database that was started for the first time takes connections for
+/// good. It asks over TCP: the images set themselves up with a temporary server that listens on its
+/// socket only, and is stopped when that is done, with whatever was being loaded into it.
+pub(crate) fn ready_script(engine: &str, user: &str) -> String {
+    if engine == "postgres" {
+        format!("pg_isready -q -h 127.0.0.1 -U {user}")
+    } else {
+        // MariaDB's images no longer carry the `mysql*` names: whichever client the image has. A ping is
+        // answered without a login too.
+        "$(command -v mariadb-admin || command -v mysqladmin) ping --silent --protocol=tcp -h 127.0.0.1 -uroot"
+            .to_string()
+    }
+}
+
+/// How long a database may take to set itself up (Supabase runs all its migrations first).
+pub(crate) const DATABASE_STARTUP: u64 = 300;
+
 pub(crate) fn database_dir(destination: &str) -> bool {
     ["/var/lib/postgresql", "/var/lib/mysql", "/var/lib/mariadb"].iter().any(|d| under(destination, d))
 }

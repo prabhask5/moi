@@ -516,7 +516,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
         ("RESTIC_PASSWORD".to_string(), "FAKE-typed-password".to_string())
     );
     // asked without echo: what is typed is not shown
-    assert_eq!(s2.fixture.asked_secret(), ["Repository password (not shown as you type): ".to_string()]);
+    assert_eq!(s2.fixture.asked_secret(), ["The restic repository's password, chosen when it was made: it is on your recovery card.\nRepository password (not shown as you type): ".to_string()]);
     // an S3 repository's keys too
     let s5 = bare("bundle-pull-s3");
     s5.fixture.add_command("restic snapshots --tag moi-bundle --json", 0, "[]");

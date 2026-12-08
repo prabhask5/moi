@@ -1399,7 +1399,8 @@ pub struct Kuma {
     pub enabled: bool,
     /// Required when enabled.
     pub url: Option<String>,
-    pub username: Option<Secret>,
+    /// Not a secret: it is often the owner's name, which is in paths and domains too.
+    pub username: Option<String>,
     pub password: Option<Secret>,
     /// Existing notifications attached to monitors moi creates.
     pub notifications: Vec<String>,
@@ -1424,7 +1425,7 @@ impl Kuma {
         let this = Self {
             enabled,
             url: t.checked(cx, "url", http_url),
-            username: t.secret(cx, "username", false),
+            username: t.string_opt(cx, "username"),
             password: t.secret(cx, "password", true),
             notifications: t.strings_or(cx, "notifications", &[]),
             group: t.string_or(cx, "group", ""),

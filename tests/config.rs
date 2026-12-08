@@ -444,9 +444,28 @@ fn secrets_resolve_from_the_secrets_file() {
     )
     .unwrap();
     let k = &l.config.monitors.kuma;
-    assert_eq!(k.username.as_ref().unwrap().expose(), "FAKEadmin");
+    assert_eq!(k.username.as_deref().unwrap(), "FAKEadmin");
     assert_eq!(k.password.as_ref().unwrap().expose(), "FAKEkuma-pw");
     assert_eq!(l.secrets_resolved, 2);
+}
+
+#[test]
+fn the_kuma_username_is_not_masked_wherever_it_is_kept() {
+    let shown = |test: &str, config: &str, secrets: &str| {
+        load(test, config, Some(secrets)).unwrap().masker.mask("/home/FAKEowner FAKEkuma-pw")
+    };
+    let both = "[secrets]\nkuma_username = \"FAKEowner\"\nkuma_password = \"FAKEkuma-pw\"\n";
+    let literal = KUMA.replace("secret:kuma_username", "FAKEowner");
+    // in secrets.toml, in moi.toml, and in moi.toml with the old entry left behind
+    assert_eq!(shown("cfg-kuma-user-ref", KUMA, both), "/home/FAKEowner ***");
+    assert_eq!(
+        shown("cfg-kuma-user-literal", &literal, "[secrets]\nkuma_password = \"FAKEkuma-pw\"\n"),
+        "/home/FAKEowner ***"
+    );
+    assert_eq!(shown("cfg-kuma-user-leftover", &literal, both), "/home/FAKEowner ***");
+    // a password that is the same as the username is still a password
+    let same = "[secrets]\nkuma_username = \"FAKEowner\"\nkuma_password = \"FAKEowner\"\n";
+    assert_eq!(shown("cfg-kuma-user-same", KUMA, same), "/home/*** FAKEkuma-pw");
 }
 
 #[test]
@@ -457,7 +476,7 @@ fn secrets_resolve_from_the_environment_when_absent_from_the_file() {
     host.set_env("MOI_SECRET_KUMA_PASSWORD", "FAKEenv-pw");
     let l = config::load(host.as_ref(), &paths()).unwrap();
     let k = &l.config.monitors.kuma;
-    assert_eq!(k.username.as_ref().unwrap().expose(), "FAKEfrom-file", "the file wins over the environment");
+    assert_eq!(k.username.as_deref().unwrap(), "FAKEfrom-file", "the file wins over the environment");
     assert_eq!(k.password.as_ref().unwrap().expose(), "FAKEenv-pw");
 }
 
@@ -512,7 +531,7 @@ fn full(host: &FixtureHost) -> Loaded {
 fn effective_config_masks_every_resolved_secret() {
     let host = common::minimal();
     let l = full(&host);
-    assert_eq!(l.secrets_resolved, 7);
+    assert_eq!(l.secrets_resolved, 6);
     let secrets_file = host.read_to_string(Path::new("/cases/full/secrets.toml")).unwrap();
     let toml = l.effective_toml();
     let json = l.effective_json().to_string();
@@ -524,7 +543,7 @@ fn effective_config_masks_every_resolved_secret() {
     assert!(!toml.contains("FAKE") && !json.contains("FAKE"));
     assert!(toml.contains("password = \"***\""), "{toml}");
     // non-secret values stay readable
-    assert!(toml.contains("url = \"http://kuma.lan:3001\""), "{toml}");
+    assert!(toml.contains("url = \"http://kuma.lan:3001\"\nusername = \"admin\"\n"), "{toml}");
 }
 
 #[test]

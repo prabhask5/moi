@@ -51,8 +51,9 @@ pub struct Adoption {
     pub legacy: bool,
     /// The Kuma URL written, for logging in.
     pub kuma_url: Option<String>,
-    /// A Kuma login was entered and works: `username` and `password` are written live.
-    pub kuma_login: bool,
+    /// The username of a Kuma login that was entered and works: it and the reference to the password are
+    /// written live.
+    pub kuma_login: Option<String>,
 }
 
 /// A script of the legacy setup.

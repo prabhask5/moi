@@ -144,7 +144,7 @@ fn config_check_masks_secrets_from_file_and_environment() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let all = format!("{}{}", text(&out.stdout), text(&out.stderr));
     assert!(!all.contains("FAKE"), "{all}");
-    assert!(all.contains("7 secrets resolved"), "{all}");
+    assert!(all.contains("6 secrets resolved"), "{all}");
     common::assert_golden(&golden("full.toml"), &text(&out.stdout));
 }
 
