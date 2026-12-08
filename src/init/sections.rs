@@ -504,9 +504,41 @@ fn propose_heal(cx: &mut Cx<'_>) {
 
 fn describe_rule(rule: &Table) -> String {
     let name = rule.get("name").and_then(Value::as_str).unwrap_or("?");
-    let when = rule.get("when").map(ToString::to_string).unwrap_or_default();
-    let action = rule.get("action").map(ToString::to_string).unwrap_or_default();
-    format!("{name}: when {when} → {action}")
+    let list = |value: Option<&Value>| match value {
+        Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+        Some(other) => other.as_str().map_or_else(|| other.to_string(), str::to_string),
+        None => String::new(),
+    };
+    let empty = Table::new();
+    let when = rule.get("when").and_then(Value::as_table).unwrap_or(&empty);
+    let action = rule.get("action").and_then(Value::as_table).unwrap_or(&empty);
+    let inner = |table: &Table, key: &str, field: &str| list(table.get(key).and_then(|v| v.get(field)));
+    let when = if when.contains_key("docker_event") {
+        format!(
+            "{} gets the Docker event \"{}\"",
+            inner(when, "docker_event", "container"),
+            inner(when, "docker_event", "action")
+        )
+    } else if when.contains_key("path_changed") {
+        format!("{} changes", list(when.get("path_changed")))
+    } else {
+        format!("{} fails its check", list(when.get("failing")))
+    };
+    let does = if action.contains_key("restart") {
+        let then = action.get("then_restart").map(|v| format!(", then {}", list(Some(v)))).unwrap_or_default();
+        format!("restart {}{then}", list(action.get("restart")))
+    } else if action.contains_key("network_connect") {
+        format!(
+            "connect {} to the network {}",
+            inner(action, "network_connect", "container"),
+            inner(action, "network_connect", "network")
+        )
+    } else if action.contains_key("compose_up") {
+        format!("docker compose up in {}", list(action.get("compose_up")))
+    } else {
+        format!("run {}", list(action.get("run")))
+    };
+    format!("{name}: when {when}, {does}")
 }
 
 /// Build one rule by choosing: when this happens, do this.

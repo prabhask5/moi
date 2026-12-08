@@ -16,7 +16,7 @@ Step 1 of 8: Apps to check
 Step 2 of 8: Heal rules
   A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
   moi proposes only what follows from Docker itself.
-    1. gluetun-network: when { docker_event = { action = "start", container = "gluetun" } } → { restart = ["qbittorrent", "sabnzbd"] }
+    1. gluetun-network: when gluetun gets the Docker event "start", restart qbittorrent, sabnzbd
   Type "add" to build another, or a rule's number to take it out.
   Enter skips this: the rules stay as listed.
   "back" returns to the question before.
@@ -43,7 +43,7 @@ Step 3 of 8: Firewall
 Step 2 of 8: Heal rules
   A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
   moi proposes only what follows from Docker itself.
-    1. gluetun-network: when { docker_event = { action = "start", container = "gluetun" } } → { restart = ["qbittorrent", "sabnzbd"] }
+    1. gluetun-network: when gluetun gets the Docker event "start", restart qbittorrent, sabnzbd
   Type "add" to build another, or a rule's number to take it out.
   Enter skips this: the rules stay as listed.
   "back" returns to the question before.
@@ -64,7 +64,7 @@ Step 1 of 8: Apps to check
 Step 2 of 8: Heal rules
   A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
   moi proposes only what follows from Docker itself.
-    1. gluetun-network: when { docker_event = { action = "start", container = "gluetun" } } → { restart = ["qbittorrent", "sabnzbd"] }
+    1. gluetun-network: when gluetun gets the Docker event "start", restart qbittorrent, sabnzbd
   Type "add" to build another, or a rule's number to take it out.
   Enter skips this: the rules stay as listed.
   "back" returns to the question before.

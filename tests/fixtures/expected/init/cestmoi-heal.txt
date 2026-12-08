@@ -1,0 +1,78 @@
+
+moi on this server
+  This is how moi runs this server:
+    1. Apps to check  CPU, memory and disks, 5 apps, every site Traefik serves
+    2. Heal rules     gluetun-network
+    3. Firewall       open: 22/tcp
+    4. Backup         03:30 to /mnt/storage/backups, 5 paths, off-site off
+    5. Monitors       Uptime Kuma at http://172.19.0.33:3001, without a login
+    6. Boot order     13 compose projects started in order
+    7. From anywhere  SSH off · devbox off · context share off
+    8. This server    cestmoi, 5 found items kept
+  Type a section's number to change it.
+  Enter skips this: nothing changes, and moi goes on to check that all of it works.
+  > 2⏎
+
+Heal rules
+  A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
+  moi proposes only what follows from Docker itself.
+    1. gluetun-network: when gluetun gets the Docker event "start", restart qbittorrent, sabnzbd
+  Type "add" to build another, or a rule's number to take it out.
+  Enter skips this: the rules stay as listed.
+  > add⏎
+
+When should moi act?
+  start    a container starts (or "die", "stop": any Docker event)
+  file     a file changes
+  failing  apps fail their check
+  Which one, or Enter to add no rule? start⏎
+
+Container
+  The container whose event starts the rule.
+  > gluetun⏎
+
+Event
+  The Docker event: start, die, stop, restart, health_status.
+  > start⏎
+
+What should moi do then?
+  restart  restart containers
+  connect  connect a container to a Docker network
+  compose  run docker compose up in a directory
+  run      run a script of yours
+  Which one? run⏎
+
+Name
+  A short name for the rule, as it will show in messages: vpn-stack.
+  > tell⏎
+
+Script
+  The full path of the script. moi copies it to /etc/moi/hooks and runs the copy, so the
+  original can go. It runs as root; what it prints can become the message.
+  > /opt/scripts/nope.sh⏎
+  That did not work: there is no file at /opt/scripts/nope.sh
+  > /opt/scripts/disk-audit.sh⏎
+Wait between two runs of this rule (30 minutes), so that it cannot loop? [Y/n] ⏎
+
+Heal rules
+  A heal rule is something moi repairs by itself and tells you about: when this happens, do that.
+  moi proposes only what follows from Docker itself.
+    1. gluetun-network: when gluetun gets the Docker event "start", restart qbittorrent, sabnzbd
+    2. tell: when gluetun gets the Docker event "start", run /etc/moi/hooks/disk-audit.sh
+  Type "add" to build another, or a rule's number to take it out.
+  Enter skips this: the rules stay as listed.
+  > ⏎
+
+moi on this server
+  This is how moi runs this server:
+    1. Apps to check  CPU, memory and disks, 5 apps, every site Traefik serves
+    2. Heal rules     gluetun-network, tell
+    3. Firewall       open: 22/tcp
+    4. Backup         03:30 to /mnt/storage/backups, 5 paths, off-site off
+    5. Monitors       Uptime Kuma at http://172.19.0.33:3001, without a login
+    6. Boot order     13 compose projects started in order
+    7. From anywhere  SSH off · devbox off · context share off
+    8. This server    cestmoi, 5 found items kept
+  Type a section's number to change it.
+  Enter skips this: nothing changes, and moi goes on to check that all of it works.
+  > ⏎

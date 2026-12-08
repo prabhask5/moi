@@ -1,10 +1,10 @@
 /etc/moi/moi.toml does not load as it is. moi can put it right:
-  migrate: moi has no such setting: removed
-  backup.log_file: moi has no such setting: removed
-  checks.storage.journal_tag: moi has no such setting: removed
-  checks.services.journal_tag: moi has no such setting: removed
-  checks.resources.journal_tag: moi has no such setting: removed
   checks.edge.public_log: moi has no such setting: removed
+  checks.resources.journal_tag: moi has no such setting: removed
+  checks.services.journal_tag: moi has no such setting: removed
+  checks.storage.journal_tag: moi has no such setting: removed
+  backup.log_file: moi has no such setting: removed
+  migrate: moi has no such setting: removed
 Write /etc/moi/moi.toml with these 6 changes? [Y/n] ⏎
 the file as it was: /var/lib/moi/archive/moi.toml-1795712400
 wrote /etc/moi/moi.toml

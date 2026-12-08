@@ -921,3 +921,62 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     assert!(!s.host.exists(Path::new("/var/lib/moi")));
     assert!(s.host.exists(Path::new("/etc/moi/moi.toml")), "the configuration is the owner's, purge or not");
 }
+
+#[test]
+fn a_heal_rule_is_built_by_choosing_and_its_script_is_copied_to_the_hooks() {
+    let s = before("init-heal");
+    s.daemon();
+    person(&s, &[]);
+    assert_eq!(s.at_terminal(&["init"], &[]).0, 0);
+    let rules = s.config().heal.len();
+    // section 2: when gluetun starts, run a script; a path that is no file is refused
+    let typed =
+        ["2", "add", "start", "gluetun", "start", "run", "tell", "/opt/scripts/nope.sh", "/opt/scripts/disk-audit.sh"];
+    let (code, all) = s.at_terminal(&["init"], &typed);
+    let walk = all.split_once("\nSet this up now?").map(|(walk, _)| walk.to_string()).unwrap_or_default();
+    golden("cestmoi-heal.txt", &walk);
+    assert_eq!(code, 0, "{all}");
+    assert!(all.contains("  That did not work: there is no file at /opt/scripts/nope.sh\n"), "{all}");
+    let config = s.config();
+    assert_eq!(config.heal.len(), rules + 1);
+    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(text.contains("run = \"/etc/moi/hooks/disk-audit.sh\""), "{text}");
+    assert_eq!(
+        s.host.read(Path::new("/etc/moi/hooks/disk-audit.sh")).unwrap(),
+        s.host.read(Path::new("/opt/scripts/disk-audit.sh")).unwrap()
+    );
+    assert_eq!(s.host.metadata(Path::new("/etc/moi/hooks/disk-audit.sh")).unwrap().mode & 0o777, 0o700);
+}
+
+#[test]
+fn a_less_common_setting_is_changed_under_its_section_s_advanced_question() {
+    let s = before("init-advanced");
+    s.daemon();
+    person(&s, &[]);
+    assert_eq!(s.at_terminal(&["init"], &[]).0, 0);
+    assert_eq!(s.config().boot.verify_after.as_secs(), 240);
+    // section 6, boot order: nothing in it changes; under "advanced", a value the schema refuses, then one it takes
+    let picked = std::sync::atomic::AtomicBool::new(false);
+    s.fixture.answer_with(Arc::new(move |question| {
+        let first = |text: &str| question.contains(text) && !picked.swap(true, std::sync::atomic::Ordering::SeqCst);
+        Some(
+            if question.contains("less common settings") {
+                "y"
+            } else if question.contains("That did not work: boot.verify_after") {
+                "boot.verify_after = 10m"
+            } else if question.contains("Type a setting and its new value") {
+                "boot.verify_after = soon"
+            } else if first("Type a section's number") {
+                "6"
+            } else {
+                ""
+            }
+            .to_string(),
+        )
+    }));
+    let (code, all) = s.at_terminal(&["init"], &[]);
+    let walk = all.split_once("\nSet this up now?").map(|(walk, _)| walk.to_string()).unwrap_or_default();
+    golden("cestmoi-advanced.txt", &walk);
+    assert_eq!(code, 0, "{all}");
+    assert_eq!(s.config().boot.verify_after.as_secs(), 600);
+}
