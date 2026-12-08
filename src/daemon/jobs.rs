@@ -380,6 +380,20 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
             problems.push("Docker did not come up within 2 minutes".to_string());
         }
     }
+    // 5. containers Docker gave up on: a restart policy brings a container back when it stops, but a
+    // container whose start fails at boot (a Swarm network not there yet: "network dokploy-network
+    // not found", seen on cestmoi 2026-12-07) is left exited for good, with every site behind it
+    if wait(&|| docker.ping(), if needs_docker { 0 } else { 30 }) {
+        let (started, failed) = start_what_docker_gave_up_on(&docker, &|| host.sleep(Duration::from_secs(30)));
+        let stopped = crate::ssh::apply::stop_retired(host.as_ref(), &core.state, &docker);
+        if !stopped.is_empty() {
+            done.push(format!("stopped the retired tunnel connector again: {}", stopped.join(", ")));
+        }
+        if !started.is_empty() {
+            done.push(format!("started what Docker gave up on at boot: {}", started.join(", ")));
+        }
+        problems.extend(failed);
+    }
     // this boot is dealt with, whatever came of it: a restart of the service must not do it again
     if let Some(id) = boot_id(host.as_ref()) {
         let db = core.state.open_db(host.as_ref())?;
@@ -393,6 +407,49 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     let said: Vec<String> = done.into_iter().chain(problems.iter().cloned()).collect();
     let message = if said.is_empty() { "nothing to do".to_string() } else { said.join("; ") };
     Ok((if problems.is_empty() { "ok" } else { "failed" }.to_string(), message))
+}
+
+/// Containers whose restart policy says they run (`always`, `unless-stopped`) but that Docker could
+/// not start: exited with a start error (`State.Error`), which no restart policy retries. Each is
+/// started again, up to ten times half a minute apart, while what it needs comes up. Returns the
+/// names started and, for the rest, why not.
+pub fn start_what_docker_gave_up_on(docker: &crate::docker::Docker, pause: &dyn Fn()) -> (Vec<String>, Vec<String>) {
+    let gave_up_on = || -> Vec<(String, String)> {
+        docker
+            .containers_inspect()
+            .unwrap_or_default()
+            .iter()
+            .filter(|c| {
+                matches!(c["HostConfig"]["RestartPolicy"]["Name"].as_str(), Some("always" | "unless-stopped"))
+                    && c["State"]["Status"] == "exited"
+                    && c["State"]["Error"].as_str().is_some_and(|e| !e.is_empty())
+            })
+            .map(|c| {
+                let name = c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
+                (name, c["State"]["Error"].as_str().unwrap_or_default().to_string())
+            })
+            .collect()
+    };
+    let mut started = Vec::new();
+    let mut left = gave_up_on();
+    for attempt in 0..10 {
+        if left.is_empty() {
+            break;
+        }
+        if attempt > 0 {
+            pause();
+        }
+        let mut still = Vec::new();
+        for (name, error) in left {
+            match docker.start(&name) {
+                Ok(()) => started.push(name),
+                Err(e) => still.push((name, if e.to_string().is_empty() { error } else { e.to_string() })),
+            }
+        }
+        left = still;
+    }
+    let failed = left.into_iter().map(|(name, why)| format!("{name} did not start: {why}")).collect();
+    (started, failed)
 }
 
 /// The verification after a boot: the checklist, to the journal, the login message and the monitor.

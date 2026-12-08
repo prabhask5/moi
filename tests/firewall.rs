@@ -581,3 +581,34 @@ fn another_tools_jump_in_an_owned_chain_survives_an_apply() {
     );
     assert_eq!(input.matches("f2b-sshd").count(), 1);
 }
+
+#[test]
+fn a_container_docker_could_not_start_at_boot_is_started_again() {
+    // Docker leaves a container whose start failed at boot exited for good, restart policy or not
+    // (on cestmoi: Traefik, before Swarm had made its network)
+    let s = server("boot-gave-up");
+    let list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == "/dokploy-traefik").unwrap()["Id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"));
+    let mut traefik: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    traefik["State"]["Status"] = "exited".into();
+    traefik["State"]["Running"] = false.into();
+    traefik["State"]["ExitCode"] = 128.into();
+    traefik["State"]["Error"] = "failed to set up container networking: network dokploy-network not found".into();
+    traefik["HostConfig"]["RestartPolicy"]["Name"] = "always".into();
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &traefik.to_string());
+    let (status, message) = boot_outcome(&mut s.daemon()).unwrap();
+    assert_eq!(status, "ok", "{message}");
+    assert!(message.ends_with("; started what Docker gave up on at boot: dokploy-traefik"), "{message}");
+    assert!(
+        s.fixture.docker_requests().contains(&"POST /containers/dokploy-traefik/start".to_string()),
+        "{:?}",
+        s.fixture.docker_requests()
+    );
+}

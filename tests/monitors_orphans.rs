@@ -157,6 +157,7 @@ fn a_monitor_of_a_container_moi_retired_is_replaced_by_moi_s_monitor() {
             restart: "unless-stopped".to_string(),
             running: true,
             compose_dir: Some("/opt/services/cloudflared".to_string()),
+            compose_moved: Vec::new(),
         }],
         ..Default::default()
     };
