@@ -502,6 +502,7 @@ fn network_without_container_interfaces() {
 fn storage_mounts_devices_and_data_roots() {
     let s = server("snap-storage");
     s.snapshot();
+    // without devbox's config.mount, which is there only while the virtual machine runs
     assert_eq!(
         lines(&s.read("snapshot/storage/mounts.txt")),
         [

@@ -120,6 +120,14 @@ fn unescape(field: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Whether a mount belongs to one virtual machine or container of Incus or LXD: it is there only while
+/// that runs (`/var/lib/incus/devices/<name>/config.mount`), so it says nothing about the server.
+pub(crate) fn of_a_running_instance(target: &str) -> bool {
+    ["/var/lib/incus/devices/", "/var/lib/lxd/devices/", "/var/snap/lxd/common/lxd/devices/"]
+        .iter()
+        .any(|devices| target.starts_with(devices))
+}
+
 /// The directories whose structure is recorded: `capture.data_roots`, or discovered — every mounted data
 /// filesystem that is not part of the system itself, plus the usual top-level data directories.
 pub(crate) fn data_roots(cx: &Ctx) -> Vec<String> {
@@ -136,6 +144,7 @@ pub(crate) fn data_roots(cx: &Ctx) -> Vec<String> {
                 .iter()
                 .any(|p| t == *p || t.starts_with(&format!("{p}/")))
             || t.starts_with("/boot")
+            || of_a_running_instance(t)
     };
     let mut roots: BTreeSet<String> = mounts(host)
         .into_iter()
@@ -176,6 +185,7 @@ impl Collector for Storage {
             .into_iter()
             .filter(|m| !PSEUDO_FS.contains(&m.fstype.as_str()))
             .filter(|m| !["/var/lib/docker/", "/run/", "/snap/"].iter().any(|p| m.target.starts_with(p)))
+            .filter(|m| !of_a_running_instance(&m.target))
             .map(|m| format!("{} {} {} {}", m.target, m.source, m.fstype, m.options))
             .collect();
         rows.sort();

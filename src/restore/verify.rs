@@ -275,10 +275,13 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
     }
     // ---- mounts
     let mounted = crate::snapshot::mounts(h);
-    let missing = expect.mounts.iter().filter(|m| !mounted.iter().any(|now| now.target == **m)).cloned().collect();
+    // an expect.json from an older moi may name mounts of a virtual machine that was awake then
+    let expected: Vec<&String> = expect.mounts.iter().filter(|m| !crate::snapshot::of_a_running_instance(m)).collect();
+    let missing =
+        expected.iter().filter(|m| !mounted.iter().any(|now| now.target == ***m)).map(|m| (*m).clone()).collect();
     items.extend(all_present(
         "mounts",
-        expect.mounts.len(),
+        expected.len(),
         missing,
         "check /etc/fstab and `mount -a`; is the disk attached?",
     ));

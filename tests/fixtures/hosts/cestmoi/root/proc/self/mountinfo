@@ -7,6 +7,7 @@
 31 30 259:1 / /boot/efi rw,relatime shared:31 - vfat /dev/nvme0n1p1 rw,fmask=0077
 40 22 8:1 / /mnt/storage rw,relatime shared:40 - ext4 /dev/sda1 rw
 41 22 7:0 / /var/lib/incus/storage-pools/default rw,relatime shared:41 - btrfs /dev/loop0 rw,ssd,space_cache=v2
+42 22 7:0 /virtual-machines/devbox/config /var/lib/incus/devices/devbox/config.mount rw,relatime shared:42 - btrfs /dev/loop0 rw,ssd,space_cache=v2
 50 22 0:60 / /var/lib/docker/overlay2/abc123/merged rw,relatime - overlay overlay rw,lowerdir=/var/lib/docker/overlay2/l/X
 51 22 0:61 / /var/lib/docker/overlay2/def456/merged rw,relatime - overlay overlay rw,lowerdir=/var/lib/docker/overlay2/l/Y
 60 26 0:70 / /run/user/1000 rw,nosuid,nodev,relatime - tmpfs tmpfs rw,size=1616340k
