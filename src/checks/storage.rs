@@ -1,7 +1,6 @@
 //! `storage`: SMART health, disk errors in the kernel log, space, inodes, read-only filesystems,
-//! writable mounts. A port of `storage-check.sh`; the message is the script's, byte for byte, with what
-//! ARCHITECTURE.md § Checks lists as deviations: warning counters measured against each disk's baseline,
-//! failed self-tests, and disks in standby left asleep. Also the self-test jobs and `moi check storage --ack`.
+//! writable mounts, warning counters measured against each disk's baseline, failed self-tests, and disks
+//! in standby left asleep. The message is a contract (`tests/check-cases/storage/`). Also the self-test jobs and `moi check storage --ack`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -106,7 +105,7 @@ fn read(host: &dyn Host, disk: &Disk, wake: bool) -> Read {
         Ok(out) => {
             Read::Report { status: out.status, report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null) }
         }
-        // no smartctl is how the script ended up here too (exit 127 has the "unreadable" bit set)
+        // no smartctl: exit 127 has the "unreadable" bit set
         Err(_) => Read::Unreadable,
     }
 }
@@ -121,7 +120,7 @@ struct SelfTest {
     hours: u64,
 }
 
-/// What smartctl's JSON says about a disk, beyond what the legacy script read.
+/// What smartctl's JSON says about a disk.
 struct Smart<'a>(&'a Value);
 
 impl Smart<'_> {
@@ -461,10 +460,6 @@ impl Check for Storage {
 
     fn monitor(&self, config: &Config) -> Option<String> {
         config.checks.storage.common.monitor.clone()
-    }
-
-    fn journal_tag(&self, config: &Config) -> String {
-        config.checks.storage.common.journal_tag.clone()
     }
 
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {

@@ -35,7 +35,6 @@ pub struct Config {
     pub firewall: Firewall,
     pub backup: Backup,
     pub restore: Restore,
-    pub migrate: Migrate,
     pub ssh: Ssh,
     pub devbox: Devbox,
     pub monitors: Monitors,
@@ -58,7 +57,6 @@ impl Config {
             firewall: Firewall::read(root.table(cx, "firewall"), cx),
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
-            migrate: Migrate::read(root.table(cx, "migrate"), cx),
             ssh: Ssh::read(root.table(cx, "ssh"), cx, &mut used),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             monitors,
@@ -369,12 +367,10 @@ pub struct CheckCommon {
     pub timeout: Dur,
     /// Uptime Kuma push monitor to adopt or create.
     pub monitor: Option<String>,
-    /// `SYSLOG_IDENTIFIER` of the check's journal entries.
-    pub journal_tag: String,
 }
 
 impl CheckCommon {
-    fn read(t: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>, name: &str, interval: Dur, used: &mut MonitorNames) -> Self {
+    fn read(t: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
         let interval = t.dur_or(cx, "interval", interval);
         Self {
             enabled: t.bool_or(cx, "enabled", t.present()),
@@ -382,7 +378,6 @@ impl CheckCommon {
             // a check must be done well before its next run
             timeout: t.dur_or(cx, "timeout", Dur::from_secs((interval.as_secs() / 2).clamp(1, 240))),
             monitor: used.read(t, cx, "monitor"),
-            journal_tag: t.string_or(cx, "journal_tag", &format!("moi-check-{name}")),
         }
     }
 }
@@ -428,7 +423,7 @@ impl Checks {
                 c.missing(cx, "run");
             }
             let run = c.path_opt(cx, "run").unwrap_or_default();
-            let common = CheckCommon::read(&mut c, cx, &name, default_interval, used);
+            let common = CheckCommon::read(&mut c, cx, default_interval, used);
             c.finish(cx);
             custom.push(CustomCheck { name, run, common });
         }
@@ -457,7 +452,7 @@ pub struct ResourcesCheck {
 impl ResourcesCheck {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
         let this = Self {
-            common: CheckCommon::read(&mut t, cx, "resources", interval, used),
+            common: CheckCommon::read(&mut t, cx, interval, used),
             cpu_limit: t.percent_or(cx, "cpu_limit", 90),
             mem_limit: t.percent_or(cx, "mem_limit", 90),
             swap_limit: t.percent_or(cx, "swap_limit", 80),
@@ -523,7 +518,7 @@ pub struct Disk {
 
 impl StorageCheck {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
-        let common = CheckCommon::read(&mut t, cx, "storage", interval, used);
+        let common = CheckCommon::read(&mut t, cx, interval, used);
         let disks = match t.auto_or_tables(cx, "disks") {
             None => AutoOr::Auto,
             Some(tables) => AutoOr::List(
@@ -606,7 +601,7 @@ pub struct ExecCheck {
 
 impl ServicesCheck {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
-        let common = CheckCommon::read(&mut t, cx, "services", interval, used);
+        let common = CheckCommon::read(&mut t, cx, interval, used);
         let mut names: Vec<(String, String)> = Vec::new();
         let mut unique = |cx: &mut Ctx<'_>, item: &Tbl<'_, '_>, name: &str| {
             if let Some((_, first)) = names.iter().find(|(n, _)| !n.is_empty() && n == name) {
@@ -697,7 +692,6 @@ pub struct EdgeCheck {
     /// `2xx`-style classes or exact codes.
     pub ok_status: Vec<String>,
     pub public_retry_after: Dur,
-    pub public_log: String,
     pub proxy_error_window: Dur,
     /// Text that must appear in `iptables -S DOCKER-USER`.
     pub firewall_required: Vec<String>,
@@ -737,7 +731,6 @@ impl EdgeCheck {
                 }
             }),
             public_retry_after: t.dur_or(cx, "public_retry_after", Dur::from_secs(3)),
-            public_log: t.path_or(cx, "public_log", "/var/log/moi/public-probes.log"),
             proxy_error_window: t.dur_or(cx, "proxy_error_window", Dur::from_secs(300)),
             firewall_required: t.strings_or(cx, "firewall_required", &[]),
         };
@@ -1032,8 +1025,6 @@ pub struct Backup {
     pub volumes: AutoOr<String>,
     /// Image substring → dump user.
     pub special_users: BTreeMap<String, String>,
-    /// Legacy-format log lines are also appended here.
-    pub log_file: Option<String>,
     /// When the restore drill runs (`OnCalendar` syntax); unset: only by hand.
     pub drill: Option<String>,
     pub offsite: Offsite,
@@ -1057,7 +1048,6 @@ impl Backup {
             databases: t.auto_or_list(cx, "databases", |_| Ok(())),
             volumes: t.auto_or_list(cx, "volumes", |_| Ok(())),
             special_users: t.string_map(cx, "special_users").into_iter().map(|(k, v, _)| (k.value, v.value)).collect(),
-            log_file: t.path_opt(cx, "log_file"),
             drill: t.checked(cx, "drill", schedule),
             offsite: Offsite::read(t.table(cx, "offsite"), cx),
         };
@@ -1341,32 +1331,7 @@ impl Ssh {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Migrate {
-    /// Legacy files moi replaces that it cannot recognize by itself (a script nothing calls any more):
-    /// archived and removed with the rest by `moi migrate finish`.
-    pub remove: Vec<String>,
-}
-
-impl Migrate {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        let this = Self { remove: t.paths_or(cx, "remove", &[]) };
-        t.finish(cx);
-        this
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MonitorMode {
-    /// Push results.
-    Live,
-    /// Run checks, push nothing (migration, 11).
-    Shadow,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Monitors {
-    pub mode: MonitorMode,
     pub kuma: Kuma,
     pub healthchecks: Healthchecks,
     /// A push monitor nothing here pushes to is an orphan after this long without a heartbeat.
@@ -1375,22 +1340,13 @@ pub struct Monitors {
 
 impl Monitors {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        let mode = match t.string(cx, "mode") {
-            None => MonitorMode::Live,
-            Some(s) if s.value == "live" => MonitorMode::Live,
-            Some(s) if s.value == "shadow" => MonitorMode::Shadow,
-            Some(s) => {
-                cx.err(&s.span, &t.key("mode"), "must be \"live\" or \"shadow\"");
-                MonitorMode::Live
-            }
-        };
         let orphan_after = t.dur_or(cx, "orphan_after", Dur::from_secs(7 * 86_400));
         let kuma = Kuma::read(t.table(cx, "kuma"), cx);
         let mut hc = t.table(cx, "healthchecks");
         let healthchecks = Healthchecks { expect_watchdog: hc.bool_or(cx, "expect_watchdog", false) };
         hc.finish(cx);
         t.finish(cx);
-        Self { mode, kuma, healthchecks, orphan_after }
+        Self { kuma, healthchecks, orphan_after }
     }
 }
 

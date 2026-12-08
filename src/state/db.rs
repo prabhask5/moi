@@ -134,6 +134,13 @@ pub const MIGRATIONS: &[Migration] = &[
         );
     ",
     },
+    Migration {
+        version: 5,
+        name: "no settings of the removed migrate command",
+        sql: "
+        DELETE FROM settings WHERE key LIKE 'migrate.%';
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

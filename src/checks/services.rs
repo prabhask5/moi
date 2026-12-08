@@ -1,13 +1,11 @@
 //! `services`: containers, swarm services, each app over HTTP, each database, and the edge (reverse
 //! proxy routing on the LAN and from the Internet, proxy errors, firewall rules), with the heal rules
-//! these results trigger. A port of `service-check.sh`; the message is the script's, byte for byte.
+//! these results trigger. The message is a contract (`tests/check-cases/services/`).
 //!
-//! The script asked one thing after another. Here the HTTP checks, the database checks and the public
-//! probes each run side by side (plain threads: a few dozen blocking requests), because the moment
+//! The HTTP checks, the database checks and the public probes each run side by side (plain threads: a few dozen blocking requests), because the moment
 //! they matter most — the network is down and every one of them runs into its timeout — is the moment
 //! a sequential run would take longer than the check may. Results are reported in configured order.
 
-use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
@@ -16,6 +14,7 @@ use crate::config::{Config, EdgeCheck, ExecCheck, HealCheck, HttpCheck, PublicUr
 use crate::docker::{ExecOptions, LogOptions};
 use crate::heal::{Healer, on_network as address};
 use crate::host::{self, Cmd, Host};
+use crate::log::Logger;
 use crate::net::{self, Client, Url};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -236,7 +235,7 @@ impl Services {
 
     /// The edge's entries; returns how many it checked and, with `public_urls = "traefik"`, the note
     /// naming the hosts whose backends are paused.
-    fn edge(cx: &Cx, bad: &mut Failing) -> (usize, Option<String>) {
+    fn edge(cx: &Cx, bad: &mut Failing, tag: &str) -> (usize, Option<String>) {
         let edge = &cx.config.checks.edge;
         let (public_urls, paused) = match &edge.public_urls {
             PublicUrls::List(urls) => (urls.clone(), None),
@@ -259,19 +258,14 @@ impl Services {
         // 4c. public routing end to end
         let entries: Vec<(String, bool)> =
             side_by_side(&public_urls, |url| public_check(&cx.host, edge, url)).into_iter().flatten().collect();
-        if !entries.is_empty() {
-            let stamp = host::format_rfc3339(host.now());
-            let log = Path::new(&edge.public_log);
-            let mut text = host.read_to_string(log).unwrap_or_default();
-            for (entry, failing) in &entries {
-                text.push_str(&format!("{stamp} {entry}\n"));
-                if *failing {
-                    let name = entry.split(" (").next().unwrap_or(entry);
-                    bad.add(name, format!("{entry} "));
-                }
+        // every probe that failed first is in the journal, also when the retry worked
+        let log = Logger::new(cx.host.clone(), &super::journal_tag(tag));
+        for (entry, failing) in &entries {
+            log.warn(entry, &[("check", tag)]);
+            if *failing {
+                let name = entry.split(" (").next().unwrap_or(entry);
+                bad.add(name, format!("{entry} "));
             }
-            // the log is a convenience: a check must not fail because it cannot be written
-            let _ = host.write(log, text.as_bytes(), 0o644);
         }
         // 4d. errors the proxy logged lately
         if let Some(proxy) = &edge.proxy_container {
@@ -322,22 +316,12 @@ impl Check for Services {
         }
     }
 
-    fn journal_tag(&self, config: &Config) -> String {
-        if self.part == Part::Edge {
-            "moi-check-edge".to_string()
-        } else {
-            config.checks.services.common.journal_tag.clone()
-        }
-    }
-
     fn run(&self, cx: &Cx, _memory: &mut Memory) -> Outcome {
         let healer = Healer {
             host: cx.host.clone(),
             docker: cx.docker.clone(),
             state: cx.state.clone(),
-            // in the shadow of the legacy script the healing is still its job
-            act: cx.mode == Mode::Record
-                && !cx.state.open_db(cx.host.as_ref()).is_ok_and(|db| crate::migrate::shadow::held(&db, "services")),
+            act: cx.mode == Mode::Record,
         };
         let edge = &cx.config.checks.edge;
         let mut bad = Failing::default();
@@ -347,13 +331,13 @@ impl Check for Services {
         }
         let mut paused = None;
         if self.part != Part::Internal && edge.enabled {
-            let (checked, note) = Self::edge(cx, &mut bad);
+            let (checked, note) = Self::edge(cx, &mut bad, &self.name());
             counted.push(format!("{checked} edge"));
             paused = note;
         }
         if self.part != Part::Edge {
-            // 4f. what rules that fired on their own since the last run have to report (the script ran
-            // its config guard here); a recorded run takes them, a manual one only shows them
+            // 4f. what rules that fired on their own since the last run have to report; a recorded run
+            // takes them, a manual one only shows them
             if let Ok(db) = cx.state.open_db(cx.host.as_ref()) {
                 for report in crate::heal::pending(&db) {
                     bad.report(Some(report));
@@ -372,7 +356,7 @@ impl Check for Services {
                 }
             }
         }
-        // only with `public_urls = "traefik"`: the legacy message has no such part
+        // only with `public_urls = "traefik"`: with a list the message has no such part
         let paused = paused.map(|note| format!("; {note}")).unwrap_or_default();
         if bad.0.is_empty() {
             Outcome::up(format!("All {} checks OK{paused}", counted.join(", ")))

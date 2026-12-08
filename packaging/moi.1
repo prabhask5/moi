@@ -76,9 +76,6 @@ Print what you must keep outside the server to rebuild it
 moi\-firewall(1)
 Host firewall rules managed by moi
 .TP
-moi\-migrate(1)
-Move a server from legacy scripts and cron jobs to moi
-.TP
 moi\-config(1)
 Configuration
 .TP
@@ -92,7 +89,7 @@ moi\-daemon(1)
 Run the daemon (used by moi.service)
 .TP
 moi\-uninstall(1)
-Remove moi and restore anything it replaced
+Remove moi\*(Aqs service and context copies, then ask whether its history and archive go too
 .TP
 moi\-ssh(1)
 SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)

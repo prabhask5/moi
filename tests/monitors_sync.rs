@@ -136,10 +136,7 @@ fn sync_adopts_what_exists_creates_what_is_missing_and_then_has_nothing_to_do() 
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(
-        lines[1],
-        "adopt   Server Resources            push    token …ok01 (fed by /opt/scripts/resource-check.sh — migration map)"
-    );
+    assert_eq!(lines[1], "adopt   Server Resources            push    token …ok01");
     assert_eq!(lines[5], "create  cestmoi: snapshot           push    interval 93600s");
     assert_eq!(*lines.last().unwrap(), "4 adopted, 36 created");
     assert!(

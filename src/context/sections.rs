@@ -419,21 +419,21 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
         ck.resources.common.enabled,
         ck.resources.common.interval.to_string(),
         &ck.resources.common.monitor,
-        &ck.resources.common.journal_tag,
+        &crate::checks::journal_tag("resources"),
     );
     check(
         "storage",
         ck.storage.common.enabled,
         ck.storage.common.interval.to_string(),
         &ck.storage.common.monitor,
-        &ck.storage.common.journal_tag,
+        &crate::checks::journal_tag("storage"),
     );
     check(
         "services",
         ck.services.common.enabled,
         ck.services.common.interval.to_string(),
         &ck.services.common.monitor,
-        &ck.services.common.journal_tag,
+        &crate::checks::journal_tag("services"),
     );
     if ck.edge.enabled {
         check(
@@ -450,7 +450,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
             custom.common.enabled,
             custom.common.interval.to_string(),
             &custom.common.monitor,
-            &custom.common.journal_tag,
+            &crate::checks::journal_tag(&custom.name),
         );
     }
     if rows.is_empty() {
@@ -509,7 +509,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
         doc.line(format!("- **Firewall**: moi owns the chains {} (rules in `{}` and `{}`) and applies them at boot; Docker owns the rest.", c.firewall.chains.join(", "), c.firewall.rules_v4, c.firewall.rules_v6));
     }
     if c.monitors.kuma.enabled {
-        doc.line(format!("- **Monitors**: Uptime Kuma at {} ({} mode). moi adopts existing monitors by name and push token and never recreates them.", c.monitors.kuma.url.clone().unwrap_or_default(), if c.monitors.mode == crate::config::MonitorMode::Live { "live" } else { "shadow" }));
+        doc.line(format!("- **Monitors**: Uptime Kuma at {}. moi adopts existing monitors by name and push token and never recreates them.", c.monitors.kuma.url.clone().unwrap_or_default()));
     }
 }
 
@@ -974,7 +974,7 @@ pub(super) fn backups(doc: &mut Doc<'_>) {
     } else {
         doc.line("- **No backup is configured** (`[backup]` in moi.toml): nothing on this server is protected by moi.");
     }
-    // legacy or foreign backup jobs still on the machine
+    // backup jobs of another tool on the machine
     let backup_words = ["backup", "restic", "rclone", "borg", "kopia", "duplicati"];
     let jobs: Vec<String> = v
         .cron_jobs()

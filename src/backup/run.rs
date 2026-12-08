@@ -1,7 +1,7 @@
 //! One backup run: preflight, database dumps, the local archive, retention and the size guard — then
-//! the report. A port of `backup.sh`: every guard it had is here, and its log lines are kept.
+//! the report.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -48,19 +48,18 @@ fn local(zone: &Zone, at: i64) -> (i64, i64, i64, i64, i64, i64) {
     (y, m, d, rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// The run's log: the journal, the legacy log file, and the lines themselves for the report.
+/// The run's log: the journal, and the lines themselves for the report.
 struct Log<'a> {
     host: &'a Arc<dyn Host>,
     zone: Zone,
     journal: Logger,
-    file: Option<PathBuf>,
     lines: Vec<String>,
     last_error: Option<String>,
     echo: &'a mut dyn FnMut(&str),
 }
 
 impl Log<'_> {
-    /// `[2026-11-26 12:00:00] message` — the format `backup.sh` wrote.
+    /// `[2026-11-26 12:00:00] message`.
     fn line(&mut self, message: &str) {
         let (y, m, d, h, mi, s) = local(&self.zone, host::unix_seconds(self.host.now()));
         self.raw(&format!("[{y:04}-{m:02}-{d:02} {h:02}:{mi:02}:{s:02}] {message}"));
@@ -73,10 +72,6 @@ impl Log<'_> {
     }
 
     fn raw(&mut self, line: &str) {
-        if let Some(file) = &self.file {
-            // the log is not worth failing a backup for
-            let _ = self.host.append(file, format!("{line}\n").as_bytes(), 0o644);
-        }
         (self.echo)(line);
         self.lines.push(line.to_string());
     }
@@ -253,7 +248,6 @@ pub fn run(
         host,
         zone: zone.clone(),
         journal: Logger::new(Arc::clone(host), "moi").with_masker(masker.clone()),
-        file: backup.log_file.as_ref().map(PathBuf::from),
         lines: Vec::new(),
         last_error: None,
         echo,
@@ -342,7 +336,7 @@ pub fn run(
     report.bytes = tree_size(host.as_ref(), &out);
     log.raw(&format!("Backup size: {}\t{}", human(report.bytes), out.display()));
     let total = tree_size(host.as_ref(), Path::new(local_dir));
-    // whole gigabytes as the script printed them; a smaller limit in its own unit
+    // whole gigabytes; a smaller limit in its own unit
     let limit = backup.max_local.bytes();
     let (used, allowed) = if limit.is_multiple_of(GB) {
         (format!("{} GB", total / GB), format!("{} GB", limit / GB))
@@ -403,7 +397,7 @@ fn finish(
         log.line(&format!("Backup OK: {dir}"));
     }
     report.ok = !fail;
-    // the monitor hears the last error, shortened as the script shortened it
+    // the monitor hears the last error, shortened
     report.error =
         fail.then(|| log.last_error.clone().unwrap_or_else(|| "backup failed".to_string()).chars().take(180).collect());
     let (status, message) =

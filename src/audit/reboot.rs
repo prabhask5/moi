@@ -22,6 +22,35 @@ pub(crate) fn custom_rules(iptables_save: &str) -> BTreeSet<String> {
     out
 }
 
+/// Text that loads firewall rules, not text that only looks at them: a restore, an `nft -f`, or
+/// iptables (by name or through a variable, `$ipt -F INPUT`) changing the host's own chains.
+fn loads_rules(text: &str) -> bool {
+    ["iptables-restore", "ip6tables-restore", "iptables -A", "iptables -I", "nft -f"].iter().any(|w| text.contains(w))
+        || (text.contains("iptables")
+            && ["-P INPUT", "-F INPUT", "-A INPUT", "-I INPUT", "-F DOCKER-USER", "-A DOCKER-USER", "-I DOCKER-USER"]
+                .iter()
+                .any(|w| text.contains(w)))
+}
+
+/// The stack directories a boot command starts: `find /opt/services …` and `for d in /opt/services/*/`.
+fn stack_dirs(text: &str) -> Vec<String> {
+    let words: Vec<&str> = text.split_whitespace().map(|w| w.trim_matches(['"', '\'', ';'])).collect();
+    let mut dirs: Vec<String> = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let dir = if *w == "find" {
+            words.get(i + 1).filter(|d| d.starts_with('/')).map(|d| d.trim_end_matches('/').to_string())
+        } else if w.starts_with('/') && w.contains('*') {
+            Some(w.split('*').next().unwrap_or_default().trim_end_matches('/').to_string())
+        } else {
+            None
+        };
+        if let Some(dir) = dir.filter(|d| !d.is_empty() && !dirs.contains(d)) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
 /// `/opt/services/**` covers everything below; `*` is a wildcard within the pattern.
 fn glob_covers(pattern: &str, path: &str) -> bool {
     match pattern.strip_suffix("/**") {
@@ -76,7 +105,7 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
             text.match_indices(workdir).any(|(i, _)| {
                 !text[i + workdir.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_')
             }) || (parent_glob.len() > 2 && text.contains(&parent_glob))
-                || crate::migrate::stack_dirs(text).iter().any(|d| workdir.starts_with(&format!("{d}/")))
+                || stack_dirs(text).iter().any(|d| workdir.starts_with(&format!("{d}/")))
         };
         let by_unit = enabled_custom.iter().find(|(_, text)| {
             !workdir.is_empty() && text.contains("compose") && text.contains(" up") && names_dir(text)
@@ -196,8 +225,8 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
     } else if !custom.is_empty() && !managers.iter().any(|m| ["ufw", "nftables", "firewalld"].contains(&m.as_str())) {
         let appliers: Vec<&str> = enabled_custom
             .iter()
-            // loading rules, not mentioning them; the prototype's rebuild code does not run at boot
-            .filter(|(unit, text)| !crate::migrate::is_serverstate(unit) && crate::migrate::loads_rules(text))
+            // loading rules, not mentioning them
+            .filter(|(_, text)| loads_rules(text))
             .map(|(unit, _)| unit.as_str())
             .collect();
         if appliers.is_empty() {

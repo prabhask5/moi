@@ -38,10 +38,6 @@ impl Check for Custom {
         self.settings(config).common.monitor.clone()
     }
 
-    fn journal_tag(&self, config: &Config) -> String {
-        self.settings(config).common.journal_tag.clone()
-    }
-
     fn run(&self, cx: &Cx, _memory: &mut Memory) -> Outcome {
         let settings = self.settings(&cx.config);
         let mut words = settings.run.split_whitespace();
@@ -53,7 +49,7 @@ impl Check for Custom {
         };
         let stderr = out.stderr_str();
         if !stderr.trim().is_empty() {
-            Logger::new(cx.host.clone(), &settings.common.journal_tag)
+            Logger::new(cx.host.clone(), &super::journal_tag(&settings.name))
                 .warn(stderr.trim(), &[("check", &settings.name)]);
         }
         if out.timed_out {

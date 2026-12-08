@@ -103,9 +103,6 @@ pub enum Command {
     /// Host firewall rules managed by moi
     #[command(subcommand)]
     Firewall(FirewallCommand),
-    /// Move a server from legacy scripts and cron jobs to moi
-    #[command(subcommand)]
-    Migrate(MigrateCommand),
     /// Configuration
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -116,12 +113,8 @@ pub enum Command {
     Status,
     /// Run the daemon (used by moi.service)
     Daemon,
-    /// Remove moi and restore anything it replaced
-    Uninstall {
-        /// Also delete state, history and archives
-        #[arg(long)]
-        purge: bool,
-    },
+    /// Remove moi's service and context copies, then ask whether its history and archive go too
+    Uninstall,
     /// SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)
     #[command(subcommand)]
     Ssh(SshCommand),
@@ -428,19 +421,10 @@ pub fn man_page() -> String {
 
 #[derive(Debug, Args)]
 pub struct InitArgs {
-    /// Do not prompt; write defaults and secret: references
-    #[arg(long)]
-    pub non_interactive: bool,
-    /// Only capture state (no service, no checks, no backups)
-    #[arg(long)]
-    pub observe: bool,
-    /// Print what was found, the configuration and what is left to decide; write nothing
+    /// Print what was found and the configuration; write nothing
     #[arg(long)]
     pub dry_run: bool,
-    /// Over an earlier moi install: roll back its migration, archive its configuration and state, start again
-    #[arg(long)]
-    pub fresh: bool,
-    /// Start the migration's shadow without asking when a legacy setup was adopted
+    /// Ask nothing
     #[arg(long)]
     pub yes: bool,
 }
@@ -558,37 +542,6 @@ pub enum FirewallCommand {
 }
 
 #[derive(Debug, Subcommand)]
-pub enum MigrateCommand {
-    /// Show what will be replaced by what (read-only)
-    Plan,
-    /// Run moi checks without pushing while legacy keeps running
-    Shadow,
-    /// Compare moi's shadow messages with what Kuma received from legacy scripts
-    Compare,
-    /// Hand items over from legacy to moi (same monitors, same tokens)
-    Switch {
-        /// Only these items (comma separated)
-        #[arg(long, value_delimiter = ',')]
-        only: Vec<String>,
-        /// Switch even if comparisons are not clean
-        #[arg(long)]
-        force: bool,
-    },
-    /// Undo switched items from the archive
-    Rollback {
-        /// Only these items (comma separated)
-        #[arg(long, value_delimiter = ',')]
-        only: Vec<String>,
-    },
-    /// Remove archived legacy files from disk and finish the migration
-    Finish {
-        /// Don't wait for the 7-day stability window
-        #[arg(long)]
-        now: bool,
-    },
-}
-
-#[derive(Debug, Subcommand)]
 pub enum SecretCommand {
     /// Store a secret: asked for without echo, or from --stdin or --from-file
     Set {
@@ -682,13 +635,11 @@ impl Command {
         Some(match self {
             Command::Init(args) if args.dry_run => (
                 "Discovering this server",
-                Some(
-                    "Reading services, units, cron jobs, Docker, Traefik, the firewall and Uptime Kuma; nothing is changed",
-                ),
+                Some("Reading disks, mounts, Docker, Traefik and the firewall; nothing is changed"),
             ),
             Command::Init(_) => (
                 "Setting moi up on this server",
-                Some("Adopting the legacy scripts, units and monitors that are there, then the first snapshot"),
+                Some("Writing the configuration from what runs here, then the first snapshot and the service"),
             ),
             Command::Snapshot(_) => (
                 "Taking a snapshot of the server",
@@ -714,9 +665,8 @@ impl Command {
             Command::Restore(_) => ("Restoring this server", None),
             Command::Verify => ("Verifying that the rebuild survived the reboot", None),
             Command::Firewall(_) => ("Working on the firewall", None),
-            Command::Migrate(_) => ("Migrating from the legacy scripts", None),
             Command::Config(ConfigCommand::Check) => ("Checking the configuration and secrets", None),
-            Command::Uninstall { .. } => ("Uninstalling moi", Some("Putting back what moi replaced")),
+            Command::Uninstall => ("Uninstalling moi", None),
             Command::Ssh(SshCommand::Up { .. }) => (
                 "Setting up SSH from anywhere",
                 Some("Installing Cloudflare's tunnel connector and pointing its ingress and DNS at this server's SSH"),
@@ -828,7 +778,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Status => status(cli, host, out),
         Command::Firewall(command) => firewall(cli, command, host, out),
         Command::Init(args) => init(cli, args, host, out),
-        Command::Uninstall { purge } => uninstall(cli, *purge, host, out),
+        Command::Uninstall => uninstall(cli, host, out),
         Command::Backup(args) => backup(cli, args, host, out),
         Command::Push { force } => push(cli, *force, host, out),
         Command::Pull { repository } => pull(cli, repository.as_deref(), host, out),
@@ -856,12 +806,6 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             Ok(())
         }
         Command::Restore(args) => restore(cli, args, host, out),
-        Command::Migrate(MigrateCommand::Plan) => migrate_plan(cli, host, out),
-        Command::Migrate(MigrateCommand::Shadow) => migrate_shadow(cli, host, out),
-        Command::Migrate(MigrateCommand::Compare) => migrate_compare(cli, host, out),
-        Command::Migrate(MigrateCommand::Switch { only, force }) => migrate_switch(cli, only, *force, host, out),
-        Command::Migrate(MigrateCommand::Rollback { only }) => migrate_rollback(cli, only, host, out),
-        Command::Migrate(MigrateCommand::Finish { now }) => migrate_finish(cli, *now, host, out),
     }
 }
 
@@ -870,19 +814,18 @@ impl Command {
     /// loads it. Every command a person runs that needs the configuration does. Not those that look at
     /// the configuration or the secrets themselves, dry runs (they write nothing), what runs without a
     /// person (the daemon, `ssh up`'s unit), and those that work without a configuration or fill it
-    /// themselves first (`init`, `migrate shadow`, a rebuild).
+    /// themselves first (`init`, a rebuild).
     fn asks_for_missing_secrets(&self) -> bool {
         match self {
             Command::Config(_)
             | Command::Secret(_)
             | Command::Daemon
             | Command::Init(_)
-            | Command::Uninstall { .. }
+            | Command::Uninstall
             | Command::Pull { .. }
             | Command::Restore(_)
             | Command::Completions { .. }
             | Command::Man
-            | Command::Migrate(MigrateCommand::Shadow)
             | Command::Monitors(MonitorsCommand::Sync { dry_run: true, .. })
             | Command::Ssh(
                 SshCommand::Up { dry_run: true, .. }
@@ -1413,7 +1356,7 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
         if args.push {
             result.pushed = Some(checks::push(&host, &config, &db, &result));
             let line = format!("{}: {}", result.status.as_str(), result.message);
-            Logger::new(Arc::clone(&host), &c.journal_tag(&config))
+            Logger::new(Arc::clone(&host), &crate::checks::journal_tag(&c.name()))
                 .with_masker(loaded.masker.clone())
                 .info(&line, &[("check", &result.name)]);
         }
@@ -1430,7 +1373,7 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
             );
         }
         for r in &results {
-            // one check prints exactly what the legacy script printed; several are told apart by name
+            // one check prints exactly `status: message`; several are told apart by name
             let prefix = if results.len() > 1 { format!("[{}] ", r.name) } else { String::new() };
             let _ = writeln!(out, "{prefix}{}: {}", r.status.as_str(), r.message);
             if let Some(pushed) = r.pushed.as_deref().filter(|p| *p != "ok") {
@@ -1799,18 +1742,10 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
 fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::init;
     let paths = cli.paths();
-    // over an earlier install, asked for: it is moved aside, its migration undone
-    if args.fresh && !args.dry_run && host.exists(&paths.config) {
-        for line in init::fresh(&host, &paths)? {
-            if !cli.json {
-                let _ = writeln!(out, "{line}");
-            }
-        }
-    }
     let found = init::discover(&host);
     // an existing configuration is the owner's: never overwritten, only compared
     if host.exists(&paths.config) && !args.dry_run {
-        if !args.non_interactive {
+        if !args.yes {
             crate::secret::ask_for_missing(host.as_ref(), &paths)?;
         }
         let loaded = crate::config::load(host.as_ref(), &paths)?;
@@ -1834,7 +1769,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         // a configuration that was written by hand, or came back with a restore, still wants its
         // service: installed here when there is none yet
         // (only where the binary is installed where a service can start it)
-        if !args.observe && !host.exists(Path::new(init::UNIT_PATH)) && init::binary(host.as_ref()).is_ok() {
+        if !host.exists(Path::new(init::UNIT_PATH)) && init::binary(host.as_ref()).is_ok() {
             let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
             state.ensure(host.as_ref())?;
             let db = state.open_db(host.as_ref())?;
@@ -1849,45 +1784,34 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         }
         return Ok(());
     }
-    let mut adoption = if args.observe { init::adopt::Adoption::default() } else { init::adopt::adopt(&host, &found) };
+    let observed = init::observed::observe(&host, &found);
     if args.dry_run {
-        let text = init::config_text(&found, &adoption, args.observe);
+        let text = init::config_text(&found, &observed, None);
+        let files: Vec<&PathBuf> = observed.files.iter().map(|(path, _, _)| path).collect();
         if cli.json {
-            print_json(
-                out,
-                &json!({ "ok": adoption.decide.is_empty(), "written": false, "found": found, "config": text, "decide": adoption.decide }),
-            );
+            print_json(out, &json!({ "ok": true, "written": false, "found": found, "config": text, "files": files }));
         } else {
             let _ = writeln!(out, "{} would be:\n", paths.config.display());
             let _ = write!(out, "{text}");
-            for (path, _, _) in &adoption.files {
+            for path in files {
                 let _ = writeln!(out, "\nand {} would be written", path.display());
             }
-            if !adoption.decide.is_empty() {
-                let _ = writeln!(out, "\ndecide:");
-                for line in &adoption.decide {
-                    let _ = writeln!(out, "  - {line}");
-                }
-            }
         }
-        return if adoption.decide.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) };
+        return Ok(());
     }
     // nothing is written if the service could not be installed afterwards
-    if !args.observe {
-        init::binary(host.as_ref())?;
-    }
-    // the Kuma login, asked for once: without it Kuma is still read, from its database
-    let login = match (&adoption.kuma_url, args.observe || args.non_interactive) {
-        (Some(url), false) => init::ask_kuma_login(&host, url, &mut adoption.decide),
+    init::binary(host.as_ref())?;
+    // the Kuma login, asked for once: refused or not answered, `moi monitors sync` asks again
+    let login = match (&found.kuma_url, args.yes) {
+        (Some(url), false) => init::ask_kuma_login(&host, url),
         _ => None,
     };
-    adoption.kuma_login = login.as_ref().map(|(username, _)| username.clone());
-    let text = init::config_text(&found, &adoption, args.observe);
+    let text = init::config_text(&found, &observed, login.as_ref().map(|(username, _)| username.as_str()));
     let dir = paths.config.parent().unwrap_or(Path::new("/etc/moi"));
     host.create_dir_all(dir, 0o755).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
     host.write(&paths.config, text.as_bytes(), 0o644)
         .map_err(|e| Error::host(format!("cannot write {}", paths.config.display()), e))?;
-    for (path, content, mode) in &adoption.files {
+    for (path, content, mode) in &observed.files {
         if let Some(parent) = path.parent() {
             host.create_dir_all(parent, 0o755)
                 .map_err(|e| Error::host(format!("cannot create {}", parent.display()), e))?;
@@ -1902,55 +1826,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     if let Some((_, password)) = &login {
         crate::secret::set(host.as_ref(), &paths, "kuma_password", password)?;
     }
-    // the values the legacy scripts kept, then what is still missing, asked for at the terminal
-    let imported =
-        if adoption.legacy { crate::migrate::shadow::import_secrets(host.as_ref(), &paths)? } else { Vec::new() };
-    if !args.non_interactive {
-        for name in crate::secret::list(host.as_ref(), &paths)?
-            .into_iter()
-            .filter(|e| e.state == crate::secret::State::Missing)
-            .map(|e| e.name)
-        {
-            let prompt = crate::secret::question(
-                host.as_ref(),
-                &paths,
-                &name,
-                &format!("{name} (not shown as you type; Enter to skip): "),
-            );
-            match host.ask_secret(&prompt, std::time::Duration::from_secs(300)) {
-                Ok(Some(value)) if !value.is_empty() => crate::secret::set(host.as_ref(), &paths, &name, &value)?,
-                // skipped: the others are still asked for
-                Ok(Some(_)) => {}
-                _ => break,
-            }
-        }
-    }
-    // what was written must be a configuration moi accepts; a missing secret is the owner's to enter
-    let missing: Vec<String> = crate::secret::list(host.as_ref(), &paths)?
-        .into_iter()
-        .filter(|e| e.state == crate::secret::State::Missing)
-        .map(|e| e.name)
-        .collect();
-    if !missing.is_empty() {
-        if cli.json {
-            print_json(
-                out,
-                &json!({ "ok": false, "written": true, "config": paths.config, "secrets": paths.secrets, "imported": imported, "missing": missing, "decide": adoption.decide }),
-            );
-        } else {
-            let _ = writeln!(out, "wrote {} and {}", paths.config.display(), paths.secrets.display());
-            if !imported.is_empty() {
-                let _ = writeln!(out, "secrets taken from the legacy scripts: {}", imported.join(", "));
-            }
-            let _ = writeln!(out, "secrets still missing: {}", missing.join(", "));
-            let _ = writeln!(
-                out,
-                "run `moi init` again: it asks for them, takes the first snapshot and starts the service"
-            );
-            print_decide(out, &adoption.decide);
-        }
-        return Err(Error::ProblemsFound);
-    }
+    // what was written must be a configuration moi accepts
     let loaded = crate::config::load(host.as_ref(), &paths)?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     state.ensure(host.as_ref())?;
@@ -1960,11 +1836,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     // the service last: its first act is a check cycle, and it should find the snapshot there; this
     // boot is on record first, so that the service's first start is not taken for one
     crate::daemon::record_boot(host.as_ref(), &db)?;
-    let service = if args.observe { None } else { Some(init::install_service(host.as_ref())?) };
+    let binary = init::install_service(host.as_ref())?;
     if cli.json {
         print_json(
             out,
-            &json!({ "ok": true, "written": true, "config": paths.config, "secrets": paths.secrets, "found": found, "snapshot_files": report.stable_files, "service": service }),
+            &json!({ "ok": true, "written": true, "config": paths.config, "secrets": paths.secrets, "found": found, "snapshot_files": report.stable_files, "service": binary }),
         );
         return Ok(());
     }
@@ -1978,89 +1854,40 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     }
     let _ = writeln!(out, "found: {}", seen.join(", "));
     let _ = writeln!(out, "first snapshot: {} files in {}", report.stable_files, state.state().display());
-    match &service {
-        Some(binary) => {
-            let _ = writeln!(out, "moi.service installed and started ({binary} daemon)");
-        }
-        None => {
-            let _ = writeln!(out, "no service installed (--observe): `moi snapshot` updates the state when you run it");
-        }
-    }
+    let _ = writeln!(out, "moi.service installed and started ({binary} daemon)");
     let _ = writeln!(out, "next:");
     let _ = writeln!(out, "  moi audit                      what is not backed up, or would not survive a reboot");
     let _ = writeln!(out, "  less {}", state.context().display());
-    if found.kuma_url.is_some() && !args.observe {
+    if found.kuma_url.is_some() {
         let _ = writeln!(out, "  moi monitors sync --dry-run    what Uptime Kuma would be given");
-    }
-    if !found.legacy.is_empty() && !adoption.legacy {
-        let _ = writeln!(out, "this server already looks after itself:");
-        for sign in &found.legacy {
-            let _ = writeln!(out, "  {sign}");
-        }
-        let _ = writeln!(out, "`moi migrate plan` shows how moi can take that over without breaking a monitor.");
-    }
-    print_decide(out, &adoption.decide);
-    // the configuration runs the server as it runs today: the migration can start
-    if adoption.legacy && !args.observe {
-        let plan = crate::migrate::plan(host.as_ref(), &config, &state);
-        if !plan.items.is_empty() {
-            let _ = writeln!(out, "\nthe legacy setup, and what takes it over (`moi migrate plan`):\n");
-            let _ = write!(out, "{}", crate::migrate::render(&plan));
-            let start = args.yes
-                || matches!(
-                    host.ask("start the shadow now? [y/N] ", std::time::Duration::from_secs(300))
-                        .ok()
-                        .flatten()
-                        .as_deref()
-                        .map(str::trim),
-                    Some("y" | "Y" | "yes")
-                );
-            if start {
-                return migrate_shadow(cli, host, out);
-            }
-            let _ = writeln!(out, "`moi migrate shadow` starts it: moi runs alongside and only watches");
-        }
     }
     Ok(())
 }
 
-fn print_decide(out: &mut dyn Write, decide: &[String]) {
-    if decide.is_empty() {
-        return;
-    }
-    let _ = writeln!(out, "decide (also at the top of moi.toml):");
-    for line in decide {
-        let _ = writeln!(out, "  - {line}");
-    }
-}
-
-fn uninstall(cli: &Cli, purge: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     // a configuration that no longer loads must not keep moi from being removed
     let loaded = crate::config::load(host.as_ref(), &cli.paths()).ok();
     let config = loaded.as_ref().map(|l| &l.config);
     let state = StateDir::new(config.map_or_else(|| PathBuf::from("/var/lib/moi"), |c| PathBuf::from(&c.state.dir)));
-    if purge {
-        // history, archives and bindings cannot be brought back: the one who asks must mean this server
+    let mut done = crate::init::uninstall(host.as_ref(), config);
+    let config_dir = cli.paths().config.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let mut kept = vec![format!("{config_dir} (your configuration and secrets)")];
+    if host.exists(state.root()) {
+        // history, archive and bindings cannot be brought back: the one who answers must mean this
+        // server, and without a terminal nobody answers
         let name = config.map_or_else(|| crate::host::short_hostname(host.as_ref()), |c| c.server.name.clone());
         let prompt = format!(
-            "This deletes {} for good: the server's recorded history, the archive of everything moi replaced, and moi.db.\nType the server's name ({name}) to go on: ",
+            "Also delete moi's history and archive in {}? Type the server's name ({name}), or Enter to keep them: ",
             state.root().display()
         );
         let answer = host.ask(&prompt, std::time::Duration::from_secs(120)).ok().flatten();
-        if answer.as_deref() != Some(name.as_str()) {
-            return Err(Error::Usage("not confirmed: nothing was removed".to_string()));
+        if answer.as_deref().map(str::trim) == Some(name.as_str()) {
+            crate::init::remove_tree(host.as_ref(), state.root())
+                .map_err(|e| Error::host(format!("cannot delete {}", state.root().display()), e))?;
+            done.push(format!("deleted {}", state.root().display()));
+        } else {
+            kept.push(format!("{} (history and archive)", state.root().display()));
         }
-    }
-    let mut done = crate::init::uninstall(host.as_ref(), config);
-    if purge && host.exists(state.root()) {
-        crate::init::remove_tree(host.as_ref(), state.root())
-            .map_err(|e| Error::host(format!("cannot delete {}", state.root().display()), e))?;
-        done.push(format!("deleted {}", state.root().display()));
-    }
-    let config_dir = cli.paths().config.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    let mut kept = vec![format!("{config_dir} (your configuration and secrets)")];
-    if !purge && host.exists(state.root()) {
-        kept.push(format!("{} (history and archive; `moi uninstall --purge` deletes them)", state.root().display()));
     }
     if cli.json {
         print_json(out, &json!({ "ok": true, "removed": done, "kept": kept }));
@@ -2375,213 +2202,6 @@ fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Wri
         print_json(out, &json!({ "ok": true, "dry_run": args.dry_run, "warnings": warnings, "log": lines }));
     } else {
         restore::restore(&host, bundle, &options, out)?;
-    }
-    Ok(())
-}
-
-fn migrate_plan(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
-    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    // the plan is read off the last snapshot: what calls what, which script pushes where
-    if !host.exists(&state.snapshot()) {
-        return Err(Error::Usage(
-            "no snapshot yet: run `moi snapshot` first — the plan is made from what it records".to_string(),
-        ));
-    }
-    let mut plan = crate::migrate::plan(host.as_ref(), &loaded.config, &state);
-    if host.exists(&state.db()) {
-        plan = crate::migrate::under_way(plan, &state.open_db(host.as_ref())?);
-    }
-    if cli.json {
-        print_json(out, &json!({ "ok": true, "items": plan.items, "untouched": plan.untouched }));
-    } else {
-        let _ = write!(out, "{}", loaded.masker.mask(&crate::migrate::render(&plan)));
-    }
-    Ok(())
-}
-
-fn migrate_shadow(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::migrate::{self, shadow};
-    // first, because a configuration that refers to a secret nobody has entered yet does not load
-    let secrets = shadow::import_secrets(host.as_ref(), &cli.paths())?;
-    if !cli.json {
-        crate::secret::ask_for_missing(host.as_ref(), &cli.paths())?;
-    }
-    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
-    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    if !host.exists(&state.snapshot()) {
-        return Err(Error::Usage(
-            "no snapshot yet: run `moi snapshot` first — the plan is made from what it records".to_string(),
-        ));
-    }
-    let db = state.open_db(host.as_ref())?;
-    let plan = migrate::under_way(migrate::plan(host.as_ref(), &loaded.config, &state), &db);
-    if plan.items.is_empty() {
-        let _ =
-            writeln!(out, "nothing to migrate: no legacy script, cron job or unit does what moi is configured to do");
-        return Ok(());
-    }
-    shadow::start(&db, &plan.items);
-    let imported = shadow::import(host.as_ref(), &loaded.config, &db, &plan.items)?;
-    let switched = shadow::switched(&db);
-    let held: Vec<&str> =
-        plan.items.iter().map(|i| i.name.as_str()).filter(|n| !switched.iter().any(|s| s == n)).collect();
-    let daemon = host.exists(Path::new(crate::daemon::SOCKET));
-    if cli.json {
-        print_json(
-            out,
-            &json!({ "ok": true, "held": held, "switched": switched, "imported": imported, "secrets": secrets, "daemon": daemon }),
-        );
-        return Ok(());
-    }
-    let _ = writeln!(out, "shadow: the legacy setup keeps doing these, moi runs alongside and only watches");
-    for name in &held {
-        let _ = writeln!(out, "  held      {name}");
-    }
-    for name in &switched {
-        let _ = writeln!(out, "  switched  {name}");
-    }
-    if !secrets.is_empty() {
-        let _ = writeln!(
-            out,
-            "secrets taken from the legacy scripts into {}: {}",
-            cli.paths().secrets.display(),
-            secrets.join(", ")
-        );
-    }
-    for line in &imported {
-        let _ = writeln!(out, "imported  {line}");
-    }
-    if !daemon {
-        let _ =
-            writeln!(out, "the daemon is not running: `systemctl start moi` — without it there is nothing to compare");
-    }
-    let _ = writeln!(out, "next: let both run for an hour, then `moi migrate compare`");
-    Ok(())
-}
-
-fn migrate_compare(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::migrate::compare;
-    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
-    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    let db = state.open_db(host.as_ref())?;
-    let docker = crate::docker::Docker::new(Arc::clone(&host));
-    let all = compare::compare(host.as_ref(), &loaded.config, &state, &db, &docker);
-    if cli.json {
-        print_json(out, &json!({ "ok": true, "checks": all }));
-    } else {
-        let _ = write!(out, "{}", loaded.masker.mask(&compare::render(&all)));
-    }
-    if all.iter().any(|c| c.count(compare::Verdict::Different) > 0) { Err(Error::ProblemsFound) } else { Ok(()) }
-}
-
-/// What the three commands that change the legacy setup need: configuration, state, database, plan.
-fn migration(
-    cli: &Cli,
-    host: &Arc<dyn Host>,
-) -> Result<(crate::config::Loaded, StateDir, crate::state::db::Db, crate::migrate::Plan), Error> {
-    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
-    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    if !host.exists(&state.snapshot()) {
-        return Err(Error::Usage(
-            "no snapshot yet: run `moi snapshot` first — the plan is made from what it records".to_string(),
-        ));
-    }
-    let db = state.open_db(host.as_ref())?;
-    let plan = crate::migrate::under_way(crate::migrate::plan(host.as_ref(), &loaded.config, &state), &db);
-    Ok((loaded, state, db, plan))
-}
-
-fn migrate_switch(
-    cli: &Cli,
-    only: &[String],
-    force: bool,
-    host: Arc<dyn Host>,
-    out: &mut dyn Write,
-) -> Result<(), Error> {
-    use crate::migrate::switch;
-    let (loaded, state, db, plan) = migration(cli, &host)?;
-    let cx = switch::Cx { host: &host, config: &loaded.config, state: &state, db: &db };
-    let (lines, refused) = switch::switch(&cx, &plan, only, force)?;
-    let held: Vec<String> =
-        plan.items.iter().map(|i| i.name.clone()).filter(|n| crate::migrate::shadow::held(&db, n)).collect();
-    if cli.json {
-        print_json(out, &json!({ "ok": !refused, "items": lines, "held": held }));
-    } else {
-        for line in &lines {
-            let _ = writeln!(out, "{}", loaded.masker.mask(line));
-        }
-        if held.is_empty() {
-            let _ = writeln!(
-                out,
-                "everything is moi's now. `moi migrate rollback` takes it back; `moi migrate finish` removes the legacy files after a week"
-            );
-        } else {
-            let _ = writeln!(out, "still with the legacy setup: {}", held.join(", "));
-        }
-    }
-    if refused { Err(Error::ProblemsFound) } else { Ok(()) }
-}
-
-fn migrate_rollback(cli: &Cli, only: &[String], host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::migrate::switch;
-    let (loaded, state, db, plan) = migration(cli, &host)?;
-    let cx = switch::Cx { host: &host, config: &loaded.config, state: &state, db: &db };
-    let lines = switch::rollback(&cx, &plan, only)?;
-    if cli.json {
-        print_json(out, &json!({ "ok": true, "items": lines }));
-    } else {
-        for line in &lines {
-            let _ = writeln!(out, "{line}");
-        }
-    }
-    Ok(())
-}
-
-fn migrate_finish(cli: &Cli, now: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::migrate::switch;
-    let (loaded, state, db, plan) = migration(cli, &host)?;
-    let cx = switch::Cx { host: &host, config: &loaded.config, state: &state, db: &db };
-    let mut lines = switch::finish(&cx, &plan, now)?;
-    // the record of the server follows what was just removed
-    let config = Arc::new(loaded.config.clone());
-    match crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker) {
-        Ok(_) => lines.push("snapshot taken: the legacy setup is out of the server's description".to_string()),
-        Err(e) => lines.push(format!("the snapshot afterwards failed ({e}): run `moi snapshot`")),
-    }
-    // and nothing must be missing in Kuma because of it
-    if loaded.config.monitors.kuma.enabled {
-        let docker = crate::docker::Docker::new(Arc::clone(&host));
-        let plan = crate::monitors::local_inventory(host.as_ref(), &loaded.config, &docker).and_then(|inventory| {
-            crate::monitors::plan_for(
-                host.as_ref(),
-                &loaded.config,
-                &docker,
-                &state,
-                &db,
-                &inventory,
-                crate::monitors::Options::default(),
-            )
-        });
-        match plan {
-            Ok(plan) => {
-                let create = plan.steps.iter().filter(|s| s.action == crate::monitors::Action::Create).count();
-                lines.push(if create == 0 {
-                    "monitors: every check reports to the monitor it had".to_string()
-                } else {
-                    format!("monitors: {create} would be created — look at `moi monitors sync --dry-run`")
-                });
-            }
-            Err(e) => lines.push(format!("monitors could not be looked at ({e})")),
-        }
-        lines.extend(crate::monitors::orphan_report(&host, &loaded.config, &state, &db));
-    }
-    if cli.json {
-        print_json(out, &json!({ "ok": true, "done": lines }));
-    } else {
-        for line in &lines {
-            let _ = writeln!(out, "{line}");
-        }
     }
     Ok(())
 }

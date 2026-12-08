@@ -119,7 +119,7 @@ printf '[secrets]\nrestic_password = "fake-e2e-repository-password"\n' > /etc/mo
 RESTIC_PASSWORD=fake-e2e-repository-password restic -r /srv/repo init
 
 moi config check > /dev/null
-moi init --non-interactive | tee /root/init.txt
+moi init --yes | tee /root/init.txt
 grep -q "moi.service installed and started" /root/init.txt
 grep -q 'name = "e2e"' /etc/moi/moi.toml   # the configuration that was there is untouched
 systemctl is-active moi.service

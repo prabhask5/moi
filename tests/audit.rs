@@ -286,7 +286,7 @@ fn a_container_without_restart_policy_is_a_gap_unless_something_starts_its_stack
         "container **dozzle** has no restart policy, but its stack `/opt/services/dozzle` is started at boot by moi"
     ));
 
-    // without moi's boot tasks, the legacy units still do it: yams.service for /opt/yams, homelab-up.sh for /opt/services/*
+    // without moi's boot tasks, the owner's units still do it: yams.service for /opt/yams, homelab-up.sh for /opt/services/*
     s.config(|t| t.replace("compose_up = [\"/opt/services/**\", \"/opt/yams\"]\n", ""));
     let audit = s.audit();
     assert!(
@@ -535,7 +535,7 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
 
 #[test]
 fn moi_s_own_monitors_are_not_said_to_have_no_pusher() {
-    // once the legacy resource check is gone, moi's daemon is what pushes "Server Resources"
+    // once the script that pushed it is gone, moi's daemon is what pushes "Server Resources"
     let s = server("audit-own-monitors");
     s.host.write(Path::new("/opt/scripts/resource-check.sh"), b"#!/bin/sh\n", 0o755).unwrap();
     let reviews = texts(&s.audit(), "monitoring", Level::Review);

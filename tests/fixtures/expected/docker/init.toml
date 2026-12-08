@@ -1,0 +1,35 @@
+# moi.toml — written by `moi init` from what it found on this server.
+# Every section is optional: delete what you do not want, `moi config check` validates the rest.
+# All keys with their defaults: examples/moi.toml in the moi repository.
+
+[server]
+name = "dockerhost"
+
+# ------------------------------------------------------------------ checks
+[checks.resources]
+
+[checks.storage]
+mounts = ["/"]
+
+# Containers and swarm services are checked as they are. What "healthy" means for an app is yours to
+# say: the probes come from what runs here — adjust them, or uncomment the ones you want.
+[checks.services]
+timeout = "4m"        # a heal rule waits up to 2m for a container to be healthy
+http = [
+  # { name = "web", target = "web", path = "8080/" },
+]
+exec = [
+  # { name = "db", container = "db", cmd = "pg_isready -q" },
+]
+
+[[heal]]        # sidecar shares web's network: restarted after it
+name = "web-stack"
+when = { failing = ["sidecar", "web"] }
+action = { restart = ["web"], wait_healthy = { container = "web", timeout = "2m" }, then_restart = ["sidecar"] }
+cooldown = "30m"
+
+# ------------------------------------------------------------------ boot
+[boot]
+compose_up = [        # the compose projects running now
+  "/opt/shop",
+]

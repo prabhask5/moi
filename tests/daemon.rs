@@ -202,12 +202,6 @@ fn every_scheduled_check_is_pushed_once_and_a_manual_check_changes_nothing() {
     assert_eq!(ran[0].1.message, "OK: CPU 95%, RAM 38%, swap 2%, CPU 48C");
     assert_eq!(Memory::load(&s.db(), "resources").unwrap().sustained["cpu"], 1);
     assert_eq!(pushes.lock().unwrap().len(), 4);
-
-    // shadow mode (migration): checks run and are recorded, nothing is pushed
-    s.edit_config(|t| t.replace("[monitors.kuma]", "[monitors]\nmode = \"shadow\"\n\n[monitors.kuma]"));
-    let mut shadow = s.daemon();
-    assert_eq!(shadow.tick().unwrap().len(), 3);
-    assert_eq!(pushes.lock().unwrap().len(), 4);
 }
 
 #[test]

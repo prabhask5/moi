@@ -41,7 +41,6 @@ use serde::Serialize;
 
 pub use collect::{Collector, Ctx, Output, Walk, run_tool, walk_files, wildcard};
 pub use firewall::stable_rules;
-pub(crate) use monitoring::endpoints;
 pub(crate) use storage::of_a_running_instance;
 pub use storage::{Mount, mounts};
 pub use view::{CronJob, View, parse_crontab};

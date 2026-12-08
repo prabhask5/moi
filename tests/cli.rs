@@ -30,7 +30,6 @@ fn help_lists_every_command() {
         "verify",
         "recovery-card",
         "firewall",
-        "migrate",
         "config",
         "secret",
         "status",
@@ -227,13 +226,13 @@ fn config_path_prints_both_files() {
 
 #[test]
 fn json_errors_cover_usage_errors_too() {
-    let out = moi_on_fixture(&["migrate", "finish", "--json"], &[]);
+    let out = moi_on_fixture(&["check", "nope", "--json"], &[]);
     assert_eq!(out.status.code(), Some(2));
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(v["ok"], false);
     assert_eq!(v["error"]["kind"], "usage");
     assert_eq!(v["error"]["exit_code"], 2);
-    assert!(text(&out.stderr).contains("run `moi snapshot` first"));
+    assert!(text(&out.stderr).contains("no such check: nope"), "{}", text(&out.stderr));
 }
 
 #[test]
