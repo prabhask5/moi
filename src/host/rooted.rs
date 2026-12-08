@@ -134,8 +134,14 @@ pub(crate) fn dir_names(real: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// Write via a temp file in the same directory and rename over the target.
+/// Write via a temp file in the same directory and rename over the target. A file that is there
+/// keeps its owner and group: the new one is given them before the rename. *Why:* the rename
+/// leaves a file owned by whoever wrote it (root), and `moi devbox password` turned devbox's
+/// `/etc/devbox/secrets.toml` from the gateway's into root's that way, so the gateway could no
+/// longer read it (cestmoi, 2026-12-07).
 pub(crate) fn write_atomic(real: &Path, data: &[u8], mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let owner = fs::metadata(real).ok().map(|md| (md.uid(), md.gid()));
     let dir = real.parent().ok_or_else(|| invalid(format!("no parent directory: {}", real.display())))?;
     let name = real.file_name().ok_or_else(|| invalid(format!("not a file path: {}", real.display())))?;
     let mut tmp_name = OsString::from(".");
@@ -148,6 +154,12 @@ pub(crate) fn write_atomic(real: &Path, data: &[u8], mode: u32) -> io::Result<()
         f.set_permissions(fs::Permissions::from_mode(mode))?;
         f.write_all(data)?;
         f.sync_all()?;
+        if let Some((uid, gid)) = owner {
+            let md = f.metadata()?;
+            if (md.uid(), md.gid()) != (uid, gid) {
+                std::os::unix::fs::fchown(&f, Some(uid), Some(gid))?;
+            }
+        }
         fs::rename(&tmp, real)
     })();
     if result.is_err() {

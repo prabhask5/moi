@@ -217,6 +217,29 @@ fn real_host_with_root_prefix_stays_inside_it() {
 }
 
 #[test]
+fn real_host_writes_keep_a_file_s_owner() {
+    // a write is a rename over the file, which would leave it root's: devbox's gateway lost its
+    // secrets.toml that way. Another owner can only be set up as root (as in the container CI runs
+    // its integration stage in); as anyone else the file is theirs, and stays theirs.
+    use std::os::unix::fs::MetadataExt;
+    let root = common::scratch("host-real-owner");
+    std::fs::create_dir_all(root.join("etc/devbox")).unwrap();
+    let file = root.join("etc/devbox/secrets.toml");
+    std::fs::write(&file, "old\n").unwrap();
+    let mine = std::fs::metadata(&file).unwrap();
+    let wanted = if std::os::unix::fs::chown(&file, Some(4242), Some(4243)).is_ok() {
+        (4242, 4243)
+    } else {
+        (mine.uid(), mine.gid())
+    };
+    let h = RealHost::with_root(&root);
+    h.write(Path::new("/etc/devbox/secrets.toml"), b"new\n", 0o600).unwrap();
+    let md = std::fs::metadata(&file).unwrap();
+    assert_eq!((md.uid(), md.gid(), md.mode() & 0o777), (wanted.0, wanted.1, 0o600));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "new\n");
+}
+
+#[test]
 fn real_host_with_root_prefix_refuses_to_run_commands_or_log() {
     let h = RealHost::with_root(&common::scratch("host-real-norun"));
     assert_eq!(h.run(&Cmd::new("true")).unwrap_err().kind(), ErrorKind::Unsupported);
