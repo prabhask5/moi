@@ -43,12 +43,6 @@
       "title": "There is room on disk for its memory"
     },
     {
-      "detail": "0 (0.0 GiB), none scheduled",
-      "id": "snapshots",
-      "result": "ok",
-      "title": "Its snapshots"
-    },
-    {
       "detail": "moi: allow tcp 2222 from anywhere, tcp 172.18.0.1:8080 from 172.18.0.0/16 in /etc/moi/firewall/rules4.txt, applied with `moi firewall apply`",
       "id": "firewall",
       "result": "ok",

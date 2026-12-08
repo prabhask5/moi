@@ -677,12 +677,12 @@ pub(super) fn devbox(run: &mut Run<'_>) {
         .look(&["incus", "list", "-c", "n", "-f", "csv"])
         .is_some_and(|o| o.status == 0 && o.stdout_str().lines().any(|l| l.trim() == instance));
     run.info(&if exists {
-        format!("the instance {instance} exists: adopted, its disk and data kept")
+        format!("the instance {instance} exists: its disk and data are kept")
     } else {
         format!("the instance {instance} does not exist: rebuilt from /etc/devbox (its disk was never backed up)")
     });
     let state = StateDir::new(loaded.config.state.dir.clone());
-    match crate::devbox::rebuild(run.host, &loaded.config, &state, exists, run.dry()) {
+    match crate::devbox::rebuild(run.host, &loaded.config, &state, run.dry()) {
         Ok((text, health)) => {
             for line in text.lines() {
                 run.say(&format!("    {line}"));

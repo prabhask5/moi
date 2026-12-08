@@ -137,7 +137,7 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum DevboxCommand {
-    /// Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors
+    /// Set up the VM, the gateway, routing, the firewall rules and the monitors
     Up(Box<DevboxUpArgs>),
     /// Undo routing, firewall and config changes, restoring what was there
     Down {
@@ -278,9 +278,6 @@ pub struct DevboxUpArgs {
     /// The Incus instance [default: devbox]
     #[arg(long, value_name = "NAME")]
     pub instance: Option<String>,
-    /// Use an instance that exists already; its disk and data are kept
-    #[arg(long)]
-    pub adopt: bool,
     /// vCPUs of a new VM [default: 3]
     #[arg(long)]
     pub cpu: Option<u32>,
@@ -345,15 +342,12 @@ pub struct DevboxUpArgs {
     /// The release to install, on this host when it has none and in the VM [default: the newest final release]
     #[arg(long, value_name = "TAG")]
     pub release: Option<String>,
+    /// The port SSH to the VM is reached on [default: the one set, 2222 at first]
+    #[arg(long, value_name = "PORT")]
+    pub ssh_port: Option<u16>,
     /// Stop when devbox is not installed on this host, instead of installing a release
     #[arg(long)]
     pub no_install: bool,
-    /// Do not snapshot an existing VM before changing it
-    #[arg(long)]
-    pub no_snapshot: bool,
-    /// Leave an adopted VM's scheduled Incus snapshots as they are
-    #[arg(long)]
-    pub keep_snapshot_schedule: bool,
     /// Show what would change and change nothing
     #[arg(long)]
     pub dry_run: bool,
@@ -2704,7 +2698,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 code_host: args.code_host.clone(),
                 ssh_host: args.ssh_host.clone(),
                 instance: args.instance.clone(),
-                adopt: args.adopt,
                 cpu: args.cpu,
                 memory: args.memory.clone(),
                 disk: args.disk.clone(),
@@ -2725,11 +2718,10 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 github_token: args.github_token_from.is_some(),
                 keep_asleep: args.keep_asleep,
                 ssh_keys: args.ssh_keys.clone(),
+                ssh_port: args.ssh_port,
                 binaries: args.binaries.clone(),
                 release: args.release.clone(),
                 no_install: args.no_install,
-                no_snapshot: args.no_snapshot,
-                keep_snapshot_schedule: args.keep_snapshot_schedule,
                 ..UpOptions::default()
             };
             let flags = devbox_core::commands::UpFlags {

@@ -1044,13 +1044,11 @@ none\:"Route the hosts yourself"))' \
 '--wake-password-file=[A file with the password that wakes the VM]:FILE:_files' \
 '--binaries=[A directory with devbox built for the VM, instead of a release]:DIR:_files' \
 '--release=[The release to install, on this host when it has none and in the VM \[default\: the newest final release\]]:TAG:_default' \
+'--ssh-port=[The port SSH to the VM is reached on \[default\: the one set, 2222 at first\]]:PORT:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--adopt[Use an instance that exists already; its disk and data are kept]' \
 '--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
-'--no-snapshot[Do not snapshot an existing VM before changing it]' \
-'--keep-snapshot-schedule[Leave an adopted VM'\''s scheduled Incus snapshots as they are]' \
 '--dry-run[Show what would change and change nothing]' \
 '--yes[Do not ask before applying (never supplies a password)]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -2152,7 +2150,7 @@ _moi__subcmd__daemon_commands() {
 (( $+functions[_moi__subcmd__devbox_commands] )) ||
 _moi__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
+'up:Set up the VM, the gateway, routing, the firewall rules and the monitors' \
 'down:Undo routing, firewall and config changes, restoring what was there' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
@@ -2177,7 +2175,7 @@ _moi__subcmd__devbox__subcmd__down_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__help_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
+'up:Set up the VM, the gateway, routing, the firewall rules and the monitors' \
 'down:Undo routing, firewall and config changes, restoring what was there' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
@@ -2641,7 +2639,7 @@ _moi__subcmd__help__subcmd__daemon_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__devbox_commands] )) ||
 _moi__subcmd__help__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
+'up:Set up the VM, the gateway, routing, the firewall rules and the monitors' \
 'down:Undo routing, firewall and config changes, restoring what was there' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \

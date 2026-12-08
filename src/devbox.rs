@@ -273,7 +273,7 @@ impl MoiFirewall {
                 .is_ok_and(|state| state == crate::firewall::State::InSync)
         };
         if existing == wanted && (!self.apply || in_force()) {
-            return Ok(Change { changed: false, summary, restore: Vec::new() });
+            return Ok(Change { changed: false, summary });
         }
         if apply && !self.apply {
             if let Some(dir) = file.parent() {
@@ -296,7 +296,7 @@ impl MoiFirewall {
             }
         }
         // nothing to restore from: `down` calls `remove`
-        Ok(Change { changed: true, summary, restore: Vec::new() })
+        Ok(Change { changed: true, summary })
     }
 
     fn summary(&self, rule: &Rule) -> String {
@@ -627,13 +627,12 @@ pub fn status_value(host: &dyn Host) -> Option<serde_json::Value> {
 }
 
 /// What a rebuild does (ARCHITECTURE.md § devbox): `up` from the restored `/etc/devbox`, with no question asked
-/// — the configuration says what the VM is, the secrets hold the password hashes. `adopt` when the
-/// instance is there already. Returns devbox's own account of it, and its health afterwards.
+/// — the configuration says what the VM is, the secrets hold the password hashes, and an
+/// instance that `devbox.toml` names is devbox's. Returns devbox's own account of it, and its health afterwards.
 pub fn rebuild(
     host: &Arc<dyn Host>,
     config: &Config,
     state: &StateDir,
-    adopt: bool,
     dry_run: bool,
 ) -> Result<(String, Option<String>), String> {
     let system = DevboxHost(host.as_ref());
@@ -641,13 +640,8 @@ pub fn rebuild(
         Arc::new(MoiFirewall { host: Arc::clone(host), config: config.clone(), state: state.clone(), apply: false })
             as Arc<dyn Manager>
     });
-    let options = UpOptions {
-        paths: Paths::from_env(&system),
-        adopt,
-        firewall_manager: manager,
-        dry_run,
-        ..UpOptions::default()
-    };
+    let options =
+        UpOptions { paths: Paths::from_env(&system), firewall_manager: manager, dry_run, ..UpOptions::default() };
     let report = setup::up(&system, &options, &mut Yes).map_err(|e| e.to_string())?;
     let text = if dry_run { render::human(&report) } else { render::outcome(&report) };
     let health = if dry_run {

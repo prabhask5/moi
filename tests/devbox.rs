@@ -239,7 +239,7 @@ fn server(test: &str) -> Server {
     fixture.set_now(UNIX_EPOCH + Duration::from_secs(1_790_000_000));
     let s = Server { host: fixture.clone(), fixture, machine };
     s.write("/home/dev/.ssh/authorized_keys", "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey dev@laptop\n# a comment\n", 0o600);
-    // the release of devbox that is installed, and what the gateway makes when it first starts
+    // the release of devbox that is installed, and the gateway's keys
     s.write("/usr/local/lib/devbox/releases/v2.0.0/devbox", "FAKE devbox binary", 0o755);
     s.write("/usr/local/lib/devbox/releases/v2.0.0/devbox-gateway", "FAKE gateway binary", 0o755);
     s.host.symlink(Path::new("releases/v2.0.0"), Path::new("/usr/local/lib/devbox/current")).unwrap();
@@ -375,6 +375,8 @@ fn up_status_and_doctor_print_what_devbox_prints() {
         text.lines()
             .filter(|l| !l.starts_with("    + moi: ") && !l.contains("left to you: allow") && !l.contains("changes."))
             .filter(|l| !l.starts_with("      moi does this for you with a Cloudflare API token"))
+            // this fixture has the gateway's keys already, with the text other tests look for
+            .filter(|l| !l.starts_with("    + make the gateway's ") && !l.contains("the gateway's own"))
             .map(|l| l.replace("firewall: none", "firewall: moi"))
             .collect()
     };
@@ -414,14 +416,18 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert_eq!(code, 0, "{text}");
     common::assert_golden(&mine("doctor.txt"), &text);
 
-    // again: nothing to do, and nothing asked but what `devbox up` asks too while there is no
-    // GitHub token (without echo; nobody answers, so it goes on without)
+    // again: nothing to do, and nothing asked but what `devbox up` asks too: which setting to
+    // change, and, while there is no GitHub token, for one (without echo; nobody answers)
     let asked = s.fixture.asked().len();
     let (code, again) = s.moi(&["devbox", "up"]);
     assert_eq!(code, 0, "{again}");
     assert!(again.contains("\nEverything is already up to date.\n"), "{again}");
     assert!(again.contains("10. Firewall\n    up to date: moi: allow tcp 2222 from anywhere"), "{again}");
-    assert_eq!(s.fixture.asked()[asked..], [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
+    let settings = "\ndevbox on this server: domain example.com · user dev · dotfiles none\n  To change one, type its name (domain, user, dotfiles). Enter goes on.\n  > ";
+    assert_eq!(
+        s.fixture.asked()[asked..],
+        [settings.to_string(), TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]
+    );
     assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
 }
 
@@ -435,13 +441,17 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     assert!(s.fixture.asked().is_empty());
 
     // asked without echo before the plan, which then stores it and gives it to the VM
+    for _ in ["user", "dotfiles", "size"] {
+        s.fixture.answer(""); // devbox's own questions: Enter keeps what it proposes
+    }
     s.fixture.answer("FAKEghpTOKENtyped0123456789");
     s.fixture.answer(""); // the DNS record is the owner's to keep
     s.fixture.answer("y");
     let (code, out) = s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
-    assert_eq!(s.fixture.asked()[2], "Apply? [y/N] ");
+    assert_eq!(s.fixture.asked()[5], "Apply? [y/N] ");
+    assert!(s.fixture.asked()[0].starts_with("\nStep 1 of 3: User in the VM\n"), "{:?}", s.fixture.asked()[0]);
     assert!(
         out.contains(
             "+ store the GitHub token you gave in /etc/devbox/github-token (mode 0600), and use it from now on"
@@ -459,15 +469,19 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     // found from then on: not asked again
     let asked = s.fixture.asked().len();
     assert_eq!(s.moi(&["devbox", "up"]).0, 0);
-    assert_eq!(s.fixture.asked()[asked..], [dns_question(NO_TOKEN_YET)], "only what is still missing");
+    let left = &s.fixture.asked()[asked..];
+    assert!(left.len() == 2 && left[0].contains("To change one, type its name"), "{left:?}");
+    assert_eq!(left[1], dns_question(NO_TOKEN_YET), "only what is still missing");
 
     // one in the environment is used as it is, and --yes never asks
     let s = server("devbox-github-token-env");
     s.fixture.set_env("GITHUB_TOKEN", "FAKEghpTOKENfromENV");
-    s.fixture.answer("");
+    for _ in ["user", "dotfiles", "size", "the DNS record"] {
+        s.fixture.answer("");
+    }
     s.fixture.answer("n");
     let (_, out) = s.moi(&["devbox", "up", "--domain", "example.com"]);
-    assert_eq!(s.fixture.asked()[..], [dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()], "{out}");
+    assert_eq!(s.fixture.asked()[3..], [dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()], "{out}");
     let s = server("devbox-github-token-yes");
     assert_eq!(s.up().0, 0);
     assert!(s.fixture.asked().is_empty());
@@ -504,40 +518,6 @@ fn the_dry_run_shows_the_release_install_the_detected_traefik_network_and_the_sn
     assert_eq!(code, 2, "{refused}");
     assert!(refused.contains("and --no-install says not to install it"), "{refused}");
     assert!(!s.host.exists(Path::new("/usr/local/lib/devbox/current")), "a dry run installs nothing");
-
-    // an existing VM with scheduled snapshots: one snapshot to go back to, the schedule stopped
-    let s = server("devbox-plan-snapshots");
-    s.machine.incus(|incus| {
-        incus.instances.insert(
-            "devbox".to_owned(),
-            FakeInstance::stopped().config("snapshots.schedule", "@daily").snapshot(
-                "snap0",
-                "2026-09-20T03:00:00Z",
-                1 << 30,
-            ),
-        );
-    });
-    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--adopt", "--dry-run"]);
-    assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains("\n 2. Snapshots\n    + snapshot devbox as devbox-before-up-20260921-"), "{plan}");
-    assert!(plan.contains("`incus snapshot restore devbox devbox-before-up-20260921-"), "{plan}");
-    assert!(plan.contains("    ~ stop the schedule @daily; 1 existing scheduled snapshots (1.0 GiB) kept\n"), "{plan}");
-    assert!(plan.contains("for s in snap0; do incus snapshot delete devbox \"$s\"; done"), "{plan}");
-    let (_, plan) = s.moi(&[
-        "devbox",
-        "up",
-        "--domain",
-        "example.com",
-        "--adopt",
-        "--no-snapshot",
-        "--keep-snapshot-schedule",
-        "--dry-run",
-    ]);
-    assert!(!plan.contains("Snapshots") && !plan.contains("devbox-before-up-"), "{plan}");
-    let (_, plan) =
-        s.moi(&["devbox", "up", "--domain", "example.com", "--adopt", "--keep-snapshot-schedule", "--dry-run"]);
-    assert!(plan.contains("+ snapshot devbox as devbox-before-up-") && !plan.contains("stop the schedule"), "{plan}");
-    assert!(s.machine.incus(|incus| incus.instances["devbox"].snapshots.len() == 1), "a dry run takes none");
 }
 
 #[test]
@@ -1377,25 +1357,25 @@ fn a_rebuild_recreates_the_vm_from_the_restored_configuration_without_a_question
 }
 
 #[test]
-fn a_vm_that_exists_is_adopted_not_recreated() {
+fn a_vm_that_is_not_devbox_s_is_set_aside_and_one_the_config_names_is_used() {
     use devbox_core::fake::FakeInstance;
-    let s = server("devbox-adopt");
-    // cestmoi's own situation: the instance `devbox` is in Incus already
+    let s = server("devbox-set-aside");
+    // an instance called `devbox` that devbox did not make
     s.machine.incus(|incus| {
         incus.instances.insert("devbox".to_owned(), FakeInstance::stopped());
     });
-    // without being told, devbox does not take over an instance it did not create
-    let (code, refused) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
-    assert_eq!(code, 2, "{refused}");
-    assert!(refused.contains("--adopt"), "{refused}");
-    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--adopt", "--dry-run"]);
+    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    common::assert_golden(&mine("plan-adopt.txt"), &plan);
-    // every flag an adoption is given: the user in the VM, the dotfiles, a release by name
+    common::assert_golden(&mine("plan-set-aside.txt"), &plan);
+    assert!(plan.contains("kept as devbox-old") && plan.contains("+ create devbox"), "{plan}");
+    assert!(
+        plan.contains("/etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)"),
+        "{plan}"
+    );
+    // every flag a set-up is given: the user in the VM, the dotfiles, a release by name
     let (code, named) = s.moi(&[
         "devbox",
         "up",
-        "--adopt",
         "--instance",
         "devbox",
         "--domain",
@@ -1410,11 +1390,15 @@ fn a_vm_that_exists_is_adopted_not_recreated() {
     ]);
     assert_eq!(code, 0, "{named}");
     assert!(named.contains("v1.0.0-rc.3") && named.contains("git@github.com:example/dotfiles"), "{named}");
-    assert!(plan.contains(" 5. Incus instance\n") && !plan.contains("+ create devbox"), "{plan}");
-    assert!(
-        plan.contains("/etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)"),
-        "{plan}"
+    // the one devbox.toml names is devbox's: used, never set aside and never made again
+    s.write(
+        "/etc/devbox/devbox.toml",
+        "version = 1\ninstance = \"devbox\"\ndomain = \"example.com\"\n[vm]\naddress = \"10.77.0.10\"\n",
+        0o644,
     );
+    let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert!(!plan.contains("devbox-old") && !plan.contains("+ create devbox"), "{plan}");
 }
 
 // ---------------------------------------------------------------------------------------------- DNS
@@ -1563,7 +1547,8 @@ fn up_asks_for_a_cloudflare_token_where_it_needs_one_and_keeps_the_one_that_work
     let secrets = s.read("/etc/moi/secrets.toml");
     let token_line = format!("cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN);
     s.write("/etc/moi/secrets.toml", &secrets.replace(&token_line, ""), 0o600);
-    for answer in ["", "FAKE-wrong", cloudflare::API_TOKEN, "y"] {
+    // Enter at devbox's own three questions (user, dotfiles, size) and at the GitHub token
+    for answer in ["", "", "", "", "FAKE-wrong", cloudflare::API_TOKEN, "y"] {
         s.fixture.answer(answer);
     }
     let (code, out) = s.moi(&up);
