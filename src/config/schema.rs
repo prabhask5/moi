@@ -367,14 +367,12 @@ pub struct CheckCommon {
     pub enabled: bool,
     pub interval: Dur,
     pub timeout: Dur,
-    /// Uptime Kuma push monitor to adopt or create.
+    /// Uptime Kuma push monitor to bind by name or create.
     pub monitor: Option<String>,
-    /// `SYSLOG_IDENTIFIER` of the check's journal entries.
-    pub journal_tag: String,
 }
 
 impl CheckCommon {
-    fn read(t: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>, name: &str, interval: Dur, used: &mut MonitorNames) -> Self {
+    fn read(t: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
         let interval = t.dur_or(cx, "interval", interval);
         Self {
             enabled: t.bool_or(cx, "enabled", t.present()),
@@ -382,7 +380,6 @@ impl CheckCommon {
             // a check must be done well before its next run
             timeout: t.dur_or(cx, "timeout", Dur::from_secs((interval.as_secs() / 2).clamp(1, 240))),
             monitor: used.read(t, cx, "monitor"),
-            journal_tag: t.string_or(cx, "journal_tag", &format!("moi-check-{name}")),
         }
     }
 }
@@ -428,7 +425,7 @@ impl Checks {
                 c.missing(cx, "run");
             }
             let run = c.path_opt(cx, "run").unwrap_or_default();
-            let common = CheckCommon::read(&mut c, cx, &name, default_interval, used);
+            let common = CheckCommon::read(&mut c, cx, default_interval, used);
             c.finish(cx);
             custom.push(CustomCheck { name, run, common });
         }
@@ -457,7 +454,7 @@ pub struct ResourcesCheck {
 impl ResourcesCheck {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
         let this = Self {
-            common: CheckCommon::read(&mut t, cx, "resources", interval, used),
+            common: CheckCommon::read(&mut t, cx, interval, used),
             cpu_limit: t.percent_or(cx, "cpu_limit", 90),
             mem_limit: t.percent_or(cx, "mem_limit", 90),
             swap_limit: t.percent_or(cx, "swap_limit", 80),
@@ -523,7 +520,7 @@ pub struct Disk {
 
 impl StorageCheck {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
-        let common = CheckCommon::read(&mut t, cx, "storage", interval, used);
+        let common = CheckCommon::read(&mut t, cx, interval, used);
         let disks = match t.auto_or_tables(cx, "disks") {
             None => AutoOr::Auto,
             Some(tables) => AutoOr::List(
@@ -606,7 +603,7 @@ pub struct ExecCheck {
 
 impl ServicesCheck {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
-        let common = CheckCommon::read(&mut t, cx, "services", interval, used);
+        let common = CheckCommon::read(&mut t, cx, interval, used);
         let mut names: Vec<(String, String)> = Vec::new();
         let mut unique = |cx: &mut Ctx<'_>, item: &Tbl<'_, '_>, name: &str| {
             if let Some((_, first)) = names.iter().find(|(n, _)| !n.is_empty() && n == name) {
@@ -697,7 +694,6 @@ pub struct EdgeCheck {
     /// `2xx`-style classes or exact codes.
     pub ok_status: Vec<String>,
     pub public_retry_after: Dur,
-    pub public_log: String,
     pub proxy_error_window: Dur,
     /// Text that must appear in `iptables -S DOCKER-USER`.
     pub firewall_required: Vec<String>,
@@ -737,7 +733,6 @@ impl EdgeCheck {
                 }
             }),
             public_retry_after: t.dur_or(cx, "public_retry_after", Dur::from_secs(3)),
-            public_log: t.path_or(cx, "public_log", "/var/log/moi/public-probes.log"),
             proxy_error_window: t.dur_or(cx, "proxy_error_window", Dur::from_secs(300)),
             firewall_required: t.strings_or(cx, "firewall_required", &[]),
         };
@@ -1032,8 +1027,6 @@ pub struct Backup {
     pub volumes: AutoOr<String>,
     /// Image substring → dump user.
     pub special_users: BTreeMap<String, String>,
-    /// Legacy-format log lines are also appended here.
-    pub log_file: Option<String>,
     /// When the restore drill runs (`OnCalendar` syntax); unset: only by hand.
     pub drill: Option<String>,
     pub offsite: Offsite,
@@ -1057,7 +1050,6 @@ impl Backup {
             databases: t.auto_or_list(cx, "databases", |_| Ok(())),
             volumes: t.auto_or_list(cx, "volumes", |_| Ok(())),
             special_users: t.string_map(cx, "special_users").into_iter().map(|(k, v, _)| (k.value, v.value)).collect(),
-            log_file: t.path_opt(cx, "log_file"),
             drill: t.checked(cx, "drill", schedule),
             offsite: Offsite::read(t.table(cx, "offsite"), cx),
         };

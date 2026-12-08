@@ -39,7 +39,7 @@ pub type CommandHook = Arc<dyn Fn() + Send + Sync>;
 
 pub struct FixtureHost {
     dir: PathBuf,
-    /// A case directory layered over `dir` (a parity case): same layout, every part optional.
+    /// A case directory layered over `dir` (a check case): same layout, every part optional.
     case: Option<PathBuf>,
     base: PathBuf,
     overlay: Option<PathBuf>,

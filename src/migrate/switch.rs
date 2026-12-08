@@ -221,7 +221,7 @@ fn switch_item(cx: &Cx<'_>, item: &Item) -> Result<String, String> {
     let fresh = shadow::import(host, cx.config, cx.db, std::slice::from_ref(item)).map_err(|e| e.to_string())?;
     let mut took = Vec::new();
     let owner = format!("check:{}", item.name);
-    if let Some(feeder) = crate::monitors::feeders(host, cx.config, cx.state).into_iter().find(|f| f.owner == owner) {
+    if let Some(feeder) = crate::migrate::feeders(host, cx.config, cx.state).into_iter().find(|f| f.owner == owner) {
         // the same monitor, by the token the script pushed to: nothing is created, nothing renamed
         let bound = crate::monitors::bindings(cx.db).map_err(|e| e.to_string())?.into_iter().any(|b| b.owner == owner);
         if !bound {

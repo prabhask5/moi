@@ -2,9 +2,9 @@
 //!
 //! devbox leaves this record to the owner ("a DNS record … DNS only; keep it current with DDNS"). With
 //! a Cloudflare API token that may edit DNS, moi owns that one record instead: `moi devbox up` creates
-//! or adopts it, the daemon's `devbox:dns` job keeps it pointing at the public address, `moi devbox
-//! down` takes it away again or puts back the record it adopted. moi edits only records that carry
-//! [`COMMENT`]; one of somebody else's that says something else is a STOP until `--adopt-dns`.
+//! it, or makes an address record that is there moi's (the plan shows it, and agreeing to the plan
+//! is the approval), the daemon's `devbox:dns` job keeps it pointing at the public address, `moi
+//! devbox down` deletes it. The daemon edits only records that carry [`COMMENT`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,7 +19,7 @@ use crate::state::db::Db;
 
 /// The comment on every record moi keeps for devbox; the only records it ever changes.
 pub const COMMENT: &str = "managed by moi (devbox)";
-/// Where in `moi.db` the records moi keeps are written down, with what an adopted one was before.
+/// Where in `moi.db` the records moi keeps are written down.
 const SETTING: &str = "devbox.dns";
 /// How often the daemon looks at the public address.
 pub const EVERY: Duration = Duration::from_secs(600);
@@ -37,9 +37,6 @@ pub struct KeptRecord {
     pub id: String,
     /// `A` or `AAAA`.
     pub kind: String,
-    /// Made by moi: `down` deletes it. Otherwise it was adopted, and `before` is what it was.
-    pub created: bool,
-    pub before: Option<Value>,
 }
 
 pub fn kept(db: &Db) -> Option<Kept> {
@@ -112,13 +109,11 @@ pub enum Change {
         kind: String,
         content: String,
     },
-    /// Point a record at `content`, DNS only, with moi's comment. `adopted` keeps what it was before.
+    /// Point a record at `content`, DNS only, with moi's comment.
     Patch {
         id: String,
         kind: String,
         content: String,
-        before: Value,
-        adopted: bool,
     },
 }
 
@@ -194,7 +189,7 @@ pub fn ddns_containers(host: &Arc<dyn Host>, name: &str) -> Vec<String> {
 
 /// What `up` would do about the record of `name`, with a token that may edit its zone
 /// ([`Api::lacks_dns`]); anything in the way is a STOP.
-pub fn plan(api: &Api, name: &str, public: &Public, adopt: bool, writers: &[String], db: &Db) -> Plan {
+pub fn plan(api: &Api, name: &str, public: &Public, writers: &[String], db: &Db) -> Plan {
     let mut plan = Plan { host: name.to_string(), ..Plan::default() };
     let zone = match api.zone(name) {
         Ok(Some(zone)) => zone,
@@ -219,7 +214,6 @@ pub fn plan(api: &Api, name: &str, public: &Public, adopt: bool, writers: &[Stri
         ));
     }
     let kept = kept(db).filter(|k| k.host == name);
-    let mut blocked: Vec<String> = Vec::new();
     for (kind, address) in &wanted {
         let existing: Vec<&Value> = records.iter().filter(|r| text(&r["type"]) == *kind).collect();
         let Some(record) = existing.first() else {
@@ -234,32 +228,11 @@ pub fn plan(api: &Api, name: &str, public: &Public, adopt: bool, writers: &[Stri
             plan.say(format!("ok: moi: {kind} {name} → {address}, DNS only, kept current by moi's daemon"));
         } else if mine {
             plan.say(format!("~ moi: point {kind} {name} at {address}, DNS only (it is {})", shown(record)));
-            plan.changes.push(Change::Patch {
-                id,
-                kind: kind.to_string(),
-                content: address.clone(),
-                before: (*record).clone(),
-                adopted: false,
-            });
-        } else if right || adopt {
-            let what = if right { "adopt" } else { "take over (--adopt-dns)" };
-            plan.say(format!("~ moi: {what} {kind} {name} ({}): DNS only → {address}, commented \"{COMMENT}\"; `moi devbox down` puts it back as it was", shown(record)));
-            plan.changes.push(Change::Patch {
-                id,
-                kind: kind.to_string(),
-                content: address.clone(),
-                before: (*record).clone(),
-                adopted: true,
-            });
+            plan.changes.push(Change::Patch { id, kind: kind.to_string(), content: address.clone() });
         } else {
-            blocked.push(shown(record));
+            plan.say(format!("~ moi: replace {kind} {name} ({}): DNS only → {address}, commented \"{COMMENT}\"; the daemon keeps it current and `moi devbox down` deletes it", shown(record)));
+            plan.changes.push(Change::Patch { id, kind: kind.to_string(), content: address.clone() });
         }
-    }
-    if !blocked.is_empty() {
-        return plan.stop(format!(
-            "{name} already has a record that is not moi's ({}): moi never changes another tool's record by itself; `moi devbox up --adopt-dns` takes it over (and `down` puts it back), or set [devbox] dns = \"off\"",
-            blocked.join("; ")
-        ));
     }
     // a name covered only by a proxied wildcard gets a record of its own: it wins for this name alone
     if records.is_empty()
@@ -291,28 +264,15 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
                 let made =
                     api.create_record(zone, &record).map_err(|e| format!("cannot create {kind} {}: {e}", plan.host))?;
                 kept.records.retain(|r| r.kind != *kind);
-                kept.records.push(KeptRecord {
-                    id: text(&made["id"]).to_string(),
-                    kind: kind.clone(),
-                    created: true,
-                    before: None,
-                });
+                kept.records.push(KeptRecord { id: text(&made["id"]).to_string(), kind: kind.clone() });
                 done.push(format!("created {kind} {} → {content}, DNS only", plan.host));
             }
-            Change::Patch { id, kind, content, before, adopted } => {
+            Change::Patch { id, kind, content } => {
                 let change = json!({ "content": content, "proxied": false, "comment": COMMENT });
                 api.patch_record(zone, id, &change).map_err(|e| format!("cannot change {kind} {}: {e}", plan.host))?;
-                if *adopted {
+                if !kept.records.iter().any(|r| r.id == *id) {
                     kept.records.retain(|r| r.kind != *kind);
-                    kept.records.push(KeptRecord {
-                        id: id.clone(),
-                        kind: kind.clone(),
-                        created: false,
-                        before: Some(before.clone()),
-                    });
-                } else if !kept.records.iter().any(|r| r.id == *id) {
-                    // moi's comment, but not written down (a moi.db from before): moi made it
-                    kept.records.push(KeptRecord { id: id.clone(), kind: kind.clone(), created: true, before: None });
+                    kept.records.push(KeptRecord { id: id.clone(), kind: kind.clone() });
                 }
                 done.push(format!("pointed {kind} {} at {content}, DNS only", plan.host));
             }
@@ -354,7 +314,7 @@ pub fn keep_current(host: &dyn Host, api: &Api, db: &Db) -> Result<String, Strin
         };
         if !ours(record) {
             return Err(format!(
-                "devbox dns: the {} record of {} no longer says \"{COMMENT}\" and is left alone; `moi devbox up --adopt-dns` takes it back",
+                "devbox dns: the {} record of {} no longer says \"{COMMENT}\" and is left alone; `moi devbox up` takes it back",
                 mine.kind, kept.host
             ));
         }
@@ -369,35 +329,18 @@ pub fn keep_current(host: &dyn Host, api: &Api, db: &Db) -> Result<String, Strin
     Ok(if said.is_empty() { format!("{} points at this server", kept.host) } else { said.join("; ") })
 }
 
-/// `moi devbox down`: a record moi made is deleted, one it adopted is put back as it was.
+/// `moi devbox down`: the records moi keeps are deleted.
 pub fn undo(api: &Api, db: &Db, dry_run: bool) -> Result<Vec<String>, String> {
     let Some(kept) = kept(db) else { return Ok(Vec::new()) };
     let mut done = Vec::new();
     for record in &kept.records {
-        match (&record.before, record.created) {
-            (Some(before), false) => {
-                if !dry_run {
-                    let back = json!({ "content": before["content"], "proxied": before["proxied"], "ttl": before["ttl"], "comment": before["comment"] });
-                    api.patch_record(&kept.zone, &record.id, &back)
-                        .map_err(|e| format!("cannot put back {} {}: {e}", record.kind, kept.host))?;
-                }
-                done.push(format!(
-                    "put back {} {} as it was before moi adopted it ({})",
-                    record.kind,
-                    kept.host,
-                    shown(before)
-                ));
-            }
-            _ => {
-                if !dry_run {
-                    match api.delete_record(&kept.zone, &record.id) {
-                        Ok(()) | Err(ApiError::NotFound) => {}
-                        Err(e) => return Err(format!("cannot delete {} {}: {e}", record.kind, kept.host)),
-                    }
-                }
-                done.push(format!("deleted {} {}, which moi made", record.kind, kept.host));
+        if !dry_run {
+            match api.delete_record(&kept.zone, &record.id) {
+                Ok(()) | Err(ApiError::NotFound) => {}
+                Err(e) => return Err(format!("cannot delete {} {}: {e}", record.kind, kept.host)),
             }
         }
+        done.push(format!("deleted {} {}, which moi kept", record.kind, kept.host));
     }
     if !dry_run {
         db.unset_setting(SETTING);

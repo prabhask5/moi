@@ -27,7 +27,6 @@ default_ttl = "1h"
 # ------------------------------------------------------------------ checks (parity with the legacy scripts)
 [checks.resources]
 monitor = "Server Resources"
-journal_tag = "resource-check"
 cpu_limit = 90
 mem_limit = 90
 swap_limit = 80
@@ -35,7 +34,6 @@ temp_limit = 85
 
 [checks.storage]
 monitor = "Server Storage"
-journal_tag = "storage-check"
 mounts = ["/", "/mnt/storage"]
 writable = ["/mnt/storage"]
 disk_limit = 85
@@ -44,15 +42,14 @@ nvme_wear_limit = 90
 allowed_bad_sectors = 0
 disks = [
   { device = "/dev/nvme0n1", type = "nvme", temp_max = 70 },
-  { device = "/dev/sdc", type = "sat", temp_max = 55 },
+  { device = "/dev/sda", type = "sat", temp_max = 55 },
 ]
 
 [checks.services]
 monitor = "Server Internal Services"
-journal_tag = "service-check"
 timeout = "4m"          # the VPN heal waits up to 2 minutes for Gluetun
 network = "homelab"
-ignore = []
+ignore = ["watchtower"]
 http = [
   # Media
   { name = "jellyfin", target = "jellyfin", path = "8096/health" },
@@ -95,7 +92,6 @@ public_urls = [
   "https://shortless.example.com/api/health",
   "https://compiler.example.com/healthz",
 ]
-public_log = "/var/log/service-check-public.log"
 firewall_required = ["Intra-network container traffic", "Swarm outbound Internet", "devbox: VM to Internet", "-A DOCKER-USER -j DROP"]
 
 [checks.backup]
@@ -150,7 +146,6 @@ exclude = ["*/cache", "*/Cache", "*/transcodes", "*/logs", "*/log", "/etc/dokplo
 databases = "auto"
 volumes = "auto"
 special_users = { "supabase/postgres" = "supabase_admin" }
-log_file = "/var/log/server-backup.log"
 
 [backup.offsite]
 repository = "secret:restic_repository"
@@ -174,10 +169,6 @@ max_storage = "8GB"
 # ------------------------------------------------------------------ restore
 [restore]
 etc_paths = ["/etc/dokploy", "/etc/systemd/resolved.conf"]
-
-# ------------------------------------------------------------------ migration
-[migrate]
-remove = ["/opt/scripts/disk-audit.sh"]   # replaced by `moi audit`; nothing calls it, so moi cannot tell by itself
 
 # ------------------------------------------------------------------ monitors
 [monitors.kuma]

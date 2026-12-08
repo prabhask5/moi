@@ -98,7 +98,7 @@ impl Unit {
 /// What calls a script.
 #[derive(Debug, Clone)]
 enum Caller {
-    Cron(String),
+    Cron,
     Unit(String),
 }
 
@@ -185,7 +185,7 @@ impl Legacy {
             .cron
             .iter()
             .filter(|(_, line)| line.split_whitespace().any(|w| w == path))
-            .map(|(_, line)| Caller::Cron(line.clone()))
+            .map(|_| Caller::Cron)
             .collect();
         out.extend(
             self.units
@@ -438,29 +438,6 @@ fn pushers(legacy: &Legacy) -> Vec<Pusher> {
     out
 }
 
-/// The tag a job logs under: `systemd-cat -t X` or `logger -t X` in its cron line, a unit's
-/// `SyslogIdentifier`.
-fn journal_tag(pusher: &Pusher, legacy: &Legacy) -> Option<String> {
-    for caller in &pusher.callers {
-        match caller {
-            Caller::Cron(line) => {
-                let words: Vec<&str> = line.split_whitespace().collect();
-                if let Some(i) = words.windows(2).position(|w| {
-                    (w[0] == "-t") && words.iter().any(|x| *x == "systemd-cat" || *x == "logger") && !w[1].is_empty()
-                }) {
-                    return Some(words[i + 1].to_string());
-                }
-            }
-            Caller::Unit(name) => {
-                if let Some(tag) = legacy.unit(name).and_then(|u| u.get("SyslogIdentifier")) {
-                    return Some(tag.to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
 /// Kuma: the monitors behind the tokens, the notifications they share, the docker host, the URL.
 struct Kuma {
     inventory: Option<Inventory>,
@@ -577,9 +554,6 @@ fn checks(legacy: &Legacy, pushers: &[Pusher], kuma: Option<&Kuma>, adoption: &m
                 adoption.backup_monitor = Some(format!("monitor = {}        # {from}", quote(m)));
             }
             continue;
-        }
-        if let Some(tag) = journal_tag(pusher, legacy) {
-            lines.push(format!("journal_tag = {}        # what {} logged as", quote(&tag), pusher.path));
         }
         let numbers: &[&str] = match role {
             "resources" => &["CPU_LIMIT", "MEM_LIMIT", "SWAP_LIMIT", "TEMP_LIMIT"],
@@ -812,9 +786,6 @@ fn edge(host: &Arc<dyn Host>, legacy: &Legacy, pushers: &[Pusher], containers: &
         }
     } else if !public.is_empty() {
         lines.push(format!("public_urls = {}        # EDGE_PUBLIC in {from}", list(&public)));
-    }
-    if let Some(log) = var(text, "PROBE_LOG") {
-        lines.push(format!("public_log = {}        # PROBE_LOG in {from}", quote(&log)));
     }
     if !required.is_empty() {
         lines.push(format!("firewall_required = {}        # FW_REQUIRED in {from}", list(&required)));
@@ -1235,7 +1206,7 @@ fn backup(host: &dyn Host, found: &Found, legacy: &Legacy, pushers: &[Pusher], a
     let mut lines = vec![format!("enabled = true        # {from} runs today")];
     let schedule = pusher.callers.iter().find_map(|c| match c {
         Caller::Unit(service) => legacy.timer_of(service),
-        Caller::Cron(_) => None,
+        Caller::Cron => None,
     });
     match schedule.and_then(|t| Some((t.name.clone(), t.get("OnCalendar")?.to_string()))) {
         Some((timer, at)) => {
@@ -1322,13 +1293,6 @@ fn backup(host: &dyn Host, found: &Found, legacy: &Legacy, pushers: &[Pusher], a
     }
     if !special.is_empty() {
         lines.push(format!("special_users = {{ {} }}        # {from}", special.join(", ")));
-    }
-    if let Some(log) = text
-        .split_whitespace()
-        .map(|w| w.trim_matches(['"', '\'']))
-        .find(|w| w.starts_with("/var/log/") && w.ends_with(".log"))
-    {
-        lines.push(format!("log_file = {}        # {from} logs there", quote(log)));
     }
     let _ = vars;
     adoption.backup = Some(lines);

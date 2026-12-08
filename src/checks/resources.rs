@@ -30,10 +30,6 @@ impl Check for Resources {
         config.checks.resources.common.monitor.clone()
     }
 
-    fn journal_tag(&self, config: &Config) -> String {
-        config.checks.resources.common.journal_tag.clone()
-    }
-
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {
         let settings = &cx.config.checks.resources;
         let host = cx.host.as_ref();

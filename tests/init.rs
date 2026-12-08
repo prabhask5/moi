@@ -540,7 +540,6 @@ fn every_adopted_value_says_where_it_came_from() {
     let (_, text, _) = dry_run(&s);
     for line in [
         "monitor = \"Server Resources\"        # Kuma \"Server Resources\" (push …ok01), fed by /opt/scripts/resource-check.sh",
-        "journal_tag = \"service-check\"        # what /opt/scripts/service-check.sh logged as",
         "  { device = \"/dev/sda\", type = \"sat\", temp_max = 55 },        # DISKS in /opt/scripts/storage-check.sh",
         "network = \"homelab\"        # the network /opt/scripts/service-check.sh reaches containers on",
         "schedule = \"03:30\"        # OnCalendar of server-backup.timer",

@@ -136,18 +136,17 @@ fn sync_adopts_what_exists_creates_what_is_missing_and_then_has_nothing_to_do() 
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(
-        lines[1],
-        "adopt   Server Resources            push    token …ok01 (fed by /opt/scripts/resource-check.sh — migration map)"
-    );
-    assert_eq!(lines[5], "create  cestmoi: snapshot           push    interval 93600s");
-    assert_eq!(*lines.last().unwrap(), "4 adopted, 36 created");
+    // found by its name, bound with the token it has, and tagged as moi's
+    assert_eq!(lines[1], "adopt   Server Resources            push    token …ok01");
+    assert_eq!(lines[2], "update  Server Resources            push    tag moi");
+    assert_eq!(lines[9], "create  cestmoi: snapshot           push    interval 93600s");
+    assert_eq!(*lines.last().unwrap(), "4 adopted, 36 created, 4 updated");
     assert!(
         !out.contains("not managed by moi"),
         "monitors that are none of moi's business are not listed after a sync"
     );
 
-    // nothing a human made was touched
+    // what was there is as it was: a tag is all a bound monitor gained
     let state = s.kuma.state();
     for monitor in &before {
         assert_eq!(state.monitors.get(&monitor["id"].as_i64().unwrap()), Some(monitor), "{}", monitor["name"]);
@@ -227,7 +226,7 @@ fn a_2x_kuma_gets_the_fields_it_requires() {
     s.edit_config(|t| t.replace("containers = true", "containers = false"));
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(out.lines().last().unwrap(), "4 adopted, 1 created");
+    assert_eq!(out.lines().last().unwrap(), "4 adopted, 1 created, 4 updated");
     let snapshot = s.kuma.monitor_named("cestmoi: snapshot").unwrap();
     assert_eq!((&snapshot["conditions"], &snapshot["accepted_statuscodes"]), (&json!([]), &json!(["200-299"])));
 }
@@ -277,7 +276,7 @@ fn a_container_that_is_gone_has_its_monitor_paused_and_only_prune_deletes_it() {
 }
 
 #[test]
-fn drift_is_reported_and_only_update_changes_the_monitor_keeping_everything_else() {
+fn a_bound_monitor_gets_moi_s_name_interval_and_tag_and_keeps_everything_else() {
     let s = server("sync-update", "1.23.17");
     s.edit_config(|t| t.replace("containers = true", "containers = false"));
     {
@@ -288,25 +287,29 @@ fn drift_is_reported_and_only_update_changes_the_monitor_keeping_everything_else
     }
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("drift   Server Backup             push  interval 86400 (moi default 90000)"), "{out}");
-    assert_eq!(s.kuma.state().monitors[&4]["interval"], 86_400, "drift alone changes nothing");
-    assert!(!s.kuma.changes().iter().any(|e| e.starts_with("editMonitor")));
-
-    let (code, out) = s.moi(&["monitors", "sync", "--update"]);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("update  Server Backup") && out.ends_with("1 updated\n"), "{out}");
+    assert!(out.contains("update  Server Backup             push  interval 86400 → 90000, tag moi"), "{out}");
     let backup = s.kuma.state().monitors[&4].clone();
     assert_eq!(backup["interval"], 90_000);
-    // never the token, the name, the notifications or anything else the owner set
+    let moi_tag = s.kuma.state().tags.iter().find(|t| t["name"] == "moi").unwrap()["id"].as_i64().unwrap();
+    assert!(s.kuma.state().monitor_tags.contains(&(moi_tag, 4)));
+    // never the token, the notifications, the history or anything else the owner set
     assert_eq!(
         (backup["pushToken"].as_str(), backup["name"].as_str(), backup["description"].as_str()),
         (Some("FAKEbackupTok00004"), Some("Server Backup"), Some("nightly backup, set up by hand"))
     );
     assert_eq!(backup["notificationIDList"], json!({ "1": true }));
     assert!(
-        s.moi(&["monitors", "sync", "--update"])
-            .1
-            .ends_with("nothing to do: Uptime Kuma already has every monitor moi wants\n")
+        s.moi(&["monitors", "sync"]).1.ends_with("nothing to do: Uptime Kuma already has every monitor moi wants\n")
+    );
+    // renamed in Kuma since: the name is moi's to say, the token stays
+    s.kuma.state().monitors.get_mut(&4).unwrap()["name"] = json!("Backups");
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("name → Server Backup") && out.ends_with("1 updated\n"), "{out}");
+    let backup = s.kuma.state().monitors[&4].clone();
+    assert_eq!(
+        (backup["name"].as_str(), backup["pushToken"].as_str()),
+        (Some("Server Backup"), Some("FAKEbackupTok00004"))
     );
 }
 
@@ -320,7 +323,7 @@ fn a_step_that_fails_is_reported_and_the_others_still_happen() {
         out.contains("failed: cestmoi: jellyfin: cannot create monitor \"cestmoi: jellyfin\": database is locked\n"),
         "{out}"
     );
-    assert!(out.ends_with("4 adopted, 35 created, 1 failed\n"), "{out}");
+    assert!(out.ends_with("4 adopted, 35 created, 4 updated, 1 failed\n"), "{out}");
     assert!(
         !s.bindings().iter().any(|b| b.owner == "container:jellyfin"),
         "nothing is bound to a monitor that does not exist"
@@ -352,7 +355,7 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 1);
     assert!(out.contains("failed: cestmoi: adguard: Uptime Kuma has no docker host \"local\" and its container does not mount /var/run/docker.sock"), "{out}");
-    assert!(out.ends_with("4 adopted, 1 created, 35 failed\n"), "{out}");
+    assert!(out.ends_with("4 adopted, 1 created, 4 updated, 35 failed\n"), "{out}");
     assert!(s.kuma.state().docker_hosts.is_empty());
     // a docker host of that name that already exists is used as it is
     s.kuma
@@ -528,13 +531,19 @@ fn against_a_real_kuma(test: &str, url: &str) {
         "Kuma keeps the token it was given"
     );
 
-    // ---- first sync: one adoption (by name), everything else created
+    // ---- first sync: one monitor bound by its name and made moi's (interval, tag), everything else created
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(out.lines().last().unwrap(), "1 adopted, 39 created", "{out}");
+    assert_eq!(out.lines().last().unwrap(), "1 adopted, 39 created, 1 updated", "{out}");
     let mut kuma = login();
     let live = kuma.inventory().unwrap();
-    assert_eq!(human_made(&mut kuma), before, "monitors made by a human are untouched");
+    let after = human_made(&mut kuma);
+    assert_eq!(
+        (after[0].interval, after[0].push_token.as_deref(), after[0].name.as_str(), after[0].tags.as_slice()),
+        (Some(360), Some("FAKEhumanStorageToken00000000001"), "Server Storage", ["moi".to_string()].as_slice()),
+        "the bound monitor keeps its token"
+    );
+    assert_eq!(after[1], before[1], "a monitor moi does not want is untouched");
     let named = |name: &str| {
         live.monitors.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("{name} missing in Kuma")).clone()
     };
@@ -550,7 +559,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!(jellyfin.tags, ["moi"]);
     let docker_host = live.docker_hosts.iter().find(|h| h.name == "local").expect("docker host created");
     assert_eq!((docker_host.daemon.as_str(), jellyfin.docker_host), ("/var/run/docker.sock", Some(docker_host.id)));
-    assert_eq!(live.monitors.iter().filter(|m| m.tags.iter().any(|t| t == "moi")).count(), 39);
+    assert_eq!(live.monitors.iter().filter(|m| m.tags.iter().any(|t| t == "moi")).count(), 40);
     assert_eq!(live.tags.iter().filter(|(_, name)| name == "moi").count(), 1);
     drop(kuma);
     let bindings = s.bindings();
@@ -576,18 +585,6 @@ fn against_a_real_kuma(test: &str, url: &str) {
         let v: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
         assert_eq!(v["checks"][0]["pushed"], "ok", "{out}");
     }
-
-    // ---- drift: the human's 300 s interval is reported, changed only with --update, and nothing else changes
-    let (_, out) = s.moi(&["monitors", "sync"]);
-    assert!(out.contains("interval 300 (moi default 360)"), "{out}");
-    let (code, out) = s.moi(&["monitors", "sync", "--update"]);
-    assert_eq!((code, out.lines().last().unwrap()), (0, "1 updated"), "{out}");
-    let updated = human_made(&mut login());
-    assert_eq!(
-        (updated[0].interval, updated[0].push_token.as_deref(), updated[0].name.as_str()),
-        (Some(360), Some("FAKEhumanStorageToken00000000001"), "Server Storage")
-    );
-    assert_eq!(updated[1], before[1]);
 
     // ---- a container goes away: its monitor is paused, not deleted
     s.remove_container("watchtower");

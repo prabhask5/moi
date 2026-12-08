@@ -678,13 +678,7 @@ fn the_rules_are_marked_lines_in_mois_rules_file_applied_by_moi() {
     // rules a standalone `devbox` left without the markers are taken into the block
     let unmarked = before.replace("-A INPUT -i lo", &format!("{RULES}\n-A INPUT -i lo"));
     assert_eq!(devbox::rules_with(&unmarked, Some(&rule())), after);
-    // devbox 1's block, in DOCKER-USER, is replaced, not kept: the new one goes in front of INPUT
-    let v1 = before.replace(
-        "-A DOCKER-USER -m comment",
-        &format!("# devbox: begin\n{OLD_RULE}\n# devbox: end\n-A DOCKER-USER -m comment"),
-    );
-    assert_eq!(devbox::rules_with(&v1, Some(&rule())), after);
-    // … and so is its rule without the markers
+    // a rule of devbox's in another chain is replaced, not kept: the new one goes in front of INPUT
     let v1 = before.replace("-A DOCKER-USER -m comment", &format!("{OLD_RULE}\n-A DOCKER-USER -m comment"));
     assert_eq!(devbox::rules_with(&v1, Some(&rule())), after);
     assert_eq!(devbox::rules_with(&v1, None), before);
@@ -1022,7 +1016,7 @@ fn config_of(s: &Server) -> cestmoi::config::Config {
 }
 
 #[test]
-fn the_health_monitor_is_adopted_by_name_drifts_on_its_url_and_is_created_when_missing() {
+fn the_health_monitor_is_bound_by_name_made_right_and_created_when_missing() {
     use cestmoi::docker::Docker;
     use cestmoi::monitors::inventory::{Inventory, KumaMonitor};
     use cestmoi::monitors::{self, Action, Kind, Options};
@@ -1035,24 +1029,17 @@ fn the_health_monitor_is_adopted_by_name_drifts_on_its_url_and_is_created_when_m
         (row.name.as_str(), row.kind, row.interval, row.retries, row.url.as_deref()),
         ("Devbox", Kind::Http, 60, 2, Some("https://code.example.com/__devbox/health"))
     );
-    let plan = |monitors: Vec<KumaMonitor>, update: bool| {
+    let plan = |monitors: Vec<KumaMonitor>| {
         let inventory = Inventory { monitors, ..Inventory::default() };
-        monitors::plan(
-            &config,
-            std::slice::from_ref(row),
-            &inventory,
-            &[],
-            &[],
-            Options { update, ..Options::default() },
-        )
+        monitors::plan(&config, std::slice::from_ref(row), &inventory, &[], Options::default())
     };
     // missing: created, with what Kuma will ask
-    let created = plan(Vec::new(), false);
+    let created = plan(Vec::new());
     assert_eq!(
         (created.steps[0].action, created.steps[0].detail.as_str()),
         (Action::Create, "https://code.example.com/__devbox/health every 60s")
     );
-    // there under that name: adopted; pointing at the old address, checking less often and paused is drift
+    // there under that name: bound; the old address, the slower interval, the missing tag and the pause are put right
     let old = KumaMonitor {
         id: 7,
         name: "Devbox".into(),
@@ -1063,22 +1050,28 @@ fn the_health_monitor_is_adopted_by_name_drifts_on_its_url_and_is_created_when_m
         url: Some("http://10.77.0.10:8080/healthz".into()),
         ..KumaMonitor::default()
     };
-    let adopted = plan(vec![old.clone()], false);
+    let adopted = plan(vec![old.clone()]);
     assert_eq!((adopted.steps[0].action, adopted.steps[0].kuma_id), (Action::Adopt, Some(7)));
     assert_eq!(
         (adopted.steps[1].action, adopted.steps[1].detail.as_str()),
         (
-            Action::Drift,
-            "interval 120 (moi default 60), url http://10.77.0.10:8080/healthz (moi default https://code.example.com/__devbox/health), retries 0 (moi default 2), paused"
+            Action::Update,
+            "interval 120 → 60, url http://10.77.0.10:8080/healthz → https://code.example.com/__devbox/health, retries 0 → 2, tag moi, paused → resumed"
         )
     );
-    assert_eq!(plan(vec![old.clone()], true).steps[1].action, Action::Update);
-    // as it should be: adopted, and nothing else to say
-    let right = KumaMonitor { active: true, interval: Some(60), retries: Some(2), url: row.url.clone(), ..old.clone() };
-    assert_eq!(plan(vec![right], false).steps.len(), 1);
+    // as it should be: bound, and nothing else to say
+    let right = KumaMonitor {
+        active: true,
+        interval: Some(60),
+        retries: Some(2),
+        url: row.url.clone(),
+        tags: vec!["moi".into()],
+        ..old.clone()
+    };
+    assert_eq!(plan(vec![right]).steps.len(), 1);
     // a monitor of another kind under that name is not taken over
     let push = KumaMonitor { kind: "push".into(), ..old };
-    assert_eq!(plan(vec![push], false).steps[0].action, Action::Conflict);
+    assert_eq!(plan(vec![push]).steps[0].action, Action::Conflict);
     // no monitor wanted: no row
     s.write("/etc/moi/moi.toml", &format!("{}\n[devbox]\nmonitor = \"\"\n", s.read("/etc/moi/moi.toml")), 0o644);
     assert!(!monitors::desired(&config_of(&s), &Docker::new(s.host.clone())).iter().any(|d| d.owner == "devbox"));
@@ -1511,56 +1504,42 @@ fn up_makes_the_ssh_hosts_record_the_daemon_keeps_it_current_and_down_takes_it_a
     // down: the record moi made goes
     let (code, would) = s.moi(&["devbox", "down", "--dry-run"]);
     assert_eq!(code, 0, "{would}");
-    assert!(would.contains("DNS: would be: deleted A devbox.example.com, which moi made\n"), "{would}");
+    assert!(would.contains("DNS: would be: deleted A devbox.example.com, which moi kept\n"), "{would}");
     assert_eq!(api.records_of(SSH_HOST).len(), 1);
     let (code, out) = s.moi(&["devbox", "down", "--yes"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("DNS: deleted A devbox.example.com, which moi made\n"), "{out}");
+    assert!(out.contains("DNS: deleted A devbox.example.com, which moi kept\n"), "{out}");
     assert!(api.records_of(SSH_HOST).is_empty());
     assert_eq!(s.dns_job(), Ok("no record of devbox's is moi's to keep".to_string()));
 }
 
 #[test]
-fn a_record_that_is_not_mois_stops_up_until_adopted_and_down_puts_it_back() {
-    let (s, api) = with_cloudflare("devbox-dns-adopt");
-    let theirs = serde_json::json!({ "type": "A", "name": SSH_HOST, "content": "192.0.2.1", "proxied": true, "ttl": 1, "comment": "ddns" });
-    api.add(theirs.clone());
+fn an_address_record_on_devbox_s_name_is_shown_in_the_plan_replaced_and_deleted_by_down() {
+    let (s, api) = with_cloudflare("devbox-dns-replace");
+    api.add(serde_json::json!({ "type": "A", "name": SSH_HOST, "content": "192.0.2.1", "proxied": true, "ttl": 1, "comment": "ddns" }));
+    // the plan says what happens to it; nothing changes yet
+    let (code, plan) =
+        s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake", "--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert!(plan.contains("~ moi: replace A devbox.example.com (A 192.0.2.1, proxied, comment \"ddns\"): DNS only → 203.0.113.7, commented \"managed by moi (devbox)\"; the daemon keeps it current and `moi devbox down` deletes it"), "{plan}");
+    assert!(api.changes().is_empty());
+    // agreeing to the plan is the approval
     let (code, out) = s.up();
-    assert_eq!(code, 2, "{out}");
-    assert!(out.contains("STOP: devbox.example.com already has a record that is not moi's (A 192.0.2.1, proxied, comment \"ddns\"): moi never changes another tool's record by itself; `moi devbox up --adopt-dns` takes it over"), "{out}");
-    assert!(out.ends_with("Nothing was changed."), "{out}");
-    assert!(api.changes().is_empty() && !s.host.exists(Path::new("/etc/devbox/devbox.toml")), "nothing changed at all");
-
-    let (code, out) = s.moi(&[
-        "devbox",
-        "up",
-        "--domain",
-        "example.com",
-        "--wake-password-file",
-        "/root/wake",
-        "--yes",
-        "--adopt-dns",
-    ]);
     assert_eq!(code, 0, "{out}");
     let record = &api.records_of(SSH_HOST)[0];
     assert_eq!(
         (&record["content"], &record["proxied"], &record["comment"]),
         (&serde_json::json!("203.0.113.7"), &serde_json::json!(false), &serde_json::json!(devbox::dns::COMMENT))
     );
+    // the record is moi's now: down deletes it and puts nothing back
     let (code, out) = s.moi(&["devbox", "down", "--yes"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("DNS: put back A devbox.example.com as it was before moi adopted it (A 192.0.2.1, proxied, comment \"ddns\")\n"), "{out}");
-    assert_eq!(
-        api.records_of(SSH_HOST),
-        [theirs.clone()].map(|mut t| {
-            t["id"] = record["id"].clone();
-            t
-        })
-    );
+    assert!(out.contains("DNS: deleted A devbox.example.com, which moi kept\n"), "{out}");
+    assert!(api.records_of(SSH_HOST).is_empty());
 }
 
 #[test]
-fn a_dns_only_record_at_the_right_address_is_adopted_and_a_wildcard_is_named() {
+fn a_dns_only_record_at_the_right_address_becomes_moi_s_and_a_wildcard_is_named() {
     let (s, api) = with_cloudflare("devbox-dns-right");
     api.add(
         serde_json::json!({ "type": "A", "name": "*.example.com", "content": "192.0.2.9", "proxied": true, "ttl": 1 }),
@@ -1570,9 +1549,10 @@ fn a_dns_only_record_at_the_right_address_is_adopted_and_a_wildcard_is_named() {
     let (s, api) = with_cloudflare("devbox-dns-right-2");
     api.add(serde_json::json!({ "type": "A", "name": SSH_HOST, "content": "203.0.113.7", "proxied": false, "ttl": 1 }));
     let (_, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
-    assert!(plan.contains("    ~ moi: adopt A devbox.example.com (A 203.0.113.7): DNS only → 203.0.113.7, commented \"managed by moi (devbox)\"; `moi devbox down` puts it back as it was\n"), "{plan}");
+    assert!(plan.contains("    ~ moi: replace A devbox.example.com (A 203.0.113.7): DNS only → 203.0.113.7, commented \"managed by moi (devbox)\"; the daemon keeps it current and `moi devbox down` deletes it\n"), "{plan}");
     assert_eq!(s.up().0, 0);
-    assert!(!devbox::dns::kept(&s.db()).unwrap().records[0].created, "adopted, not made");
+    assert_eq!(devbox::dns::kept(&s.db()).unwrap().records.len(), 1);
+    assert_eq!(api.records_of(SSH_HOST)[0]["comment"], devbox::dns::COMMENT);
 }
 
 #[test]

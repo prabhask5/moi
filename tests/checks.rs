@@ -160,9 +160,6 @@ impl Check for Fake {
     fn monitor(&self, _: &Config) -> Option<String> {
         None
     }
-    fn journal_tag(&self, _: &Config) -> String {
-        "moi-check-fake".into()
-    }
     fn run(&self, _: &Cx, memory: &mut Memory) -> Outcome {
         memory.values.insert("touched".into(), "yes".into());
         (self.behaviour)()
@@ -473,10 +470,10 @@ fn push_sends_one_status_and_one_message_to_the_bound_monitor() {
     );
     assert_eq!(sent[0].matches("status=").count(), 1, "exactly one status (the legacy backup push sent two)");
     assert_eq!(sent[0].matches("msg=").count(), 1);
-    // the result is in the journal under the check's legacy tag
+    // the result is in the journal under the check's name
     let entry = &s.fixture.journal_entries()[0];
     assert_eq!(entry[0].1, "up: OK: nvme0n1 3% worn, nvme0n1 34C, sda 31C, / 31% used, /mnt/storage 19% used");
-    assert_eq!(entry[2], ("SYSLOG_IDENTIFIER".to_string(), "storage-check".to_string()));
+    assert_eq!(entry[2], ("SYSLOG_IDENTIFIER".to_string(), "moi-check-storage".to_string()));
 }
 
 #[test]
@@ -761,12 +758,12 @@ fn a_swarm_task_is_judged_by_its_service_unless_it_says_it_is_unhealthy() {
 }
 
 #[test]
-fn failed_public_probes_are_logged_even_when_the_retry_works() {
+fn failed_public_probes_are_in_the_journal_even_when_the_retry_works() {
     let s = server("checks-services-probe-log");
     let case = common::scratch("checks-services-probe-log-case");
     std::fs::write(case.join("net"), "http notes.example.com/ 502,200\nhttp books.example.com/ 503\n").unwrap();
     let overlay = common::scratch("checks-services-probe-log-overlay");
-    let host: Arc<dyn Host> = Arc::new(
+    let fixture = Arc::new(
         FixtureHost::open(&common::fixture_dir("cestmoi"))
             .unwrap()
             .with_case(&case)
@@ -774,26 +771,38 @@ fn failed_public_probes_are_logged_even_when_the_retry_works() {
             .with_overlay(&overlay)
             .unwrap(),
     );
+    fixture.set_env("JOURNAL_STREAM", "8:1");
+    let host: Arc<dyn Host> = fixture.clone();
+    let said = || -> Vec<(String, String)> {
+        fixture
+            .journal_entries()
+            .into_iter()
+            .map(|e| {
+                let field = |name: &str| e.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
+                (field("SYSLOG_IDENTIFIER"), field("MESSAGE"))
+            })
+            .collect()
+    };
+    // a manual run looks and writes nothing
     let result = checks::run(&host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
     assert_eq!(
         result.message,
         "Failing: public:books.example.com/ (HTTP 503 in 0.412000s; retry failed: HTTP 503 in 0.412000s; DNS now: 203.0.113.12) "
     );
-    // appended to what the legacy script had logged
-    let log = host.read_to_string(Path::new("/var/log/service-check-public.log")).unwrap();
-    assert_eq!(
-        log,
-        "2026-11-26T16:55:00 notes.example.com 200\n\
-         2026-11-26T17:00:00Z public:notes.example.com/ (HTTP 502 in 0.412000s; retry OK in 0.412000s; DNS now: 203.0.113.11)\n\
-         2026-11-26T17:00:00Z public:books.example.com/ (HTTP 503 in 0.412000s; retry failed: HTTP 503 in 0.412000s; DNS now: 203.0.113.12)\n"
+    assert_eq!(said(), []);
+    // the daemon's run: both probes that failed, under the edge's name
+    checks::run(&host, &s.config(), &s.db(), &s.check("services"), Mode::Record).unwrap();
+    let said = said();
+    let edge: Vec<&str> = said.iter().filter(|(tag, _)| tag == "moi-check-edge").map(|(_, m)| m.as_str()).collect();
+    assert_eq!(edge.len(), 1, "notes answers now: {said:?}");
+    assert!(
+        edge[0].ends_with("public:books.example.com/ (HTTP 503 in 0.412000s; retry failed: HTTP 503 in 0.412000s; DNS now: 203.0.113.12)"),
+        "{said:?}"
     );
-    // the next run appends
-    checks::run(&host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
-    assert_eq!(
-        host.read_to_string(Path::new("/var/log/service-check-public.log")).unwrap().lines().count(),
-        4,
-        "notes answers now"
-    );
+    // nothing is written beside the journal
+    let before =
+        std::fs::read_to_string(common::fixture_dir("cestmoi").join("root/var/log/service-check-public.log")).unwrap();
+    assert_eq!(host.read_to_string(Path::new("/var/log/service-check-public.log")).unwrap(), before);
 }
 
 #[test]

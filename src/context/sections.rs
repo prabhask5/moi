@@ -419,21 +419,21 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
         ck.resources.common.enabled,
         ck.resources.common.interval.to_string(),
         &ck.resources.common.monitor,
-        &ck.resources.common.journal_tag,
+        &crate::checks::journal_tag("resources"),
     );
     check(
         "storage",
         ck.storage.common.enabled,
         ck.storage.common.interval.to_string(),
         &ck.storage.common.monitor,
-        &ck.storage.common.journal_tag,
+        &crate::checks::journal_tag("storage"),
     );
     check(
         "services",
         ck.services.common.enabled,
         ck.services.common.interval.to_string(),
         &ck.services.common.monitor,
-        &ck.services.common.journal_tag,
+        &crate::checks::journal_tag("services"),
     );
     if ck.edge.enabled {
         check(
@@ -441,7 +441,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
             true,
             "with services".to_string(),
             &ck.edge.monitor.clone().or_else(|| ck.services.common.monitor.clone()),
-            "",
+            &crate::checks::journal_tag("edge"),
         );
     }
     for custom in &ck.custom {
@@ -450,7 +450,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
             custom.common.enabled,
             custom.common.interval.to_string(),
             &custom.common.monitor,
-            &custom.common.journal_tag,
+            &crate::checks::journal_tag(&custom.name),
         );
     }
     if rows.is_empty() {

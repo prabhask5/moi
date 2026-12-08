@@ -187,48 +187,6 @@ pub fn bindings(db: &Db) -> Result<Vec<Binding>, Error> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-/// A legacy script that pushes to a Kuma monitor and that a moi check replaces (ARCHITECTURE.md § Migration): what lets moi
-/// adopt that monitor by its token even if the names differ.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Feeder {
-    pub owner: String,
-    pub token: String,
-    pub file: String,
-}
-
-/// The legacy feeders among the push integrations the last snapshot found: a script named like the
-/// check, like `<check>-check`, or like the check's journal tag (`resource-check.sh` → the check
-/// logging as `resource-check`). Stale copies and scripts nothing calls do not count.
-pub fn feeders(host: &dyn Host, config: &Config, state: &StateDir) -> Vec<Feeder> {
-    let file = state.snapshot().join("monitoring/integrations.json");
-    let found: serde_json::Value =
-        host.read(&file).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
-    let mut names: Vec<(String, String)> = Vec::new();
-    for check in crate::checks::enabled(config) {
-        let name = check.name();
-        names.push((check.journal_tag(config), format!("check:{name}")));
-        names.push((format!("{name}-check"), format!("check:{name}")));
-        names.push((name.clone(), format!("check:{name}")));
-    }
-    if config.checks.backup.monitor.is_some() {
-        names.push(("backup".to_string(), "check:backup".to_string()));
-    }
-    let mut out: Vec<Feeder> = Vec::new();
-    for item in found.as_array().into_iter().flatten() {
-        let live = item["kind"] == "uptime-kuma-push"
-            && item["stale_copy"] != true
-            && item["called_by"].as_array().is_some_and(|c| !c.is_empty());
-        let (Some(path), Some(token)) = (item["file"].as_str(), item["token"].as_str()) else { continue };
-        let stem = path.rsplit('/').next().unwrap_or(path).split('.').next().unwrap_or_default();
-        if let Some((_, owner)) = names.iter().find(|(name, _)| live && name == stem)
-            && !out.iter().any(|f| f.owner == *owner)
-        {
-            out.push(Feeder { owner: owner.clone(), token: token.to_string(), file: path.to_string() });
-        }
-    }
-    out
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Action {
@@ -237,8 +195,7 @@ pub enum Action {
     /// An existing monitor becomes this owner's.
     Adopt,
     Create,
-    /// A setting differs from what moi would choose; changed only with `--update`.
-    Drift,
+    /// A monitor that is moi's differs from what moi wants (name, interval, tag, paused): made right.
     Update,
     /// A monitor of that name exists with another type: nothing is done.
     Conflict,
@@ -256,7 +213,6 @@ impl Action {
             Action::Keep => "keep",
             Action::Adopt => "adopt",
             Action::Create => "create",
-            Action::Drift => "drift",
             Action::Update => "update",
             Action::Conflict => "conflict",
             Action::Pause => "pause",
@@ -294,8 +250,6 @@ pub struct Plan {
 /// How the plan may change Kuma.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Options {
-    /// Apply drift.
-    pub update: bool,
     /// Delete orphans instead of pausing them.
     pub prune: bool,
     /// Whether monitors moi did not create are judged as orphans, and what happens to them.
@@ -326,7 +280,6 @@ pub fn plan(
     desired: &[Desired],
     inventory: &Inventory,
     bindings: &[Binding],
-    feeders: &[Feeder],
     options: Options,
 ) -> Plan {
     let kuma = &config.monitors.kuma;
@@ -335,20 +288,11 @@ pub fn plan(
     let compatible = |monitor: &KumaMonitor, want: &Desired| monitor.kind == want.kind.as_str();
     for want in desired {
         let bound = bindings.iter().find(|b| b.owner == want.owner).and_then(|b| inventory.by_id(b.kuma_id?));
-        let feeder = feeders.iter().find(|f| f.owner == want.owner);
-        let by_token = feeder.and_then(|f| {
-            inventory.monitors.iter().find(|m| m.kind == "push" && m.push_token.as_deref() == Some(f.token.as_str()))
-        });
         let by_name = inventory.monitors.iter().find(|m| m.name == want.name);
-        let by_container = want.container.as_ref().and_then(|c| {
-            inventory.monitors.iter().find(|m| m.kind == "docker" && m.docker_container.as_ref() == Some(c))
-        });
         let token_detail = |m: &KumaMonitor| m.push_token.as_deref().map(token_hint);
         // the first rule that matches wins
         let (action, monitor, detail) = if let Some(m) = bound {
             (Action::Keep, Some(m), format!("bound to {}", want.owner))
-        } else if let (Some(m), Some(f)) = (by_token, feeder) {
-            (Action::Adopt, Some(m), format!("{} (fed by {} — migration map)", token_hint(&f.token), f.file))
         } else if let Some(m) = by_name.filter(|m| compatible(m, want)) {
             (Action::Adopt, Some(m), token_detail(m).unwrap_or_else(|| "same name".to_string()))
         } else if let Some(m) = by_name {
@@ -357,8 +301,6 @@ pub fn plan(
                 Some(m),
                 format!("exists as a {} monitor, moi wants {}: rename one of them", m.kind, want.kind.as_str()),
             )
-        } else if let Some(m) = by_container {
-            (Action::Adopt, Some(m), format!("watches container {}", want.container.as_deref().unwrap_or_default()))
         } else {
             let detail = match want.kind {
                 Kind::Push => format!("interval {}s", want.interval),
@@ -380,30 +322,36 @@ pub fn plan(
             token: monitor.and_then(|m| m.push_token.clone()),
             desired: Some(want.clone()),
         });
-        // what an existing monitor does differently from moi's defaults
+        // a monitor that is moi's is made what moi wants, every time; never its token or its history
         if let Some(m) = monitor.filter(|_| action != Action::Conflict) {
             let mut differs = Vec::new();
+            if m.name != want.name {
+                differs.push(format!("name → {}", want.name));
+            }
             if m.interval.is_some_and(|have| u64::try_from(have).ok() != Some(want.interval)) {
-                differs.push(format!("interval {} (moi default {})", m.interval.unwrap_or_default(), want.interval));
+                differs.push(format!("interval {} → {}", m.interval.unwrap_or_default(), want.interval));
             }
             if want.kind == Kind::Http {
                 if m.url != want.url {
                     differs.push(format!(
-                        "url {} (moi default {})",
+                        "url {} → {}",
                         m.url.as_deref().unwrap_or("none"),
                         want.url.as_deref().unwrap_or_default()
                     ));
                 }
                 if m.retries.is_some_and(|have| u64::try_from(have).ok() != Some(want.retries)) {
-                    differs.push(format!("retries {} (moi default {})", m.retries.unwrap_or_default(), want.retries));
+                    differs.push(format!("retries {} → {}", m.retries.unwrap_or_default(), want.retries));
                 }
             }
+            if !m.tags.iter().any(|t| t == TAG) {
+                differs.push(format!("tag {TAG}"));
+            }
             if !m.active {
-                differs.push("paused".to_string());
+                differs.push("paused → resumed".to_string());
             }
             if !differs.is_empty() {
                 plan.steps.push(Step {
-                    action: if options.update { Action::Update } else { Action::Drift },
+                    action: Action::Update,
                     monitor: m.name.clone(),
                     kind: m.kind.clone(),
                     detail: differs.join(", "),
@@ -506,10 +454,7 @@ impl Plan {
 
     /// Whether applying it would change anything in Kuma or in `moi.db`.
     pub fn changes(&self) -> usize {
-        self.steps
-            .iter()
-            .filter(|s| !matches!(s.action, Action::Keep | Action::Drift | Action::Conflict | Action::Orphan))
-            .count()
+        self.steps.iter().filter(|s| !matches!(s.action, Action::Keep | Action::Conflict | Action::Orphan)).count()
     }
 
     /// The orphans: monitors moi did not create whose target is gone, to delete or only named.
@@ -584,7 +529,7 @@ pub fn plan_for(
     options: Options,
 ) -> Result<Plan, Error> {
     let wanted = desired(config, docker);
-    let mut plan = plan(config, &wanted, inventory, &bindings(db)?, &feeders(host, config, state), options);
+    let mut plan = plan(config, &wanted, inventory, &bindings(db)?, options);
     if options.orphans == Orphans::Skip {
         return Ok(plan);
     }

@@ -94,7 +94,7 @@ pub fn compare(host: &dyn Host, config: &Config, state: &StateDir, db: &Db, dock
     let kuma_db = inventory::locate(host, docker);
     let checks = crate::checks::enabled(config);
     let mut out = Vec::new();
-    for feeder in crate::monitors::feeders(host, config, state) {
+    for feeder in crate::migrate::feeders(host, config, state) {
         let name = feeder.owner.strip_prefix("check:").unwrap_or(&feeder.owner).to_string();
         let Some(check) = checks.iter().find(|c| c.name() == name) else { continue };
         let monitor = check.monitor(config).unwrap_or_default();

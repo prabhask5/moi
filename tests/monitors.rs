@@ -11,7 +11,7 @@ use cestmoi::config::{self, Config, Paths};
 use cestmoi::docker::Docker;
 use cestmoi::host::{FixtureHost, Host};
 use cestmoi::monitors::inventory::{self, DockerHost};
-use cestmoi::monitors::{self, Action, Binding, Desired, Feeder, Inventory, Kind, KumaMonitor, Options, Plan};
+use cestmoi::monitors::{self, Action, Binding, Desired, Inventory, Kind, KumaMonitor, Options, Plan};
 use cestmoi::state::StateDir;
 
 const KUMA_DB: &str = "/opt/services/monitoring/uptime-kuma/data/kuma.db";
@@ -255,8 +255,14 @@ fn kuma(id: i64, name: &str, kind: &str) -> KumaMonitor {
     KumaMonitor { id, name: name.into(), kind: kind.into(), active: true, interval: Some(60), ..KumaMonitor::default() }
 }
 
+/// A push monitor as moi leaves one: with its tag.
 fn push_monitor(id: i64, name: &str, token: &str, interval: i64) -> KumaMonitor {
-    KumaMonitor { push_token: Some(token.into()), interval: Some(interval), ..kuma(id, name, "push") }
+    KumaMonitor {
+        push_token: Some(token.into()),
+        interval: Some(interval),
+        tags: vec!["moi".into()],
+        ..kuma(id, name, "push")
+    }
 }
 
 fn bound(owner: &str, id: i64, mine: bool) -> Binding {
@@ -274,11 +280,10 @@ fn plan_of(
     desired: &[Desired],
     monitors: Vec<KumaMonitor>,
     bindings: &[Binding],
-    feeders: &[Feeder],
     options: Options,
 ) -> Plan {
     let inventory = Inventory { monitors, notifications: vec![(1, "Email".into())], ..Inventory::default() };
-    monitors::plan(config, desired, &inventory, bindings, feeders, options)
+    monitors::plan(config, desired, &inventory, bindings, options)
 }
 
 /// (action, monitor, detail) per step.
@@ -298,68 +303,59 @@ fn the_first_matching_rule_decides_what_happens_to_a_desired_monitor() {
         container("db"),
     ];
     let existing = vec![
-        // fed by the legacy script under another name: only the token says it is the one
+        // the same token under another name: a name is what says which monitor is meant
         push_monitor(1, "Resources (old name)", "FAKEtokenAAAA1111", 360),
-        // a decoy with the wanted name and another token
         push_monitor(2, "Server Resources", "FAKEtokenBBBB2222", 360),
         push_monitor(3, "Server Storage", "FAKEtokenCCCC3333", 360),
+        // watches the container moi wants watched, under a name of its own: somebody else's
         KumaMonitor { docker_container: Some("web".into()), ..kuma(4, "Web container", "docker") },
     ];
-    let feeders = [Feeder {
-        owner: "check:resources".into(),
-        token: "FAKEtokenAAAA1111".into(),
-        file: "/opt/scripts/resource-check.sh".into(),
-    }];
-    let plan = plan_of(&config, &desired, existing, &[], &feeders, Options::default());
+    let plan = plan_of(&config, &desired, existing, &[], Options::default());
     assert_eq!(
         brief(&plan),
         [
-            (
-                Action::Adopt,
-                "Resources (old name)",
-                "token …1111 (fed by /opt/scripts/resource-check.sh — migration map)"
-            ),
+            (Action::Adopt, "Server Resources", "token …2222"),
             (Action::Adopt, "Server Storage", "token …3333"),
             (Action::Create, "Brand New", "interval 360s"),
-            (Action::Adopt, "Web container", "watches container web"),
+            (Action::Create, "box: web", "host local"),
             (Action::Create, "box: db", "host local"),
-            (Action::Keep, "Server Resources", "not managed by moi"),
+            (Action::Keep, "Resources (old name)", "not managed by moi"),
+            (Action::Keep, "Web container", "not managed by moi"),
         ]
     );
     // what an adoption binds: the monitor's id and its own token, never a new one
     let adopted = &plan.steps[0];
     assert_eq!(
         (adopted.kuma_id, adopted.token.as_deref(), adopted.owner.as_deref()),
-        (Some(1), Some("FAKEtokenAAAA1111"), Some("check:resources"))
+        (Some(2), Some("FAKEtokenBBBB2222"), Some("check:resources"))
     );
     assert_eq!(plan.changes(), 5);
     // the whole token is never in what is printed or serialized
     let shown = format!("{}{}", plan.render(), serde_json::to_string(&plan).unwrap());
-    assert!(!shown.contains("FAKEtokenAAAA1111") && !shown.contains("FAKEtokenCCCC3333"), "{shown}");
+    assert!(!shown.contains("FAKEtokenBBBB2222") && !shown.contains("FAKEtokenCCCC3333"), "{shown}");
 }
 
 #[test]
-fn a_binding_wins_over_everything_and_a_binding_to_a_deleted_monitor_is_forgotten() {
+fn a_binding_wins_over_a_name_and_a_binding_to_a_deleted_monitor_is_forgotten() {
     let s = server("monitors-plan-binding");
     let config = s.config();
     let desired = [push("check:resources", "Server Resources", 360)];
     let existing = vec![
-        push_monitor(1, "Renamed by the owner", "FAKEtokenAAAA1111", 360),
-        push_monitor(2, "Server Resources", "FAKEtokenBBBB2222", 360),
+        push_monitor(1, "Server Resources", "FAKEtokenAAAA1111", 360),
+        push_monitor(2, "Another one", "FAKEtokenBBBB2222", 360),
     ];
-    let plan =
-        plan_of(&config, &desired, existing.clone(), &[bound("check:resources", 1, false)], &[], Options::default());
+    let plan = plan_of(&config, &desired, existing.clone(), &[bound("check:resources", 1, false)], Options::default());
     assert_eq!(
         brief(&plan),
         [
-            (Action::Keep, "Renamed by the owner", "bound to check:resources"),
-            (Action::Keep, "Server Resources", "not managed by moi")
+            (Action::Keep, "Server Resources", "bound to check:resources"),
+            (Action::Keep, "Another one", "not managed by moi")
         ]
     );
     assert_eq!(plan.changes(), 0, "a second sync is a no-op");
-    // the bound monitor was deleted in Kuma: fall back to the other rules
-    let plan = plan_of(&config, &desired, existing, &[bound("check:resources", 99, false)], &[], Options::default());
-    assert_eq!(brief(&plan)[0], (Action::Adopt, "Server Resources", "token …2222"));
+    // the bound monitor was deleted in Kuma: the name decides again
+    let plan = plan_of(&config, &desired, existing, &[bound("check:resources", 99, false)], Options::default());
+    assert_eq!(brief(&plan)[0], (Action::Adopt, "Server Resources", "token …1111"));
 }
 
 #[test]
@@ -369,7 +365,6 @@ fn a_name_taken_by_another_type_is_a_conflict_and_nothing_is_done() {
         &s.config(),
         &[push("check:resources", "Server Resources", 360)],
         vec![kuma(5, "Server Resources", "http")],
-        &[],
         &[],
         Options::default(),
     );
@@ -381,32 +376,39 @@ fn a_name_taken_by_another_type_is_a_conflict_and_nothing_is_done() {
 }
 
 #[test]
-fn differences_from_mois_defaults_are_drift_and_only_change_with_update() {
-    let s = server("monitors-plan-drift");
+fn a_monitor_that_is_moi_s_is_made_what_moi_wants_every_time() {
+    let s = server("monitors-plan-update");
     let config = s.config();
     let desired = [push("check:backup", "Server Backup", 90_000)];
-    let slow = KumaMonitor { active: false, ..push_monitor(4, "Server Backup", "FAKEtokenDDDD4444", 86_400) };
-    let plan = plan_of(&config, &desired, vec![slow.clone()], &[], &[], Options::default());
+    // found by its name: another interval, paused, without moi's tag
+    let slow = KumaMonitor {
+        active: false,
+        tags: Vec::new(),
+        ..push_monitor(4, "Server Backup", "FAKEtokenDDDD4444", 86_400)
+    };
+    let plan = plan_of(&config, &desired, vec![slow], &[], Options::default());
     assert_eq!(
         brief(&plan),
         [
             (Action::Adopt, "Server Backup", "token …4444"),
-            (Action::Drift, "Server Backup", "interval 86400 (moi default 90000), paused")
+            (Action::Update, "Server Backup", "interval 86400 → 90000, tag moi, paused → resumed")
         ]
     );
-    assert_eq!(plan.changes(), 1, "drift alone changes nothing");
-    let plan = plan_of(&config, &desired, vec![slow], &[], &[], Options { update: true, ..Options::default() });
-    assert_eq!(plan.steps[1].action, Action::Update);
-    // same settings: no drift line
-    let plan = plan_of(
-        &config,
-        &desired,
-        vec![push_monitor(4, "Server Backup", "FAKEtokenDDDD4444", 90_000)],
-        &[],
-        &[],
-        Options::default(),
+    assert_eq!(plan.changes(), 2);
+    // bound, and renamed in Kuma since: the name is moi's to say
+    let renamed = push_monitor(4, "Backups (mine)", "FAKEtokenDDDD4444", 90_000);
+    let plan = plan_of(&config, &desired, vec![renamed], &[bound("check:backup", 4, false)], Options::default());
+    assert_eq!(
+        brief(&plan),
+        [
+            (Action::Keep, "Backups (mine)", "bound to check:backup"),
+            (Action::Update, "Backups (mine)", "name → Server Backup")
+        ]
     );
-    assert_eq!(plan.steps.len(), 1);
+    // as moi wants it: nothing to do
+    let right = push_monitor(4, "Server Backup", "FAKEtokenDDDD4444", 90_000);
+    let plan = plan_of(&config, &desired, vec![right], &[bound("check:backup", 4, false)], Options::default());
+    assert_eq!((plan.steps.len(), plan.changes()), (1, 0));
 }
 
 #[test]
@@ -429,7 +431,7 @@ fn only_monitors_moi_created_are_ever_paused_or_deleted() {
     ];
     let bindings =
         [bound("container:gone", 10, true), bound("check:old", 12, false), bound("container:paused", 13, true)];
-    let plan = plan_of(&config, &[], existing.clone(), &bindings, &[], Options::default());
+    let plan = plan_of(&config, &[], existing.clone(), &bindings, Options::default());
     assert_eq!(
         brief(&plan),
         [
@@ -438,7 +440,7 @@ fn only_monitors_moi_created_are_ever_paused_or_deleted() {
             (Action::Keep, "Adopted long ago", "not managed by moi"),
         ]
     );
-    let plan = plan_of(&config, &[], existing, &bindings, &[], Options { prune: true, ..Options::default() });
+    let plan = plan_of(&config, &[], existing, &bindings, Options { prune: true, ..Options::default() });
     let deleted: Vec<&str> =
         plan.steps.iter().filter(|s| s.action == Action::Delete).map(|s| s.monitor.as_str()).collect();
     assert_eq!(deleted, ["box: gone", "box: paused"]);
@@ -452,7 +454,7 @@ fn a_missing_watchdog_or_notification_is_a_warning() {
     let config = s.config();
     let watchdog =
         KumaMonitor { url: Some("https://hc-ping.com/FAKEpingkey0000000000/x".into()), ..kuma(1, "hc", "http") };
-    let plan = plan_of(&config, &[], vec![watchdog.clone()], &[], &[], Options::default());
+    let plan = plan_of(&config, &[], vec![watchdog.clone()], &[], Options::default());
     assert_eq!(
         plan.warnings,
         ["notification \"Pager\" does not exist in Uptime Kuma: created monitors would alert nobody"]
@@ -460,7 +462,7 @@ fn a_missing_watchdog_or_notification_is_a_warning() {
     assert_eq!(brief(&plan), [(Action::Keep, "hc", "not managed by moi (watchdog)")]);
     // paused or absent: the chain is broken
     for existing in [vec![KumaMonitor { active: false, ..watchdog }], vec![]] {
-        let plan = plan_of(&config, &[], existing, &[], &[], Options::default());
+        let plan = plan_of(&config, &[], existing, &[], Options::default());
         assert!(plan.warnings[0].starts_with("no active healthchecks.io watchdog monitor"), "{:?}", plan.warnings);
     }
 }
@@ -491,10 +493,10 @@ fn dry_run_prints_the_plan_for_cestmoi_without_credentials_or_network() {
 
     let (_, json) = s.moi(&["monitors", "sync", "--dry-run", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(40)));
+    assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(44)));
     assert_eq!(
         v["plan"][0],
-        serde_json::json!({ "action": "adopt", "monitor": "Server Resources", "kind": "push", "detail": "token …ok01 (fed by /opt/scripts/resource-check.sh — migration map)", "owner": "check:resources", "kuma_id": 1 })
+        serde_json::json!({ "action": "adopt", "monitor": "Server Resources", "kind": "push", "detail": "token …ok01", "owner": "check:resources", "kuma_id": 1 })
     );
 }
 

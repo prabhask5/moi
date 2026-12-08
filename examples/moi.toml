@@ -155,7 +155,6 @@ ok_status = [
     "401",
 ]
 proxy_error_window = "5m"
-public_log = "/var/log/moi/public-probes.log"
 public_retry_after = "3s"
 public_urls = []
 
@@ -166,7 +165,6 @@ container_restarts = true
 cpu_limit = 90
 enabled = false
 interval = "5m"
-journal_tag = "moi-check-resources"
 mem_limit = 90
 oom_window = "6m"
 sustain_runs = 2
@@ -180,7 +178,6 @@ exec = []
 http = []
 ignore = []
 interval = "5m"
-journal_tag = "moi-check-services"
 timeout = "150s"
 
 [checks.storage]
@@ -190,7 +187,6 @@ disks = "auto"
 enabled = false
 inode_limit = 85
 interval = "5m"
-journal_tag = "moi-check-storage"
 kernel_error_window = "6m"
 mounts = ["/"]
 nvme_wear_limit = 90

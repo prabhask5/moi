@@ -30,10 +30,6 @@ impl Check for Ssh {
         config.ssh.monitor.clone()
     }
 
-    fn journal_tag(&self, _config: &Config) -> String {
-        "moi-check-ssh".to_string()
-    }
-
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {
         let Some(settings) = crate::ssh::settings_of(cx.host.as_ref(), &cx.config) else {
             return Outcome::down("SSH tunnel down: [ssh] has no hostname");

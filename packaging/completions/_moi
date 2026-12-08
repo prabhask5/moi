@@ -228,7 +228,6 @@ _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print the plan only (works with read-only access to kuma.db)]' \
-'--update[Apply drift (never changes push tokens)]' \
 '--prune[Delete orphaned monitors that moi created]' \
 '--prune-orphans[Delete monitors moi did not create whose target is gone (archived first; asks before)]' \
 '--yes[Do not ask before --prune-orphans deletes]' \
@@ -1048,7 +1047,6 @@ none\:"Route the hosts yourself"))' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--adopt[Use an instance that exists already; its disk and data are kept]' \
-'--adopt-dns[Take over the SSH host'\''s DNS record when it is not moi'\''s (proxied, or pointing elsewhere); \`down\` puts it back as it was]' \
 '--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
 '--no-snapshot[Do not snapshot an existing VM before changing it]' \
@@ -2845,7 +2843,7 @@ _moi__subcmd__help__subcmd__migrate__subcmd__switch_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__monitors_commands] )) ||
 _moi__subcmd__help__subcmd__monitors_commands() {
     local commands; commands=(
-'sync:Adopt existing monitors and create missing ones' \
+'sync:Bind the monitors that exist by name, create the missing ones, make moi'\''s own right' \
 'list:List monitors and which check owns each' \
     )
     _describe -t commands 'moi help monitors commands' commands "$@"
@@ -3080,7 +3078,7 @@ _moi__subcmd__migrate__subcmd__switch_commands() {
 (( $+functions[_moi__subcmd__monitors_commands] )) ||
 _moi__subcmd__monitors_commands() {
     local commands; commands=(
-'sync:Adopt existing monitors and create missing ones' \
+'sync:Bind the monitors that exist by name, create the missing ones, make moi'\''s own right' \
 'list:List monitors and which check owns each' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3089,7 +3087,7 @@ _moi__subcmd__monitors_commands() {
 (( $+functions[_moi__subcmd__monitors__subcmd__help_commands] )) ||
 _moi__subcmd__monitors__subcmd__help_commands() {
     local commands; commands=(
-'sync:Adopt existing monitors and create missing ones' \
+'sync:Bind the monitors that exist by name, create the missing ones, make moi'\''s own right' \
 'list:List monitors and which check owns each' \
 'help:Print this message or the help of the given subcommand(s)' \
     )

@@ -77,7 +77,6 @@ fn a_section_is_enabled_by_being_present_and_gets_documented_defaults() {
 [checks.resources]
 [checks.storage]
 interval = "10m"
-journal_tag = "storage-check"
 [checks.services]
 enabled = false
 [backup]
@@ -93,7 +92,6 @@ url = "http://kuma.lan:3001"
     assert!(r.common.enabled);
     assert_eq!(r.common.interval.as_duration(), Duration::from_secs(300));
     assert_eq!(r.common.timeout.as_duration(), Duration::from_secs(150), "half the interval");
-    assert_eq!(r.common.journal_tag, "moi-check-resources");
     assert_eq!(r.common.monitor, None);
     assert_eq!((r.cpu_limit, r.mem_limit, r.swap_limit, r.temp_limit, r.sustain_runs), (90, 90, 80, 85, 2));
     assert_eq!(r.oom_window.as_duration(), Duration::from_secs(360));
@@ -101,7 +99,6 @@ url = "http://kuma.lan:3001"
 
     let s = &c.checks.storage;
     assert_eq!(s.common.interval.as_duration(), Duration::from_secs(600));
-    assert_eq!(s.common.journal_tag, "storage-check");
     assert_eq!(s.mounts, ["/"]);
     assert_eq!((s.disk_limit, s.inode_limit, s.nvme_wear_limit, s.allowed_bad_sectors), (85, 85, 90, 0));
     assert_eq!(s.disks, AutoOr::Auto);
@@ -134,7 +131,6 @@ fn default_interval_applies_to_checks_without_their_own() {
     assert_eq!(l.config.checks.resources.common.interval.as_duration(), Duration::from_secs(60));
     let custom = &l.config.checks.custom[0];
     assert_eq!(custom.common.interval.as_duration(), Duration::from_secs(60));
-    assert_eq!(custom.common.journal_tag, "moi-check-x");
     assert!(custom.common.enabled);
 }
 

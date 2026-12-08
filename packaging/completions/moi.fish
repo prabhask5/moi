@@ -135,13 +135,12 @@ complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_su
 complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list help" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list help" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list help" -f -a "sync" -d 'Adopt existing monitors and create missing ones'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list help" -f -a "sync" -d 'Bind the monitors that exist by name, create the missing ones, make moi\'s own right'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list help" -f -a "list" -d 'List monitors and which check owns each'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l dry-run -d 'Print the plan only (works with read-only access to kuma.db)'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l update -d 'Apply drift (never changes push tokens)'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l prune -d 'Delete orphaned monitors that moi created'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l prune-orphans -d 'Delete monitors moi did not create whose target is gone (archived first; asks before)'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l yes -d 'Do not ask before --prune-orphans deletes'
@@ -155,7 +154,7 @@ complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from list" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from list" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "sync" -d 'Adopt existing monitors and create missing ones'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "sync" -d 'Bind the monitors that exist by name, create the missing ones, make moi\'s own right'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "list" -d 'List monitors and which check owns each'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand backup" -l config -d 'Config file' -r -F
@@ -482,7 +481,6 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l adopt -d 'Use an instance that exists already; its disk and data are kept'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l adopt-dns -d 'Take over the SSH host\'s DNS record when it is not moi\'s (proxied, or pointing elsewhere); `down` puts it back as it was'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l keep-asleep -d 'Leave a sleeping VM asleep when all it lacks is this host\'s new release; the gateway brings that in when it next wakes (what `devbox update` runs)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-install -d 'Stop when devbox is not installed on this host, instead of installing a release'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-snapshot -d 'Do not snapshot an existing VM before changing it'
@@ -600,7 +598,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config secret status daemon uninstall ssh devbox completions man help" -f -a "man" -d 'Print the man page (roff)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall migrate config secret status daemon uninstall ssh devbox completions man help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from context" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "sync" -d 'Adopt existing monitors and create missing ones'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "sync" -d 'Bind the monitors that exist by name, create the missing ones, make moi\'s own right'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "list" -d 'List monitors and which check owns each'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "diff" -d 'Show the difference between live and configured rules'

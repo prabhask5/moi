@@ -7,7 +7,6 @@
 //! they matter most — the network is down and every one of them runs into its timeout — is the moment
 //! a sequential run would take longer than the check may. Results are reported in configured order.
 
-use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
@@ -259,19 +258,16 @@ impl Services {
         // 4c. public routing end to end
         let entries: Vec<(String, bool)> =
             side_by_side(&public_urls, |url| public_check(&cx.host, edge, url)).into_iter().flatten().collect();
-        if !entries.is_empty() {
-            let stamp = host::format_rfc3339(host.now());
-            let log = Path::new(&edge.public_log);
-            let mut text = host.read_to_string(log).unwrap_or_default();
-            for (entry, failing) in &entries {
-                text.push_str(&format!("{stamp} {entry}\n"));
-                if *failing {
-                    let name = entry.split(" (").next().unwrap_or(entry);
-                    bad.add(name, format!("{entry} "));
-                }
+        // a probe that failed is in the journal with what it saw, also when the retry worked
+        let journal = crate::log::Logger::new(cx.host.clone(), &super::journal_tag("edge"));
+        for (entry, failing) in &entries {
+            if cx.mode == Mode::Record {
+                journal.warn(entry, &[("check", "edge")]);
             }
-            // the log is a convenience: a check must not fail because it cannot be written
-            let _ = host.write(log, text.as_bytes(), 0o644);
+            if *failing {
+                let name = entry.split(" (").next().unwrap_or(entry);
+                bad.add(name, format!("{entry} "));
+            }
         }
         // 4d. errors the proxy logged lately
         if let Some(proxy) = &edge.proxy_container {
@@ -319,14 +315,6 @@ impl Check for Services {
             config.checks.edge.monitor.clone()
         } else {
             config.checks.services.common.monitor.clone()
-        }
-    }
-
-    fn journal_tag(&self, config: &Config) -> String {
-        if self.part == Part::Edge {
-            "moi-check-edge".to_string()
-        } else {
-            config.checks.services.common.journal_tag.clone()
         }
     }
 

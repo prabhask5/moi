@@ -319,6 +319,10 @@ pub fn apply(
                 (Action::Update, Some(id), Some(want)) => {
                     let mut monitor = kuma.monitor(id)?;
                     let mut edited = false;
+                    if monitor["name"].as_str() != Some(want.name.as_str()) {
+                        monitor["name"] = json!(want.name);
+                        edited = true;
+                    }
                     if monitor["interval"].as_u64() != Some(want.interval) {
                         monitor["interval"] = json!(want.interval);
                         edited = true;
@@ -335,6 +339,10 @@ pub fn apply(
                     }
                     if edited {
                         kuma.edit_monitor(&monitor)?;
+                    }
+                    if inventory.by_id(id).is_some_and(|m| !m.tags.iter().any(|t| t == super::TAG)) {
+                        let tag = cx.tag(kuma)?;
+                        kuma.tag_monitor(tag, id)?;
                     }
                     if inventory.by_id(id).is_some_and(|m| !m.active) {
                         kuma.resume(id)?;

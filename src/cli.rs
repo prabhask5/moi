@@ -281,10 +281,6 @@ pub struct DevboxUpArgs {
     /// Use an instance that exists already; its disk and data are kept
     #[arg(long)]
     pub adopt: bool,
-    /// Take over the SSH host's DNS record when it is not moi's (proxied, or pointing elsewhere);
-    /// `down` puts it back as it was
-    #[arg(long)]
-    pub adopt_dns: bool,
     /// vCPUs of a new VM [default: 3]
     #[arg(long)]
     pub cpu: Option<u32>,
@@ -487,14 +483,11 @@ pub enum ContextCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum MonitorsCommand {
-    /// Adopt existing monitors and create missing ones
+    /// Bind the monitors that exist by name, create the missing ones, make moi's own right
     Sync {
         /// Print the plan only (works with read-only access to kuma.db)
         #[arg(long)]
         dry_run: bool,
-        /// Apply drift (never changes push tokens)
-        #[arg(long)]
-        update: bool,
         /// Delete orphaned monitors that moi created
         #[arg(long)]
         prune: bool,
@@ -1413,7 +1406,7 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
         if args.push {
             result.pushed = Some(checks::push(&host, &config, &db, &result));
             let line = format!("{}: {}", result.status.as_str(), result.message);
-            Logger::new(Arc::clone(&host), &c.journal_tag(&config))
+            Logger::new(Arc::clone(&host), &checks::journal_tag(&c.name()))
                 .with_masker(loaded.masker.clone())
                 .info(&line, &[("check", &result.name)]);
         }
@@ -1491,9 +1484,9 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
     let db = state.open_db(host.as_ref())?;
     let docker = crate::docker::Docker::new(Arc::clone(&host));
     match command {
-        MonitorsCommand::Sync { dry_run, update, prune, prune_orphans, yes } => {
+        MonitorsCommand::Sync { dry_run, prune, prune_orphans, yes } => {
             let orphans = if *prune_orphans { monitors::Orphans::Prune } else { monitors::Orphans::Name };
-            let options = Options { update: *update, prune: *prune, orphans };
+            let options = Options { prune: *prune, orphans };
             let config = &loaded.config;
             if *dry_run {
                 // a dry run needs no login: Kuma's own database says what it has
@@ -2597,8 +2590,7 @@ fn devbox_monitor_steps(
 ) -> Result<Vec<crate::monitors::Step>, Error> {
     use crate::monitors::{self, Action, Options};
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let options = Options { update: true, ..Options::default() };
-    let plan = monitors::plan_for(host.as_ref(), config, &docker, state, db, inventory, options)?;
+    let plan = monitors::plan_for(host.as_ref(), config, &docker, state, db, inventory, Options::default())?;
     Ok(plan
         .steps
         .into_iter()
@@ -2643,10 +2635,7 @@ fn devbox_monitors(
             "moi: monitor not changed: {}",
             report.failed.iter().map(|f| f.error.clone()).collect::<Vec<_>>().join("; ")
         ),
-        Err(e) => writeln!(
-            out,
-            "moi: monitor not changed ({e}): `moi monitors sync --update` does it once Kuma can be reached"
-        ),
+        Err(e) => writeln!(out, "moi: monitor not changed ({e}): `moi monitors sync` does it once Kuma can be reached"),
     };
 }
 
@@ -2749,12 +2738,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 dry_run: args.dry_run,
                 yes: args.yes,
             };
-            let up = devbox::UpArgs {
-                options,
-                flags,
-                dns_token: devbox::dns::token(host.as_ref(), &loaded),
-                adopt_dns: args.adopt_dns,
-            };
+            let up = devbox::UpArgs { options, flags, dns_token: devbox::dns::token(host.as_ref(), &loaded) };
             let mut updates = |create: bool, out: &mut dyn Write| {
                 devbox_updates_url(&host, &on, &state, (&loaded.paths, !args.yes), create, out)
             };

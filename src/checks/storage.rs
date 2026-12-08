@@ -463,10 +463,6 @@ impl Check for Storage {
         config.checks.storage.common.monitor.clone()
     }
 
-    fn journal_tag(&self, config: &Config) -> String {
-        config.checks.storage.common.journal_tag.clone()
-    }
-
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {
         let settings = &cx.config.checks.storage;
         let host = cx.host.as_ref();

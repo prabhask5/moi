@@ -457,10 +457,10 @@ Version <version> · configuration `/etc/moi/moi.toml` (secrets in `secrets.toml
 ### Health checks (which check feeds which monitor)
 | Check | Every | Uptime Kuma monitor | Journal tag |
 |---|---|---|---|
-| resources | 5m | Server Resources | resource-check |
-| storage | 5m | Server Storage | storage-check |
-| services | 5m | Server Internal Services | service-check |
-| edge | with services | Server Internal Services |  |
+| resources | 5m | Server Resources | moi-check-resources |
+| storage | 5m | Server Storage | moi-check-storage |
+| services | 5m | Server Internal Services | moi-check-services |
+| edge | with services | Server Internal Services | moi-check-edge |
 `services` runs 17 HTTP and 4 exec probes; change them in `[checks.services]`, not in scripts.
 - **Backup**: daily at `03:30` to `/mnt/storage/backups` (kept 7d, at most 20GB), off-site with restic (tag `nightly`, at most one upload per 20h, prune on Sun). Monitor: Server Backup.
 - **Self-healing rules**: `traefik-homelab`, `traefik-config-guard`, `vpn-stack`.

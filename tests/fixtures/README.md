@@ -59,7 +59,7 @@ a case or need saying explicitly:
 - `unwritable` — paths below which writes fail.
 - `commands/<key>.missing` — the tool is not installed; `commands/<key>.timeout` — it never finishes.
 
-The parity suites (`tests/parity/`) are cases over `cestmoi`.
+The check message cases (`tests/check-cases/`) are cases over `cestmoi`.
 
 ## `cases/self-test-running`
 
@@ -69,7 +69,7 @@ A case over `cestmoi` for the self-test jobs: both disks report a SMART self-tes
 ### smartctl outputs
 
 cestmoi's `smartctl --json` outputs (the storage check's read with and without `-n standby,3`, the self-test
-jobs' `-c -l selftest` probe and `-t short|long`) and those of the storage parity cases follow smartmontools 7.4's
+jobs' `-c -l selftest` probe and `-t short|long`) and those of the storage check cases follow smartmontools 7.4's
 JSON layout key for key, as its `ataprint.cpp`, `nvmeprint.cpp` and `smartctl.cpp` write it: a SATA HDD behind a
 USB bridge (`-d sat`) and an NVMe SSD; a disk in standby (exit 3, only `device` and the information message
 `Device is in STANDBY mode, exit(3)`); a self-test running; a failed extended test (`Completed: read failure`,

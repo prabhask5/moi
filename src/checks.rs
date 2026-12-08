@@ -2,7 +2,7 @@
 //!
 //! Spec: ARCHITECTURE.md § Checks. A check reads the machine through `host::Host` and the Docker API and
 //! returns a status and a message. The built-ins reproduce the messages of the legacy scripts byte for
-//! byte (`tests/parity/`). What a check must remember between runs — CPU counters, restart counts,
+//! byte (`tests/check-cases/`). What a check must remember between runs — CPU counters, restart counts,
 //! how many runs in a row a condition has held — lives in `moi.db` and is only written by recorded runs
 //! (the daemon's); a manual `moi check` reads it and leaves it alone.
 
@@ -147,6 +147,11 @@ pub struct Cx {
     pub mode: Mode,
 }
 
+/// `SYSLOG_IDENTIFIER` of a check's journal entries: `journalctl -t moi-check-<name>`.
+pub fn journal_tag(name: &str) -> String {
+    format!("moi-check-{name}")
+}
+
 /// A health check.
 pub trait Check: Send + Sync {
     /// The name it is run and recorded under.
@@ -160,9 +165,6 @@ pub trait Check: Send + Sync {
 
     /// The Uptime Kuma monitor it reports to, if any.
     fn monitor(&self, config: &Config) -> Option<String>;
-
-    /// `SYSLOG_IDENTIFIER` of its journal entries.
-    fn journal_tag(&self, config: &Config) -> String;
 
     /// Look at the machine. `memory` holds what the previous recorded run left and takes what this run
     /// wants remembered.

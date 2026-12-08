@@ -86,7 +86,7 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
 fn check(core: &Arc<Core>, check: &Arc<dyn checks::Check>) -> Result<(String, String), Error> {
     let db = core.state.open_db(core.host.as_ref())?;
     let mut result = checks::run(&core.host, &core.config, &db, check, Mode::Record)?;
-    let log = Logger::new(Arc::clone(&core.host), &check.journal_tag(&core.config)).with_masker(core.masker.clone());
+    let log = Logger::new(Arc::clone(&core.host), &checks::journal_tag(&check.name())).with_masker(core.masker.clone());
     let line = format!("{}: {}", result.status.as_str(), result.message);
     match result.status {
         Status::Up => log.info(&line, &[("check", &result.name)]),
@@ -164,15 +164,11 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
             )
         });
         if let Ok(plan) = plan {
-            let drift = plan
-                .steps
-                .iter()
-                .filter(|s| matches!(s.action, monitors::Action::Drift | monitors::Action::Conflict))
-                .count();
-            if plan.changes() + drift > 0 {
+            let conflicts = plan.steps.iter().filter(|s| s.action == monitors::Action::Conflict).count();
+            if plan.changes() + conflicts > 0 {
                 log.warn(
                     &format!(
-                        "monitors: {} changes and {drift} differences pending (moi monitors sync --dry-run)",
+                        "monitors: {} changes and {conflicts} conflicts pending (moi monitors sync --dry-run)",
                         plan.changes()
                     ),
                     &[("job", "daily")],

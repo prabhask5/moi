@@ -440,7 +440,7 @@ pub fn plan(host: &dyn Host, config: &Config, state: &StateDir) -> Plan {
     }
 
     // ---- checks and the backup: the scripts that feed their monitors
-    let feeders = crate::monitors::feeders(host, config, state);
+    let feeders = feeders(host, config, state);
     let checks = crate::checks::enabled(config);
     for feeder in &feeders {
         let name = feeder.owner.strip_prefix("check:").unwrap_or(&feeder.owner).to_string();
@@ -481,16 +481,13 @@ pub fn plan(host: &dyn Host, config: &Config, state: &StateDir) -> Plan {
         }
         let (by, mut keeps) = if name == "backup" {
             let mut keeps = Vec::new();
-            if let Some(file) = &config.backup.log_file {
-                keeps.push(format!("log lines in {file}"));
-            }
             if config.backup.offsite.enabled {
                 keeps.push("the off-site repository, its password and its snapshots".to_string());
             }
             (if config.backup.offsite.enabled { "backup + backup.offsite" } else { "backup" }.to_string(), keeps)
         } else {
             let mut by = format!("checks.{name}");
-            let mut keeps = Vec::new();
+            let keeps = Vec::new();
             if name == "services" {
                 if config.checks.edge.enabled {
                     by.push_str(" + checks.edge");
@@ -503,9 +500,6 @@ pub fn plan(host: &dyn Host, config: &Config, state: &StateDir) -> Plan {
                 if triggered > 0 {
                     by.push_str(&format!(" + {triggered} heal rule{}", if triggered == 1 { "" } else { "s" }));
                 }
-            }
-            if let Some(check) = checks.iter().find(|c| c.name() == name) {
-                keeps.push(format!("journal tag {}", check.journal_tag(config)));
             }
             (by, keeps)
         };
@@ -651,6 +645,47 @@ pub fn render(plan: &Plan) -> String {
         out.push_str("untouched\n");
         for (what, why) in &plan.untouched {
             out.push_str(&format!("  {what} — {why}\n"));
+        }
+    }
+    out
+}
+
+/// A legacy script that pushes to a Kuma monitor and that a moi check replaces: what the comparison
+/// and the switch read the old messages by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Feeder {
+    pub owner: String,
+    pub token: String,
+    pub file: String,
+}
+
+/// The legacy feeders among the push integrations the last snapshot found: a script named like the
+/// check or like `<check>-check` (`resource-check.sh` for `resources`). Stale copies and scripts nothing calls do not count.
+pub fn feeders(host: &dyn Host, config: &Config, state: &StateDir) -> Vec<Feeder> {
+    let file = state.snapshot().join("monitoring/integrations.json");
+    let found: serde_json::Value =
+        host.read(&file).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+    let mut names: Vec<(String, String)> = Vec::new();
+    for check in crate::checks::enabled(config) {
+        let name = check.name();
+        names.push((format!("{name}-check"), format!("check:{name}")));
+        names.push((format!("{}-check", name.trim_end_matches('s')), format!("check:{name}")));
+        names.push((name.clone(), format!("check:{name}")));
+    }
+    if config.checks.backup.monitor.is_some() {
+        names.push(("backup".to_string(), "check:backup".to_string()));
+    }
+    let mut out: Vec<Feeder> = Vec::new();
+    for item in found.as_array().into_iter().flatten() {
+        let live = item["kind"] == "uptime-kuma-push"
+            && item["stale_copy"] != true
+            && item["called_by"].as_array().is_some_and(|c| !c.is_empty());
+        let (Some(path), Some(token)) = (item["file"].as_str(), item["token"].as_str()) else { continue };
+        let stem = path.rsplit('/').next().unwrap_or(path).split('.').next().unwrap_or_default();
+        if let Some((_, owner)) = names.iter().find(|(name, _)| live && name == stem)
+            && !out.iter().any(|f| f.owner == *owner)
+        {
+            out.push(Feeder { owner: owner.clone(), token: token.to_string(), file: path.to_string() });
         }
     }
     out

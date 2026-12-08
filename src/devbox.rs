@@ -222,28 +222,13 @@ impl System for DevboxHost<'_> {
 /// `moi` manager (which `devbox doctor` uses, and a standalone `devbox` on this host) puts the rules
 /// directly in front of the first `INPUT` rule, and the file must be what it would write.
 const MARKER: &str = "# devbox: the gateway's ports, kept by `moi devbox up`";
-/// The markers of devbox 1's block, taken out with what was between them.
-const OLD_BEGIN: &str = "# devbox: begin";
-const OLD_END: &str = "# devbox: end";
 
 /// A rules file with devbox's rules in it (`Some`, with something to let in) or without them: the
 /// marker line and one `-A INPUT` line per port, exactly as devbox writes them itself, in front of
 /// the first `INPUT` rule, where they are reached before whatever ends the chain (else at the end).
-/// Every earlier rule of devbox's goes: devbox 1's block (its rule was in `DOCKER-USER`) and rules a
-/// standalone `devbox` put there.
+/// Rules a standalone `devbox` put there go.
 pub fn rules_with(existing: &str, rule: Option<&Rule>) -> String {
-    let mut kept: Vec<&str> = Vec::new();
-    let mut inside = false;
-    for line in existing.lines() {
-        let trimmed = line.trim();
-        if trimmed == OLD_BEGIN {
-            inside = true;
-        } else if trimmed == OLD_END {
-            inside = false;
-        } else if !inside && trimmed != MARKER && !files::is_ours(line) {
-            kept.push(line);
-        }
-    }
+    let kept: Vec<&str> = existing.lines().filter(|line| line.trim() != MARKER && !files::is_ours(line)).collect();
     let Some(rule) = rule.filter(|rule| !rule.allow.is_empty()) else {
         return if kept.is_empty() { String::new() } else { kept.join("\n") + "\n" };
     };
@@ -372,8 +357,6 @@ pub struct UpArgs {
     pub flags: UpFlags,
     /// The Cloudflare API token moi keeps the SSH host's record with ([`dns::token`]).
     pub dns_token: Option<crate::config::Secret>,
-    /// `--adopt-dns`: take over a record of the SSH host that is not moi's.
-    pub adopt_dns: bool,
 }
 
 /// devbox's own words for the record it leaves to the owner; moi's DNS step stands in their place.
@@ -485,7 +468,7 @@ impl Cx<'_> {
         }
         let public = dns::public(self.host.as_ref());
         let writers = dns::ddns_containers(self.host, name);
-        let plan = dns::plan(&api, name, &public, args.adopt_dns, &writers, db);
+        let plan = dns::plan(&api, name, &public, &writers, db);
         Ok(Some((api, plan)))
     }
 

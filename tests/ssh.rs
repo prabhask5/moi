@@ -660,8 +660,8 @@ fn the_ssh_check_runs_with_the_others_and_looks_from_outside_every_quarter_of_an
     let config = Arc::new(loaded.config);
     let check = checks::enabled(&config).into_iter().find(|c| c.name() == "ssh").expect("[ssh] switches the check on");
     assert_eq!(
-        (check.interval(&config).as_secs(), check.monitor(&config).as_deref(), check.journal_tag(&config).as_str()),
-        (300, Some("SSH tunnel"), "moi-check-ssh")
+        (check.interval(&config).as_secs(), check.monitor(&config).as_deref(), checks::journal_tag(&check.name())),
+        (300, Some("SSH tunnel"), "moi-check-ssh".to_string())
     );
     // its monitor: a push monitor like every check's, late by a fifth of the interval at most
     let row = cestmoi::monitors::desired(&config, &Docker::new(s.host.clone()))

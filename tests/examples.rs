@@ -77,7 +77,6 @@ fn cestmoi_example_reproduces_the_legacy_setup() {
     common::write_config(&host, &text, Some(&fake_secrets(&text)));
     let c = config::load(host.as_ref(), &paths()).unwrap().config;
     assert_eq!(c.server.name, "cestmoi");
-    assert_eq!(c.checks.resources.common.journal_tag, "resource-check");
     assert_eq!(c.checks.services.http.len(), 17);
     assert_eq!(c.checks.services.exec.len(), 4);
     assert_eq!(c.checks.edge.public_urls.list().len(), 7);

@@ -22,7 +22,7 @@ MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo ru
 
 | Command                                           | What it does                                                                          |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `cargo test`                                      | Unit, fixture, parity and mutation tests                                              |
+| `cargo test`                                      | Unit, fixture, check-case and mutation tests                                           |
 | `MOI_UPDATE_GOLDEN=1 cargo test --test <name>`    | Rewrite the golden files a test compares with; review the diff                        |
 | `scripts/ci.sh`                                   | Everything the required stages run: location, secret and hygiene checks, fmt, clippy, tests, links, budgets |
 | `cargo fmt --all` / `cargo clippy --all-targets --all-features -- -D warnings` | Formatting and lints                            |

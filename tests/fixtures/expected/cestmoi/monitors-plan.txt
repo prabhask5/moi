@@ -1,8 +1,12 @@
 ACTION  MONITOR                     TYPE     DETAIL
-adopt   Server Resources            push     token …ok01 (fed by /opt/scripts/resource-check.sh — migration map)
-adopt   Server Storage              push     token …0003 (fed by /opt/scripts/storage-check.sh — migration map)
-adopt   Server Internal Services    push     token …k002 (fed by /opt/scripts/service-check.sh — migration map)
-adopt   Server Backup               push     token …0004 (fed by /opt/scripts/backup.sh — migration map)
+adopt   Server Resources            push     token …ok01
+update  Server Resources            push     tag moi
+adopt   Server Storage              push     token …0003
+update  Server Storage              push     tag moi
+adopt   Server Internal Services    push     token …k002
+update  Server Internal Services    push     tag moi
+adopt   Server Backup               push     token …0004
+update  Server Backup               push     tag moi
 create  cestmoi: snapshot           push     interval 93600s
 create  cestmoi: adguard            docker   host local
 create  cestmoi: cloudflared        docker   host local
