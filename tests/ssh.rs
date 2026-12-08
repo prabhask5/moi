@@ -1537,11 +1537,14 @@ fn the_access_application_of_the_name_renders_ssh_and_down_turns_it_back() {
     let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("  change  browser      a terminal in the browser at https://ssh.example.com/: the Access application \"SSH\" renders SSH in the browser (its type self_hosted → ssh; its policies stay); its short-lived certificate authority trusted by sshd (/etc/ssh/sshd_config.d/00-moi-access.conf; sshd is reloaded, open sessions stay); prabhask5@… signs in as prabhas\n"),
+        out.contains("  change  browser      a terminal in the browser at https://ssh.example.com/: the Access application \"SSH\" renders SSH in the browser (its type self_hosted → ssh; its policies stay); its short-lived certificate authority trusted by sshd (/etc/ssh/sshd_config.d/00-moi-access.conf; sshd is reloaded, open sessions stay); prabhask5@… signs in as prabhask5, which is prabhas (a second name of the account, created)\n"),
         "{out}"
     );
     assert!(s.api.changes().is_empty() && !s.host.exists(Path::new(ACCESS_DROP_IN)), "a plan changes nothing");
 
+    s.fixture.add_command("useradd -o -u 1000 -g 1000 -d /home/prabhas -M -s /bin/bash -c prabhas, signing in through Cloudflare Access (moi) -G sudo,docker,incus-admin prabhask5", 0, "");
+    s.fixture.add_command("passwd -q -l prabhask5", 0, "");
+    s.fixture.add_command("userdel prabhask5", 0, "");
     let (code, out) = s.moi(&["ssh", "up", "--yes"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("  done   a terminal in the browser: https://ssh.example.com/"), "{out}");
@@ -1551,16 +1554,19 @@ fn the_access_application_of_the_name_renders_ssh_and_down_turns_it_back() {
     let key = s.api.state().cas[0].1.clone();
     assert_eq!(s.read(ACCESS_CA), format!("{key}\n"));
     let drop_in = s.read(ACCESS_DROP_IN);
-    assert!(
-        drop_in.ends_with(
-            "TrustedUserCAKeys /etc/ssh/moi-access-ca.pub\nAuthorizedPrincipalsFile /etc/ssh/moi-access-principals/%u\n"
-        ),
-        "{drop_in}"
+    assert!(drop_in.ends_with("\nTrustedUserCAKeys /etc/ssh/moi-access-ca.pub\n"), "{drop_in}");
+    // Cloudflare's terminal logs in as the name before `@`: that name is a second name of prabhas
+    let useradd = s.fixture.commands_run().into_iter().find(|c| c.starts_with("useradd")).expect("useradd ran");
+    assert_eq!(
+        useradd,
+        "useradd -o -u 1000 -g 1000 -d /home/prabhas -M -s /bin/bash -c prabhas, signing in through Cloudflare Access (moi) -G sudo,docker,incus-admin prabhask5"
     );
-    assert_eq!(s.read("/etc/ssh/moi-access-principals/prabhas"), "prabhas\nprabhask5\n");
+    assert!(s.fixture.commands_run().contains(&"passwd -q -l prabhask5".to_string()));
     assert_eq!(reloads(&s), 1);
 
-    // again: nothing to do
+    // again: nothing to do (the second name is there now)
+    let passwd = s.read("/etc/passwd") + "prabhask5:x:1000:1000:prabhas:/home/prabhas:/bin/bash\n";
+    s.write("/etc/passwd", &passwd, 0o644);
     let (code, out) = s.moi(&["ssh", "up", "--yes"]);
     assert!(code == 0 && out.contains("  ok      browser      https://ssh.example.com/ opens a terminal"), "{out}");
     assert_eq!(reloads(&s), 1);
@@ -1569,6 +1575,10 @@ fn the_access_application_of_the_name_renders_ssh_and_down_turns_it_back() {
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("turn the Access application of ssh.example.com back to self_hosted"), "{out}");
+    assert!(
+        s.fixture.commands_run().contains(&"userdel prabhask5".to_string()),
+        "the second name goes, its home stays"
+    );
     assert_eq!(s.api.app(&app).unwrap()["type"], "self_hosted");
     assert!(s.api.state().cas.is_empty(), "the certificate authority moi generated is gone");
     for gone in [ACCESS_DROP_IN, ACCESS_CA, "/etc/ssh/moi-access-principals"] {
@@ -1587,9 +1597,8 @@ fn under_a_wildcard_application_ssh_gets_one_of_its_own_with_the_same_policies()
     let created = s.api.state().apps.iter().find(|a| a["domain"] == HOSTNAME).cloned().unwrap();
     assert_eq!(created["type"], "ssh");
     assert_eq!(created["policies"], json!([allow("prabhas@example.com")]), "the wildcard's policy, linked");
-    // the address is the user's: no principals
-    assert!(!s.read(ACCESS_DROP_IN).contains("AuthorizedPrincipalsFile"));
-    assert!(!s.host.exists(Path::new("/etc/ssh/moi-access-principals")));
+    // the address is the user's: no second name
+    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("useradd")));
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.api.state().apps.iter().all(|a| a["domain"] != HOSTNAME), "the application moi created is gone");
@@ -1630,4 +1639,30 @@ fn what_is_the_owner_s_is_left_alone_and_a_configuration_sshd_refuses_goes_again
     // `down` still turns the application back
     assert_eq!(s.moi(&["ssh", "down"]).0, 0);
     assert!(s.api.state().apps.iter().all(|a| a["type"] == "self_hosted") && s.api.state().cas.is_empty());
+}
+
+#[test]
+fn a_name_that_is_someone_else_s_is_left_alone_and_moi_0_3_8_s_principals_go() {
+    let s = behind_access("ssh-browser-aliases");
+    s.api.add_app(json!({ "name": "SSH", "domain": HOSTNAME, "type": "ssh", "policies": [allow("dev@example.com")] }));
+    // `dev` is another person on this machine
+    let passwd = s.read("/etc/passwd") + "dev:x:1001:1001:Dev:/home/dev:/bin/bash\n";
+    s.write("/etc/passwd", &passwd, 0o644);
+    let (_, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert!(out.contains("dev@… would sign in as the user dev, who is someone else on this machine"), "{out}");
+    // a second name made by hand (same uid) is taken as it is, and 0.3.8's principals go
+    let passwd = s.read("/etc/passwd").replace("dev:x:1001:1001", "dev:x:1000:1000");
+    s.write("/etc/passwd", &passwd, 0o644);
+    s.write("/etc/ssh/moi-access-principals/prabhas", "prabhas\ndev\n", 0o644);
+    s.write("/etc/ssh/moi-access-principals/dev", "dev\n", 0o644);
+    let (code, out) = s.moi(&["ssh", "up", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("dev@… signs in as dev, which is prabhas;")
+            || out.contains("dev@… signs in as dev, which is prabhas\n"),
+        "{out}"
+    );
+    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("useradd")), "nothing to create");
+    assert!(!s.host.exists(Path::new("/etc/ssh/moi-access-principals")));
+    assert!(!s.read(ACCESS_DROP_IN).contains("AuthorizedPrincipalsFile"));
 }
