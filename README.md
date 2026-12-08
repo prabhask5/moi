@@ -39,14 +39,13 @@ sudo moi init
 
 | | |
 |---|---|
-| `moi init` | discover the server, write `/etc/moi/moi.toml`, install the service |
+| `moi init [--dry-run] [--yes]` | discover the server, write `/etc/moi/moi.toml`, install the service; `--dry-run` prints the file and writes nothing, `--yes` asks nothing |
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
 | `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
 | `moi monitors sync [--dry-run] [--prune-orphans]` | Uptime Kuma: adopt, create; name the monitors whose target is gone and, with `--prune-orphans`, delete them after asking (a copy of each is kept) |
 | `moi backup [--dry-run]` · `moi push` · `moi pull` | backups and the state bundle |
-| `moi restore` · `moi verify` | rebuild and prove it |
-| `moi migrate plan\|shadow\|compare\|switch\|rollback\|finish` | move off legacy scripts without breaking monitors |
+| `moi restore` · `moi verify` · `moi recovery-card` | rebuild and prove it; what to keep outside the server to be able to |
 | `moi devbox up\|down\|update\|status\|doctor\|password` | set up and run a [devbox](https://github.com/prabhask5/devbox) VM (sleeps when idle, VS Code in the browser, `ssh devbox` with plain OpenSSH, the Rex app on the phone): everything devbox's own host commands do, with moi's firewall, monitors, records and rebuild. `up` installs devbox's release when the server has none (`--release`, `--no-install`), finds Traefik's network, snapshots an existing VM before changing it (`--no-snapshot`, `--keep-snapshot-schedule`) and asks for a GitHub token (not shown as you type) when it finds none; `update` installs devbox's newest release and goes back if it fails. With a Cloudflare API token (`cloudflare_api_token`, Zone → DNS → Edit) the DNS step is moi's too: `up` makes the SSH host's DNS-only record, the daemon keeps it on your public address, `down` takes it away (`[devbox] dns = "off"` leaves it to your DDNS; a record that is not moi's is only taken over with `--adopt-dns`) |
 | `moi devbox ssh keys [add\|pair\|remove]` · `moi devbox ssh connect` · `moi devbox ssh status` | SSH to the **devbox VM**: the keys let in (list, add one — `add -` reads it from standard input —, pair the phone by a QR code, take one away), the one block to paste on each computer (then `ssh devbox`), and how its SSH stands |
 | `moi devbox ntfy show\|test\|rotate` | where devbox's pushes to your phone go: how to subscribe, a test push, a new topic |
@@ -74,26 +73,9 @@ sudo moi check             # the health checks, once, by hand
 sudo moi status            # what the daemon runs and when
 ```
 
-`moi init` never overwrites a configuration that exists and switches nothing on that changes the server: backups are a commented proposal in the file it writes, monitors and the firewall are sections you add. Everything moi does before that is reading. `moi init --dry-run` prints the file it would write and writes nothing; `moi init --fresh` moves an earlier moi install aside (to `/var/lib/moi/archive/pre-fresh-<time>/`, its migration rolled back first) and starts again.
+`moi init` never overwrites a configuration that exists. What it writes is read off the machine: the disks and mounts to check, the containers Traefik routes to and the databases as probes, Traefik's routers as the public sites, the compose projects running now as what starts at boot, a rule that restarts containers sharing another container's network after it, and the firewall chains that hold rules of yours, with the live rules as moi's rules files, rule for rule, so that nothing changes when moi first applies them. Backups are a commented proposal. `moi init --dry-run` prints the file and writes nothing.
 
 To rebuild a server elsewhere: `moi pull --repository <URL>` on the new machine, `moi restore --bundle <DIR> --dry-run` to see every step, then without `--dry-run`. It asks before each phase, formats a disk only after you type `FORMAT` and its name, and ends with `moi verify` and the reboot that proves the result.
-
-## Moving from your own scripts
-
-If cron jobs and scripts already check the server, push to Uptime Kuma and run the backup, `moi init` adopts them: the configuration it writes does what they do today — the same monitors, limits, checks, heal units, boot order, firewall rules, backup schedule and repository — with a comment on each value naming the script, unit or timer it came from. Secrets are taken from the scripts and their env files. What it cannot settle is listed under `decide:` at the end and at the top of the file; that list is your whole review. Nothing changes on the server until the migration below switches a piece over, and init offers to start its shadow (`--yes` starts it).
-
-moi then takes over one piece at a time, on the same monitors with the same tokens:
-
-```bash
-sudo moi migrate plan       # what would replace what; changes nothing
-sudo moi migrate shadow     # moi runs alongside and only watches; missing secrets are taken from your scripts
-sudo moi migrate compare    # after an hour: do moi's messages match what your scripts told Kuma?
-sudo moi migrate switch     # per item: your cron file or unit is stopped, moi reports in its place
-sudo moi migrate rollback   # puts back what switch stopped
-sudo moi migrate finish     # a week later: removes the old files (copies stay in /var/lib/moi/archive)
-```
-
-A check is switched only when its last twelve messages matched (`--force` overrides). Nothing is deleted before `finish`, and `finish` refuses until moi's own backup has succeeded.
 
 ## Configuration
 
@@ -115,13 +97,13 @@ Every key with its default and what it does is in [examples/moi.toml](examples/m
 
 **Does it need Docker, or Uptime Kuma, or restic?** No. Each is used when it is there: without Docker there is nothing of Docker to record, without a `[monitors.kuma]` section nothing is pushed, and restic is needed only for off-site backups.
 
-**What does it change on my server?** Until you add sections to `moi.toml`: its own files (`/etc/moi`, `/var/lib/moi`, `moi.service`). Backups, monitors, heal rules, boot tasks and the firewall act only when configured; anything destructive asks first and keeps what it replaces.
+**What does it change on my server?** Its own files (`/etc/moi`, `/var/lib/moi`, `moi.service`), and what the sections of `moi.toml` say: backups, monitors, heal rules, boot tasks and the firewall act only when configured (`moi init --dry-run` shows the sections it would write); anything destructive asks first and keeps what it replaces.
 
 **Where are my secrets?** In `/etc/moi/secrets.toml` (root only), never in `moi.toml`, the journal, `CONTEXT.md` or `--json` output — values are masked wherever text leaves the process. The state directory does hold copies of your configuration files as they are; it is root-only, and the off-site bundle is encrypted by restic.
 
 **What is backed up?** What makes the server *that* server: configuration, databases (as dumps), application data, moi's own state. What you declare replaceable under `[data] fungible` — media, downloads, rebuildable VMs — is never backed up and never reported as a gap. `moi backup --dry-run` shows the list.
 
-**How do I remove it?** `sudo moi uninstall` stops the service and removes what moi wrote outside its own directories; `--purge` also deletes the state. Monitors in Kuma, firewall rules in the kernel and backups in their repository are left as they are.
+**How do I remove it?** `sudo moi uninstall` stops the service and removes what moi wrote outside its own directories, then asks whether its history and archive in `/var/lib/moi` go too: type the server's name to delete them, Enter keeps them, and without a terminal they are kept. Monitors in Kuma, firewall rules in the kernel and backups in their repository are left as they are.
 
 **Do I have to list my public sites?** Not with Traefik: `public_urls = "traefik"` under `[checks.edge]` makes the edge check read Traefik's routers (its file provider and Docker labels) on every run and probe each public host. An app scaled to zero, or whose containers are stopped, is skipped and named as paused, and checked again once it runs. `paths` sets the path probed on a host whose `/` does not answer 2xx/3xx, `exclude` leaves hosts out, and `also` adds sites served outside Traefik.
 
