@@ -973,7 +973,7 @@ pub(super) fn backups(doc: &mut Doc<'_>) {
     } else {
         doc.line("- **No backup is configured** (`moi init`, Backup, sets one up): nothing on this server is protected by moi.");
     }
-    // legacy or foreign backup jobs still on the machine
+    // backup jobs that are not moi's, still on the machine
     let backup_words = ["backup", "restic", "rclone", "borg", "kopia", "duplicati"];
     let jobs: Vec<String> = v
         .cron_jobs()

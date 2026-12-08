@@ -1379,7 +1379,7 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
             let _ = writeln!(out, "no checks are enabled: `moi init` (Apps to check) switches them on");
         }
         for r in &results {
-            // one check prints exactly what the legacy script printed; several are told apart by name
+            // one check prints its message alone; several are told apart by name
             let prefix = if results.len() > 1 { format!("[{}] ", r.name) } else { String::new() };
             let _ = writeln!(out, "{prefix}{}: {}", r.status.as_str(), r.message);
             if let Some(pushed) = r.pushed.as_deref().filter(|p| *p != "ok") {

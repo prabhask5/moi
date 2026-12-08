@@ -103,7 +103,7 @@ impl Healer {
                     self.docker.restart(container).map_err(|e| e.to_string())?;
                 }
                 if let Some(wait) = wait_healthy {
-                    // as the legacy script did, the dependants are restarted even if it never gets healthy
+                    // the dependants are restarted even if it never gets healthy: a later start would leave them cut off
                     let mut waited = Duration::ZERO;
                     while !self.healthy(&wait.container) && waited < wait.timeout.as_duration() {
                         self.host.sleep(HEALTH_POLL);

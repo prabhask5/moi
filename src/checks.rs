@@ -1,7 +1,7 @@
 //! Health checks: the engine, the built-ins and custom scripts.
 //!
 //! Spec: ARCHITECTURE.md § Checks. A check reads the machine through `host::Host` and the Docker API and
-//! returns a status and a message. The built-ins reproduce the messages of the legacy scripts byte for
+//! returns a status and a message. The built-ins print messages that are a contract, byte for
 //! byte (`tests/check-cases/`). What a check must remember between runs — CPU counters, restart counts,
 //! how many runs in a row a condition has held — lives in `moi.db` and is only written by recorded runs
 //! (the daemon's); a manual `moi check` reads it and leaves it alone.
@@ -266,7 +266,7 @@ pub fn run(
         (outcome, memory)
     });
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    // A check that dies still reports: the legacy scripts pushed nothing and Kuma only noticed later.
+    // A check that dies still reports: silence would be noticed only when the monitor times out.
     let (outcome, memory) = match finished {
         Some((Ok(outcome), memory)) => (outcome, Some(memory)),
         Some((Err(panic), _)) => {
