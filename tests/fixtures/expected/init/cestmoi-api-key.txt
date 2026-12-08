@@ -1,0 +1,24 @@
+moi runs this server's checks, monitors, backups, firewall and boot. It looked at what runs here and
+proposes a setup in 8 steps. Enter takes what is proposed; nothing changes until you have seen all of it.
+
+Step 1 of 8: Apps to check
+  moi watches the machine (CPU, memory, disks and their health) without being told how.
+  For each app it asks the app itself whether it is well. This is what it would ask:
+    gluetun                  answers on port and path 8080/
+    bookorbit-db             `pg_isready -q` works inside it
+    outline-postgres         `pg_isready -q` works inside it
+    outline-redis            `redis-cli ping` works inside it
+    supabase-db              `pg_isready -q` works inside it
+  Type an app's name to change or drop its check, "add" for the new ones, or Enter to try them all.
+  Enter skips this: the checks stay as listed.
+  > ⏎
+
+API key
+  gluetun answers HTTP 401: it wants an API key before it says how it is.
+  It is in the app's own settings page, usually under Settings → General → API key.
+  moi keeps it in secrets.toml, readable by root only, and sends it as the X-Api-Key header.
+  Enter skips this: gluetun is checked only for running, not for being well.
+  (not shown as you type) > (typed, not shown)⏎
+  That did not work: gluetun still says HTTP 401, check API key
+  (not shown as you type) > (typed, not shown)⏎
+gluetun answers with the key.

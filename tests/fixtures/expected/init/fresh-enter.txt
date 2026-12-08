@@ -24,7 +24,7 @@ Firewall
   asked, ping, SSH, your local network, containers and VMs to the host, and the web ports if served.
   Everything else from outside is dropped.
     22/tcp    open to anywhere           used by sshd
-    and 5 rules that is not about one port, kept exactly as written:
+    and 5 rules not about one port, kept exactly as written:
       -A INPUT -i lo -j ACCEPT
       -A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
       -A INPUT -p icmp -j ACCEPT

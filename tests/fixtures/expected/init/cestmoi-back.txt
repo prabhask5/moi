@@ -25,7 +25,7 @@ Step 2 of 8: Heal rules
 Step 3 of 8: Firewall
   This server has firewall rules. moi takes them as they are, rule for rule, and applies them at every boot.
     22/tcp    open to anywhere           used by sshd
-    and 8 rules that is not about one port, kept exactly as written:
+    and 8 rules not about one port, kept exactly as written:
       -A INPUT -i lo -j ACCEPT
       -A DOCKER-USER -m comment --comment "Intra-network container traffic" -j RETURN
       -A DOCKER-USER -m comment --comment "Swarm outbound Internet" -j RETURN
@@ -73,7 +73,7 @@ Step 2 of 8: Heal rules
 Step 3 of 8: Firewall
   This server has firewall rules. moi takes them as they are, rule for rule, and applies them at every boot.
     22/tcp    open to anywhere           used by sshd
-    and 8 rules that is not about one port, kept exactly as written:
+    and 8 rules not about one port, kept exactly as written:
       -A INPUT -i lo -j ACCEPT
       -A DOCKER-USER -m comment --comment "Intra-network container traffic" -j RETURN
       -A DOCKER-USER -m comment --comment "Swarm outbound Internet" -j RETURN

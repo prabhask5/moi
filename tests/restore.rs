@@ -553,3 +553,38 @@ fn the_directory_tree_stops_at_a_database_data_directory() {
     assert!(host.exists(Path::new("/opt/services/outline/pgdata")), "{out}");
     assert!(!host.exists(Path::new("/opt/services/outline/pgdata/base")), "{out}");
 }
+
+#[test]
+fn a_bundle_whose_configuration_an_older_moi_wrote_is_put_right_before_it_is_read() {
+    let old_key = "\n[migrate]\nremove = [\"/opt/scripts/old.sh\"]\n";
+    let config = Path::new(BUNDLE).join("etc/moi/moi.toml");
+    let with_old_key = |test: &str| {
+        let host = new_machine(test);
+        let text = host.read_to_string(&config).unwrap();
+        host.write(&config, format!("{text}{old_key}").as_bytes(), 0o644).unwrap();
+        (host, text)
+    };
+
+    // a dry run says what it would change, plans as if it had, and writes nothing
+    let (host, _) = with_old_key("restore-old-bundle-dry");
+    let (_, out) = run(&host, &Options { dry_run: true, ..Options::default() });
+    let (said, plan): (Vec<&str>, Vec<&str>) =
+        out.lines().partition(|line| line.starts_with("the bundle's moi.toml: "));
+    assert_eq!(said.len(), 1, "{out}");
+    assert!(said[0].contains("migrate"), "{}", said[0]);
+    let intact = new_machine("restore-old-bundle-intact");
+    let (_, expected) = run(&intact, &Options { dry_run: true, ..Options::default() });
+    assert_eq!(plan, expected.lines().collect::<Vec<_>>(), "the plan is the one of a bundle that loads");
+    assert!(host.read_to_string(&config).unwrap().ends_with(old_key), "a dry run wrote to the bundle");
+
+    // for real, the file in the bundle is written again without the key, and the phases read it
+    let (host, _) = with_old_key("restore-old-bundle");
+    let (_, out) = run(&host, &only(&["cron"]));
+    assert!(out.contains("migrate"), "{out}");
+    let now = host.read_to_string(&config).unwrap();
+    assert!(!now.contains("[migrate]"), "{now}");
+    let paths = cestmoi::config::Paths::new(config.clone(), None);
+    let loaded = cestmoi::config::load(host.as_ref(), &paths).unwrap();
+    assert_eq!(loaded.config.server.name, "cestmoi");
+    assert_eq!(loaded.config.checks.services.http.len(), 17, "what the old server checked is still there");
+}

@@ -980,3 +980,43 @@ fn a_less_common_setting_is_changed_under_its_section_s_advanced_question() {
     assert_eq!(code, 0, "{all}");
     assert_eq!(s.config().boot.verify_after.as_secs(), 600);
 }
+
+#[test]
+fn an_app_that_wants_an_api_key_is_asked_with_it_and_the_key_is_kept_as_a_secret() {
+    let s = before("init-api-key");
+    s.daemon();
+    // gluetun answers only someone who brings its key
+    s.fixture.set_http_at(
+        "172.19.0.34:8080",
+        Arc::new(|_, raw| {
+            if String::from_utf8_lossy(raw).to_lowercase().contains("x-api-key: fakegluetunkey\r\n") {
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec()
+            } else {
+                b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n".to_vec()
+            }
+        }),
+    );
+    // a key that is not the one, then the one; Enter at everything else
+    let wrong = std::sync::atomic::AtomicBool::new(false);
+    s.fixture.answer_with(Arc::new(move |question| {
+        let key = question.contains("API key") || question.contains("still says");
+        Some(match (key, wrong.swap(true, std::sync::atomic::Ordering::SeqCst)) {
+            (true, false) => "FAKEnotTHEkey".to_string(),
+            (true, true) => "FAKEgluetunKEY".to_string(),
+            (false, was) => {
+                wrong.store(was, std::sync::atomic::Ordering::SeqCst);
+                String::new()
+            }
+        })
+    }));
+    let (code, all) = s.at_terminal(&["init"], &[]);
+    let walk = all.split_once("\nStep 2 of 8").map(|(walk, _)| walk.to_string()).unwrap_or_default();
+    golden("cestmoi-api-key.txt", &walk);
+    assert_eq!(code, 0, "{all}");
+    assert!(!all.contains("FAKEgluetunKEY") && !all.contains("FAKEnotTHEkey"), "a key is never shown");
+    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(text.contains("api_key = \"secret:gluetun_api_key\""), "{text}");
+    let secrets = s.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
+    assert!(secrets.contains("gluetun_api_key = \"FAKEgluetunKEY\""), "the key that worked is the one kept");
+    assert_eq!(s.host.metadata(Path::new("/etc/moi/secrets.toml")).unwrap().mode & 0o777, 0o600);
+}

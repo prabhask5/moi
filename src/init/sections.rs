@@ -285,6 +285,27 @@ fn try_apps(
             rest = after.trim_start();
         }
     }
+    // The check takes any answer for a sign of life. An app that turns a stranger away is alive and
+    // says nothing about how it is, so here that counts as wanting a key.
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let client = crate::net::Client::new(Arc::clone(host)).with_timeout(std::time::Duration::from_secs(10));
+    let network = config.checks.services.network.as_deref();
+    for app in config.checks.services.http.iter().filter(|app| app.api_key.is_none()) {
+        if failing.contains_key(&app.name) {
+            continue;
+        }
+        let address = if app.target == "localhost" {
+            Some("127.0.0.1".to_string())
+        } else {
+            crate::heal::on_network(&docker, &app.target, network)
+        };
+        let status = address
+            .and_then(|address| client.send("GET", &format!("http://{address}:{}", app.path), &[], None).ok())
+            .map(|response| response.status);
+        if let Some(status @ (401 | 403)) = status {
+            failing.insert(app.name.clone(), format!("HTTP {status}"));
+        }
+    }
     Ok(failing)
 }
 
@@ -379,7 +400,8 @@ fn walk_checks(cx: &mut Cx<'_>) -> Flow {
                 cx.say("Every app answers.");
             }
             for (name, why) in mine {
-                if why.contains("API key") {
+                // an app that refuses a stranger wants a key; so does one whose key no longer works
+                if ["API key", "HTTP 401", "HTTP 403"].iter().any(|sign| why.contains(sign)) {
                     api_key(cx, &name, &why);
                 } else {
                     cx.say(&format!("{name} does not answer well ({why})."));
@@ -728,11 +750,7 @@ fn open_table(cx: &Cx<'_>) -> String {
     }
     let others = firewall::other_rules(&rules);
     if !others.is_empty() {
-        let _ = writeln!(
-            text,
-            "  and {} that is not about one port, kept exactly as written:",
-            plural(others.len(), "rule")
-        );
+        let _ = writeln!(text, "  and {} not about one port, kept exactly as written:", plural(others.len(), "rule"));
         for rule in others {
             let _ = writeln!(text, "    {rule}");
         }
