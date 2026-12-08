@@ -42,7 +42,13 @@ launch moi-e2e-old
 run_in moi-e2e-old old-server.sh
 sudo incus exec moi-e2e-old -- tar -C /srv -cf - repo > "$work/repo.tar"
 # with the backup safe: what only a real systemd, cron and kernel can show
+sudo incus file push "$here/at-terminal.py" moi-e2e-old/root/at-terminal.py --mode 0755
 run_in moi-e2e-old old-extras.sh
+# the reboot that proves what `moi init` left: the stacks come up without the unit that started them
+sudo incus restart moi-e2e-old
+for _ in $(seq 120); do sudo incus exec moi-e2e-old -- true 2>/dev/null && break; sleep 5; done
+sudo incus exec moi-e2e-old -- systemctl is-system-running --wait || true
+sudo incus exec moi-e2e-old -- moi verify
 sudo incus delete --force moi-e2e-old
 
 # ---- the new one: only the repository and the binary

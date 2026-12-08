@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # On the old server, after its backup is safe: the things that only a real systemd, a real cron and a
-# real kernel can show — the firewall's rollback timer firing by itself, and a migration from a legacy
-# unit and cron job to moi and back. Runs as root inside the throwaway VM (tests/e2e/run.sh).
+# real kernel can show — the firewall's rollback timer firing by itself, and `moi init` removing an
+# old cron job, unit and script after approval at a terminal. Runs as root inside the throwaway VM
+# (tests/e2e/run.sh, which then reboots it and runs `moi verify`).
 set -euxo pipefail
 
 # ------------------------------------------------------------------ the firewall's rollback timer
@@ -24,16 +25,16 @@ cp /root/rules4.before /etc/moi/firewall/rules4.txt
 moi firewall apply
 moi firewall status
 
-# ------------------------------------------------------------------ a migration, on real systemd and cron
-# The legacy setup: a unit that starts the compose stacks at boot (what `boot.compose_up` does now),
-# and a cron job with its script that the owner names in `migrate.remove`.
+# ------------------------------------------------------------------ moi init, on real systemd and cron
+# What another way of running the server left: a unit that starts the stacks at boot (moi's boot job
+# does that now), and a cron job with its script.
 mkdir -p /opt/scripts
-printf '#!/bin/sh\ndate > /var/tmp/legacy-ran\n' > /opt/scripts/legacy-job.sh
-chmod 755 /opt/scripts/legacy-job.sh
-echo '* * * * * root /opt/scripts/legacy-job.sh' > /etc/cron.d/legacy-job
-cat > /etc/systemd/system/legacy-stacks.service <<'UNIT'
+printf '#!/bin/sh\ndate > /var/tmp/old-job-ran\n' > /opt/scripts/old-job.sh
+chmod 755 /opt/scripts/old-job.sh
+echo '* * * * * root /opt/scripts/old-job.sh' > /etc/cron.d/old-job
+cat > /etc/systemd/system/old-stacks.service <<'UNIT'
 [Unit]
-Description=legacy: start the stacks
+Description=start the stacks
 After=docker.service
 
 [Service]
@@ -45,50 +46,43 @@ ExecStart=/usr/bin/docker compose --project-directory /opt/services/app up -d
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now legacy-stacks.service
-cat >> /etc/moi/moi.toml <<'TOML'
+systemctl enable --now old-stacks.service
+cp /etc/cron.d/old-job /root/cron.before
+cp /etc/systemd/system/old-stacks.service /root/unit.before
+docker ps --format '{{.Names}}' | sort > /root/containers.before
 
-[migrate]
-remove = ["/etc/cron.d/legacy-job", "/opt/scripts/legacy-job.sh"]
-TOML
-moi config check > /dev/null
-moi snapshot
+# what it would do, changing nothing
+moi init --dry-run | tee /root/dry-run.txt
+grep -q '/etc/cron.d/old-job' /root/dry-run.txt
+grep -q '/etc/systemd/system/old-stacks.service' /root/dry-run.txt
+test -e /etc/cron.d/old-job
 
-moi migrate plan | tee /root/plan.txt
-grep -q '^boot  →  boot.compose_up' /root/plan.txt
-grep -q 'unit   /etc/systemd/system/legacy-stacks.service' /root/plan.txt
-grep -q '^stale  →' /root/plan.txt
-grep -q '/etc/cron.d/legacy-job' /root/plan.txt
+# --yes sets up and never approves a removal
+moi init --yes < /dev/null | tee /root/yes.txt
+test -e /etc/cron.d/old-job
+test -e /etc/systemd/system/old-stacks.service
+test -e /opt/scripts/old-job.sh
 
-moi migrate shadow | tee /root/shadow.txt
-cp /etc/cron.d/legacy-job /root/cron.before
-cp /etc/systemd/system/legacy-stacks.service /root/unit.before
-
-moi migrate switch --force | tee /root/switch.txt
-test "$(systemctl is-enabled legacy-stacks.service)" = disabled
-test "$(systemctl is-active legacy-stacks.service || true)" = inactive
-cmp /root/unit.before /var/lib/moi/archive/legacy/etc/systemd/system/legacy-stacks.service
-cmp /root/cron.before /var/lib/moi/archive/legacy/etc/cron.d/legacy-job
-docker ps --format '{{.Names}}' | grep -q app-db           # stopping the unit stopped no container
-
-moi migrate rollback | tee /root/rollback.txt
-test "$(systemctl is-enabled legacy-stacks.service)" = enabled
-test "$(systemctl is-active legacy-stacks.service)" = active
-cmp /root/cron.before /etc/cron.d/legacy-job               # byte for byte, mode and owner too
-test "$(stat -c '%a %U' /etc/cron.d/legacy-job)" = "644 root"
-cmp /root/unit.before /etc/systemd/system/legacy-stacks.service
-
-moi migrate switch --force
-moi backup
-moi migrate finish --now | tee /root/finish.txt
-grep -q 'legacy files, units and directories removed' /root/finish.txt
-test ! -e /etc/systemd/system/legacy-stacks.service
-test ! -e /etc/cron.d/legacy-job
-test ! -e /opt/scripts/legacy-job.sh
-test -e /var/lib/moi/archive/legacy/opt/scripts/legacy-job.sh
-if systemctl cat legacy-stacks.service >/dev/null 2>&1; then echo "systemd still knows the unit" >&2; exit 1; fi
-moi migrate plan | tee /root/plan-after.txt
-grep -q '^nothing to migrate' /root/plan-after.txt
-docker ps --format '{{.Names}}' | grep -q app-db
+# a person at the terminal: Enter at every question, yes to the final list
+/root/at-terminal.py 'Type yes=yes' -- moi init | tee /root/init.txt
+test ! -e /etc/cron.d/old-job
+test ! -e /opt/scripts/old-job.sh
+test ! -e /etc/systemd/system/old-stacks.service
+if systemctl cat old-stacks.service >/dev/null 2>&1; then echo "systemd still knows the unit" >&2; exit 1; fi
+# the copy, readable by root only, holds each of them as it was
+archive=$(ls /var/lib/moi/archive/removed-*.tar.gz)
+test "$(stat -c '%a' "$archive")" = 600
+mkdir /root/removed && tar -C /root/removed -xzf "$archive"
+cmp /root/cron.before /root/removed/etc/cron.d/old-job
+cmp /root/unit.before /root/removed/etc/systemd/system/old-stacks.service
+test -e /root/removed/opt/scripts/old-job.sh
+# removing the unit stopped no container, and moi runs
+docker ps --format '{{.Names}}' | sort | diff - /root/containers.before
 systemctl is-active moi.service
+moi firewall status
+test -s /var/lib/moi/init-report.txt
+journalctl MOI_JOB=init --no-pager | grep -q 'old-job'
+# again: nothing is left to offer
+moi init --dry-run | tee /root/dry-run-after.txt
+if grep -q 'old-job\|old-stacks' /root/dry-run-after.txt; then echo "removed items are offered again" >&2; exit 1; fi
 echo "old-server extras: ok"

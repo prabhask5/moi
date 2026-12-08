@@ -589,7 +589,7 @@ fn nothing_is_stored_when_setting_up_does_not_finish_and_nothing_is_asked_when_i
     let off = not_set_up("share-setup-off", "[context.share]\nenabled = false\n");
     assert_eq!(
         off.moi(&["context", "share"]).unwrap_err(),
-        "context share: switched off ([context.share] enabled = false in moi.toml)"
+        "context share: switched off (context.share.enabled is false): `moi init` (From anywhere, advanced) switches it on"
     );
     assert!(quiet.fixture.asked().is_empty() && off.fixture.asked().is_empty());
 }

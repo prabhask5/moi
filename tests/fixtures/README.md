@@ -10,7 +10,7 @@ hosts/<name>/
   clock            # fixed "now" (RFC 3339); 2026-01-01T00:00:00Z if absent
   modes            # "mode uid gid /path" lines for what git cannot store (0600 files, owners); everything else is root:root
   secrets          # every secret value planted in this fixture (used by no-leak tests)
-expected/<name>/   # golden outputs (snapshot tree, CONTEXT.md, audit.md, check messages, migrate plan, config-check)
+expected/<name>/   # golden outputs (snapshot tree, CONTEXT.md, audit.md, check messages, init transcripts, config-check)
 ```
 
 How `FixtureHost` behaves:
@@ -108,14 +108,6 @@ an Incus loop mount, read-only and log bind mounts, fungible media, a stale `bac
 `expected/cestmoi/CONTEXT.md` is the golden context file (after an audit) and `expected/cestmoi/audit.md` the golden audit of this host. `expected/cestmoi/snapshot/` is the golden stable tree of a snapshot of this host (without `files/`, which the manifest pins by hash).
 
 Golden files are regenerated with `MOI_UPDATE_GOLDEN=1 cargo test` and reviewed in the PR diff.
-
-## `cases/legacy-state`
-
-A case over `cestmoi` for the migration tests: what the legacy scripts left behind and the prototype's
-installation — `/var/lib/resource-check` (CPU counters, restart counts), `/var/lib/offsite-backup/last-upload`,
-`/var/tmp/service-check-heal`, `/root/.config/restic/r2.env` with its password file, `/etc/serverstate.conf`,
-`/var/lib/serverstate` and `/usr/local/lib/serverstate`. Kept out of the host itself so that its snapshot,
-audit and context goldens stay what they are.
 
 ## `tests/fakes/cloudflare.rs` and `ssh/`
 

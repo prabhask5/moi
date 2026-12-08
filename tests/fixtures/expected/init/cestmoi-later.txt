@@ -9,8 +9,8 @@ moi on this server
     6. Boot order     13 compose projects started in order
     7. From anywhere  SSH off · devbox off · context share off
     8. This server    cestmoi, 5 found items kept
-  Type a section's number to change it. Enter goes on.
-  Enter skips this: nothing changes.
+  Type a section's number to change it.
+  Enter skips this: nothing changes, and moi goes on to check that all of it works.
   > 4⏎
 
 Backup
@@ -64,8 +64,8 @@ moi on this server
     6. Boot order     13 compose projects started in order
     7. From anywhere  SSH off · devbox off · context share off
     8. This server    cestmoi, 5 found items kept
-  Type a section's number to change it. Enter goes on.
-  Enter skips this: nothing changes.
+  Type a section's number to change it.
+  Enter skips this: nothing changes, and moi goes on to check that all of it works.
   > ⏎
 Set this up now? [Y/n] ⏎
 wrote /etc/moi/moi.toml

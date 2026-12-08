@@ -460,7 +460,7 @@ pub fn kuma_login(
     let mut said = if has_login {
         format!("Uptime Kuma refuses the login moi has ({error}).\n")
     } else {
-        "Changing monitors needs an Uptime Kuma login. It is asked for once and kept: the username in moi.toml, the password in secrets.toml.\n".to_string()
+        "Changing monitors needs an Uptime Kuma login. It is asked for once, tried, and kept by moi.\n".to_string()
     };
     said.push_str("It is the login you sign in to Uptime Kuma's web page with (a user without two-factor sign-in: moi signs in unattended).\n");
     for _ in 0..TRIES {
@@ -509,10 +509,8 @@ fn keep_kuma_login(host: &dyn Host, paths: &Paths, username: &str, password: &st
     let lines = [username_line, format!("password = \"secret:{password_name}\"")];
     let by_hand = || {
         Error::Usage(format!(
-            "the login works and its password is in {}, but moi cannot find where to write the rest: add to [monitors.kuma] in {}\n  {}",
-            paths.secrets.display(),
-            paths.config.display(),
-            lines.join("\n  ")
+            "the login works and its password is kept, but {} could not be changed: `moi init` (Monitors) asks for the login again and writes it",
+            paths.config.display()
         ))
     };
     let before =

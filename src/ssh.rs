@@ -593,7 +593,7 @@ fn records_step(plan: &mut Plan) {
     if plan.settings.recorded {
         plan.step("records", Action::Ok, format!("[ssh] is in moi.toml{monitor}"));
     } else {
-        plan.step("records", Action::Change, format!("write [ssh] to moi.toml; snapshot, CONTEXT.md{monitor}"));
+        plan.step("records", Action::Change, format!("moi.toml gains [ssh]; snapshot, CONTEXT.md{monitor}"));
     }
 }
 
@@ -1021,7 +1021,7 @@ pub fn authorize(host: &dyn Host, user: &str, key: &str, name: Option<&str>) -> 
         account.get(5),
     ) else {
         return Err(Error::Usage(format!(
-            "there is no user {user} on this machine ([ssh] user in moi.toml says who logs in)"
+            "there is no user {user} on this machine (ssh.user says who logs in: `moi init`, From anywhere, advanced, changes it)"
         )));
     };
     let dir = Path::new(home).join(".ssh");

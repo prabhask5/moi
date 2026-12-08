@@ -540,7 +540,7 @@ fn errors_say_what_to_do() {
     let err = run(&host, &["monitors", "sync", "--dry-run"]);
     assert_eq!(
         (err.exit_code(), err.to_string().as_str()),
-        (2, "monitors are not configured: add a [monitors.kuma] section with the url of your Uptime Kuma to moi.toml")
+        (2, "monitors are not configured: `moi init` (Monitors) asks where your Uptime Kuma is")
     );
     // configured, but no Kuma container on this machine
     let fixture = FixtureHost::open(&common::fixture_dir("minimal"))

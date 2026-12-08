@@ -1134,7 +1134,7 @@ fn notes(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
     }
     if !edited {
         return Err(Error::Usage(format!(
-            "no editor found ({}): set EDITOR, or edit {} yourself and run `moi snapshot`",
+            "no editor found ({}): run it as `EDITOR=<your editor> moi notes` (the notes are in {})",
             candidates.join(", "),
             path.display()
         )));
@@ -1244,7 +1244,10 @@ fn context_share(
     let mut loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if !loaded.config.context.share.enabled {
         if share::setup::has_section(host.as_ref(), &cli.paths()) {
-            return Err(Error::Share("switched off ([context.share] enabled = false in moi.toml)".to_string()));
+            return Err(Error::Share(
+                "switched off (context.share.enabled is false): `moi init` (From anywhere, advanced) switches it on"
+                    .to_string(),
+            ));
         }
         // the first share sets its bucket up; there is nothing to list or revoke before it
         if !cli.json && !revoke && !list {
@@ -1341,7 +1344,7 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
             let found: Vec<_> = all.into_iter().filter(|c| c.name() == *name).collect();
             if found.is_empty() {
                 let known = if names.is_empty() {
-                    "none are enabled in moi.toml".to_string()
+                    "none are enabled: `moi init` (Apps to check) switches them on".to_string()
                 } else {
                     format!("enabled: {}", names.join(", "))
                 };
@@ -1373,10 +1376,7 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
         print_json(out, &json!({ "ok": true, "down": down, "checks": results }));
     } else {
         if results.is_empty() {
-            let _ = writeln!(
-                out,
-                "no checks are enabled: add [checks.resources], [checks.storage], [checks.services] or [[checks.custom]] to moi.toml"
-            );
+            let _ = writeln!(out, "no checks are enabled: `moi init` (Apps to check) switches them on");
         }
         for r in &results {
             // one check prints exactly what the legacy script printed; several are told apart by name
@@ -1665,12 +1665,12 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
         if cli.json {
             print_json(out, &json!({ "ok": true, "managed": false }));
         } else {
-            let _ = writeln!(out, "the firewall is not managed by moi (firewall.manage = false in moi.toml)");
+            let _ = writeln!(out, "the firewall is not managed by moi: `moi init` (Firewall) switches it on");
         }
         return if matches!(command, FirewallCommand::Status) {
             Ok(())
         } else {
-            Err(Error::Usage("set firewall.manage = true and the rules files in moi.toml first".to_string()))
+            Err(Error::Usage("the firewall is not managed by moi: `moi init` (Firewall) makes the rules from what this server has and switches it on".to_string()))
         };
     }
     match command {
@@ -1843,7 +1843,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
     let backup = &config.backup;
     let mut guards: Vec<(bool, String)> = Vec::new();
     if !backup.enabled {
-        guards.push((false, "backups are not switched on: there is no [backup] section in moi.toml".to_string()));
+        guards.push((false, "backups are not switched on (`moi init`, Backup)".to_string()));
     }
     if let Some(mount) = &backup.require_mount {
         let mounted = crate::snapshot::mounts(host.as_ref()).iter().any(|m| m.target == *mount);
@@ -2191,7 +2191,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if loaded.config.devbox.enabled == Some(false) {
         return Err(Error::Usage(
-            "the devbox integration is switched off ([devbox] enabled = false in moi.toml)".to_string(),
+            "the devbox integration is switched off (devbox.enabled is false): `moi init` (From anywhere, advanced) switches it on".to_string(),
         ));
     }
     // nothing set up yet: only `up` makes sense, and says what it would do

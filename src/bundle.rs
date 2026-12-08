@@ -59,7 +59,7 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
     let offsite = &config.backup.offsite;
     if !offsite.enabled {
         return Err(Error::Usage(
-            "there is no off-site repository to push the state bundle to: add [backup.offsite] (repository, password) to moi.toml. Until then the state directory itself is the only copy".to_string(),
+            "there is no off-site repository to push the state bundle to: `moi init` (Backup) asks for one. Until then the state directory itself is the only copy".to_string(),
         ));
     }
     let now = fingerprint(host.as_ref(), state);
@@ -229,7 +229,7 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
             offsite.tag, config.server.name
         ));
     } else {
-        out.push_str("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n    Add [backup.offsite] to moi.toml.\n");
+        out.push_str("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n    `moi init` (Backup) sets one up.\n");
     }
     if config.monitors.kuma.enabled {
         out.push_str(&format!(

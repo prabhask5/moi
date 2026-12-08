@@ -240,7 +240,7 @@ pub fn run(
 ) -> Result<Report, Error> {
     let backup = &config.backup;
     let (Some(local_dir), true) = (&backup.local_dir, backup.enabled) else {
-        return Err(Error::Usage("backups are not configured: add a [backup] section with local_dir to moi.toml (`moi backup --dry-run` shows what would be covered)".to_string()));
+        return Err(Error::Usage("backups are not configured: `moi init` (Backup) asks where they go (`moi backup --dry-run` shows what would be covered)".to_string()));
     };
     let started = host::unix_seconds(host.now());
     let zone = Zone::load(host.as_ref());

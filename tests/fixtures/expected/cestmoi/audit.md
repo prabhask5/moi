@@ -42,11 +42,11 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 
 ## Configuration a restore would not put back
 - ✓ read by your units, cron jobs and scripts, so restored with them: `/etc/docker`, `/etc/dokploy`, `/etc/host-firewall`, `/etc/ssh`
-- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back — add the ones that matter to `restore.etc_paths`:
+- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back — `moi init` (Backup, advanced: restore.etc_paths) takes the ones that matter:
 ```
 /etc/sysctl.d/99-homelab.conf
 ```
-- ✓ `/etc/systemd/resolved.conf` differs from the version its package ships; it is put back by the restore (in `restore.etc_paths` or another phase)
+- ✓ `/etc/systemd/resolved.conf` differs from the version its package ships; the restore puts it back (`restore.etc_paths` or another phase names it)
 
 ## Application state outside the usual places
 - ✗ not in the backup: `/var/lib/private-app`
@@ -103,7 +103,7 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 
 ## Secrets written into scripts
-- review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (a migrated check reads `secret:` references instead)
+- review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; `moi init` offers to remove the script, and `moi secret set` keeps a value moi needs
 
 ## Programs listening on the host outside Docker
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)
@@ -111,3 +111,12 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 ## Monitoring integrity
 - review `/opt/scripts/backup.sh.bak` is a stale copy holding a token no monitor has (…pTok): delete it
 - review monitor **Server Backup** last received a malformed message (`[object Object]`): whatever feeds it sends an object, not text
+
+## Left over from another way of running this server
+- review cron jobs (4): /etc/cron.d/resource-check, /etc/cron.d/service-check, /etc/cron.d/storage-check, crontab:prabhas:0 9 * * 1 /home/prabhas/bin/weekly-note.sh — `moi init` shows each and removes what you approve, or keeps it for good
+- review timers and one-off units (7): /etc/systemd/system/homelab-selfcheck.timer, /etc/systemd/system/homelab-services.service, /etc/systemd/system/host-firewall.service, /etc/systemd/system/server-backup.timer, /etc/systemd/system/serverstate-snapshot.timer, /etc/systemd/system/traefik-config-guard.path, /etc/systemd/system/yams.service — `moi init` shows each and removes what you approve, or keeps it for good
+- review scripts (5): /opt/scripts/README.md, /opt/scripts/backup.sh.bak, /opt/scripts/disk-audit.sh, /opt/scripts/offsite-backup.sh, /usr/local/bin/yt-dlp — `moi init` shows each and removes what you approve, or keeps it for good
+- review unused Docker images and networks (1): docker:build-cache — `moi init` shows each and removes what you approve, or keeps it for good
+- review services (2): /etc/systemd/system/serverstate-watch.service, /etc/systemd/system/traefik-homelab.service — `moi init` shows each and removes what you approve, or keeps it for good
+- review Incus instances (1): instance:devbox — `moi init` shows each and removes what you approve, or keeps it for good
+- review directories (2): /var/lib/AdGuardHome-legacy, /var/lib/private-app — `moi init` shows each and removes what you approve, or keeps it for good

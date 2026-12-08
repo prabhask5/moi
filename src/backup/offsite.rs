@@ -58,7 +58,8 @@ impl Restic {
     pub fn new(host: &Arc<dyn Host>, offsite: &Offsite) -> Result<Self, Error> {
         let (Some(repository), Some(password)) = (&offsite.repository, &offsite.password) else {
             return Err(Error::Usage(
-                "off-site backup is not configured: [backup.offsite] needs repository and password".to_string(),
+                "off-site backup is not configured: `moi init` (Backup) asks for the repository and its password"
+                    .to_string(),
             ));
         };
         let mut env = vec![

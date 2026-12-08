@@ -557,10 +557,7 @@ fn a_server_without_checks_says_how_to_add_one() {
         Arc::new(FixtureHost::open(&common::fixture_dir("minimal")).unwrap().with_overlay(&overlay).unwrap());
     let mut out = Vec::new();
     cli::execute(&cli::parse(&["check"]).unwrap(), host, &mut out).unwrap();
-    assert_eq!(
-        String::from_utf8(out).unwrap(),
-        "no checks are enabled: add [checks.resources], [checks.storage], [checks.services] or [[checks.custom]] to moi.toml\n"
-    );
+    assert_eq!(String::from_utf8(out).unwrap(), "no checks are enabled: `moi init` (Apps to check) switches them on\n");
 }
 
 // ------------------------------------------------------------------ services: healing, the probe log, the edge on its own

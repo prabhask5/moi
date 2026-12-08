@@ -57,7 +57,7 @@ pub(super) fn large(view: &View<'_>, identity: &Identity, live: &Live) -> Sectio
         return s;
     }
     if !identity.enabled {
-        s.info("backups are not configured (`[backup]`), so nothing here is covered");
+        s.info("backups are not configured (`moi init`, Backup), so nothing here is covered");
     }
     let paths: BTreeSet<&String> = live.sizes.keys().collect();
     let mut rows: Vec<(u64, Vec<String>)> = Vec::new();

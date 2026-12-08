@@ -16,6 +16,11 @@ hits=$(echo "$src" | grep '\.rs$' | xargs -r grep -nE '\b(dbg!|todo!|unimplement
 hits=$(echo "$src" | xargs -r grep -nE '\b(TODO|FIXME|XXX|HACK)\b' || true)
 [[ -n $hits ]] && problem "TODO/FIXME left in the tree (open an issue instead):"$'\n'"$hits"
 
+# 2b. nobody ever has to edit a file (CLAUDE.md § 4): what a person reads names the command, not the file to change
+facing=$(echo "$files" | grep -E '^(src/.*\.rs|README\.md|install\.sh)$' || true)
+hits=$(echo "$facing" | xargs -r grep -nE '\b([Aa]dd|[Pp]ut|[Ee]dit|[Uu]ncomment|[Dd]eclare|[Ww]rite|[Ss]et|[Ss]witch)\b[^".|]{0,70}\b(in|to|into|under|on in)\b[^".|]{0,25}(moi\.toml|secrets\.toml|rules[46]\.txt|`?\[[a-z_.]+\]|`[a-z_]+\.[a-z_.]+`)' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|#)' || true)
+[[ -n $hits ]] && problem "text that sends a person to edit a file (name the command instead: moi init, moi secret set, …):"$'\n'"$hits"
+
 # 3. stray files: editor/merge/backup leftovers, scratch dirs, OS junk
 # (a fixture host's or case's root/ imitates a server's filesystem, where *.bak and *.log files are the point)
 hits=$(echo "$files" | grep -vE '^tests/fixtures/(hosts|cases)/[^/]+/root/' | grep -E '(\.orig|\.rej|\.bak|\.swp|~|\.tmp|\.log|\.DS_Store|Thumbs\.db)$|(^|/)(scratch|tmp|spike|notes-wip)/' || true)

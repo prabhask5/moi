@@ -326,26 +326,14 @@ fn foreign(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Section {
     let mut s = Section::new("foreign", "Left over from another way of running this server");
     let items = crate::init::inventory::inventory(host, config, state);
     for group in crate::init::inventory::Group::ALL {
-        let rows: Vec<Vec<String>> = items
-            .iter()
-            .filter(|item| item.group == group)
-            .map(|item| {
-                vec![
-                    item.key.clone(),
-                    item.starts.clone(),
-                    if item.size > 0 { human(item.size) } else { String::new() },
-                ]
-            })
-            .collect();
-        if !rows.is_empty() {
-            let keys: Vec<&str> = rows.iter().map(|row| row[0].as_str()).collect();
+        let keys: Vec<&str> = items.iter().filter(|item| item.group == group).map(|item| item.key.as_str()).collect();
+        if !keys.is_empty() {
             s.review(format!(
                 "{} ({}): {} — `moi init` shows each and removes what you approve, or keeps it for good",
                 group.name(),
-                rows.len(),
+                keys.len(),
                 keys.join(", ")
             ));
-            s.table(&["what", "started by", "size"], rows);
         }
     }
     s.or_nothing("nothing: everything here is moi's, the system's, a workload's, or kept by you")

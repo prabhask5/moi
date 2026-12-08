@@ -71,7 +71,7 @@ fn minimal_and_cestmoi_examples_validate_and_leak_nothing() {
 }
 
 #[test]
-fn cestmoi_example_reproduces_the_legacy_setup() {
+fn the_cestmoi_example_has_every_part_switched_on() {
     let text = std::fs::read_to_string(example("cestmoi.toml")).unwrap();
     let host = common::minimal_rw("examples-cestmoi-values");
     common::write_config(&host, &text, Some(&fake_secrets(&text)));

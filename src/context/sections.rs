@@ -460,7 +460,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
         doc.table(&["Check", "Every", "Uptime Kuma monitor", "Journal tag"], &rows);
         if ck.services.common.enabled {
             doc.line(format!(
-                "`services` runs {} HTTP and {} exec probes; change them in `[checks.services]`, not in scripts.",
+                "`services` runs {} HTTP and {} exec probes; `moi init` (Apps to check) changes them.",
                 ck.services.http.len(),
                 ck.services.exec.len()
             ));
@@ -485,7 +485,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
             ck.backup.monitor.clone().unwrap_or_else(|| "none".to_string())
         ));
     } else {
-        doc.line("- **Backup**: not configured (`[backup]`).");
+        doc.line("- **Backup**: not configured (`moi init`, Backup).");
     }
     if !c.heal.is_empty() {
         doc.line(format!(
@@ -971,7 +971,7 @@ pub(super) fn backups(doc: &mut Doc<'_>) {
             doc.line(format!("- **Databases dumped:** {}", dumped.join(", ")));
         }
     } else {
-        doc.line("- **No backup is configured** (`[backup]` in moi.toml): nothing on this server is protected by moi.");
+        doc.line("- **No backup is configured** (`moi init`, Backup, sets one up): nothing on this server is protected by moi.");
     }
     // legacy or foreign backup jobs still on the machine
     let backup_words = ["backup", "restic", "rclone", "borg", "kopia", "duplicati"];

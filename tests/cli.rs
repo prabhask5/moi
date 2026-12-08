@@ -30,7 +30,6 @@ fn help_lists_every_command() {
         "verify",
         "recovery-card",
         "firewall",
-        "migrate",
         "config",
         "secret",
         "status",

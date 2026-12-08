@@ -462,7 +462,9 @@ impl Cx<'_> {
                 plan.stop = Some(why);
             } else {
                 plan.lines.push(left.to_string());
-                plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `moi devbox up` asks for one ([devbox] dns = \"off\" in moi.toml: never)"));
+                plan.lines.push(format!(
+                    "  moi does this for you with a Cloudflare API token: {why}. `moi devbox up` asks for one"
+                ));
             }
             return Ok(Some((api, plan)));
         }
@@ -475,12 +477,12 @@ impl Cx<'_> {
     fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
         if !self.config.firewall.manage {
             return Err(Error::Usage(
-                "moi does not manage this server's firewall (firewall.manage is off), so it cannot place devbox's rules.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <host-firewall|ufw|nftables|none>`".to_string(),
+                "moi does not manage this server's firewall (firewall.manage is off), so it cannot place devbox's rules.\n`moi init` (Firewall) switches it on with rules made from what this server has, or let devbox use the firewall that is there: `devbox up --firewall <host-firewall|ufw|nftables|none>`".to_string(),
             ));
         }
         if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") {
             return Err(Error::Usage(format!(
-                "devbox's rules go into the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, or let devbox use another firewall: `devbox up --firewall <host-firewall|ufw|nftables|none>`",
+                "devbox's rules go into the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\n`moi init` (Firewall, advanced) adds INPUT to firewall.chains and keeps its rules in {}, or let devbox use another firewall: `devbox up --firewall <host-firewall|ufw|nftables|none>`",
                 self.config.firewall.chains, self.config.firewall.rules_v4
             )));
         }

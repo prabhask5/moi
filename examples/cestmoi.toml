@@ -1,6 +1,5 @@
 # moi.toml for cestmoi — the first real deployment (redacted: domains -> example.com, all secrets are secret: refs).
-# It reproduces the legacy scripts in tests/fixtures/hosts/cestmoi/root/opt/scripts/ exactly (the parity suites in tests/parity/) and replaces
-# every legacy cron job, script and helper unit.
+# What `moi init` set up there, with every section it asks about filled in.
 
 [server]
 name = "cestmoi"
@@ -24,7 +23,7 @@ access_key_id = "secret:share_key_id"
 secret_access_key = "secret:share_secret"
 default_ttl = "1h"
 
-# ------------------------------------------------------------------ checks (parity with the legacy scripts)
+# ------------------------------------------------------------------ checks
 [checks.resources]
 monitor = "Server Resources"
 cpu_limit = 90

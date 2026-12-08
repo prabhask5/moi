@@ -163,7 +163,7 @@ fn moi_notes_opens_the_editor_and_records_what_changed() {
     let err = s.moi(&["notes"]).unwrap_err();
     assert_eq!(
         err,
-        "no editor found (nano, vi): set EDITOR, or edit /var/lib/moi/state/NOTES.md yourself and run `moi snapshot`"
+        "no editor found (nano, vi): run it as `EDITOR=<your editor> moi notes` (the notes are in /var/lib/moi/state/NOTES.md)"
     );
 
     // the editor gets the real file; here the "owner" has typed something by the time it returns

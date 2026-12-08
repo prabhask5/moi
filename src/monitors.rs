@@ -485,8 +485,7 @@ impl Plan {
 pub fn local_inventory(host: &dyn Host, config: &Config, docker: &Docker) -> Result<Inventory, Error> {
     if !config.monitors.kuma.enabled {
         return Err(Error::Usage(
-            "monitors are not configured: add a [monitors.kuma] section with the url of your Uptime Kuma to moi.toml"
-                .to_string(),
+            "monitors are not configured: `moi init` (Monitors) asks where your Uptime Kuma is".to_string(),
         ));
     }
     let located = inventory::locate(host, docker).ok_or_else(|| {
@@ -504,13 +503,12 @@ pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma:
     let settings = &config.monitors.kuma;
     let (Some(url), true) = (&settings.url, settings.enabled) else {
         return Err(Error::Usage(
-            "monitors are not configured: add a [monitors.kuma] section with the url of your Uptime Kuma to moi.toml"
-                .to_string(),
+            "monitors are not configured: `moi init` (Monitors) asks where your Uptime Kuma is".to_string(),
         ));
     };
     let (Some(username), Some(password)) = (&settings.username, &settings.password) else {
         return Err(Error::Usage(
-            "changing monitors needs a Uptime Kuma login: set username and password in [monitors.kuma] (the password as a secret:… reference) — `moi monitors sync --dry-run` works without".to_string(),
+            "changing monitors needs a Uptime Kuma login: run this at a terminal and moi asks for it — `moi monitors sync --dry-run` works without".to_string(),
         ));
     };
     let mut kuma = kuma::Kuma::connect(host, url).map_err(Error::Monitors)?;

@@ -176,7 +176,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
         }
         if !custom.is_empty() {
             s.gap(format!(
-                "{} custom file(s) in /etc that no package owns and no restore phase puts back — add the ones that matter to `restore.etc_paths`:",
+                "{} custom file(s) in /etc that no package owns and no restore phase puts back — `moi init` (Backup, advanced: restore.etc_paths) takes the ones that matter:",
                 custom.len()
             ));
             s.code(&custom, 120);
@@ -205,7 +205,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
     modified.dedup();
     for path in &modified {
         if restored(path) {
-            s.ok(format!("`{path}` differs from the version its package ships; it is put back by the restore (in `restore.etc_paths` or another phase)"));
+            s.ok(format!("`{path}` differs from the version its package ships; the restore puts it back (`restore.etc_paths` or another phase names it)"));
         } else if config.restore.restore_modified_conffiles {
             s.ok(format!("`{path}` differs from the version its package ships; the restore puts it back (`restore_modified_conffiles`, showing the diff)"));
         } else {

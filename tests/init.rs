@@ -865,3 +865,59 @@ fn an_answer_that_does_not_work_is_refused_with_the_reason_and_asked_again() {
     // applied through the guarded apply, in this run
     assert!(all.contains("applied 11 rules (v4), 2 rules (v6) to INPUT, DOCKER-USER\n"), "{all}");
 }
+
+// --------------------------------------------------------------------------------------- uninstall
+
+#[test]
+fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
+    let s = server("cestmoi", "init-uninstall", &[]);
+    // moi as it is after a while: unit, state, the context copy and the pointer it maintains
+    s.host.write(Path::new(init::UNIT_PATH), init::unit_text("/usr/bin/moi").as_bytes(), 0o644).unwrap();
+    assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
+    assert!(s.host.exists(Path::new("/home/prabhas/SERVER_CONTEXT.md")));
+    let pointer = s.host.read_to_string(Path::new("/home/prabhas/.claude/CLAUDE.md")).unwrap();
+    assert!(pointer.contains("moi:begin"));
+
+    let (code, out) = s.moi(&["uninstall"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.starts_with(
+            "stopped and removed /etc/systemd/system/moi.service\nremoved /home/prabhas/SERVER_CONTEXT.md\n"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("kept: /etc/moi (your configuration and secrets)\nkept: /var/lib/moi (history and archive; `moi uninstall --purge` deletes them)\n"), "{out}");
+    assert!(out.ends_with(
+        "Monitors in Uptime Kuma, firewall rules in the kernel and backups in their repository are untouched.\n"
+    ));
+    let systemctl: Vec<String> =
+        s.fixture.commands_run().into_iter().filter(|c| c.starts_with("systemctl d")).collect();
+    assert_eq!(systemctl, ["systemctl disable --now moi.service", "systemctl daemon-reload"]);
+    assert!(!s.host.exists(Path::new(init::UNIT_PATH)) && !s.host.exists(Path::new("/home/prabhas/SERVER_CONTEXT.md")));
+    assert!(
+        !s.host
+            .read_to_string(Path::new("/home/prabhas/.claude/CLAUDE.md"))
+            .is_ok_and(|text| text.contains("moi:begin")),
+        "the pointer block is gone"
+    );
+    assert!(s.host.exists(Path::new("/var/lib/moi/moi.db")) && s.host.exists(Path::new("/etc/moi/moi.toml")));
+    assert!(s.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")), "nothing was touched in Docker");
+    // a second time there is nothing left to remove
+    assert!(s.moi(&["uninstall"]).1.starts_with("nothing of moi was installed\n"));
+
+    // --purge deletes history for good: only for someone who names the server
+    for answer in [None, Some("yes"), Some("CESTMOI")] {
+        if let Some(answer) = answer {
+            s.fixture.answer(answer);
+        }
+        assert_eq!(s.moi(&["uninstall", "--purge"]), (2, "moi: not confirmed: nothing was removed\n".to_string()));
+        assert!(s.host.exists(Path::new("/var/lib/moi/moi.db")));
+    }
+    assert!(s.fixture.asked()[0].ends_with("Type the server's name (cestmoi) to go on: "));
+    s.fixture.answer("cestmoi");
+    let (code, out) = s.moi(&["uninstall", "--purge"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("deleted /var/lib/moi\n") && !out.contains("kept: /var/lib/moi"), "{out}");
+    assert!(!s.host.exists(Path::new("/var/lib/moi")));
+    assert!(s.host.exists(Path::new("/etc/moi/moi.toml")), "the configuration is the owner's, purge or not");
+}

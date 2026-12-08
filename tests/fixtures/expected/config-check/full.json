@@ -234,9 +234,6 @@
       "rules_v6": "/etc/moi/firewall/rules6.txt"
     },
     "heal": [],
-    "migrate": {
-      "remove": []
-    },
     "monitors": {
       "healthchecks": {
         "expect_watchdog": false
@@ -253,7 +250,6 @@
         "url": "http://kuma.lan:3001",
         "username": "admin"
       },
-      "mode": "live",
       "orphan_after": "7d"
     },
     "restore": {
@@ -261,6 +257,7 @@
       "restore_modified_conffiles": true
     },
     "server": {
+      "keep": [],
       "name": "full",
       "timezone": "Etc/UTC"
     },

@@ -350,10 +350,16 @@ fn a_firewall_moi_does_not_manage_is_left_alone() {
     s.edit("/etc/moi/moi.toml", |t| t.replace("manage = true", "manage = false"));
     assert_eq!(
         s.moi(&["firewall", "status"]),
-        (0, "the firewall is not managed by moi (firewall.manage = false in moi.toml)\n".to_string())
+        (0, "the firewall is not managed by moi: `moi init` (Firewall) switches it on\n".to_string())
     );
     let (code, err) = s.moi(&["firewall", "apply"]);
-    assert_eq!((code, err.as_str()), (2, "set firewall.manage = true and the rules files in moi.toml first"));
+    assert_eq!(
+        (code, err.as_str()),
+        (
+            2,
+            "the firewall is not managed by moi: `moi init` (Firewall) makes the rules from what this server has and switches it on"
+        )
+    );
     assert_eq!(s.firewall_commands(), Vec::<String>::new());
     assert!(!s.daemon().jobs().iter().any(|j| j.name == "firewall"));
 }
