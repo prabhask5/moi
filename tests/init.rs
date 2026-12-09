@@ -145,7 +145,8 @@ fn discovery_finds_disks_mounts_data_and_what_runs() {
         "{:?}",
         found.backup_paths
     );
-    // databases get the check their own client offers; apps an HTTP example on their first port
+    // databases get the check their own client offers; apps an HTTP example on their first port, or on the
+    // port and health address of the table of apps
     assert!(
         found.exec_examples.contains(
             &r#"{ name = "outline-postgres", container = "outline-postgres", cmd = "pg_isready -q" }"#.to_string()
@@ -497,8 +498,26 @@ fn the_sections_read_off_the_machine_are_what_runs_there() {
     }
     s.host.write(Path::new("/etc/moi/moi.toml"), text.as_bytes(), 0o644).unwrap();
     let config = s.config();
-    // Traefik routes to no container here that has a port of its own: the probes stay examples
-    assert!(config.checks.services.http.is_empty() && config.checks.services.exec.is_empty());
+    // the apps moi knows are asked at the table's port and health address, each where it answers; a
+    // container that only has a port (gluetun, Traefik itself) gets no probe
+    let http: Vec<(&str, &str, &str)> =
+        config.checks.services.http.iter().map(|h| (h.name.as_str(), h.target.as_str(), h.path.as_str())).collect();
+    assert_eq!(http.len(), 17, "{http:?}");
+    for probe in [
+        ("jellyfin", "jellyfin", "8096/health"),
+        ("sonarr", "sonarr", "8989/ping"),
+        ("outline", "outline", "3000/_health"),
+        // the page of an app with several containers
+        ("supabase-studio", "supabase-studio", "3000/api/platform/profile"),
+        // in gluetun's network: asked at gluetun's address
+        ("sabnzbd", "gluetun", "8080/api?mode=version"),
+        // on the host's network: asked on the host
+        ("adguard", "localhost", "80/login.html"),
+    ] {
+        assert!(http.contains(&probe), "{probe:?} not in {http:?}");
+    }
+    assert!(!http.iter().any(|(name, ..)| ["gluetun", "dokploy-traefik", "supabase-db", "glances"].contains(name)));
+    assert_eq!(config.checks.services.exec.len(), 4);
     let docker = cestmoi::docker::Docker::new(s.host.clone());
     // the public names are Traefik's routers, read on every run
     assert!(config.checks.edge.public_urls.is_traefik());
@@ -561,13 +580,43 @@ fn a_container_traefik_routes_to_gets_a_probe_and_every_database_one() {
     let (text, _) = dry_run(&s);
     assert!(
         text.contains(
-            "http = [        # the containers Traefik routes to, at their first exposed port\n  { name = \"web\", target = \"web\", path = \"8080/\" },\n]\nexec = [\n  { name = \"db\", container = \"db\", cmd = \"pg_isready -q\" },        # a database container\n]\n"
+            "http = [        # an app moi knows, at its own port and health address; another container Traefik routes to, at its first exposed port\n  { name = \"web\", target = \"web\", path = \"8080/\" },\n]\nexec = [\n  { name = \"db\", container = \"db\", cmd = \"pg_isready -q\" },        # a database container\n]\n"
         ),
         "{text}"
     );
     common::write_config(&s.fixture, &text, None);
     let config = s.config();
     assert_eq!((config.checks.services.http.len(), config.checks.services.exec.len()), (1, 1));
+}
+
+#[test]
+fn a_port_the_owner_moved_is_asked_and_an_app_moi_does_not_know_keeps_its_first_exposed_port() {
+    let s = fresh("init-apps");
+    // qBittorrent's page moved through its image's own variable, as on a server where SABnzbd has 8080
+    let id = "931a0c58211ad0dbacdf272b2d1708e4a391684039c53cb3188300f9f69f8ae8";
+    let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"));
+    let mut qbittorrent: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(qbittorrent["Name"], "/qbittorrent");
+    qbittorrent["Config"]["Env"].as_array_mut().unwrap().push("WEBUI_PORT=8081".into());
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &qbittorrent.to_string());
+    let found = init::discover(&s.host);
+    let has = |line: &str| found.http_examples.iter().any(|e| e == line);
+    assert!(has(r#"{ name = "qbittorrent", target = "gluetun", path = "8081/" }"#), "{:?}", found.http_examples);
+    assert!(has(r#"{ name = "sabnzbd", target = "gluetun", path = "8080/api?mode=version" }"#));
+    assert_eq!(found.known.get("qbittorrent"), Some(&"qBittorrent"));
+    // not in the table: the first exposed port and `/`, and no app's name beside it
+    assert!(has(r#"{ name = "gluetun", target = "gluetun", path = "8080/" }"#));
+    assert!(!found.known.contains_key("gluetun") && !found.known.contains_key("dokploy-traefik"));
+    // recognised by the image, never by the name: `supabase-db` is no page, and no container of the
+    // name `jellyfin` would be Jellyfin with another image
+    assert!(!found.http_examples.iter().any(|e| e.contains("supabase-db") || e.contains("supabase-auth")));
+    let (text, _) = dry_run(&s);
+    assert!(
+        text.contains("  { name = \"qbittorrent\", target = \"gluetun\", path = \"8081/\" },        # qBittorrent\n"),
+        "{text}"
+    );
+    // the rule that restarts what lives in gluetun's network names the same probes as before
+    assert!(text.contains("when = { failing = [\"gluetun\", \"qbittorrent\", \"sabnzbd\"] }"), "{text}");
 }
 
 #[test]

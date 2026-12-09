@@ -41,8 +41,10 @@ fn name_of(container: &Value) -> String {
     container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
 }
 
-/// One HTTP probe per container Traefik routes to, at its first exposed port, and a probe for every
-/// database container.
+/// The HTTP probes that are written to run: one for every app moi knows (`crate::apps`), at the table's
+/// port and health address, and one for every other container Traefik routes to, at its first exposed
+/// port; with them a probe for every database container. A container that only has a port stays a
+/// commented example: that it answers HTTP is a guess.
 fn probes(found: &Found, routers: &[crate::traefik::Router], observed: &mut Observed) {
     let routed: BTreeSet<&String> = routers
         .iter()
@@ -51,16 +53,24 @@ fn probes(found: &Found, routers: &[crate::traefik::Router], observed: &mut Obse
             _ => None,
         })
         .collect();
-    let http: Vec<&String> = found
+    let name = |example: &str| example.split('"').nth(1).unwrap_or_default().to_string();
+    let http: Vec<(&String, Option<&str>)> = found
         .http_examples
         .iter()
-        .filter(|e| routed.iter().any(|c| e.starts_with(&format!("{{ name = \"{c}\""))))
+        .map(|e| (e, found.known.get(&name(e)).copied()))
+        .filter(|(e, app)| app.is_some() || routed.contains(&name(e)))
         .collect();
     if http.is_empty() {
         return;
     }
-    let mut lines = vec!["http = [        # the containers Traefik routes to, at their first exposed port".to_string()];
-    lines.extend(http.iter().map(|p| format!("  {p},")));
+    let mut lines = vec![
+        "http = [        # an app moi knows, at its own port and health address; another container Traefik routes to, at its first exposed port"
+            .to_string(),
+    ];
+    lines.extend(http.iter().map(|(probe, app)| match app {
+        Some(app) => format!("  {probe},        # {app}"),
+        None => format!("  {probe},"),
+    }));
     lines.push("]".to_string());
     lines.push("exec = [".to_string());
     lines.extend(found.exec_examples.iter().map(|p| format!("  {p},        # a database container")));

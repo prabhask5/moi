@@ -7,7 +7,7 @@
 
 pub mod observed;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -42,6 +42,9 @@ pub struct Found {
     /// Commented example lines for `checks.services.http` / `.exec`.
     pub http_examples: Vec<String>,
     pub exec_examples: Vec<String>,
+    /// The probes in `http_examples` that come from the table of apps (`crate::apps`): the probe's
+    /// name, and the app's.
+    pub known: BTreeMap<String, &'static str>,
     pub kuma_url: Option<String>,
     /// Docker keeps that address (a published port, or one fixed on its network).
     pub kuma_url_stays: bool,
@@ -129,7 +132,13 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
     found.docker = docker.ping();
     let mut stacks: BTreeSet<String> = BTreeSet::new();
     let mut sources: BTreeSet<String> = BTreeSet::new();
-    for container in docker.containers_inspect().unwrap_or_default() {
+    let containers = docker.containers_inspect().unwrap_or_default();
+    // a container in another's network names it by id
+    let names: BTreeMap<String, String> = containers
+        .iter()
+        .filter_map(|c| Some((c["Id"].as_str()?.to_string(), c["Name"].as_str()?.trim_start_matches('/').to_string())))
+        .collect();
+    for container in containers {
         let labels = &container["Config"]["Labels"];
         if labels["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty()) {
             continue;
@@ -169,6 +178,9 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                 "{{ name = \"{name}\", container = \"{name}\", cmd = \"redis-cli ping\", expect = \"PONG\" }}"
             )),
             _ => {
+                // an app moi knows is asked at its own port and health address; any other at its first
+                // exposed port
+                let app = crate::apps::lookup(image);
                 let mut ports: Vec<u32> = container["Config"]["ExposedPorts"]
                     .as_object()
                     .into_iter()
@@ -177,13 +189,28 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                     .filter_map(|(p, _)| p.split('/').next()?.parse().ok())
                     .collect();
                 ports.sort_unstable();
+                let port = app.map(|a| u32::from(a.port_in(&container["Config"]["Env"]))).or(ports.first().copied());
+                // where it answers: at its own address; in another container's network, at that one's;
+                // on the host's network, on the host
                 let networks = container["NetworkSettings"]["Networks"].as_object();
                 let reachable = networks
                     .is_some_and(|n| n.values().any(|net| net["IPAddress"].as_str().is_some_and(|ip| !ip.is_empty())));
-                if let (Some(port), true) = (ports.first(), reachable) {
+                let mode = container["HostConfig"]["NetworkMode"].as_str().unwrap_or_default();
+                let target = if reachable {
+                    Some(name.clone())
+                } else if mode == "host" {
+                    Some("localhost".to_string())
+                } else {
+                    mode.strip_prefix("container:").and_then(|owner| names.get(owner).cloned())
+                };
+                if let (Some(port), Some(target)) = (port, target) {
+                    let path = app.map_or("/", |a| a.health);
                     found
                         .http_examples
-                        .push(format!("{{ name = \"{name}\", target = \"{name}\", path = \"{port}/\" }}"));
+                        .push(format!("{{ name = \"{name}\", target = \"{target}\", path = \"{port}{path}\" }}"));
+                    if let Some(app) = app {
+                        found.known.insert(name.clone(), app.name);
+                    }
                 }
             }
         }
