@@ -41,6 +41,8 @@ const DAILY_AT: &str = "05:00";
 const CATCH_UP: i64 = 300;
 /// Longest the loop sleeps, so a clock set from outside is noticed.
 const MAX_SLEEP: Duration = Duration::from_secs(60);
+/// How long a network card that a heal rule watches may send nothing before the rule has a look.
+const SILENCE: i64 = 30;
 
 /// When a job runs.
 #[derive(Debug, Clone)]
@@ -132,6 +134,17 @@ pub struct Core {
     pub zone: Zone,
 }
 
+impl Core {
+    /// What `moi` shows is as fresh as the last job.
+    fn screen(&self) {
+        if let Err(e) = crate::screen::write(&self.host, &self.config, &self.state, &self.masker, true) {
+            Logger::new(Arc::clone(&self.host), "moi")
+                .with_masker(self.masker.clone())
+                .warn(&format!("screen: {e}"), &[]);
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Daemon {
     core: Arc<Core>,
@@ -143,6 +156,10 @@ pub struct Daemon {
     changes: watch::Debounce,
     /// Running jobs: when each began, and whether it has been said that it is taking too long.
     since: std::collections::BTreeMap<String, (i64, bool)>,
+    /// Writing the screen's facts, beside the loop.
+    screens: crate::screen::turns::Turns<Arc<Core>>,
+    /// Interfaces that heal rules watch: when each was looked at, and the packets it had sent by then.
+    sent: std::collections::BTreeMap<String, (i64, u64)>,
 }
 
 /// A running job that is past the time it may take.
@@ -187,6 +204,11 @@ enum Event {
     File(std::path::PathBuf),
 }
 
+/// No cable, or nothing at its other end: that is why nothing is sent.
+fn unplugged(host: &dyn Host, interface: &str) -> bool {
+    host.read_to_string(Path::new(&format!("/sys/class/net/{interface}/carrier"))).is_ok_and(|c| c.trim() == "0")
+}
+
 fn db_err(e: rusqlite::Error) -> Error {
     Error::Db(e.to_string())
 }
@@ -205,6 +227,8 @@ impl Daemon {
             started,
             changes: watch::Debounce::default(),
             since: Default::default(),
+            screens: Default::default(),
+            sent: Default::default(),
         };
         daemon.plan()?;
         Ok(daemon)
@@ -418,6 +442,35 @@ impl Daemon {
         }
     }
 
+    /// Make the rule of a network card due that has sent nothing since the last look. Only a counter is
+    /// read here; whether the card hangs or the server was just quiet is asked by the rule's own job
+    /// (`Healer::needed`), because that takes a process.
+    fn look_at_network(&mut self) {
+        let now = self.now();
+        let mut seen = std::collections::BTreeMap::new();
+        for job in &mut self.jobs {
+            let Work::Heal(rule, why) = &mut job.work else { continue };
+            let When::NetworkHang(interface) = &rule.when else { continue };
+            let before = self.sent.get(interface).copied();
+            if let Some((at, count)) = before
+                && (0..SILENCE).contains(&(now - at))
+            {
+                seen.insert(interface.clone(), (at, count));
+                continue;
+            }
+            let Some(count) = crate::heal::packets_sent(self.core.host.as_ref(), interface) else { continue };
+            seen.insert(interface.clone(), (now, count));
+            if let Some((at, _)) = before.filter(|(at, sent)| *sent == count && *at < now)
+                && !job.running
+                && !unplugged(self.core.host.as_ref(), interface)
+            {
+                *why = format!("{interface} hangs: nothing sent for {} s", now - at);
+                job.next = now;
+            }
+        }
+        self.sent = seen;
+    }
+
     pub fn jobs(&self) -> &[Job] {
         &self.jobs
     }
@@ -467,6 +520,7 @@ impl Daemon {
     /// same on threads; this is the loop's logic without its waiting.
     pub fn tick(&mut self) -> Result<Vec<(String, Outcome)>, Error> {
         let mut ran = Vec::new();
+        self.look_at_network();
         for index in self.due(self.now()) {
             if let Some(why) = self.waits(index) {
                 self.finish(index, why.clone())?;
@@ -477,6 +531,9 @@ impl Daemon {
             let outcome = jobs::run(&self.core, &work);
             self.finish(index, outcome.clone())?;
             ran.push((self.jobs[index].name.clone(), outcome));
+        }
+        if !ran.is_empty() {
+            self.core.screen();
         }
         Ok(ran)
     }
@@ -628,6 +685,7 @@ impl Daemon {
         let _ = host.notify("READY=1");
         loop {
             let now = self.now();
+            self.look_at_network();
             for index in self.due(now) {
                 if let Some(why) = self.waits(index) {
                     self.finish(index, why)?;
@@ -690,6 +748,8 @@ impl Daemon {
                     if let Some(index) = self.jobs.iter().position(|j| j.name == name) {
                         self.finish(index, outcome)?;
                     }
+                    // on a thread of its own: a disk or an Incus that hangs must not stop this loop
+                    self.screens.take("moi-screen", Arc::clone(&self.core), |core| core.screen());
                 }
                 Ok(Event::Docker(event)) => self.docker_event(&event),
                 Ok(Event::DockerBack) => self.docker_back(),

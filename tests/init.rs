@@ -513,6 +513,37 @@ fn the_sections_read_off_the_machine_are_what_runs_there() {
 }
 
 #[test]
+fn the_wired_card_behind_the_default_route_gets_a_rule_for_when_it_hangs() {
+    let s = fresh("init-network-card");
+    let write = |path: &str, text: &str| {
+        s.host.create_dir_all(Path::new(path).parent().unwrap(), 0o755).unwrap();
+        s.host.write(Path::new(path), text.as_bytes(), 0o644).unwrap();
+    };
+    // eno1 and Wi-Fi lead to the router, as does a VPN; eno2 only to its own network
+    write(
+        "/proc/net/route",
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n\
+         eno1\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\n\
+         wlp2s0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\n\
+         wg0\t00000000\t00000000\t0001\t0\t0\t700\t00000000\n\
+         eno2\t0002A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\n",
+    );
+    for file in ["eno1/device/vendor", "eno2/device/vendor", "wlp2s0/device/vendor", "wlp2s0/wireless/x", "wg0/mtu"] {
+        write(&format!("/sys/class/net/{file}"), "");
+    }
+    let (text, _) = dry_run(&s);
+    for file in ["rules4.txt", "rules6.txt"] {
+        write(&format!("/etc/moi/firewall/{file}"), "");
+    }
+    write("/etc/moi/moi.toml", &text);
+    let config = s.config();
+    let [_, rule] = &config.heal[..] else { panic!("{:?}", config.heal) };
+    assert_eq!(rule.name, "eno1-hang");
+    assert_eq!(rule.when, config::When::NetworkHang("eno1".into()));
+    assert_eq!(rule.action, config::Action::ResetNetwork { reset_network: "eno1".into() });
+}
+
+#[test]
 fn a_container_traefik_routes_to_gets_a_probe_and_every_database_one() {
     let overlay = common::scratch("init-routed");
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("docker")).unwrap().with_overlay(&overlay).unwrap());

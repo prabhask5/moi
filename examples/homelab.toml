@@ -107,6 +107,12 @@ cooldown = "30m"
 report = "[auto-restarted gluetun + qbittorrent; next check confirms the fix]"
 report_cooldown = "[auto-restart already tried in the last 30 min, needs a look]"
 
+[[heal]]
+name = "eno1-hang"
+when = { network_hang = "eno1" }        # it sends nothing and the kernel says the card hangs
+action = { reset_network = "eno1" }     # as if its cable were pulled and put back
+report = "[the network card eno1 hung: reset, it sends again]"
+
 # ------------------------------------------------------------------ boot
 [boot]
 wait_for_mounts = ["/mnt/storage"]

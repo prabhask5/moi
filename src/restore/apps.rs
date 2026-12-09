@@ -1016,8 +1016,8 @@ pub(super) fn verify(run: &mut Run<'_>) {
     run.say("  Last step — reboot, so that what was rebuilt is proven to come up on its own:");
     run.say("      sudo systemctl reboot");
     run.say(&format!(
-        "  {} after the boot the daemon runs this verification again; its result is in the login message",
+        "  {} after the boot the daemon runs this verification again; its result is on the screen `moi` shows",
         config.boot.verify_after
     ));
-    run.say("  (/run/motd.d/50-moi), in `journalctl -t moi MOI_JOB=verify`, and on the boot monitor if you have one.");
+    run.say("  (and at login), in `journalctl -t moi MOI_JOB=verify`, and on the boot monitor if you have one.");
 }

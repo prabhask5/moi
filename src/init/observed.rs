@@ -1,10 +1,10 @@
 //! What `moi init` writes beyond the lists of [`Found`]: sections of `moi.toml` read off what the
-//! machine itself shows — running containers and their compose projects, Traefik's routers, the live
-//! firewall chains (ARCHITECTURE.md § Config (Discovery)). Nothing here reads a script, a unit or a
-//! cron job, and nothing here changes the machine.
+//! machine itself shows — running containers and their compose projects, Traefik's routers, the network
+//! card behind the default route, the live firewall chains (ARCHITECTURE.md § Config (Discovery)).
+//! Nothing here reads a script, a unit or a cron job, and nothing here changes the machine.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -149,6 +149,35 @@ fn heal(containers: &[Value], observed: &mut Observed) {
     }
 }
 
+/// The wired network card the server reaches its router through: a rule resets it when it hangs.
+fn network_card(host: &dyn Host, observed: &mut Observed) {
+    let routes = host.read_to_string(Path::new("/proc/net/route")).unwrap_or_default();
+    // Iface Destination Gateway …: the default route goes to 0.0.0.0
+    let interfaces: BTreeSet<&str> = routes
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let mut fields = l.split_whitespace();
+            let interface = fields.next()?;
+            (fields.next()? == "00000000").then_some(interface)
+        })
+        .collect();
+    for interface in interfaces {
+        let has = |what: &str| host.exists(Path::new(&format!("/sys/class/net/{interface}/{what}")));
+        // a bridge, a VPN or a VLAN has no device of its own; Wi-Fi has no link that could be renegotiated
+        if !has("device") || has("wireless") || has("phy80211") {
+            continue;
+        }
+        observed.heal.push(vec![
+            format!("[[heal]]        # {interface} is this server's way to the network: reset when its card hangs"),
+            format!("name = {}", quote(&format!("{interface}-hang"))),
+            format!("when = {{ network_hang = {} }}", quote(interface)),
+            format!("action = {{ reset_network = {} }}", quote(interface)),
+            format!("report = {}", quote(&format!("[the network card {interface} hung: reset, it sends again]"))),
+        ]);
+    }
+}
+
 /// `[boot]`: the compose projects running now, and the mounts they keep data on.
 fn boot(found: &Found, containers: &[Value], observed: &mut Observed) {
     fn project(c: &Value) -> Option<&str> {
@@ -278,6 +307,7 @@ pub fn observe(host: &Arc<dyn Host>, found: &Found) -> Observed {
     probes(found, &routers, &mut observed);
     edge(&routers, &docker, &containers, &mut observed);
     heal(&containers, &mut observed);
+    network_card(host.as_ref(), &mut observed);
     boot(found, &containers, &mut observed);
     firewall(host.as_ref(), &mut observed);
     observed

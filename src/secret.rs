@@ -395,7 +395,7 @@ pub fn ask_until_it_works(
     Ok(None)
 }
 
-/// The name of the secret a setting refers to (`ssh.api_token`), else `usual`.
+/// The name of the secret a setting refers to (`cloudflare.api_token`), else `usual`.
 pub fn name_for(host: &dyn Host, paths: &Paths, key: &str, usual: &str) -> String {
     references(host, paths)
         .ok()

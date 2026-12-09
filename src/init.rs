@@ -499,6 +499,9 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec
         let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", "moi.service"]));
         done.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
     }
+    done.extend(crate::screen::login::remove(host));
+    let _ = host.remove_file(Path::new(crate::screen::FACTS));
+    let _ = host.remove_dir(Path::new("/run/moi"));
     let mut owners: BTreeSet<u32> = BTreeSet::from([0]);
     for copy in config.map(|c| c.context.copies.clone()).unwrap_or_default() {
         if let Some(owner) = Path::new(&copy).parent().and_then(|dir| host.metadata(dir).ok()) {

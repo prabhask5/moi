@@ -788,6 +788,8 @@ pub enum When {
     PathChanged(String),
     /// Names from the services results.
     Failing(Vec<String>),
+    /// This network interface sends nothing and the kernel says its card hangs.
+    NetworkHang(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -809,6 +811,7 @@ pub enum Action {
     NetworkConnect { network_connect: ContainerNetwork },
     Run { run: String },
     ComposeUp { compose_up: String },
+    ResetNetwork { reset_network: String },
     Restart { restart: Vec<String>, wait_healthy: Option<WaitHealthy>, then_restart: Vec<String> },
 }
 
@@ -865,9 +868,9 @@ fn read_heal(root: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Vec<HealRule> {
 fn read_when(rule: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>) -> When {
     let span = rule.span_of("when");
     let mut w = rule.table(cx, "when");
-    let present = [w.has("docker_event"), w.has("path_changed"), w.has("failing")];
+    let present = [w.has("docker_event"), w.has("path_changed"), w.has("failing"), w.has("network_hang")];
     if present.iter().filter(|p| **p).count() != 1 {
-        cx.err(&span, &w.path, "exactly one of docker_event, path_changed, failing is required");
+        cx.err(&span, &w.path, "exactly one of docker_event, path_changed, failing, network_hang is required");
     }
     let when = if present[0] {
         let mut e = w.table(cx, "docker_event");
@@ -876,6 +879,8 @@ fn read_when(rule: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>) -> When {
         when
     } else if present[1] {
         When::PathChanged(w.path_opt(cx, "path_changed").unwrap_or_default())
+    } else if present[3] {
+        When::NetworkHang(w.string_req(cx, "network_hang"))
     } else {
         When::Failing(w.strings_or(cx, "failing", &[]))
     };
@@ -886,9 +891,10 @@ fn read_when(rule: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>) -> When {
 fn read_action(rule: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Action {
     let span = rule.span_of("action");
     let mut a = rule.table(cx, "action");
-    let present = [a.has("network_connect"), a.has("run"), a.has("compose_up"), a.has("restart")];
+    let present =
+        [a.has("network_connect"), a.has("run"), a.has("compose_up"), a.has("restart"), a.has("reset_network")];
     if present.iter().filter(|p| **p).count() != 1 {
-        cx.err(&span, &a.path, "exactly one of network_connect, run, compose_up, restart is required");
+        cx.err(&span, &a.path, "exactly one of network_connect, run, compose_up, restart, reset_network is required");
     }
     let action = if present[0] {
         Action::NetworkConnect { network_connect: container_network(a.table(cx, "network_connect"), cx) }
@@ -896,6 +902,8 @@ fn read_action(rule: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Action {
         Action::Run { run: a.path_opt(cx, "run").unwrap_or_default() }
     } else if present[2] {
         Action::ComposeUp { compose_up: a.path_opt(cx, "compose_up").unwrap_or_default() }
+    } else if present[4] {
+        Action::ResetNetwork { reset_network: a.string_req(cx, "reset_network") }
     } else {
         let wait_healthy = a.has("wait_healthy").then(|| {
             let mut w = a.table(cx, "wait_healthy");
