@@ -3,7 +3,8 @@
 # by another user of this machine (a clean home) with Cloudflare's released cloudflared installed, and
 # the real OpenSSH client then logs in through `cloudflared access ssh` and a WebSocket origin to a
 # real sshd.
-# What stands in for Cloudflare is tests/e2e/ws-bridge.py: TLS, a WebSocket, bytes to sshd.
+# What stands in for Cloudflare's edge is tests/e2e/ws-bridge.py: TLS, a WebSocket, bytes to sshd.
+# Then `moi ssh up` and `down` on this machine's real sshd and systemd, against a fake Cloudflare API.
 #
 #   tests/e2e/ssh-client-test.sh path/to/moi        (a CI runner: it uses sudo and creates a user)
 set -euxo pipefail
@@ -110,21 +111,93 @@ if sudo -u laptop -H ssh -o BatchMode=yes -o ConnectTimeout=20 e2e true 2>/dev/n
   echo "connected with a host key that was not pinned" >&2; exit 1
 fi
 
-# moi's view of it
-sudo SUDO_USER="$me" moi ssh status | tee "$work/status.txt"
+# moi's view of it: the keys; there is no tunnel yet
+sudo SUDO_USER="$me" moi ssh status | tee "$work/status.txt" || true
 grep -q "keys       1 allowed to log in" "$work/status.txt"
+grep -q "SSH tunnel down: cloudflared not running" "$work/status.txt"
+
+# ---- `moi ssh up` on this machine's real sshd and real systemd. Cloudflare's API is
+# fake-cloudflare.py, and the connector is a stand-in at the place of the pinned program (a tunnel
+# that connects needs a real account): it reads the secret systemd hands it and answers on the
+# metrics address as cloudflared does. The look from outside goes through the WebSocket origin.
+python3 "$here/fake-cloudflare.py" 8787 FAKEaccount0000000000000000000001 moi-e2e.test "$me@moi-e2e.test" > "$work/fake-cloudflare.log" 2>&1 &
+for _ in $(seq 20); do curl -fsS http://127.0.0.1:8787/client/v4/state >/dev/null && break; sleep 1; done
+printf '[secrets]\ncloudflare_api_token = "FAKEe2eapitoken"\n' | sudo tee /etc/moi/secrets.toml > /dev/null
+sudo chmod 600 /etc/moi/secrets.toml
+up() { sudo SUDO_USER="$me" MOI_CF_API_URL=http://127.0.0.1:8787/client/v4 moi ssh "$@"; }
+up up --dry-run | tee "$work/plan.txt"
+grep -q 'download cloudflared ' "$work/plan.txt"
+program=$(grep -o '/usr/local/lib/moi/cloudflared-[0-9.]*[0-9]' "$work/plan.txt" | head -1)/cloudflared
+test "$program" != /cloudflared
+sudo mkdir -p "$(dirname "$program")"
+sudo tee "$program" > /dev/null <<'PY'
+#!/usr/bin/env python3
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+args = sys.argv[1:]
+host, port = args[args.index("--metrics") + 1].rsplit(":", 1)
+# the secret is a credential of the service: readable by its user, and not empty
+assert open(args[args.index("--token-file") + 1]).read().strip(), "no secret"
+
+
+class Ready(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        body = b'{"status":200,"readyConnections":4,"connectorId":"e2e"}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+HTTPServer((host, int(port)), Ready).serve_forever()
+PY
+sudo chmod 755 "$program"
 
 # password logins: `up` turns them off in the real sshd's configuration, past a file that turns them
-# on, and `down` puts them back
+# on; `down` removes the way in and leaves them off, because nobody said otherwise
 passwords() { sudo sshd -T | grep -E '^(password|kbdinteractive)authentication ' | sort | tr '\n' ' '; }
 printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/01-e2e.conf
 test "$(passwords)" = "kbdinteractiveauthentication yes passwordauthentication yes "
-sudo SUDO_USER="$me" moi ssh up --yes | tee "$work/up.txt"
+up up --yes | tee "$work/up.txt"
+grep -q "moi-tunnel.service started with 4 edge connections" "$work/up.txt"
 grep -q "password logins are off: keys only" "$work/up.txt"
+grep -q "an SSH server answers at https://$name/" "$work/up.txt"
 test "$(passwords)" = "kbdinteractiveauthentication no passwordauthentication no "
-sudo SUDO_USER="$me" moi ssh down
-test "$(passwords)" = "kbdinteractiveauthentication yes passwordauthentication yes "
-sudo rm /etc/ssh/sshd_config.d/01-e2e.conf
+# the service systemd runs: the unit moi wrote, a user that is not root, the secret not in its arguments
+systemctl is-active moi-tunnel.service
+pid=$(systemctl show -p MainPID --value moi-tunnel.service)
+test "$(stat -c '%u' "/proc/$pid")" != 0
+if sudo tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "$(sudo cat /etc/moi/tunnel-token)"; then echo "the secret is on the command line" >&2; exit 1; fi
+# at Cloudflare: the application before the name, one of each
+curl -fsS http://127.0.0.1:8787/client/v4/state > "$work/cf.json"
+python3 - "$work/cf.json" "$name" <<'PY'
+import json, sys
+state, name = json.load(open(sys.argv[1])), sys.argv[2]
+assert [a["domain"] for a in state["apps"]] == [name], state["apps"]
+assert [r["name"] for r in state["records"]] == [name], state["records"]
+writes = [r for r in state["requests"] if not r.startswith("GET") and not r.endswith(" {}")]
+app, rule, record = (next(i for i, r in enumerate(writes) if part in r) for part in ("/access/apps", "/configurations", "/dns_records"))
+assert app < rule < record, writes
+PY
+up status | tee "$work/status.txt"
+grep -q "SSH tunnel up: 4 edge connections ($name), handshake" "$work/status.txt"
+# the fake has no connector of its own to list, so this may find fault: it is shown, not judged
+sudo SUDO_USER="$me" MOI_CF_API_URL=http://127.0.0.1:8787/client/v4 moi cloudflare status || true
+
+up down | tee "$work/down.txt"
+grep -q "sshd stays on keys only" "$work/down.txt"
+test "$(passwords)" = "kbdinteractiveauthentication no passwordauthentication no "
+test ! -e /etc/systemd/system/moi-tunnel.service
+test ! -e /etc/moi/tunnel-token
+test ! -e /usr/local/lib/moi
+curl -fsS http://127.0.0.1:8787/client/v4/state > "$work/cf.json"
+grep -q '"records": \[\]' "$work/cf.json"
+grep -q '"apps": \[\]' "$work/cf.json"
+sudo rm /etc/ssh/sshd_config.d/01-e2e.conf /etc/ssh/sshd_config.d/00-moi-keys-only.conf
 
 sudo kill "$(sudo cat "$work/sshd.pid")" || true
 echo "ssh client end to end: ok"
