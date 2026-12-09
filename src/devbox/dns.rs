@@ -44,6 +44,11 @@ pub fn kept(db: &Db) -> Option<Kept> {
     db.setting(SETTING).and_then(|text| serde_json::from_str(&text).ok())
 }
 
+/// Whether moi wrote down records of devbox's at all, whether or not what it wrote still reads.
+pub fn recorded(db: &Db) -> bool {
+    db.setting(SETTING).is_some()
+}
+
 fn keep(db: &Db, kept: &Kept) {
     db.set_setting(SETTING, &serde_json::to_string(kept).unwrap_or_default());
 }
