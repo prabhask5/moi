@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# moi on the real systems it is tested on, each in a container of its image (ARCHITECTURE.md § The
-# system). For one system:
+# moi on the real systems it is tested on, each in a container of its image. For one system
+# (ARCHITECTURE.md § The system):
 #   - `moi doctor` knows it and calls it tested;
 #   - every package of the names table installs with the exact commands moi would run, and brings the
 #     program moi looks for;
