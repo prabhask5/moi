@@ -839,7 +839,7 @@ fn gateway_says(s: &Server, problems: &[&str]) {
     let status = if problems.is_empty() { "ok" } else { "problem" };
     let body = serde_json::json!({ "v": 1, "status": status, "problems": problems, "vm": "running", "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
     s.fixture.set_http_at(
-        "172.18.0.1:8080",
+        "172.19.0.1:8080",
         Arc::new(move |_, request| {
             assert!(request.starts_with(b"GET /__devbox/health "), "{}", String::from_utf8_lossy(request));
             // unhealthy is not 200 for a monitor: what is wrong is in the body all the same
