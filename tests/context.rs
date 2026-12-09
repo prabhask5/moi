@@ -326,7 +326,7 @@ fn what_the_document_says_about_the_server() {
     assert!(!docker.contains("PATH=/usr/local/sbin"), "environment set by the image is noise");
 
     let moi = section(&doc, "## moi");
-    assert!(moi.contains("| resources | 5m | Server Resources | resource-check |"));
+    assert!(moi.contains("| resources | 5m | Server Resources | moi-check-resources |"));
     assert!(moi.contains("- **Self-healing rules**: `traefik-homelab`, `traefik-config-guard`, `vpn-stack`."));
     let monitoring = section(&doc, "## Monitoring & alerting (existing: adopt, never recreate)");
     assert!(monitoring.contains("| Server Storage | push | push …0003 | 360 | yes |  | Email | /opt/scripts/storage-check.sh, moi check `storage` |"));

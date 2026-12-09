@@ -144,7 +144,7 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
         .iter()
         .map(|e| e.iter().find(|(k, _)| k == "SYSLOG_IDENTIFIER").unwrap().1.clone())
         .collect();
-    assert_eq!(tags, ["resource-check", "storage-check", "service-check"]);
+    assert_eq!(tags, ["moi-check-resources", "moi-check-storage", "moi-check-services"]);
     assert_eq!(s.fixture.journal_entries()[0][0].1, "up: OK: RAM 38%, swap 2%, CPU 48C");
 
     // nothing is due until five minutes have passed
