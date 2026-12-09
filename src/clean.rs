@@ -1,0 +1,664 @@
+//! The cleanup: what is left on a server that is nobody's, shown with what it costs, and removed only
+//! after the owner said so (ARCHITECTURE.md § Cleanup).
+//!
+//! Leftover is decided by ownership, never by recognising a tool: what is moi's, the system's, a
+//! workload's or was kept before is not looked at any further. Everything else is listed in three
+//! classes: marked for removal, shown, and data. What is removed goes into one archive first, except
+//! data, which is removed only after the name of its group was typed.
+
+mod docker;
+mod files;
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::audit::human;
+use crate::config::Config;
+use crate::docker::Docker;
+use crate::host::{self, Host};
+use crate::state::StateDir;
+use crate::state::db::Db;
+
+pub use docker::tidy;
+
+/// From how much on the screen says that a cleanup would free space. *Why 1 GB:* the line stands on a
+/// screen that is read at every login, and below that a cleanup changes no decision about a disk.
+pub const WORTH_SAYING: u64 = 1 << 30;
+/// What the owner chose to keep when asked (the `settings` table).
+const KEPT: &str = "clean.kept";
+/// What the daily look found, for the screen.
+const STANDING: &str = "clean.standing";
+/// What the weekly cleanup last did, for the screen.
+const TIDIED: &str = "clean.tidied";
+const ASK: Duration = Duration::from_secs(600);
+
+/// How an item is offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Class {
+    /// Proposed for removal: a yes removes it.
+    Marked,
+    /// Shown with what it costs; removed only when the owner marks it.
+    Shown,
+    /// Holds data: never marked, never archived, removed only after its group's name was typed, and
+    /// offered only after a full backup in the same run.
+    Data,
+}
+
+/// How an item is removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Action {
+    /// Files, after the units among them were stopped and disabled.
+    Files {
+        files: Vec<String>,
+        units: Vec<String>,
+    },
+    /// One line of a crontab.
+    CronLine {
+        file: String,
+        line: String,
+    },
+    Container(String),
+    Image(String),
+    Network(String),
+    Volume(String),
+    BuildCache,
+    Packages,
+    /// A log: one that is still written to is emptied, an older generation deleted.
+    Log {
+        path: String,
+        live: bool,
+    },
+    Journal,
+    Vm(String),
+    Tree(String),
+}
+
+/// What something that runs uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Use {
+    pub since: i64,
+    pub memory: u64,
+    /// Thousandths of one processor, on average since it started.
+    pub processor: u64,
+}
+
+/// One thing that is nobody's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Item {
+    /// Stays the same from one look to the next (`cron:/etc/cron.d/x`).
+    pub id: String,
+    pub class: Class,
+    pub group: &'static str,
+    pub what: String,
+    /// What removing it frees, where that is known.
+    pub size: Option<u64>,
+    /// What starts it.
+    pub starts: String,
+    pub last_ran: Option<i64>,
+    pub running: Option<Use>,
+    /// What goes with it: the scripts only it starts.
+    pub with: Vec<(String, u64)>,
+    pub note: String,
+    #[serde(skip)]
+    pub(crate) action: Action,
+}
+
+impl Item {
+    pub(crate) fn new(id: String, class: Class, group: &'static str, what: String, action: Action) -> Self {
+        Self {
+            id,
+            class,
+            group,
+            what,
+            size: None,
+            starts: String::new(),
+            last_ran: None,
+            running: None,
+            with: Vec::new(),
+            note: String::new(),
+            action,
+        }
+    }
+
+    /// Everything removing it frees.
+    pub fn bytes(&self) -> u64 {
+        self.size.unwrap_or(0) + self.with.iter().map(|(_, size)| size).sum::<u64>()
+    }
+}
+
+/// What a look found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Survey {
+    pub server: String,
+    pub items: Vec<Item>,
+    /// What was looked at and is never offered, with whose it is: the reason it is not in `items`.
+    pub never: Vec<(String, String)>,
+    /// What the owner kept before.
+    pub kept: Vec<String>,
+    /// Nothing says which files packages own: every file counts as the system's.
+    pub ownership_unknown: bool,
+}
+
+/// The groups, in the order they are listed.
+const GROUPS: &[(&str, Class)] = &[
+    ("cron jobs", Class::Marked),
+    ("timers and units", Class::Marked),
+    ("firewall tools moi replaces", Class::Marked),
+    ("containers moi replaces", Class::Marked),
+    ("images nothing uses", Class::Marked),
+    ("networks nothing uses", Class::Marked),
+    ("build cache", Class::Marked),
+    ("finished task containers", Class::Marked),
+    ("services somebody wrote", Class::Shown),
+    ("images built here", Class::Shown),
+    ("packages nothing needs", Class::Shown),
+    ("large logs", Class::Shown),
+    ("the journal", Class::Shown),
+    ("stopped containers", Class::Data),
+    ("unused volumes", Class::Data),
+    ("other VMs", Class::Data),
+    ("directories nothing owns", Class::Data),
+];
+
+fn when(at: i64) -> String {
+    let text = host::format_rfc3339(std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(at).unwrap_or(0)));
+    text.get(..16).unwrap_or(&text).replace('T', " ")
+}
+
+/// Look at the machine. Nothing is changed.
+pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Option<&Db>) -> Survey {
+    let mut survey = Survey { server: config.server.name.clone(), ..Survey::default() };
+    let kept: BTreeSet<String> =
+        db.and_then(|db| db.setting(KEPT)).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(120));
+    let docker = engine.ping();
+    let containers = if docker { engine.containers_inspect().unwrap_or_default() } else { Vec::new() };
+    files::survey(host, config, state, &containers, &mut survey);
+    if docker {
+        docker::survey(&engine, config, db, &containers, &mut survey);
+    }
+    // what the owner kept before is theirs
+    survey.kept = survey.items.iter().filter(|i| kept.contains(&i.id)).map(|i| i.what.clone()).collect();
+    survey.items.retain(|i| !kept.contains(&i.id));
+    let place = |i: &Item| GROUPS.iter().position(|(g, _)| *g == i.group).unwrap_or(usize::MAX);
+    survey.items.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.what.cmp(&b.what)));
+    survey
+}
+
+impl Survey {
+    /// What removing everything marked would free.
+    pub fn marked_bytes(&self) -> u64 {
+        self.items.iter().filter(|i| i.class == Class::Marked).map(Item::bytes).sum()
+    }
+
+    /// The list, as `moi clean` shows it. `marks` are the items chosen for removal, by their place in
+    /// `items`; `data` says whether a full backup succeeded in this run.
+    pub fn list(&self, marks: &BTreeSet<usize>, data: bool) -> String {
+        let mut out = String::new();
+        let offered = |i: &Item| data || i.class != Class::Data;
+        if !self.items.iter().any(offered) {
+            let _ = writeln!(out, "Nothing is left over on {}.", self.server);
+        } else {
+            let _ = writeln!(
+                out,
+                "Left over on {}: what is not moi's, not the system's and not a running app's.",
+                self.server
+            );
+        }
+        for class in [Class::Marked, Class::Shown, Class::Data] {
+            let of_class: Vec<(usize, &Item)> =
+                self.items.iter().enumerate().filter(|(_, i)| i.class == class && offered(i)).collect();
+            if of_class.is_empty() {
+                continue;
+            }
+            let total: u64 = of_class.iter().map(|(_, i)| i.bytes()).sum();
+            let _ = writeln!(
+                out,
+                "\n{} ({})",
+                match class {
+                    Class::Marked => "Marked for removal",
+                    Class::Shown => "Shown, not marked",
+                    Class::Data => "Data: not marked, not archived, removed only after you type its group's name",
+                },
+                human(total)
+            );
+            let mut group = "";
+            for (n, item) in of_class {
+                if item.group != group {
+                    group = item.group;
+                    let _ = writeln!(out, "  {group}");
+                }
+                let mark = if marks.contains(&n) { 'x' } else { ' ' };
+                let size = item.size.map_or_else(|| "size not known".to_string(), human);
+                let _ = writeln!(out, "  {:>3} [{mark}] {}  {size}", n + 1, item.what);
+                let mut facts: Vec<String> = Vec::new();
+                if !item.starts.is_empty() {
+                    facts.push(item.starts.clone());
+                }
+                if let Some(at) = item.last_ran {
+                    facts.push(format!("last ran {}", when(at)));
+                }
+                if let Some(used) = &item.running {
+                    facts.push(format!(
+                        "running since {}, {} of memory, {}.{} % of a processor",
+                        when(used.since),
+                        human(used.memory),
+                        used.processor / 10,
+                        used.processor % 10
+                    ));
+                }
+                if !item.note.is_empty() {
+                    facts.push(item.note.clone());
+                }
+                if !facts.is_empty() {
+                    let _ = writeln!(out, "          {}", facts.join("; "));
+                }
+                for (path, size) in &item.with {
+                    let _ = writeln!(out, "          with {path}  {}", human(*size));
+                }
+            }
+        }
+        let held: Vec<&Item> = self.items.iter().filter(|i| !offered(i)).collect();
+        if !held.is_empty() {
+            let _ = writeln!(
+                out,
+                "\nNot offered, because no full backup succeeded in this run: {} that hold data ({}).",
+                count(held.len(), "thing", "things"),
+                human(held.iter().map(|i| i.bytes()).sum())
+            );
+        }
+        if !self.kept.is_empty() {
+            let _ = writeln!(out, "\nKept by you before, and not asked about again: {}.", self.kept.join(", "));
+        }
+        if self.ownership_unknown {
+            let _ = writeln!(
+                out,
+                "\nNo file is offered: nothing here says which files the system's packages own, so every file counts as the system's."
+            );
+        }
+        out
+    }
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// What a cleanup did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Done {
+    pub removed: Vec<String>,
+    /// What could not be removed, and why.
+    pub failed: Vec<(String, String)>,
+    pub freed: u64,
+    /// Where what was removed is kept.
+    pub archive: Option<PathBuf>,
+}
+
+/// The marks an answer asks for: `+3 -5 7` marks 3 and 7 and unmarks 5. `None` when it is no such
+/// answer.
+fn marks_from(answer: &str, marks: &BTreeSet<usize>, items: usize) -> Option<BTreeSet<usize>> {
+    let mut out = marks.clone();
+    let mut any = false;
+    for word in answer.split([' ', ',']).filter(|w| !w.is_empty()) {
+        let (add, number) = match word.strip_prefix('-') {
+            Some(rest) => (false, rest),
+            None => (true, word.strip_prefix('+').unwrap_or(word)),
+        };
+        let n: usize = number.parse().ok().filter(|n| (1..=items).contains(n))?;
+        if add {
+            out.insert(n - 1);
+        } else {
+            out.remove(&(n - 1));
+        }
+        any = true;
+    }
+    any.then_some(out)
+}
+
+/// The archive while it is written.
+struct Pack<'a> {
+    host: &'a dyn Host,
+    tar: tar::Builder<flate2::write::GzEncoder<Box<dyn std::io::Write + Send>>>,
+    /// How many files went in.
+    wanted: usize,
+}
+
+impl Pack<'_> {
+    fn put(&mut self, name: &str, mode: u32, data: &[u8]) -> std::io::Result<()> {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_mode(mode);
+        header.set_mtime(u64::try_from(host::unix_seconds(self.host.now())).unwrap_or(0));
+        header.set_size(data.len() as u64);
+        self.wanted += 1;
+        self.tar.append_data(&mut header, name, data)
+    }
+
+    /// A file of the machine, under the path it has.
+    fn file(&mut self, path: &str) -> Result<(), String> {
+        let data = self.host.read(Path::new(path)).map_err(|e| format!("cannot read {path}: {e}"))?;
+        let mode = self.host.metadata(Path::new(path)).map_or(0o644, |m| m.mode & 0o7777);
+        self.put(path.trim_start_matches('/'), mode, &data).map_err(|e| format!("cannot keep {path}: {e}"))
+    }
+}
+
+/// Put what is about to be removed into one archive: the files as they are, and of what Docker holds
+/// its description. Returns the archive's path once it is written and can be read back whole.
+fn archive(host: &Arc<dyn Host>, state: &StateDir, engine: &Docker, items: &[&Item]) -> Result<PathBuf, String> {
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+    let dir = state.archive().join("clean");
+    host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let stamp = host::format_rfc3339(host.now()).replace(':', "");
+    let target = dir.join(format!("{stamp}.tar.gz"));
+    let failed = |e: std::io::Error| format!("cannot write {}: {e}", target.display());
+    let out = host.create(&target, 0o600).map_err(failed)?;
+    let mut pack =
+        Pack { host: host.as_ref(), tar: tar::Builder::new(GzEncoder::new(out, Compression::default())), wanted: 0 };
+    let mut readme = format!(
+        "Removed by `moi clean` on {}. Each file is here under the path it had:\n  tar -xzf {} -C / <path without the leading />\nputs one back. What Docker held is under docker/ as Docker described it.\n\n",
+        host::format_rfc3339(host.now()),
+        target.display()
+    );
+    for item in items {
+        let _ = writeln!(readme, "{}: {}", item.group, item.what);
+        match &item.action {
+            Action::Files { files, .. } => {
+                for path in files {
+                    pack.file(path)?;
+                    let _ = writeln!(readme, "  {path}");
+                }
+            }
+            Action::CronLine { file, line } => {
+                pack.file(file)?;
+                let _ = writeln!(readme, "  the line `{line}` of {file} (the file is here as it was)");
+            }
+            Action::Log { path, .. } => {
+                pack.file(path)?;
+                let _ = writeln!(readme, "  {path}");
+            }
+            Action::Container(id) | Action::Image(id) | Action::Network(id) => {
+                let (kind, described) = match &item.action {
+                    Action::Container(_) => ("containers", engine.container(id)),
+                    Action::Image(_) => ("images", engine.image(id)),
+                    _ => ("networks", engine.network(id)),
+                };
+                let described = described.map_err(|e| format!("cannot describe {}: {e}", item.what))?;
+                let name: String =
+                    item.what.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+                let text = serde_json::to_string_pretty(&described).unwrap_or_default();
+                pack.put(&format!("docker/{kind}/{name}.json"), 0o600, text.as_bytes()).map_err(failed)?;
+                let _ = writeln!(readme, "  docker/{kind}/{name}.json");
+            }
+            Action::BuildCache => readme.push_str("  nothing to keep: a build makes it again\n"),
+            Action::Packages => {
+                let _ = writeln!(readme, "  {} (the package manager installs them again)", item.note);
+            }
+            Action::Journal => readme.push_str("  older entries of the journal: not kept\n"),
+            Action::Volume(_) | Action::Vm(_) | Action::Tree(_) => {}
+        }
+        for (path, _) in &item.with {
+            pack.file(path)?;
+            let _ = writeln!(readme, "  {path}");
+        }
+    }
+    pack.put("README", 0o644, readme.as_bytes()).map_err(failed)?;
+    let wanted = pack.wanted;
+    let mut gz = pack.tar.into_inner().map_err(failed)?;
+    gz.try_finish().map_err(failed)?;
+    gz.get_mut().flush().map_err(failed)?;
+    drop(gz);
+    // an archive that cannot be read back is no archive
+    let read = host.open(&target).map_err(failed)?;
+    let mut back = tar::Archive::new(flate2::read::GzDecoder::new(read));
+    let found = back.entries().map_err(failed)?.filter(Result::is_ok).count();
+    if found != wanted {
+        return Err(format!("{} holds {found} of {wanted} files", target.display()));
+    }
+    Ok(target)
+}
+
+/// Remove one item. What it freed is what the look measured.
+fn remove(host: &Arc<dyn Host>, engine: &Docker, item: &Item) -> Result<(), String> {
+    let h = host.as_ref();
+    let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    let delete = |path: &str| match h.remove_file(Path::new(path)) {
+        Err(e) if !gone(&e) => Err(format!("cannot remove {path}: {e}")),
+        _ => Ok(()),
+    };
+    match &item.action {
+        Action::Files { files, units } => {
+            if !units.is_empty() {
+                // one that is not loaded or not enabled is fine
+                let _ = h.run(&host::Cmd::new("systemctl").args(["disable", "--now"]).args(units.iter().cloned()));
+            }
+            for path in files {
+                delete(path)?;
+            }
+            if !units.is_empty() {
+                let _ = h.run(&host::Cmd::new("systemctl").arg("daemon-reload"));
+            }
+            Ok(())
+        }
+        Action::CronLine { file, line } => {
+            let text = h.read_to_string(Path::new(file)).map_err(|e| format!("cannot read {file}: {e}"))?;
+            let rest: Vec<&str> = text.lines().filter(|l| l.trim() != line).collect();
+            let mut out = rest.join("\n");
+            out.push('\n');
+            h.overwrite(Path::new(file), out.as_bytes()).map_err(|e| format!("cannot write {file}: {e}"))
+        }
+        Action::Container(id) => engine.remove_container(id).map_err(|e| e.to_string()),
+        Action::Image(id) => engine.remove_image(id).map_err(|e| e.to_string()),
+        Action::Network(id) => engine.remove_network(id).map_err(|e| e.to_string()),
+        Action::Volume(name) => engine.remove_volume(name).map_err(|e| e.to_string()),
+        Action::BuildCache => engine.build_prune().map(|_| ()).map_err(|e| e.to_string()),
+        Action::Packages => files::remove_packages(h),
+        Action::Log { path, live } => {
+            if *live {
+                h.overwrite(Path::new(path), b"").map_err(|e| format!("cannot empty {path}: {e}"))
+            } else {
+                delete(path)
+            }
+        }
+        Action::Journal => files::limit_journal(h),
+        Action::Vm(name) => {
+            let out = h
+                .run(&host::Cmd::new("incus").args(["delete", name.as_str()]).timeout(Duration::from_secs(300)))
+                .map_err(|e| format!("cannot run incus: {e}"))?;
+            if out.success() { Ok(()) } else { Err(out.stderr_str().trim().to_string()) }
+        }
+        Action::Tree(path) => {
+            crate::init::remove_tree(h, Path::new(path)).map_err(|e| format!("cannot remove {path}: {e}"))
+        }
+    }
+}
+
+/// Show what is left over and, at a terminal, remove what the owner says. `backed_up` says whether a
+/// full backup succeeded in this run: without one nothing that holds data is offered. Without a
+/// terminal the list is all there is.
+pub fn run(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    state: &StateDir,
+    db: &Db,
+    backed_up: bool,
+    out: &mut dyn std::io::Write,
+) -> (Survey, Done) {
+    let found = survey(host, config, state, Some(db));
+    let mut done = Done::default();
+    let offered = |i: &Item| backed_up || i.class != Class::Data;
+    let mut marks: BTreeSet<usize> =
+        found.items.iter().enumerate().filter(|(_, i)| i.class == Class::Marked).map(|(n, _)| n).collect();
+    // without a terminal the list is all there is: it shows everything that could be offered
+    if !host.at_terminal() {
+        let _ = write!(out, "{}", found.list(&marks, true));
+        return (found, done);
+    }
+    let _ = write!(out, "{}", found.list(&marks, backed_up));
+    if !found.items.iter().any(offered) {
+        return (found, done);
+    }
+    // the question `--yes` never answers: what moi did not make goes only after a yes typed here
+    let chosen = loop {
+        let free: u64 = marks.iter().filter_map(|n| found.items.get(*n)).map(Item::bytes).sum();
+        let prompt = format!(
+            "\nRemove the {} marked [x] ({})? y to remove them, Enter to remove nothing, or numbers to mark and unmark (`+7 -3`): ",
+            marks.len(),
+            human(free)
+        );
+        let answer = host.ask(&prompt, ASK).ok().flatten().unwrap_or_default();
+        let answer = answer.trim();
+        match answer.to_lowercase().as_str() {
+            "y" | "yes" => break true,
+            "" | "n" | "no" => break false,
+            _ => match marks_from(answer, &marks, found.items.len()) {
+                Some(new) => {
+                    marks = new.into_iter().filter(|n| found.items.get(*n).is_some_and(offered)).collect();
+                    let _ = write!(out, "\n{}", found.list(&marks, backed_up));
+                }
+                None => {
+                    let _ = writeln!(out, "Not understood: `{answer}`.");
+                }
+            },
+        }
+    };
+    if !chosen || marks.is_empty() {
+        let _ = writeln!(out, "Nothing was removed.");
+        return (found, done);
+    }
+    // what was proposed and unmarked is the owner's from now on
+    let mut kept: BTreeSet<String> = db.setting(KEPT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    kept.extend(
+        found
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(n, i)| i.class == Class::Marked && !marks.contains(n))
+            .map(|(_, i)| i.id.clone()),
+    );
+    db.set_setting(KEPT, &serde_json::to_string(&kept).unwrap_or_default());
+    let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
+    let selected: Vec<&Item> = marks.iter().filter_map(|n| found.items.get(*n)).collect();
+    let (data, rest): (Vec<&Item>, Vec<&Item>) = selected.into_iter().partition(|i| i.class == Class::Data);
+    let take = |item: &Item, done: &mut Done, out: &mut dyn std::io::Write| match remove(host, &engine, item) {
+        Ok(()) => {
+            done.freed += item.size.unwrap_or(0);
+            done.removed.push(item.what.clone());
+            let _ = writeln!(out, "removed {}", item.what);
+            // the scripts only it started
+            for (path, size) in &item.with {
+                match host.remove_file(Path::new(path)) {
+                    Ok(()) => {
+                        done.freed += size;
+                        let _ = writeln!(out, "removed {path}");
+                    }
+                    Err(e) => done.failed.push((path.clone(), e.to_string())),
+                }
+            }
+        }
+        Err(why) => {
+            let _ = writeln!(out, "not removed: {} ({why})", item.what);
+            done.failed.push((item.what.clone(), why));
+        }
+    };
+    if !rest.is_empty() {
+        // everything into the archive first; without the archive nothing goes
+        match archive(host, state, &engine, &rest) {
+            Ok(path) => {
+                for item in &rest {
+                    take(item, &mut done, out);
+                }
+                done.archive = Some(path);
+            }
+            Err(why) => {
+                let _ = writeln!(out, "Nothing was removed: the archive could not be written ({why}).");
+                return (found, done);
+            }
+        }
+    }
+    // data: group by group, each after its name was typed
+    let groups: Vec<&'static str> =
+        GROUPS.iter().map(|(g, _)| *g).filter(|g| data.iter().any(|i| i.group == *g)).collect();
+    for group in groups {
+        let of_group: Vec<&&Item> = data.iter().filter(|i| i.group == group).collect();
+        let size: u64 = of_group.iter().map(|i| i.bytes()).sum();
+        let names: Vec<&str> = of_group.iter().map(|i| i.what.as_str()).collect();
+        let prompt = format!(
+            "\n{} ({}) hold data and are not put into the archive: {}.\nType `{group}` to delete them for good, or Enter to keep them: ",
+            count(of_group.len(), "item", "items"),
+            human(size),
+            names.join(", ")
+        );
+        if host.ask(&prompt, ASK).ok().flatten().is_some_and(|a| a.trim() == group) {
+            for item in of_group {
+                take(item, &mut done, out);
+            }
+        } else {
+            let _ = writeln!(out, "kept: {group}");
+        }
+    }
+    let _ = writeln!(out, "\nFreed {}.", human(done.freed));
+    if let Some(path) = &done.archive {
+        let _ = writeln!(
+            out,
+            "What was removed is in {} (its README says what and how): `tar -xzf {} -C / <path>` puts a file back.",
+            path.display(),
+            path.display()
+        );
+    }
+    (found, done)
+}
+
+/// What the daily look stores for the screen.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Standing {
+    pub at: i64,
+    /// What removing everything marked would free.
+    pub bytes: u64,
+    pub items: usize,
+}
+
+/// Look, and keep what was found for the screen (the daily job).
+pub fn look(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> Standing {
+    let found = survey(host, config, state, Some(db));
+    let standing = Standing {
+        at: host::unix_seconds(host.now()),
+        bytes: found.marked_bytes(),
+        items: found.items.iter().filter(|i| i.class == Class::Marked).count(),
+    };
+    db.set_setting(STANDING, &serde_json::to_string(&standing).unwrap_or_default());
+    standing
+}
+
+/// The last daily look.
+pub fn standing(db: &Db) -> Option<Standing> {
+    serde_json::from_str(&db.setting(STANDING)?).ok()
+}
+
+/// What the weekly cleanup did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tidied {
+    pub at: i64,
+    pub freed: u64,
+    pub removed: usize,
+    pub problems: Vec<String>,
+}
+
+/// The last weekly cleanup.
+pub fn tidied(db: &Db) -> Option<Tidied> {
+    serde_json::from_str(&db.setting(TIDIED)?).ok()
+}
+
+pub(crate) fn keep_tidied(db: &Db, tidied: &Tidied) {
+    db.set_setting(TIDIED, &serde_json::to_string(tidied).unwrap_or_default());
+}

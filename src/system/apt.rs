@@ -52,6 +52,24 @@ impl PackageManager for Apt {
             .args(packages.iter().copied())
     }
 
+    /// `-s` only says what it would do: a line `Remv name [version]` for each.
+    fn unneeded(&self, host: &dyn Host) -> Option<Vec<String>> {
+        let out = super::packages::answer(host, Cmd::new("apt-get").args(["-s", "-q", "autoremove"]))
+            .filter(crate::host::CmdOutput::success)?;
+        Some(
+            out.stdout_str()
+                .lines()
+                .filter_map(|l| l.strip_prefix("Remv "))
+                .filter_map(|l| l.split_whitespace().next())
+                .map(str::to_string)
+                .collect(),
+        )
+    }
+
+    fn remove_unneeded(&self, _packages: &[String]) -> Option<Cmd> {
+        Some(Cmd::new("apt-get").args(["autoremove", "-y", "-q"]).env("DEBIAN_FRONTEND", "noninteractive"))
+    }
+
     fn refresh(&self) -> Option<Cmd> {
         Some(Cmd::new("apt-get").args(["update", "-q"]))
     }

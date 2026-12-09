@@ -10,6 +10,7 @@ mod coverage;
 mod misc;
 mod placement;
 mod reboot;
+pub(crate) use reboot::loads_rules;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -68,7 +69,7 @@ pub enum Block {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Section {
     /// Stable identifier: `reboot`, `large`, `docker`, `config`, `state`, `placement`, `secrets`,
-    /// `listeners`, `monitoring`, `system`.
+    /// `listeners`, `monitoring`, `system`, `leftovers`.
     pub id: &'static str,
     pub title: &'static str,
     pub blocks: Vec<Block>,
@@ -308,6 +309,33 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>, state: &StateDir) -> Live {
     live
 }
 
+/// What `moi clean` would offer (ARCHITECTURE.md § Cleanup): the same look, changed by nothing here.
+fn leftovers(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Option<Section> {
+    let db = state.open_db(host.as_ref()).ok();
+    let found = crate::clean::survey(host, config, state, db.as_ref());
+    if found.items.is_empty() {
+        return None;
+    }
+    let mut section = Section::new("leftovers", "What a cleanup would offer");
+    let marked = found.items.iter().filter(|i| i.class == crate::clean::Class::Marked).count();
+    section.review(format!(
+        "{} left over that {} nobody's; removing the {marked} marked would free {}: `moi clean`",
+        found.items.len(),
+        if found.items.len() == 1 { "is" } else { "are" },
+        human(found.marked_bytes())
+    ));
+    let marks = found
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.class == crate::clean::Class::Marked)
+        .map(|(n, _)| n)
+        .collect();
+    let lines: Vec<String> = found.list(&marks, true).lines().skip(1).map(str::to_string).collect();
+    section.code(&lines, 200);
+    Some(section)
+}
+
 /// Audit the server from its last snapshot and write `state/audit.md`. `masker` knows the configured
 /// secrets, so none of them is in the file or in what is returned.
 pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Masker) -> Result<Audit, Error> {
@@ -337,6 +365,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
         .chain(misc::system(host.as_ref(), config))
         .chain(misc::devbox(&view, &identity, kept_dns.as_ref()))
         .chain(misc::ssh_access(&view))
+        .chain(leftovers(host, config, state))
         .collect(),
     }
     .masked(masker);

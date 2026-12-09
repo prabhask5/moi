@@ -76,6 +76,10 @@ USB bridge (`-d sat`) and an NVMe SSD; a disk in standby (exit 3, only `device` 
 exit 128). Serials are `FAKESERIAL…`. They were written from the source, not captured from a disk: what a real
 disk says is verified on the server.
 
+## Servers made by a test
+
+`tests/common/server.rs` makes a server from a description instead of a directory: `Build::debian()` is a Debian 13 machine over `minimal` with dpkg's records (what `owned(package, path, text)` adds is a package's file), the files, scripts and command outputs a test names, and a Docker engine that holds exactly the containers, networks, images, swarm services, volumes and build cache the test lists. `named(name)` gives the ten the shared network and the cleanup are held to: `shared` (the proxy on a bridge most apps share), `two` (two candidate networks), `none`, `overlay` (Dokploy's), `recreated` (a container that came back off the network), `zero` (a swarm service at 0 replicas with its image, volume and network), `rollback` (the images Dokploy rolls back to), `cron` (an old cron job and the script only it starts), `service` (a hand-written service and a timer), `stopped` (a stopped container with a volume). `expected/clean/<name>.txt` is the cleanup's list on each, with what was looked at and is never offered. *Why not directories:* each differs from the next by a few containers, and the description beside the test says which.
+
 ## `minimal`
 
 A server with nothing on it: hostname `myserver.lan`, timezone link, an empty `/etc/moi/moi.toml`, and `cases/` with config files for the `moi config check` tests (`full` valid with secrets, `bad` with one error of each kind, `open-secrets` whose `secrets.toml` is world-readable because `modes` does not list it).

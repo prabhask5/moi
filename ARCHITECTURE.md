@@ -10,7 +10,7 @@ This document is how moi works and why: the module map, where moi keeps things o
 
 - [The system at a glance](#the-system-at-a-glance)
 - [Modules](#modules), and [files on a server](#files-on-a-server)
-- [How each area behaves, and why](#how-each-area-behaves-and-why): config, snapshot, context, audit, checks, monitors, backup, bundle, restore and verify, daemon, distribution, performance, security, devbox, Cloudflare, SSH, Homepage, proxy routes, AdGuard Home, the system, firewalls and SELinux, rebuilding on another system, the terminal
+- [How each area behaves, and why](#how-each-area-behaves-and-why): config, snapshot, context, audit, checks, monitors, backup, bundle, restore and verify, daemon, distribution, performance, security, devbox, Cloudflare, SSH, Homepage, proxy routes, AdGuard Home, the system, firewalls and SELinux, rebuilding on another system, the terminal, the screen, init, the shared network, cleanup
 - [Testing](#testing), and [CI](#ci)
 - [Limits](#limits)
 
@@ -61,7 +61,9 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | `selinux` | SELinux: the mode, labels after a restore, the helper for containers' volumes, the denials `doctor` shows; `host::label` gives what moi writes the label of its place |
 | `system` | The system moi is on (§ The system): distribution, family and whether it is tested (`/etc/os-release`), the kind of machine (generated systems, Proxmox VE, no systemd); the package manager interface with apt, dnf, pacman and zypper (`system/packages`), what a tool's package is called (`system/names`), which parts of moi work here (`system/parts`) |
 | `apps` | The apps moi knows: one table (images, name, port, health path, …) and the lookup by image. Data, not code for each app (§ Config) |
-| `init` | Discovery, the sections read off the machine (`init/observed`), the first configuration, installing and removing `moi.service` |
+| `init` | Discovery, the sections read off the machine (`init/observed`), the first configuration, installing and removing `moi.service`; the groups of questions (`init/groups`), `moi.toml` changed as text (`init/edit`), where every key comes from (`init/keys`) (§ Init) |
+| `network` | The shared Docker network: finding it, connecting to it, keeping the proxy and the named containers on it (§ The shared network) |
+| `clean` | What is left over and nobody's: the look (`clean/files`, `clean/docker`), the archive, the removal, the weekly cleanup (§ Cleanup) |
 | `heal` | Heal rule actions (network connect, restart sequence, run), cooldowns and reports; fired by the services check and by the daemon's triggers |
 | `daemon` | The service loop (threads and a channel, no async runtime): scheduler, watchers (docker events, inotify), heal triggers, boot tasks, IPC socket `/run/moi.sock`, sd_notify + watchdog |
 | `devbox` | `moi devbox`: the `Host` → `devbox_core::system::System` adapter, `run` (devbox's commands as `moi devbox`), moi's part of `up` (DNS record, "Devbox Updates" monitor), moi's firewall manager for devbox's rules, the devbox snapshot collector, context block, monitor rows and restore phase. Every command's flow is devbox's own, `devbox_core::commands` (§ devbox) |
@@ -154,7 +156,7 @@ moi reads `/etc/moi/moi.toml` (`--config`, `MOI_CONFIG`) and `secrets.toml` next
 - **Backups are proposed, not switched on:** `[backup]` is written commented out — `local_dir` (`<first removable mount, else first data mount that is not /opt, /srv or /home>/backups`, else `/var/backups/moi`) and `paths`: each compose project's directory (several stacks under one parent at least two levels deep collapse to the parent) and bind-mount sources that are directories, not system paths (`/proc`, `/sys`, `/dev`, `/run`, `/var/run`, `/var/lib/docker`, `/etc`, `/lib`, `/usr`), not fungible-looking and not inside another proposed path. Where archives go and what is worth keeping is the owner's decision; `moi audit` shows the gaps meanwhile.
 - **`--yes`** asks nothing (no Kuma login). **`--dry-run`** prints the configuration and the files that would be written with it, and writes nothing; `--json`: `{ok, written: false, found, config, files}`.
 - **Order:** require a moi binary where a service can start it (`/usr/bin/moi`, `/usr/local/bin/moi`), otherwise nothing at all is written; write `moi.toml` (0644), the firewall rules files and, if absent, a comment-only `secrets.toml` (0600); load it (what init writes must validate); take the first snapshot; install and `enable --now` the service last, so its first check cycle finds the snapshot. When the package's unit exists at `/usr/lib/systemd/system/moi.service` and the binary is `/usr/bin/moi`, the unit is the package's and is only enabled, not written (§ Distribution).
-- **Re-run:** an existing config is never overwritten. It is loaded and compared, and what discovery would add is printed (checks not enabled, disks and mounts not checked, Kuma not set up, proposed paths neither in `backup.paths` nor in `data.fungible`). The one thing a re-run does: a config with no `moi.service` yet (hand-written, or brought back by a restore) gets a first snapshot if there is none and the service installed.
+- **Re-run:** an existing config is never overwritten: it is shown group by group, and changed only by what the owner answers (§ Init). A config with no `moi.service` yet (hand-written, or brought back by a restore) gets a first snapshot if there is none and the service installed.
 - **A key this moi does not have** is an error like any unknown key, with its file, line and name (`/etc/moi/moi.toml:30:1: checks.resources.journal_tag: unknown key`); there is no list of former keys. `moi restore` loads the bundle's `moi.toml` before its first phase and stops with the same message when it does not load, before anything is changed (a bundle without one goes on, and the phases that need it say so). *Why stop:* a restore that does not know where the data is or which firewall to apply rebuilds half a server.
 
 **The apps moi knows** (`src/apps.rs`). moi looks at any container, finds its port and works; for apps that many people run, one table supplies better defaults than a guess. It is data, with one lookup, and no code asks which app something is. An app that is not in it works as before, and whatever the owner wrote in `moi.toml` wins: the table is only read where moi proposes something (`moi init`'s probes now; names on the LAN, public names and dashboard cards in later steps).
@@ -520,7 +522,7 @@ Code: `src/restore.rs` (phases, options, the `Run` helpers), `src/restore/{syste
 
 **Scheduler.** Plain threads, no async runtime: the loop sleeps on a channel until a job is due, a job finishes, an event arrives or the CLI asks; each due job runs on its own thread and reports back. Jobs already bound themselves, and the dependency tree stays small (§ Security).
 - A job never runs twice at once; one still running when next due skips that turn. A self-test job due while `backup` or `drill` runs is not started: it ends `skipped` (`skipped: the backup is running`) and waits for its next time. A thread cannot be stopped from outside, so a job's limit (check: its timeout + 60 s; `daily`/`snapshot` 30 min; `boot`/`verify` 20; heal 15; self-tests 10; `firewall` 5; `backup`/`drill` none) is a warning when passed, and at twice the limit the daemon logs an error and exits so that systemd starts a fresh one (a thread cannot be stopped; a process can). A job that panics is `failed` (`the job crashed`).
-- Jobs: `check:<name>`, `devbox:dns` (§ devbox, DNS) and `monitors` (§ Monitors, The daemon) on an interval; `cloudflare` (daily and at start; § Cloudflare, Seeing it); `daily`, `backup`, `drill`, `storage:short-test`, `storage:long-test` (calendar; § Checks, `storage`), and on demand `snapshot`, `heal:<name>` (event, path and network rules), `firewall`, `boot`, `verify`.
+- Jobs: `check:<name>`, `devbox:dns` (§ devbox, DNS), `monitors` (§ Monitors, The daemon) and `network` (§ The shared network; also five seconds after a container starts) on an interval; `clean` (weekly, only with `clean.weekly`; § Cleanup, Every week); `cloudflare` (daily and at start; § Cloudflare, Seeing it); `daily`, `backup`, `drill`, `storage:short-test`, `storage:long-test` (calendar; § Checks, `storage`), and on demand `snapshot`, `heal:<name>` (event, path and network rules), `firewall`, `boot`, `verify`.
 - Interval jobs run once at start, then every `interval` counted from when they were *due*: a slow run does not push the grid. Turns that passed while nothing could run (suspend) are skipped, not made up.
 - Calendar jobs are due at local times of the server's zone, read from its zoneinfo file (`/usr/share/zoneinfo/<name>`, else `/etc/localtime`; no zone data → UTC). A local time that occurs twice (clocks back) counts once, at its first occurrence; one that never occurs (clocks forward) runs an hour after the hour before it, as systemd does. Syntax: the `OnCalendar` subset § Config accepts (weekdays, optional date, time; lists, ranges `a..b`, steps `/n`, `*`; shorthands `minutely` … `yearly`).
 - Persistence: last runs are in `moi.db` (`schedule_runs`). At start a calendar job whose time passed since its last run is due 5 minutes later (systemd's `Persistent=true`); one that never ran waits for its first time.
@@ -1124,17 +1126,195 @@ The live region is redrawn every 80 ms by one ticker thread that exists only whi
 
 - **No new history.** The graphs are hourly averages of the numbers in the recorded `resources` messages, which are a contract (§ Checks); an hour without a run is a gap. Events come from the recorded checks, heal rules, backups and `volatile/changelog.txt`.
 - **Never green by default.** What moi could not find out is `?`. Facts that are older than three check intervals (at least 15 minutes), or whose daemon is gone (`/proc/<pid>`; not judged where `hidepid` hides processes), turn the first sentence red and say when moi last looked.
-- **Waiting for you** is a list like the problems, each entry a text and the command it reads on into (`1 gap in` `moi audit`; no command where moi has none): a needed restart, updates, gaps, and one entry for each monitor moi may not decide about (a monitor of another's in the way of moi's, a copy of one of moi's, one of moi's with another type), each reading on into `moi monitors sync`. For what is not broken. The number of updates is what the system already knows, and no package list is ever fetched for it: Ubuntu's `update-notifier` file is read as it is; on the other systems the daily job asks the package manager once, from the lists it has (`dnf -C -q check-update`, `pacman -Qu`, `zypper --no-refresh list-updates`), and keeps the number in `moi.db` (`system.updates`) for the screen, which asks nothing itself. A package manager that has no lists yet says nothing, and so does the screen; a package the owner holds back on Arch is not counted. The number is as old as the lists: an owner who never fetches them sees none.
+- **Waiting for you** is a list like the problems, each entry a text and the command it reads on into (`1 gap in` `moi audit`; no command where moi has none): a needed restart, updates, gaps, the web pages off the shared network (`moi init`), what a cleanup would free from 1 GiB (`moi clean`; both from what the daemon's jobs stored, § The shared network and § Cleanup), and one entry for each monitor moi may not decide about (a monitor of another's in the way of moi's, a copy of one of moi's, one of moi's with another type), each reading on into `moi monitors sync`. For what is not broken. The number of updates is what the system already knows, and no package list is ever fetched for it: Ubuntu's `update-notifier` file is read as it is; on the other systems the daily job asks the package manager once, from the lists it has (`dnf -C -q check-update`, `pacman -Qu`, `zypper --no-refresh list-updates`), and keeps the number in `moi.db` (`system.updates`) for the screen, which asks nothing itself. A package manager that has no lists yet says nothing, and so does the screen; a package the owner holds back on Arch is not counted. The number is as old as the lists: an owner who never fetches them sees none.
 - **Monitors** are a line among the services, from what the last look at them stored (`monitors::standing`, the setting `monitors.standing` in `moi.db`, written by every sync and every look of the daemon): how many moi keeps and how many of them it paused; `?` with `none yet` before the first sync and with `Uptime Kuma does not answer` when the last look did not reach it, where what waited before still waits; bad when Kuma refused a change. The screen never asks Kuma. A sync by hand writes the screen again at once.
 - **The tunnel and Cloudflare.** One service line `tunnel` (the `ssh` check's last run: SSH comes in through it, and whatever else it carries). What is wrong at Cloudflare is a problem that reads on into `moi cloudflare status`: the first of what the last look stored and how many more, since the first look that found something (`cloudflare::standing`, the setting `cloudflare.standing` in `moi.db`, written by the daemon's daily look and by `moi cloudflare status`, removed by `moi ssh down`). A piece that is gone and could be made again is not one; a piece that could not be put right, a record of another's on the name, a permission the token lacks are. The screen never asks Cloudflare.
 - **What hangs does not pile up.** At most one write runs and one waits (`screen::turns::Turns`); a newer one takes the waiting one's place, with the configuration of that moment. A file system that has not answered is not asked again until it has (`turns::ask`): it shows as not answering, and one thread waits for it, not one per job.
 - **Never wakes anything.** devbox's VM is asked about at Incus; a disk's state is what the storage check last said.
 - **Width.** Every line is cut or wrapped to the terminal's width, at most 76 columns; below 72 the services stand in one column, and the graphs and notes go when they do not fit. Text from outside loses its control characters. Colours are the 16 of the terminal's theme and never carry a state alone.
 - **Who can read it.** Everyone with a login on the server: the file holds names of containers, mounts and failing sites, masked like everything moi prints.
-- **The login.** `moi init` asks, on a new server and on one that has moi; `--yes`, `--json` and no terminal change nothing. Login shells run `moi` from `/etc/profile.d/moi.sh` (fish from its own file; zsh on Debian and Ubuntu does not read `/etc/profile`, so `/etc/zsh/zprofile` gets a marked block), once per login, only at a terminal, not through sudo, not with `~/.hushlogin`. The scripts in `/etc/update-motd.d` whose place it takes lose their execute bit; one that is a link into a package is removed as a link. The script in `/etc/profile.d` records each before it is changed, and `moi uninstall` puts them back from there. Scripts moi does not know, the owner's and "restart required" among them, stay. On Fedora, Rocky Linux and openSUSE the text is Cockpit's line, a link in `/etc/motd.d` into `/run`: it is removed and recorded like Ubuntu's links, and put back whether Cockpit runs at that moment or not. openSUSE's greeting is its release package's file `/usr/lib/motd.d/welcome`: moi changes nothing of the package's and adds the link `/etc/motd.d/welcome` to `/dev/null`, which is how pam_motd(8) silences a file of that name; `moi uninstall` removes that link if it is still moi's. Arch shows nothing of its own. These were read off the packages in containers; no login was watched on a real machine of them.
+- **The login.** `moi init` asks, as one of its groups (§ Init), on a new server and on one that has moi; `--yes`, `--json` and no terminal change nothing, `--login-screen` is the yes without a terminal. Login shells run `moi` from `/etc/profile.d/moi.sh` (fish from its own file; zsh on Debian and Ubuntu does not read `/etc/profile`, so `/etc/zsh/zprofile` gets a marked block), once per login, only at a terminal, not through sudo, not with `~/.hushlogin`. The scripts in `/etc/update-motd.d` whose place it takes lose their execute bit; one that is a link into a package is removed as a link. The script in `/etc/profile.d` records each before it is changed, and `moi uninstall` puts them back from there. Scripts moi does not know, the owner's and "restart required" among them, stay. On Fedora, Rocky Linux and openSUSE the text is Cockpit's line, a link in `/etc/motd.d` into `/run`: it is removed and recorded like Ubuntu's links, and put back whether Cockpit runs at that moment or not. openSUSE's greeting is its release package's file `/usr/lib/motd.d/welcome`: moi changes nothing of the package's and adds the link `/etc/motd.d/welcome` to `/dev/null`, which is how pam_motd(8) silences a file of that name; `moi uninstall` removes that link if it is still moi's. Arch shows nothing of its own. These were read off the packages in containers; no login was watched on a real machine of them.
 - `moi --json` prints `{live, facts}`. The exit code is 0 whatever the screen says: a login is not a check.
 
 Code: `src/screen.rs` (facts, live numbers), `src/screen/draw.rs`, `src/screen/login.rs`, `src/screen/turns.rs`. Tests: `tests/screen.rs`, goldens in `tests/fixtures/expected/screen/`.
+
+### Init
+
+`moi init` is where everything is asked, the first time and every time after: nobody edits `moi.toml` to set moi up or to change it. `src/init/groups.rs` is the frame; `src/init/edit.rs` writes the answers; `src/init/keys.rs` is the table of where every key comes from.
+
+**The groups and their order.** The questions come in groups, each a `Group` in `groups::GROUPS` with two functions of one shape: `look` says what is set and what is missing, `ask` asks and writes. A step of 1.0 that brings a group fills in its entry and touches no other; a group whose step has not landed keeps its place in the order with no functions. The order is "what everything else needs comes first":
+
+| # | Group | Why here |
+|---|---|---|
+| 1 | the system | nothing before it; every other group needs to know which parts of moi work here (§ The system: the overview and the offer to install) |
+| 2 | the server | what the machine shows (discovery, § Config) is what the other groups propose from |
+| 3 | the shared network | the proxy and everything moi installs later join it (§ The shared network) |
+| 4 | the public domain and the ending of names in the house | names need the network on which the proxy reaches what gets one |
+| 5 | Cloudflare | its token is for the domain's zone |
+| 6 | the off-site repository | Cloudflare's token makes the bucket |
+| 7 | backups | need the server's paths, and end in the off-site repository |
+| 8 | notifications and Uptime Kuma | the checks and backups before it are what gets monitors |
+| 9 | AdGuard Home | needs the network, the ending of names, and monitors for what it installs |
+| 10 | Homepage | its cards link to the names |
+| 11 | Beszel | needs the network, a name and a card |
+| 12 | the screen at login | shows the service's facts, so it comes after the service runs |
+| 13 | the cleanup | last: moi's own tools are proven and a full backup succeeded in this run (§ Cleanup) |
+
+Groups 1 to 11 are asked before the first snapshot and before `moi.service` starts, so the daemon's first cycle runs with the configuration as the owner left it; 12 and 13 need the service and come after it. On a first run the configuration discovery writes (§ Config, Discovery) is on disk before the first question, and every answer is an edit of it: a run that is interrupted leaves a configuration that loads.
+
+- **A later run** shows, group by group, what is set and what is missing, asks only the groups that miss something, and then asks once whether a group should be changed (its name: `server`, `network`, `backup`, `monitors`, `login`, `cleanup`). A group that was not asked changes nothing; a "no" changes nothing. A configuration with no `moi.service` yet (written by hand, or brought back by a restore) gets its first snapshot and the service.
+- **`--yes`** asks nothing and takes every question's default: the one network the proxy and the apps share, a network named `moi` where there is none, the containers that are off it connected. What has no default that is right on any server stays open and is said at the end under `left open:` with the command that goes on: where backups go (`--backup-dir DIR`), which of several networks (`--network NAME`), a login for Uptime Kuma, the screen at login (`--login-screen`: what the owner sees at every login changes only after their own yes). *A question about removing something moi did not make is never answered by `--yes`:* the cleanup is only counted, and the weekly cleanup stays off unless `--weekly-clean` says otherwise.
+- **Without a terminal** (and without `--yes`) nothing is asked and nothing is changed: the standing is printed and everything missing is `left open:`. `--json` is the same, with the groups' standing and the open points in the document.
+- **Secrets** are asked without echo, tried where a trial is possible, and stored in `secrets.toml` with a `secret:NAME` reference in `moi.toml` (§ Config, "A secret is asked for by the command that needs it"). A secret has no default, so `--yes` leaves it open.
+
+**Changing a setting.** `init::edit` changes `moi.toml` as text: `set` replaces a value where it stands, turns a commented proposal of the key into the live line, or adds the key after the section's last one (a new section goes to the end of the file); `append` adds one entry to a list and keeps the comments in it; `uncomment` switches a proposed section on. Everything else in the file stays byte for byte, comments included. `edit::write` loads the result before it keeps it and puts the old text back when it no longer loads. *Why text and not a parsed document written back:* the file `init` writes is half comments (what each probe is, why a chain is not managed), and they are the owner's documentation.
+
+**Where each key comes from.** Every key of `moi.toml` is in `init::keys::KEYS` with its source: *found* (discovery reads it off the machine), *asked* (a group asks), *a command* (the command that needs it sets it), *default* (right on any server; changed only to tune), or *no question yet*. `tests/init_asks.rs` asks the schema for every key it accepts and fails when one is missing from the table, when the table names a key the schema does not have, and when the table below is not the one the code prints.
+
+"No question yet" is the honest remainder of "nobody edits a file": lists that are empty by default and that only an owner with something of their own fills (custom checks, own heal rules, `boot.reach` probes, extra paths to capture). They work without being set; a question for each belongs to the step that owns the area.
+
+<!-- keys:begin -->
+| Table | Keys | Where from | |
+|---|---|---|---|
+| `audit.placement` | `bulk` | default | names that mean bulk data |
+| `audit.placement` | `hot` | default | names that mean data in constant use |
+| `backup` | `databases` | default | `auto`: every database container |
+| `backup` | `drill`, `exclude`, `keep_local`, `max_local`, `schedule` | default |  |
+| `backup` | `enabled` | asked (backup) | on with the section |
+| `backup` | `local_dir` | asked (backup) | proposed: a removable disk, else a data disk |
+| `backup.offsite` | `check_subset`, `max_repo`, `min_interval`, `pack_size`, `prune_on`, `tag` | default |  |
+| `backup.offsite` | `enabled`, `env`, `password`, `repository` | asked (r2) | the off-site repository |
+| `backup.offsite.keep` | `daily`, `monthly`, `weekly` | default |  |
+| `backup.offsite.r2_guard` | `account_id`, `api_token`, `enabled` | asked (r2) | the off-site repository |
+| `backup.offsite.r2_guard` | `max_class_a`, `max_class_b`, `max_storage` | default |  |
+| `backup` | `paths` | asked (backup) | proposed: the compose projects and what containers keep outside them |
+| `backup` | `require_mount` | asked (backup) | the mount `local_dir` is on, where that is not `/` |
+| `backup` | `special_users` | nothing by default; no question yet | a database image whose dump user moi cannot read off the container |
+| `backup` | `volumes` | default | `auto`: every named volume that is neither a database's nor fungible |
+| `boot` | `compose_up` | found on the machine (server) | the compose projects that run |
+| `boot.reach[]` | `host`, `image`, `name`, `network`, `port` | nothing by default; no question yet | a probe from inside a network |
+| `boot` | `verify_after` | default |  |
+| `boot` | `verify_monitor` | nothing by default; no question yet | a monitor of the owner's own for the check after a boot |
+| `boot` | `wait_for_mounts` | found on the machine (server) | the mounts those projects bind from |
+| `capture` | `compose_search`, `etc_exclude`, `home_files`, `max_file`, `prune_dirs`, `script_dirs`, `tree_depth` | default |  |
+| `capture` | `data_roots` | found on the machine (server) |  |
+| `capture` | `extra` | nothing by default; no question yet | a file outside `/etc` to keep in the history |
+| `checks.custom[]` | `enabled`, `interval`, `monitor`, `name`, `run`, `timeout` | nothing by default; no question yet | a check of the owner's own |
+| `checks` | `default_interval` | default |  |
+| `checks.edge` | `also` | nothing by default; no question yet | a public address no router names |
+| `checks.edge` | `enabled` | found on the machine (server) | on where Traefik has public routers |
+| `checks.edge` | `entrypoints`, `ok_status`, `proxy_error_window`, `public_retry_after` | default |  |
+| `checks.edge` | `exclude` | nothing by default; no question yet | a public name that is not to be asked |
+| `checks.edge` | `firewall_required` | nothing by default; no question yet | a rule that must be in `DOCKER-USER` |
+| `checks.edge` | `lan_hosts` | nothing by default; no question yet | a name the proxy answers for on the LAN only |
+| `checks.edge` | `monitor` | nothing by default; no question yet | a monitor of its own for the sites |
+| `checks.edge` | `paths` | nothing by default; no question yet | another path than `/` for a site |
+| `checks.edge` | `proxy_container` | found on the machine (server) |  |
+| `checks.edge` | `public_urls` | found on the machine (server) | `traefik`: read from its routers |
+| `checks.resources` | `container_restarts`, `cpu_limit`, `interval`, `mem_limit`, `oom_window`, `sustain_runs`, `swap_limit`, `temp_limit`, `timeout` | default |  |
+| `checks.resources` | `enabled` | found on the machine (server) | on with the section, always written |
+| `checks.services` | `enabled` | found on the machine (server) | on where Docker runs |
+| `checks.services.exec[]` | `cmd`, `container`, `expect`, `name` | found on the machine (server) | the probes of what runs here |
+| `checks.services.http[]` | `api_key` | nothing by default; no question yet | a key an app wants before it says how it is |
+| `checks.services.http[]` | `host`, `name`, `path`, `target` | found on the machine (server) | the probes of what runs here |
+| `checks.services.http[]` | `trouble` | nothing by default; no question yet | what an app's answer says when it is not well |
+| `checks.services` | `ignore` | nothing by default; no question yet | a container that may be stopped |
+| `checks.services` | `interval` | default |  |
+| `checks.services` | `network` | default | the first network a container shares |
+| `checks.services` | `timeout` | default | 4 minutes where a rule waits for a container |
+| `checks.storage` | `allowed_bad_sectors`, `disk_limit`, `inode_limit`, `interval`, `kernel_error_window`, `nvme_wear_limit`, `smart_max_asleep`, `timeout` | default |  |
+| `checks.storage.disks[]` | `device`, `type` | found on the machine (server) |  |
+| `checks.storage.disks[]` | `temp_max` | found on the machine (server) | by the kind of disk |
+| `checks.storage` | `enabled` | found on the machine (server) | on with the section, always written |
+| `checks.storage` | `mounts` | found on the machine (server) |  |
+| `checks.storage.self_test` | `long`, `short` | default |  |
+| `checks.storage` | `writable` | found on the machine (server) | the removable disks |
+| `clean` | `schedule` | default |  |
+| `clean` | `weekly` | asked (cleanup) | may the daemon clear Docker's leftovers every week |
+| `cloudflare` | `api_token` | `moi ssh up`, `moi devbox up` | asked for, tried and kept as a secret |
+| `cloudflare` | `domain` | `moi ssh up` | the zone of the name it is given |
+| `cloudflare` | `metrics` | default |  |
+| `context` | `claude_pointer` | default |  |
+| `context` | `copies` | nothing by default; no question yet | a copy of CONTEXT.md another user can read |
+| `context.share` | `access_key_id`, `endpoint`, `secret_access_key` | `moi context share` | asked for, tried and kept as a secret |
+| `context.share` | `bucket`, `default_ttl`, `max_ttl`, `notify`, `region` | default |  |
+| `context.share` | `enabled` | `moi context share` | on with the section |
+| `data` | `fungible` | found on the machine (server) | what looks like media or downloads |
+| `data` | `fungible_reason` | found on the machine (server) | devbox's VM |
+| `devbox` | `dns` | default |  |
+| `devbox` | `enabled` | found on the machine (server) | `auto`: on where devbox is set up, which `moi devbox up` does |
+| `firewall` | `chains` | found on the machine (server) | the chains that hold rules of the owner's |
+| `firewall` | `manage` | found on the machine (server) | on where they do |
+| `firewall` | `rules_v4`, `rules_v6` | default |  |
+| `heal[].action` | `compose_up`, `network_connect`, `run` | nothing by default; no question yet | a rule of another kind |
+| `heal[].action` | `reset_network`, `restart`, `then_restart`, `wait_healthy` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
+| `heal[]` | `check`, `report`, `report_cooldown`, `report_failed`, `report_stdout` | nothing by default; no question yet | a rule of another kind |
+| `heal[]` | `cooldown`, `name` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
+| `heal[].when` | `docker_event`, `path_changed` | nothing by default; no question yet | a rule of another kind |
+| `heal[].when` | `failing`, `network_hang` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
+| `monitors.healthchecks` | `expect_watchdog` | default |  |
+| `monitors.kuma` | `containers`, `docker_host`, `freshness` | default |  |
+| `monitors.kuma` | `enabled` | found on the machine (monitors) | on where Uptime Kuma runs |
+| `monitors.kuma` | `group` | default | no group |
+| `monitors.kuma` | `notifications` | default | as they are in Kuma, until step 8 of 1.0 asks |
+| `monitors.kuma` | `password` | asked (monitors) | hidden, tried, kept as a secret; `moi monitors sync` asks too |
+| `monitors.kuma` | `push_base` | default | Kuma's own address |
+| `monitors.kuma` | `url` | found on the machine (monitors) | the Kuma container's address |
+| `monitors.kuma` | `username` | asked (monitors) | tried with the password |
+| `network` | `connect` | asked (network) | the containers with a web page the owner said belong on it |
+| `network` | `shared` | asked (network) | proposed: the bridge network the proxy and most web pages share |
+| `restore` | `etc_paths` | nothing by default; no question yet | a file in `/etc` to put back that moi would not |
+| `restore` | `restore_modified_conffiles` | default |  |
+| `server` | `name` | found on the machine (server) | the host name |
+| `server` | `timezone` | default | the machine's own |
+| `ssh` | `alias`, `hostname`, `user` | `moi ssh up` |  |
+| `ssh` | `browser`, `keys_only` | default |  |
+| `ssh` | `enabled` | `moi ssh up` | on with the section |
+| `state` | `dir` | default |  |
+| `state` | `history_keep` | default | everything is kept |
+<!-- keys:end -->
+
+### The shared network
+
+One bridge network that the proxy and every container with a web page are on, so the proxy reaches each by name and moi's own installations have a place to go (`src/network.rs`; `[network]`: `shared`, `connect`).
+
+- **Finding it.** A candidate is a user-defined bridge network with local scope that is not internal and that the proxy is on (`proxy::find`); without a proxy, a bridge that more than one project's containers with a web page share. An overlay does not qualify however many apps are on it (the server itself and a container outside the swarm cannot be put on it as on a bridge); the networks the proxy is on that do not qualify are named with the reason. One candidate: "Your containers share `<name>`. Use it?". Several: a list, each with its containers, best first (most web pages); with `--yes` none is taken, because the owner decides between them. None: "Create one named `moi`?"; moi's own network carries the label `moi.made`, and its id is recorded, so moi knows it by the mark and not by the name.
+- **A web page** is a port a known app's row names (§ Config, the apps moi knows), else the lowest TCP port the image exposes. A database (recognised as the backup recognises them, and the common caches and stores by image) has none and is never connected. A container in host or container network mode cannot be moved and is not listed.
+- **Kept apart.** A container that publishes no port and is only on its own project's network was put there on purpose: it is listed as left alone and never connected by `init`. Step 6's `moi route edit` is where the owner says otherwise.
+- **Connecting.** The proxy joins at once. The containers with a web page that are off the network are listed and connected after a yes; their names go into `network.connect`, and the lines for each one's compose file are printed (the service's `networks:` and the network as `external: true`), because a connection made through the API is lost when the container is made again.
+- **Kept there.** The daemon's `network` job (every hour, and five seconds after any container starts, so a stack that comes up is looked at once) puts back the proxy, everything with the label `moi.made`, and the containers in `network.connect`. It makes moi's own network again if it is gone, and never another's. What it finds is stored (`network.standing`) for the screen. *Why Dokploy matters here:* it makes Traefik again on updates, and Traefik comes back without networks it did not get from Dokploy.
+
+### Cleanup
+
+What is left over on a server that is nobody's: shown with what it costs, removed only after the owner says so, kept in an archive first (`src/clean.rs`, `clean/files.rs`, `clean/docker.rs`). `moi init` ends with it; `moi clean` is the same step later; `moi audit` shows what it would offer and changes nothing.
+
+- **When.** In `init` it comes last: every check that is on has run to its end in that run, and a full backup succeeded in that run. Without that backup nothing that holds data is offered. `moi clean` takes the backup first in the same way. Without a terminal both only list; `--yes` never answers.
+- **The list.** Each item has its size, what starts it (`cron runs it: 15 3 * * *`, `systemd starts it at boot`), when it last ran (the journal's `CRON` lines of the last month; systemd's timestamps), and for what runs its memory and share of a processor. The end says how much was freed.
+
+**Whose it is.** Ownership decides, and what is unclear is the system's:
+
+| Whose | What | Offered |
+|---|---|---|
+| moi's | what it wrote (by its mark or its recorded path), devbox's units | never here: moi keeps its own in sync itself |
+| the system's | anything a package owns (§ The system, `Owned`), jobs that set up the network, mounts or swap, `/home`, SSH keys, users' crontabs | never |
+| a workload's | running containers; every compose project and swarm service **at any number of replicas** with its images, volumes and networks; other tags of an image's repository that is in use (what Dokploy rolls back to) | never |
+| the owner's | what they kept in an earlier cleanup (`clean.kept`) | never again |
+| nobody's | the rest | below |
+
+Where no package manager can say what packages own (`ownership_unknown`), no file is offered at all.
+
+| Class | What | How it goes |
+|---|---|---|
+| marked | cron jobs, timers and oneshot units nobody owns, with the scripts only they start; firewall tools where `firewall.manage` is on; containers moi replaced (the names in the setting `clean.replaced`, which the step that installs moi's own in an app's place writes; no step does yet, so the group is empty); images and networks nothing uses; Docker's build cache; finished swarm task containers | a yes removes what is marked; `-3` unmarks, `+9` marks |
+| shown | services somebody wrote that run all day; units that start containers; images built here that no registry has; packages nothing needs; logs of 100 MiB and more; a journal of 1 GiB and more without a limit | removed only when the owner marks them |
+| data | stopped containers, volumes nothing mounts, VMs that are not devbox's, directories in `/opt`, `/srv` and `/var/lib` that nothing owns or names | never marked, never archived; offered only after the backup; the group's name is typed |
+
+- **Never offered**, and listed with the reason under what was looked at: a service scaled to zero and what it holds; an image of a repository that is in use; a directory a container mounts, a proxy's watched directory among them; an active firewalld or ufw (packages: the system's; step 2d decides about them); anything a running unit, a timer or a cron job that stays starts (a script two jobs start goes with neither).
+- **Decisions.** *Every* cron job, timer and oneshot unit that is nobody's is marked, also one that ran last night: moi replaces that pile, the mark is a proposal the owner sees before a yes, and the archive brings it back. A service that runs all day is never marked, whatever it does. A directory in `/var/lib` is offered only if nothing in it changed for 90 days and no package, user, group or unit has its name. An unmarked item that was marked is remembered as kept and not shown again.
+- **The archive first.** Everything but data goes into one `tar.gz` under `/var/lib/moi/archive/clean/` with a README that says where each file was. It is read back and counted before anything is removed; if it cannot be written or does not read back, nothing is removed. The run ends with where it is and the one `tar` command that puts a file back. Images, build cache and packages are not in it (a pull, a build or the package manager brings them back, and the list says which); journal entries beyond the new limit are not either.
+- **The waiting line** on the screen starts at 1 GiB of marked leftovers (`clean::WORTH_SAYING`): below that the cleanup is something to do some day, and a line that is always there is one nobody reads.
+
+**Every week.** After the cleanup `init` asks once whether the daemon may clear Docker's build cache, untagged images and finished task containers every week (`clean.weekly`, at `clean.schedule`). It is a question about removing what moi did not make, so `--yes` leaves it open (`--weekly-clean` answers it). The job never touches a tagged image, so not the images of services at zero and not what Dokploy rolls back to. What it freed is stored (`clean.tidied`) and is a line under "lately" on the screen.
 
 ## Testing
 

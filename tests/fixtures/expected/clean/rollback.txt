@@ -1,0 +1,27 @@
+Left over on box: what is not moi's, not the system's and not a running app's.
+
+Marked for removal (724 MB)
+  images nothing uses
+    1 [x] untagged 8eb24cc056ec  120 MB
+          no container, compose project or swarm service uses it; untagged: what a newer build or pull left behind; made 2025-06-15 15:06
+  build cache
+    2 [x] Docker's build cache  600 MB
+          the next build makes again what it needs
+  finished task containers
+    3 [x] shop-x1.1.old  4.0 MB
+          a finished task of the service shop-x1; last ran 2026-02-20 03:00
+
+never offered:
+  /etc/cron.daily/logrotate: the system's: a package owns it
+  /var/lib/dpkg: in use: something in it changed in the last 90 days
+  /var/lib/moi: in use: a container, a job, a mount, a user or moi's configuration names it
+  the container dokploy-traefik: a workload's: it runs
+  the container shop-x1.1.aaa: a workload's: a swarm service's running task
+  the image traefik:v3.3: a workload's: a container was made from it
+  the image shop-x1:latest: a workload's: a container was made from it
+  the image shop-x1:v41: a workload's: another build of an image that is in use, kept for going back
+  the image shop-x1:v40: a workload's: another build of an image that is in use, kept for going back
+  the network bridge: Docker's own
+  the network host: Docker's own
+  the network none: Docker's own
+  the network dokploy-network: a workload's: a container or a swarm service is on it

@@ -87,6 +87,43 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             let db = core.state.open_db(core.host.as_ref())?;
             Ok(("ok".to_string(), keep_monitors(core, &db, false).0))
         }
+        Work::Network => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let docker = crate::docker::Docker::new(Arc::clone(&core.host));
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            Ok(match crate::network::keep(&core.host, &docker, &core.config, &db, true) {
+                None => ("ok".to_string(), "no shared network".to_string()),
+                Some(kept) => {
+                    for name in &kept.connected {
+                        log.info(
+                            &format!("network: put {name} back on {}", kept.standing.network),
+                            &[("job", "network")],
+                        );
+                    }
+                    for problem in &kept.standing.problems {
+                        log.error(&format!("network: {problem}"), &[("job", "network")]);
+                    }
+                    match kept.standing.problems.first() {
+                        Some(first) => ("failed".to_string(), first.clone()),
+                        None if kept.connected.is_empty() => ("ok".to_string(), "everything is on it".to_string()),
+                        None => ("ok".to_string(), format!("put back: {}", kept.connected.join(", "))),
+                    }
+                }
+            })
+        }
+        Work::Tidy => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let docker =
+                crate::docker::Docker::new(Arc::clone(&core.host)).with_timeout(std::time::Duration::from_secs(600));
+            let tidied = crate::clean::tidy(&core.host, &docker, &core.config, &db);
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            let message = format!("freed {} ({} removed)", crate::audit::human(tidied.freed), tidied.removed);
+            log.info(&format!("clean: {message}"), &[("job", "clean")]);
+            for problem in &tidied.problems {
+                log.warn(&format!("clean: {problem}"), &[("job", "clean")]);
+            }
+            Ok((if tidied.problems.is_empty() { "ok" } else { "failed" }.to_string(), message))
+        }
         Work::Verify => verify(core),
         Work::Firewall => firewall(core, &core.config.firewall.chains).map(|message| ("ok".to_string(), message)),
         Work::Heal(rule, why) => {
@@ -169,6 +206,8 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
                 None => db.unset_setting(crate::system::packages::UPDATES),
             }
         }
+        // what a cleanup would free, for the screen
+        crate::clean::look(host, &core.config, &core.state, &db);
         let stale: Vec<&str> = report.failed().map(|c| c.name.as_str()).collect();
         let mut message = format!("snapshot OK, {changes} changes today");
         if !stale.is_empty() {
