@@ -28,10 +28,10 @@ disks = [
 # say: the probes come from what runs here — adjust them, or uncomment the ones you want.
 [checks.services]
 timeout = "4m"        # a heal rule waits up to 2m for a container to be healthy
-http = [        # an app moi knows, at its own port and health address; another container Traefik routes to, at its first exposed port
-  { name = "adguard", target = "localhost", path = "80/login.html" },        # AdGuard Home
+http = [        # an app moi knows, at its own port and health address, if it answered there just now; another container Traefik routes to, at its first exposed port
+  # { name = "adguard", target = "localhost", path = "80/login.html" },        # AdGuard Home: its page was not found on port 80, 3000 or 8080; put its port in and uncomment
   { name = "dozzle", target = "dozzle", path = "8080/healthcheck" },        # Dozzle
-  { name = "homepage", target = "homepage", path = "3000/api/healthcheck" },        # Homepage
+  { name = "homepage", target = "homepage", path = "3000/api/healthcheck", host = "home" },        # Homepage
   { name = "host-logs", target = "host-logs", path = "8080/healthcheck" },        # Dozzle
   { name = "outline", target = "outline", path = "3000/_health" },        # Outline
   { name = "seerr", target = "seerr", path = "5055/api/v1/status" },        # Seerr

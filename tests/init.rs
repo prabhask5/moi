@@ -24,8 +24,14 @@ fn fresh(test: &str) -> Server {
 
 /// The same machine without `absent` as well.
 fn without(test: &str, absent: &[&str]) -> Server {
+    on_network(test, absent, "")
+}
+
+/// … and with these lines about its network (tests/fixtures/README.md § net) over the fixture's.
+fn on_network(test: &str, absent: &[&str], net: &str) -> Server {
     let case = common::scratch(&format!("{test}-case"));
     std::fs::write(case.join("absent"), format!("/etc/moi\n{}\n", absent.join("\n"))).unwrap();
+    std::fs::write(case.join("net"), net).unwrap();
     let overlay = common::scratch(test);
     let fixture = Arc::new(
         FixtureHost::open(&common::fixture_dir("cestmoi"))
@@ -502,7 +508,7 @@ fn the_sections_read_off_the_machine_are_what_runs_there() {
     // container that only has a port (gluetun, Traefik itself) gets no probe
     let http: Vec<(&str, &str, &str)> =
         config.checks.services.http.iter().map(|h| (h.name.as_str(), h.target.as_str(), h.path.as_str())).collect();
-    assert_eq!(http.len(), 17, "{http:?}");
+    assert_eq!(http.len(), 16, "{http:?}");
     for probe in [
         ("jellyfin", "jellyfin", "8096/health"),
         ("sonarr", "sonarr", "8989/ping"),
@@ -511,11 +517,16 @@ fn the_sections_read_off_the_machine_are_what_runs_there() {
         ("supabase-studio", "supabase-studio", "3000/api/platform/profile"),
         // in gluetun's network: asked at gluetun's address
         ("sabnzbd", "gluetun", "8080/api?mode=version"),
-        // on the host's network: asked on the host
-        ("adguard", "localhost", "80/login.html"),
     ] {
         assert!(http.contains(&probe), "{probe:?} not in {http:?}");
     }
+    // Homepage is asked under the name it answers to
+    let homepage = config.checks.services.http.iter().find(|h| h.name == "homepage").unwrap();
+    assert_eq!(homepage.host.as_deref(), Some("home"));
+    assert!(config.checks.services.http.iter().all(|h| h.host.is_none() || h.name == "homepage"));
+    // AdGuard Home, on the host's network, was not found on the ports it is usually on: a comment
+    assert!(!http.iter().any(|(name, ..)| *name == "adguard"));
+    assert!(text.contains(ADGUARD_NOT_FOUND), "{text}");
     assert!(!http.iter().any(|(name, ..)| ["gluetun", "dokploy-traefik", "supabase-db", "glances"].contains(name)));
     assert_eq!(config.checks.services.exec.len(), 4);
     let docker = cestmoi::docker::Docker::new(s.host.clone());
@@ -603,7 +614,7 @@ fn a_port_the_owner_moved_is_asked_and_an_app_moi_does_not_know_keeps_its_first_
     let has = |line: &str| found.http_examples.iter().any(|e| e == line);
     assert!(has(r#"{ name = "qbittorrent", target = "gluetun", path = "8081/" }"#), "{:?}", found.http_examples);
     assert!(has(r#"{ name = "sabnzbd", target = "gluetun", path = "8080/api?mode=version" }"#));
-    assert_eq!(found.known.get("qbittorrent"), Some(&"qBittorrent"));
+    assert_eq!(found.known.get("qbittorrent").map(|k| (k.app, k.port)), Some(("qBittorrent", 8081)));
     // not in the table: the first exposed port and `/`, and no app's name beside it
     assert!(has(r#"{ name = "gluetun", target = "gluetun", path = "8080/" }"#));
     assert!(!found.known.contains_key("gluetun") && !found.known.contains_key("dokploy-traefik"));
@@ -616,6 +627,258 @@ fn a_port_the_owner_moved_is_asked_and_an_app_moi_does_not_know_keeps_its_first_
         "{text}"
     );
     // the rule that restarts what lives in gluetun's network names the same probes as before
+    assert!(text.contains("when = { failing = [\"gluetun\", \"qbittorrent\", \"sabnzbd\"] }"), "{text}");
+}
+
+/// An HTTP answer.
+fn says(status: &str, body: &str) -> cestmoi::host::HttpHandler {
+    let answer = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).into_bytes();
+    Arc::new(move |_, _| answer.clone())
+}
+
+/// AdGuard Home's login page, as far as moi looks at it.
+const LOGIN: &str = "<!doctype html><html lang=\"en\"><head><title>Login</title></head><body></body></html>";
+const ADGUARD_NOT_FOUND: &str = "  # { name = \"adguard\", target = \"localhost\", path = \"80/login.html\" },        # AdGuard Home: its page was not found on port 80, 3000 or 8080; put its port in and uncomment\n";
+const PORT_QUESTION: &str = "On which port is AdGuard Home's web page? (Enter to skip): ";
+
+/// A container of the cestmoi fixture, as Docker shows it: its id and what `inspect` says.
+fn container(name: &str) -> (String, serde_json::Value) {
+    let dir = common::fixture_dir("cestmoi").join("docker/containers");
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let Ok(raw) = std::fs::read(entry.path().join("json.json")) else { continue };
+        let inspect: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        if inspect["Name"] == format!("/{name}") {
+            return (entry.file_name().to_string_lossy().into_owned(), inspect);
+        }
+    }
+    panic!("no container {name} in the fixture");
+}
+
+#[test]
+fn adguards_port_is_read_from_its_own_configuration() {
+    let s = fresh("init-adguard-file");
+    // as AdGuard Home 1.0 writes it, in the directory the container mounts at /opt/adguardhome/conf
+    let conf = Path::new("/opt/services/adguard/conf");
+    s.host.create_dir_all(conf, 0o755).unwrap();
+    let yaml = "http:\n  doh:\n    routes:\n      - GET /dns-query\n    insecure_enabled: false\n  pprof:\n    port: 6060\n    enabled: false\n  address: 0.0.0.0:8085\n  session_ttl: 30d\nusers:\n  - name: admin\n    password: FAKEhash\ndns:\n  port: 53\nschema_version: 35\n";
+    s.host.write(&conf.join("AdGuardHome.yaml"), yaml.as_bytes(), 0o600).unwrap();
+    let found = init::discover(&s.host);
+    let adguard = &found.known["adguard"];
+    assert_eq!((adguard.port, adguard.port_guessed, adguard.target.as_str()), (8085, false, "localhost"));
+    // the port is known, but the probe runs only if the page answers there: the fixture's 8085 has `/`, no login page
+    let (text, _) = dry_run(&s);
+    assert!(
+        text.contains("  # { name = \"adguard\", target = \"localhost\", path = \"8085/login.html\" },        # AdGuard Home: HTTP 404 on port 8085 during init; uncomment when it answers\n"),
+        "{text}"
+    );
+    s.fixture.set_http_at("127.0.0.1:8085", says("200 OK", LOGIN));
+    let (text, _) = dry_run(&s);
+    assert!(
+        text.contains(
+            "  { name = \"adguard\", target = \"localhost\", path = \"8085/login.html\" },        # AdGuard Home\n"
+        ),
+        "{text}"
+    );
+    // a file that does not say: the port is a guess again
+    s.host.write(&conf.join("AdGuardHome.yaml"), b"http:\n  session_ttl: 30d\n", 0o600).unwrap();
+    assert!(init::discover(&s.host).known["adguard"].port_guessed);
+}
+
+#[test]
+fn without_its_configuration_adguard_is_looked_for_on_the_ports_it_is_usually_on() {
+    let s = fresh("init-adguard-ports");
+    // 80 is the reverse proxy here (404), 8080 another program's page, 3000 AdGuard Home's login page
+    s.fixture.set_http_at("127.0.0.1:8080", says("200 OK", "<html><head><title>Something else</title></head></html>"));
+    let (text, _) = dry_run(&s);
+    assert!(text.contains(ADGUARD_NOT_FOUND), "a page that is not AdGuard's is not taken:\n{text}");
+    s.fixture.set_http_at("127.0.0.1:3000", says("200 OK", LOGIN));
+    let (text, _) = dry_run(&s);
+    assert!(
+        text.contains(
+            "  { name = \"adguard\", target = \"localhost\", path = \"3000/login.html\" },        # AdGuard Home\n"
+        ),
+        "{text}"
+    );
+    assert!(s.fixture.asked().is_empty());
+}
+
+#[test]
+fn init_asks_for_adguards_port_checks_the_answer_and_asks_again_with_the_reason() {
+    let s = fresh("init-adguard-ask");
+    s.fixture.set_http_at("127.0.0.1:8085", says("200 OK", LOGIN));
+    s.fixture.set_http_at("127.0.0.1:9000", says("200 OK", "<html><head><title>Something else</title></head></html>"));
+    for line in ["nine", "9000", "9999", "8085"] {
+        s.fixture.answer(line);
+    }
+    // three tries, like every question that is checked: the fourth answer is never asked for
+    let (code, out) = s.moi_out(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    let asked: Vec<String> = s.fixture.asked().into_iter().filter(|q| q.ends_with(PORT_QUESTION)).collect();
+    assert_eq!(
+        asked,
+        [
+            PORT_QUESTION.to_string(),
+            format!("That is not it: nine is not a port.\n{PORT_QUESTION}"),
+            format!("That is not it: port 9000 does not show AdGuard Home's page.\n{PORT_QUESTION}"),
+        ]
+    );
+    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(text.contains(ADGUARD_NOT_FOUND), "{text}");
+    assert!(
+        out.contains("not checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\n"),
+        "{out}"
+    );
+
+    // a right answer after a wrong one is taken
+    let s = fresh("init-adguard-ask-right");
+    s.fixture.set_http_at("127.0.0.1:8085", says("200 OK", LOGIN));
+    s.fixture.answer("9999");
+    s.fixture.answer("8085");
+    let (code, out) = s.moi_out(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    let asked: Vec<String> = s.fixture.asked().into_iter().filter(|q| q.ends_with(PORT_QUESTION)).collect();
+    assert_eq!(asked, [PORT_QUESTION.to_string(), format!("That is not it: no answer on port 9999.\n{PORT_QUESTION}")]);
+    let adguard = s.config().checks.services.http.into_iter().find(|h| h.name == "adguard").unwrap();
+    assert_eq!((adguard.target.as_str(), adguard.path.as_str()), ("localhost", "8085/login.html"));
+    assert!(!out.contains("not checked, because"), "{out}");
+}
+
+#[test]
+fn with_yes_a_dry_run_or_nobody_at_the_terminal_the_port_is_not_asked_for_and_the_probe_is_a_comment() {
+    // --yes
+    let s = fresh("init-adguard-yes");
+    let (code, out) = s.moi(&["init", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.fixture.asked().is_empty());
+    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(text.contains(ADGUARD_NOT_FOUND), "{text}");
+    assert!(
+        out.contains("moi.service installed and started (/usr/local/bin/moi daemon)\nnot checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\nnext:\n"),
+        "{out}"
+    );
+    // a dry run, which says it in `--json` too
+    let s = fresh("init-adguard-dry");
+    let (code, out) = s.moi_out(&["--json", "init", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(doc["config"].as_str().unwrap().contains(ADGUARD_NOT_FOUND));
+    assert_eq!(
+        doc["unanswered"],
+        serde_json::json!(["adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080"])
+    );
+    assert!(s.fixture.asked().is_empty());
+    // nobody answers: asked once, then the comment
+    let s = fresh("init-adguard-nobody");
+    let (code, out) = s.moi_out(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.fixture.asked().iter().filter(|q| q.ends_with(PORT_QUESTION)).count(), 1);
+    assert!(s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap().contains(ADGUARD_NOT_FOUND));
+}
+
+#[test]
+fn homepage_is_asked_under_a_host_it_allows_by_init_and_by_the_check() {
+    // Homepage as the real one behaves (v2.9.1): `localhost:<port>` and what its variable lists, `*` for all
+    let homepage = |test: &str, allowed: Option<&str>| {
+        let s = fresh(test);
+        let (id, mut inspect) = container("homepage");
+        let env = inspect["Config"]["Env"].as_array_mut().unwrap();
+        env.retain(|e| !e.as_str().unwrap().starts_with("HOMEPAGE_ALLOWED_HOSTS="));
+        if let Some(allowed) = allowed {
+            env.push(format!("HOMEPAGE_ALLOWED_HOSTS={allowed}").into());
+        }
+        s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
+        let hosts: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let (seen, allowed) = (hosts.clone(), allowed.unwrap_or_default().to_string());
+        s.fixture.set_http_at(
+            "172.19.0.14:3000",
+            Arc::new(move |_, raw| {
+                let request = String::from_utf8_lossy(raw);
+                let host = request.lines().find_map(|l| l.strip_prefix("Host: ")).unwrap_or_default().to_string();
+                let ok = host == "localhost:3000" || allowed.split(',').any(|a| a.trim() == host || a.trim() == "*");
+                seen.lock().unwrap().push(host);
+                if ok {
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nup".to_vec()
+                } else {
+                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 2\r\n\r\n{}".to_vec()
+                }
+            }),
+        );
+        (s, hosts)
+    };
+    let line = |text: &str| text.lines().find(|l| l.contains("name = \"homepage\"")).unwrap().to_string();
+    // unset: only `localhost:<port>`
+    let (s, hosts) = homepage("init-homepage-unset", None);
+    let (text, _) = dry_run(&s);
+    assert_eq!(
+        line(&text),
+        "  { name = \"homepage\", target = \"homepage\", path = \"3000/api/healthcheck\", host = \"localhost:3000\" },        # Homepage"
+    );
+    assert_eq!(*hosts.lock().unwrap(), ["localhost:3000"]);
+    // … and the check sends what the probe says: the messages are the ones of any app
+    hosts.lock().unwrap().clear();
+    common::write_config(
+        &s.fixture,
+        "[checks.services]\nhttp = [\n  { name = \"homepage\", target = \"homepage\", path = \"3000/api/healthcheck\", host = \"localhost:3000\" },\n  { name = \"homepage-bare\", target = \"homepage\", path = \"3000/api/healthcheck\" },\n]\n",
+        None,
+    );
+    let config = s.config();
+    assert_eq!(config.checks.services.http[0].host.as_deref(), Some("localhost:3000"));
+    assert_eq!(config.checks.services.http[1].host, None);
+    let (_, out) = s.moi(&["check", "services"]);
+    hosts.lock().unwrap().sort();
+    assert_eq!(*hosts.lock().unwrap(), ["172.19.0.14:3000", "localhost:3000"], "{out}");
+    assert!(!out.contains("homepage"), "a refusal below 500 is an answer to the check, as before: {out}");
+
+    // set: the first name it lists
+    let (s, hosts) = homepage("init-homepage-set", Some("books.example.com, home.example.com:8443"));
+    let (text, _) = dry_run(&s);
+    assert_eq!(
+        line(&text),
+        "  { name = \"homepage\", target = \"homepage\", path = \"3000/api/healthcheck\", host = \"books.example.com\" },        # Homepage"
+    );
+    assert_eq!(*hosts.lock().unwrap(), ["books.example.com"]);
+    // `*`: every name, so the address will do
+    let (s, hosts) = homepage("init-homepage-star", Some("*"));
+    let (text, _) = dry_run(&s);
+    assert_eq!(
+        line(&text),
+        "  { name = \"homepage\", target = \"homepage\", path = \"3000/api/healthcheck\" },        # Homepage"
+    );
+    assert_eq!(*hosts.lock().unwrap(), ["172.19.0.14:3000"]);
+}
+
+#[test]
+fn a_probe_of_the_table_runs_only_if_the_app_answered_it_during_init() {
+    // Jellyfin answers 503, Sonarr's port is closed, what lives in gluetun's network does not answer
+    let s = on_network("init-unanswered", &[], "tcp 172.19.0.37:8989 refused\ntcp 172.19.0.34:8080 timeout\n");
+    s.fixture.set_http_at("172.19.0.36:8096", says("503 Service Unavailable", "Unhealthy"));
+    let (code, out) = s.moi(&["init", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    for comment in [
+        "  # { name = \"jellyfin\", target = \"jellyfin\", path = \"8096/health\" },        # Jellyfin: HTTP 503 on port 8096 during init; uncomment when it answers\n",
+        "  # { name = \"sonarr\", target = \"sonarr\", path = \"8989/ping\" },        # Sonarr: no answer on port 8989 during init; uncomment when it answers\n",
+        "  # { name = \"qbittorrent\", target = \"gluetun\", path = \"8080/\" },        # qBittorrent: no answer on port 8080 during init; uncomment when it answers\n",
+        "  # { name = \"sabnzbd\", target = \"gluetun\", path = \"8080/api?mode=version\" },        # SABnzbd: no answer on port 8080 during init; uncomment when it answers\n",
+    ] {
+        assert!(text.contains(comment), "{comment} not in:\n{text}");
+    }
+    // the others run, the database probes too, and what was written is a configuration
+    assert!(text.contains("  { name = \"radarr\", target = \"radarr\", path = \"7878/ping\" },        # Radarr\n"));
+    let config = s.config();
+    let names: Vec<&str> = config.checks.services.http.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names.len(), 12, "{names:?}");
+    assert!(!names.iter().any(|n| ["jellyfin", "sonarr", "qbittorrent", "sabnzbd", "adguard"].contains(n)));
+    assert_eq!(config.checks.services.exec.len(), 4);
+    // init says which, and why
+    assert!(
+        out.contains(
+            "not checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\n  qbittorrent (qBittorrent): no answer on port 8080\n  sabnzbd (SABnzbd): no answer on port 8080\n  jellyfin (Jellyfin): HTTP 503 on port 8096\n  sonarr (Sonarr): no answer on port 8989\nnext:\n"
+        ),
+        "{out}"
+    );
+    // the rule for gluetun's network names its containers, not probes that do not run
     assert!(text.contains("when = { failing = [\"gluetun\", \"qbittorrent\", \"sabnzbd\"] }"), "{text}");
 }
 

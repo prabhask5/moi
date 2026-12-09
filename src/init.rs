@@ -28,6 +28,29 @@ const FUNGIBLE: [&str; 9] =
 const SYSTEM_SOURCES: [&str; 9] =
     ["/proc", "/sys", "/dev", "/run", "/var/run", "/var/lib/docker", "/etc", "/lib", "/usr"];
 
+/// A probe of an app moi knows, as discovery proposes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Known {
+    /// The app's name for people.
+    pub app: &'static str,
+    pub target: String,
+    pub port: u16,
+    /// The health path.
+    pub path: &'static str,
+    /// The `Host` to ask under, where the app refuses the address.
+    pub host: Option<String>,
+    /// The owner chooses this app's port and nothing on the machine says which: `port` is a guess.
+    pub port_guessed: bool,
+}
+
+impl Known {
+    /// The probe as a line of `checks.services.http`, on `port`.
+    pub fn line(&self, name: &str, port: u16) -> String {
+        let host = self.host.as_ref().map(|h| format!(", host = {h:?}")).unwrap_or_default();
+        format!("{{ name = \"{name}\", target = \"{}\", path = \"{port}{}\"{host} }}", self.target, self.path)
+    }
+}
+
 /// What discovery found.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Found {
@@ -42,9 +65,8 @@ pub struct Found {
     /// Commented example lines for `checks.services.http` / `.exec`.
     pub http_examples: Vec<String>,
     pub exec_examples: Vec<String>,
-    /// The probes in `http_examples` that come from the table of apps (`crate::apps`): the probe's
-    /// name, and the app's.
-    pub known: BTreeMap<String, &'static str>,
+    /// The probes in `http_examples` that come from the table of apps (`crate::apps`), by the probe's name.
+    pub known: BTreeMap<String, Known>,
     pub kuma_url: Option<String>,
     /// Docker keeps that address (a published port, or one fixed on its network).
     pub kuma_url_stays: bool,
@@ -189,7 +211,6 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                     .filter_map(|(p, _)| p.split('/').next()?.parse().ok())
                     .collect();
                 ports.sort_unstable();
-                let port = app.map(|a| u32::from(a.port_in(&container["Config"]["Env"]))).or(ports.first().copied());
                 // where it answers: at its own address; in another container's network, at that one's;
                 // on the host's network, on the host
                 let networks = container["NetworkSettings"]["Networks"].as_object();
@@ -203,14 +224,37 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                 } else {
                     mode.strip_prefix("container:").and_then(|owner| names.get(owner).cloned())
                 };
-                if let (Some(port), Some(target)) = (port, target) {
-                    let path = app.map_or("/", |a| a.health);
-                    found
-                        .http_examples
-                        .push(format!("{{ name = \"{name}\", target = \"{target}\", path = \"{port}{path}\" }}"));
-                    if let Some(app) = app {
-                        found.known.insert(name.clone(), app.name);
+                let env = &container["Config"]["Env"];
+                match (app, target) {
+                    (Some(app), Some(target)) => {
+                        // the port: the app's variable, its own configuration file, the table
+                        let moved = Some(app.port_in(env)).filter(|port| *port != app.port);
+                        let written = app.port_file.and_then(|file| {
+                            let dir = container["Mounts"].as_array()?.iter().find_map(|m| {
+                                (m["Destination"].as_str() == Some(file.dir)).then(|| m["Source"].as_str())?
+                            })?;
+                            app.port_from(&h.read_to_string(&Path::new(dir).join(file.file)).ok()?)
+                        });
+                        let port = moved.or(written).unwrap_or(app.port);
+                        let known = Known {
+                            app: app.name,
+                            target,
+                            port,
+                            path: app.health,
+                            host: app.host_in(env, port),
+                            port_guessed: !app.ports.is_empty() && moved.or(written).is_none(),
+                        };
+                        found.http_examples.push(known.line(&name, port));
+                        found.known.insert(name.clone(), known);
                     }
+                    (None, Some(target)) => {
+                        if let Some(port) = ports.first() {
+                            found
+                                .http_examples
+                                .push(format!("{{ name = \"{name}\", target = \"{target}\", path = \"{port}/\" }}"));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

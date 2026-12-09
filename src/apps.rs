@@ -23,11 +23,20 @@ pub struct App {
     pub icon: &'static str,
     /// The port of the web page inside the container.
     pub port: u16,
+    /// The other ports its page is commonly on, where the owner chooses the port (AdGuard Home's setup
+    /// page asks for it). Such an app has an `answer`: a port is taken only if it holds it.
+    pub ports: &'static [u16],
+    /// Where the app's own configuration says the port, for an app whose owner chooses it.
+    pub port_file: Option<PortFile>,
     /// The environment variables of the app (or of its image) that move that port; one that is set wins.
     pub port_env: &'static [&'static str],
     /// The address that says whether the app is well: answered with success by a fresh app, without
     /// signing in, cheaply, and without a line in the app's log.
     pub health: &'static str,
+    /// The variable that lists the `Host` names the app answers to, where it refuses every other
+    /// (Homepage's `HOMEPAGE_ALLOWED_HOSTS`, with commas; `*` is every name). Without it the app
+    /// answers to `localhost:<port>` only.
+    pub hosts_env: Option<&'static str>,
     /// What the answer at `health` holds, where that is fixed.
     pub answer: Option<&'static str>,
     /// The paths other programs and the app's own apps need to reach without the login that a proxy
@@ -37,14 +46,28 @@ pub struct App {
     pub large: bool,
 }
 
+/// A key of a YAML file of the app's, in a directory the container mounts, that holds the port of its
+/// page: a number, or an address that ends in `:<port>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PortFile {
+    /// The directory inside the container; moi reads the file through the mount on the host.
+    pub dir: &'static str,
+    pub file: &'static str,
+    /// The key, with dots between the levels.
+    pub key: &'static str,
+}
+
 const APP: App = App {
     images: &[],
     name: "",
     lan: None,
     icon: "",
     port: 80,
+    ports: &[],
+    port_file: None,
     port_env: &[],
     health: "/",
+    hosts_env: None,
     answer: None,
     public: &[],
     large: false,
@@ -57,9 +80,13 @@ pub static APPS: &[App] = &[
         images: &["adguard/adguardhome"],
         name: "AdGuard Home",
         icon: "adguard-home",
-        // the setup page is on 3000; the page the owner then uses is on the port chosen there, 80 unless changed
+        // the owner picks the port in the setup page, which is on 3000 and offers 80; the page has no
+        // word of AdGuard's in it, its title is all there is
         port: 80,
+        ports: &[3000, 8080],
+        port_file: Some(PortFile { dir: "/opt/adguardhome/conf", file: "AdGuardHome.yaml", key: "http.address" }),
         health: "/login.html",
+        answer: Some("<title>Login</title>"),
         ..APP
     },
     App {
@@ -158,8 +185,9 @@ pub static APPS: &[App] = &[
         name: "Homepage",
         icon: "homepage",
         port: 3000,
-        // answered only under a name in `HOMEPAGE_ALLOWED_HOSTS`: asked at the container's address without
-        // it, Homepage refuses every path with 400 and a line in its log
+        // asked under any other name than its variable lists, Homepage answers 400 and writes a line to
+        // its log (`localhost:<port>` is always allowed; tried against v2.9.1)
+        hosts_env: Some("HOMEPAGE_ALLOWED_HOSTS"),
         health: "/api/healthcheck",
         answer: Some("up"),
         ..APP
@@ -390,6 +418,36 @@ pub fn lookup(image: &str) -> Option<&'static App> {
 }
 
 impl App {
+    /// The port in the app's own configuration file (`port_file`), given the file's text.
+    pub fn port_from(&self, text: &str) -> Option<u16> {
+        let file = self.port_file?;
+        let mut node = &crate::yaml::parse(text);
+        for key in file.key.split('.') {
+            node = node.get(key)?;
+        }
+        let value = node.as_str().map(str::to_string).or_else(|| node.as_u64().map(|n| n.to_string()))?;
+        value.rsplit(':').next()?.trim().parse::<u16>().ok().filter(|port| *port != 0)
+    }
+
+    /// The `Host` to ask the app under in a container with this environment, where the address it is
+    /// asked at would be refused: the first name its variable lists, `localhost:<port>` when it lists
+    /// none. `None` when it answers to every name.
+    pub fn host_in(&self, env: &Value, port: u16) -> Option<String> {
+        let key = self.hosts_env?;
+        let listed = env
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find_map(|e| e.strip_prefix(key)?.strip_prefix('='))
+            .unwrap_or_default();
+        let mut names = listed.split(',').map(str::trim).filter(|name| !name.is_empty());
+        if names.clone().any(|name| name == "*") {
+            return None;
+        }
+        Some(names.next().map_or_else(|| format!("localhost:{port}"), str::to_string))
+    }
+
     /// The port of its page in a container with this environment (`Config.Env` of the Docker API):
     /// the table's, unless the owner moved it through one of the app's own variables.
     pub fn port_in(&self, env: &Value) -> u16 {

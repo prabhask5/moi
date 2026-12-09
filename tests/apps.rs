@@ -91,6 +91,17 @@ fn every_entry_is_well_formed() {
             );
         }
         assert!(path(app.health), "{name}: health {:?}", app.health);
+        // an app whose owner chooses the port is told from another program by what its page holds
+        assert!(app.ports.is_empty() || app.answer.is_some(), "{name}: ports without an answer to know it by");
+        assert!(!app.ports.contains(&0) && !app.ports.contains(&app.port), "{name}: {:?}", app.ports);
+        if let Some(file) = app.port_file {
+            assert!(file.dir.starts_with('/') && !file.dir.ends_with('/'), "{name}: {}", file.dir);
+            assert!(!file.file.is_empty() && !file.file.contains('/'), "{name}: {}", file.file);
+            assert!(file.key.split('.').all(|k| !k.is_empty()), "{name}: {}", file.key);
+        }
+        if let Some(key) = app.hosts_env {
+            assert!(key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'), "{name}: variable {key:?}");
+        }
         assert!(app.answer.is_none_or(|a| !a.trim().is_empty()), "{name}");
         for public in app.public {
             assert!(path(public) && *public != "/", "{name}: public {public:?}");
@@ -198,4 +209,46 @@ fn a_port_the_owner_moved_through_the_apps_own_variable_wins() {
     // an app without such a variable keeps its port whatever is set
     assert_eq!(app("jellyfin/jellyfin").port_in(&json!(["PORT=1234", "WEBUI_PORT=1"])), 8096);
     assert_eq!(app("grafana/grafana:12").port_in(&json!(["GF_SERVER_HTTP_PORT=3030"])), 3030);
+}
+
+#[test]
+fn the_port_an_owner_chose_is_read_from_the_apps_own_configuration() {
+    let adguard = apps::lookup("adguard/adguardhome:v1.0.2").unwrap();
+    assert_eq!((adguard.port, adguard.ports), (80, &[3000u16, 8080][..]));
+    // as AdGuard Home writes it: `pprof.port` is another port, `dns.port` too
+    let yaml = "http:\n  pprof:\n    port: 6060\n    enabled: false\n  address: 0.0.0.0:8085\n  session_ttl: 30d\ndns:\n  port: 53\n";
+    assert_eq!(adguard.port_from(yaml), Some(8085));
+    assert_eq!(adguard.port_from("http:\n  address: \"[::]:3000\"\n"), Some(3000));
+    assert_eq!(adguard.port_from("http:\n  address: 192.168.1.2:80 # the LAN\n"), Some(80));
+    for unreadable in [
+        "",
+        "http:\n  session_ttl: 30d\n",
+        "http: 8085\n",
+        "http:\n  address: 0.0.0.0\n",
+        "http:\n  address: 0.0.0.0:0\n",
+        "bind_port: 3000\n",
+        ": : :",
+    ] {
+        assert_eq!(adguard.port_from(unreadable), None, "{unreadable:?}");
+    }
+    // an app whose port is the table's has no such file
+    assert_eq!(apps::lookup("jellyfin/jellyfin").unwrap().port_from("http:\n  address: 0.0.0.0:1\n"), None);
+}
+
+#[test]
+fn an_app_that_answers_to_certain_names_only_is_asked_under_one_of_them() {
+    let homepage = apps::lookup("ghcr.io/gethomepage/homepage:v2.9.1").unwrap();
+    assert_eq!(homepage.host_in(&json!(["PUID=1000"]), 3000), Some("localhost:3000".to_string()));
+    assert_eq!(homepage.host_in(&serde_json::Value::Null, 3100), Some("localhost:3100".to_string()));
+    assert_eq!(homepage.host_in(&json!(["HOMEPAGE_ALLOWED_HOSTS="]), 3000), Some("localhost:3000".to_string()));
+    assert_eq!(
+        homepage.host_in(&json!(["HOMEPAGE_ALLOWED_HOSTS= home.example.com , 10.0.0.2:3000"]), 3000),
+        Some("home.example.com".to_string())
+    );
+    assert_eq!(homepage.host_in(&json!(["HOMEPAGE_ALLOWED_HOSTS=*"]), 3000), None);
+    assert_eq!(homepage.host_in(&json!(["HOMEPAGE_ALLOWED_HOSTS=home.example.com,*"]), 3000), None);
+    // another variable that starts alike is not it
+    assert_eq!(homepage.host_in(&json!(["HOMEPAGE_ALLOWED_HOSTS_OLD=x"]), 3000), Some("localhost:3000".to_string()));
+    // every other app answers under its address
+    assert_eq!(apps::lookup("jellyfin/jellyfin").unwrap().host_in(&json!(["HOMEPAGE_ALLOWED_HOSTS=x"]), 8096), None);
 }

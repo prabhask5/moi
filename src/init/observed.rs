@@ -6,12 +6,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
 
-use super::Found;
+use super::{Found, Known};
 use crate::docker::Docker;
 use crate::host::Host;
+use crate::net::Client;
 
 /// Sections of `moi.toml` (the lines under each header, comments included) and the files that go
 /// with them.
@@ -21,6 +23,8 @@ pub struct Observed {
     pub services: Vec<String>,
     /// The `http` and `exec` lists, replacing the commented examples.
     pub probes: Option<Vec<String>>,
+    /// The apps whose probe is written as a comment because they did not answer it, each with the reason.
+    pub unanswered: Vec<String>,
     pub edge: Option<Vec<String>>,
     pub heal: Vec<Vec<String>>,
     pub boot: Option<Vec<String>>,
@@ -41,11 +45,84 @@ fn name_of(container: &Value) -> String {
     container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
 }
 
-/// The HTTP probes that are written to run: one for every app moi knows (`crate::apps`), at the table's
-/// port and health address, and one for every other container Traefik routes to, at its first exposed
-/// port; with them a probe for every database container. A container that only has a port stays a
-/// commented example: that it answers HTTP is a guess.
-fn probes(found: &Found, routers: &[crate::traefik::Router], observed: &mut Observed) {
+/// How long an app has to answer while `init` waits.
+const ANSWER: Duration = Duration::from_secs(5);
+
+/// Ask an app at its health address as the services check will, on `port`: what it said, or why that
+/// is no answer.
+fn answer(host: &Arc<dyn Host>, docker: &Docker, known: &Known, port: u16) -> Result<String, String> {
+    let address = if known.target == "localhost" {
+        "127.0.0.1".to_string()
+    } else {
+        crate::heal::on_network(docker, &known.target, None)
+            .ok_or_else(|| format!("{} has no address", known.target))?
+    };
+    let url = format!("http://{address}:{port}{}", known.path);
+    match Client::new(Arc::clone(host)).with_timeout(ANSWER).send_as("GET", &url, known.host.as_deref(), &[], None) {
+        Ok(response) if response.is_success() => Ok(response.text()),
+        Ok(response) => Err(format!("HTTP {} on port {port}", response.status)),
+        Err(_) => Err(format!("no answer on port {port}")),
+    }
+}
+
+/// The port an app answers on now, or why its probe cannot be written to run. An app whose owner
+/// chooses the port, with nothing on the machine saying which, is tried on the ports it is commonly
+/// on and taken only where the answer is its page; then, at a terminal, the owner is asked.
+fn settle(host: &Arc<dyn Host>, docker: &Docker, known: &Known, ask: bool) -> Result<u16, String> {
+    if !known.port_guessed {
+        return answer(host, docker, known, known.port).map(|_| known.port);
+    }
+    let Some(app) = crate::apps::APPS.iter().find(|app| app.name == known.app) else {
+        return Err("not an app of the table".to_string());
+    };
+    let page = |port: u16| match (answer(host, docker, known, port), app.answer) {
+        (Ok(said), Some(holds)) if !said.contains(holds) => {
+            Err(format!("port {port} does not show {}'s page", app.name))
+        }
+        (said, _) => said.map(|_| port),
+    };
+    let mut tried = vec![known.port];
+    tried.extend(app.ports.iter().filter(|port| **port != known.port));
+    if let Some(port) = tried.iter().find_map(|port| page(*port).ok()) {
+        return Ok(port);
+    }
+    let mut refused: Option<String> = None;
+    for _ in 0..if ask { crate::secret::TRIES } else { 0 } {
+        let said = refused.as_ref().map(|why| format!("That is not it: {why}.\n")).unwrap_or_default();
+        let prompt = format!("{said}On which port is {}'s web page? (Enter to skip): ", app.name);
+        let Some(line) = host.ask(&prompt, Duration::from_secs(300)).ok().flatten().filter(|l| !l.trim().is_empty())
+        else {
+            break;
+        };
+        match line.trim().parse::<u16>().ok().filter(|port| *port != 0) {
+            Some(port) => match page(port) {
+                Ok(port) => return Ok(port),
+                Err(why) => refused = Some(why),
+            },
+            None => refused = Some(format!("{} is not a port", line.trim())),
+        }
+    }
+    let ports: Vec<String> = tried.iter().map(ToString::to_string).collect();
+    let ports = match ports.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => ports.concat(),
+    };
+    Err(format!("its page was not found on port {ports}; put its port in"))
+}
+
+/// The HTTP probes: one for every app moi knows (`crate::apps`), at the table's port and health
+/// address, and one for every other container Traefik routes to, at its first exposed port; with them
+/// a probe for every database container. A probe of the table is written to run only if the app
+/// answered it with success just now; otherwise it is a comment that says why, and `unanswered` has
+/// it for `init`'s output. A container that only has a port stays out: that it answers HTTP is a guess.
+fn probes(
+    host: &Arc<dyn Host>,
+    docker: &Docker,
+    found: &Found,
+    routers: &[crate::traefik::Router],
+    ask: bool,
+    observed: &mut Observed,
+) {
     let routed: BTreeSet<&String> = routers
         .iter()
         .filter_map(|r| match &r.backend {
@@ -54,23 +131,44 @@ fn probes(found: &Found, routers: &[crate::traefik::Router], observed: &mut Obse
         })
         .collect();
     let name = |example: &str| example.split('"').nth(1).unwrap_or_default().to_string();
-    let http: Vec<(&String, Option<&str>)> = found
+    let http: Vec<(String, &String, Option<&Known>)> = found
         .http_examples
         .iter()
-        .map(|e| (e, found.known.get(&name(e)).copied()))
-        .filter(|(e, app)| app.is_some() || routed.contains(&name(e)))
+        .map(|e| (name(e), e, found.known.get(&name(e))))
+        .filter(|(name, _, known)| known.is_some() || routed.contains(name))
         .collect();
     if http.is_empty() {
         return;
     }
     let mut lines = vec![
-        "http = [        # an app moi knows, at its own port and health address; another container Traefik routes to, at its first exposed port"
+        "http = [        # an app moi knows, at its own port and health address, if it answered there just now; another container Traefik routes to, at its first exposed port"
             .to_string(),
     ];
-    lines.extend(http.iter().map(|(probe, app)| match app {
-        Some(app) => format!("  {probe},        # {app}"),
-        None => format!("  {probe},"),
-    }));
+    let task = crate::ui::current().task("Asking the apps moi knows").explain("each has a few seconds to answer");
+    for (name, example, known) in &http {
+        let Some(known) = known else {
+            lines.push(format!("  {example},"));
+            continue;
+        };
+        task.say(name);
+        match settle(host, docker, known, ask) {
+            Ok(port) => lines.push(format!("  {},        # {}", known.line(name, port), known.app)),
+            Err(why) => {
+                let then = if why.ends_with("put its port in") {
+                    " and uncomment"
+                } else {
+                    " during init; uncomment when it answers"
+                };
+                lines.push(format!("  # {},        # {}: {why}{then}", known.line(name, known.port), known.app));
+                observed.unanswered.push(format!(
+                    "{name} ({}): {}",
+                    known.app,
+                    why.trim_end_matches("; put its port in")
+                ));
+            }
+        }
+    }
+    task.end(true, "");
     lines.push("]".to_string());
     lines.push("exec = [".to_string());
     lines.extend(found.exec_examples.iter().map(|p| format!("  {p},        # a database container")));
@@ -122,6 +220,7 @@ fn heal(containers: &[Value], observed: &mut Observed) {
         .probes
         .iter()
         .flatten()
+        .filter(|l| !l.trim_start().starts_with('#'))
         .filter_map(|l| {
             let name = l.split("name = \"").nth(1)?.split('"').next()?;
             let target = l.split("target = \"").nth(1)?.split('"').next()?;
@@ -309,12 +408,14 @@ fn firewall(host: &dyn Host, observed: &mut Observed) {
 }
 
 /// Everything read off the machine for the sections above.
-pub fn observe(host: &Arc<dyn Host>, found: &Found) -> Observed {
+/// With `ask`, the owner is asked at the terminal for what the machine does not show (the port of an
+/// app whose owner chooses it).
+pub fn observe(host: &Arc<dyn Host>, found: &Found, ask: bool) -> Observed {
     let docker = Docker::new(Arc::clone(host));
     let containers = docker.containers_inspect().unwrap_or_default();
     let routers = crate::traefik::routers(host.as_ref(), &docker);
     let mut observed = Observed::default();
-    probes(found, &routers, &mut observed);
+    probes(host, &docker, found, &routers, ask, &mut observed);
     edge(&routers, &docker, &containers, &mut observed);
     heal(&containers, &mut observed);
     network_card(host.as_ref(), &mut observed);
