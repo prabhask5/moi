@@ -611,15 +611,23 @@ pub fn init_questions(
         if !domain.contains('.') || !domain.split('.').all(label) {
             return Err(format!("`{domain}` is not a domain: write it like example.org"));
         }
-        let before = host.read_to_string(&paths.config).map_err(|e| format!("cannot read {}: {e}", paths.config.display()))?;
+        let before =
+            host.read_to_string(&paths.config).map_err(|e| format!("cannot read {}: {e}", paths.config.display()))?;
         if !before.lines().any(|l| l.trim() == "[cloudflare]") {
-            let gap = if before.ends_with("\n\n") || before.is_empty() { "" } else if before.ends_with('\n') { "\n" } else { "\n\n" };
+            let gap = if before.ends_with("\n\n") || before.is_empty() {
+                ""
+            } else if before.ends_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            };
             let mode = host.metadata(&paths.config).map_or(0o644, |m| m.mode & 0o777);
             let text = format!(
                 "{before}{gap}# Written by moi: the domain public names are made in (`moi route add`).\n[cloudflare]\ndomain = {}\n",
                 toml::Value::String(domain.clone())
             );
-            host.write(&paths.config, text.as_bytes(), mode).map_err(|e| format!("cannot write {}: {e}", paths.config.display()))?;
+            host.write(&paths.config, text.as_bytes(), mode)
+                .map_err(|e| format!("cannot write {}: {e}", paths.config.display()))?;
         }
         said.push(format!("public names are made in {domain}: `moi route add <container>` gives an app one"));
     }

@@ -188,7 +188,12 @@ fn exclude_paths_and_entrypoints_are_honoured() {
     let routers = traefik::routers(h.as_ref(), &docker);
     let paths = BTreeMap::from([("books.example.com".to_string(), "/healthz".to_string())]);
     let only_web = ["web".to_string()];
-    let how = traefik::Derive { entrypoints: &only_web, paths: &paths, exclude: &["notes.example.com".to_string()], ending: "home" };
+    let how = traefik::Derive {
+        entrypoints: &only_web,
+        paths: &paths,
+        exclude: &["notes.example.com".to_string()],
+        ending: "home",
+    };
     let public = traefik::public(&routers, &[], &[], &how);
     // on `web` only: http; the books router on web counts, its websecure twin does not
     assert!(public.urls.contains(&"http://books.example.com/healthz".to_string()), "{:?}", public.urls);

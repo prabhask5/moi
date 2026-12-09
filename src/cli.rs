@@ -2173,13 +2173,8 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         init_login(host.as_ref(), out)?;
     }
     // the names: what they end in at home, and whether there is a public domain (each asked once)
-    let names = crate::routes::init_questions(
-        host.as_ref(),
-        &paths,
-        args.ending.as_deref(),
-        args.domain.as_deref(),
-        !args.yes,
-    );
+    let names =
+        crate::routes::init_questions(host.as_ref(), &paths, args.ending.as_deref(), args.domain.as_deref(), !args.yes);
     for line in names.map_err(Error::Usage)? {
         let _ = writeln!(out, "{line}");
     }

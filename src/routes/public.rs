@@ -98,13 +98,18 @@ fn ask(host: &dyn Host, asked: &Asked, question: &str, default: &str) -> String 
 }
 
 /// A question only a person answers: `--yes` does not, and without a terminal it is a no.
-fn agreed(host: &dyn Host, question: &str) -> bool {
-    host.at_terminal()
-        && host
-            .ask(question, Duration::from_secs(600))
-            .ok()
-            .flatten()
-            .is_some_and(|a| a.trim().starts_with(['y', 'Y', 'r', 'R']))
+/// A question about what is another's, put only to a person: `None` when nobody is there to ask.
+fn agreed(host: &dyn Host, question: &str) -> Option<bool> {
+    if !host.at_terminal() {
+        return None;
+    }
+    let answer = host.ask(question, Duration::from_secs(600)).ok().flatten()?;
+    Some(answer.trim().starts_with(['y', 'Y']))
+}
+
+/// The owner said no.
+fn left_alone() -> Result<Planned, Error> {
+    Ok(Planned::Stop("nothing was changed".to_string(), true))
 }
 
 fn host_label(l: &str) -> bool {
@@ -157,10 +162,21 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     } else if let Some((port, app)) = &asked.on_host {
         (String::new(), To::Host { port: *port }, app.clone(), String::new(), None)
     } else {
-        let seen = match super::lan::look(cx, docker, &mut book, Some(&opened)) {
+        let mut seen = match super::lan::look(cx, docker, &mut book, Some(&opened)) {
             Ok(seen) => seen,
             Err(why) => return stop(why),
         };
+        // a port the owner names is where the page is, also where no page was found by asking: it
+        // is written down, and the name on the LAN follows it
+        if let (Some(wanted), Some(port)) = (&asked.container, asked.port)
+            && let Some(one) = seen.iter().find(|s| s.container == *wanted && s.to.is_none() && s.quiet)
+        {
+            book.ports.insert(one.container.clone(), port);
+            seen = match super::lan::look(cx, docker, &mut book, Some(&opened)) {
+                Ok(seen) => seen,
+                Err(why) => return stop(why),
+            };
+        }
         let with_page: Vec<&super::lan::Seen> = seen.iter().filter(|s| s.to.is_some()).collect();
         let wanted = match &asked.container {
             Some(container) => container.clone(),
@@ -483,10 +499,14 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                 let question = format!(
                     "{name} is answered in the proxy by a route moi did not make:\n    {what}\nShall moi's route answer in its place? [y/N] "
                 );
-                if !agreed(host.as_ref(), &question) {
-                    return stop(format!(
-                        "{name} is answered in the proxy by a route moi did not make ({what}); nothing was changed. `moi route add` at a terminal asks whether moi's replaces it"
-                    ));
+                match agreed(host.as_ref(), &question) {
+                    Some(true) => {}
+                    Some(false) => return left_alone(),
+                    None => {
+                        return stop(format!(
+                            "{name} is answered in the proxy by a route moi did not make ({what}); nothing was changed. `moi route add` at a terminal asks whether moi's replaces it"
+                        ));
+                    }
                 }
                 entry.over = true;
                 over = Some(what);
@@ -514,11 +534,15 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             "{name} is set up at Cloudflare already, and not by moi:\n{}\nReplace it with moi's? (A copy is kept; moi's sign-in is in force before the old one goes.) [y/N] ",
             list.join("\n")
         );
-        if !agreed(host.as_ref(), &question) {
-            return stop(format!(
-                "{name} is set up at Cloudflare already, and not by moi:\n{}\nNothing was changed. `moi route add` at a terminal asks whether moi's replaces it",
-                list.join("\n")
-            ));
+        match agreed(host.as_ref(), &question) {
+            Some(true) => {}
+            Some(false) => return left_alone(),
+            None => {
+                return stop(format!(
+                    "{name} is set up at Cloudflare already, and not by moi:\n{}\nNothing was changed. `moi route add` at a terminal asks whether moi's replaces it",
+                    list.join("\n")
+                ));
+            }
         }
     }
 
@@ -689,6 +713,49 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
     ))
 }
 
+/// Take the name out of the tunnels of others that the owner agreed to replace: from then on they
+/// lead nowhere for it.
+fn off_the_air(
+    host: &dyn Host,
+    account: &Account<'_>,
+    plan: &Plan,
+    kept: &Path,
+    made: &mut Vec<Made>,
+    done: &mut Vec<String>,
+) -> Result<(), String> {
+    for foreign in &plan.replace {
+        if let Foreign::Rule { tunnel: other, rule, .. } = foreign {
+            keep_copy(host, kept, &format!("tunnel-rule-{other}.json"), rule)?;
+            account.remove_rule(host, other, &plan.entry.name, true)?;
+            made.push(Made::ForeignRule { tunnel: other.clone(), rule: rule.clone() });
+            done.push(format!("{} removed", foreign.describe()));
+        }
+    }
+    Ok(())
+}
+
+/// Delete the Access applications of others on the name that the owner agreed to replace, with a
+/// copy of each in the archive.
+fn foreign_apps(
+    host: &dyn Host,
+    account: &Account<'_>,
+    plan: &Plan,
+    kept: &Path,
+    made: &mut Vec<Made>,
+    done: &mut Vec<String>,
+) -> Result<(), String> {
+    for foreign in &plan.replace {
+        if let Foreign::App(app) = foreign {
+            let id = app["id"].as_str().unwrap_or_default();
+            keep_copy(host, kept, &format!("access-application-{id}.json"), app)?;
+            gone(account.api.delete_access(account.id, "apps", id))?;
+            made.push(Made::ForeignApp(app.clone()));
+            done.push(format!("{} deleted (as it was: {})", foreign.describe(), kept.display()));
+        }
+    }
+    Ok(())
+}
+
 fn make(
     cx: &Cx<'_>,
     opened: &Opened,
@@ -704,6 +771,8 @@ fn make(
     let name = entry.name.as_str();
     let server = account.server;
     let kept = archive(cx, name);
+    // whether somebody else's rules for the name are gone already
+    let mut off = false;
     pieces.account.clone_from(&plan.zone.account);
     if entry.who == Who::Me {
         pieces.email = Some(plan.email.clone());
@@ -746,7 +815,20 @@ fn make(
         pieces.save(cx.db);
         let only_me = pieces.only_me.clone().unwrap_or_default();
         let mut app = pieces.route(name).and_then(|r| r.app.clone());
-        let was = account.ensure_app(name, "self_hosted", &mut app, &only_me, &pin, true);
+        let mut was = account.ensure_app(name, "self_hosted", &mut app, &only_me, &pin, true);
+        // Cloudflare may take one application for a name only. Then moi's cannot stand next to
+        // somebody else's, and the name goes off the air instead: the other tunnel's rule first, so
+        // that nothing leads to the app, then the old application, then moi's
+        let others = plan.replace.iter().any(|f| matches!(f, Foreign::App(_)));
+        if let (Err(refused), true, None) = (&was, others, &app) {
+            done.push(format!(
+                "Cloudflare takes no second application for {name} ({refused}): the name is off the air until moi's stands"
+            ));
+            off_the_air(host.as_ref(), account, plan, &kept, made, done)?;
+            off = true;
+            foreign_apps(host.as_ref(), account, plan, &kept, made, done)?;
+            was = account.ensure_app(name, "self_hosted", &mut app, &only_me, &pin, true);
+        }
         pieces.route_mut(name).app.clone_from(&app);
         pieces.save(cx.db);
         match was? {
@@ -789,14 +871,8 @@ fn make(
         }
     }
     // somebody else's applications on the name go now that moi's stands
-    for foreign in &plan.replace {
-        if let Foreign::App(app) = foreign {
-            let id = app["id"].as_str().unwrap_or_default();
-            keep_copy(host.as_ref(), &kept, &format!("access-application-{id}.json"), app)?;
-            gone(api.delete_access(account.id, "apps", id))?;
-            made.push(Made::ForeignApp(app.clone()));
-            done.push(format!("{} deleted (as it was: {})", foreign.describe(), kept.display()));
-        }
+    if !off {
+        foreign_apps(host.as_ref(), account, plan, &kept, made, done)?;
     }
 
     // the tunnel leads the domain's names to the proxy
@@ -842,13 +918,8 @@ fn make(
         done.push(format!("CNAME {name} → {}", pieces::tunnel_name(server)));
     }
     // the old way stays until the name is answered by the new one
-    for foreign in &plan.replace {
-        if let Foreign::Rule { tunnel: other, rule, .. } = foreign {
-            keep_copy(host.as_ref(), &kept, &format!("tunnel-rule-{other}.json"), rule)?;
-            account.remove_rule(host.as_ref(), other, name, true)?;
-            made.push(Made::ForeignRule { tunnel: other.clone(), rule: rule.clone() });
-            done.push(format!("{} removed", foreign.describe()));
-        }
+    if !off {
+        off_the_air(host.as_ref(), account, plan, &kept, made, done)?;
     }
 
     // last: the route in the proxy

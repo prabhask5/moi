@@ -239,7 +239,9 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             .filter_map(|port| {
                 // the container that lends its network lists its guests' ports as its own without
                 // saying so: only what it is known to serve itself counts against a guest
-                let says = |o: &Value| o["Id"] != home["Id"] || found(o) != (None, None) || book.ports.contains_key(&name_of(o));
+                let says = |o: &Value| {
+                    o["Id"] != home["Id"] || found(o) != (None, None) || book.ports.contains_key(&name_of(o))
+                };
                 let other = together.iter().find(|o| o["Id"] != c["Id"] && says(o) && claims(o).contains(port))?;
                 Some((*port, name_of(other)))
             })

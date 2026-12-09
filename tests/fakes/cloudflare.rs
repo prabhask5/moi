@@ -52,6 +52,8 @@ pub struct State {
     pub fail: Option<String>,
     /// Another writer: right after the next write of a tunnel's rules, these replace them, once.
     pub overwrite: Option<Value>,
+    /// How many requests that `fail` matches are answered before the one that fails.
+    pub fail_after: usize,
     /// Whether a second application may be made on a domain that has one. Not known of the real API,
     /// so both are played: `false` answers a conflict.
     pub two_on_a_domain: bool,
@@ -126,6 +128,7 @@ impl FakeCloudflare {
             requests: Vec::new(),
             fail: None,
             overwrite: None,
+            fail_after: 0,
             two_on_a_domain: false,
             watch: None,
             next: 0,
@@ -247,8 +250,11 @@ impl FakeCloudflare {
         if !question
             && state.fail.as_ref().is_some_and(|prefix| format!("{method} {target}").starts_with(prefix.as_str()))
         {
-            state.fail = None;
-            return error(500, 1, "Internal error");
+            if state.fail_after == 0 {
+                state.fail = None;
+                return error(500, 1, "Internal error");
+            }
+            state.fail_after -= 1;
         }
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let segments: Vec<&str> = path.trim_start_matches("/client/v4/").split('/').collect();
