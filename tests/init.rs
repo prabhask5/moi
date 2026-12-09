@@ -309,18 +309,17 @@ fn what_init_writes_agrees_with_the_hand_written_cestmoi_configuration() {
         );
     }
     // and init says so itself when run on the configured machine
+    let before = host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     let (code, out) = {
         let mut out = Vec::new();
         let code = cli::execute(&cli::parse(&["init"]).unwrap(), host.clone(), &mut out).map_or(1, |()| 0);
         (code, String::from_utf8(out).unwrap())
     };
-    assert_eq!(
-        (code, after_overview(&out)),
-        (
-            0,
-            "/etc/moi/moi.toml exists and was not changed.\nIt covers everything `moi init` would propose for this server.\n"
-        )
-    );
+    assert_eq!(code, 0, "{out}");
+    assert!(after_overview(&out).starts_with("/etc/moi/moi.toml is there. What it holds:\n"), "{out}");
+    // nothing the machine shows is missing from the owner's file, and the file is as it was
+    assert!(!out.contains("is not checked") && !out.contains("is not enabled"), "{out}");
+    assert_eq!(host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap(), before);
 }
 
 #[test]
@@ -333,23 +332,21 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
     let (code, out) = s.moi(&["init"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap(), mine);
-    assert!(
-        after_overview(&out).starts_with(
-            "/etc/moi/moi.toml exists and was not changed.\nWhat `moi init` would propose that it does not have:\n"
-        ),
-        "{out}"
-    );
+    assert!(after_overview(&out).starts_with("/etc/moi/moi.toml is there. What it holds:\n"), "{out}");
     for line in [
-        "  checks.storage.disks: { device = \"/dev/sda\", type = \"sat\" } is not checked",
-        "  checks.storage.mounts: \"/mnt/storage\" is not checked",
-        "  [checks.services] is not enabled (containers are running here)",
-        "  [monitors.kuma] is not set up (Uptime Kuma runs here: url = \"http://172.19.0.33:3001\")",
-        "  backup.paths: \"/opt/yams\" is neither backed up nor declared fungible",
+        "  the server: checks.storage.disks: { device = \"/dev/sda\", type = \"sat\" } is not checked",
+        "  the server: checks.storage.mounts: \"/mnt/storage\" is not checked",
+        "  the server: [checks.services] is not enabled (containers are running here)",
+        "  notifications and Uptime Kuma: Uptime Kuma runs here and is not set up",
+        "  backups: backups are not switched on",
+        // nobody is at a terminal: what was not asked is said, with how to go on
+        "left open:",
+        "  no shared network is chosen: `moi init` asks which",
     ] {
         assert!(out.contains(&format!("{line}\n")), "missing {line:?} in:\n{out}");
     }
     // the configuration is the owner's and stays; the service it never had is installed for it
-    assert!(out.ends_with("moi.service installed and started (/usr/local/bin/moi daemon)\n"), "{out}");
+    assert!(out.contains("\nmoi.service installed and started (/usr/local/bin/moi daemon)\n"), "{out}");
     assert!(s.host.exists(Path::new("/etc/systemd/system/moi.service")));
     assert_eq!(s.systemctl(), ["systemctl daemon-reload", "systemctl enable --now moi.service"]);
     assert!(
@@ -899,13 +896,21 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let s = fresh("init-login");
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
-    // the first question is AdGuard Home's port, which nothing on this network shows: Enter
+    // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
+    // groups before Uptime Kuma's: the shared network (yes) and where backups go (none for now)
     s.fixture.answer("");
+    s.fixture.answer("y");
+    s.fixture.answer("no");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-kuma-pw");
     let (code, out) = s.moi_out(&["init"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(s.fixture.asked_secret(), ["Uptime Kuma password (not shown as you type): "]);
+    assert_eq!(
+        s.fixture.asked_secret(),
+        ["Uptime Kuma password (not shown as you type): "],
+        "{:#?}\n{out}",
+        s.fixture.asked()
+    );
     let config = s.config();
     assert!(config.monitors.kuma.username.as_deref() == Some("admin") && config.monitors.kuma.password.is_some());
     // the username is a setting, the password a secret
@@ -923,8 +928,11 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let s = fresh("init-bad-login");
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
-    // the first question is AdGuard Home's port, which nothing on this network shows: Enter
+    // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
+    // groups before Uptime Kuma's: the shared network (yes) and where backups go (none for now)
     s.fixture.answer("");
+    s.fixture.answer("y");
+    s.fixture.answer("no");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-wrong");
     let (code, out) = s.moi_out(&["init"]);

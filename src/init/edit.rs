@@ -103,7 +103,17 @@ pub fn set(text: &str, section: &str, key: &str, value: &str) -> String {
     });
     match commented {
         Some(i) => out[i] = line,
-        None => out.insert(header + 1, line),
+        None => {
+            // after what the section holds, before the blank lines and comments that lead to the next one
+            let last = (header..end)
+                .rev()
+                .find(|&i| {
+                    let rest = lines[i].trim();
+                    !rest.is_empty() && !rest.starts_with('#')
+                })
+                .unwrap_or(header);
+            out.insert(last + 1, line);
+        }
     }
     joined(&out)
 }
@@ -200,11 +210,14 @@ mod tests {
     }
 
     #[test]
-    fn a_commented_line_becomes_the_live_one_and_a_new_key_goes_under_the_header() {
+    fn a_commented_line_becomes_the_live_one_and_a_new_key_goes_after_the_sections_last() {
         let out = set(TEXT, "network", "shared", "\"proxy\"");
         assert!(out.contains("[network]\nshared = \"proxy\"\nconnect = ["), "{out}");
         let out = set(TEXT, "server", "timezone", "\"Etc/UTC\"");
-        assert!(out.contains("[server]\ntimezone = \"Etc/UTC\"\nname = \"a\""), "{out}");
+        assert!(out.contains("[server]\nname = \"a\"   # the name\ntimezone = \"Etc/UTC\"\n\n[network]"), "{out}");
+        // after a list over several lines, not inside it
+        let out = set(TEXT, "network", "mtu", "1400");
+        assert!(out.contains("  \"two\"\n]\nmtu = 1400\n\n# [backup]"), "{out}");
     }
 
     #[test]

@@ -1,0 +1,11 @@
+Nothing is left over on box.
+
+never offered:
+  /etc/cron.daily/logrotate: the system's: a package owns it
+  /var/lib/dpkg: in use: something in it changed in the last 90 days
+  /var/lib/moi: in use: a container, a job, a mount, a user or moi's configuration names it
+  the container whoami: a workload's: it runs
+  the container wiki: a workload's: it runs
+  the network bridge: Docker's own
+  the network host: Docker's own
+  the network none: Docker's own

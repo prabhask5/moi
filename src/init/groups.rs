@@ -224,13 +224,18 @@ impl Session<'_> {
         if self.flags.yes {
             return Reply::Default;
         }
-        if self.flags.json {
+        if self.flags.json || !self.host.at_terminal() {
             return Reply::Nobody;
         }
         match self.host.ask(prompt, WAIT) {
             Ok(Some(answer)) => Reply::Said(answer.trim().to_string()),
             _ => Reply::Nobody,
         }
+    }
+
+    /// Somebody answers: the owner at a terminal, or `--yes` with the defaults.
+    pub fn answered(&self) -> bool {
+        self.flags.yes || (!self.flags.json && self.host.at_terminal())
     }
 
     /// A question with yes or no for an answer; `None` when nobody is there.
@@ -316,6 +321,13 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let loaded = s.loaded()?;
     let additions = super::additions(s.found, &loaded.config);
     if additions.is_empty() {
+        return Ok(());
+    }
+    if !s.answered() {
+        s.leave_open(format!(
+            "{} of this server are not in moi.toml: `moi init` at a terminal shows them and asks",
+            super::count(additions.len(), "thing", "things")
+        ));
         return Ok(());
     }
     s.say("This server has, and moi.toml does not:");
@@ -534,6 +546,11 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     if (loaded.config.backup.enabled && !s.change) || s.found.backup_paths.is_empty() {
         return Ok(());
     }
+    if s.flags.backup_dir.is_none() && (s.flags.yes || !s.answered()) {
+        // where archives go has no default that is right on any server
+        s.leave_open("backups are not switched on: `moi init --backup-dir <directory>`, or `moi init` at a terminal");
+        return Ok(());
+    }
     let proposed = loaded.config.backup.local_dir.clone().unwrap_or_else(|| super::backup_dir(s.found));
     s.say("What makes this server this server, to be kept every night:");
     for path in &s.found.backup_paths {
@@ -613,8 +630,16 @@ fn monitors_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let url = match (&kuma.url, &s.found.kuma_url) {
         (Some(url), _) if kuma.enabled => url.clone(),
         (_, Some(url)) => {
-            s.set("monitors.kuma", "url", &quoted(url))?;
-            url.clone()
+            let url = url.clone();
+            match s.yes_no(&format!("Uptime Kuma runs here ({url}). May moi make its monitors there?"), true) {
+                Some(true) => s.set("monitors.kuma", "url", &quoted(&url))?,
+                Some(false) => return Ok(()),
+                None => {
+                    s.leave_open("Uptime Kuma runs here and is not set up: `moi init` at a terminal asks");
+                    return Ok(());
+                }
+            }
+            url
         }
         _ => return Ok(()),
     };
@@ -691,7 +716,9 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 db.set_setting(LOGIN_DECLINED, "1");
             }
         }
-        None => {}
+        None => s.leave_open(
+            "whether moi's screen is shown at login: `moi init --login-screen`, or `moi init` at a terminal",
+        ),
     }
     Ok(())
 }
