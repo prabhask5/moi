@@ -1,0 +1,21 @@
+moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
+  ok      token        the API token may do what moi needs in example.com
+  change  tunnel       create the tunnel moi-myserver, this server's own, beside whatever else the account has
+  change  connector    the tunnel's secret in /etc/moi/tunnel-token (root only); moi-tunnel.service: a host service, started at boot, under a user of its own; then wait for its connection to Cloudflare
+  change  access       the Access application "ssh.example.com (moi)" in front of the name, before anything leads to it; the policy "Only me (moi)"; sshd trusts its short-lived certificates (/etc/ssh/sshd_config.d/00-moi-access.conf; sshd is reloaded, open sessions stay): only owner@example.com signs in, by a one-time PIN sent there, for a month; https://ssh.example.com/ opens a terminal in the browser
+  change  rule         moi-myserver: ssh.example.com → ssh://localhost:22 (exact names before wildcards, the catch-all last; every other rule stays)
+  change  dns          a proxied CNAME ssh.example.com → moi-myserver, last: the name leads nowhere before the sign-in stands
+  ok      sshd         public keys only, no root login with a password
+  note    verify       afterwards: the tunnel is asked for https://ssh.example.com/ from outside
+  change  records      write [ssh] to moi.toml; snapshot, CONTEXT.md, the `ssh` check
+  done   tunnel moi-myserver created
+  done   moi-tunnel.service started with 4 edge connections
+  done   policy "Only me (moi)": owner@example.com
+  done   Access application "ssh.example.com (moi)" in front of the name
+  done   rule ssh.example.com → ssh://localhost:22
+  done   CNAME ssh.example.com → moi-myserver
+  done   [ssh] written to /etc/moi/moi.toml
+  done   a terminal in the browser: https://ssh.example.com/ (sign in with the one-time PIN; a short-lived certificate logs you in)
+snapshot and CONTEXT.md updated
+  ✓ an SSH server answers at https://ssh.example.com/ (0 ms)
+next: `moi ssh connect` prints the command for your computers

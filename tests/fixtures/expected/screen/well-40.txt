@@ -23,6 +23,7 @@
   ● drill       Dec 6 12:51, restored
   ● last boot   25 of 25 checks
   ○ devbox      asleep
+  ● tunnel      ok
   ? ups         not checked yet
 
   lately
