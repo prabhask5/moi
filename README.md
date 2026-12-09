@@ -12,7 +12,7 @@ It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted
 - **Context for AI** — `CONTEXT.md` describes the server as it is (secrets redacted) with rules for making safe, reproducible changes; Claude Code on the server reads it automatically.
 - **Audit** — what isn't backed up, what a rebuild wouldn't restore, what wouldn't survive a reboot, what data sits on the wrong disk.
 - **Health checks** — resources, storage (incl. SMART: counters that rise against each disk's baseline, scheduled self-tests, sleeping disks left asleep), containers/swarm services, HTTP and database checks, edge/public probes, firewall rules, self-healing actions; results pushed to Uptime Kuma.
-- **Uptime Kuma sync** — adopts the monitors you already have (same push tokens, same history), creates only what's missing, never duplicates.
+- **Uptime Kuma sync** — makes a monitor for every check, container and backup, keeps its own monitors right and removes them when their target is gone; a monitor you made is touched only after it asked you.
 - **Backups** — dumps every database, backs up configs and app state (never fungible data like media libraries) locally and off-site with restic, with a Cloudflare R2 free-tier guard.
 - **Put down** — `moi pull` + `moi restore` rebuild the server on new hardware phase by phase, databases first, then `moi verify` after a guided reboot.
 
@@ -43,7 +43,8 @@ sudo moi init
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
 | `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
-| `moi monitors sync [--dry-run] [--prune-orphans]` | Uptime Kuma: adopt, create; name the monitors whose target is gone and, with `--prune-orphans`, delete them after asking (a copy of each is kept) |
+| `moi monitors sync [--dry-run]` | Uptime Kuma: make moi's monitors, put them right in place, pause and delete those whose target is gone; ask about a monitor of yours that is in the way (replace it, with a copy kept, or keep it as yours) |
+| `moi monitors list` / `manual <name>` / `managed <name>` | every monitor and whose it is; take one of moi's over as yours (tag `manual`), or give one back |
 | `moi backup [--dry-run]` · `moi push` · `moi pull` | backups and the state bundle |
 | `moi restore` · `moi verify` · `moi recovery-card` | rebuild and prove it; what to keep outside the server to be able to |
 | `moi devbox up\|down\|update\|status\|doctor\|password` | set up and run a [devbox](https://github.com/prabhask5/devbox) VM (sleeps when idle, VS Code in the browser, `ssh devbox` with plain OpenSSH, the Rex app on the phone): everything devbox's own host commands do, with moi's firewall, monitors, records and rebuild. `up` installs devbox's release when the server has none (`--release`, `--no-install`), finds Traefik's network, snapshots an existing VM before changing it (`--no-snapshot`, `--keep-snapshot-schedule`) and asks for a GitHub token (not shown as you type) when it finds none; `update` installs devbox's newest release and goes back if it fails. With a Cloudflare API token (`cloudflare_api_token`, Zone → DNS → Edit) the DNS step is moi's too: `up` makes the SSH host's DNS-only record, the daemon keeps it on your public address, `down` takes it away (`[devbox] dns = "off"` leaves it to your DDNS; a record that is not moi's is only taken over with `--adopt-dns`) |
