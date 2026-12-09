@@ -285,7 +285,7 @@ fn what_init_writes_agrees_with_the_hand_written_cestmoi_configuration() {
     for path in proposed.backup_paths.iter().chain(&generated.data.fungible) {
         assert!(
             covered(path),
-            "{path} is proposed by init and neither backed up nor declared fungible in examples/cestmoi.toml"
+            "{path} is proposed by init and neither backed up nor declared fungible in the fixture's moi.toml"
         );
     }
     // and init says so itself when run on the configured machine

@@ -57,8 +57,8 @@ fn reference_example_parses_back_to_the_same_config() {
 }
 
 #[test]
-fn minimal_and_cestmoi_examples_validate_and_leak_nothing() {
-    for name in ["minimal.toml", "cestmoi.toml"] {
+fn minimal_and_homelab_examples_validate_and_leak_nothing() {
+    for name in ["minimal.toml", "homelab.toml"] {
         let text = std::fs::read_to_string(example(name)).unwrap();
         let host = common::minimal_rw(&format!("examples-{name}"));
         common::write_config(&host, &text, Some(&fake_secrets(&text)));
@@ -71,15 +71,15 @@ fn minimal_and_cestmoi_examples_validate_and_leak_nothing() {
 }
 
 #[test]
-fn cestmoi_example_holds_the_first_deployment() {
-    let text = std::fs::read_to_string(example("cestmoi.toml")).unwrap();
-    let host = common::minimal_rw("examples-cestmoi-values");
+fn the_homelab_example_uses_every_large_section() {
+    let text = std::fs::read_to_string(example("homelab.toml")).unwrap();
+    let host = common::minimal_rw("examples-homelab-values");
     common::write_config(&host, &text, Some(&fake_secrets(&text)));
     let c = config::load(host.as_ref(), &paths()).unwrap().config;
-    assert_eq!(c.server.name, "cestmoi");
-    assert_eq!(c.checks.services.http.len(), 17);
-    assert_eq!(c.checks.services.exec.len(), 4);
-    assert_eq!(c.checks.edge.public_urls.list().len(), 7);
+    assert_eq!(c.server.name, "atlas");
+    assert_eq!(c.checks.services.http.len(), 9);
+    assert_eq!(c.checks.services.exec.len(), 3);
+    assert_eq!(c.checks.edge.public_urls.list().len(), 4);
     assert_eq!(c.heal.len(), 3);
     assert!(c.firewall.manage && c.backup.enabled && c.backup.offsite.enabled && c.backup.offsite.r2_guard.enabled);
     assert_eq!(c.backup.offsite.env.len(), 2);

@@ -1,7 +1,8 @@
-# moi.toml for cestmoi — the first real deployment (redacted: domains -> example.com, all secrets are secret: refs).
+# moi.toml of an invented homelab, "atlas": media, documents, photos and a few databases behind Dokploy's Traefik,
+# with a second disk, a VPN container and off-site backups. Every secret is a secret: reference.
 
 [server]
-name = "cestmoi"
+name = "atlas"
 
 [capture]
 data_roots = ["/opt", "/mnt/storage", "/home"]
@@ -9,10 +10,10 @@ etc_exclude = ["/etc/dokploy/applications", "/etc/dokploy/logs", "/etc/dokploy/c
 
 [data]
 fungible = ["/mnt/storage/media", "/var/lib/incus"]
-fungible_reason = { "/mnt/storage/media" = "media library — temporary, re-downloadable", "/var/lib/incus" = "devbox VM — rebuilt from github.com/prabhask5/dotfiles" }
+fungible_reason = { "/mnt/storage/media" = "media library — temporary, re-downloadable", "/var/lib/incus" = "devbox VM — rebuilt by `moi devbox up`" }
 
 [context]
-copies = ["/home/prabhas/SERVER_CONTEXT.md"]
+copies = ["/home/alex/SERVER_CONTEXT.md"]
 claude_pointer = true
 
 [context.share]                    # `moi context share` -> expiring link to paste into AI chats
@@ -43,79 +44,67 @@ disks = [
 
 [checks.services]
 timeout = "4m"          # the VPN heal waits up to 2 minutes for Gluetun
-network = "homelab"
+network = "apps"
 ignore = []
 http = [
   # Media
   { name = "jellyfin", target = "jellyfin", path = "8096/health" },
-  { name = "seerr", target = "seerr", path = "5055/api/v1/status" },
   { name = "sonarr", target = "sonarr", path = "8989/api/v3/health", api_key = "secret:sonarr_key", trouble = '"error"' },
-  { name = "radarr", target = "radarr", path = "7878/api/v3/health", api_key = "secret:radarr_key", trouble = '"error"' },
-  { name = "prowlarr", target = "prowlarr", path = "9696/api/v1/health", api_key = "secret:prowlarr_key", trouble = '"error"' },
-  { name = "bazarr", target = "bazarr", path = "6767/" },
-  # Downloaders (inside Gluetun's network)
-  { name = "qbittorrent", target = "gluetun", path = "8081/" },
-  { name = "sabnzbd", target = "gluetun", path = "8080/" },
+  # Behind the VPN: inside Gluetun's network
+  { name = "qbittorrent", target = "gluetun", path = "8080/" },
   { name = "gluetun-portforward", target = "gluetun", path = "8000/v1/portforward", trouble = '"port":0' },
   # Apps
-  { name = "outline", target = "outline", path = "3000/_health" },
-  { name = "bookorbit", target = "bookorbit", path = "3000/api/v1/health" },
-  { name = "supabase", target = "supabase-envoy", path = "8000/auth/v1/health" },
-  # Infrastructure
-  { name = "adguard", target = "localhost", path = "8085/" },
-  { name = "scrutiny", target = "scrutiny", path = "8080/api/health" },
-  { name = "portainer", target = "portainer", path = "9000/" },
-  { name = "homepage", target = "homepage", path = "3000/" },
-  { name = "glances", target = "glances", path = "61208/" },
+  { name = "nextcloud", target = "nextcloud", path = "80/status.php", trouble = '"maintenance":true' },
+  { name = "immich", target = "immich-server", path = "2283/api/server/ping" },
+  { name = "paperless", target = "paperless", path = "8000/" },
+  { name = "vaultwarden", target = "vaultwarden", path = "80/alive" },
+  # Infrastructure (on the host's own network)
+  { name = "adguard", target = "localhost", path = "3000/" },
 ]
 exec = [
-  { name = "outline-postgres", container = "outline-postgres", cmd = "pg_isready -q" },
-  { name = "bookorbit-db", container = "bookorbit-db", cmd = "pg_isready -q" },
-  { name = "supabase-db", container = "supabase-db", cmd = "pg_isready -q -U postgres" },
-  { name = "outline-redis", container = "outline-redis", cmd = "redis-cli ping", expect = "PONG" },
+  { name = "nextcloud-db", container = "nextcloud-db", cmd = "pg_isready -q" },
+  { name = "immich-db", container = "immich-db", cmd = "pg_isready -q -U postgres" },
+  { name = "paperless-redis", container = "paperless-redis", cmd = "redis-cli ping", expect = "PONG" },
 ]
 
 [checks.edge]
 proxy_container = "dokploy-traefik"
-lan_hosts = ["home", "dokploy.home", "jellyfin.home"]
+lan_hosts = ["dokploy.home", "jellyfin.home"]
 public_urls = [
-  "https://notes.example.com/",
-  "https://books.example.com/",
+  "https://cloud.example.com/status.php",
+  "https://photos.example.com/",
   "https://media.example.com/",
   "https://status.example.com/",
-  "https://database.example.com/auth/v1/health",
-  "https://shortless.example.com/api/health",
-  "https://compiler.example.com/healthz",
 ]
-firewall_required = ["Intra-network container traffic", "Swarm outbound Internet", "devbox: VM to Internet", "-A DOCKER-USER -j DROP"]
+firewall_required = ["-A DOCKER-USER -j DROP"]
 
 # ------------------------------------------------------------------ self-healing
 [[heal]]
-name = "traefik-homelab"
+name = "traefik-network"
 when = { docker_event = { container = "dokploy-traefik", action = "start" } }
-check = { container_on_network = { container = "dokploy-traefik", network = "homelab" } }
-action = { network_connect = { container = "dokploy-traefik", network = "homelab" } }
-report = "[traefik had lost the homelab network: reconnected; next check confirms the fix]"
-report_failed = "traefik (not on homelab network, reconnect failed)"
+check = { container_on_network = { container = "dokploy-traefik", network = "apps" } }
+action = { network_connect = { container = "dokploy-traefik", network = "apps" } }
+report = "[traefik had lost the apps network: reconnected; next check confirms the fix]"
+report_failed = "traefik (not on the apps network, reconnect failed)"
 
 [[heal]]
 name = "traefik-config-guard"
 when = { path_changed = "/etc/dokploy/traefik/traefik.yml" }
-action = { run = "/etc/moi/hooks/traefik-config-guard.py" }
+action = { run = "/etc/moi/hooks/traefik-config-guard" }
 report_stdout = true
 
 [[heal]]
 name = "vpn-stack"
-when = { failing = ["gluetun", "gluetun-portforward", "qbittorrent", "sabnzbd"] }
-action = { restart = ["gluetun"], wait_healthy = { container = "gluetun", timeout = "2m" }, then_restart = ["qbittorrent", "sabnzbd"] }
+when = { failing = ["gluetun", "gluetun-portforward", "qbittorrent"] }
+action = { restart = ["gluetun"], wait_healthy = { container = "gluetun", timeout = "2m" }, then_restart = ["qbittorrent"] }
 cooldown = "30m"
-report = "[auto-restarted gluetun + qbittorrent sabnzbd; next check confirms the fix]"
+report = "[auto-restarted gluetun + qbittorrent; next check confirms the fix]"
 report_cooldown = "[auto-restart already tried in the last 30 min, needs a look]"
 
 # ------------------------------------------------------------------ boot
 [boot]
 wait_for_mounts = ["/mnt/storage"]
-compose_up = ["/opt/services/**", "/opt/yams"]
+compose_up = ["/opt/stacks/**"]
 verify_after = "4m"
 
 # ------------------------------------------------------------------ firewall
@@ -132,12 +121,11 @@ local_dir = "/mnt/storage/backups"
 require_mount = "/mnt/storage"
 keep_local = "7d"
 max_local = "20GB"
-paths = ["/opt/services", "/opt/yams", "/opt/scripts", "/etc/dokploy", "/etc/iptables", "/etc/ssh/sshd_config.d", "/etc/systemd/system", "/etc/docker",
-         "/mnt/storage/database/db-config", "/mnt/storage/database/storage", "/mnt/storage/outline/data", "/etc/moi"]
+paths = ["/opt/stacks", "/etc/dokploy", "/etc/ssh/sshd_config.d", "/etc/systemd/system", "/etc/docker",
+         "/mnt/storage/nextcloud", "/mnt/storage/photos", "/mnt/storage/documents", "/etc/moi"]
 exclude = ["*/cache", "*/Cache", "*/transcodes", "*/logs", "*/log", "/etc/dokploy/applications", "/etc/dokploy/compose", "/etc/dokploy/logs"]
 databases = "auto"
 volumes = "auto"
-special_users = { "supabase/postgres" = "supabase_admin" }
 
 [backup.offsite]
 repository = "secret:restic_repository"
@@ -160,7 +148,7 @@ max_storage = "8GB"
 
 # ------------------------------------------------------------------ restore
 [restore]
-etc_paths = ["/etc/dokploy", "/etc/systemd/resolved.conf"]
+etc_paths = ["/etc/dokploy"]
 
 # ------------------------------------------------------------------ monitors
 [monitors.kuma]
