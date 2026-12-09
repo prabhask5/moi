@@ -1,0 +1,20 @@
+- "Quoted: group":
+    - Only A Name:
+    - 'It''s quoted':
+        href:
+        description: >-
+          A text that goes on
+          # and this is still the text, not a comment
+          over several lines.
+    - Another Name:   # nothing under it either
+- Empty: [] # waits for its first card
+- Deep:
+    - Inner:
+        - Innermost:
+            - Leaf:
+                href: "{{HOMEPAGE_VAR_LEAF_URL}}"
+                widget:
+                  type: glances
+                  url: {{HOMEPAGE_VAR_GLANCES_URL}}
+                  password: {{HOMEPAGE_VAR_GLANCES_PASSWORD}}
+                  metric: info

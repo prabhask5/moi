@@ -1,0 +1,13 @@
+# two spaces, and the cards under their group's name without more indentation
+- Media:
+  - Jellyfin:
+      icon: jellyfin.png
+      href: http://jellyfin.example.com/
+      server: my-docker
+      container: jellyfin
+  - Navidrome:
+      href: http://music.example.com/
+      siteMonitor: http://navidrome:4533/
+- Tools:
+  - Gitea:
+      href: http://git.example.com/

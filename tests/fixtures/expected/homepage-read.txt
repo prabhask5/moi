@@ -1,0 +1,78 @@
+docs-groups.yaml
+    2 /Group A/Service A href=http://localhost/
+    5 /Group A/Service B href=http://localhost/
+    8 /Group A/Service C href=http://localhost/
+   12 /Group B/Service D href=http://localhost/
+docs-nested-groups.yaml
+    2 /Group A/Service A href=http://localhost/
+    6 /Group A/Group B/Service B href=http://localhost/
+    9 /Group A/Group B/Service C href=http://localhost/
+docs-skeleton.yaml
+    6 /My First Group/My First Service href=http://localhost/
+   11 /My Second Group/My Second Service href=http://localhost/
+   16 /My Third Group/My Third Service href=http://localhost/
+docs-widgets.yaml
+    2 /Group A/Emby href=http://emby.host.or.ip/ icon=emby.png
+   13 /Group A/Sonarr href=http://sonarr.host.or.ip icon=sonarr.png siteMonitor=http://sonarr.host/
+   40 /Group B/Service B href=http://localhost/ server=other-server container=other-container
+public-flow-mappings.yaml
+    2 /Server/Processor href=http://{{HOMEPAGE_VAR_HOSTNAME}}:3000/d/homelab-command?kiosk icon=mdi-cpu-64-bit-#60a5fa
+   23 /Server/Memory href=http://{{HOMEPAGE_VAR_HOSTNAME}}:3000/d/homelab-command?kiosk icon=mdi-memory-#a78bfa
+   44 /Server/Storage href=http://{{HOMEPAGE_VAR_HOSTNAME}}:3000/d/homelab-command?kiosk icon=mdi-harddisk-#34d399
+   65 /Server/Containers href=http://{{HOMEPAGE_VAR_HOSTNAME}}:8888 icon=mdi-docker-#38bdf8
+public-mixed-indentation.yaml
+    6 /Network/unifi href=https://udmp.example.com icon=unifi.png
+   16 /Network/OPNsense href=https://fw.example.com icon=opnsense.png
+   26 /Network/Pi-Hole 1 href=http://192.0.2.5/admin icon=pi-hole.png container=pihole
+   35 /Network/Pi-Hole 2 href=http://192.0.2.9/admin icon=pi-hole.png container=pihole
+   46 /Monitoring/Uptime Kuma href=https://uptimekuma.example.com icon=uptime-kuma.png
+   56 /Infrastructure/NewStation href=https://ns.example.com:5001 icon=synology-dsm.png
+   60 /Infrastructure/Woodpecker href=https://woodpecker.example.com:5001 icon=synology-dsm.png
+   64 /Infrastructure/Portainer (NewStation) href=https://portainer-local.example.com icon=portainer.png
+   68 /Infrastructure/Portainer (Woodpecker) href=https://portainer-demo.example.com icon=portainer.png
+public-quoted-variables.yaml
+    2 /Core Systems Bento/Home Assistant href={{HOMEPAGE_VAR_HOME_ASSISTANT_PUBLIC_URL}} icon=home-assistant
+   17 /Core Systems Bento/Authentik href={{HOMEPAGE_VAR_AUTHENTIK_PUBLIC_URL}} icon=authentik.png
+   28 /Core Systems Bento/Proxmox VE href={{HOMEPAGE_VAR_PROXMOX_PUBLIC_URL}} icon=proxmox.png
+   40 /Core Systems Bento/Uptime Kuma href={{HOMEPAGE_VAR_UPTIME_KUMA_PUBLIC_URL}} icon=uptime-kuma
+   52 /Infrastructure & Network/Cloudflare Tunnel href=https://one.dash.cloudflare.com icon=cloudflared.png
+   62 /Infrastructure & Network/AdGuard Home href={{HOMEPAGE_VAR_ADGUARD_PUBLIC_URL}} icon=adguard-home.png
+   73 /Infrastructure & Network/Dockge Containers href={{HOMEPAGE_VAR_DOCKGE_PUBLIC_URL}} icon=dockge.svg
+   90 /Infrastructure & Network/NPMPlus Admin href={{HOMEPAGE_VAR_NPMPLUS_PUBLIC_URL}} icon=nginx-proxy-manager.png
+public-trailing-spaces.yaml
+    6 /Media/Jellyfin href=http://{{HOMEPAGE_VAR_SERVER_IP}}:8096 icon=sh-jellyfin container=jellyfin
+   23 /Requests & Indexers/Jellyseerr href=http://{{HOMEPAGE_VAR_SERVER_IP}}:5055 icon=sh-jellyseerr container=jellyseerr
+   33 /Requests & Indexers/Prowlarr href=http://192.0.2.10:9696 icon=sh-prowlarr container=prowlarr
+   43 /Requests & Indexers/Jackett href=http://{{HOMEPAGE_VAR_SERVER_IP}}:9117 icon=sh-jackett container=jackett
+   53 /Management/Radarr href=http://{{HOMEPAGE_VAR_SERVER_IP}}:7878 icon=sh-radarr container=radarr
+   64 /Management/Sonarr href=http://{{HOMEPAGE_VAR_SERVER_IP}}:8989 icon=sh-sonarr container=sonarr
+   75 /Management/qBittorrent href=http://{{HOMEPAGE_VAR_SERVER_IP}}:8080 icon=sh-qbittorrent container=qbittorrent
+public-unquoted-variables.yaml
+    3 /Calendar/Unraid href=https://mercury.{{HOMEPAGE_VAR_DOMAIN_NAME}}/ siteMonitor=https://mercury.{{HOMEPAGE_VAR_DOMAIN_NAME}}/
+   14 /Calendar/UrBackup href=https://urbackupui.{{HOMEPAGE_VAR_DOMAIN_NAME}}/ server=my-docker container=urbackup
+   26 /Calendar/Docker
+   44 /Calendar/Tailscale href=https://login.tailscale.com/admin/machines
+   54 /Management/Radarr href=https://radarr.{{HOMEPAGE_VAR_DOMAIN_NAME}}/ server=my-docker container=radarr
+   63 /Management/Sonarr href=https://sonarr.{{HOMEPAGE_VAR_DOMAIN_NAME}}/ server=my-docker container=sonarr
+   72 /Management/Bazarr href=https://bazarr.{{HOMEPAGE_VAR_DOMAIN_NAME}}/ server=my-docker container=bazarr
+   81 /Management/Overseerr href=https://request.{{HOMEPAGE_VAR_DOMAIN_NAME}}/ server=my-docker container=overseerr
+trap-comments-and-twins.yaml
+    9 /Backups/Restic href=http://backup-a.example.com/
+   17 /Backups/Restic href=http://backup-b.example.com/
+   23 /Backups/Offsite href=https://offsite.example.com/it's
+trap-no-end-of-last-line.yaml
+    2 /Apps/Paperless href=http://paper.example.com/ server=my-docker container=paperless
+    6 /Apps/Wiki href=http://wiki.example.com/
+trap-only-names.yaml
+    2 /Quoted: group/Only A Name
+    3 /Quoted: group/It's quoted
+    9 /Quoted: group/Another Name
+   14 /Deep/Inner/Innermost/Leaf href={{HOMEPAGE_VAR_LEAF_URL}}
+trap-two-spaces.yaml
+    3 /Media/Jellyfin href=http://jellyfin.example.com/ icon=jellyfin.png server=my-docker container=jellyfin
+    8 /Media/Navidrome href=http://music.example.com/ siteMonitor=http://navidrome:4533/
+   12 /Tools/Gitea href=http://git.example.com/
+trap-windows-line-endings.yaml
+    3 /Home/Router href=http://192.0.2.1/
+    7 /Home/Printer href=http://192.0.2.9/
+   12 /Away/Mail href=https://mail.example.com/

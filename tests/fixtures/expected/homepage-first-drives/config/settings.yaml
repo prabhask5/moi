@@ -1,0 +1,19 @@
+# Written by moi for a new Homepage. From here on it is yours to edit.
+title: "box: the #1"
+theme: dark
+color: slate
+background:
+  image: /images/background.svg
+  blur: sm
+headerStyle: clean
+statusStyle: dot
+maxGroupColumns: 5
+hideVersion: true
+disableUpdateCheck: true
+layout:
+  Services:
+    style: row
+    columns: 5
+  "box: the #1":
+    style: row
+    columns: 5
