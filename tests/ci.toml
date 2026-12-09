@@ -64,7 +64,7 @@ run = "scripts/budgets.sh"
 [[stage]]
 name = "restore-e2e"
 on = ["nightly"]
-paths = ["tests/e2e/**", "Cargo.toml", "src/restore.rs", "src/restore/**"]
+paths = ["tests/e2e/**", "Cargo.toml", "src/restore.rs", "src/restore/**", "src/cloudflare/**", "src/pinned.rs"]
 retry = 0
 timeout = 60
 setup = ["rust", "zig"]
@@ -96,7 +96,7 @@ run = [
 [[stage]]
 name = "ssh-client"
 on = ["nightly"]
-paths = ["tests/e2e/ssh-client-test.sh", "tests/e2e/ws-bridge.py", "src/ssh.rs", "src/ssh/**"]
+paths = ["tests/e2e/ssh-client-test.sh", "tests/e2e/ws-bridge.py", "tests/e2e/fake-cloudflare.py", "src/ssh.rs", "src/net.rs", "src/cloudflare/**"]
 retry = 0
 timeout = 30
 run = ["cargo build --release", "tests/e2e/ssh-client-test.sh target/release/moi"]

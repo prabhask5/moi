@@ -7,32 +7,24 @@
     }
   ],
   "connector": {
-    "drop_in": "/etc/systemd/system/cloudflared.service.d/moi.conf",
     "metrics": "127.0.0.1:20241",
-    "unit": "/etc/systemd/system/cloudflared.service",
-    "version": "cloudflared version 2026.10.0"
+    "unit": "/etc/systemd/system/moi-tunnel.service",
+    "version": "2026.12.0"
   },
-  "dns": "CNAME ssh.example.com → FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com",
   "hostname": "ssh.example.com",
-  "ingress": [
-    {
-      "hostname": "ssh.example.com",
-      "service": "ssh://localhost:22"
-    },
-    {
-      "hostname": null,
-      "service": "http_status:404"
-    }
-  ],
-  "provider": "cloudflare",
+  "route": {
+    "access_application": "FAKEapp-0011",
+    "dns_record": "FAKErecord0012",
+    "service": "ssh://localhost:22"
+  },
   "sshd": {
     "passwordauthentication": "no",
     "permitrootlogin": "no"
   },
   "tunnel": {
     "account": "FAKEaccount0000000000000000000001",
-    "found_in": "[ssh] tunnel_token",
-    "id": "FAKEtunn-0000-4000-8000-000000000001"
+    "id": "FAKEtunn-moi-0007",
+    "name": "moi-cestmoi"
   },
   "user": "prabhas"
 }

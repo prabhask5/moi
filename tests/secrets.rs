@@ -339,20 +339,22 @@ secret_access_key = \"secret:a9\"
 url = \"http://127.0.0.1:3001\"
 username = \"secret:b1\"
 password = \"secret:b2\"
-[ssh]
-hostname = \"ssh.example.com\"
+[cloudflare]
+domain = \"example.com\"
 api_token = \"secret:b3\"
-tunnel_token = \"secret:b4\"
 ";
     common::write_config(&host, config, Some("[secrets]\n"));
     let (_, out) = moi(&host, &["secret", "list"]);
     let keys: Vec<&str> =
         out.lines().filter_map(|l| l.split("used by ").nth(1)).map(|k| k.split(" —").next().unwrap()).collect();
-    assert_eq!(keys.len(), 13, "{out}");
+    assert_eq!(keys.len(), 12, "{out}");
     for key in keys {
         let howto = cestmoi::secret::howto(key).unwrap_or_else(|| panic!("{key}: no word on where to get it"));
         assert!(
-            howto.contains("dashboard") || howto.contains("recovery card") || howto.contains("Uptime Kuma"),
+            howto.contains("dashboard")
+                || howto.contains("recovery card")
+                || howto.contains("Uptime Kuma")
+                || howto.contains("Cloudflare's \"Create Token\" page"),
             "{key}: {howto}"
         );
     }

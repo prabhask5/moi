@@ -201,6 +201,9 @@
         "writable": []
       }
     },
+    "cloudflare": {
+      "metrics": "127.0.0.1:20241"
+    },
     "context": {
       "claude_pointer": true,
       "copies": [],
@@ -258,9 +261,7 @@
     "ssh": {
       "browser": true,
       "enabled": false,
-      "keys_only": true,
-      "metrics": "127.0.0.1:20241",
-      "provider": "cloudflare"
+      "keys_only": true
     },
     "state": {
       "dir": "/var/lib/moi"

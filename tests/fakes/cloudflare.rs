@@ -1,7 +1,8 @@
-//! A fake Cloudflare API for `FixtureHost`: tunnels with their remote configuration, zones and DNS
-//! records, and a token with or without each of the two permissions `moi ssh` needs. Everything a
-//! test wants to assert afterwards is in its state: what the tunnel's ingress is now, which records
-//! exist, every request in order.
+//! A fake Cloudflare API for `FixtureHost`: an account with zones and DNS records, tunnels with their
+//! remote configuration and connectors, a Zero Trust organisation with Access applications, reusable
+//! policies and sign-in methods, and a token that has or lacks each permission. As the real API does,
+//! Access answers a token without its permission an **empty list**, and refuses its writes. Everything
+//! a test wants to assert afterwards is in its state; every request is kept in order.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::{Arc, Mutex};
@@ -10,70 +11,63 @@ use cestmoi::host::{FixtureHost, HttpHandler};
 use serde_json::{Value, json};
 
 pub const ACCOUNT: &str = "FAKEaccount0000000000000000000001";
-pub const TUNNEL: &str = "FAKEtunn-0000-4000-8000-000000000001";
 pub const API_TOKEN: &str = "FAKEcloudflareapitoken0000000000000000";
 pub const ZONE: &str = "FAKEzone000000000000000000000001";
+
+/// A tunnel of the account.
+#[derive(Debug, Clone)]
+pub struct Tunnel {
+    pub id: String,
+    pub name: String,
+    /// `cloudflare` (its rules are kept here) or `local`.
+    pub config_src: String,
+    pub config: Value,
+    pub deleted: bool,
+    /// What `…/connections` lists: the connectors that serve it now.
+    pub connectors: Vec<Value>,
+}
 
 #[derive(Debug)]
 pub struct State {
     /// The token that is accepted.
     pub token: String,
-    /// Account → Cloudflare Tunnel → Edit.
-    pub may_edit_tunnels: bool,
-    /// Zone → DNS → Edit.
+    /// The permissions the token lacks: `zone`, `dns`, `tunnel`, `access`, `access_org`, `r2`, `analytics`.
+    pub lacks: Vec<&'static str>,
+    /// `false`: everything under `/zones` is refused.
     pub may_edit_dns: bool,
-    pub tunnel_exists: bool,
-    /// The tunnel's remote configuration (`ingress` among it).
-    pub config: Value,
     /// Zone names this account has (all under the id [`ZONE`]).
     pub zones: Vec<String>,
     pub records: Vec<Value>,
-    /// `METHOD /path?query`, in order.
-    pub requests: Vec<String>,
-    next_record: u32,
-    /// Tunnels created through the API: id, name, remote configuration, deleted.
-    pub created: Vec<(String, String, Value, bool)>,
-    /// Account → Access: Apps and Policies → Edit.
-    pub may_edit_access: bool,
-    /// Access applications, as Cloudflare describes them.
+    pub tunnels: Vec<Tunnel>,
+    /// The account has a Zero Trust organisation.
+    pub organisation: bool,
     pub apps: Vec<Value>,
+    pub policies: Vec<Value>,
+    pub sign_ins: Vec<Value>,
     /// Certificate authorities: application id and public key.
     pub cas: Vec<(String, String)>,
-    next_app: u32,
+    /// `METHOD /path?query`, in order.
+    pub requests: Vec<String>,
+    /// The next request that starts like this is answered with a 500, once.
+    pub fail: Option<String>,
+    /// Another writer: right after the next write of a tunnel's rules, these replace them, once.
+    pub overwrite: Option<Value>,
+    next: u32,
+}
+
+impl State {
+    fn id(&mut self, kind: &str) -> String {
+        self.next += 1;
+        format!("FAKE{kind}{:04}", self.next)
+    }
+
+    fn lacks(&self, permission: &str) -> bool {
+        self.lacks.contains(&permission)
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct FakeCloudflare(Arc<Mutex<State>>);
-
-fn base64(data: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in data.chunks(3) {
-        let n = u32::from(chunk[0]) << 16
-            | u32::from(*chunk.get(1).unwrap_or(&0)) << 8
-            | u32::from(*chunk.get(2).unwrap_or(&0));
-        for i in 0..4 {
-            out.push(if i <= chunk.len() { char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]) } else { '=' });
-        }
-    }
-    out
-}
-
-/// A connector token for the fake tunnel, made the way Cloudflare makes them: base64 of `{a, t, s}`.
-/// Built at run time so that no token-shaped string is committed.
-pub fn tunnel_token() -> String {
-    base64(json!({ "a": ACCOUNT, "t": TUNNEL, "s": "FAKEtunnelsecret" }).to_string().as_bytes())
-}
-
-/// The connector token of a tunnel the fake created.
-pub fn token_of(tunnel: &str) -> String {
-    base64(json!({ "a": ACCOUNT, "t": tunnel, "s": "FAKEtunnelsecret" }).to_string().as_bytes())
-}
-
-/// A token of some other tunnel.
-pub fn other_tunnel_token() -> String {
-    base64(json!({ "a": ACCOUNT, "t": "FAKEtunn-other", "s": "FAKEtunnelsecret" }).to_string().as_bytes())
-}
 
 fn respond(status: u16, body: &Value) -> Vec<u8> {
     let body = body.to_string();
@@ -89,24 +83,34 @@ fn error(status: u16, code: u32, message: &str) -> Vec<u8> {
     respond(status, &json!({ "success": false, "errors": [{ "code": code, "message": message }], "result": null }))
 }
 
+fn refused() -> Vec<u8> {
+    error(403, 10000, "Authentication error")
+}
+
+fn invalid() -> Vec<u8> {
+    error(400, 9005, "Bad request: a required field is missing")
+}
+
 impl FakeCloudflare {
-    /// An account with one tunnel (catch-all rule only), the zone `example.com` and no records.
+    /// An account with the zone `example.com`, a Zero Trust organisation with the one-time PIN on, and
+    /// nothing else: no records, no tunnels, no applications. The token may do everything.
     pub fn new() -> Self {
         Self(Arc::new(Mutex::new(State {
             token: API_TOKEN.to_string(),
-            may_edit_tunnels: true,
+            lacks: Vec::new(),
             may_edit_dns: true,
-            tunnel_exists: true,
-            config: json!({ "ingress": [{ "service": "http_status:404" }], "warp-routing": { "enabled": false } }),
             zones: vec!["example.com".to_string()],
             records: Vec::new(),
-            requests: Vec::new(),
-            next_record: 1,
-            created: Vec::new(),
-            may_edit_access: true,
+            tunnels: Vec::new(),
+            organisation: true,
             apps: Vec::new(),
+            policies: Vec::new(),
+            sign_ins: vec![json!({ "id": "FAKEpin", "name": "One-time PIN", "type": "onetimepin", "config": {} })],
             cas: Vec::new(),
-            next_app: 1,
+            requests: Vec::new(),
+            fail: None,
+            overwrite: None,
+            next: 0,
         })))
     }
 
@@ -121,37 +125,35 @@ impl FakeCloudflare {
         self.0.lock().unwrap()
     }
 
-    pub fn ingress(&self) -> Vec<Value> {
-        self.state().config["ingress"].as_array().cloned().unwrap_or_default()
-    }
-
-    pub fn set_ingress(&self, rules: Value) {
-        self.state().config["ingress"] = rules;
-    }
-
-    /// The tunnels created through the API that are not deleted: id and ingress.
-    pub fn created(&self) -> Vec<(String, Vec<Value>)> {
-        let state = self.state();
-        state
-            .created
-            .iter()
-            .filter(|t| !t.3)
-            .map(|t| (t.0.clone(), t.2["ingress"].as_array().cloned().unwrap_or_default()))
-            .collect()
-    }
-
-    pub fn add_record(&self, kind: &str, name: &str, content: &str) {
+    /// A tunnel somebody else made, with these rules; returns its id.
+    pub fn add_tunnel(&self, name: &str, config_src: &str, ingress: Value) -> String {
         let mut state = self.state();
-        let id = format!("FAKErecord{:04}", state.next_record);
-        state.next_record += 1;
-        state.records.push(json!({ "id": id, "type": kind, "name": name, "content": content, "proxied": true }));
+        let id = state.id("tunn-");
+        state.tunnels.push(Tunnel {
+            id: id.clone(),
+            name: name.to_string(),
+            config_src: config_src.to_string(),
+            config: json!({ "ingress": ingress, "warp-routing": { "enabled": false } }),
+            deleted: false,
+            connectors: Vec::new(),
+        });
+        id
+    }
+
+    /// The tunnel of this name that is not deleted.
+    pub fn tunnel(&self, name: &str) -> Option<Tunnel> {
+        self.state().tunnels.iter().find(|t| t.name == name && !t.deleted).cloned()
+    }
+
+    /// The rules of the tunnel of this name.
+    pub fn rules(&self, name: &str) -> Vec<Value> {
+        self.tunnel(name).and_then(|t| t.config["ingress"].as_array().cloned()).unwrap_or_default()
     }
 
     /// A record as given (with an id added); returns the id.
     pub fn add(&self, mut record: Value) -> String {
         let mut state = self.state();
-        let id = format!("FAKErecord{:04}", state.next_record);
-        state.next_record += 1;
+        let id = state.id("record");
         record["id"] = json!(id);
         state.records.push(record);
         id
@@ -160,38 +162,15 @@ impl FakeCloudflare {
     /// An Access application as given (with an id added); returns the id.
     pub fn add_app(&self, mut app: Value) -> String {
         let mut state = self.state();
-        let id = format!("FAKEapp-{:04}", state.next_app);
-        state.next_app += 1;
+        let id = state.id("app-");
         app["id"] = json!(id);
         state.apps.push(app);
         id
     }
 
-    /// Links to policies, as Cloudflare answers them afterwards: the whole policy, with the link's precedence.
-    fn expand(state: &State, links: &Value) -> Value {
-        let known: Vec<Value> =
-            state.apps.iter().flat_map(|a| a["policies"].as_array().cloned().unwrap_or_default()).collect();
-        Value::Array(
-            links
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|link| {
-                    let mut policy = known
-                        .iter()
-                        .find(|p| p["id"] == link["id"] && p.get("decision").is_some())
-                        .cloned()
-                        .unwrap_or_else(|| link.clone());
-                    policy["precedence"] = link["precedence"].clone();
-                    policy
-                })
-                .collect(),
-        )
-    }
-
-    /// The application with this id.
-    pub fn app(&self, id: &str) -> Option<Value> {
-        self.state().apps.iter().find(|a| a["id"] == id).cloned()
+    /// The application with this name.
+    pub fn app(&self, name: &str) -> Option<Value> {
+        self.state().apps.iter().find(|a| a["name"] == name).cloned()
     }
 
     /// The records of a name.
@@ -199,9 +178,24 @@ impl FakeCloudflare {
         self.state().records.iter().filter(|r| r["name"] == name).cloned().collect()
     }
 
-    /// Requests that change something.
+    /// Requests that change something. A write with an empty body is a question (may the token
+    /// write here?) that the API refuses either way, and the analytics query is a read: neither changes
+    /// anything and both are left out.
     pub fn changes(&self) -> Vec<String> {
-        self.state().requests.iter().filter(|r| !r.starts_with("GET ")).cloned().collect()
+        let question = |r: &String| r.starts_with("GET ") || r.ends_with(" {}") || r.ends_with("/graphql");
+        self.state().requests.iter().filter(|r| !question(r)).cloned().collect()
+    }
+
+    /// Everything the account holds that a test may compare before and after.
+    pub fn everything(&self) -> Value {
+        let state = self.state();
+        let tunnels: Vec<Value> = state
+            .tunnels
+            .iter()
+            .filter(|t| !t.deleted)
+            .map(|t| json!({ "id": t.id, "name": t.name, "config": t.config }))
+            .collect();
+        json!({ "records": state.records, "tunnels": tunnels, "apps": state.apps, "policies": state.policies, "sign_ins": state.sign_ins })
     }
 
     fn answer(&self, raw: &[u8]) -> Vec<u8> {
@@ -215,9 +209,17 @@ impl FakeCloudflare {
             .unwrap_or_default()
             .trim();
         let mut state = self.state();
-        state.requests.push(format!("{method} {target}"));
+        let sent: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        let question = method == "POST" && sent == json!({});
+        state.requests.push(format!("{method} {target}{}", if question { " {}" } else { "" }));
         if bearer != state.token {
             return error(401, 1000, "Invalid API Token");
+        }
+        if !question
+            && state.fail.as_ref().is_some_and(|prefix| format!("{method} {target}").starts_with(prefix.as_str()))
+        {
+            state.fail = None;
+            return error(500, 1, "Internal error");
         }
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let segments: Vec<&str> = path.trim_start_matches("/client/v4/").split('/').collect();
@@ -227,169 +229,57 @@ impl FakeCloudflare {
             .unwrap_or_default()
             .replace("%2A", "*")
             .replace("%2a", "*");
-        let created = |state: &State, id: &str| state.created.iter().position(|t| t.0 == id && !t.3);
+        let zone =
+            |name: &str| json!({ "id": ZONE, "name": name, "account": { "id": ACCOUNT, "name": "FAKE account" } });
         match (method, segments.as_slice()) {
-            (_, ["accounts", _, "cfd_tunnel", ..]) if !state.may_edit_tunnels => {
-                error(403, 10000, "Authentication error")
-            }
-            ("GET", ["accounts", _, "cfd_tunnel"]) => {
-                let mut found: Vec<Value> = state
-                    .created
-                    .iter()
-                    .filter(|t| !t.3 && t.1 == wanted)
-                    .map(|t| json!({ "id": t.0, "name": t.1 }))
-                    .collect();
-                if wanted == "fake" && state.tunnel_exists {
-                    found.push(json!({ "id": TUNNEL, "name": "fake" }));
-                }
-                ok(Value::Array(found))
-            }
-            ("POST", ["accounts", _, "cfd_tunnel"]) => {
-                let sent: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-                assert_eq!(sent["config_src"], "cloudflare", "a tunnel moi creates is remotely managed");
-                let id = format!("FAKEtunn-moi0-4000-8000-{:012}", state.created.len() + 1);
-                let name = sent["name"].as_str().unwrap_or_default().to_string();
-                state.created.push((id.clone(), name.clone(), Value::Null, false));
-                ok(json!({ "id": id, "name": name }))
-            }
-            (_, ["accounts", account, "cfd_tunnel", tunnel, rest @ ..])
-                if *account == ACCOUNT && created(&state, tunnel).is_some() =>
-            {
-                let at = created(&state, tunnel).unwrap();
-                match (method, rest) {
-                    ("GET", ["token"]) => ok(json!(token_of(tunnel))),
-                    ("GET", []) => ok(json!({ "id": tunnel, "name": state.created[at].1, "status": "healthy" })),
-                    ("GET", ["configurations"]) => {
-                        ok(json!({ "tunnel_id": tunnel, "version": 1, "config": state.created[at].2 }))
-                    }
-                    ("PUT", ["configurations"]) => {
-                        let sent: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-                        state.created[at].2 = sent["config"].clone();
-                        ok(json!({ "tunnel_id": tunnel, "version": 2, "config": sent["config"] }))
-                    }
-                    ("DELETE", ["connections"]) => ok(Value::Null),
-                    ("DELETE", []) => {
-                        state.created[at].3 = true;
-                        ok(json!({ "id": tunnel }))
-                    }
-                    _ => error(404, 7003, "No route for that URI"),
+            ("GET", ["user", "tokens", "verify"]) => ok(json!({ "id": "FAKEtokenid", "status": "active" })),
+            ("GET", ["accounts"]) => ok(json!([{ "id": ACCOUNT, "name": "FAKE account" }])),
+            ("POST", ["graphql"]) => {
+                if state.lacks("analytics") {
+                    respond(200, &json!({ "data": null, "errors": [{ "message": "not authorized for that account" }] }))
+                } else {
+                    respond(
+                        200,
+                        &json!({ "data": { "viewer": { "accounts": [{ "ops": [], "storage": [] }] } }, "errors": null }),
+                    )
                 }
             }
-            (_, ["accounts", account, "cfd_tunnel", tunnel, ..])
-                if *account != ACCOUNT || *tunnel != TUNNEL || !state.tunnel_exists =>
-            {
-                error(404, 1003, "Tunnel not found")
-            }
-            ("GET", ["accounts", _, "cfd_tunnel", tunnel]) => {
-                ok(json!({ "id": tunnel, "name": "fake", "status": "healthy" }))
-            }
-            ("GET", ["accounts", _, "cfd_tunnel", tunnel, "configurations"]) => {
-                ok(json!({ "tunnel_id": tunnel, "version": 1, "config": state.config }))
-            }
-            ("PUT", ["accounts", _, "cfd_tunnel", tunnel, "configurations"]) => {
-                let sent: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-                // what the real API insists on: a catch-all, and it comes last
-                let rules = sent["config"]["ingress"].as_array().cloned().unwrap_or_default();
-                if rules.last().is_none_or(|r| r.get("hostname").is_some())
-                    || rules.iter().rev().skip(1).any(|r| r.get("hostname").is_none())
-                {
-                    return error(
-                        400,
-                        1056,
-                        "The last ingress rule must match all URLs (i.e. it should not have a hostname or path filter)",
-                    );
-                }
-                state.config = sent["config"].clone();
-                ok(json!({ "tunnel_id": tunnel, "version": 2, "config": state.config }))
-            }
-            ("DELETE", ["accounts", _, "cfd_tunnel", _]) => panic!("moi tried to delete a tunnel"),
-            // as measured: a token without Access's permission is shown an empty list, and refused the rest
-            ("GET", ["accounts", _, "access", "apps"]) if !state.may_edit_access => ok(json!([])),
-            (_, ["accounts", _, "access", ..]) if !state.may_edit_access => error(403, 10000, "Authentication error"),
-            ("GET", ["accounts", _, "access", "apps"]) => ok(Value::Array(state.apps.clone())),
-            ("POST", ["accounts", _, "access", "apps"]) => {
-                let mut app: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-                assert!(app["policies"].as_array().is_some_and(|p| !p.is_empty()), "an application without policies");
-                if state.apps.iter().any(|a| a["domain"] == app["domain"]) {
-                    return error(400, 12130, "access.api.error.conflict: domain already in use");
-                }
-                app["policies"] = Self::expand(&state, &app["policies"]);
-                app["id"] = json!(format!("FAKEapp-{:04}", state.next_app));
-                state.next_app += 1;
-                state.apps.push(app.clone());
-                ok(app)
-            }
-            (_, ["accounts", _, "access", "apps", id, rest @ ..]) => {
-                let Some(at) = state.apps.iter().position(|a| a["id"] == *id) else {
-                    return error(404, 12130, "access.api.error.not_found");
-                };
-                let ca = state.cas.iter().position(|c| c.0 == *id);
-                match (method, rest) {
-                    ("GET", []) => ok(state.apps[at].clone()),
-                    ("PUT", []) => {
-                        let mut app: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-                        assert!(app.get("id").is_none(), "read-only fields sent back");
-                        assert!(
-                            app["policies"]
-                                .as_array()
-                                .is_some_and(|p| p.iter().all(|l| l.as_object().is_some_and(|o| o.len() == 2))),
-                            "policies are sent back as links"
-                        );
-                        app["id"] = json!(id);
-                        app["policies"] = Self::expand(&state, &app["policies"]);
-                        state.apps[at] = app.clone();
-                        ok(app)
-                    }
-                    ("DELETE", []) => {
-                        state.apps.remove(at);
-                        state.cas.retain(|c| c.0 != *id);
-                        ok(json!({ "id": id }))
-                    }
-                    ("GET", ["ca"]) => match ca {
-                        Some(i) => ok(json!({ "id": "FAKEca", "aud": "FAKEaud", "public_key": state.cas[i].1 })),
-                        None => error(404, 12130, "access.api.error.not_found"),
-                    },
-                    ("POST", ["ca"]) => {
-                        if ca.is_some() {
-                            return error(400, 12130, "access.api.error.conflict");
-                        }
-                        let key = format!("ecdsa-sha2-nistp256 AAAAFAKEca{id} open-ssh-ca@cloudflareaccess.org");
-                        state.cas.push(((*id).to_string(), key.clone()));
-                        ok(json!({ "id": "FAKEca", "aud": "FAKEaud", "public_key": key }))
-                    }
-                    ("DELETE", ["ca"]) => match ca {
-                        Some(i) => {
-                            state.cas.remove(i);
-                            ok(json!({ "id": "FAKEca" }))
-                        }
-                        None => error(404, 12130, "access.api.error.not_found"),
-                    },
-                    _ => error(404, 7003, "No route for that URI"),
+            ("POST", ["accounts", _, "r2", "buckets"]) => {
+                if state.lacks("r2") {
+                    refused()
+                } else {
+                    invalid()
                 }
             }
-            (_, ["zones", ..]) if !state.may_edit_dns => error(403, 10000, "Authentication error"),
-            ("GET", ["zones"]) => ok(Value::Array(
-                state.zones.iter().filter(|z| **z == wanted).map(|z| json!({ "id": ZONE, "name": z })).collect(),
-            )),
+
+            // ------------------------------------------------------------------------------------ zones and DNS
+            (_, ["zones", ..]) if !state.may_edit_dns => refused(),
+            ("GET", ["zones"]) => {
+                // a token without Zone Read sees no zone
+                let seen = state.zones.iter().filter(|z| !state.lacks("zone") && (wanted.is_empty() || **z == wanted));
+                ok(Value::Array(seen.map(|z| zone(z)).collect()))
+            }
             ("GET", ["zones", _, "dns_records"]) => {
                 ok(Value::Array(state.records.iter().filter(|r| r["name"] == wanted.as_str()).cloned().collect()))
             }
+            (_, ["zones", _, "dns_records", ..]) if state.lacks("dns") => refused(),
             ("POST", ["zones", _, "dns_records"]) => {
-                let mut record: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                let mut record = sent;
+                if record["type"].is_null() || record["name"].is_null() {
+                    return invalid();
+                }
                 if state.records.iter().any(|r| r["name"] == record["name"]) {
                     return error(400, 81053, "An A, AAAA, or CNAME record with that host already exists.");
                 }
-                record["id"] = json!(format!("FAKErecord{:04}", state.next_record));
-                state.next_record += 1;
+                record["id"] = json!(state.id("record"));
                 state.records.push(record.clone());
                 ok(record)
             }
             ("PATCH", ["zones", _, "dns_records", id]) => {
-                let change: Value = serde_json::from_str(body).unwrap_or(Value::Null);
                 let Some(record) = state.records.iter_mut().find(|r| r["id"] == *id) else {
                     return error(404, 81044, "Record does not exist.");
                 };
-                for (key, value) in change.as_object().into_iter().flatten() {
+                for (key, value) in sent.as_object().into_iter().flatten() {
                     record[key.as_str()] = value.clone();
                 }
                 ok(record.clone())
@@ -401,6 +291,179 @@ impl FakeCloudflare {
                     error(404, 81044, "Record does not exist.")
                 } else {
                     ok(json!({ "id": id }))
+                }
+            }
+
+            // ------------------------------------------------------------------------------------ tunnels
+            (_, ["accounts", _, "cfd_tunnel", ..]) if state.lacks("tunnel") => refused(),
+            ("GET", ["accounts", _, "cfd_tunnel"]) => {
+                // the name filter also finds names that only begin alike: the caller has to compare
+                let found = state.tunnels.iter().filter(|t| !t.deleted && t.name.starts_with(&wanted));
+                ok(Value::Array(
+                    found
+                        .map(|t| json!({ "id": t.id, "name": t.name, "config_src": t.config_src, "deleted_at": null }))
+                        .collect(),
+                ))
+            }
+            ("POST", ["accounts", _, "cfd_tunnel"]) => {
+                let Some(name) = sent["name"].as_str() else { return invalid() };
+                if state.tunnels.iter().any(|t| !t.deleted && t.name == name) {
+                    return error(409, 1013, "You already have a tunnel with that name");
+                }
+                assert_eq!(sent["config_src"], "cloudflare", "a tunnel moi creates is remotely managed");
+                let id = state.id("tunn-moi-");
+                state.tunnels.push(Tunnel {
+                    id: id.clone(),
+                    name: name.to_string(),
+                    config_src: "cloudflare".to_string(),
+                    config: Value::Null,
+                    deleted: false,
+                    connectors: Vec::new(),
+                });
+                ok(json!({ "id": id, "name": name }))
+            }
+            (_, ["accounts", _, "cfd_tunnel", id, rest @ ..]) => {
+                let Some(at) = state.tunnels.iter().position(|t| t.id == *id) else {
+                    return error(404, 1003, "Tunnel not found");
+                };
+                let tunnel = state.tunnels[at].clone();
+                match (method, rest) {
+                    ("GET", []) => ok(json!({
+                        "id": id, "name": tunnel.name, "config_src": tunnel.config_src, "status": "healthy",
+                        "deleted_at": if tunnel.deleted { json!("2026-12-01T00:00:00Z") } else { Value::Null },
+                    })),
+                    _ if tunnel.deleted => error(404, 1003, "Tunnel not found"),
+                    ("GET", ["token"]) => ok(json!(format!("FAKEtunnelsecret-of-{id}"))),
+                    ("GET", ["connections"]) => ok(Value::Array(tunnel.connectors)),
+                    ("DELETE", ["connections"]) => ok(Value::Null),
+                    ("GET", ["configurations"]) => {
+                        ok(json!({ "tunnel_id": id, "version": 1, "config": tunnel.config }))
+                    }
+                    ("PUT", ["configurations"]) => {
+                        // what the real API insists on: a catch-all, and it comes last
+                        let rules = sent["config"]["ingress"].as_array().cloned().unwrap_or_default();
+                        if rules.last().is_none_or(|r| r.get("hostname").is_some())
+                            || rules.iter().rev().skip(1).any(|r| r.get("hostname").is_none())
+                        {
+                            return error(
+                                400,
+                                1056,
+                                "The last ingress rule must match all URLs (i.e. it should not have a hostname or path filter)",
+                            );
+                        }
+                        state.tunnels[at].config = sent["config"].clone();
+                        if let Some(other) = state.overwrite.take() {
+                            state.tunnels[at].config = json!({ "ingress": other });
+                        }
+                        ok(json!({ "tunnel_id": id, "version": 2, "config": sent["config"] }))
+                    }
+                    ("DELETE", []) => {
+                        state.tunnels[at].deleted = true;
+                        ok(json!({ "id": id }))
+                    }
+                    _ => error(404, 7003, "No route for that URI"),
+                }
+            }
+
+            // ------------------------------------------------------------------------------------ Access
+            (_, ["accounts", _, "access", "organizations"]) if state.lacks("access_org") => refused(),
+            ("GET", ["accounts", _, "access", "organizations"]) => {
+                if state.organisation {
+                    ok(json!({ "name": "FAKE team", "auth_domain": "fake-team.cloudflareaccess.com" }))
+                } else {
+                    error(404, 9999, "access.api.error.not_found")
+                }
+            }
+            (_, ["accounts", _, "access", ..]) if !state.organisation => {
+                error(400, 9999, "access.api.error.not_enabled")
+            }
+            (_, ["accounts", _, "access", kind @ ("apps" | "policies" | "identity_providers"), rest @ ..]) => {
+                let permission = if *kind == "identity_providers" { "access_org" } else { "access" };
+                if state.lacks(permission) {
+                    // as measured: an empty list, not a refusal; the rest is refused
+                    return if method == "GET" && rest.is_empty() { ok(json!([])) } else { refused() };
+                }
+                let ca = rest.first().and_then(|id| state.cas.iter().position(|c| c.0 == *id));
+                let in_use = |state: &State, id: &str| {
+                    state.apps.iter().any(|a| a["policies"].as_array().into_iter().flatten().any(|p| p["id"] == id))
+                };
+                let prefix = match *kind {
+                    "apps" => "app-",
+                    "policies" => "policy-",
+                    _ => "signin-",
+                };
+                let new_id = if method == "POST" && rest.is_empty() { state.id(prefix) } else { String::new() };
+                let list = match *kind {
+                    "apps" => &mut state.apps,
+                    "policies" => &mut state.policies,
+                    _ => &mut state.sign_ins,
+                };
+                match (method, rest) {
+                    ("GET", []) => ok(Value::Array(list.clone())),
+                    ("POST", []) => {
+                        let mut made = sent;
+                        if made["name"].is_null() {
+                            return invalid();
+                        }
+                        if *kind == "apps" {
+                            assert!(
+                                made["policies"].as_array().is_some_and(|p| !p.is_empty()),
+                                "an application without policies"
+                            );
+                            if list.iter().any(|a| a["domain"] == made["domain"]) {
+                                return error(400, 12130, "access.api.error.conflict: domain already in use");
+                            }
+                        }
+                        if *kind == "policies" {
+                            made["reusable"] = json!(true);
+                        }
+                        made["id"] = json!(new_id);
+                        list.push(made.clone());
+                        ok(made)
+                    }
+                    (_, [id, "ca"]) if *kind == "apps" && list.iter().any(|a| a["id"] == *id) => match (method, ca) {
+                        ("GET", Some(i)) => ok(json!({ "id": "FAKEca", "public_key": state.cas[i].1 })),
+                        ("POST", None) => {
+                            let key = format!("ecdsa-sha2-nistp256 AAAAFAKEca{id} open-ssh-ca@cloudflareaccess.org");
+                            state.cas.push(((*id).to_string(), key.clone()));
+                            ok(json!({ "id": "FAKEca", "public_key": key }))
+                        }
+                        ("POST", Some(_)) => error(400, 12130, "access.api.error.conflict"),
+                        _ => error(404, 12130, "access.api.error.not_found"),
+                    },
+                    (_, [id]) => {
+                        let Some(at) = list.iter().position(|a| a["id"] == *id) else {
+                            return error(404, 12130, "access.api.error.not_found");
+                        };
+                        match method {
+                            "GET" => ok(list[at].clone()),
+                            "PUT" => {
+                                let mut put = sent;
+                                assert!(put.get("id").is_none(), "read-only fields sent back");
+                                put["id"] = json!(id);
+                                if *kind == "policies" {
+                                    put["reusable"] = json!(true);
+                                }
+                                list[at] = put.clone();
+                                ok(put)
+                            }
+                            "DELETE" => {
+                                if *kind == "policies" && in_use(&state, id) {
+                                    return error(400, 12131, "access.api.error.policy_in_use");
+                                }
+                                let list = match *kind {
+                                    "apps" => &mut state.apps,
+                                    "policies" => &mut state.policies,
+                                    _ => &mut state.sign_ins,
+                                };
+                                list.remove(at);
+                                state.cas.retain(|c| c.0 != *id);
+                                ok(json!({ "id": id }))
+                            }
+                            _ => error(404, 7003, "No route for that URI"),
+                        }
+                    }
+                    _ => error(404, 7003, "No route for that URI"),
                 }
             }
             _ => error(404, 7003, "No route for that URI"),

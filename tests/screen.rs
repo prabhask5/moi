@@ -92,6 +92,7 @@ fn atlas() -> (Facts, Live) {
             service("drill", State::Good, "restored", Some(NOW - 200_000)),
             service("last boot", State::Good, "25 of 25 checks", None),
             service("devbox", State::Resting, "asleep", None),
+            service("tunnel", State::Good, "ok", None),
             service("ups", State::Unknown, "not checked yet", None),
         ],
         lately: vec![
@@ -172,6 +173,27 @@ fn a_problem_comes_first_with_what_to_do_about_it() {
     assert!(drawn.find("jellyfin").unwrap() < drawn.find("vitals").unwrap());
     facts.problems.push(facts.problems[0].clone());
     assert!(draw::screen(&facts, &live, &Zone::utc(), at(76)).contains("I need you for 2 things."));
+}
+
+#[test]
+fn what_is_wrong_at_cloudflare_is_a_problem_that_reads_on_into_its_status() {
+    let (mut facts, live) = atlas();
+    facts.services.iter_mut().find(|s| s.name == "tunnel").unwrap().state = State::Bad;
+    facts.services.iter_mut().find(|s| s.name == "tunnel").unwrap().says = "failing".into();
+    facts.problems = vec![
+        Problem {
+            what: "ssh: SSH tunnel down: no edge connections".into(),
+            since: Some(NOW - 600),
+            command: "moi check ssh".into(),
+        },
+        Problem {
+            what: "Cloudflare: record CNAME ssh.example.com: gone (and 1 more)".into(),
+            since: Some(NOW - 7_200),
+            command: "moi cloudflare status".into(),
+        },
+    ];
+    golden("cloudflare-76.txt", &draw::screen(&facts, &live, &Zone::utc(), at(76)));
+    golden("cloudflare-40.txt", &draw::screen(&facts, &live, &Zone::utc(), at(40)));
 }
 
 #[test]
