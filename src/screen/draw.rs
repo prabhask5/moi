@@ -155,7 +155,7 @@ fn size(bytes: u64) -> String {
     }
 }
 
-fn count(n: usize, one: &str, many: &str) -> String {
+pub(super) fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
@@ -361,19 +361,11 @@ fn lately(facts: &Facts, live: &Live, zone: &Zone, width: usize) -> Vec<Line> {
 }
 
 fn waiting(facts: &Facts, width: usize) -> Vec<Line> {
-    let mut parts = Vec::new();
-    if facts.restart {
-        parts.push("a restart".to_string());
-    }
-    if let Some(n) = facts.updates {
-        parts.push(count(usize::try_from(n).unwrap_or(usize::MAX), "update", "updates"));
-    }
-    if facts.gaps > 0 {
-        parts.push(format!("{} in moi audit", count(facts.gaps, "gap", "gaps")));
-    }
-    if parts.is_empty() {
+    if facts.waiting.is_empty() {
         return Vec::new();
     }
+    let parts: Vec<String> =
+        facts.waiting.iter().map(|w| format!("{} {}", w.what, w.command).trim_end().to_string()).collect();
     wrap(&format!("waiting for you: {}", parts.join(", ")), width - 2, 3)
         .iter()
         .map(|l| Line::default().plain("  ").with(Tone::Warn, l))
