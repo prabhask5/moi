@@ -11,6 +11,7 @@ versions
 again=0
 case $manager in
   apt) apt-get update -q ;;
+  zypper) zypper --non-interactive refresh ;;
   pacman)
     # a rolling system is brought up to date as a whole before anything is installed (never
     # `pacman -Sy <package>`); a new kernel needs a boot before its modules can be loaded
@@ -38,27 +39,49 @@ case "$ID" in
     # SELinux, enforcing with the distribution's own policy
     if [ "$(selinux_here)" != enforcing ]; then
       if [ -e /root/.selinux-asked ]; then
-        echo "SELinux is not enforcing after the reboot that should have turned it on" >&2
         cat /proc/cmdline; cat /etc/selinux/config || true
-        exit 1
+        if [ "$manager" = zypper ]; then
+          # the image of openSUSE comes without SELinux; an installed Leap has it. Said, not hidden:
+          # the run goes on and its last line says that SELinux was not on
+          echo "NOT PROVEN: SELinux could not be turned on in this image of $PRETTY_NAME"
+          touch /root/.selinux-not-here
+        else
+          echo "SELinux is not enforcing after the reboot that should have turned it on" >&2
+          exit 1
+        fi
+      else
+        case $manager in
+          dnf) native selinux-policy-targeted policycoreutils policycoreutils-python-utils grubby ;;
+          # one transaction: rpm's SELinux plugin fails on the policy's own package when the package
+          # before it has just written /etc/selinux/config
+          zypper) ZYPP_SINGLE_RPMTRANS=1 zypper --non-interactive install selinux-policy-targeted policycoreutils selinux-tools ;;
+        esac
+        sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+        grep -q '^SELINUX=enforcing' /etc/selinux/config || echo 'SELINUX=enforcing' >> /etc/selinux/config
+        grep -q '^SELINUXTYPE=' /etc/selinux/config || echo 'SELINUXTYPE=targeted' >> /etc/selinux/config
+        # a kernel command line that turns it off, or (openSUSE) does not turn it on
+        if command -v grubby >/dev/null 2>&1; then
+          grubby --update-kernel ALL --remove-args "selinux=0 enforcing=0" || true
+        fi
+        if [ "$manager" = zypper ]; then
+          add="security=selinux selinux=1 enforcing=1"
+          if [ -e /etc/kernel/cmdline ]; then
+            sed -i "s/\$/ $add/" /etc/kernel/cmdline
+            sdbootutil update-all-entries 2>/dev/null || sdbootutil add-all-kernels 2>/dev/null || true
+          fi
+          if [ -e /etc/default/grub ]; then
+            sed -i "s/^GRUB_CMDLINE_LINUX_DEFAULT=\"\(.*\)\"/GRUB_CMDLINE_LINUX_DEFAULT=\"\1 $add\"/" /etc/default/grub
+            grub2-mkconfig -o /boot/grub2/grub.cfg || true
+          fi
+          command -v grubby >/dev/null 2>&1 && grubby --update-kernel ALL --args "$add" || true
+          ls /boot /boot/efi 2>/dev/null || true
+        fi
+        touch /.autorelabel /root/.selinux-asked
+        again=1
       fi
-      case $manager in
-        dnf) native selinux-policy-targeted policycoreutils policycoreutils-python-utils grubby ;;
-        zypper) native selinux-policy-targeted policycoreutils selinux-tools restorecond || native selinux-policy-targeted policycoreutils ;;
-      esac
-      sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
-      grep -q '^SELINUX=enforcing' /etc/selinux/config || echo 'SELINUX=enforcing' >> /etc/selinux/config
-      grep -q '^SELINUXTYPE=' /etc/selinux/config || echo 'SELINUXTYPE=targeted' >> /etc/selinux/config
-      # a kernel command line that turns it off, or (openSUSE) does not turn it on
-      if command -v grubby >/dev/null 2>&1; then
-        grubby --update-kernel ALL --remove-args "selinux=0 enforcing=0" || true
-        if [ "$manager" = zypper ]; then grubby --update-kernel ALL --args "security=selinux selinux=1" || true; fi
-      fi
-      touch /.autorelabel /root/.selinux-asked
-      again=1
     fi
     ;;
 esac
 if [ "$again" = 1 ]; then exit 100; fi
 systemctl enable --now sshd 2>/dev/null || systemctl enable --now ssh
-echo "prepared: $PRETTY_NAME, firewall $(firewall_here), SELinux $(selinux_here)"
+echo "prepared: $PRETTY_NAME, firewall $(firewall_here), SELinux $(selinux_here)$([ -e /root/.selinux-not-here ] && echo " (NOT PROVEN: the image has none)")"

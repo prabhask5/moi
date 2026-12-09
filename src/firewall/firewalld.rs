@@ -126,6 +126,8 @@ impl Firewalld {
 
     fn keep(&self, record: &[Opened]) -> Result<(), Error> {
         let failed = |why: String| Error::Command { line: "moi's record of what it opened".to_string(), why };
+        // before `moi init` there may be no state directory yet (`moi devbox up` on a new server)
+        self.state.ensure(self.host.as_ref()).map_err(|e| failed(e.to_string()))?;
         let db = self.state.open_db(self.host.as_ref()).map_err(|e| failed(e.to_string()))?;
         db.set_setting(RECORD, &serde_json::to_string(record).map_err(|e| failed(e.to_string()))?);
         Ok(())

@@ -12,7 +12,8 @@ set -euxo pipefail
 . /root/lib.sh
 kind=${1:-$(firewall_here)}
 
-# what is let in, in the firewall's own words
+# what is let in, in the firewall's own words (into a file: a reader that stops early would break
+# the pipe of a tool that is still writing)
 let_in() {
   case $kind in
     firewalld) firewall-cmd --list-all; firewall-cmd --permanent --list-all ;;
@@ -23,8 +24,8 @@ let_in() {
 open_now() {  # <port> <tcp|udp>: does the running firewall let it in?
   case $kind in
     firewalld) firewall-cmd --query-port "$1/$2" ;;
-    ufw) ufw status | grep -q "^$1/$2 .*ALLOW" ;;
-    file) iptables -S INPUT | grep -q -- "-p $2 .*--dport $1 .*-j ACCEPT" ;;
+    ufw) ufw status > /root/open-now.txt; grep -q "^$1/$2 .*ALLOW" /root/open-now.txt ;;
+    file) iptables -S INPUT > /root/open-now.txt; grep -q -- "-p $2 .*--dport $1 .*-j ACCEPT" /root/open-now.txt ;;
   esac
 }
 
@@ -54,15 +55,18 @@ if [ "$kind" = firewalld ]; then
   # for good and at once, without the reload that would drop Docker's rules
   firewall-cmd --permanent --query-port 9999/tcp
   zone=$(firewall-cmd --get-zone-of-interface "$(ip -o route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)" || firewall-cmd --get-default-zone)
-  moi firewall status | grep -q "zone $zone"
+  moi firewall status > /root/firewall-status.txt
+  grep -q "zone $zone" /root/firewall-status.txt
 fi
-moi firewall status | grep -q '9999'
+moi firewall status > /root/firewall-status.txt
+grep -q '9999' /root/firewall-status.txt
 containers_reach
 # again: the same, and nothing twice
 moi firewall open 9999/tcp
 # ---- one from a network only
 moi firewall open 9998/udp --from 192.0.2.0/24
-let_in | grep -q '192.0.2.0/24'
+let_in > /root/let-in.now
+grep -q '192.0.2.0/24' /root/let-in.now
 moi firewall open 9998/udp --from 192.0.2.0/24
 # ---- a port its owner had opened already is not moi's, opened or closed
 if [ "$kind" = ufw ]; then
@@ -76,7 +80,8 @@ moi firewall close 9998/udp --from 192.0.2.0/24
 if open_now 9999 tcp; then echo "9999/tcp is still open" >&2; exit 1; fi
 let_in > /root/let-in.after
 diff /root/let-in.before /root/let-in.after
-if moi firewall status | grep -q '999[89]'; then echo "moi still lists a port it closed" >&2; exit 1; fi
+moi firewall status > /root/firewall-status.txt
+if grep -q '999[89]' /root/firewall-status.txt; then echo "moi still lists a port it closed" >&2; exit 1; fi
 containers_reach
 curl -fsS http://127.0.0.1:8080/ > /dev/null
 echo "firewall ($kind): opened, closed, nothing else touched"

@@ -310,11 +310,17 @@ _moi() {
             moi__subcmd__firewall,apply)
                 cmd="moi__subcmd__firewall__subcmd__apply"
                 ;;
+            moi__subcmd__firewall,close)
+                cmd="moi__subcmd__firewall__subcmd__close"
+                ;;
             moi__subcmd__firewall,diff)
                 cmd="moi__subcmd__firewall__subcmd__diff"
                 ;;
             moi__subcmd__firewall,help)
                 cmd="moi__subcmd__firewall__subcmd__help"
+                ;;
+            moi__subcmd__firewall,open)
+                cmd="moi__subcmd__firewall__subcmd__open"
                 ;;
             moi__subcmd__firewall,status)
                 cmd="moi__subcmd__firewall__subcmd__status"
@@ -322,11 +328,17 @@ _moi() {
             moi__subcmd__firewall__subcmd__help,apply)
                 cmd="moi__subcmd__firewall__subcmd__help__subcmd__apply"
                 ;;
+            moi__subcmd__firewall__subcmd__help,close)
+                cmd="moi__subcmd__firewall__subcmd__help__subcmd__close"
+                ;;
             moi__subcmd__firewall__subcmd__help,diff)
                 cmd="moi__subcmd__firewall__subcmd__help__subcmd__diff"
                 ;;
             moi__subcmd__firewall__subcmd__help,help)
                 cmd="moi__subcmd__firewall__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__firewall__subcmd__help,open)
+                cmd="moi__subcmd__firewall__subcmd__help__subcmd__open"
                 ;;
             moi__subcmd__firewall__subcmd__help,status)
                 cmd="moi__subcmd__firewall__subcmd__help__subcmd__status"
@@ -484,8 +496,14 @@ _moi() {
             moi__subcmd__help__subcmd__firewall,apply)
                 cmd="moi__subcmd__help__subcmd__firewall__subcmd__apply"
                 ;;
+            moi__subcmd__help__subcmd__firewall,close)
+                cmd="moi__subcmd__help__subcmd__firewall__subcmd__close"
+                ;;
             moi__subcmd__help__subcmd__firewall,diff)
                 cmd="moi__subcmd__help__subcmd__firewall__subcmd__diff"
+                ;;
+            moi__subcmd__help__subcmd__firewall,open)
+                cmd="moi__subcmd__help__subcmd__firewall__subcmd__open"
                 ;;
             moi__subcmd__help__subcmd__firewall,status)
                 cmd="moi__subcmd__help__subcmd__firewall__subcmd__status"
@@ -2152,7 +2170,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__firewall)
-            opts="-q -h -V --config --secrets --json --quiet --help --version apply diff status help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version apply diff status open close help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2195,6 +2213,32 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__firewall__subcmd__close)
+            opts="-q -h -V --from --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --from)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__firewall__subcmd__diff)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -2218,7 +2262,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__firewall__subcmd__help)
-            opts="apply diff status help"
+            opts="apply diff status open close help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2232,6 +2276,20 @@ _moi() {
             return 0
             ;;
         moi__subcmd__firewall__subcmd__help__subcmd__apply)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__firewall__subcmd__help__subcmd__close)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2273,6 +2331,20 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__firewall__subcmd__help__subcmd__open)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__firewall__subcmd__help__subcmd__status)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
@@ -2280,6 +2352,32 @@ _moi() {
                 return 0
             fi
             case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__firewall__subcmd__open)
+            opts="-q -h -V --from --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --from)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2772,7 +2870,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__firewall)
-            opts="apply diff status"
+            opts="apply diff status open close"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2799,7 +2897,35 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__help__subcmd__firewall__subcmd__close)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__help__subcmd__firewall__subcmd__diff)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__firewall__subcmd__open)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )

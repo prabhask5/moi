@@ -333,3 +333,40 @@ fn a_firewall_rule_for_a_bridge_that_is_gone_is_stale() {
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("✗ firewall rules name bridges that exist: br-1c1c1c1c1c1c\n"), "{out}");
 }
+
+#[test]
+fn on_another_system_the_machine_is_held_to_what_came_back_and_not_to_the_old_systems_own_services() {
+    let server = server("verify-other-system");
+    assert_eq!(server.moi(&["snapshot", "--quiet"]).0, 0);
+    let state = StateDir::new("/var/lib/moi");
+    let all = Expect::from_state(server.host.as_ref(), &state);
+    let fedora = cestmoi::system::System {
+        family: Some(cestmoi::system::Family::RedHat),
+        ..cestmoi::system::detect(server.host.as_ref())
+    };
+    // this machine has sshd and crond under their names here
+    for unit in ["sshd.service", "crond.service"] {
+        server.host.create_dir_all(Path::new("/usr/lib/systemd/system"), 0o755).unwrap();
+        server.host.write(&Path::new("/usr/lib/systemd/system").join(unit), b"", 0o644).unwrap();
+    }
+    let kept = all.clone().on_another_system(server.host.as_ref(), &state, &fedora);
+    // what comes back is still owed, all of it
+    assert_eq!((&kept.containers, &kept.services, &kept.cron), (&all.containers, &all.services, &all.cron));
+    // the owner's own units stay; the old system's own are its packages', which were not installed
+    assert!(all.units.iter().any(|unit| unit == "chrony.service"), "{:?}", all.units);
+    assert!(!kept.units.iter().any(|unit| unit == "chrony.service"), "{:?}", kept.units);
+    assert!(kept.units.iter().any(|unit| unit == "traefik-homelab.service"), "{:?}", kept.units);
+    assert!(kept.units.contains(&"docker.service".to_string()));
+    // cron is `crond` here
+    assert!(all.units.contains(&"cron.service".to_string()));
+    assert!(kept.units.contains(&"crond.service".to_string()) && !kept.units.contains(&"cron.service".to_string()));
+    // the ports Docker published are owed; the old system's own are not; nor are its own mounts
+    assert!(
+        kept.ports.contains(&"tcp 80".to_string()) && kept.ports.contains(&"tcp 22".to_string()),
+        "{:?}",
+        kept.ports
+    );
+    assert!(kept.ports.iter().all(|port| all.ports.contains(port)));
+    assert!(!kept.mounts.iter().any(|mount| mount == "/" || mount.starts_with("/boot")), "{:?}", kept.mounts);
+    assert!(kept.mounts.contains(&"/mnt/storage".to_string()), "{:?}", kept.mounts);
+}

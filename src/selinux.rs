@@ -50,7 +50,8 @@ fn never(host: &dyn Host, dir: &Path) -> bool {
         "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/media", "/mnt", "/opt", "/proc", "/root",
         "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var",
     ];
-    if SYSTEM.iter().any(|system| dir == Path::new(system)) || dir.parent() == Some(Path::new("/home")) {
+    // a system directory itself, and everything of people's: `/home`, root's home
+    if SYSTEM.iter().any(|system| dir == Path::new(system)) || dir.starts_with("/home") || dir.starts_with("/root") {
         return true;
     }
     // a home directory somewhere else

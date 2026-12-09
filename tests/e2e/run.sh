@@ -57,7 +57,10 @@ launch() {
     # MOI_E2E_IMAGE: another image of the same system, for trying a release before the table names it
     image=${MOI_E2E_IMAGE:-$(image_of "$2")}
     # Secure Boot off: not every image is signed for it, and nothing here is about the boot loader
-    sudo incus launch "$image" "$vm" --vm -c limits.cpu=2 -c limits.memory=3GiB -c security.secureboot=false -d root,size=14GiB
+    sudo incus init "$image" "$vm" --vm -c limits.cpu=2 -c limits.memory=3GiB -c security.secureboot=false -d root,size=14GiB
+    # the agent's files on a disk of their own: a kernel without 9p (Rocky's) finds them nowhere else
+    sudo incus config device add "$vm" agent disk source=agent:config
+    sudo incus start "$vm"
     up "$vm"
     sudo incus file push "$moi" "$vm/usr/local/bin/moi" --mode 0755
     # the label of its place, as install.sh gives it
@@ -118,6 +121,9 @@ run_in moi-e2e-new login-test.sh
 sudo incus file push "$here/fake-cloudflare.py" moi-e2e-new/root/fake-cloudflare.py --mode 0755
 run_in moi-e2e-new ssh-up-test.sh
 
+selinux=$(sudo incus exec moi-e2e-new -- sh -c 'if [ -e /root/.selinux-not-here ]; then echo "SELinux NOT PROVEN (the image has none)"; elif [ -e /sys/fs/selinux/enforce ]; then echo "SELinux enforcing"; else echo "no SELinux on this system"; fi')
+firewall=$(sudo incus exec moi-e2e-new -- sh -c 'systemctl is-active --quiet firewalld && echo firewalld || echo "the rules file of moi"')
 sudo incus delete --force moi-e2e-new
 rm -rf "$work"
+echo "proven on the rebuilt machine: firewall $firewall; $selinux"
 echo "end-to-end ($old → $new): rebuilt, rebooted, verified"

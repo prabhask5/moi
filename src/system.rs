@@ -420,6 +420,18 @@ impl System {
         service.units().iter().copied().find(|unit| DIRS.iter().any(|dir| host.exists(&Path::new(dir).join(unit))))
     }
 
+    /// [`System::unit`], or the name the unit usually has on this kind of system when it is not
+    /// installed yet (what a dry run shows before the package is there).
+    pub fn unit_or_usual(&self, host: &dyn Host, service: Service) -> &'static str {
+        self.unit(host, service).unwrap_or(match (service, self.family) {
+            (Service::Ssh, Some(Family::Debian)) => "ssh.service",
+            (Service::Ssh, _) => "sshd.service",
+            (Service::Cron, Some(Family::Debian | Family::Suse)) => "cron.service",
+            (Service::Cron, Some(Family::Arch)) => "cronie.service",
+            (Service::Cron, _) => "crond.service",
+        })
+    }
+
     /// The group whose members may become root here.
     pub fn admin_group(&self) -> &'static str {
         if self.family == Some(Family::Debian) { "sudo" } else { "wheel" }

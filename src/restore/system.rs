@@ -606,7 +606,7 @@ pub(super) fn config(run: &mut Run<'_>) {
     if run.have("sshd") && !run.dry() {
         if run.look(&["sshd", "-t"]).is_some_and(|o| o.status == 0) {
             // the unit is `ssh` on Debian and Ubuntu and `sshd` everywhere else
-            let unit = run.system.unit(run.host.as_ref(), Service::Ssh).unwrap_or("sshd.service");
+            let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Ssh);
             if run.ask("Reload sshd with the restored configuration? (your key must be in ~/.ssh/authorized_keys — the home phase put it back)", true) {
                 run.act(&["systemctl", "reload", unit]);
             }
@@ -614,7 +614,11 @@ pub(super) fn config(run: &mut Run<'_>) {
             run.warn("the restored sshd configuration does not pass `sshd -t`: not reloaded. The previous files are *.pre-moi");
         }
     } else if run.dry() {
-        run.say("    [dry-run] sshd -t, then (after asking) systemctl reload sshd (ssh on Debian and Ubuntu)");
+        let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Ssh);
+        run.say(&format!(
+            "    [dry-run] sshd -t, then (after asking) systemctl reload {}",
+            unit.trim_end_matches(".service")
+        ));
     }
     // the network is shown, never applied: interface names differ between machines
     let kept = "/var/lib/moi/restore/network-old";
@@ -712,7 +716,7 @@ pub(super) fn systemd(run: &mut Run<'_>) {
             continue;
         }
         // a service whose unit has another name here (ssh and sshd, cron and crond) is enabled under it
-        let here = Service::of(unit).and_then(|service| run.system.unit(run.host.as_ref(), service));
+        let here = Service::of(unit).map(|service| run.system.unit_or_usual(run.host.as_ref(), service));
         let unit = &here.map_or_else(|| unit.clone(), str::to_string);
         // only units that exist here (their package may not be installed) and are not enabled yet
         if !run.dry() {
@@ -773,11 +777,8 @@ pub(super) fn cron(run: &mut Run<'_>) {
         }
     }
     // a system that came without cron (Arch, a minimal Fedora) gets it, or the jobs would never run
-    if !jobs.trim().is_empty()
-        && !run.have("crontab")
-        && run.install_tool(Tool::Cron, "cron")
-        && let Some(unit) = run.system.unit(run.host.as_ref(), Service::Cron).or(run.dry().then_some("cron.service"))
-    {
+    if !jobs.trim().is_empty() && !run.have("crontab") && run.install_tool(Tool::Cron, "cron") {
+        let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Cron);
         run.act(&["systemctl", "enable", "--now", unit]);
     }
     let users = run.ids("/etc/passwd");
