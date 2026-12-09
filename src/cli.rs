@@ -311,7 +311,7 @@ pub struct DevboxUpArgs {
     /// The Docker network Traefik is on [default: the bridge network found on its container]
     #[arg(long, value_name = "NAME")]
     pub traefik_network: Option<String>,
-    /// An Uptime Kuma push monitor's URL, which every update reports to [default: moi's `[devbox] updates_monitor`]
+    /// An Uptime Kuma push monitor's URL, which every update reports to [default: moi's "Devbox Updates" monitor]
     #[arg(long, value_name = "URL")]
     pub kuma_updates_url: Option<String>,
     /// The ntfy server pushes to your phone go through [default: ntfy.sh]
@@ -1600,7 +1600,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     )));
                 }
                 monitors::apply::export_once(host.as_ref(), &state, &db, &mut kuma).map_err(Error::Monitors)?;
-                monitors::apply::hand_over(&mut kuma, &db, &inventory, m.id, if fed { owner } else { "" })
+                monitors::apply::hand_over(&mut kuma, &db, &inventory, m.id, fed.then_some(owner))
                     .map_err(Error::Monitors)?;
                 format!(
                     "\"{}\" is yours now (tag `manual`): moi no longer changes it and makes none for what it checks. `moi monitors managed {}` gives it back",

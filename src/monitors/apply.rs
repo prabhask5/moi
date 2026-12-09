@@ -371,7 +371,7 @@ pub fn export_once(host: &dyn Host, state: &StateDir, db: &Db, kuma: &mut Kuma) 
 }
 
 /// Give a monitor to its owner: moi's tag goes, `manual` comes, and moi forgets it.
-pub fn hand_over(kuma: &mut Kuma, db: &Db, inventory: &Inventory, id: i64, owner: &str) -> Result<(), String> {
+pub fn hand_over(kuma: &mut Kuma, db: &Db, inventory: &Inventory, id: i64, owner: Option<&str>) -> Result<(), String> {
     let tag = |name: &str| inventory.tags.iter().find(|(_, have)| have == name).map(|(id, _)| *id);
     let manual = match tag(MANUAL_TAG) {
         Some(id) => id,
@@ -381,8 +381,11 @@ pub fn hand_over(kuma: &mut Kuma, db: &Db, inventory: &Inventory, id: i64, owner
     if let Some(moi) = tag(TAG) {
         kuma.untag_monitor(moi, id)?;
     }
-    unbind(db, owner).map_err(|e| e.to_string())?;
-    super::absent::forget(db, owner);
+    // a copy was never remembered: only the monitor moi used is forgotten
+    if let Some(owner) = owner {
+        unbind(db, owner).map_err(|e| e.to_string())?;
+        super::absent::forget(db, owner);
+    }
     Ok(())
 }
 

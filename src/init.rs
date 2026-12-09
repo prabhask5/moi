@@ -335,7 +335,7 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
         section(&mut out, firewall);
     }
     if let Some(url) = &found.kuma_url {
-        out.push_str("\n# ------------------------------------------------------------------ monitors\n# `moi monitors sync --dry-run` shows what would be adopted or created; nothing changes until you sync.\n[monitors.kuma]\n");
+        out.push_str("\n# ------------------------------------------------------------------ monitors\n# `moi monitors sync --dry-run` shows the monitors moi would make and the questions it would ask;\n# nothing changes until you sync.\n[monitors.kuma]\n");
         if found.kuma_url_stays {
             out.push_str(&format!("url = {url:?}\n"));
         } else {
@@ -369,7 +369,7 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
         out.push_str("# ]\n");
     }
     if found.devbox {
-        out.push_str("\n# ------------------------------------------------------------------ devbox\n# devbox is set up on this server: moi records it, watches its health and rebuilds its VM on a new\n# machine (`moi devbox status`, `moi devbox up`).\n[devbox]\nenabled = \"auto\"\nmonitor = \"Devbox\"\nupdates_monitor = \"Devbox updates\"\n");
+        out.push_str("\n# ------------------------------------------------------------------ devbox\n# devbox is set up on this server: moi records it, watches its health and rebuilds its VM on a new\n# machine (`moi devbox status`, `moi devbox up`).\n[devbox]\nenabled = \"auto\"\n");
     }
     if let Some(tunnel) = &found.tunnel {
         out.push_str(&format!(

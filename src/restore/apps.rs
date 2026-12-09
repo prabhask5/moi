@@ -913,22 +913,18 @@ pub(super) fn monitors(run: &mut Run<'_>) {
         return;
     }
     if run.dry() {
-        run.say("    [dry-run] moi monitors sync --dry-run: every monitor must be `keep` or `adopt` (Kuma's data came back with the backup; push tokens are unchanged)");
+        run.say("    [dry-run] moi monitors sync --dry-run: every monitor of moi's must be found again and none created (Kuma's data came back with the backup; push tokens are unchanged)");
         return;
     }
     let docker = Docker::new(Arc::clone(run.host));
     let state = StateDir::new(loaded.config.state.dir.clone());
+    // Kuma says whose its monitors are, so they are found again whatever `moi.db` holds
     let plan = state.open_db(run.host.as_ref()).and_then(|db| {
-        let inventory = crate::monitors::local_inventory(run.host.as_ref(), &loaded.config, &docker)?;
-        crate::monitors::plan_for(
-            run.host.as_ref(),
-            &loaded.config,
-            &docker,
-            &state,
-            &db,
-            &inventory,
-            crate::monitors::Options::default(),
-        )
+        let host = run.host.as_ref();
+        let inventory = crate::monitors::local_inventory(host, &loaded.config, &docker)?;
+        let look = crate::monitors::look(host, &loaded.config, &docker, &db, &inventory, false)?;
+        crate::monitors::remember(&db, &inventory, &look.wanted, crate::host::unix_seconds(host.now()))?;
+        crate::monitors::plan_for(&loaded.config, &db, &look, &inventory)
     });
     match plan {
         Ok(plan) => {

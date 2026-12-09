@@ -78,6 +78,8 @@ pub enum Work {
     SelfTest(&'static str),
     /// Keep devbox's SSH host record on the public address, with this Cloudflare API token.
     DevboxDns(crate::config::Secret),
+    /// Keep moi's monitors in Uptime Kuma as moi wants them.
+    Monitors,
 }
 
 impl std::fmt::Debug for Work {
@@ -94,6 +96,7 @@ impl std::fmt::Debug for Work {
             Work::Firewall => f.write_str("Firewall"),
             Work::SelfTest(kind) => write!(f, "SelfTest({kind})"),
             Work::DevboxDns(_) => f.write_str("DevboxDns"),
+            Work::Monitors => f.write_str("Monitors"),
         }
     }
 }
@@ -168,6 +171,7 @@ impl Work {
             // starting a test takes a moment per disk; the disk tests on its own
             Work::SelfTest(_) => minutes(10),
             Work::DevboxDns(_) => minutes(2),
+            Work::Monitors => minutes(10),
             Work::Backup | Work::Drill => None,
         }
     }
@@ -303,6 +307,17 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::DevboxDns(token),
+            });
+        }
+        // moi's monitors, kept as moi wants them; the snapshot after a change looks as well
+        if core.config.monitors.kuma.enabled {
+            self.jobs.push(Job {
+                name: "monitors".to_string(),
+                schedule: Schedule::Every(crate::monitors::EVERY),
+                next: self.started + i64::try_from(crate::monitors::EVERY.as_secs()).unwrap_or(300),
+                running: false,
+                last: None,
+                work: Work::Monitors,
             });
         }
         // on demand: the snapshot after a change, and the heal rules that fire on events
