@@ -1374,7 +1374,7 @@ fn init_writes_the_section_and_declares_the_disk_only_where_devbox_is() {
     let found = cestmoi::init::discover(&s.host);
     assert!(found.devbox && found.fungible.contains(&"/var/lib/incus".to_string()));
     let text = cestmoi::init::config_text(&found, &cestmoi::init::observed::Observed::default(), None);
-    assert!(text.contains("\n[devbox]\nenabled = \"auto\"\nmonitor = \"Devbox\"\n"), "{text}");
+    assert!(text.contains("\n[devbox]\nenabled = \"auto\"\n") && !text.contains("monitor = \"Devbox\""), "{text}");
     assert!(
         text.contains("fungible_reason = { \"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\" }"),
         "{text}"
