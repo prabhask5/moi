@@ -23,12 +23,19 @@ fn case(name: &str) -> PathBuf {
 
 /// A system of § The system with cases over it and somewhere to write.
 fn machine(test: &str, system: &str, cases: &[&str]) -> Arc<FixtureHost> {
+    machine_of(test, system, cases, true)
+}
+
+/// … with a first configuration written (`configure`), or the one the fixture has.
+fn machine_of(test: &str, system: &str, cases: &[&str], configure: bool) -> Arc<FixtureHost> {
     let mut fixture = FixtureHost::open(&common::fixture_dir(system)).unwrap();
     for name in cases {
         fixture = fixture.with_case(&case(name)).unwrap();
     }
     let fixture = Arc::new(fixture.with_overlay(&common::scratch(test)).unwrap());
-    common::write_config(&fixture, "[server]\nname = \"box\"\n", None);
+    if configure {
+        common::write_config(&fixture, "[server]\nname = \"box\"\n", None);
+    }
     if cases.contains(&"firewalld") {
         for change in [
             "--permanent --zone=public --add-",
@@ -345,4 +352,52 @@ type=AVC msg=audit(1796814002.000:412): avc:  denied  { write } for  pid=1 comm=
     let (_, doctor) = moi(&host, &["doctor"]);
     assert!(doctor.contains("SELinux: enforcing."), "{doctor}");
     assert!(doctor.contains("Denied in the last 24 hours, concerning moi (2):"), "{doctor}");
+}
+
+#[test]
+fn the_record_the_context_file_the_audit_and_the_screen_say_which_firewall_is_in_charge() {
+    // the cestmoi server on the day its owner turns firewalld on, with moi.toml still saying `manage`
+    let host = machine_of("ports-said-everywhere", "cestmoi", &["firewalld"], false);
+    firewalld_has(&host, "public", "port=2222/tcp", false, false);
+    host.add_command("systemctl is-active firewalld", 0, "active\n");
+    host.add_command(
+        "firewall-cmd --list-all-zones",
+        0,
+        "block\n  target: %%REJECT%%\n  services: \n\npublic (default, active)\n  target: default\n  interfaces: enp1s0\n  services: dhcpv6-client ssh\n  ports: 2222/tcp\n\ntrusted\n  target: ACCEPT\n",
+    );
+    assert_eq!(moi(&host, &["firewall", "open", "2222/tcp"]).0, 0);
+    assert_eq!(moi(&host, &["snapshot", "--quiet"]).0, 0);
+    let read = |path: &str| host.read_to_string(&Path::new("/var/lib/moi/state").join(path)).unwrap_or_default();
+    assert_eq!(read("snapshot/firewall/in-charge.txt"), "firewalld (zone public), 1 port opened by moi\n");
+    assert_eq!(read("snapshot/firewall/opened-by-moi.txt"), "tcp 2222 from anywhere for owner\n");
+    let zones = read("snapshot/firewall/firewalld-zones.txt");
+    assert!(zones.starts_with("public (default, active)\n") && !zones.contains("trusted"), "{zones}");
+
+    assert_eq!(moi(&host, &["context"]).0, 0);
+    let context = read("CONTEXT.md");
+    assert!(context.contains("**In charge: firewalld (zone public), 1 port opened by moi.**"), "{context}");
+    assert!(context.contains("- opened by moi: tcp 2222 from anywhere for owner"), "{context}");
+    assert!(context.contains("### firewalld (the zones in use)"), "{context}");
+
+    let (_, audit) = moi(&host, &["audit"]);
+    let report = read("audit.md");
+    assert!(
+        report.contains("firewall: firewalld (zone public), 1 port opened by moi; it keeps its own rules"),
+        "{report}"
+    );
+    assert!(report.contains("opened by moi, kept by that firewall: tcp 2222 from anywhere for owner"), "{report}");
+    assert!(audit.contains("firewall.manage is on in moi.toml, but firewalld is in charge here"), "{audit}");
+
+    // the screen reads what was stored, and asks firewalld nothing
+    let as_host: Arc<dyn Host> = host.clone();
+    let loaded = config::load(host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let state = StateDir::new(loaded.config.state.dir.clone());
+    let db = state.open_db(host.as_ref()).unwrap();
+    let before = host.commands_run().len();
+    let facts = cestmoi::screen::gather(&as_host, &loaded.config, &state, &db, &loaded.masker);
+    let line = facts.services.iter().find(|service| service.name == "firewall").expect("a firewall line");
+    assert_eq!(line.state, cestmoi::screen::State::Good);
+    assert_eq!(line.says, "firewalld (zone public), 1 port opened by moi");
+    let asked = host.commands_run()[before..].iter().any(|c| c.starts_with("firewall-cmd"));
+    assert!(!asked, "the screen asked firewalld: {:?}", &host.commands_run()[before..]);
 }

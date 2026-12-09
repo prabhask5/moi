@@ -976,3 +976,23 @@ fn init_puts_this_boot_on_record_so_the_services_first_start_is_not_taken_for_a_
         db.conn().query_row("SELECT value FROM settings WHERE key = 'daemon.boot_id'", [], |r| r.get(0)).unwrap();
     assert_eq!(recorded, this_boot.trim());
 }
+
+#[test]
+fn a_firewall_that_already_runs_is_left_in_charge_and_no_rules_files_are_written() {
+    // the same server, with firewalld running: the live chains are firewalld's, not the owner's
+    let s = fresh("init-firewalld");
+    s.host.create_dir_all(Path::new("/usr/bin"), 0o755).unwrap();
+    s.host.write(Path::new("/usr/bin/firewall-cmd"), b"", 0o755).unwrap();
+    s.fixture.add_command("firewall-cmd --state", 0, "running\n");
+    let (text, files) = dry_run(&s);
+    assert!(
+        text.contains("[firewall]\n# firewalld runs here and is in charge of the firewall: moi leaves its rules alone\n# and opens what it needs in it (`moi firewall status`, `moi firewall open <port>`).\nmanage = false\n"),
+        "{text}"
+    );
+    assert!(!text.contains("rules_v4") && !text.contains("chains ="), "{text}");
+    assert_eq!(files, Vec::<String>::new(), "no rules files");
+    // and it is a configuration this moi reads
+    let (code, out) = s.moi_out(&["init", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("rules4.txt would be written"), "{out}");
+}

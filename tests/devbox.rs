@@ -2008,3 +2008,71 @@ fn the_audit_names_a_ddns_tool_that_fights_moi_over_the_record() {
         "{audit}"
     );
 }
+
+#[test]
+fn with_firewalld_in_charge_up_opens_the_gateways_ports_in_it_and_down_closes_only_those() {
+    let s = server("devbox-firewalld");
+    // firewalld runs, and moi manages no firewall of its own here
+    let config = s.read("/etc/moi/moi.toml").replace("[firewall]\nmanage = true", "[firewall]\nmanage = false");
+    s.write("/etc/moi/moi.toml", &config, 0o644);
+    s.write("/usr/bin/firewall-cmd", "", 0o755);
+    let rules_before = s.read("/etc/moi/firewall/rules4.txt");
+    for (line, code, out) in [
+        ("firewall-cmd --state", 0, "running\n"),
+        ("ip -4 route show default", 0, "default via 192.0.2.1 dev enp1s0 proto dhcp\n"),
+        (
+            "ip -o -4 addr show",
+            0,
+            "2: enp1s0    inet 192.0.2.10/24 scope global enp1s0\n5: br-proxy    inet 172.18.0.1/16 scope global br-proxy\n",
+        ),
+        ("firewall-cmd --get-zone-of-interface=enp1s0", 0, "public\n"),
+        ("firewall-cmd --get-zone-of-interface=br-proxy", 0, "docker\n"),
+        ("firewall-cmd --get-default-zone", 0, "public\n"),
+        ("firewall-cmd --permanent --zone=public --get-target", 0, "default\n"),
+        ("firewall-cmd --permanent --zone=docker --get-target", 0, "ACCEPT\n"),
+        ("firewall-cmd --permanent --zone=public --query-...", 1, "no\n"),
+        ("firewall-cmd --zone=public --query-...", 1, "no\n"),
+        ("firewall-cmd --permanent --zone=public --add-...", 0, "success\n"),
+        ("firewall-cmd --zone=public --add-...", 0, "success\n"),
+        ("firewall-cmd --permanent --zone=public --remove-...", 0, "success\n"),
+        ("firewall-cmd --zone=public --remove-...", 0, "success\n"),
+    ] {
+        s.fixture.add_command(line, code, out);
+    }
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    let changes = |s: &Server| -> Vec<String> {
+        s.fixture
+            .commands_run()
+            .into_iter()
+            .filter(|c| c.starts_with("firewall-cmd") && (c.contains("--add-") || c.contains("--remove-")))
+            .collect()
+    };
+    // the gateway's SSH port, from anywhere: for good and at once; no reload, no rule of moi's own
+    assert_eq!(
+        changes(&s),
+        [
+            "firewall-cmd --permanent --zone=public --add-port=2222/tcp",
+            "firewall-cmd --zone=public --add-port=2222/tcp"
+        ],
+        "{out}"
+    );
+    assert!(!s.fixture.commands_run().iter().any(|c| c.contains("--reload") || c.contains("tables-restore")));
+    assert_eq!(s.read("/etc/moi/firewall/rules4.txt"), rules_before);
+    assert!(s.read("/etc/devbox/devbox.toml").contains("firewalld"), "{}", s.read("/etc/devbox/devbox.toml"));
+    let (_, status) = s.moi(&["firewall", "status"]);
+    assert!(status.contains("in charge: firewalld (zone public)") && status.contains("devbox"), "{status}");
+
+    // down: what up opened is closed again, and nothing else
+    s.fixture.add_command("firewall-cmd --permanent --zone=public --query-...", 0, "yes\n");
+    s.fixture.add_command("firewall-cmd --zone=public --query-...", 0, "yes\n");
+    let (code, out) = s.moi(&["devbox", "down", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        changes(&s)[2..],
+        [
+            "firewall-cmd --permanent --zone=public --remove-port=2222/tcp",
+            "firewall-cmd --zone=public --remove-port=2222/tcp"
+        ]
+    );
+}

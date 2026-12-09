@@ -585,7 +585,9 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
             let mut all = problems(config, db, &checked);
             // a part in use that cannot work on this system (§ The system, Parts)
             let system = crate::system::detect(host.as_ref());
-            for part in crate::system::parts::survey(host.as_ref(), &system, Some(config)) {
+            // who is in charge of the firewall is what the daemon's last look stored
+            let charge = crate::firewall::ports::standing(db).map(|standing| standing.in_charge);
+            for part in crate::system::parts::survey_knowing(host.as_ref(), &system, Some(config), charge) {
                 if part.broken() {
                     let why = part.why.as_deref().unwrap_or("it does not work here");
                     all.push(Problem {

@@ -169,6 +169,17 @@ fn virtualization(host: &dyn Host) -> bool {
 /// Look at every part. Without a configuration (before `moi init`) the parts the owner is about to
 /// decide on are looked at as if in use, and none counts as broken.
 pub fn survey(host: &dyn Host, system: &System, config: Option<&Config>) -> Vec<Finding> {
+    survey_knowing(host, system, config, None)
+}
+
+/// [`survey`] for a caller that already knows who is in charge of the firewall (the screen: it
+/// reads what the daemon stored and asks no firewall itself).
+pub fn survey_knowing(
+    host: &dyn Host,
+    system: &System,
+    config: Option<&Config>,
+    firewall: Option<crate::firewall::ports::Charge>,
+) -> Vec<Finding> {
     let installer = system.installer(host);
     PARTS
         .iter()
@@ -249,7 +260,7 @@ pub fn survey(host: &dyn Host, system: &System, config: Option<&Config>) -> Vec<
                 };
             }
             if part.key == "firewall" {
-                let charge = crate::firewall::ports::in_charge(host, config);
+                let charge = firewall.unwrap_or_else(|| crate::firewall::ports::in_charge(host, config));
                 if charge.theirs() {
                     let why = format!(
                         "{} is in charge: moi opens what it needs in it and applies no rules of its own",

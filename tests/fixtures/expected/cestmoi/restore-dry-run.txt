@@ -3,14 +3,13 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
 ==> phase: preflight — compare the old machine with this one; install base tools
   Source machine : cestmoi  captured 2026-11-26T17:00:00Z
   Source OS      : Ubuntu 26.04.1 LTS
-  This machine   : myserver — Ubuntu 24.04.3 LTS
-WARN: the operating system differs: package names and repositories may not match exactly; review the packages phase
+  This machine   : myserver — Ubuntu 26.04.1 LTS
   Containers: 35  stacks: 14  custom units: 13
     [dry-run] apt-get update -q
     [dry-run] apt-get install -y -q curl ca-certificates gnupg restic
 
 ==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
-    kept this machine's apt sources; the old third-party repositories are in the bundle under files/etc/apt/sources.list.d
+    [dry-run] restore /usr/share/keyrings (1 files, keeping what is there)
     [dry-run] apt-get update -q
     installing 7 apt packages
     [dry-run] apt-get install -y -q bash chrony docker-compose-v2 docker.io incus restic smartmontools
@@ -261,6 +260,8 @@ WARN: these services ran images that were built on the old server and exist nowh
     [dry-run] systemctl restart yams.service
 
 ==> phase: cron — crontabs and /etc/cron.*
+    [dry-run] apt-get install -y -q cron
+    [dry-run] systemctl enable --now cron.service
     [dry-run] crontab -u prabhas /root/moi-bundle/var/lib/moi/state/snapshot/cron/user-prabhas.crontab
     crontab of prabhas
     [dry-run] restore /etc/crontab (1 files)

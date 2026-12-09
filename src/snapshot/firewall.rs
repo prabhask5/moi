@@ -137,14 +137,15 @@ impl Collector for Firewall {
             out.stable("firewall/in-charge.txt", format!("{}\n", standing.phrase()));
             out.stable("firewall/opened-by-moi.txt", lines(standing.ports()));
         }
-        if let Some(zones) =
-            run_tool(host, "firewall-cmd", &["--list-all-zones"]).filter(|_| unit_is(host, "is-active", "firewalld"))
+        if let Some(zones) = (standing.in_charge == crate::firewall::ports::Charge::Firewalld)
+            .then(|| run_tool(host, "firewall-cmd", &["--list-all-zones"]))
+            .flatten()
         {
             // only zones that hold something: the others are the package's empty defaults
             let active: Vec<&str> = zones
                 .split("\n\n")
                 .filter(|zone| {
-                    zone.lines().next().is_some_and(|name| name.contains("(active)") || name.contains("(default"))
+                    zone.lines().next().is_some_and(|name| name.contains("active)") || name.contains("(default"))
                 })
                 .collect();
             out.stable("firewall/firewalld-zones.txt", active.join("\n\n").trim_end().to_string() + "\n");
