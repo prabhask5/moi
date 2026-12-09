@@ -1,0 +1,157 @@
+# moi's routes, written by moi from the records below. Change them with moi: this file is rewritten whole.
+# moi route {"route":{"host":"api.example.com","to":{"host":{"port":8080}},"scheme":"https","paths":{"only":["/rest","/auth/v1/"]},"key":"app:api"},"at":"172.19.0.1"}
+# moi route {"route":{"host":"db.example.com","to":{"container":{"name":"uptime-kuma","port":3001}},"scheme":"both","paths":{"refuse":["/pg","/admin.php"]},"key":"app:supabase"},"at":"uptime-kuma"}
+# moi route {"route":{"host":"old.home","to":{"redirect":"https://wiki.example.com/start"},"scheme":"http","paths":"all","key":"route:old.home"},"at":""}
+# moi route {"route":{"host":"wiki.home","to":{"container":{"name":"outline","port":3000}},"scheme":"http","paths":"all","key":"route:wiki.home"},"at":"outline"}
+http:
+  middlewares:
+    moi_old_home__redirect:
+      redirectRegex:
+        regex: '.*'
+        replacement: 'https://wiki.example.com/start'
+    moi_probe:
+      ipAllowList:
+        rejectStatusCode: '418'
+        sourceRange:
+          - '255.255.255.255/32'
+    moi_refuse:
+      ipAllowList:
+        sourceRange:
+          - '255.255.255.255/32'
+  routers:
+    moi_api_example_com__https:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_refuse'
+      rule: 'Host(`api.example.com`)'
+      service: 'moi_api_example_com'
+      tls: {}
+    moi_api_example_com__https_odd:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_refuse'
+      priority: '200000'
+      rule: 'Host(`api.example.com`) && PathRegexp(`(?i)(%2f|%5c|%3b|%00|\x00|\\|;)`)'
+      service: 'moi_api_example_com'
+      tls: {}
+    moi_api_example_com__https_only:
+      entryPoints:
+        - 'websecure'
+      priority: '100000'
+      rule: 'Host(`api.example.com`) && PathRegexp(`^/+(rest|auth/v1)(/|$)`)'
+      service: 'moi_api_example_com'
+      tls: {}
+    moi_api_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`api.example.com`) && Path(`/.well-known/moi-eee2c2a0f8fb5986`)'
+      service: 'moi_api_example_com'
+      tls: {}
+    moi_db_example_com__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`db.example.com`)'
+      service: 'moi_db_example_com'
+    moi_db_example_com__http_odd:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_refuse'
+      priority: '200000'
+      rule: 'Host(`db.example.com`) && PathRegexp(`(?i)(%2f|%5c|%3b|%00|\x00|\\|;)`)'
+      service: 'moi_db_example_com'
+    moi_db_example_com__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`db.example.com`) && Path(`/.well-known/moi-0149f9d52c9585ee`)'
+      service: 'moi_db_example_com'
+    moi_db_example_com__http_refused:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_refuse'
+      priority: '100000'
+      rule: 'Host(`db.example.com`) && PathRegexp(`(?i)^/+(pg|admin\.php)(/|$)`)'
+      service: 'moi_db_example_com'
+    moi_db_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`db.example.com`)'
+      service: 'moi_db_example_com'
+      tls: {}
+    moi_db_example_com__https_odd:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_refuse'
+      priority: '200000'
+      rule: 'Host(`db.example.com`) && PathRegexp(`(?i)(%2f|%5c|%3b|%00|\x00|\\|;)`)'
+      service: 'moi_db_example_com'
+      tls: {}
+    moi_db_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`db.example.com`) && Path(`/.well-known/moi-0149f9d52c9585ee`)'
+      service: 'moi_db_example_com'
+      tls: {}
+    moi_db_example_com__https_refused:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_refuse'
+      priority: '100000'
+      rule: 'Host(`db.example.com`) && PathRegexp(`(?i)^/+(pg|admin\.php)(/|$)`)'
+      service: 'moi_db_example_com'
+      tls: {}
+    moi_old_home__http:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_old_home__redirect'
+      rule: 'Host(`old.home`)'
+      service: 'noop@internal'
+    moi_old_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`old.home`) && Path(`/.well-known/moi-a2330257780d8297`)'
+      service: 'noop@internal'
+    moi_wiki_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`wiki.home`)'
+      service: 'moi_wiki_home'
+    moi_wiki_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`wiki.home`) && Path(`/.well-known/moi-a2ae9782b621151a`)'
+      service: 'moi_wiki_home'
+  services:
+    moi_api_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://172.19.0.1:8080'
+    moi_db_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://uptime-kuma:3001'
+    moi_wiki_home:
+      loadBalancer:
+        servers:
+          - url: 'http://outline:3000'

@@ -135,16 +135,57 @@ impl Conn for Tls {
     }
 }
 
+/// Accepts every certificate ([`Client::unverified`]); the signatures of the handshake are still checked.
+#[derive(Debug)]
+struct AnyCertificate(Arc<rustls::crypto::CryptoProvider>);
+
+impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
 /// An HTTP client bound to a host.
 #[derive(Debug, Clone)]
 pub struct Client {
     host: Arc<dyn Host>,
     timeout: Duration,
+    /// Whether the certificate of an `https://` server is checked.
+    verify: bool,
 }
 
 impl Client {
     pub fn new(host: Arc<dyn Host>) -> Self {
-        Self { host, timeout: Duration::from_secs(30) }
+        Self { host, timeout: Duration::from_secs(30), verify: true }
     }
 
     /// How long connecting and each read or write may take (default 30 s).
@@ -154,7 +195,26 @@ impl Client {
         self
     }
 
+    /// Do not check the certificate of the server: for asking a reverse proxy on this machine whether
+    /// it routes a name (`proxy`), where the question is the route and the certificate may not exist
+    /// yet. Never for a request that carries a secret or whose answer is trusted.
+    #[must_use]
+    pub fn unverified(mut self) -> Self {
+        self.verify = false;
+        self
+    }
+
     fn tls_config(&self) -> io::Result<Arc<rustls::ClientConfig>> {
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        if !self.verify {
+            let config = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
+                .with_safe_default_protocol_versions()
+                .map_err(|e| io::Error::other(e.to_string()))?
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(AnyCertificate(provider)))
+                .with_no_client_auth();
+            return Ok(Arc::new(config));
+        }
         let mut roots = rustls::RootCertStore::empty();
         for bundle in CA_BUNDLES {
             if let Ok(pem) = self.host.read(Path::new(bundle)) {
@@ -172,7 +232,6 @@ impl Client {
                 "no CA certificates found (looked for /etc/ssl/certs/ca-certificates.crt and the usual alternatives): install ca-certificates",
             ));
         }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let config = rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| io::Error::other(e.to_string()))?
@@ -209,7 +268,8 @@ impl Client {
     }
 
     /// Like [`Client::send`], naming another site in the `Host` header than the one connected to (asking
-    /// a reverse proxy on this machine for one of its sites).
+    /// a reverse proxy on this machine for one of its sites). Over TLS the site is also the name asked
+    /// for in the handshake, which is how a proxy chooses the site.
     pub fn send_as(
         &self,
         method: &str,
@@ -222,7 +282,8 @@ impl Client {
         let mut conn = self.host.connect_tcp(&url.host, url.port, self.timeout)?;
         conn.set_timeout(Some(self.timeout))?;
         if url.https {
-            conn = self.secure(conn, &url.host)?;
+            let name = site.map_or(url.host.as_str(), |s| s.rsplit_once(':').map_or(s, |(name, _)| name));
+            conn = self.secure(conn, name)?;
         }
         let authority = url.authority();
         let host = site.unwrap_or(&authority);
