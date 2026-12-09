@@ -459,7 +459,7 @@ impl Check for Storage {
     }
 
     fn monitor(&self, config: &Config) -> Option<String> {
-        config.checks.storage.common.monitor.clone()
+        crate::monitors::check_monitor(config, "storage")
     }
 
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {

@@ -81,10 +81,7 @@ impl Server {
     fn bind(&self, owner: &str, token: &str) {
         self.db()
             .conn()
-            .execute(
-                "INSERT INTO monitor_bindings (owner, monitor_name, push_token, updated_at) VALUES (?1, ?1, ?2, 0)",
-                (owner, token),
-            )
+            .execute("INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES (?1, ?2, 0)", (owner, token))
             .unwrap();
     }
 }
@@ -122,12 +119,14 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
             ("check:services".to_string(), start),
             ("daily".to_string(), at("2026-11-27T10:00:00Z")),
             ("backup".to_string(), at("2026-11-27T08:30:00Z")),
+            ("drill".to_string(), at("2026-11-29T10:30:00Z")),
             ("storage:short-test".to_string(), at("2026-11-27T07:00:00Z")),
             ("storage:long-test".to_string(), at("2026-11-29T06:00:00Z")),
+            ("monitors".to_string(), start + 300),
             ("boot".to_string(), start),
             ("verify".to_string(), start + 240),
         ],
-        "checks are due at once; the daily job at 05:00 local time; self-tests at 02:00 and on Sunday at 01:00; this is the first start since the machine booted"
+        "checks are due at once; the daily job at 05:00 local time; the restore drill on Sunday at 05:30; self-tests at 02:00 and on Sunday at 01:00; the monitors every five minutes; this is the first start since the machine booted"
     );
     let ran = daemon.tick().unwrap();
     assert_eq!(names(&ran), ["check:resources", "check:storage", "check:services", "boot"]);
@@ -153,14 +152,15 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
     // (four minutes after this boot its verification ran; no check did)
     assert_eq!(names(&daemon.tick().unwrap()), ["verify"]);
     s.fixture.advance(Duration::from_secs(1));
-    assert_eq!(daemon.tick().unwrap().len(), 3);
+    // (the three checks, and the look at the monitors)
+    assert_eq!(names(&daemon.tick().unwrap()), ["check:resources", "check:storage", "check:services", "monitors"]);
     // a run that starts late does not push the schedule back: still on the five-minute grid
     s.fixture.advance(Duration::from_secs(317));
-    assert_eq!(daemon.tick().unwrap().len(), 3);
+    assert_eq!(daemon.tick().unwrap().len(), 4);
     assert_eq!(daemon.jobs()[0].next, start + 900);
     // ticks that passed while nothing could run are skipped, not made up for
     s.fixture.advance(Duration::from_secs(3 * 3600));
-    assert_eq!(daemon.tick().unwrap().len(), 3);
+    assert_eq!(daemon.tick().unwrap().len(), 4);
     assert_eq!(daemon.tick().unwrap(), []);
     let next = daemon.jobs()[0].next;
     assert_eq!(((next - start) % 300, next > start + 3 * 3600 + 617), (0, true));
@@ -221,12 +221,6 @@ fn the_daily_job_snapshots_audits_and_reports_freshness() {
         assert!(s.host.exists(&Path::new("/var/lib/moi").join(file)), "{file}");
     }
     assert_eq!(pushes.lock().unwrap().last().unwrap(), "FAKEfreshnessTok05 up snapshot OK, 1 changes today");
-    // what a sync would change is said once a day, and never done from here
-    let said: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
-    assert!(
-        said.iter().any(|m| m == "monitors: 40 changes and 0 differences pending (moi monitors sync --dry-run)"),
-        "{said:?}"
-    );
     assert!(
         s.fixture.docker_requests().iter().all(|r| r.starts_with("GET ") || r.contains("/exec")),
         "the daemon changed nothing in Docker"
@@ -426,7 +420,7 @@ fn status_says_what_ran_and_what_comes_next() {
     let status = daemon.status();
     assert_eq!(
         (status["running"].as_bool(), status["started"].as_str(), status["jobs"].as_array().unwrap().len()),
-        (Some(true), Some(START), 13)
+        (Some(true), Some(START), 15)
     );
     assert_eq!(
         status["jobs"][0],
@@ -470,7 +464,7 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     assert_eq!(status["jobs"][0]["last"]["message"], "OK: RAM 38%, swap 2%, CPU 48C");
     let told = s.fixture.notifications();
     assert_eq!(told[0], "READY=1");
-    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=13 jobs, "), "{told:?}");
+    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=15 jobs, "), "{told:?}");
     assert!(
         !told.iter().any(|t| t.contains("heal:")),
         "jobs that wait to be asked for are not announced as next: {told:?}"
@@ -789,6 +783,125 @@ fn a_compose_up_rule_brings_its_stack_up() {
     assert!(s.fixture.commands_run().iter().any(|c| c == "docker compose --project-directory /opt/yams up -d"));
 }
 
+const KERNEL_LOG: &str = "journalctl -k --since -1min --no-pager -q";
+/// What cestmoi's kernel said on 2026-12-08, every two seconds, until the cable was pulled.
+const HANG: &str =
+    "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: Detected Hardware Unit Hang:\n  TDH <0>\n  TDT <5>\n";
+
+fn interface(host: &dyn Host, name: &str, file: &str, value: &str) {
+    let path = format!("/sys/class/net/{name}/{file}");
+    host.create_dir_all(Path::new(&path).parent().unwrap(), 0o755).unwrap();
+    host.write(Path::new(&path), format!("{value}\n").as_bytes(), 0o644).unwrap();
+}
+
+fn sent(host: &dyn Host, packets: u64) {
+    interface(host, "eno1", "statistics/tx_packets", &packets.to_string());
+}
+
+/// cestmoi with a rule for its network card, which has sent 1000 packets when the daemon starts.
+fn with_network_rule(test: &str) -> (Server, Daemon) {
+    let s = server(test);
+    s.fixture.set_env("JOURNAL_STREAM", "8:1");
+    s.edit_config(|t| format!("{t}\n[[heal]]\nname = \"eno1-hang\"\nwhen = {{ network_hang = \"eno1\" }}\naction = {{ reset_network = \"eno1\" }}\nreport = \"[eno1 hung: reset]\"\n"));
+    sent(s.host.as_ref(), 1000);
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    (s, daemon)
+}
+
+/// Half a minute later: what the rule's job said, if it ran.
+fn half_a_minute_later(s: &Server, daemon: &mut Daemon) -> Option<String> {
+    s.fixture.advance(Duration::from_secs(30));
+    let ran = daemon.tick().unwrap();
+    ran.into_iter().find(|(name, _)| name == "heal:eno1-hang").map(|(_, outcome)| outcome.message)
+}
+
+fn resets(s: &Server) -> usize {
+    s.fixture.commands_run().iter().filter(|c| *c == "ethtool -r eno1").count()
+}
+
+#[test]
+fn a_network_card_that_hangs_is_reset_and_the_next_message_says_so() {
+    let (s, mut daemon) = with_network_rule("daemon-nic-hang");
+    s.fixture.add_command(KERNEL_LOG, 0, HANG);
+    // the second reset is the one that helps
+    let (host, tries) = (s.host.clone(), Arc::new(Mutex::new(0)));
+    s.fixture.add_command("ethtool -r eno1", 0, "");
+    s.fixture.on_command(
+        "ethtool -r eno1",
+        Arc::new(move || {
+            let mut tries = tries.lock().unwrap();
+            *tries += 1;
+            if *tries == 2 {
+                sent(host.as_ref(), 1001);
+            }
+        }),
+    );
+    assert_eq!(half_a_minute_later(&s, &mut daemon).as_deref(), Some("[eno1 hung: reset]"));
+    assert_eq!(resets(&s), 2);
+    let logged: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
+    assert!(logged.iter().any(|m| m == "heal eno1-hang: eno1 hangs: nothing sent for 30 s"), "{logged:?}");
+
+    // it sends again: left alone, and the owner hears of it once
+    for packets in 1002..1005 {
+        sent(s.host.as_ref(), packets);
+        assert_eq!(half_a_minute_later(&s, &mut daemon), None);
+    }
+    sent(s.host.as_ref(), 2000);
+    s.fixture.advance(Duration::from_secs(300));
+    let ran = daemon.tick().unwrap();
+    assert_eq!(
+        ran.iter().find(|(name, _)| name == "check:services").unwrap().1.message,
+        "Failing: [eno1 hung: reset] "
+    );
+    assert_eq!(resets(&s), 2);
+}
+
+#[test]
+fn a_network_card_is_only_reset_when_the_kernel_says_that_it_hangs() {
+    let (s, mut daemon) = with_network_rule("daemon-nic-quiet");
+    // it sends: not even the kernel log is read
+    sent(s.host.as_ref(), 1001);
+    assert_eq!(half_a_minute_later(&s, &mut daemon), None);
+    // a quiet server, and another card's trouble
+    for log in [
+        "",
+        "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: NIC Link is Up 1000 Mbps Full Duplex\n",
+        "Dec 08 21:40:11 cestmoi kernel: igb 0000:01:00.0 eno10: Detected Tx Unit Hang\n",
+        "Dec 08 21:40:11 cestmoi kernel: NETDEV WATCHDOG: eno10 (igb): transmit queue 0 timed out\n",
+    ] {
+        s.fixture.add_command(KERNEL_LOG, 0, log);
+        assert_eq!(half_a_minute_later(&s, &mut daemon).as_deref(), Some("nothing to do"), "{log}");
+    }
+    // no cable: nothing to look for
+    s.fixture.add_command(KERNEL_LOG, 0, HANG);
+    interface(s.host.as_ref(), "eno1", "carrier", "0");
+    assert_eq!(half_a_minute_later(&s, &mut daemon), None);
+    assert_eq!(resets(&s), 0);
+}
+
+#[test]
+fn a_network_card_that_stays_stuck_is_reported_once_per_message_and_tried_again() {
+    let (s, mut daemon) = with_network_rule("daemon-nic-stuck");
+    // what the kernel's own transmit watchdog says, on new and old kernels
+    for log in [
+        "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: NETDEV WATCHDOG: CPU: 2: transmit queue 0 timed out 5012 ms\n",
+        "Dec 08 21:40:11 cestmoi kernel: NETDEV WATCHDOG: eno1 (e1000e): transmit queue 0 timed out\n",
+    ] {
+        s.fixture.add_command(KERNEL_LOG, 0, log);
+        s.fixture.add_command("ethtool -r eno1", 0, "");
+        let said = half_a_minute_later(&s, &mut daemon).unwrap();
+        assert_eq!(said, "[eno1-hang: heal failed: eno1 still sends nothing after 3 resets]");
+    }
+    assert_eq!(resets(&s), 6);
+    let (_, manual) = s.moi(&["check", "services"]);
+    assert_eq!(manual.matches("eno1 still sends nothing").count(), 1, "{manual}");
+    // a driver that refuses
+    s.fixture.add_command("ethtool -r eno1", 1, "");
+    let said = half_a_minute_later(&s, &mut daemon).unwrap();
+    assert!(said.starts_with("[eno1-hang: heal failed: ethtool -r eno1 failed: "), "{said}");
+}
+
 #[test]
 fn a_changed_configuration_is_taken_at_once_and_a_broken_one_is_not() {
     let s = server("daemon-reload");
@@ -814,6 +927,8 @@ fn a_changed_configuration_is_taken_at_once_and_a_broken_one_is_not() {
             "check:certs",
             "daily",
             "backup",
+            "drill",
+            "monitors",
             "snapshot",
             "heal:traefik-homelab",
             "heal:traefik-config-guard",
@@ -829,7 +944,7 @@ fn a_changed_configuration_is_taken_at_once_and_a_broken_one_is_not() {
     // a configuration that does not load is refused, loudly, and the daemon goes on as it was
     s.host.write(Path::new("/etc/moi/moi.toml"), b"[checks.resources\ninterval = 5", 0o644).unwrap();
     daemon.file_changed(Path::new("/etc/moi/moi.toml"));
-    assert_eq!(daemon.jobs().len(), 11);
+    assert_eq!(daemon.jobs().len(), 13);
     let logged: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
     assert!(logged.iter().any(|m| m == "configuration reloaded"), "{logged:?}");
     assert!(logged.iter().any(|m| m.starts_with("configuration not reloaded, keeping the one in use: ")), "{logged:?}");
@@ -838,59 +953,242 @@ fn a_changed_configuration_is_taken_at_once_and_a_broken_one_is_not() {
     // (the changed configuration is itself a change to the server: a snapshot follows)
     assert_eq!(
         names(&daemon.tick().unwrap()),
-        ["check:resources", "check:services", "check:certs", "snapshot", "verify"]
+        ["check:resources", "check:services", "check:certs", "monitors", "snapshot", "verify"]
     );
+}
+
+const KUMA_DB: &str = "/opt/services/monitoring/uptime-kuma/data/kuma.db";
+
+/// The list of containers Docker gives, without some.
+fn containers_without(names: &[&str]) -> String {
+    let list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    let kept: Vec<&serde_json::Value> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| !names.iter().any(|name| c["Names"][0] == format!("/{name}").as_str()))
+        .collect();
+    serde_json::json!(kept).to_string()
+}
+
+fn fake_kuma(s: &Server) -> FakeKuma {
+    let kuma = FakeKuma::new("1.23.17", "FAKE-kuma_username-value", "FAKE-kuma_password-value");
+    kuma.seed(&cestmoi::monitors::inventory::read(s.host.as_ref(), KUMA_DB).unwrap());
+    kuma.serve(&s.fixture);
+    kuma
+}
+
+/// What the `monitors` job says five minutes on.
+fn monitors_job(s: &Server, daemon: &mut Daemon) -> Outcome {
+    s.fixture.advance(Duration::from_secs(300));
+    daemon.tick().unwrap().into_iter().find(|(name, _)| name == "monitors").expect("the monitors job ran").1
+}
+
+fn logins(kuma: &FakeKuma) -> usize {
+    kuma.state().events.iter().filter(|event| event.starts_with("login")).count()
 }
 
 #[test]
 fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
-    let overlay = common::scratch("daemon-container-monitors");
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
-    let s = Server { host: fixture.clone(), fixture };
-    let kuma = FakeKuma::new("1.23.17", "FAKE-kuma_username-value", "FAKE-kuma_password-value");
-    kuma.seed(
-        &cestmoi::monitors::inventory::read(s.host.as_ref(), "/opt/services/monitoring/uptime-kuma/data/kuma.db")
-            .unwrap(),
-    );
-    kuma.serve(&s.fixture);
-    let without = |name: &str| {
-        let list: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
-        )
-        .unwrap();
-        let kept: Vec<&serde_json::Value> =
-            list.as_array().unwrap().iter().filter(|c| c["Names"][0] != format!("/{name}").as_str()).collect();
-        serde_json::json!(kept).to_string()
-    };
+    let s = server("daemon-container-monitors");
+    let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
-    let change = |daemon: &mut Daemon| {
+    // what the jobs of the tick after a change said (the snapshot, and the look every five minutes when it is due)
+    let change = |daemon: &mut Daemon| -> String {
         daemon.docker_event(&docker_event("container", "destroy", "watchtower"));
         s.fixture.advance(Duration::from_secs(120));
         let ran = daemon.tick().unwrap();
-        ran.into_iter().find(|(name, _)| name == "snapshot").unwrap().1.message
+        assert!(names(&ran).contains(&"snapshot"));
+        ran.into_iter()
+            .filter(|(name, _)| name == "snapshot" || name == "monitors")
+            .map(|(_, outcome)| outcome.message)
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     // the owner has never synced: the daemon does not start creating monitors on its own
     assert!(!change(&mut daemon).contains("monitors"));
-    assert_eq!(kuma.changes(), Vec::<String>::new());
+    assert_eq!(monitors_job(&s, &mut daemon).message, "waiting for the first `moi monitors sync`");
+    assert_eq!((kuma.changes(), logins(&kuma)), (Vec::<String>::new(), 0));
+    // the screen says what the daemon last found, and asks nothing itself
+    let screen = || {
+        let facts = cestmoi::screen::read(s.host.as_ref()).unwrap();
+        let line = facts.services.iter().find(|line| line.name == "monitors").expect("a line for the monitors").clone();
+        let waiting: Vec<String> =
+            facts.waiting.into_iter().filter(|w| w.command == "moi monitors sync").map(|w| w.what).collect();
+        (line.state, line.says, waiting)
+    };
+    assert_eq!(screen(), (cestmoi::screen::State::Unknown, "none yet".to_string(), vec![]));
 
     // after a sync by hand without watchtower, watchtower appears: its monitor is created, nothing else
-    s.fixture.set_docker("/containers/json", &without("watchtower"));
+    s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
     assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
-    assert!(kuma.monitor_named("cestmoi: watchtower").is_none());
+    assert!(kuma.monitor_named("Watchtower").is_none());
     let before = kuma.changes().len();
-    s.fixture.set_docker(
-        "/containers/json",
-        &serde_json::from_slice::<serde_json::Value>(
-            &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
-        )
-        .unwrap()
-        .to_string(),
+    s.fixture.set_docker("/containers/json", &containers_without(&[]));
+    let said = change(&mut daemon);
+    assert_eq!(said.matches("1 created; ").count(), 1, "{said}");
+    // nobody is there to ask: what is in the way of moi's is named, and nothing happens to it
+    assert!(
+        said.contains("\"Dokploy\" is not moi's and has the name moi's would have: nothing is made for the service dokploy until `moi monitors sync` has asked you"),
+        "{said}"
     );
-    assert!(change(&mut daemon).ends_with("; monitors: 1 created"));
-    assert_eq!(kuma.monitor_named("cestmoi: watchtower").unwrap()["docker_container"], "watchtower");
+    let watchtower = kuma.monitor_named("Watchtower").unwrap();
+    assert_eq!(watchtower["docker_container"], "watchtower");
     assert_eq!(kuma.changes().len(), before + 2, "one monitor added and tagged: {:?}", &kuma.changes()[before..]);
-    // it goes away again: paused, never deleted
-    s.fixture.set_docker("/containers/json", &without("watchtower"));
-    assert!(change(&mut daemon).ends_with("; monitors: 1 paused"));
-    assert_eq!(kuma.monitor_named("cestmoi: watchtower").unwrap()["active"], false);
+    // each monitor that only the owner decides about waits on the screen, with the command that asks
+    let (state, says, waiting) = screen();
+    assert_eq!(state, cestmoi::screen::State::Good, "{says}");
+    assert!(says.ends_with(" kept"), "{says}");
+    assert_eq!(waiting.len(), 8, "{waiting:?}");
+    assert!(waiting.contains(&"a question about monitor \"Dokploy\" in".to_string()), "{waiting:?}");
+    // Kuma gone: not green, and what waited still waits
+    kuma.state().down = true;
+    change(&mut daemon);
+    let (state, says, still) = screen();
+    assert_eq!((state, says.as_str()), (cestmoi::screen::State::Unknown, "Uptime Kuma does not answer"));
+    assert_eq!(still, waiting);
+}
+
+/// A server whose Kuma database holds monitors of moi's, as moi wants them: (id, owner, name, type, interval).
+fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (Server, rusqlite::Connection) {
+    let overlay = common::scratch(test);
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let s = Server { host: fixture.clone(), fixture };
+    let copy = overlay.join(KUMA_DB.trim_start_matches('/'));
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::copy(common::fixture_dir("cestmoi").join("root").join(KUMA_DB.trim_start_matches('/')), &copy).unwrap();
+    let conn = rusqlite::Connection::open(&copy).unwrap();
+    conn.execute("INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563')", []).unwrap();
+    for (id, owner, name, kind, interval) in rows {
+        let token = (*kind == "push").then(|| format!("FAKEmoisOwnToken{id}"));
+        conn.execute(
+            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, docker_container, docker_host, description) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7, ?8)",
+            (id, name, kind, interval, token, owner.strip_prefix("container:"), owner.strip_prefix("container:").map(|_| 1), format!("Managed by moi ({owner})")),
+        )
+        .unwrap();
+        conn.execute("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (?1, 50, '')", [id]).unwrap();
+        conn.execute("INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (?1, 1)", [id]).unwrap();
+    }
+    (s, conn)
+}
+
+#[test]
+fn a_container_that_goes_is_paused_by_the_daemon_and_resumed_when_it_is_back() {
+    let (s, _conn) =
+        server_with_monitors("daemon-monitors-gone", &[(210, "container:watchtower", "Watchtower", "docker", 60)]);
+    let kuma = fake_kuma(&s);
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    // the owner has synced before: moi remembers its monitor
+    s.db()
+        .conn()
+        .execute(
+            "INSERT INTO monitor_bindings (owner, kuma_id, updated_at) VALUES ('container:watchtower', 210, 0)",
+            [],
+        )
+        .unwrap();
+    // it goes away: paused once it was seen missing for ten minutes, and not before
+    s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        said.push(monitors_job(&s, &mut daemon));
+        let paused = kuma.state().monitors[&210]["active"] == false;
+        assert_eq!(paused, said.len() == 3, "after {} looks: {:?}", said.len(), said.last());
+    }
+    assert!(said.iter().all(|outcome| outcome.status == "ok"), "{said:?}");
+    assert!(kuma.changes().contains(&"pauseMonitor 210".to_string()));
+
+    // it is back while Kuma restarts: no failed job, and the next run resumes the same monitor
+    s.fixture.set_docker("/containers/json", &containers_without(&[]));
+    kuma.state().down = true;
+    let away = monitors_job(&s, &mut daemon);
+    assert_eq!(away.status, "ok");
+    assert!(away.message.starts_with("not now (") && away.message.contains("): the next run does it"), "{away:?}");
+    kuma.state().down = false;
+    monitors_job(&s, &mut daemon);
+    assert_eq!(kuma.state().monitors[&210]["active"], true);
+    assert!(kuma.changes().contains(&"resumeMonitor 210".to_string()));
+    assert!(!kuma.changes().iter().any(|event| event.starts_with("deleteMonitor")), "nothing was ever deleted");
+    // what somebody else made is as it was
+    let theirs = cestmoi::monitors::inventory::read(s.host.as_ref(), KUMA_DB).unwrap();
+    for m in theirs.monitors.iter().filter(|m| m.id != 210) {
+        assert_eq!(kuma.tags_of(m.id), m.tags, "{}", m.name);
+        assert_eq!(kuma.state().monitors[&m.id]["name"], m.name.as_str());
+    }
+}
+
+#[test]
+fn the_daemon_reads_kumas_database_and_logs_in_only_when_there_is_something_to_do() {
+    // Kuma's database with moi's five monitors in it, as moi wants them
+    let (s, conn) = server_with_monitors(
+        "daemon-monitors-quiet",
+        &[
+            (200, "check:resources", "Server Resources", "push", 360),
+            (201, "check:storage", "Server Storage", "push", 360),
+            (202, "check:services", "Server Internal Services", "push", 360),
+            (203, "check:backup", "Server Backup", "push", 90_000),
+            (204, "freshness:snapshot", "Server Snapshot", "push", 93_600),
+        ],
+    );
+    s.edit_config(|t| {
+        t.replace("containers = true", "containers = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n")
+    });
+    let kuma = fake_kuma(&s);
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    // an empty moi.db: the daemon waits for the owner
+    assert_eq!(monitors_job(&s, &mut daemon).message, "waiting for the first `moi monitors sync`");
+    s.bind("check:resources", "FAKEmoisOwnToken200");
+    // everything is right: said from the database alone, and every monitor is remembered from it
+    let quiet = monitors_job(&s, &mut daemon);
+    assert_eq!(quiet.status, "ok");
+    assert!(quiet.message.starts_with("every monitor is as moi wants it"), "{quiet:?}");
+    assert_eq!((logins(&kuma), kuma.state().events.len()), (0, 0), "Kuma was not asked anything");
+    let remembered: i64 = s
+        .db()
+        .conn()
+        .query_row("SELECT COUNT(*) FROM monitor_bindings WHERE push_token LIKE 'FAKEmoisOwnToken%'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(remembered, 5);
+    // somebody changes an interval: the daemon logs in and puts it right
+    conn.execute("UPDATE monitor SET interval = 120 WHERE id = 204", []).unwrap();
+    kuma.state().monitors.get_mut(&204).unwrap()["interval"] = serde_json::json!(120);
+    let fixed = monitors_job(&s, &mut daemon);
+    assert!(fixed.message.starts_with("1 updated"), "{fixed:?}");
+    assert_eq!((logins(&kuma), &kuma.state().monitors[&204]["interval"]), (1, &serde_json::json!(93_600)));
+    assert_eq!(kuma.state().monitors[&204]["pushToken"], "FAKEmoisOwnToken204");
+}
+
+#[test]
+fn a_kuma_on_another_machine_is_asked_once_an_hour_and_after_a_change() {
+    let s = server("daemon-monitors-remote");
+    // no Uptime Kuma container here: its database cannot be read
+    s.fixture.set_docker("/containers/json", &containers_without(&["uptime-kuma"]));
+    s.edit_config(|t| t.replace("containers = true", "containers = false"));
+    let kuma = FakeKuma::new("1.23.17", "FAKE-kuma_username-value", "FAKE-kuma_password-value");
+    kuma.serve(&s.fixture);
+    assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
+    assert_eq!(logins(&kuma), 1);
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    assert_eq!(
+        monitors_job(&s, &mut daemon).message,
+        "Uptime Kuma's database is not on this machine: looked at once an hour and after a change"
+    );
+    assert_eq!(logins(&kuma), 1);
+    // a change on the server: asked at once
+    daemon.docker_event(&docker_event("container", "destroy", "watchtower"));
+    s.fixture.advance(Duration::from_secs(120));
+    assert!(names(&daemon.tick().unwrap()).contains(&"snapshot"));
+    assert_eq!(logins(&kuma), 2);
+    // and when its hour has passed
+    let mut asked = Vec::new();
+    for _ in 0..13 {
+        monitors_job(&s, &mut daemon);
+        asked.push(logins(&kuma));
+    }
+    assert_eq!((asked[10], asked[12]), (2, 3), "{asked:?}");
 }

@@ -25,14 +25,12 @@ default_ttl = "1h"
 
 # ------------------------------------------------------------------ checks
 [checks.resources]
-monitor = "Server Resources"
 cpu_limit = 90
 mem_limit = 90
 swap_limit = 80
 temp_limit = 85
 
 [checks.storage]
-monitor = "Server Storage"
 mounts = ["/", "/mnt/storage"]
 writable = ["/mnt/storage"]
 disk_limit = 85
@@ -45,7 +43,6 @@ disks = [
 ]
 
 [checks.services]
-monitor = "Server Internal Services"
 timeout = "4m"          # the VPN heal waits up to 2 minutes for Gluetun
 network = "apps"
 ignore = []
@@ -81,9 +78,6 @@ public_urls = [
 ]
 firewall_required = ["-A DOCKER-USER -j DROP"]
 
-[checks.backup]
-monitor = "Server Backup"
-
 # ------------------------------------------------------------------ self-healing
 [[heal]]
 name = "traefik-network"
@@ -106,6 +100,12 @@ action = { restart = ["gluetun"], wait_healthy = { container = "gluetun", timeou
 cooldown = "30m"
 report = "[auto-restarted gluetun + qbittorrent; next check confirms the fix]"
 report_cooldown = "[auto-restart already tried in the last 30 min, needs a look]"
+
+[[heal]]
+name = "eno1-hang"
+when = { network_hang = "eno1" }        # it sends nothing and the kernel says the card hangs
+action = { reset_network = "eno1" }     # as if its cable were pulled and put back
+report = "[the network card eno1 hung: reset, it sends again]"
 
 # ------------------------------------------------------------------ boot
 [boot]

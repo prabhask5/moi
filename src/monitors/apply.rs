@@ -1,13 +1,14 @@
-//! Carrying out a plan: bindings in `moi.db`, and through Kuma's socket API everything that changes
-//! Kuma. A step that fails is reported and does not stop the others.
+//! Carrying out a plan: through Kuma's socket API everything that changes Kuma, and in `moi.db` what
+//! moi remembers of it. A step that fails is reported and does not stop the others.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::kuma::Kuma;
-use super::{Action, Desired, Inventory, Kind, Plan, Step, TAG};
+use super::{Action, Desired, Inventory, Kind, MANUAL_TAG, Plan, Step, TAG};
 use crate::config::Config;
 use crate::docker::Docker;
 use crate::error::Error;
@@ -27,33 +28,27 @@ pub struct Failure {
 /// What applying a plan did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
-    pub adopted: usize,
     pub created: usize,
     pub updated: usize,
     pub paused: usize,
+    pub resumed: usize,
     pub deleted: usize,
+    pub replaced: usize,
+    pub manual: usize,
     pub failed: Vec<Failure>,
 }
 
 impl Report {
-    /// Add what another part of the run did.
-    pub fn merge(&mut self, other: Report) {
-        self.adopted += other.adopted;
-        self.created += other.created;
-        self.updated += other.updated;
-        self.paused += other.paused;
-        self.deleted += other.deleted;
-        self.failed.extend(other.failed);
-    }
-
-    /// `4 adopted, 36 created` — or that there was nothing to do.
+    /// `4 updated, 36 created` — or that there was nothing to do.
     pub fn summary(&self) -> String {
         let parts: Vec<String> = [
-            (self.adopted, "adopted"),
             (self.created, "created"),
             (self.updated, "updated"),
             (self.paused, "paused"),
+            (self.resumed, "resumed"),
             (self.deleted, "deleted"),
+            (self.replaced, "replaced"),
+            (self.manual, "kept as yours"),
             (self.failed.len(), "failed"),
         ]
         .iter()
@@ -61,55 +56,64 @@ impl Report {
         .map(|(count, what)| format!("{count} {what}"))
         .collect();
         if parts.is_empty() {
-            "nothing to do: Uptime Kuma already has every monitor moi wants".to_string()
+            "nothing to do: every monitor of moi's is as moi wants it".to_string()
         } else {
             parts.join(", ")
         }
     }
 }
 
-/// Record that an owner uses a monitor.
-pub fn bind(
-    db: &Db,
-    owner: &str,
-    name: &str,
-    id: i64,
-    token: Option<&str>,
-    created_by_moi: bool,
-    now: i64,
-) -> Result<(), Error> {
-    db.conn()
-        .execute(
-            "INSERT INTO monitor_bindings (owner, monitor_name, kuma_id, push_token, created_by_moi, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(owner) DO UPDATE SET monitor_name = excluded.monitor_name, kuma_id = excluded.kuma_id, push_token = excluded.push_token,
-                                              created_by_moi = excluded.created_by_moi, updated_at = excluded.updated_at",
-            (owner, name, id, token, i64::from(created_by_moi), now),
-        )
-        .map(|_| ())
-        .map_err(|e| Error::Db(e.to_string()))
+fn db_err(e: rusqlite::Error) -> Error {
+    Error::Db(e.to_string())
 }
 
-/// What creating monitors needs from Kuma, looked up or created once.
+/// Remember which monitor is an owner's, and its push token. Whether moi paused it stays as it is.
+pub fn bind(db: &Db, owner: &str, id: i64, token: Option<&str>, now: i64) -> Result<(), Error> {
+    db.conn()
+        .execute(
+            "INSERT INTO monitor_bindings (owner, kuma_id, push_token, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(owner) DO UPDATE SET kuma_id = excluded.kuma_id, push_token = excluded.push_token, updated_at = excluded.updated_at",
+            (owner, id, token, now),
+        )
+        .map(|_| ())
+        .map_err(db_err)
+}
+
+pub fn unbind(db: &Db, owner: &str) -> Result<(), Error> {
+    db.conn().execute("DELETE FROM monitor_bindings WHERE owner = ?1", [owner]).map(|_| ()).map_err(db_err)
+}
+
+/// Write down that moi paused an owner's monitor, or that it no longer has.
+fn paused_by_moi(db: &Db, owner: &str, paused: bool) -> Result<(), Error> {
+    db.conn()
+        .execute("UPDATE monitor_bindings SET paused_by_moi = ?2 WHERE owner = ?1", (owner, i64::from(paused)))
+        .map(|_| ())
+        .map_err(db_err)
+}
+
+/// What changing monitors needs from Kuma, looked up or created once.
 struct Context<'a> {
     host: &'a Arc<dyn Host>,
     config: &'a Config,
     docker: &'a Docker,
+    state: &'a StateDir,
+    db: &'a Db,
     inventory: &'a Inventory,
-    tag: Option<i64>,
+    /// Tags moi made in this run, by name.
+    tags: Vec<(i64, String)>,
     group: Option<i64>,
     docker_host: Option<i64>,
 }
 
 impl Context<'_> {
-    fn tag(&mut self, kuma: &mut Kuma) -> Result<i64, String> {
-        if self.tag.is_none() {
-            let existing = self.inventory.tags.iter().find(|(_, name)| name == TAG).map(|(id, _)| *id);
-            self.tag = Some(match existing {
-                Some(id) => id,
-                None => kuma.add_tag(TAG, "#4B5563")?,
-            });
+    /// The id of a tag, made when Kuma has none of that name.
+    fn tag(&mut self, kuma: &mut Kuma, name: &str, colour: &str) -> Result<i64, String> {
+        if let Some((id, _)) = self.inventory.tags.iter().chain(&self.tags).find(|(_, have)| have == name) {
+            return Ok(*id);
         }
-        self.tag.ok_or_else(|| "no tag".to_string())
+        let id = kuma.add_tag(name, colour)?;
+        self.tags.push((id, name.to_string()));
+        Ok(id)
     }
 
     /// The group monitor created monitors go into, if one is configured.
@@ -157,8 +161,40 @@ impl Context<'_> {
         Ok(id)
     }
 
+    /// The notifications `monitors.kuma.notifications` names, as Kuma's forms send them; `None` when
+    /// the list is empty, which means: as they are.
+    fn notifications(&self) -> Option<Value> {
+        let wanted = &self.config.monitors.kuma.notifications;
+        if wanted.is_empty() {
+            return None;
+        }
+        let list: serde_json::Map<String, Value> = self
+            .inventory
+            .notifications
+            .iter()
+            .filter(|(_, name)| wanted.contains(name))
+            .map(|(id, _)| (id.to_string(), json!(true)))
+            .collect();
+        Some(Value::Object(list))
+    }
+
+    /// The push token of a new push monitor: the one moi remembers for this owner when no monitor has
+    /// it (the owner deleted the monitor: whatever pushes to it goes on pushing to the new one), else
+    /// a new one.
+    fn push_token(&self, owner: &str) -> Result<String, String> {
+        let remembered = super::bindings(self.db)
+            .ok()
+            .and_then(|all| all.into_iter().find(|b| b.owner == owner))
+            .and_then(|b| b.push_token)
+            .filter(|token| !self.inventory.monitors.iter().any(|m| m.push_token.as_deref() == Some(token)));
+        match remembered {
+            Some(token) => Ok(token),
+            None => self.new_push_token(),
+        }
+    }
+
     /// A new push token: 32 letters and digits, like the ones Kuma's own form makes.
-    fn push_token(&self) -> Result<String, String> {
+    fn new_push_token(&self) -> Result<String, String> {
         const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
         let random = self.host.random_bytes(48).map_err(|e| format!("no randomness for a push token: {e}"))?;
         // bytes that would favour the first letters of the alphabet are skipped
@@ -172,30 +208,23 @@ impl Context<'_> {
         if token.len() == 32 { Ok(token) } else { Err("not enough randomness for a push token".to_string()) }
     }
 
-    /// Create the monitor; returns its id and, for a push monitor, its token.
-    fn create(&mut self, kuma: &mut Kuma, want: &Desired) -> Result<(i64, Option<String>), String> {
-        let wanted = &self.config.monitors.kuma.notifications;
-        let notifications: serde_json::Map<String, Value> = self
-            .inventory
-            .notifications
-            .iter()
-            .filter(|(_, name)| wanted.contains(name))
-            .map(|(id, _)| (id.to_string(), json!(true)))
-            .collect();
+    /// Create the monitor with its tag and remember it. While it is being made that is written down,
+    /// so that a run after a lost answer finishes this monitor instead of making a second.
+    fn create(&mut self, kuma: &mut Kuma, want: &Desired, now: i64) -> Result<(), String> {
         let mut fields = json!({
             "type": want.kind.as_str(),
             "name": want.name,
             "interval": want.interval,
             "maxretries": want.retries,
-            "notificationIDList": notifications,
-            "description": format!("Managed by moi ({})", want.owner),
+            "notificationIDList": self.notifications().unwrap_or_else(|| json!({})),
+            "description": super::description(&want.owner),
         });
         if let Some(group) = self.group(kuma)? {
             fields["parent"] = json!(group);
         }
         let token = match want.kind {
             Kind::Push => {
-                let token = self.push_token()?;
+                let token = self.push_token(&want.owner)?;
                 fields["pushToken"] = json!(token);
                 Some(token)
             }
@@ -207,16 +236,118 @@ impl Context<'_> {
             Kind::Http => {
                 fields["url"] = json!(want.url);
                 fields["method"] = json!("GET");
-                fields["accepted_statuscodes"] = json!(["200-299"]);
+                None
+            }
+            Kind::Dns => {
+                fields["hostname"] = json!(want.hostname);
+                fields["dns_resolve_server"] = json!(want.dns_server);
+                fields["dns_resolve_type"] = json!("A");
+                fields["port"] = json!(53);
                 None
             }
         };
+        let tag = self.tag(kuma, TAG, "#4B5563")?;
+        let mark = format!("{}{}", super::CREATING, want.owner);
+        self.db.set_setting(&mark, &now.to_string());
         let id = kuma.add_monitor(fields)?;
-        // the tag is how a human sees in Kuma that the monitor is moi's
-        let tag = self.tag(kuma)?;
-        kuma.tag_monitor(tag, id)?;
-        Ok((id, token))
+        self.finish(kuma, &want.owner, id, token.as_deref(), tag, now)
     }
+
+    /// The tag is what makes the monitor moi's; with it on, the monitor is remembered.
+    fn finish(
+        &mut self,
+        kuma: &mut Kuma,
+        owner: &str,
+        id: i64,
+        token: Option<&str>,
+        tag: i64,
+        now: i64,
+    ) -> Result<(), String> {
+        kuma.tag_monitor(tag, id)?;
+        bind(self.db, owner, id, token, now).map_err(|e| e.to_string())?;
+        self.db.unset_setting(&format!("{}{owner}", super::CREATING));
+        Ok(())
+    }
+
+    /// Put every setting moi keeps right, in the monitor as Kuma has it: nothing else of it changes.
+    fn update(&mut self, kuma: &mut Kuma, id: i64, want: &Desired) -> Result<(), String> {
+        let mut monitor = kuma.monitor(id)?;
+        let mut set = |key: &str, value: Value| {
+            if monitor[key] != value {
+                monitor[key] = value;
+            }
+        };
+        set("name", json!(want.name));
+        set("interval", json!(want.interval));
+        set("maxretries", json!(want.retries));
+        match want.kind {
+            Kind::Push => {}
+            Kind::Docker => {
+                if let Some(container) = &want.container {
+                    set("docker_container", json!(container));
+                }
+                let named = &self.config.monitors.kuma.docker_host;
+                if let Some(host) = self.inventory.docker_hosts.iter().find(|h| h.name == *named) {
+                    set("docker_host", json!(host.id));
+                }
+            }
+            Kind::Http => set("url", json!(want.url)),
+            Kind::Dns => {
+                set("hostname", json!(want.hostname));
+                set("dns_resolve_server", json!(want.dns_server));
+                set("dns_resolve_type", json!("A"));
+                set("port", json!(53));
+            }
+        }
+        if let Some(notifications) = self.notifications() {
+            set("notificationIDList", notifications);
+        }
+        kuma.edit_monitor(&monitor)
+    }
+
+    /// The whole description of a monitor that is about to be deleted, and a summary of its
+    /// heartbeats, into `archive/kuma/`. Without the copy nothing is deleted.
+    fn archive(&mut self, kuma: &mut Kuma, step: &Step, id: i64, now: i64) -> Result<(), String> {
+        let host = self.host.as_ref();
+        let copy = json!({
+            "monitor": kuma.monitor(id)?,
+            "heartbeats": if self.inventory.db.is_empty() { Value::Null } else { heartbeats(host, &self.inventory.db, id) },
+            "why": format!("replaced by moi's monitor for {}", step.owner),
+            "archived_at": host::format_rfc3339(host.now()),
+        });
+        let path = archive_path(self.state, now, id, &step.monitor);
+        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        host.create_dir_all(&dir, 0o700)
+            .and_then(|()| host.write(&path, serde_json::to_string_pretty(&copy).unwrap_or_default().as_bytes(), 0o600))
+            .map_err(|e| format!("not deleted: its copy {} cannot be written: {e}", path.display()))
+    }
+}
+
+/// Where a deleted monitor's copy goes: `archive/kuma/<time>-<id>-<name>.json`.
+pub fn archive_path(state: &StateDir, now: i64, id: i64, name: &str) -> std::path::PathBuf {
+    let safe: String =
+        name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    state.archive().join("kuma").join(format!("{now}-{id}-{safe}.json"))
+}
+
+/// Count, first and last heartbeat and how many were up, from Kuma's own database (read-only).
+fn heartbeats(host: &dyn Host, db: &str, id: i64) -> Value {
+    let Some(conn) = host.real_path(Path::new(db)).ok().and_then(|p| super::inventory::open_read_only(&p)) else {
+        return Value::Null;
+    };
+    conn.query_row(
+        "SELECT COUNT(*), MIN(time), MAX(time), SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) FROM heartbeat WHERE monitor_id = ?1",
+        [id],
+        |r| {
+            Ok(json!({
+                "count": r.get::<_, i64>(0)?,
+                "first": r.get::<_, Option<String>>(1)?,
+                "last": r.get::<_, Option<String>>(2)?,
+                "up": r.get::<_, Option<i64>>(3)?.unwrap_or(0),
+            }))
+        },
+    )
+    .unwrap_or(Value::Null)
 }
 
 /// The setting that says the one-time export of Kuma's monitors was written.
@@ -239,118 +370,110 @@ pub fn export_once(host: &dyn Host, state: &StateDir, db: &Db, kuma: &mut Kuma) 
     Ok(())
 }
 
-/// Delete the orphans the plan says to delete: each one's whole description (and a summary of its
-/// heartbeats) is written to the archive first, and nothing is deleted unless every copy was written.
-pub fn prune_orphans(host: &dyn Host, state: &StateDir, kuma: &mut Kuma, plan: &Plan, kuma_db: Option<&str>) -> Report {
-    let mut report = Report::default();
-    let doomed: Vec<&Step> = plan.orphans().into_iter().filter(|s| s.action == Action::Delete).collect();
-    if doomed.is_empty() {
-        return report;
+/// Give a monitor to its owner: moi's tag goes, `manual` comes, and moi forgets it.
+pub fn hand_over(kuma: &mut Kuma, db: &Db, inventory: &Inventory, id: i64, owner: Option<&str>) -> Result<(), String> {
+    let tag = |name: &str| inventory.tags.iter().find(|(_, have)| have == name).map(|(id, _)| *id);
+    let manual = match tag(MANUAL_TAG) {
+        Some(id) => id,
+        None => kuma.add_tag(MANUAL_TAG, MANUAL_COLOUR)?,
+    };
+    kuma.tag_monitor(manual, id)?;
+    if let Some(moi) = tag(TAG) {
+        kuma.untag_monitor(moi, id)?;
     }
-    let now = host::unix_seconds(host.now());
-    let mut copies = Vec::new();
-    for step in &doomed {
-        let Some(id) = step.kuma_id else { continue };
-        let copy = kuma.monitor(id).map(|monitor| {
-            json!({
-                "monitor": monitor,
-                "heartbeats": kuma_db.map_or(Value::Null, |db| super::orphans::heartbeats(host, db, id)),
-                "why": step.detail,
-                "archived_at": host::format_rfc3339(host.now()),
-            })
-        });
-        let path = super::orphans::archive_path(state, now, id, &step.monitor);
-        let written = copy.and_then(|copy| {
-            let dir = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-            host.create_dir_all(&dir, 0o700)
-                .and_then(|()| {
-                    host.write(&path, serde_json::to_string_pretty(&copy).unwrap_or_default().as_bytes(), 0o600)
-                })
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))
-        });
-        match written {
-            Ok(()) => copies.push((step, id)),
-            Err(error) => report.failed.push(Failure { monitor: step.monitor.clone(), error }),
-        }
+    // a copy was never remembered: only the monitor moi used is forgotten
+    if let Some(owner) = owner {
+        unbind(db, owner).map_err(|e| e.to_string())?;
+        super::absent::forget(db, owner);
     }
-    // a copy missing: nothing is deleted at all
-    if !report.failed.is_empty() {
-        for (step, _) in copies {
-            let error = "not deleted: another monitor's copy could not be written".to_string();
-            report.failed.push(Failure { monitor: step.monitor.clone(), error });
-        }
-        return report;
-    }
-    for (step, id) in copies {
-        match kuma.delete(id) {
-            Ok(()) => report.deleted += 1,
-            Err(error) => report.failed.push(Failure { monitor: step.monitor.clone(), error }),
-        }
-    }
-    report
+    Ok(())
 }
 
+/// The way back: `manual` goes, and with an owner key in the description moi's tag comes.
+pub fn take_back(kuma: &mut Kuma, inventory: &Inventory, id: i64, moi_s: bool) -> Result<(), String> {
+    let tag = |name: &str| inventory.tags.iter().find(|(_, have)| have == name).map(|(id, _)| *id);
+    if moi_s {
+        let moi = match tag(TAG) {
+            Some(id) => id,
+            None => kuma.add_tag(TAG, "#4B5563")?,
+        };
+        let tagged = inventory.by_id(id).is_some_and(|m| m.tags.iter().any(|t| t == TAG));
+        if !tagged {
+            kuma.tag_monitor(moi, id)?;
+        }
+    }
+    match tag(MANUAL_TAG) {
+        Some(manual) => kuma.untag_monitor(manual, id),
+        None => Ok(()),
+    }
+}
+
+const MANUAL_COLOUR: &str = "#9CA3AF";
+
 /// Carry out a plan made from `inventory`.
+#[allow(clippy::too_many_arguments)]
 pub fn apply(
     host: &Arc<dyn Host>,
     config: &Config,
     docker: &Docker,
+    state: &StateDir,
     db: &Db,
     kuma: &mut Kuma,
     plan: &Plan,
     inventory: &Inventory,
 ) -> Result<Report, Error> {
     let now = host::unix_seconds(host.now());
-    let mut cx = Context { host, config, docker, inventory, tag: None, group: None, docker_host: None };
+    let mut cx =
+        Context { host, config, docker, state, db, inventory, tags: Vec::new(), group: None, docker_host: None };
     let mut report = Report::default();
     for step in &plan.steps {
+        let owner = step.owner.as_str();
         let outcome: Result<(), String> = (|| {
-            let Step { owner: Some(owner), .. } = step else { return Ok(()) };
             match (step.action, step.kuma_id, &step.desired) {
-                (Action::Adopt, Some(id), _) => {
-                    bind(db, owner, &step.monitor, id, step.token.as_deref(), false, now).map_err(|e| e.to_string())?;
-                    report.adopted += 1;
+                // made before, never tagged: the tag and the binding are what is missing
+                (Action::Create, Some(id), _) => {
+                    let tag = cx.tag(kuma, TAG, "#4B5563")?;
+                    let token = inventory.by_id(id).and_then(|m| m.push_token.clone());
+                    cx.finish(kuma, owner, id, token.as_deref(), tag, now)?;
+                    report.created += 1;
                 }
-                (Action::Create, _, Some(want)) => {
-                    let (id, token) = cx.create(kuma, want)?;
-                    bind(db, owner, &want.name, id, token.as_deref(), true, now).map_err(|e| e.to_string())?;
+                (Action::Create, None, Some(want)) => {
+                    cx.create(kuma, want, now)?;
                     report.created += 1;
                 }
                 (Action::Update, Some(id), Some(want)) => {
-                    let mut monitor = kuma.monitor(id)?;
-                    let mut edited = false;
-                    if monitor["interval"].as_u64() != Some(want.interval) {
-                        monitor["interval"] = json!(want.interval);
-                        edited = true;
-                    }
-                    if want.kind == Kind::Http {
-                        if monitor["url"].as_str() != want.url.as_deref() {
-                            monitor["url"] = json!(want.url);
-                            edited = true;
-                        }
-                        if monitor["maxretries"].as_u64() != Some(want.retries) {
-                            monitor["maxretries"] = json!(want.retries);
-                            edited = true;
-                        }
-                    }
-                    if edited {
-                        kuma.edit_monitor(&monitor)?;
-                    }
-                    if inventory.by_id(id).is_some_and(|m| !m.active) {
-                        kuma.resume(id)?;
-                    }
+                    cx.update(kuma, id, want)?;
                     report.updated += 1;
                 }
                 (Action::Pause, Some(id), _) => {
                     kuma.pause(id)?;
+                    paused_by_moi(db, owner, true).map_err(|e| e.to_string())?;
                     report.paused += 1;
+                }
+                (Action::Resume, Some(id), _) => {
+                    kuma.resume(id)?;
+                    // whatever Kuma shows afterwards (a paused group keeps it inactive), moi's pause is over
+                    paused_by_moi(db, owner, false).map_err(|e| e.to_string())?;
+                    report.resumed += 1;
                 }
                 (Action::Delete, Some(id), _) => {
                     kuma.delete(id)?;
-                    db.conn()
-                        .execute("DELETE FROM monitor_bindings WHERE owner = ?1", [owner])
-                        .map_err(|e| e.to_string())?;
+                    unbind(db, owner).map_err(|e| e.to_string())?;
+                    super::absent::forget(db, owner);
                     report.deleted += 1;
+                }
+                (Action::Replace, Some(id), want) => {
+                    cx.archive(kuma, step, id, now)?;
+                    if let Some(want) = want {
+                        cx.create(kuma, want, now)?;
+                    }
+                    kuma.delete(id)?;
+                    report.replaced += 1;
+                }
+                (Action::Manual, Some(id), _) => {
+                    let tag = cx.tag(kuma, MANUAL_TAG, MANUAL_COLOUR)?;
+                    kuma.tag_monitor(tag, id)?;
+                    report.manual += 1;
                 }
                 _ => {}
             }

@@ -38,7 +38,14 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             let db = core.state.open_db(core.host.as_ref())?;
             let api = crate::ssh::cloudflare::Api::new(&core.host, token.clone());
             let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
-            Ok(match crate::devbox::dns::keep_current(core.host.as_ref(), &api, &db) {
+            let kept = crate::devbox::dns::keep_current(core.host.as_ref(), &api, &db);
+            // the monitor exists only while moi keeps a record: without one this push goes nowhere
+            let (status, said) = match &kept {
+                Ok(message) => ("up", message),
+                Err(why) => ("down", why),
+            };
+            let _ = monitors::push(&core.host, &core.config, &db, monitors::DEVBOX_DNS, status, said);
+            Ok(match kept {
                 Ok(message) => {
                     if message.starts_with("devbox dns: ") {
                         log.info(&message, &[("job", "devbox:dns")]);
@@ -50,6 +57,10 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
                     ("failed".to_string(), why)
                 }
             })
+        }
+        Work::Monitors => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            Ok(("ok".to_string(), keep_monitors(core, &db, false).0))
         }
         Work::Verify => verify(core),
         Work::Firewall => firewall(core, &core.config.firewall.chains).map(|message| ("ok".to_string(), message)),
@@ -140,40 +151,6 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     {
         log.warn(&format!("cannot delete expired shares: {e}"), &[("job", "daily")]);
     }
-    // monitors that a sync would change: said once a day, never changed from here
-    if core.config.monitors.kuma.enabled {
-        let docker = crate::docker::Docker::new(Arc::clone(host));
-        let plan = monitors::local_inventory(host.as_ref(), &core.config, &docker).and_then(|inventory| {
-            monitors::plan_for(
-                host.as_ref(),
-                &core.config,
-                &docker,
-                &core.state,
-                &db,
-                &inventory,
-                monitors::Options::default(),
-            )
-        });
-        if let Ok(plan) = plan {
-            let drift = plan
-                .steps
-                .iter()
-                .filter(|s| matches!(s.action, monitors::Action::Drift | monitors::Action::Conflict))
-                .count();
-            if plan.changes() + drift > 0 {
-                log.warn(
-                    &format!(
-                        "monitors: {} changes and {drift} differences pending (moi monitors sync --dry-run)",
-                        plan.changes()
-                    ),
-                    &[("job", "daily")],
-                );
-            }
-            for warning in &plan.warnings {
-                log.warn(&format!("monitors: {warning}"), &[("job", "daily")]);
-            }
-        }
-    }
     let (status, message) = match &done {
         Ok(message) => ("up", message.clone()),
         Err(e) => ("down", format!("snapshot failed: {e}")),
@@ -182,7 +159,30 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     done
 }
 
-/// The snapshot after a change, and the container monitors that follow from it.
+/// Keep moi's monitors as moi wants them, and say so in the journal when something was done or could
+/// not be. `changed`: something on the server just changed. With what it came to: whether anything was
+/// done or went wrong (the rest is only worth saying where the job itself is asked about).
+fn keep_monitors(core: &Arc<Core>, db: &crate::state::db::Db, changed: bool) -> (String, bool) {
+    let job = [("job", "monitors")];
+    let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+    match monitors::keep_in_sync(&core.host, &core.config, &core.state, db, changed) {
+        Ok(kept) => {
+            if let Some(report) = &kept.report {
+                log.info(&format!("monitors: {}", report.summary()), &job);
+                for failure in &report.failed {
+                    log.warn(&format!("monitor {}: {}", failure.monitor, failure.error), &job);
+                }
+            }
+            (kept.summary(), kept.report.is_some())
+        }
+        Err(e) => {
+            log.warn(&format!("monitors not synced: {e}"), &job);
+            (format!("not synced: {e}"), true)
+        }
+    }
+}
+
+/// The snapshot after a change, and the monitors that follow from it.
 fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
@@ -191,18 +191,12 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
         Some(entry) => format!("{} files changed: {}", report.changed.len(), entry.subject),
         None => "nothing changed".to_string(),
     };
-    let docker = crate::docker::Docker::new(Arc::clone(host));
-    match monitors::sync_containers(host, &core.config, &docker, &core.state, &db) {
-        Ok(Some(synced)) => {
-            let log = Logger::new(Arc::clone(host), "moi").with_masker(core.masker.clone());
-            log.info(&format!("container monitors: {}", synced.summary()), &[("job", "snapshot")]);
-            for failure in &synced.failed {
-                log.warn(&format!("container monitor {}: {}", failure.monitor, failure.error), &[("job", "snapshot")]);
-            }
-            message.push_str(&format!("; monitors: {}", synced.summary()));
+    if core.config.monitors.kuma.enabled {
+        // said here only when something happened: the `monitors` job says the rest
+        let (said, acted) = keep_monitors(core, &db, true);
+        if acted {
+            message.push_str(&format!("; monitors: {said}"));
         }
-        Ok(None) => {}
-        Err(e) => message.push_str(&format!("; monitors not synced: {e}")),
     }
     // what changed is off-site within the hour (the nightly backup pushes it in any case)
     if commit.is_some()
@@ -439,6 +433,7 @@ pub fn start_what_docker_gave_up_on(docker: &crate::docker::Docker, pause: &dyn 
 /// The verification after a boot: the checklist, to the journal, the login message and the monitor.
 fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     use crate::restore::verify;
+    use crate::screen::login;
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
     let items = verify::verify(host, &core.config, &core.state, &db)?;
@@ -453,10 +448,11 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
         format!("verify FAILED: {} of {} checks, first: {}", failed.len(), items.len(), failed[0].what)
     };
     log.info(&summary, &[("job", "verify")]);
-    // whoever logs in next sees how the last boot went
+    verify::record(host.as_ref(), &db, &items);
+    // whoever logs in next sees how the last boot went: on moi's screen, or where that is not shown, here
     let motd = format!("moi: {summary}\n{}", failed.iter().map(|i| format!("  ✗ {}\n", i.what)).collect::<String>());
-    if host.create_dir_all(std::path::Path::new("/run/motd.d"), 0o755).is_ok() {
-        let _ = host.write(std::path::Path::new("/run/motd.d/50-moi"), core.masker.mask(&motd).as_bytes(), 0o644);
+    if !login::installed(host.as_ref()) && host.create_dir_all(std::path::Path::new("/run/motd.d"), 0o755).is_ok() {
+        let _ = host.write(std::path::Path::new(login::MESSAGE), core.masker.mask(&motd).as_bytes(), 0o644);
     }
     let message: String = summary.chars().take(180).collect();
     let _ =

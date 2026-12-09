@@ -318,7 +318,7 @@ impl Check for Services {
         if self.part == Part::Edge {
             config.checks.edge.monitor.clone()
         } else {
-            config.checks.services.common.monitor.clone()
+            crate::monitors::check_monitor(config, "services")
         }
     }
 

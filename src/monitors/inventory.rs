@@ -27,6 +27,11 @@ pub struct KumaMonitor {
     /// What `port`, `ping` and `dns` monitors probe.
     pub hostname: Option<String>,
     pub port: Option<i64>,
+    /// The server a `dns` monitor asks, and the record type it asks for.
+    pub dns_server: Option<String>,
+    pub dns_type: Option<String>,
+    /// Kuma's free text; `Managed by moi (<owner key>)` on a monitor moi made.
+    pub description: Option<String>,
     /// The group monitor it is in.
     pub parent: Option<i64>,
     pub tags: Vec<String>,
@@ -38,7 +43,36 @@ pub struct KumaMonitor {
     pub last_beat: Option<i64>,
 }
 
+/// Whose a monitor is (ARCHITECTURE.md § Monitors, "Whose a monitor is").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose<'a> {
+    /// moi's, for this owner key: the tag `moi` and the description say so.
+    Moi(&'a str),
+    /// The owner's: tagged `manual`. moi never changes it and makes none beside it.
+    Manual,
+    /// Somebody made it: changed or deleted only after a question.
+    Other,
+}
+
 impl KumaMonitor {
+    /// The owner key its description names, whoever the monitor belongs to.
+    pub fn owner_key(&self) -> Option<&str> {
+        super::owner_key(self.description.as_deref()?)
+    }
+
+    fn tagged(&self, tag: &str) -> bool {
+        self.tags.iter().any(|t| t == tag)
+    }
+
+    /// Tag and description decide, and nothing else does: not the name, not what it checks.
+    pub fn whose(&self) -> Whose<'_> {
+        match self.owner_key() {
+            _ if self.tagged(super::MANUAL_TAG) => Whose::Manual,
+            Some(key) if self.tagged(super::TAG) => Whose::Moi(key),
+            _ => Whose::Other,
+        }
+    }
+
     /// A monitor that pings healthchecks.io: the watchdog that notices when Kuma itself is gone.
     pub fn is_watchdog(&self) -> bool {
         let host = self
@@ -131,6 +165,9 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
         "parent",
         "hostname",
         "port",
+        "dns_resolve_server",
+        "dns_resolve_type",
+        "description",
     ];
     let sql = format!("SELECT {} FROM monitor ORDER BY id", wanted.map(column).join(", "));
     let text = |r: &rusqlite::Row<'_>, i: usize| r.get::<_, Option<String>>(i).ok().flatten().filter(|s| !s.is_empty());
@@ -153,6 +190,9 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
                     parent: int(r, 10).filter(|id| *id != 0),
                     hostname: text(r, 11),
                     port: int(r, 12).filter(|p| *p != 0),
+                    dns_server: text(r, 13),
+                    dns_type: text(r, 14),
+                    description: text(r, 15),
                     ..KumaMonitor::default()
                 })
             })

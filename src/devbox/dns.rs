@@ -22,8 +22,8 @@ use crate::state::db::Db;
 pub const COMMENT: &str = "managed by moi (devbox)";
 /// Where in `moi.db` the records moi keeps are written down.
 const SETTING: &str = "devbox.dns";
-/// How often the daemon looks at the public address.
-pub const EVERY: Duration = Duration::from_secs(600);
+/// How often the daemon looks at the public address: twice in the ten minutes its monitor allows.
+pub const EVERY: Duration = Duration::from_secs(300);
 
 /// The records moi keeps for devbox, as written down in `moi.db`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

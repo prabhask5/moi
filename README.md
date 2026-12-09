@@ -12,7 +12,7 @@ It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted
 - **Context for AI** — `CONTEXT.md` describes the server as it is (secrets redacted) with rules for making safe, reproducible changes; Claude Code on the server reads it automatically.
 - **Audit** — what isn't backed up, what a rebuild wouldn't restore, what wouldn't survive a reboot, what data sits on the wrong disk.
 - **Health checks** — resources, storage (incl. SMART: counters that rise against each disk's baseline, scheduled self-tests, sleeping disks left asleep), containers/swarm services, HTTP and database checks, edge/public probes, firewall rules, self-healing actions; results pushed to Uptime Kuma.
-- **Uptime Kuma sync** — adopts the monitors you already have (same push tokens, same history), creates only what's missing, never duplicates.
+- **Uptime Kuma sync** — makes a monitor for every check, container and backup, keeps its own monitors right and removes them when their target is gone; a monitor you made is touched only after it asked you.
 - **Backups** — dumps every database, backs up configs and app state (never fungible data like media libraries) locally and off-site with restic, with a Cloudflare R2 free-tier guard.
 - **Put down** — `moi pull` + `moi restore` rebuild the server on new hardware phase by phase, databases first, then `moi verify` after a guided reboot.
 
@@ -39,12 +39,14 @@ sudo moi init
 
 | | |
 |---|---|
+| `moi` | how the server is, at a glance: problems first, then vitals with their last 24 hours, disks, services, what happened lately and what waits for you. Fits the terminal, a phone's too |
 | `moi init [--dry-run] [--yes]` | discover the server, write `/etc/moi/moi.toml`, install the service; `--dry-run` prints the file and writes nothing, `--yes` asks nothing |
 | `moi doctor` | what this system is and which parts of moi work on it; offers to install what is missing |
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
 | `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
-| `moi monitors sync [--dry-run] [--prune-orphans]` | Uptime Kuma: adopt, create; name the monitors whose target is gone and, with `--prune-orphans`, delete them after asking (a copy of each is kept) |
+| `moi monitors sync [--dry-run]` | Uptime Kuma: make moi's monitors, put them right in place, pause and delete those whose target is gone; ask about a monitor of yours that is in the way (replace it, with a copy kept, or keep it as yours) |
+| `moi monitors list` / `manual <name>` / `managed <name>` | every monitor and whose it is; take one of moi's over as yours (tag `manual`), or give one back |
 | `moi backup [--dry-run]` · `moi push` · `moi pull` | backups and the state bundle |
 | `moi restore` · `moi verify` · `moi recovery-card` | rebuild and prove it; what to keep outside the server to be able to |
 | `moi devbox up\|down\|update\|status\|doctor\|password` | set up and run a [devbox](https://github.com/prabhask5/devbox) VM (sleeps when idle, VS Code in the browser, `ssh devbox` with plain OpenSSH, the Rex app on the phone): everything devbox's own host commands do, with moi's firewall, monitors, records and rebuild. `up` installs devbox's release when the server has none (`--release`, `--no-install`), finds Traefik's network, snapshots an existing VM before changing it, and asks at a terminal for what it needs: the domain, the user, the dotfiles and the size of a new VM, a GitHub token (not shown as you type) when it finds none, and whether to set aside a VM of that name that devbox did not make (never with `--yes`). `--ssh-port` and `--http-port` move the gateway's ports, and the firewall rules with them. `down` removes what `up` made and keeps the VM unless you type its name when asked; `update` installs devbox's newest release and goes back if it fails. With a Cloudflare API token (`cloudflare_api_token`, Zone → DNS → Edit) the DNS step is moi's too: `up` makes the SSH host's DNS-only record, the daemon keeps it on your public address, `down` deletes it (`[devbox] dns = "off"` leaves it to your DDNS; a record on that name that is not moi's is shown, and replaced only when you say yes at a terminal — otherwise it stays yours and `up` goes on) |
@@ -60,7 +62,7 @@ Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`, default `se
 
 On a terminal, moi shows what it is doing as it does it: a spinner, a progress bar and the time left for long work, a line on why it takes time, and colour. Piped or redirected it prints plain text; `NO_COLOR=1` turns colour off, `--quiet` the live part, and `MOI_PLAIN=1` both.
 
-Every command needs root except `completions` and `config path`. Typed without `sudo`, moi starts itself again through `sudo` with the same arguments, so sudo asks for your password and the command runs as if you had typed `sudo moi …`. `MOI_CONFIG`, `MOI_SECRETS` and `MOI_SECRET_*` go along; `MOI_NO_SUDO=1` turns this off.
+Every command needs root except `moi` alone, `completions` and `config path`. Typed without `sudo`, moi starts itself again through `sudo` with the same arguments, so sudo asks for your password and the command runs as if you had typed `sudo moi …`. `MOI_CONFIG`, `MOI_SECRETS` and `MOI_SECRET_*` go along; `MOI_NO_SUDO=1` turns this off.
 
 Exit codes: `0` ok · `1` problems found · `2` error.
 
@@ -71,10 +73,11 @@ sudo moi init              # looks at the server, writes /etc/moi/moi.toml, star
 sudo moi audit             # what is not backed up, would not survive a reboot, would not be restored
 sudo moi context           # /var/lib/moi/state/CONTEXT.md: the whole server in one file for an AI assistant
 sudo moi check             # the health checks, once, by hand
+moi                        # how the server is, at a glance
 sudo moi status            # what the daemon runs and when
 ```
 
-`moi init` never overwrites a configuration that exists. What it writes is read off the machine: the disks and mounts to check, the containers Traefik routes to and the databases as probes, Traefik's routers as the public sites, the compose projects running now as what starts at boot, a rule that restarts containers sharing another container's network after it, and the firewall chains that hold rules of yours, with the live rules as moi's rules files, rule for rule, so that nothing changes when moi first applies them. Backups are a commented proposal. `moi init --dry-run` prints the file and writes nothing.
+`moi init` never overwrites a configuration that exists. What it writes is read off the machine: the disks and mounts to check, the containers Traefik routes to and the databases as probes, Traefik's routers as the public sites, the compose projects running now as what starts at boot, a rule that restarts containers sharing another container's network after it, a rule that resets the network card when it hangs, and the firewall chains that hold rules of yours, with the live rules as moi's rules files, rule for rule, so that nothing changes when moi first applies them. Backups are a commented proposal. `moi init --dry-run` prints the file and writes nothing.
 
 To rebuild a server elsewhere: `moi pull --repository <URL>` on the new machine, `moi restore --bundle <DIR> --dry-run` to see every step, then without `--dry-run`. It asks before each phase, formats a disk only after you type `FORMAT` and its name, and ends with `moi verify` and the reboot that proves the result.
 
@@ -99,6 +102,8 @@ Every key with its default and what it does is in [examples/moi.toml](examples/m
 **Does it need Docker, or Uptime Kuma, or restic?** No. Each is used when it is there: without Docker there is nothing of Docker to record, without a `[monitors.kuma]` section nothing is pushed, and restic is needed only for off-site backups.
 
 **What does it change on my server?** Its own files (`/etc/moi`, `/var/lib/moi`, `moi.service`), and what the sections of `moi.toml` say: backups, monitors, heal rules, boot tasks and the firewall act only when configured (`moi init --dry-run` shows the sections it would write); anything destructive asks first and keeps what it replaces.
+
+**Can I see it when I log in?** Yes: `moi init` asks, also on a server that has moi already. After a yes, your shell (bash, zsh, fish) shows moi's screen once per login, and the system's own welcome text, news and advertisements are off; "restart required" stays. `ssh server command`, `scp` and `rsync` are not touched, `touch ~/.hushlogin` turns it off for one user, and `moi uninstall` puts the system's text back.
 
 **Where are my secrets?** In `/etc/moi/secrets.toml` (root only), never in `moi.toml`, the journal, `CONTEXT.md` or `--json` output — values are masked wherever text leaves the process. The state directory does hold copies of your configuration files as they are; it is root-only, and the off-site bundle is encrypted by restic.
 

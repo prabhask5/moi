@@ -389,6 +389,15 @@ fn a_part_in_use_that_does_not_work_is_said_by_doctor_status_and_audit_in_the_sa
     let (code, audit) = moi(&host, &["audit"]);
     assert_eq!(code, 1);
     assert!(audit.contains(&format!("This system\n  ✗ {line}\n")), "{audit}");
+    // the screen has it among its problems, with the command that helps
+    let dyn_host: Arc<dyn Host> = host.clone();
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let db = state.open_db(host.as_ref()).unwrap();
+    let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
+    let loaded = cestmoi::config::load(host.as_ref(), &paths).unwrap();
+    let facts = cestmoi::screen::gather(&dyn_host, &loaded.config, &state, &db, &loaded.masker);
+    let problem = facts.problems.iter().find(|p| p.command == "moi doctor").expect("a problem on the screen");
+    assert_eq!(problem.what, format!("Disk health: {sentence}"));
     // with everything there, neither has anything to say
     let whole = cestmoi("system-part-there", &[]);
     assert_eq!(moi(&whole, &["doctor"]).0, 0);

@@ -224,11 +224,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--dry-run[Print the plan only (works with read-only access to kuma.db)]' \
-'--update[Apply drift (never changes push tokens)]' \
-'--prune[Delete orphaned monitors that moi created]' \
-'--prune-orphans[Delete monitors moi did not create whose target is gone (archived first; asks before)]' \
-'--yes[Do not ask before --prune-orphans deletes]' \
+'--dry-run[Print what a sync would do and ask, without logging in (reads kuma.db)]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -251,6 +247,34 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(manual)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':name -- The monitor'\''s name in Uptime Kuma, or its id:_default' \
+&& ret=0
+;;
+(managed)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':name -- The monitor'\''s name in Uptime Kuma, or its id:_default' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_moi__subcmd__monitors__subcmd__help_commands" \
@@ -268,6 +292,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(manual)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(managed)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -894,7 +926,7 @@ _arguments "${_arguments_options[@]}" : \
 none\:"Route the hosts yourself"))' \
 '--traefik-file=[The Traefik dynamic configuration file to write]:PATH:_files' \
 '--traefik-network=[The Docker network Traefik is on \[default\: the bridge network found on its container\]]:NAME:_default' \
-'--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s \`\[devbox\] updates_monitor\`\]]:URL:_default' \
+'--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s "Devbox Updates" monitor\]]:URL:_default' \
 '--ntfy-url=[The ntfy server pushes to your phone go through \[default\: ntfy.sh\]]:URL:_default' \
 '--ntfy-topic=[The ntfy topic \[default\: a new unguessable one\]]:TOPIC:_default' \
 '--ntfy-token-file=[A file with an access token for the ntfy server, when it wants one]:FILE:_files' \
@@ -1439,6 +1471,19 @@ _arguments "${_arguments_options[@]}" : \
 ':shell:(bash elvish fish powershell zsh)' \
 && ret=0
 ;;
+(screen)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (man)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -1529,6 +1574,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(manual)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(managed)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1820,6 +1873,10 @@ esac
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(screen)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (man)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1865,6 +1922,7 @@ _moi_commands() {
 'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
 'devbox:Set up and run a devbox VM (devbox'\''s own commands, with moi'\''s firewall and records)' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
+'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
 'man:Print the man page (roff)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2403,6 +2461,7 @@ _moi__subcmd__help_commands() {
 'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
 'devbox:Set up and run a devbox VM (devbox'\''s own commands, with moi'\''s firewall and records)' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
+'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
 'man:Print the man page (roff)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2631,8 +2690,10 @@ _moi__subcmd__help__subcmd__man_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__monitors_commands] )) ||
 _moi__subcmd__help__subcmd__monitors_commands() {
     local commands; commands=(
-'sync:Adopt existing monitors and create missing ones' \
-'list:List monitors and which check owns each' \
+'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
+'list:List monitors and whose each is' \
+'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
+'managed:Give a monitor you took over, or kept, back to moi' \
     )
     _describe -t commands 'moi help monitors commands' commands "$@"
 }
@@ -2640,6 +2701,16 @@ _moi__subcmd__help__subcmd__monitors_commands() {
 _moi__subcmd__help__subcmd__monitors__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'moi help monitors list commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__managed_commands] )) ||
+_moi__subcmd__help__subcmd__monitors__subcmd__managed_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help monitors managed commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__manual_commands] )) ||
+_moi__subcmd__help__subcmd__monitors__subcmd__manual_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help monitors manual commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__sync_commands] )) ||
 _moi__subcmd__help__subcmd__monitors__subcmd__sync_commands() {
@@ -2670,6 +2741,11 @@ _moi__subcmd__help__subcmd__recovery-card_commands() {
 _moi__subcmd__help__subcmd__restore_commands() {
     local commands; commands=()
     _describe -t commands 'moi help restore commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__screen_commands] )) ||
+_moi__subcmd__help__subcmd__screen_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help screen commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__secret_commands] )) ||
 _moi__subcmd__help__subcmd__secret_commands() {
@@ -2775,8 +2851,10 @@ _moi__subcmd__man_commands() {
 (( $+functions[_moi__subcmd__monitors_commands] )) ||
 _moi__subcmd__monitors_commands() {
     local commands; commands=(
-'sync:Adopt existing monitors and create missing ones' \
-'list:List monitors and which check owns each' \
+'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
+'list:List monitors and whose each is' \
+'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
+'managed:Give a monitor you took over, or kept, back to moi' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi monitors commands' commands "$@"
@@ -2784,8 +2862,10 @@ _moi__subcmd__monitors_commands() {
 (( $+functions[_moi__subcmd__monitors__subcmd__help_commands] )) ||
 _moi__subcmd__monitors__subcmd__help_commands() {
     local commands; commands=(
-'sync:Adopt existing monitors and create missing ones' \
-'list:List monitors and which check owns each' \
+'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
+'list:List monitors and whose each is' \
+'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
+'managed:Give a monitor you took over, or kept, back to moi' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi monitors help commands' commands "$@"
@@ -2800,6 +2880,16 @@ _moi__subcmd__monitors__subcmd__help__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors help list commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__managed_commands] )) ||
+_moi__subcmd__monitors__subcmd__help__subcmd__managed_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors help managed commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__manual_commands] )) ||
+_moi__subcmd__monitors__subcmd__help__subcmd__manual_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors help manual commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__sync_commands] )) ||
 _moi__subcmd__monitors__subcmd__help__subcmd__sync_commands() {
     local commands; commands=()
@@ -2809,6 +2899,16 @@ _moi__subcmd__monitors__subcmd__help__subcmd__sync_commands() {
 _moi__subcmd__monitors__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors list commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__monitors__subcmd__managed_commands] )) ||
+_moi__subcmd__monitors__subcmd__managed_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors managed commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__monitors__subcmd__manual_commands] )) ||
+_moi__subcmd__monitors__subcmd__manual_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors manual commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__monitors__subcmd__sync_commands] )) ||
 _moi__subcmd__monitors__subcmd__sync_commands() {
@@ -2839,6 +2939,11 @@ _moi__subcmd__recovery-card_commands() {
 _moi__subcmd__restore_commands() {
     local commands; commands=()
     _describe -t commands 'moi restore commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__screen_commands] )) ||
+_moi__subcmd__screen_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi screen commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__secret_commands] )) ||
 _moi__subcmd__secret_commands() {

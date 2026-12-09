@@ -7,11 +7,64 @@ use std::time::Duration;
 
 use super::{Check, Cx, Memory, Outcome, kernel_log_matches};
 use crate::config::Config;
+use crate::host::Host;
 
 pub(crate) struct Resources;
 
 /// hwmon drivers that report the CPU's own temperature.
 const CPU_SENSORS: [&str; 5] = ["coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz"];
+
+/// The kernel's CPU counters since the boot: everything, and the part that was idle.
+pub(crate) fn cpu_counters(host: &dyn Host) -> Option<(u64, u64)> {
+    let stat = host.read_to_string(Path::new("/proc/stat")).ok()?;
+    let fields: Vec<u64> =
+        stat.lines().next()?.split_whitespace().skip(1).take(8).map(|f| f.parse().unwrap_or(0)).collect();
+    let field = |i: usize| fields.get(i).copied().unwrap_or(0);
+    Some((fields.iter().sum(), field(3) + field(4)))
+}
+
+/// How busy the CPU was between two readings of [`cpu_counters`]; `None` when no time passed.
+pub(crate) fn cpu_percent(before: (u64, u64), now: (u64, u64)) -> Option<u64> {
+    let dt = now.0.checked_sub(before.0).filter(|dt| *dt > 0)?;
+    let di = now.1.saturating_sub(before.1).min(dt);
+    Some(100 * (dt - di) / dt)
+}
+
+/// Memory and swap in use, in percent; `None` for what the machine does not have or say.
+pub(crate) fn memory_percent(host: &dyn Host) -> (Option<u64>, Option<u64>) {
+    let meminfo = host.read_to_string(Path::new("/proc/meminfo")).unwrap_or_default();
+    let kb = |key: &str| -> u64 {
+        meminfo
+            .lines()
+            .find_map(|l| l.strip_prefix(key))
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0)
+    };
+    let used = |total: u64, free: u64| (100 * total.saturating_sub(free)).checked_div(total);
+    (used(kb("MemTotal:"), kb("MemAvailable:")), used(kb("SwapTotal:"), kb("SwapFree:")))
+}
+
+/// The hottest reading of the CPU's own sensor driver, in °C.
+pub(crate) fn cpu_temperature(host: &dyn Host) -> Option<i64> {
+    let read = |p: &str| host.read_to_string(Path::new(p)).unwrap_or_default();
+    let mut temp: Option<i64> = None;
+    for hwmon in host.read_dir(Path::new("/sys/class/hwmon")).unwrap_or_default() {
+        let dir = format!("/sys/class/hwmon/{hwmon}");
+        if !CPU_SENSORS.contains(&read(&format!("{dir}/name")).trim()) {
+            continue;
+        }
+        for file in host.read_dir(Path::new(&dir)).unwrap_or_default() {
+            if file.starts_with("temp")
+                && file.ends_with("_input")
+                && let Ok(milli) = read(&format!("{dir}/{file}")).trim().parse::<i64>()
+            {
+                temp = Some(temp.map_or(milli / 1000, |t| t.max(milli / 1000)));
+            }
+        }
+    }
+    temp
+}
 
 impl Check for Resources {
     fn name(&self) -> String {
@@ -27,60 +80,35 @@ impl Check for Resources {
     }
 
     fn monitor(&self, config: &Config) -> Option<String> {
-        config.checks.resources.common.monitor.clone()
+        crate::monitors::check_monitor(config, "resources")
     }
 
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {
         let settings = &cx.config.checks.resources;
         let host = cx.host.as_ref();
-        let read = |p: &str| host.read_to_string(Path::new(p)).unwrap_or_default();
         let (mut bad, mut info) = (String::new(), String::new());
         // "for 10+ min": how long a sustained condition has held when it is first reported
         let minutes = u64::from(settings.sustain_runs) * settings.common.interval.as_secs() / 60;
 
         // CPU: the difference of the kernel's counters since the previous run is the true average
-        let stat = read("/proc/stat");
-        let fields: Vec<u64> = stat
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .split_whitespace()
-            .skip(1)
-            .take(8)
-            .map(|f| f.parse().unwrap_or(0))
-            .collect();
-        let field = |i: usize| fields.get(i).copied().unwrap_or(0);
-        let total: u64 = (0..8).map(field).sum();
-        let idle = field(3) + field(4);
+        let (total, idle) = cpu_counters(host).unwrap_or_default();
         let mut cpu = None;
         if let Some((prev_total, prev_idle)) = memory.values.get("cpu").and_then(|v| {
             let (a, b) = v.split_once(' ')?;
             Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?))
         }) && total > prev_total
         {
-            let dt = total - prev_total;
-            let di = idle.saturating_sub(prev_idle).min(dt);
-            let percent = 100 * (dt - di) / dt;
+            let percent = cpu_percent((prev_total, prev_idle), (total, idle)).unwrap_or(0);
             info.push_str(&format!("CPU {percent}%, "));
             cpu = Some(percent);
         }
         memory.values.insert("cpu".to_string(), format!("{total} {idle}"));
 
         // RAM and swap
-        let meminfo = read("/proc/meminfo");
-        let kb = |key: &str| -> u64 {
-            meminfo
-                .lines()
-                .find_map(|l| l.strip_prefix(key))
-                .and_then(|rest| rest.split_whitespace().next())
-                .and_then(|n| n.parse().ok())
-                .unwrap_or(0)
-        };
-        let (mem_total, mem_available) = (kb("MemTotal:"), kb("MemAvailable:"));
-        let (swap_total, swap_free) = (kb("SwapTotal:"), kb("SwapFree:"));
-        let mem = (100 * mem_total.saturating_sub(mem_available)).checked_div(mem_total).unwrap_or(0);
+        let (mem, swap) = memory_percent(host);
+        let mem = mem.unwrap_or(0);
         info.push_str(&format!("RAM {mem}%, "));
-        if let Some(swap) = (100 * swap_total.saturating_sub(swap_free)).checked_div(swap_total) {
+        if let Some(swap) = swap {
             info.push_str(&format!("swap {swap}%, "));
             if swap >= u64::from(settings.swap_limit) {
                 bad.push_str(&format!("swap {swap}% used (memory pressure) "));
@@ -88,21 +116,7 @@ impl Check for Resources {
         }
 
         // CPU temperature: the hottest reading of the CPU's own sensor driver
-        let mut temp: Option<i64> = None;
-        for hwmon in host.read_dir(Path::new("/sys/class/hwmon")).unwrap_or_default() {
-            let dir = format!("/sys/class/hwmon/{hwmon}");
-            if !CPU_SENSORS.contains(&read(&format!("{dir}/name")).trim()) {
-                continue;
-            }
-            for file in host.read_dir(Path::new(&dir)).unwrap_or_default() {
-                if file.starts_with("temp")
-                    && file.ends_with("_input")
-                    && let Ok(milli) = read(&format!("{dir}/{file}")).trim().parse::<i64>()
-                {
-                    temp = Some(temp.map_or(milli / 1000, |t| t.max(milli / 1000)));
-                }
-            }
-        }
+        let temp = cpu_temperature(host);
         if let Some(t) = temp {
             info.push_str(&format!("CPU {t}C, "));
         }
