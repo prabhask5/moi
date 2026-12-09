@@ -29,6 +29,7 @@ pub mod log;
 pub mod monitors;
 pub mod net;
 pub mod pinned;
+pub mod proxy;
 pub mod redact;
 pub mod restore;
 pub mod screen;
