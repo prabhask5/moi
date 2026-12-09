@@ -922,14 +922,12 @@ none\:"Route the hosts yourself"))' \
 '--wake-password-file=[A file with the password that wakes the VM]:FILE:_files' \
 '--binaries=[A directory with devbox built for the VM, instead of a release]:DIR:_files' \
 '--release=[The release to install, on this host when it has none and in the VM \[default\: the newest final release\]]:TAG:_default' \
+'--ssh-port=[The port the gateway'\''s SSH server listens on \[default\: 2222\]]:PORT:_default' \
+'--http-port=[The port the gateway'\''s HTTP listener takes \[default\: 8080\]]:PORT:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'--adopt[Use an instance that exists already; its disk and data are kept]' \
-'--adopt-dns[Take over the SSH host'\''s DNS record when it is not moi'\''s (proxied, or pointing elsewhere); \`down\` puts it back as it was]' \
 '--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
-'--no-snapshot[Do not snapshot an existing VM before changing it]' \
-'--keep-snapshot-schedule[Leave an adopted VM'\''s scheduled Incus snapshots as they are]' \
 '--dry-run[Show what would change and change nothing]' \
 '--yes[Do not ask before applying (never supplies a password)]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -945,10 +943,8 @@ none\:"Route the hosts yourself"))' \
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
-'(--destroy)--keep-vm[Keep the VM (the default; here so that the choice can be written out)]' \
-'--destroy[Also delete the VM, if \`devbox up\` created it]' \
-'--dry-run[Show what would be undone and change nothing]' \
-'--yes[Do not ask before undoing]' \
+'--dry-run[Show what would be removed and change nothing]' \
+'--yes[Do not ask before removing; the VM is kept]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1998,8 +1994,8 @@ _moi__subcmd__daemon_commands() {
 (( $+functions[_moi__subcmd__devbox_commands] )) ||
 _moi__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
-'down:Undo routing, firewall and config changes, restoring what was there' \
+'up:Set up the VM, the gateway, routing, the firewall rules and the monitors' \
+'down:Remove what \`up\` made on this server; asks whether the VM goes too' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \
@@ -2023,8 +2019,8 @@ _moi__subcmd__devbox__subcmd__down_commands() {
 (( $+functions[_moi__subcmd__devbox__subcmd__help_commands] )) ||
 _moi__subcmd__devbox__subcmd__help_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
-'down:Undo routing, firewall and config changes, restoring what was there' \
+'up:Set up the VM, the gateway, routing, the firewall rules and the monitors' \
+'down:Remove what \`up\` made on this server; asks whether the VM goes too' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \
@@ -2486,8 +2482,8 @@ _moi__subcmd__help__subcmd__daemon_commands() {
 (( $+functions[_moi__subcmd__help__subcmd__devbox_commands] )) ||
 _moi__subcmd__help__subcmd__devbox_commands() {
     local commands; commands=(
-'up:Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors' \
-'down:Undo routing, firewall and config changes, restoring what was there' \
+'up:Set up the VM, the gateway, routing, the firewall rules and the monitors' \
+'down:Remove what \`up\` made on this server; asks whether the VM goes too' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
 'doctor:Run every check and print the fix for each failure' \

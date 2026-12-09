@@ -222,28 +222,14 @@ impl System for DevboxHost<'_> {
 /// `moi` manager (which `devbox doctor` uses, and a standalone `devbox` on this host) puts the rules
 /// directly in front of the first `INPUT` rule, and the file must be what it would write.
 const MARKER: &str = "# devbox: the gateway's ports, kept by `moi devbox up`";
-/// The markers of devbox 1's block, taken out with what was between them.
-const OLD_BEGIN: &str = "# devbox: begin";
-const OLD_END: &str = "# devbox: end";
 
 /// A rules file with devbox's rules in it (`Some`, with something to let in) or without them: the
 /// marker line and one `-A INPUT` line per port, exactly as devbox writes them itself, in front of
 /// the first `INPUT` rule, where they are reached before whatever ends the chain (else at the end).
-/// Every earlier rule of devbox's goes: devbox 1's block (its rule was in `DOCKER-USER`) and rules a
+/// Every rule of devbox's that is there goes, by devbox's own comment: moi's earlier ones, and rules a
 /// standalone `devbox` put there.
 pub fn rules_with(existing: &str, rule: Option<&Rule>) -> String {
-    let mut kept: Vec<&str> = Vec::new();
-    let mut inside = false;
-    for line in existing.lines() {
-        let trimmed = line.trim();
-        if trimmed == OLD_BEGIN {
-            inside = true;
-        } else if trimmed == OLD_END {
-            inside = false;
-        } else if !inside && trimmed != MARKER && !files::is_ours(line) {
-            kept.push(line);
-        }
-    }
+    let kept: Vec<&str> = existing.lines().filter(|line| line.trim() != MARKER && !files::is_ours(line)).collect();
     let Some(rule) = rule.filter(|rule| !rule.allow.is_empty()) else {
         return if kept.is_empty() { String::new() } else { kept.join("\n") + "\n" };
     };
@@ -288,7 +274,7 @@ impl MoiFirewall {
                 .is_ok_and(|state| state == crate::firewall::State::InSync)
         };
         if existing == wanted && (!self.apply || in_force()) {
-            return Ok(Change { changed: false, summary, restore: Vec::new() });
+            return Ok(Change { changed: false, summary });
         }
         if apply && !self.apply {
             if let Some(dir) = file.parent() {
@@ -310,8 +296,7 @@ impl MoiFirewall {
                 return Err(failed(e.to_string()));
             }
         }
-        // nothing to restore from: `down` calls `remove`
-        Ok(Change { changed: true, summary, restore: Vec::new() })
+        Ok(Change { changed: true, summary })
     }
 
     fn summary(&self, rule: &Rule) -> String {
@@ -372,8 +357,6 @@ pub struct UpArgs {
     pub flags: UpFlags,
     /// The Cloudflare API token moi keeps the SSH host's record with ([`dns::token`]).
     pub dns_token: Option<crate::config::Secret>,
-    /// `--adopt-dns`: take over a record of the SSH host that is not moi's.
-    pub adopt_dns: bool,
 }
 
 /// devbox's own words for the record it leaves to the owner; moi's DNS step stands in their place.
@@ -430,12 +413,15 @@ impl Cx<'_> {
     /// What moi would do about the SSH host's DNS record; `None` where moi has no part in it
     /// (`[devbox] dns = "off"`, or devbox's plan has no record to leave: SSH turned off). A token that is
     /// missing or cannot edit the zone is asked for here, where the plan needs it (not in a dry run, nor
-    /// with `--yes`). Left unanswered, `"auto"` leaves the record to the owner and says why.
+    /// with `--yes`). Left unanswered, `"auto"` leaves the record to the owner and says why. Here too,
+    /// before the plan is shown, the owner is asked whether moi may replace a record that is not its
+    /// own; `replace` remembers the answer for this run, so that planning again does not ask again.
     fn dns_plan(
         &self,
         args: &UpArgs,
         planned: &setup::UpReport,
         db: &crate::state::db::Db,
+        replace: &mut Option<bool>,
     ) -> Result<Option<(crate::ssh::cloudflare::Api, dns::Plan)>, Error> {
         use crate::config::DevboxDns;
         use crate::ssh::cloudflare::Api;
@@ -485,19 +471,28 @@ impl Cx<'_> {
         }
         let public = dns::public(self.host.as_ref());
         let writers = dns::ddns_containers(self.host, name);
-        let plan = dns::plan(&api, name, &public, args.adopt_dns, &writers, db);
+        // never agreed to by a flag: `--yes`, a dry run and nobody at a terminal leave the record alone
+        let mut may = |question: &str| {
+            *replace.get_or_insert_with(|| {
+                !args.flags.dry_run
+                    && !args.flags.yes
+                    && ask(self.host.as_ref(), question, false)
+                        .is_some_and(|answer| matches!(answer.trim(), "y" | "Y" | "yes"))
+            })
+        };
+        let plan = dns::plan(&api, name, &public, (explicit, &writers), db, &mut may);
         Ok(Some((api, plan)))
     }
 
     fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
         if !self.config.firewall.manage {
             return Err(Error::Usage(
-                "moi does not manage this server's firewall (firewall.manage is off), so it cannot place devbox's rules.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <host-firewall|ufw|nftables|none>`".to_string(),
+                "moi does not manage this server's firewall (firewall.manage is off), so it cannot place devbox's rules.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <ufw|nftables|none>`".to_string(),
             ));
         }
         if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") {
             return Err(Error::Usage(format!(
-                "devbox's rules go into the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, or let devbox use another firewall: `devbox up --firewall <host-firewall|ufw|nftables|none>`",
+                "devbox's rules go into the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, or let devbox use another firewall: `devbox up --firewall <ufw|nftables|none>`",
                 self.config.firewall.chains, self.config.firewall.rules_v4
             )));
         }
@@ -520,6 +515,8 @@ struct MoiUp<'a, 'u> {
     mine: bool,
     db: crate::state::db::Db,
     dns: Option<(crate::ssh::cloudflare::Api, dns::Plan)>,
+    /// What the owner answered when asked whether moi may replace a record that is not its own.
+    replace: Option<bool>,
 }
 
 impl UpExtras for MoiUp<'_, '_> {
@@ -530,7 +527,7 @@ impl UpExtras for MoiUp<'_, '_> {
     }
 
     fn plan(&mut self, planned: &setup::UpReport, text: String) -> Result<Shown, String> {
-        self.dns = self.cx.dns_plan(self.args, planned, &self.db).map_err(|e| e.to_string())?;
+        self.dns = self.cx.dns_plan(self.args, planned, &self.db, &mut self.replace).map_err(|e| e.to_string())?;
         let plan = self.dns.as_ref().map(|(_, plan)| plan);
         Ok(Shown {
             text: with_dns(&text, planned.changes, plan),
@@ -561,21 +558,22 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Wri
     options.firewall = None;
     let mine = options.kuma_updates_url.is_none();
     let db = cx.state.open_db(cx.host.as_ref())?;
-    let mut extras = MoiUp { cx, args, updates, mine, db, dns: None };
+    let mut extras = MoiUp { cx, args, updates, mine, db, dns: None, replace: None };
     run(cx.host.as_ref(), |front| commands::up(front, options, &args.flags, &mut extras, out))
 }
 
-/// `moi devbox down`: devbox's `down`, with the rules out of moi's file. The SSH host's record goes
-/// with the rest: deleted if moi made it, put back if moi adopted it.
+/// `moi devbox down`: devbox's `down`, with the rules out of moi's file. Whether the VM goes too is
+/// devbox's question, answered by typing its name; `--yes` and no terminal keep it. moi's record of
+/// the SSH host goes with the rest: deleted, and nothing put back.
 pub fn down(
     cx: &Cx<'_>,
-    (destroy, dry_run, yes): (bool, bool, bool),
+    (dry_run, yes): (bool, bool),
     dns_token: Option<crate::config::Secret>,
     out: &mut dyn Write,
 ) -> Result<Done, Error> {
     let options = DownOptions {
         paths: Paths::from_env(&DevboxHost(cx.host.as_ref())),
-        destroy,
+        delete_vm: false,
         dry_run,
         firewall_manager: Some(cx.manager()?),
     };
@@ -644,13 +642,13 @@ pub fn status_value(host: &dyn Host) -> Option<serde_json::Value> {
 }
 
 /// What a rebuild does (ARCHITECTURE.md § devbox): `up` from the restored `/etc/devbox`, with no question asked
-/// — the configuration says what the VM is, the secrets hold the password hashes. `adopt` when the
-/// instance is there already. Returns devbox's own account of it, and its health afterwards.
+/// — the configuration says what the VM is, the secrets hold the password hashes. The instance that
+/// `devbox.toml` names is devbox's: used when it is there, created when it is not. An instance that
+/// is not devbox's is never set aside here. Returns devbox's own account of it, and its health afterwards.
 pub fn rebuild(
     host: &Arc<dyn Host>,
     config: &Config,
     state: &StateDir,
-    adopt: bool,
     dry_run: bool,
 ) -> Result<(String, Option<String>), String> {
     let system = DevboxHost(host.as_ref());
@@ -658,13 +656,8 @@ pub fn rebuild(
         Arc::new(MoiFirewall { host: Arc::clone(host), config: config.clone(), state: state.clone(), apply: false })
             as Arc<dyn Manager>
     });
-    let options = UpOptions {
-        paths: Paths::from_env(&system),
-        adopt,
-        firewall_manager: manager,
-        dry_run,
-        ..UpOptions::default()
-    };
+    let options =
+        UpOptions { paths: Paths::from_env(&system), firewall_manager: manager, dry_run, ..UpOptions::default() };
     let report = setup::up(&system, &options, &mut Yes).map_err(|e| e.to_string())?;
     let text = if dry_run { render::human(&report) } else { render::outcome(&report) };
     let health = if dry_run {

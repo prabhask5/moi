@@ -991,7 +991,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__down)
-            opts="-q -h -V --keep-vm --destroy --dry-run --yes --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --yes --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1837,7 +1837,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__up)
-            opts="-q -h -V --domain --code-host --ssh-host --instance --adopt --adopt-dns --cpu --memory --disk --image --user --dotfiles --idle --no-agents --routing --traefik-file --traefik-network --kuma-updates-url --ntfy-url --ntfy-topic --ntfy-token-file --github-token-from --ssh-keys --wake-password-file --binaries --keep-asleep --release --no-install --no-snapshot --keep-snapshot-schedule --dry-run --yes --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --domain --code-host --ssh-host --instance --cpu --memory --disk --image --user --dotfiles --idle --no-agents --routing --traefik-file --traefik-network --kuma-updates-url --ntfy-url --ntfy-topic --ntfy-token-file --github-token-from --ssh-keys --wake-password-file --binaries --keep-asleep --release --no-install --ssh-port --http-port --dry-run --yes --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1936,6 +1936,14 @@ _moi() {
                     return 0
                     ;;
                 --release)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --ssh-port)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --http-port)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

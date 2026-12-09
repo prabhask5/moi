@@ -38,7 +38,7 @@ pub const PHASES: [(&str, &str); 20] = [
     ("moi", "moi's own configuration and history; the service"),
     ("systemd", "remaining custom units; units that were enabled"),
     ("cron", "crontabs and /etc/cron.*"),
-    ("devbox", "the devbox VM rebuilt from the restored /etc/devbox, or adopted when its disk came along"),
+    ("devbox", "the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along"),
     ("firewall", "the managed firewall chains, with the way back arranged first"),
     ("monitors", "Uptime Kuma: every monitor must be found again, none created"),
     ("verify", "check everything against the old server; the reboot that proves it"),
