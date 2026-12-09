@@ -1,0 +1,13 @@
+# Written by moi for a new Homepage. From here on it is yours to edit.
+- Services: []
+
+- "box: the #1":
+    - ACME "Mini" 5:
+        icon: /icons/server.svg
+        description: Server
+    - Backup 4 TB:
+        icon: /icons/drive.svg
+        description: "/mnt/backup"
+    - "media: films":
+        icon: /icons/drive.svg
+        description: "/mnt/with space"

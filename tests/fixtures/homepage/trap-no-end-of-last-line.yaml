@@ -1,0 +1,7 @@
+- Apps:
+    - Paperless:
+        href: http://paper.example.com/
+        container: paperless
+        server: my-docker
+    - Wiki:
+        href: http://wiki.example.com/

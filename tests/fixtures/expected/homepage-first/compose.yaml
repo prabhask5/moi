@@ -1,0 +1,38 @@
+# Written by moi for a new Homepage. From here on it is yours to edit.
+name: homepage
+services:
+  homepage:
+    image: ghcr.io/gethomepage/homepage:v2.9.1
+    container_name: homepage
+    restart: unless-stopped
+    depends_on:
+      - docker-proxy
+    environment:
+      HOMEPAGE_ALLOWED_HOSTS: "localhost:3005"
+    ports:
+      - "127.0.0.1:3005:3000"
+    networks:
+      - default
+      - docker
+    volumes:
+      - ./config:/app/config
+      - ./images:/app/public/images:ro
+      - ./icons:/app/public/icons:ro
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+  docker-proxy:
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.4.2
+    container_name: homepage-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: 0
+    networks:
+      - docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+networks:
+  docker:
+    internal: true

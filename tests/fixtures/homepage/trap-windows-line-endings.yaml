@@ -1,0 +1,13 @@
+---
+- Home:
+    - Router:
+        href: http://192.0.2.1/
+        ping: 192.0.2.1
+
+    - Printer:
+        href: http://192.0.2.9/
+        description: "Upstairs"
+
+- Away:
+    - Mail:
+        href: https://mail.example.com/

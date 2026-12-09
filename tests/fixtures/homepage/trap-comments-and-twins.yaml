@@ -1,0 +1,31 @@
+# What runs in the cellar.
+#
+# The order here is the order on the wall display: do not sort.
+
+- Backups:
+    # The first Restic is the one on the big disk.
+    # It was moved in the spring and the old address still answers,
+    # so the card stays until the old machine is gone.
+    - Restic:
+        href: http://backup-a.example.com/   # the big disk
+        description: nightly
+
+    # - Borg:
+    #     href: http://borg.example.com/
+    #     description: switched off, kept for the settings
+
+    - Restic:
+        href: http://backup-b.example.com/
+        description: weekly
+    # nothing below this line is watched
+
+- Backups:
+    - Offsite:
+        href: 'https://offsite.example.com/it''s'
+        widget:
+          type: customapi
+          url: http://offsite:8000/status
+          headers:
+            X-Auth-Key: FAKE-header-secret-of-a-widget
+
+# The end.

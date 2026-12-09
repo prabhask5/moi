@@ -143,3 +143,20 @@ must print what `devbox` prints. `expected/devbox/moi/` holds what is moi's own 
 devbox's own fakes (`devbox_core::fake`: programs and an Incus in memory) behind a fixture host with
 `FixtureHost::set_programs` and `set_unix`; the files stay the fixture host's.
 
+## `homepage/`
+
+`services.yaml` files of Homepage, for `tests/homepage.rs` and `tests/homepage_it.rs`: each is read, gets a card,
+another address and a card less, and is compared byte for byte.
+
+- `docs-*`: from Homepage's documentation (`docs/configs/services.md`) and its skeleton file, v2.9.1.
+- `public-*`: the first groups of public configurations under the MIT licence, for the habits of real files
+  (variables with and without quotes, spaces at line ends, widgets indented by four, mappings on one line):
+  MountainGod2/homepage-config, Morzomb/All-jellyfin-media-server, GEXIMUZ/GexZ-LabZ-Homepage,
+  juergenbarth/homelab, theappfoundryco/personal-homelab-server. Domains are `example.com`, addresses
+  `192.0.2.x`, and every key or password is a variable, empty, or a `FAKE-…` text.
+- `trap-*`: made for one trap each: two spaces without extra indentation, Windows line endings, a last line
+  without an end, long comments and two cards and groups of one name, cards with only a name beside quoted
+  names, a block of text, an empty list and groups three deep.
+
+`expected/homepage-first/` and `expected/homepage-first-drives/` are the first configuration for two servers;
+`scripts/it-services.sh` starts a real Homepage from the first of them.

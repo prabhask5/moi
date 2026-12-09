@@ -1,0 +1,63 @@
+a mapping, not a list:
+  /srv/homepage/config/services.yaml, line 1: the file is not a list of groups (`- name:` with the cards under it). moi changes this file only when it understands all of it: nothing was changed
+
+a tab:
+  /srv/homepage/config/services.yaml, line 2: a tab in the indentation. moi changes this file only when it understands all of it: nothing was changed
+
+a second document:
+  /srv/homepage/config/services.yaml, line 4: a second document, or text behind `---`: moi reads one list of groups. moi changes this file only when it understands all of it: nothing was changed
+
+a list on one line:
+  /srv/homepage/config/services.yaml, line 1: a list on one line: moi reads only an empty one, written ` []` right behind the colon. moi changes this file only when it understands all of it: nothing was changed
+
+a value behind the group:
+  /srv/homepage/config/services.yaml, line 1: something stands behind the name on its line: a group or a card begins with `- name:` alone. moi changes this file only when it understands all of it: nothing was changed
+
+a card that is not `name:`:
+  /srv/homepage/config/services.yaml, line 2: a line that is not `name:`. moi changes this file only when it understands all of it: nothing was changed
+
+the keys beside the name:
+  /srv/homepage/config/services.yaml, line 3: a key beside the card's name instead of under it: indent the card's lines further than its name. moi changes this file only when it understands all of it: nothing was changed
+
+a card in place of a group:
+  /srv/homepage/config/services.yaml, line 2: under a group stands something that is not a list of cards. moi changes this file only when it understands all of it: nothing was changed
+
+crooked entries:
+  /srv/homepage/config/services.yaml, line 4: indented differently from the entries above it. moi changes this file only when it understands all of it: nothing was changed
+
+crooked groups:
+  /srv/homepage/config/services.yaml, line 4: indented differently from the entries above it. moi changes this file only when it understands all of it: nothing was changed
+
+a text over two lines:
+  /srv/homepage/config/services.yaml, line 3: a text in quotes that does not end on its line. moi changes this file only when it understands all of it: nothing was changed
+
+an address over two lines:
+  /srv/homepage/config/services.yaml, line 3: a value that goes on under its line where moi expects a text on the line (href, icon, container, server, siteMonitor). moi changes this file only when it understands all of it: nothing was changed
+
+an address in a block:
+  /srv/homepage/config/services.yaml, line 3: an anchor, a reference, a tag or a block where moi expects a text on the line (href, icon, container, server, siteMonitor). moi changes this file only when it understands all of it: nothing was changed
+
+an address by reference:
+  /srv/homepage/config/services.yaml, line 3: an anchor, a reference, a tag or a block where moi expects a text on the line (href, icon, container, server, siteMonitor). moi changes this file only when it understands all of it: nothing was changed
+
+brackets over two lines:
+  /srv/homepage/config/services.yaml, line 3: a list or a mapping in brackets that does not end on its line. moi changes this file only when it understands all of it: nothing was changed
+
+a key twice:
+  /srv/homepage/config/services.yaml, line 4: a key that the card has already. moi changes this file only when it understands all of it: nothing was changed
+
+an anchor on a name:
+  /srv/homepage/config/services.yaml, line 1: a name written in a way moi does not read (an anchor, a tag, a `?` or a list on one line). moi changes this file only when it understands all of it: nothing was changed
+
+a `-` alone:
+  /srv/homepage/config/services.yaml, line 2: a `-` alone on its line. moi changes this file only when it understands all of it: nothing was changed
+
+lines under an empty list:
+  /srv/homepage/config/services.yaml, line 2: lines under a group that is written as an empty list. moi changes this file only when it understands all of it: nothing was changed
+
+an old Mac's line endings:
+  /srv/homepage/config/services.yaml, line 1: a carriage return inside a line. moi changes this file only when it understands all of it: nothing was changed
+
+a list under a card's name:
+  /srv/homepage/config/services.yaml, line 4: a list where the keys of a card are expected. moi changes this file only when it understands all of it: nothing was changed
+

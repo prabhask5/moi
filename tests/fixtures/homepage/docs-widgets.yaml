@@ -1,0 +1,44 @@
+- Group A:
+    - Emby:
+        icon: emby.png
+        href: http://emby.host.or.ip/
+        description: Movies & TV Shows
+        widgets:
+          - type: emby
+            url: http://emby.host.or.ip
+            key: FAKE-apikeyapikeyapikeyapikey
+          - type: uptimekuma
+            url: http://uptimekuma.host.or.ip:port
+            slug: statuspageslug
+    - Sonarr:
+        icon: sonarr.png
+        href: http://sonarr.host.or.ip
+        siteMonitor: http://sonarr.host/
+        widget:
+          type: sonarr
+          fields: ["wanted", "queued"]
+          url: http://sonarr.host.or.ip
+          key: ${SONARR_API_KEY}
+          highlight:
+            queued:
+              numeric:
+                - level: danger
+                  when: gte
+                  value: 20
+            status:
+              string:
+                - level: danger
+                  when: regex
+                  value: "(failed|import) pending"
+            status_code:
+              string:
+                - level: warn
+                  when: regex
+                  value: "^5\\d{2}$"
+
+- Group B:
+    - Service B:
+        href: http://localhost/
+        description: This is another service
+        server: other-server
+        container: other-container

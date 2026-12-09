@@ -1,0 +1,7 @@
+# Written by moi for a new Homepage. From here on it is yours to edit.
+- Services: []
+
+- myserver:
+    - Example Model 7:
+        icon: /icons/server.svg
+        description: Server

@@ -1,0 +1,71 @@
+---
+# For configuration options and examples, please see:
+# https://gethomepage.dev/latest/configs/services
+
+- Network:
+    - unifi:
+        icon: unifi.png
+        href: https://udmp.example.com
+        description: Unifi Network Application
+        widget:
+          type: unifi
+          url: https://udmp.example.com
+          username: {{HOMEPAGE_VAR_UNIFI_USER}}
+          password: {{HOMEPAGE_VAR_UNIFI_PASSWORD}}
+          fields: ["lan", "wlan", "lan_devices", "wlan_devices"]
+    - OPNsense:
+        icon: opnsense.png
+        href: https://fw.example.com
+        description: https://192.0.2.1
+        widget:
+          type: opnsense
+          url: https://fw.example.com
+          username: {{HOMEPAGE_VAR_OPNSENSE_KEY}}
+          password: {{HOMEPAGE_VAR_OPNSENSE_SECRET}}
+          fields: ["cpu", "memory", "wanUpload", "wanDownload"]
+    - Pi-Hole 1:
+        icon: pi-hole.png
+        href: http://192.0.2.5/admin
+        description: pihole 1 Prod on bef02
+        container: pihole
+        widget:
+            type: pihole
+            url: http://192.0.2.5
+            key: 
+    - Pi-Hole 2:
+        icon: pi-hole.png
+        href: http://192.0.2.9/admin
+        description: pihole 2 Prod on ns
+        container: pihole
+        widget:
+            type: pihole
+            url: http://192.0.2.9
+            key: 
+
+- Monitoring:
+    - Uptime Kuma:
+        icon: uptime-kuma.png
+        href: https://uptimekuma.example.com
+        description: uptime kuma prod on bef03
+        widget:
+            type: uptimekuma
+            url: https://uptimekuma.example.com
+            slug: main
+
+- Infrastructure:
+    - NewStation:
+       icon: synology-dsm.png
+       href: https://ns.example.com:5001
+       description: https://192.0.2.248:5001
+    - Woodpecker:
+       icon: synology-dsm.png
+       href: https://woodpecker.example.com:5001
+       description: https://192.0.2.10:5001
+    - Portainer (NewStation):
+        icon: portainer.png
+        href: https://portainer-local.example.com
+        description: Portainer Demo on 192.0.2.248
+    - Portainer (Woodpecker):
+        icon: portainer.png
+        href: https://portainer-demo.example.com
+        description: Portainer Demo on 192.0.2.10

@@ -226,6 +226,13 @@ pub trait Host: fmt::Debug + Send + Sync {
     /// Write a file atomically (temp file in the same directory, then rename) with these permission bits.
     fn write(&self, path: &Path, data: &[u8], mode: u32) -> io::Result<()>;
 
+    /// Put new contents into a file that is there, keeping the file itself (its inode, owner and mode):
+    /// for a text file that is a container's bind mount on its own, where the rename of [`Host::write`]
+    /// would leave the container with the old file. One write call from the start, filled with newlines
+    /// up to the old length where the new text is shorter, then the cut: between the two calls the
+    /// file is the new text followed by empty lines, never a mix of old and new.
+    fn overwrite(&self, path: &Path, data: &[u8]) -> io::Result<()>;
+
     /// Create a directory and its missing parents; directories it creates get `mode`.
     fn create_dir_all(&self, path: &Path, mode: u32) -> io::Result<()>;
 

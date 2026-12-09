@@ -1,0 +1,85 @@
+- Server:
+    - Processor:
+        icon: mdi-cpu-64-bit-#60a5fa
+        description: Intel i7-9700, 8 cores
+        href: http://{{HOMEPAGE_VAR_HOSTNAME}}:3000/d/homelab-command?kiosk
+        widget:
+          type: prometheusmetric
+          url: http://prometheus:9090
+          refreshInterval: 5000
+          metrics:
+            - label: Usage
+              query: round(100 - avg(rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100, 0.1)
+              format: { type: text, suffix: " %" }
+            - label: Load
+              query: round(node_load1, 0.01)
+              format: { type: text }
+            - label: Package
+              query: max(node_thermal_zone_temp{type="x86_pkg_temp"})
+              format: { type: text, suffix: " °C" }
+            - label: Clock
+              query: round(avg(node_cpu_scaling_frequency_hertz) / 1e9, 0.1)
+              format: { type: text, suffix: " GHz" }
+    - Memory:
+        icon: mdi-memory-#a78bfa
+        description: 32 GB DDR4, dual-channel
+        href: http://{{HOMEPAGE_VAR_HOSTNAME}}:3000/d/homelab-command?kiosk
+        widget:
+          type: prometheusmetric
+          url: http://prometheus:9090
+          refreshInterval: 5000
+          metrics:
+            - label: Used
+              query: round((1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100, 0.1)
+              format: { type: text, suffix: " %" }
+            - label: In use
+              query: node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes
+              format: { type: bbytes, options: { maximumFractionDigits: 1 } }
+            - label: Free
+              query: node_memory_MemAvailable_bytes
+              format: { type: bbytes, options: { maximumFractionDigits: 1 } }
+            - label: Swap
+              query: node_memory_SwapTotal_bytes - node_memory_SwapFree_bytes
+              format: { type: bbytes, options: { maximumFractionDigits: 1 } }
+    - Storage:
+        icon: mdi-harddisk-#34d399
+        description: 512 GB NVMe SSD
+        href: http://{{HOMEPAGE_VAR_HOSTNAME}}:3000/d/homelab-command?kiosk
+        widget:
+          type: prometheusmetric
+          url: http://prometheus:9090
+          refreshInterval: 10000
+          metrics:
+            - label: Used
+              query: round((1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100, 0.1)
+              format: { type: text, suffix: " %" }
+            - label: Free
+              query: node_filesystem_avail_bytes{mountpoint="/"}
+              format: { type: bytes, options: { maximumFractionDigits: 0 } }
+            - label: I/O
+              query: round(sum(rate(node_disk_read_bytes_total{device="nvme0n1"}[1m]) + rate(node_disk_written_bytes_total{device="nvme0n1"}[1m])))
+              format: { type: byterate, options: { maximumFractionDigits: 0 } }
+            - label: Temp
+              query: round(max(node_hwmon_temp_celsius{chip=~"nvme.*"}), 1)
+              format: { type: text, suffix: " °C" }
+    - Containers:
+        icon: mdi-docker-#38bdf8
+        description: Docker Compose stack
+        href: http://{{HOMEPAGE_VAR_HOSTNAME}}:8888
+        widget:
+          type: prometheusmetric
+          url: http://prometheus:9090
+          refreshInterval: 10000
+          metrics:
+            - label: Running
+              query: count(count by (name) (container_memory_working_set_bytes{name!=""}))
+              format: { type: text }
+            - label: CPU
+              query: round(sum(rate(container_cpu_usage_seconds_total{name!=""}[2m])) * 100 / 8, 0.01)
+              format: { type: text, suffix: " %" }
+            - label: Memory
+              query: sum(container_memory_working_set_bytes{name!=""})
+              format: { type: bbytes, options: { maximumFractionDigits: 1 } }
+            - label: Uptime
+              query: round((time() - node_boot_time_seconds) / 86400, 0.1)
+              format: { type: text, suffix: " d" }

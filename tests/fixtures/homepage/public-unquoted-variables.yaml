@@ -1,0 +1,88 @@
+---
+- Calendar:
+    - Unraid:
+        name: Unraid
+        href: https://mercury.{{HOMEPAGE_VAR_DOMAIN_NAME}}/
+        siteMonitor: https://mercury.{{HOMEPAGE_VAR_DOMAIN_NAME}}/
+        statusStyle: basic
+        widget:
+          type: unraid
+          url: https://mercury.{{HOMEPAGE_VAR_DOMAIN_NAME}}
+          key: {{HOMEPAGE_VAR_UNRAID_API_KEY}}
+          fields: ["status", "notifications", "arrayFree"]
+
+    - UrBackup:
+        name: Backups
+        href: https://urbackupui.{{HOMEPAGE_VAR_DOMAIN_NAME}}/
+        server: my-docker
+        container: urbackup
+        widget:
+          type: urbackup
+          url: http://urbackup:55414  # Uses Docker DNS - requires same Docker network
+          username: {{HOMEPAGE_VAR_URBACKUP_USERNAME}}
+          password: {{HOMEPAGE_VAR_URBACKUP_PASSWORD}}
+          maxDays: 5
+
+    - Docker:
+        widget:
+          type: customapi
+          url: http://dockersocket:2375/info
+          mappings:
+            - field: ContainersRunning
+              label: Running
+              format: number
+            - field: ContainersStopped
+              label: Stopped
+              format: number
+            - field: Containers
+              label: Total
+              format: number
+            - field: Images
+              label: Images
+              format: number
+
+    - Tailscale:
+        href: https://login.tailscale.com/admin/machines
+        ping: https://{{HOMEPAGE_VAR_ROUTER_IP}}/
+        statusStyle: basic
+        widget:
+          type: tailscale
+          deviceid: {{HOMEPAGE_VAR_TAILSCALE_DEVICE_ID}}
+          key: {{HOMEPAGE_VAR_TAILSCALE_API_KEY}}
+
+- Management:
+    - Radarr:
+        href: https://radarr.{{HOMEPAGE_VAR_DOMAIN_NAME}}/
+        server: my-docker
+        container: radarr
+        widget:
+          type: radarr
+          url: http://radarr:7878
+          key: {{HOMEPAGE_VAR_RADARR_API_KEY}}
+
+    - Sonarr:
+        href: https://sonarr.{{HOMEPAGE_VAR_DOMAIN_NAME}}/
+        server: my-docker
+        container: sonarr
+        widget:
+          type: sonarr
+          url: http://sonarr:8989
+          key: {{HOMEPAGE_VAR_SONARR_API_KEY}}
+
+    - Bazarr:
+        href: https://bazarr.{{HOMEPAGE_VAR_DOMAIN_NAME}}/
+        server: my-docker
+        container: bazarr
+        widget:
+          type: bazarr
+          url: http://bazarr:6767
+          key: {{HOMEPAGE_VAR_BAZARR_API_KEY}}
+
+    - Overseerr:
+        href: https://request.{{HOMEPAGE_VAR_DOMAIN_NAME}}/
+        server: my-docker
+        container: overseerr
+        widget:
+          type: seerr
+          url: http://overseerr:5055
+          key: {{HOMEPAGE_VAR_OVERSEERR_API_KEY}}
