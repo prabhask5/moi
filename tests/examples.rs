@@ -80,7 +80,7 @@ fn the_homelab_example_uses_every_large_section() {
     assert_eq!(c.checks.services.http.len(), 9);
     assert_eq!(c.checks.services.exec.len(), 3);
     assert_eq!(c.checks.edge.public_urls.list().len(), 4);
-    assert_eq!(c.heal.len(), 3);
+    assert_eq!(c.heal.len(), 4);
     assert!(c.firewall.manage && c.backup.enabled && c.backup.offsite.enabled && c.backup.offsite.r2_guard.enabled);
     assert_eq!(c.backup.offsite.env.len(), 2);
 }
