@@ -12,4 +12,5 @@ regexes = ['''FAKE''', '''fake-''', '''example\.com''']
 paths = [
   '''^tests/fixtures/ssh/cloudflare-main\.gpg$''',   # Cloudflare's public package key
   '''^Cargo\.lock$''',
+  '''^tests/fixtures/hosts/[^/]+/root/etc/tpm2-tss/''',   # public TPM policy digests shipped by tpm2-tss
 ]
