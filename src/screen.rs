@@ -356,7 +356,15 @@ fn services(host: &Arc<dyn Host>, config: &Config, db: &Db, latest: &BTreeMap<St
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
         add("last boot", good(boot.failed.is_empty()), says, None);
     }
-    if !config.checks.edge.firewall_required.is_empty()
+    // a firewall of the system's own: what the last look at it stored (the daily job, the boot, and
+    // every port moi opens or closes); the screen asks no firewall itself
+    let theirs = crate::firewall::ports::standing(db).filter(|standing| standing.in_charge.theirs());
+    if let Some(standing) = theirs {
+        match &standing.problem {
+            Some(_) => add("firewall", State::Unknown, format!("{} does not answer", standing.in_charge.name()), None),
+            None => add("firewall", State::Good, standing.phrase(), None),
+        }
+    } else if !config.checks.edge.firewall_required.is_empty()
         && let Some(run) = latest.get("edge").or_else(|| latest.get("services"))
     {
         let missing = run.message.contains("firewall (missing");

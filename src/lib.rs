@@ -34,6 +34,7 @@ pub mod redact;
 pub mod restore;
 pub mod screen;
 pub mod secret;
+pub mod selinux;
 pub mod snapshot;
 pub mod ssh;
 pub mod state;

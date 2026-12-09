@@ -11,6 +11,7 @@
 mod fake_docker;
 mod fake_net;
 mod fixture;
+pub(crate) mod label;
 mod real;
 mod rooted;
 mod time;
@@ -244,6 +245,10 @@ pub trait Host: fmt::Debug + Send + Sync {
     /// Create a symlink at `path` pointing to `target` (stored as given), replacing a file or symlink
     /// already there.
     fn symlink(&self, target: &Path, path: &Path) -> io::Result<()>;
+
+    /// Say that a directory is moi's own (the state directory): what moi writes there needs no
+    /// SELinux label set, since nobody but moi reads it.
+    fn own(&self, _dir: &Path) {}
 
     /// `chmod`.
     fn set_mode(&self, path: &Path, mode: u32) -> io::Result<()>;

@@ -236,6 +236,25 @@ pub fn survey(host: &dyn Host, system: &System, config: Option<&Config>) -> Vec<
                 (None, None, None) => (State::Works, None),
             };
             let install = if state == State::Missing { install } else { Vec::new() };
+            // a firewall of the system's own that runs is the one in charge: moi uses it where it is,
+            // and its own rules (and iptables) are not needed
+            if part.key == "firewall" {
+                let charge = crate::firewall::ports::in_charge(host, config);
+                if charge.theirs() {
+                    let why = format!(
+                        "{} is in charge: moi opens what it needs in it and applies no rules of its own",
+                        charge.name()
+                    );
+                    return Finding {
+                        key: part.key,
+                        title: part.title,
+                        state: State::Works,
+                        why: Some(why),
+                        in_use: true,
+                        install: Vec::new(),
+                    };
+                }
+            }
             Finding { key: part.key, title: part.title, state, why, in_use, install }
         })
         .collect()

@@ -66,6 +66,7 @@ impl StateDir {
 
     /// Create the root, `state/` and `archive/` (0700); tighten the root if it already exists more open.
     pub fn ensure(&self, host: &dyn Host) -> Result<(), Error> {
+        host.own(&self.root);
         for dir in [self.root.clone(), self.state(), self.archive()] {
             let ctx = |e| Error::host(format!("cannot prepare state directory {}", dir.display()), e);
             host.create_dir_all(&dir, 0o700).map_err(ctx)?;

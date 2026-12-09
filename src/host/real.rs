@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::rooted;
+use super::{label, rooted};
 use super::{Cmd, CmdOutput, Conn, FsUsage, Host, Metadata};
 
 const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
@@ -20,6 +20,8 @@ const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
 #[derive(Debug, Clone)]
 pub struct RealHost {
     root: PathBuf,
+    /// Directories that are moi's own, where no SELinux label is set after a write.
+    own: std::sync::Arc<super::label::Own>,
 }
 
 impl Default for RealHost {
@@ -31,12 +33,12 @@ impl Default for RealHost {
 impl RealHost {
     /// The machine itself, rooted at `/`.
     pub fn new() -> Self {
-        Self { root: PathBuf::from("/") }
+        Self { root: PathBuf::from("/"), own: std::sync::Arc::default() }
     }
 
     /// File access confined to `root`.
     pub fn with_root(root: &Path) -> Self {
-        Self { root: root.to_path_buf() }
+        Self { root: root.to_path_buf(), own: std::sync::Arc::default() }
     }
 
     fn is_system(&self) -> bool {
@@ -54,6 +56,17 @@ impl RealHost {
             return Ok(path.to_path_buf());
         }
         Ok(rooted::resolve(&[&self.root], path, follow_last)?.real)
+    }
+
+    /// Whether what is written at `path` gets an SELinux label set (`host::label`).
+    fn labels(&self, path: &Path) -> bool {
+        self.is_system() && label::wanted(self, &self.own, path)
+    }
+
+    fn label(&self, path: &Path, below: bool) {
+        if self.labels(path) {
+            label::put(self, path, below);
+        }
     }
 
     fn refuse(&self, what: &str) -> io::Error {
@@ -78,6 +91,8 @@ impl Host for RealHost {
         let file =
             fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(self.real(path, true)?)?;
         file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))?;
+        // the label is the path's, not the contents': it can be set before the file is filled
+        self.label(path, false);
         Ok(Box::new(file))
     }
 
@@ -117,7 +132,9 @@ impl Host for RealHost {
     }
 
     fn write(&self, path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
-        rooted::write_atomic(&self.real(path, true)?, data, mode)
+        rooted::write_atomic(&self.real(path, true)?, data, mode)?;
+        self.label(path, false);
+        Ok(())
     }
 
     fn overwrite(&self, path: &Path, data: &[u8]) -> io::Result<()> {
@@ -125,7 +142,17 @@ impl Host for RealHost {
     }
 
     fn create_dir_all(&self, path: &Path, mode: u32) -> io::Result<()> {
-        rooted::create_dir_all(&self.real(path, true)?, mode)
+        // only what this call creates is labelled, never a directory that was there
+        let made = if self.labels(path) { label::first_missing(self, path) } else { None };
+        rooted::create_dir_all(&self.real(path, true)?, mode)?;
+        if let Some(made) = made {
+            label::put(self, &made, true);
+        }
+        Ok(())
+    }
+
+    fn own(&self, dir: &Path) {
+        self.own.add(dir);
     }
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
@@ -137,7 +164,9 @@ impl Host for RealHost {
     }
 
     fn symlink(&self, target: &Path, path: &Path) -> io::Result<()> {
-        rooted::symlink(target, &self.real(path, false)?)
+        rooted::symlink(target, &self.real(path, false)?)?;
+        self.label(path, false);
+        Ok(())
     }
 
     fn set_mode(&self, path: &Path, mode: u32) -> io::Result<()> {
