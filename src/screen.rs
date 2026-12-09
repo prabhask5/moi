@@ -518,11 +518,12 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     if ["/run/reboot-required", "/var/run/reboot-required"].iter().any(|path| host.exists(Path::new(path))) {
         add("a restart".to_string(), "");
     }
-    // what the system counted by itself (Ubuntu, Debian with update-notifier); moi refreshes no lists
-    let updates = read(Path::new("/var/lib/update-notifier/updates-available"))
-        .lines()
-        .find(|l| l.contains("can be applied immediately") || l.contains("can be installed immediately"))
-        .and_then(|l| l.split_whitespace().next()?.parse::<usize>().ok())
+    // what the system counted by itself (Ubuntu, Debian with update-notifier), or what its package
+    // manager told the daily job from the lists it had; moi refreshes no lists
+    let updates = crate::system::detect(host)
+        .manager()
+        .and_then(|manager| manager.updates_counted(host))
+        .or_else(|| db.setting(crate::system::packages::UPDATES)?.parse().ok())
         .unwrap_or(0);
     if updates > 0 {
         add(draw::count(updates, "update", "updates"), "");
@@ -572,7 +573,22 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         graphs: graphs(checked.get("resources").map_or(&[][..], Vec::as_slice), now),
         checks: enabled.len(),
         unchecked: checked.values().filter(|runs| runs.is_empty()).count(),
-        problems: problems(config, db, &checked),
+        problems: {
+            let mut all = problems(config, db, &checked);
+            // a part in use that cannot work on this system (§ The system, Parts)
+            let system = crate::system::detect(host.as_ref());
+            for part in crate::system::parts::survey(host.as_ref(), &system, Some(config)) {
+                if part.broken() {
+                    let why = part.why.as_deref().unwrap_or("it does not work here");
+                    all.push(Problem {
+                        what: format!("{}: {why}", part.title),
+                        since: None,
+                        command: "moi doctor".into(),
+                    });
+                }
+            }
+            all
+        },
         disks: disks(host, config, latest.get("storage")),
         services: services(host, config, db, &latest),
         lately: lately(h, state, db, &checked, now),

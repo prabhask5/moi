@@ -1,0 +1,14 @@
+family: suse
+chosen by the owner:
+Leap-release
+aaa_base
+bash
+filesystem
+glibc
+netcfg
+openSUSE-repos-Leap
+shadow
+tree
+zypper
+held:
+bash

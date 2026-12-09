@@ -49,7 +49,10 @@ fn new_machine(test: &str) -> Arc<FixtureHost> {
         fixture.create_dir_all(Path::new(path).parent().unwrap(), 0o755).unwrap();
         fixture.write(Path::new(path), text.as_bytes(), 0o644).unwrap();
     };
-    write("/etc/os-release", "PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nVERSION_CODENAME=noble\n");
+    write(
+        "/etc/os-release",
+        "PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\nVERSION_ID=\"24.04\"\nVERSION_CODENAME=noble\n",
+    );
     write("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nubuntu:x:1001:1001:Ubuntu:/home/ubuntu:/bin/bash\n");
     write("/etc/group", "root:x:0:\nsudo:x:27:ubuntu\nubuntu:x:1001:\n");
     write("/etc/fstab", "/dev/vda2 / ext4 defaults 0 1\n");

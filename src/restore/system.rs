@@ -6,6 +6,9 @@ use std::path::Path;
 
 use super::Run;
 use crate::host::Cmd;
+use crate::system::names::{self, Tool};
+use crate::system::packages::PackageManager;
+use crate::system::{Family, parts};
 
 /// `KEY="value"` from an os-release file.
 fn os_field(text: &str, key: &str) -> String {
@@ -48,93 +51,146 @@ pub(super) fn preflight(run: &mut Run<'_>) {
         .unwrap_or(0);
     let units = run.snapshot_lines("systemd/custom-units.txt").iter().filter(|u| !u.ends_with(".conf")).count();
     run.say(&format!("  Containers: {containers}  stacks: {stacks}  custom units: {units}"));
-    if run.have("apt-get") {
-        run.act(&["apt-get", "update", "-q"]);
-        run.apt_install(&["curl", "ca-certificates", "gnupg", "restic"]);
+    for sentence in [run.system.untested(), run.system.advice()].into_iter().flatten() {
+        run.info(&sentence);
+    }
+    // what the old server used and this machine cannot do is known before anything changes
+    if let Some(old) = run.old.as_ref().map(|loaded| loaded.config.clone()) {
+        let findings = parts::survey(run.host.as_ref(), &run.system, Some(&old));
+        for finding in findings.iter().filter(|f| f.in_use && f.state == parts::State::NotHere) {
+            run.warn(&format!(
+                "{} will not work on this machine: {}",
+                finding.title,
+                finding.why.as_deref().unwrap_or_default()
+            ));
+        }
+    }
+    // the base tools: curl and restic, and on apt what its repositories' keys are checked with
+    match run.system.installer(run.host.as_ref()) {
+        Ok(manager) => {
+            if let Some(refresh) = manager.refresh() {
+                run.act_cmd(refresh);
+            }
+            let cells: Vec<names::Cell> =
+                [Tool::Curl, Tool::Restic].iter().filter_map(|tool| names::cell(&run.system, *tool)).collect();
+            let first: Vec<&str> = cells.iter().flat_map(|cell| cell.first.iter().copied()).collect();
+            let mut base: Vec<&str> = cells.iter().flat_map(|cell| cell.packages.iter().copied()).collect();
+            if manager.family() == Family::Debian {
+                base.splice(1..1, ["ca-certificates", "gnupg"]);
+            }
+            if !first.is_empty() {
+                run.install(&first);
+            }
+            if !base.is_empty() {
+                run.install(&base);
+            }
+        }
+        Err(why) => run.warn(&format!("nothing is installed on this machine: {why}")),
     }
 }
 
-/// Packages that belong to the machine, not to the server's setup: never installed from a list.
-const MACHINE_PACKAGES: [&str; 14] = [
-    "linux-image",
-    "linux-headers",
-    "linux-modules",
-    "linux-generic",
-    "linux-virtual",
-    "linux-firmware",
-    "linux-signed",
-    "linux-hwe",
-    "grub",
-    "shim",
-    "efibootmgr",
-    "intel-microcode",
-    "amd64-microcode",
-    "cloud-",
-];
-
-pub(super) fn packages(run: &mut Run<'_>) {
-    let family = run.snapshot_file("packages/family").trim().to_string();
-    if family == "debian" && run.have("apt-get") {
-        let codename = |text: &str| os_field(text, "VERSION_CODENAME");
-        let old = codename(&run.snapshot_file("meta/os-release"));
-        let new = codename(&run.host.read_to_string(Path::new("/etc/os-release")).unwrap_or_default());
-        let same = old == new;
-        if same
-            || run
-                .ask(&format!("The old release '{old}' is not this one ('{new}'). Copy the apt sources anyway?"), false)
-        {
-            for path in
-                ["/etc/apt/sources.list.d", "/etc/apt/keyrings", "/etc/apt/trusted.gpg.d", "/etc/apt/preferences.d"]
-            {
+/// The repositories, the packages the owner chose and the holds, where the old server and this machine
+/// have the same package manager.
+fn from_the_list(run: &mut Run<'_>, manager: &dyn PackageManager) {
+    let name = manager.family().manager();
+    let repositories = manager.repositories();
+    // the release: its code name where the system has one, its version otherwise
+    let release = |text: &str| match os_field(text, "VERSION_CODENAME") {
+        codename if codename.is_empty() => os_field(text, "VERSION_ID"),
+        codename => codename,
+    };
+    let old = release(&run.snapshot_file("meta/os-release"));
+    let new = release(&run.host.read_to_string(Path::new("/etc/os-release")).unwrap_or_default());
+    let same = old == new;
+    if same
+        || run
+            .ask(&format!("The old release '{old}' is not this one ('{new}'). Copy the {name} sources anyway?"), false)
+    {
+        for path in repositories.replace {
+            run.restore_path(path, false);
+        }
+        for path in repositories.add {
+            run.restore_path(path, true);
+        }
+        if same {
+            for path in repositories.same_release {
                 run.restore_path(path, false);
             }
-            run.restore_path("/usr/share/keyrings", true);
-            if same {
-                run.restore_path("/etc/apt/sources.list", false);
+        }
+    } else {
+        let kept = repositories.replace.iter().chain(repositories.add).next().copied().unwrap_or_default();
+        run.info(&format!(
+            "kept this machine's {name} sources; the old third-party repositories are in the bundle under files{kept}"
+        ));
+    }
+    if let Some(refresh) = manager.refresh() {
+        let line = refresh.line();
+        if !run.act_cmd(refresh) {
+            run.warn(&format!("`{line}` reported errors (a third-party repository may need attention)"));
+        }
+    }
+    let wanted: BTreeSet<String> = run
+        .snapshot_lines(&format!("packages/{name}-manual.txt"))
+        .into_iter()
+        .filter(|p| !manager.of_the_machine(p))
+        .collect();
+    // what this machine's repositories do not have is listed, not fatal
+    let available = manager.available(run.host.as_ref(), &wanted, run.dry());
+    let (install, missing): (Vec<String>, Vec<String>) = match &available {
+        Some(available) => wanted.iter().cloned().partition(|p| available.contains(p)),
+        None => (wanted.iter().cloned().collect(), Vec::new()),
+    };
+    run.info(&format!("installing {} {name} packages", install.len()));
+    let names: Vec<&str> = install.iter().map(String::as_str).collect();
+    if !names.is_empty() && !run.install(&names) {
+        run.warn("installing them together failed: trying one by one");
+        let mut failed = false;
+        for name in &names {
+            if !run.install(&[name]) {
+                run.warn(&format!("  could not install {name}"));
+                failed = true;
             }
-        } else {
-            run.info("kept this machine's apt sources; the old third-party repositories are in the bundle under files/etc/apt/sources.list.d");
         }
-        if !run.act(&["apt-get", "update", "-q"]) {
-            run.warn("apt-get update reported errors (a third-party repository may need attention)");
+        if let (true, Some(hint)) = (failed, manager.when_install_fails()) {
+            run.info(hint);
         }
-        let wanted: BTreeSet<String> = run
-            .snapshot_lines("packages/apt-manual.txt")
-            .into_iter()
-            .filter(|p| !MACHINE_PACKAGES.iter().any(|m| p.starts_with(m)))
-            .collect();
-        // what this machine's repositories do not have is listed, not fatal
-        let available: Option<BTreeSet<String>> = run
-            .look(&["apt-cache", "pkgnames"])
-            .filter(|o| o.status == 0)
-            .map(|o| o.stdout_str().lines().map(str::to_string).collect());
-        let (install, missing): (Vec<String>, Vec<String>) = match &available {
-            Some(available) => wanted.iter().cloned().partition(|p| available.contains(p)),
-            None => (wanted.iter().cloned().collect(), Vec::new()),
-        };
-        run.info(&format!("installing {} apt packages", install.len()));
-        let names: Vec<&str> = install.iter().map(String::as_str).collect();
-        if !names.is_empty() && !run.apt_install(&names) {
-            run.warn("installing them together failed: trying one by one");
-            for name in &names {
-                if !run.apt_install(&[name]) {
-                    run.warn(&format!("  could not install {name}"));
-                }
+    }
+    if !missing.is_empty() {
+        run.warn(&format!("not available in this machine's repositories: {}", missing.join(" ")));
+        if manager.family() == Family::Arch {
+            run.info("pacman installs what its lists have: a package from the AUR, or from a repository whose list was never fetched, is yours to build or to fetch (`pacman -Syu`)");
+        }
+    }
+    let holds = run.snapshot_lines(&format!("packages/{name}-hold.txt"));
+    let holds: Vec<&str> = holds.iter().map(String::as_str).filter(|h| !manager.of_the_machine(h)).collect();
+    if !holds.is_empty() {
+        match manager.hold(&holds) {
+            Some(hold) => {
+                run.act_cmd(hold);
             }
+            None => run.info(&format!(
+                "held on the old server: {} ({name} holds a package through its configuration file, which the repositories' files brought back)",
+                holds.join(" ")
+            )),
         }
-        if !missing.is_empty() {
-            run.warn(&format!("not available in this machine's repositories: {}", missing.join(" ")));
-        }
-        let holds = run.snapshot_lines("packages/apt-hold.txt");
-        let holds: Vec<&str> =
-            holds.iter().map(String::as_str).filter(|h| !MACHINE_PACKAGES.iter().any(|m| h.starts_with(m))).collect();
-        if !holds.is_empty() {
-            let mut command = vec!["apt-mark", "hold"];
-            command.extend(holds);
-            run.act(&command);
-        }
-    } else if family == "debian" {
-        run.warn("the old server used apt and this machine has none: packages are listed in the bundle under snapshot/packages");
+    }
+}
+
+pub(super) fn packages(run: &mut Run<'_>) {
+    let old = Family::from_word(run.snapshot_file("packages/family").trim());
+    match (old, run.system.installer(run.host.as_ref())) {
+        (Some(old), Ok(manager)) if manager.family() == old => from_the_list(run, manager.as_ref()),
+        (Some(old), Ok(manager)) => run.warn(&format!(
+            "the old server used {} and this machine has {}: packages have other names there, so none is installed from the old list. It is in the bundle under snapshot/packages/{}-manual.txt",
+            old.manager(),
+            manager.family().manager(),
+            old.manager()
+        )),
+        (Some(old), Err(why)) => run.warn(&format!(
+            "the old server used {}; {why}: packages are listed in the bundle under snapshot/packages",
+            old.manager()
+        )),
+        (None, _) => run.info("the old server's packages were not recorded"),
     }
     // snaps (never the runtime ones snapd brings itself)
     if run.have("snap") {
@@ -165,7 +221,7 @@ pub(super) fn packages(run: &mut Run<'_>) {
     let pipx = run.snapshot_lines("packages/pipx.txt");
     if !pipx.is_empty() {
         if !run.have("pipx") {
-            run.apt_install(&["pipx"]);
+            run.install_tool(Tool::Pipx, "packages");
         }
         for line in &pipx {
             if let Some(package) = line.split_whitespace().next() {
@@ -377,7 +433,7 @@ pub(super) fn dirs(run: &mut Run<'_>) {
 }
 
 /// `/etc` paths other phases put back (or that must never be copied between machines).
-const ELSEWHERE: [&str; 20] = [
+const ELSEWHERE: [&str; 27] = [
     "/etc/os-release",
     "/etc/localtime",
     "/etc/timezone",
@@ -390,6 +446,13 @@ const ELSEWHERE: [&str; 20] = [
     "/etc/machine-id",
     "/etc/netplan",
     "/etc/apt",
+    "/etc/yum.repos.d",
+    "/etc/pki/rpm-gpg",
+    "/etc/zypp/repos.d",
+    "/etc/zypp/locks",
+    "/etc/pacman.conf",
+    "/etc/pacman.d/mirrorlist",
+    "/etc/pacman.d/gnupg",
     "/etc/cron.d",
     "/etc/crontab",
     "/etc/anacrontab",

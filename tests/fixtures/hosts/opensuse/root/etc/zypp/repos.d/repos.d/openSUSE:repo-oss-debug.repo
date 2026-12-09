@@ -1,0 +1,10 @@
+# Repository 'openSUSE:repo-oss-debug' is maintained by the 'openSUSE' service.
+# Manual changes may be overwritten by a service refresh.
+# See also 'man zypper', section 'Services'.
+[openSUSE:repo-oss-debug]
+name=repo-oss-debug (${releasever})
+enabled=0
+autorefresh=1
+baseurl=http://cdn.opensuse.org/debug/distribution/leap/${releasever}/repo/oss/$basearch
+gpgkey=http://cdn.opensuse.org/debug/distribution/leap/${releasever}/repo/oss/$basearch/repodata/repomd.xml.key
+service=openSUSE

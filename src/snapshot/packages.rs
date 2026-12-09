@@ -1,13 +1,16 @@
-//! Installed software, read from the package managers' own state files. Nothing is executed for
-//! dpkg/apt/snap/flatpak/pipx/npm/cargo: commands like `pipx list` write logs, and a snapshot must leave
-//! no trace outside the state dir. Only `rpm -qa` (read-only) is run, on rpm systems.
+//! Installed software, read from the package managers' own state files (`crate::system::packages`).
+//! Nothing is executed for apt, dnf, pacman, snap, flatpak, pipx, npm or cargo: commands like `pipx list`
+//! or `dnf repoquery` write logs and caches, and a snapshot must leave no trace outside the state dir.
+//! Only `rpm -qa` is run, and only where the RPM database is not an SQLite file (SUSE): there it writes
+//! nothing.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::collect::{expand_glob, lines};
-use super::{Collector, Ctx, Output, run_tool};
+use super::{Collector, Ctx, Output};
 use crate::host::{FileKind, Host};
+use crate::system::packages::Read;
 
 pub(crate) struct Packages;
 
@@ -21,38 +24,29 @@ impl Collector for Packages {
         let mut out = Output::default();
         let names = |dir: &str| host.read_dir(Path::new(dir)).unwrap_or_default();
 
-        if let Ok(status) = host.read_to_string(Path::new("/var/lib/dpkg/status")) {
-            out.stable("packages/family", "debian\n");
-            let auto =
-                auto_installed(&host.read_to_string(Path::new("/var/lib/apt/extended_states")).unwrap_or_default());
-            let (mut manual, mut hold, mut all) = (Vec::new(), Vec::new(), Vec::new());
-            for p in dpkg_packages(&status) {
-                if !p.installed {
-                    continue;
-                }
-                all.push(format!("{}\t{}", p.name, p.version));
-                if p.hold {
-                    hold.push(p.name.clone());
-                }
-                // apt keys auto-installed packages by name and architecture; a foreign-arch package is
-                // listed as name:arch by apt-mark, a native one by its bare name.
-                if !auto.contains(&(p.name.clone(), p.arch.clone())) {
-                    manual.push(p.name);
-                }
-            }
-            manual.sort();
+        // the package manager: what is installed, what the owner chose, what is held
+        let system = crate::system::detect(host);
+        let scratch = Path::new(&cx.config.state.dir).join("tmp");
+        let read = Read { host, scratch: Some(&scratch) };
+        if let Some(manager) = system.manager()
+            && let Some(installed) = manager.installed(&read)
+        {
+            let family = manager.family();
+            let name = family.manager();
+            out.stable("packages/family", format!("{}\n", family.word()));
+            let mut manual: Vec<&str> = installed.iter().filter(|p| p.chosen).map(|p| p.name.as_str()).collect();
             manual.dedup();
-            hold.sort();
-            all.sort();
-            out.stable("packages/apt-manual.txt", lines(manual));
-            out.stable("packages/apt-hold.txt", lines(hold));
-            out.volatile("apt-all.tsv", lines(all));
-            out.grab_all(super::walk_files(host, Path::new("/usr/share/keyrings"), &super::Walk::default()));
-        } else if let Some(rpms) = run_tool(host, "rpm", &["-qa"]) {
-            out.stable("packages/family", "rhel\n");
-            let mut all: Vec<&str> = rpms.lines().collect();
-            all.sort_unstable();
-            out.volatile("rpm-all.txt", lines(all));
+            out.stable(&format!("packages/{name}-manual.txt"), lines(manual));
+            out.stable(&format!("packages/{name}-hold.txt"), lines(manager.held(host)));
+            out.volatile(
+                &format!("{name}-all.tsv"),
+                lines(installed.iter().map(|p| format!("{}\t{}", p.name, p.version))),
+            );
+            // keys of the repositories that are not under /etc, which is captured whole
+            let repositories = manager.repositories();
+            for path in repositories.replace.iter().chain(repositories.add).filter(|p| !p.starts_with("/etc/")) {
+                out.grab_all(super::walk_files(host, Path::new(path), &super::Walk::default()));
+            }
         }
 
         // snap: one directory per snap under /snap (besides its own bookkeeping)
@@ -108,58 +102,6 @@ impl Collector for Packages {
         out.stable("packages/opt-listing.txt", lines(names("/opt")));
         Ok(out)
     }
-}
-
-struct DpkgPackage {
-    name: String,
-    arch: String,
-    version: String,
-    installed: bool,
-    hold: bool,
-}
-
-/// Stanzas of `/var/lib/dpkg/status`.
-fn dpkg_packages(status: &str) -> Vec<DpkgPackage> {
-    let mut out = Vec::new();
-    for stanza in status.split("\n\n") {
-        let field = |key: &str| {
-            stanza
-                .lines()
-                .find_map(|l| l.strip_prefix(key).and_then(|rest| rest.strip_prefix(": ")))
-                .unwrap_or_default()
-        };
-        let name = field("Package");
-        if name.is_empty() {
-            continue;
-        }
-        // "want flag status", e.g. "install ok installed", "hold ok installed", "deinstall ok config-files"
-        let state: Vec<&str> = field("Status").split_whitespace().collect();
-        out.push(DpkgPackage {
-            name: name.to_string(),
-            arch: field("Architecture").to_string(),
-            version: field("Version").to_string(),
-            installed: state.get(2) == Some(&"installed"),
-            hold: state.first() == Some(&"hold"),
-        });
-    }
-    out
-}
-
-/// (package, architecture) pairs apt installed only as dependencies.
-fn auto_installed(extended_states: &str) -> BTreeSet<(String, String)> {
-    let mut out = BTreeSet::new();
-    for stanza in extended_states.split("\n\n") {
-        let field = |key: &str| {
-            stanza
-                .lines()
-                .find_map(|l| l.strip_prefix(key).and_then(|rest| rest.strip_prefix(": ")))
-                .unwrap_or_default()
-        };
-        if field("Auto-Installed") == "1" {
-            out.insert((field("Package").to_string(), field("Architecture").to_string()));
-        }
-    }
-    out
 }
 
 /// What kind of file sits in `/usr/local/bin`: enough to tell a script from a binary from a link.

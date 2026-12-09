@@ -13,12 +13,14 @@ const GENERATED: [&str; 3] = ["/etc/ld.so.cache", "/etc/adjtime", "/etc/.pwd.loc
 /// Never copied into the state: devbox's secrets, its ntfy settings, whose topic is the secret of
 /// a public ntfy server, and the GitHub token `devbox up` asked for (ARCHITECTURE.md § devbox
 /// (Snapshot)). The `devbox` collector records that the secrets file exists and who may read it;
-/// their content is in the encrypted backup only.
-const NEVER: [&str; 4] = [
+/// their content is in the encrypted backup only. And pacman's keyring, which holds a private key made
+/// on this machine: a rebuilt machine makes its own.
+const NEVER: [&str; 5] = [
     "/etc/devbox/secrets.toml",
     "/etc/devbox/ntfy.toml",
     "/etc/devbox/github-token",
     crate::cloudflare::tunnel::TOKEN_FILE,
+    "/etc/pacman.d/gnupg",
 ];
 
 impl Collector for Etc {

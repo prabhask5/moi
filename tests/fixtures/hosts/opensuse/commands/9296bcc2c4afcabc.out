@@ -1,0 +1,2009 @@
+/etc/os-release	0		8
+/etc/products.d	0		8
+/etc/products.d/Leap.prod	0	56cd238600a9c35dec116ea1a9f8b5ac0a6b3f16279162683f982d6f03e4e3b5	8
+/etc/products.d/baseproduct	64		8
+/etc/rpm/macros.leap	1	153ac1562e259dc3baa8d51e1d43685985fbbec8d7dead7be661a5507027dfcd	8
+/etc/zypp/vendors.d/00-openSUSE.conf	1	6a2bf93f2b6a8d5e633a73810760356bb7929fe0c5ba15dc5e4bb8f5dfefd1eb	8
+/usr/lib/issue.d	0		8
+/usr/lib/issue.d/10-openSUSE.issue	0	de25c48959d24d8edfb57d905f78172cb66a9d12544be9b03486cdf8f41c5c76	8
+/usr/lib/issue.d/70-network.issue	0	016081c84d43fbdde1f62f25ba67127c2f52930a97644163f6ef661320c96a8f	8
+/usr/lib/issue.d/90-openSUSE.issue	0	75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070	8
+/usr/lib/motd.d	0		8
+/usr/lib/motd.d/welcome	0	bd19e023a5f24346de702d6e1c7e91c199b2c7bdf63212c005ff21376365f2c5	8
+/usr/lib/os-release	0	4b683f9a96597d0b16bd1045554dad4cf25645c595791ec94573c974d95b8bd8	8
+/usr/share/licenses/Leap-release	0		8
+/usr/share/licenses/Leap-release/license.ar.txt	128	fdb5af5c503b7423ffb75d127728b5195028cd6c2ca87879d913bbf48c9da71b	8
+/usr/share/licenses/Leap-release/license.ca.txt	128	3e109d9adfc72eb7fb0fe24762516b0e78997d23d757f2230bad6670dac88cd8	8
+/usr/share/licenses/Leap-release/license.cs.txt	128	2ef456efdb6362a3ff834fa325d4e43470df5a974bfa9150a62f1059b3130211	8
+/usr/share/licenses/Leap-release/license.da.txt	128	04c5f7a38ebdb60a261af86292523b03269647f6e4def09968fd3b5eddc8b95f	8
+/usr/share/licenses/Leap-release/license.de.txt	128	ce8a2639c16141cb2941faa78823cbfcfbd2c644cd8ea47543a2a6a679033061	8
+/usr/share/licenses/Leap-release/license.el.txt	128	9a5ad503f8a6ee533eaa3b03d48b479a6806ca48da9e45733e13da9bfd80858d	8
+/usr/share/licenses/Leap-release/license.es.txt	128	f82c3479007cdc159107f776a51f6d4befcb02c1d24215b6cbd5b9014bc474bd	8
+/usr/share/licenses/Leap-release/license.fa.txt	128	990fbeae821dced39cd466c992196500b0dba075a2e4eeb1d0e7b207b67e197c	8
+/usr/share/licenses/Leap-release/license.fr.txt	128	53c0352e8e05b5138e2ab3019ac8ed6d098e758a5102fe99d79c7e5771efc02f	8
+/usr/share/licenses/Leap-release/license.id.txt	128	26e6a260ab1739cb27124d1753f761aa4b7118e3369193dc586de4632b9768eb	8
+/usr/share/licenses/Leap-release/license.it.txt	128	b895575a4aa5510d981280e5533b14b720fe9a577a3783ff506a8695ff571b4a	8
+/usr/share/licenses/Leap-release/license.ja.txt	128	43f450b17c9d261f6b335935f98385b40bfba43315aae6083b7e718e673c3f26	8
+/usr/share/licenses/Leap-release/license.nl.txt	128	375b94e59876d7672ea955429d5f263d23a264e7c061bce768b775f02286e0ab	8
+/usr/share/licenses/Leap-release/license.pt_BR.txt	128	ab75ae0d681bc9c5979a6d227e5525b8fb4eb9ec2f45e1ff0dd5841033571fb8	8
+/usr/share/licenses/Leap-release/license.pt_PT.txt	128	858b1a6eca7dee76c00084b3452cf5ed3616c783ce19432e0f55ffddf581bcf8	8
+/usr/share/licenses/Leap-release/license.ru.txt	128	58a07aee188d1964de63d74bb3f1c84c29143429946b091fc4a89566b7181700	8
+/usr/share/licenses/Leap-release/license.sv.txt	128	f7260f6f0bab3837f474962f0618c6c0101f5ded8ed672efff341e3c2ff4ee0d	8
+/usr/share/licenses/Leap-release/license.txt	128	4a389705a1342f94ed4e6077335ae523dceed8890b7eea2aecc0a358610f3a01	8
+/usr/share/licenses/Leap-release/license.uk.txt	128	2529da0f8b34230faa5f8c98ceef81be58d5e01db7187c9cdea16a04e288aaae	8
+/usr/share/licenses/Leap-release/license.zh_CN.txt	128	1e7abad939abe0a04c543f5c93e49b333c4b4e8ce98cafd506a9cf493c4277c6	8
+/usr/share/licenses/Leap-release/license.zh_TW.txt	128	450931419845239ce41a03a5871eeb97cb048b6782a2a92eb5d031c56da39ffc	8
+/usr/share/licenses/Leap-release/no-acceptance-needed	128	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	8
+/usr/share/licenses/product	0		8
+/usr/share/licenses/product/base	0		8
+/usr/share/licenses/product/base/license.ar.txt	0		8
+/usr/share/licenses/product/base/license.ca.txt	0		8
+/usr/share/licenses/product/base/license.cs.txt	0		8
+/usr/share/licenses/product/base/license.da.txt	0		8
+/usr/share/licenses/product/base/license.de.txt	0		8
+/usr/share/licenses/product/base/license.el.txt	0		8
+/usr/share/licenses/product/base/license.es.txt	0		8
+/usr/share/licenses/product/base/license.fa.txt	0		8
+/usr/share/licenses/product/base/license.fr.txt	0		8
+/usr/share/licenses/product/base/license.id.txt	0		8
+/usr/share/licenses/product/base/license.it.txt	0		8
+/usr/share/licenses/product/base/license.ja.txt	0		8
+/usr/share/licenses/product/base/license.nl.txt	0		8
+/usr/share/licenses/product/base/license.pt_BR.txt	0		8
+/usr/share/licenses/product/base/license.pt_PT.txt	0		8
+/usr/share/licenses/product/base/license.ru.txt	0		8
+/usr/share/licenses/product/base/license.sv.txt	0		8
+/usr/share/licenses/product/base/license.txt	0		8
+/usr/share/licenses/product/base/license.uk.txt	0		8
+/usr/share/licenses/product/base/license.zh_CN.txt	0		8
+/usr/share/licenses/product/base/license.zh_TW.txt	0		8
+/usr/share/licenses/product/base/no-acceptance-needed	0		8
+/etc/bash.bashrc	1	3e73e69379b5e0d2e770a978e7126efe3439dac09aed66e51c212f1f41d7ac4b	8
+/etc/csh.cshrc	1	18c95a591e33243390fa08151059523a0b9933bca0acd863fe56cb553ab7ede1	8
+/etc/csh.login	1	b5f7dbb47b539b9315808df287c2f0e87f99239fbf8d5c6fca17cf27926c63bd	8
+/etc/init.d	64		8
+/etc/init.d/after.local	81		8
+/etc/init.d/boot.local	81		8
+/etc/inittab	65		8
+/etc/inputrc	1	4684fe69868e0b03c9315fb23e0a94536f7ba64465b96d50b970fa11005fe9f4	8
+/etc/mime.types	1	bff03e8a3251b05b12f7f63361ecbbc775f793676ff581287f9619e314b75071	8
+/etc/profile	1	23715fd4814fe12d2b3a292998dfeabe99c5ec72a468a724e5e11ecdb2137485	8
+/etc/shells	1	c9e13c4e67e113479016efb2d0ada903793c1d854e997c63ff8d882d82750c25	8
+/etc/sysctl.conf	81		8
+/usr/bin/filesize	0	c50efb99bd84181a7e0ccfc1d5beb7cb6b321c7759dbe40708cdd59eedf8bdc9	8
+/usr/bin/get_kernel_version	0	5e6ee3cbeaa5f627664e498d212b6f9d65a542c5b17a77607e9bf0c0140c312d	8
+/usr/bin/old	0	2f026917e2171356e9bca0678455754f9ca9b720ef664afb983a9b67756b1d65	8
+/usr/bin/rpmlocate	0	ccd91ad716640aa45c8b4f1b0548e7b9e3b814f62b09ea2d3d45c440ce68e350	8
+/usr/etc/DIR_COLORS	0	5fec94c79a76c3aa0a1307e89c13fe0071c0bb007be71ae34bdd1429a8dd5f82	8
+/usr/etc/bash.bashrc	0	57dc7120b6b3432b65b38c099ab351eaef64f3c0880660473e83e2a0ee031f19	8
+/usr/etc/csh.cshrc	0	d7ba9416b7f5e66a6828588b98e856b95b8b24a1c6fa0daabe660a7b5390ff51	8
+/usr/etc/csh.login	0	6c3a16eeb4eb236b7516d8eb6cd342fe9058a8fa7b09ad79930babc505c695b7	8
+/usr/etc/inputrc	0	82f0b90d9dd7aa6ed897b04037fde02d102f5f7640cb09eceb070427a32df4d7	8
+/usr/etc/inputrc.keys	0	3a2a25737ce769a76209ba546992e8a49b4ca45ec11a61fbbddaca2c49f2c831	8
+/usr/etc/profile	0	def114679359f88ee69c1cd45ad1b5c70182860fb25e7e1844b352a2bcc88f6c	8
+/usr/etc/profile.d/alias.ash	0	10ae2f44f8535a9c45da39f72f8ea07b0c213d997044b6d5ea05006a5871da6d	8
+/usr/etc/profile.d/alias.bash	0	a33112d20b3915d04382761e5ae1255f86906858c1009ec48f2e1997933bb8ee	8
+/usr/etc/profile.d/alias.tcsh	0	6387b451170f8bb465a4bf07418db9d10251650a7e73a510f24abbc6e9192fee	8
+/usr/etc/profile.d/alljava.csh	0	c9c2a1469512c92268d50f70c980bf285e874e451542e4683b589085af8f854b	8
+/usr/etc/profile.d/alljava.sh	0	d36652b851e15c49d8b914e8b23cce1a3ea32d7daed004c2923d8e8a5aa39c00	8
+/usr/etc/profile.d/lang.csh	0	68478cf31089b64ae2baf3e2a43b9255be89c22c114ff013b686538dd9b17bbc	8
+/usr/etc/profile.d/lang.sh	0	124138da1ab5f24a94abba618da6bfb500fdd6c841de46e0262c23044549986c	8
+/usr/etc/profile.d/ls.bash	0	9f037bfe8d2140b06757199f45581219d07e5fc5b45667e9b4a13f28c65b7c3a	8
+/usr/etc/profile.d/ls.tcsh	0	f5bfeb89312fd46ec10233b2526134a6581946b130fe99f0baeeffb3402d9af3	8
+/usr/etc/profile.d/ls.zsh	0	bc59ed444a5a178875eadbdf7df2813435dcf68ea5b97aa20a8967b6a4dae4fb	8
+/usr/etc/profile.d/profile.csh	0	28bb74e6c9759a66d030f1e6b961663b30179a05e241e858c731e58276dbefef	8
+/usr/etc/profile.d/profile.sh	0	8b484616ced6e6622c40a776b2f0034737ef22d31f05d0a03a6df2e894262cc5	8
+/usr/etc/profile.d/terminal.csh	0	cfe1181c1c4ffb2a27876364cf9f11146b9de66a68ff773f0c3061f6870c0b04	8
+/usr/etc/profile.d/terminal.sh	0	25ace82f1c9eb1a0741e38c1c2a19b976d03919ffdb9f269d313831004731604	8
+/usr/etc/profile.d/xdg-environment.csh	0	0be490eec0ceda597283b6f14a5227d28cbaa287dc52ddfcb02f8f7cf4679858	8
+/usr/etc/profile.d/xdg-environment.sh	0	b5acb61ef6b4d0ad9d3fc64707c4c3b7c1fbc6371183e60d0ea7108d94cd96f1	8
+/usr/etc/security	0		8
+/usr/etc/security/pam_env.conf.d	0		8
+/usr/etc/security/pam_env.conf.d/xdg.conf	0	eb1d37b85a0a9a9aa03cecac5e2fc90dddec2fb53b84dbea991b59c737995d2b	8
+/usr/lib/environment.d	0		8
+/usr/lib/environment.d/50-xdg.conf	0	d5abd5379056999d5bb9dfffef27df81c1115579fdfbb09d2afdf69c631d8cbc	8
+/usr/lib/sysctl.d/50-default.conf	0	19f1226320e1727fd2ef8fa088aba6eeafc126fa7bc8a7d643b58afd578ebf12	8
+/usr/lib/sysctl.d/50-pid-max.conf	0	94503724952597ccab7cb8319f91f818ee1aa2e7526bdfafc60fae3da5df0ab2	8
+/usr/lib/sysctl.d/51-network.conf	0	4292c83e211bc30c928712a25708edf1cbeb94cf39d4d17b6594ad5559eef2e0	8
+/usr/lib/systemd/system/soft-reboot-cleanup.service	0	28e6d620cc421c256f2346924efad34cd11b070bc30a8b95ef6e042363556c22	8
+/usr/lib/tmpfiles.d/soft-reboot-cleanup.conf	0	646a08e2ec01d5265dd9646a2f1e387f5844664b0987d313fe6c8e49653adf1e	8
+/usr/libexec/soft-reboot-cleanup	0	e7436a93fef556595e7128a60946d3af285950f78af902ea8c8d553d24264918	8
+/usr/sbin/service	0	a6457fe2af2cd760f5b0ca9a9cd4ab5696bd075ee86192db62d01a4e9593ae38	8
+/usr/sbin/smart_agetty	0	d926e524ce5effce31b8e02a926b177d45d984c28c05f5063645224d01d31472	8
+/usr/sbin/sysconf_addword	0	daaeee40c988a5e3faf70f5c8eb524ea3f436da6863b9e558dd0cfe3dc909551	8
+/usr/share/fillup-templates/sysconfig.proxy	0	cf2ba7750d6c87e38514ac97cd6057f66d3b918be940f079a204f9d985cd18ec	8
+/usr/share/licenses/aaa_base	0		8
+/usr/share/licenses/aaa_base/COPYING	128	8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643	8
+/usr/share/man/man1/smart_agetty.1.gz	2	599dec14ee03018470d52a29dbe30cdb6e08a1aa858743240c1ded26b12fdb2b	8
+/usr/share/man/man8/service.8.gz	2	c69e85f79e4632822ac777c63a70193ac32e552772834e37dbd76753bdd62924	8
+/etc/bash_completion.d	0		8
+/usr/bin/bash	0	1c4809ad06d368ce1be32920effae26083a641f24756242edc0604ff8814add7	8
+/usr/bin/bashbug	0	398a46622210f60a73cbf84f812f49b9a90a4fc6a1fd4ed8c5b7a4c7c6e68034	8
+/usr/bin/rbash	0		8
+/usr/etc/skel/.bashrc	0	65f962680dfc0a16d4a6903677b4e845c2af801074a013c0b2c6805c8139af02	8
+/usr/etc/skel/.profile	0	4912b3d4f9e3c2323771a584636caa81caedbf47c27002baaafb5c8152e67190	8
+/usr/share/bash	0		8
+/usr/share/bash/helpfiles	0		8
+/usr/share/bash/helpfiles/alias	0	899fdc6cc0ee5434ce91a0caefba265a4694fbb2aa8a295c9aff22e0dcd45c53	8
+/usr/share/bash/helpfiles/arith	0	e336c098de9d9f06bbbe641f5f04ccb0fdc64372876d1fa90ad7dc5a2145c9ca	8
+/usr/share/bash/helpfiles/arith_for	0	1f40dec8db25e3aaeb841356bd29df0df93b8f6349ec184f424c8d6b09c6da79	8
+/usr/share/bash/helpfiles/bg	0	8f33d71941cb6a6c81e262b92d20f16b556928cd3e0490dd96b70e80068fffd5	8
+/usr/share/bash/helpfiles/bind	0	88777bd8d8274b581f87e2e2c8ff787e72a82e0caf97a6f17019d9d8b0180b8a	8
+/usr/share/bash/helpfiles/break	0	56faf59ceced29ba88efe620f77d50a1521364798001321309e8fc8c98300174	8
+/usr/share/bash/helpfiles/builtin	0	a4aa4120a28d0a857dba688414adfbd800a21eeef1f9512a296450a461c4ca37	8
+/usr/share/bash/helpfiles/caller	0	9bbc0f91a8f89f2fdeeac35cdea8cd2d9b6a3eb377fc1df6affdee9b306b6cdb	8
+/usr/share/bash/helpfiles/case	0	c66313de38f7ba9a5409677a9bae4ef8e91afb8f2244d9b226a80809a7414e41	8
+/usr/share/bash/helpfiles/cd	0	b2b6d384bd8e15aca87aac8562e99c187e1b9971f4df0775ae89e37422ba8166	8
+/usr/share/bash/helpfiles/colon	0	7ac82ae56019768430bc34b8e3849d9b4de9a7383ec51c827b8d9ffd1a6948aa	8
+/usr/share/bash/helpfiles/command	0	fd8206c71a75140822aa1ce9853b4b86542e5ec1dd315a290f04128c51f6bdd4	8
+/usr/share/bash/helpfiles/compgen	0	1ccf9ed314171f0c009b2fafc376e6fe3bc7e954c0d5419091807e9d90b4f869	8
+/usr/share/bash/helpfiles/complete	0	fa563ed61766f7ba951e5ad14f86f15b32510ae206f85968b38d846c17086260	8
+/usr/share/bash/helpfiles/compopt	0	61498272c39399f4bc032cf028c7b049b1cc67e74317186a9a0f9e8ebb9072b7	8
+/usr/share/bash/helpfiles/conditional	0	5165ee5dddb1bc4fea45b2f87569bdc21fc1b04f60e0fa242a3041b8f436fb9e	8
+/usr/share/bash/helpfiles/continue	0	71cce072da89d79ac9a5b1804783a3317de350b89234da146d9c31f89b444250	8
+/usr/share/bash/helpfiles/coproc	0	5f6e3358a7a2df67101fde4bc9a0e803b7ce21078a8e03366a76a50430fc66d0	8
+/usr/share/bash/helpfiles/declare	0	75c5dd5654d140830a3ee5784c0dc77fe41ec70bf941acee33368cd7ec49c932	8
+/usr/share/bash/helpfiles/dirs	0	446c7ef64a394d2ba07dda354981862e15dc89fc4b1c870af99718658cb53635	8
+/usr/share/bash/helpfiles/disown	0	80276091ed87b73fd212cb41db3c4fe125da5347ab3ea5bff4d73bc551e2d71a	8
+/usr/share/bash/helpfiles/dot	0		8
+/usr/share/bash/helpfiles/echo	0	f919a549115a7b98a87b37f76e9f39d1f365e48b88c0530eefd8e1fc1d864924	8
+/usr/share/bash/helpfiles/enable	0	ee10c82ebe9b5ecfa099a2d46faddf692320b76b99d8615001683f2decda72fd	8
+/usr/share/bash/helpfiles/eval	0	79e20043354b6b52b29166beed48777723de57e50df9436bd9b3b46579b186cc	8
+/usr/share/bash/helpfiles/exec	0	61012e2e4c71129c4752ca3dc7382a853a90e13efc286723a94185438d32f953	8
+/usr/share/bash/helpfiles/exit	0	ae1a77dd39fb08df9b2c6776551dad46678c31f0c7fde34cb2cfdcce4cc4daf2	8
+/usr/share/bash/helpfiles/export	0	c9d18106e4da6317715a3aed31564dc7d4c16e9f2e1db1e3d192780be61ca988	8
+/usr/share/bash/helpfiles/false	0	6438122134b6287a8489c77f4e596cd32e3363fd3566e7b55280ea39f2eca727	8
+/usr/share/bash/helpfiles/fc	0	d3e69a32216281cec3ee41fcd112faf90aed8835f2bdd5c0c6a0c8d705b06ef4	8
+/usr/share/bash/helpfiles/fg	0	a542203506e600ca8d005cb6e5ddb10647b059c1fa970cb824b24589e3e3c117	8
+/usr/share/bash/helpfiles/fg_percent	0	9dee885c7e862430e164f5cd43af8b677279be33c13323b1b21d875372ba8770	8
+/usr/share/bash/helpfiles/for	0	a831154e9df91b6002361f7a69c2b2c5c00271d064005357e62a2e8d8145de05	8
+/usr/share/bash/helpfiles/function	0	8b7caf82851cb810adf7a505fa38c87f2dfa41d18839f866f45466b89e2acce1	8
+/usr/share/bash/helpfiles/getopts	0	ffa9ccaa964f3667c26ad96cc256bc6582703099e13f458c2eec9557423d326b	8
+/usr/share/bash/helpfiles/grouping_braces	0	6d3911203f19c4c617fef111a6ca72414fcb58500b18500ffcc0cbd44b39d364	8
+/usr/share/bash/helpfiles/hash	0	6c4168e6883848ce5e7bf2bb2ce567269db112ce7632f7babed37ca6f386a303	8
+/usr/share/bash/helpfiles/help	0	e9be92a91632247287118d1bff7065a2847d615e578e14f70e7dc97d903680e1	8
+/usr/share/bash/helpfiles/history	0	cd541b25db7c6c2f4ad0b29e24302f8e65d16a7bab26f867e1ceeca81086c9fe	8
+/usr/share/bash/helpfiles/if	0	ad131d3d35a33990e8112d9585865276a8734f12b759dd589e31594980a433e4	8
+/usr/share/bash/helpfiles/jobs	0	d44194291eb085c3d7e26025324880002a07a8fe32b2b2d02feda732858a6409	8
+/usr/share/bash/helpfiles/kill	0	0f56cd13de80a6ed3b051df451976d0e586325ebf3ab43b08d6f796430a88f34	8
+/usr/share/bash/helpfiles/let	0	8afbacef678e4a22e4afd83bbe03fab45849cc67468f3c0a0e554a7c379bfdb1	8
+/usr/share/bash/helpfiles/local	0	c2b555777ad2fdbb66e93c758763edaf29ba387229dcacabfcbd221e04817e31	8
+/usr/share/bash/helpfiles/logout	0	c2b4261ac3a69797478c4495578a81558b3f49c8fe5079cee21217b49f10bc09	8
+/usr/share/bash/helpfiles/mapfile	0	579bb9254a3d7f73b2cc72eb627bcbad6e3f87433d5eaba4ad611db3de7ad724	8
+/usr/share/bash/helpfiles/popd	0	c32d79acb102612a705666a8a53ea59b5529b226101059f49e5de0c7c1b369ca	8
+/usr/share/bash/helpfiles/printf	0	f2a19546812cc98ef9e77b723c97a65ae882e29be04d4b351647b254c80a76e2	8
+/usr/share/bash/helpfiles/pushd	0	190b26021b117083228746c8460df2a626cca5a904be473ea60ab8ad20da226a	8
+/usr/share/bash/helpfiles/pwd	0	9c56c4e08e7e224877b240d2475ddc73f0a030cb3a0a43dcc80c1755aadf50d4	8
+/usr/share/bash/helpfiles/read	0	1ed82875027714202d7ca500768f86783856d9eb2e2232a4345c19eebfc953fc	8
+/usr/share/bash/helpfiles/readarray	0	50b10ba10850ecb94a7d86ab001fb4e35810b1c41f44d9ef40b198ea6ca20532	8
+/usr/share/bash/helpfiles/readonly	0	38351462b794f99419a19dd884384b71d068ab2d93a155f19aabbaac2013053c	8
+/usr/share/bash/helpfiles/return	0	e3c8fcd07d3e166040d0e5cd0cb3665481e7149bc45add67e17b79cf5e1a6704	8
+/usr/share/bash/helpfiles/select	0	448b20a72911e3472efde722fbd969a69b533a95b7418f0c80df313c380cec43	8
+/usr/share/bash/helpfiles/set	0	ae9d02c5b1adc72eadf1a00f683c5ec3d2af46b2e6515a1322935bac87fd91d1	8
+/usr/share/bash/helpfiles/shift	0	c97a44714e605b817e05af9fb7b1a56b9d91851c2ae998213e59f20a9d412bcb	8
+/usr/share/bash/helpfiles/shopt	0	7b91d88a20a279e5ef8a2118a3157eade14c9e2c946ec09330445eccfd924ea1	8
+/usr/share/bash/helpfiles/source	0	4abb18852366cac4255267ee6797502406aaf067838010def627db47dccf992d	8
+/usr/share/bash/helpfiles/suspend	0	57a2172c4b5a81a5fd349b1d587baa9ced7bf90882ef22ceae8328bc2589e812	8
+/usr/share/bash/helpfiles/test	0	2c0957b75621c776218dce5cbd5f1268b4ae748c5bdb35522d1694d750d9ebc6	8
+/usr/share/bash/helpfiles/test_bracket	0	ba93e8c2627e9ad197649be1251d384ee20ce246c4a8ef2b3dbc0ab99c669527	8
+/usr/share/bash/helpfiles/time	0	f20555d179deb1c405a87f0bcd345069df676b18502a6535b9682e90a247defc	8
+/usr/share/bash/helpfiles/times	0	a89285fff5e138ddad38ba992917229e3f32ddf6d75cae019347a2791d5c707b	8
+/usr/share/bash/helpfiles/trap	0	2b6dcc3d557b48fb781eae6ec87bcc3074cf8765bee5598101562fc847052580	8
+/usr/share/bash/helpfiles/true	0	6c367fa0be2184c9b3f399a36143dd46a3badf4ba02a9fad4c682343ac334c36	8
+/usr/share/bash/helpfiles/type	0	356c00471246e42e06fea21f123c0771d6fa85920c582fd361d5928610d8499f	8
+/usr/share/bash/helpfiles/typeset	0	20a480ca07665e691682e1a5764180aa719f4984cb163f78dbf77f5b4e115b7a	8
+/usr/share/bash/helpfiles/ulimit	0	9069b5a0184e5a2f5e4c9be1b834890ac6d68a6de6333b98a2e300c2c6cca243	8
+/usr/share/bash/helpfiles/umask	0	cf92231736316ea41beefeeeda8b14be048a3b4c08371bd599a6af45506c8464	8
+/usr/share/bash/helpfiles/unalias	0	dde2a5c697cab70940d3a01fc542a28d93e6dd3efad5c78ee89f43c6fa18608d	8
+/usr/share/bash/helpfiles/unset	0	b191b0d94113bedf83fecd74e0ca6c04a478d68052e106316303b7846b318610	8
+/usr/share/bash/helpfiles/until	0	492f3ab61e39f1fc8c21504f564e065dacd930d7806cc38eef6128bec78057d3	8
+/usr/share/bash/helpfiles/variable_help	0	a52a4d11006ad6f9b751aa1b41695648dcf37db5708e3c571aec052b182955c9	8
+/usr/share/bash/helpfiles/wait	0	f05bdae6aee26ccf12024ff70625d91652489c3d18c1eaeb2bd4c277a64256ea	8
+/usr/share/bash/helpfiles/while	0	b39c3d82d168737ef6a58b9260c06276e2b289ffceb9dee94f66fb2271d56e51	8
+/usr/share/licenses/bash	0		8
+/usr/share/licenses/bash/COPYING	128	8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903	8
+/usr/share/man/man1/bash.1.gz	2	b93a1f4f89e662ee6bc246da15a0c19b07ce5984790732c6dbc9f79692b635e4	8
+/usr/share/man/man1/bash_builtins.1.gz	2	7cc6c8e9c148f6fbc2943d24d6c8a0d1396ed03a699e04d03a5bdc02fbc45673	8
+/usr/share/man/man1/bashbug.1.gz	2	b874207b8ff076fadc4e26ddc066f019b71e90ed38ca5e22d3515ce55de10310	8
+/usr/share/man/man1/rbash.1.gz	2	a4ca7018551de9c7c81506129bf5714071a69b417c996a39eb079aa1d8c64687	8
+/etc/SUSE-brand	1	1dd0c0f0b6a1a39ca1651e3d8a3cd62064b1192a44fd1dc4000712ab733260b7	8
+/usr/share/licenses/branding-openSUSE	0		8
+/usr/share/licenses/branding-openSUSE/LICENSE	128	15e80b9a57278c2b6c4f0042bae0aed8fc4fe707732431470673e6ab07662d3f	8
+/bin	0		8
+/boot	64		8
+/dev	0		8
+/etc	0		8
+/etc/X11	0		8
+/etc/aliases.d	0		8
+/etc/default	0		8
+/etc/ld.so.conf.d	0		8
+/etc/logrotate.d	0		8
+/etc/modprobe.d	0		8
+/etc/motd.d	0		8
+/etc/opt	0		8
+/etc/permissions.d	0		8
+/etc/profile.d	0		8
+/etc/skel	0		8
+/etc/sysconfig	0		8
+/etc/sysctl.d	0		8
+/etc/tmpfiles.d	0		8
+/etc/xdg	0		8
+/etc/xdg/autostart	0		8
+/home	64		8
+/lib	0		8
+/lib64	0		8
+/mnt	64		8
+/opt	64		8
+/proc	64		8
+/root	0		8
+/root/.gnupg	0		8
+/root/bin	0		8
+/run	0		8
+/run/lock	64		8
+/sbin	0		8
+/srv	64		8
+/sys	64		8
+/tmp	0		8
+/usr	0		8
+/usr/bin	0		8
+/usr/etc	0		8
+/usr/etc/X11	0		8
+/usr/etc/default	0		8
+/usr/etc/logrotate.d	0		8
+/usr/etc/profile.d	0		8
+/usr/etc/security	0		8
+/usr/etc/security/pam_env.conf.d	0		8
+/usr/etc/skel	0		8
+/usr/etc/skel/.cache	0		8
+/usr/etc/skel/.config	0		8
+/usr/etc/skel/.local	0		8
+/usr/etc/skel/.local/bin	0		8
+/usr/etc/skel/.local/share	0		8
+/usr/etc/skel/.local/share/fonts	0		8
+/usr/etc/skel/.local/state	0		8
+/usr/etc/xdg	0		8
+/usr/etc/xdg/autostart	0		8
+/usr/include	0		8
+/usr/include/X11	0		8
+/usr/lib	0		8
+/usr/lib/X11	0		8
+/usr/lib/browser-plugins	0		8
+/usr/lib/environment.d	0		8
+/usr/lib/firmware	0		8
+/usr/lib/modprobe.d	0		8
+/usr/lib/modules	0		8
+/usr/lib/motd.d	0		8
+/usr/lib/pkgconfig	0		8
+/usr/lib/restricted	0		8
+/usr/lib/restricted/bin	0		8
+/usr/lib/sysctl.d	0		8
+/usr/lib/systemd	0		8
+/usr/lib/systemd/system	0		8
+/usr/lib/systemd/system-preset	0		8
+/usr/lib/systemd/user	0		8
+/usr/lib/systemd/user-preset	0		8
+/usr/lib/sysusers.d	0		8
+/usr/lib/tmpfiles.d	0		8
+/usr/lib/tmpfiles.d/fs-run.conf	0	22674817a04f03269560e4e8b90c2111c676f00320bc7a6ddb2943d238623242	8
+/usr/lib/tmpfiles.d/fs-tmp.conf	0	c115db2f6bbd2fe098016e643d32f38eaeee912c4bc768669e66e101ee85c274	8
+/usr/lib/tmpfiles.d/fs-usr-local.conf	0	d0cb76c1f157934a81fc943c09a49336ebdf0fed057b96eeb4b30c24dd4a6e5b	8
+/usr/lib/tmpfiles.d/fs-var-tmp.conf	0	690fcbf5a6e397868a35a2a6415b99557d39512eb441272a205e89cbfd3bf1bb	8
+/usr/lib/tmpfiles.d/fs-var.conf	0	842e5e38939972e90da7555cfb8eeda1c8c1c94d6476cfbbd02ae295dc082f6e	8
+/usr/lib/udev	0		8
+/usr/lib/udev/rules.d	0		8
+/usr/lib64	0		8
+/usr/lib64/browser-plugins	0		8
+/usr/lib64/glibc-hwcaps	0		8
+/usr/lib64/glibc-hwcaps/x86-64-v2	0		8
+/usr/lib64/glibc-hwcaps/x86-64-v3	0		8
+/usr/lib64/glibc-hwcaps/x86-64-v4	0		8
+/usr/lib64/pkgconfig	0		8
+/usr/libexec	0		8
+/usr/local	64		8
+/usr/local/bin	64		8
+/usr/local/include	64		8
+/usr/local/lib	64		8
+/usr/local/lib64	64		8
+/usr/local/libexec	64		8
+/usr/local/man	64		8
+/usr/local/man/man1	64		8
+/usr/local/man/man2	64		8
+/usr/local/man/man3	64		8
+/usr/local/man/man4	64		8
+/usr/local/man/man5	64		8
+/usr/local/man/man6	64		8
+/usr/local/man/man7	64		8
+/usr/local/man/man8	64		8
+/usr/local/man/man9	64		8
+/usr/local/man/mann	64		8
+/usr/local/sbin	64		8
+/usr/local/share	64		8
+/usr/local/src	64		8
+/usr/sbin	0		8
+/usr/share	0		8
+/usr/share/appdata	0		8
+/usr/share/applications	0		8
+/usr/share/dict	0		8
+/usr/share/doc	0		8
+/usr/share/doc/packages	0		8
+/usr/share/fillup-templates	0		8
+/usr/share/fonts	0		8
+/usr/share/games	0		8
+/usr/share/help	0		8
+/usr/share/help/C	0		8
+/usr/share/help/af	0		8
+/usr/share/help/ar	0		8
+/usr/share/help/as	0		8
+/usr/share/help/ast	0		8
+/usr/share/help/az	0		8
+/usr/share/help/be	0		8
+/usr/share/help/be@latin	0		8
+/usr/share/help/bg	0		8
+/usr/share/help/bn	0		8
+/usr/share/help/bn_IN	0		8
+/usr/share/help/br	0		8
+/usr/share/help/bs	0		8
+/usr/share/help/ca	0		8
+/usr/share/help/ca@valencia	0		8
+/usr/share/help/cs	0		8
+/usr/share/help/cs_CZ	0		8
+/usr/share/help/cy	0		8
+/usr/share/help/da	0		8
+/usr/share/help/de	0		8
+/usr/share/help/de_AT	0		8
+/usr/share/help/de_CH	0		8
+/usr/share/help/de_DE	0		8
+/usr/share/help/dz	0		8
+/usr/share/help/el	0		8
+/usr/share/help/el_GR	0		8
+/usr/share/help/en	0		8
+/usr/share/help/en@boldquot	0		8
+/usr/share/help/en@quot	0		8
+/usr/share/help/en@shaw	0		8
+/usr/share/help/en_AU	0		8
+/usr/share/help/en_CA	0		8
+/usr/share/help/en_GB	0		8
+/usr/share/help/en_NZ	0		8
+/usr/share/help/en_US	0		8
+/usr/share/help/eo	0		8
+/usr/share/help/es	0		8
+/usr/share/help/es_AR	0		8
+/usr/share/help/es_CL	0		8
+/usr/share/help/es_CO	0		8
+/usr/share/help/es_CR	0		8
+/usr/share/help/es_DO	0		8
+/usr/share/help/es_EC	0		8
+/usr/share/help/es_ES	0		8
+/usr/share/help/es_GT	0		8
+/usr/share/help/es_HN	0		8
+/usr/share/help/es_MX	0		8
+/usr/share/help/es_NI	0		8
+/usr/share/help/es_PA	0		8
+/usr/share/help/es_PE	0		8
+/usr/share/help/es_PR	0		8
+/usr/share/help/es_SV	0		8
+/usr/share/help/es_UY	0		8
+/usr/share/help/es_VE	0		8
+/usr/share/help/et	0		8
+/usr/share/help/et_EE	0		8
+/usr/share/help/eu	0		8
+/usr/share/help/fa	0		8
+/usr/share/help/fi	0		8
+/usr/share/help/fi_FI	0		8
+/usr/share/help/fr	0		8
+/usr/share/help/fr_CA	0		8
+/usr/share/help/fr_CH	0		8
+/usr/share/help/fr_FR	0		8
+/usr/share/help/fur	0		8
+/usr/share/help/ga	0		8
+/usr/share/help/gd	0		8
+/usr/share/help/gl	0		8
+/usr/share/help/gu	0		8
+/usr/share/help/he	0		8
+/usr/share/help/hi	0		8
+/usr/share/help/hr	0		8
+/usr/share/help/hu	0		8
+/usr/share/help/ia	0		8
+/usr/share/help/id	0		8
+/usr/share/help/is	0		8
+/usr/share/help/it	0		8
+/usr/share/help/it_IT	0		8
+/usr/share/help/ja	0		8
+/usr/share/help/ka	0		8
+/usr/share/help/kk	0		8
+/usr/share/help/km	0		8
+/usr/share/help/kn	0		8
+/usr/share/help/ko	0		8
+/usr/share/help/lt	0		8
+/usr/share/help/lv	0		8
+/usr/share/help/mai	0		8
+/usr/share/help/mk	0		8
+/usr/share/help/ml	0		8
+/usr/share/help/mr	0		8
+/usr/share/help/ms	0		8
+/usr/share/help/nb	0		8
+/usr/share/help/nb_NO	0		8
+/usr/share/help/nds	0		8
+/usr/share/help/ne	0		8
+/usr/share/help/nl	0		8
+/usr/share/help/nl_BE	0		8
+/usr/share/help/nn	0		8
+/usr/share/help/nn_NO	0		8
+/usr/share/help/oc	0		8
+/usr/share/help/or	0		8
+/usr/share/help/pa	0		8
+/usr/share/help/pl	0		8
+/usr/share/help/pl_PL	0		8
+/usr/share/help/pt	0		8
+/usr/share/help/pt_BR	0		8
+/usr/share/help/pt_PT	0		8
+/usr/share/help/ro	0		8
+/usr/share/help/ru	0		8
+/usr/share/help/ru_RU	0		8
+/usr/share/help/ru_UA.koi8u	0		8
+/usr/share/help/si	0		8
+/usr/share/help/sk	0		8
+/usr/share/help/sl	0		8
+/usr/share/help/sl_SI	0		8
+/usr/share/help/sq	0		8
+/usr/share/help/sr	0		8
+/usr/share/help/sr@ije	0		8
+/usr/share/help/sr@ijekavian	0		8
+/usr/share/help/sr@ijekavianlatin	0		8
+/usr/share/help/sr@latin	0		8
+/usr/share/help/sv	0		8
+/usr/share/help/ta	0		8
+/usr/share/help/te	0		8
+/usr/share/help/th	0		8
+/usr/share/help/tr	0		8
+/usr/share/help/tr_TR	0		8
+/usr/share/help/ug	0		8
+/usr/share/help/uk	0		8
+/usr/share/help/uk_UA	0		8
+/usr/share/help/vi	0		8
+/usr/share/help/wa	0		8
+/usr/share/help/zh	0		8
+/usr/share/help/zh_CN	0		8
+/usr/share/help/zh_HK	0		8
+/usr/share/help/zh_Hans	0		8
+/usr/share/help/zh_Hant	0		8
+/usr/share/help/zh_TW	0		8
+/usr/share/icons	0		8
+/usr/share/info	0		8
+/usr/share/licenses	0		8
+/usr/share/locale	0		8
+/usr/share/locale/af	0		8
+/usr/share/locale/af/LC_MESSAGES	0		8
+/usr/share/locale/ar	0		8
+/usr/share/locale/ar/LC_MESSAGES	0		8
+/usr/share/locale/as	0		8
+/usr/share/locale/as/LC_MESSAGES	0		8
+/usr/share/locale/ast	0		8
+/usr/share/locale/ast/LC_MESSAGES	0		8
+/usr/share/locale/az	0		8
+/usr/share/locale/az/LC_MESSAGES	0		8
+/usr/share/locale/be	0		8
+/usr/share/locale/be/LC_MESSAGES	0		8
+/usr/share/locale/be@latin	0		8
+/usr/share/locale/be@latin/LC_MESSAGES	0		8
+/usr/share/locale/bg	0		8
+/usr/share/locale/bg/LC_MESSAGES	0		8
+/usr/share/locale/bn	0		8
+/usr/share/locale/bn/LC_MESSAGES	0		8
+/usr/share/locale/bn_IN	0		8
+/usr/share/locale/bn_IN/LC_MESSAGES	0		8
+/usr/share/locale/br	0		8
+/usr/share/locale/br/LC_MESSAGES	0		8
+/usr/share/locale/bs	0		8
+/usr/share/locale/bs/LC_MESSAGES	0		8
+/usr/share/locale/ca	0		8
+/usr/share/locale/ca/LC_MESSAGES	0		8
+/usr/share/locale/ca@valencia	0		8
+/usr/share/locale/ca@valencia/LC_MESSAGES	0		8
+/usr/share/locale/cs	0		8
+/usr/share/locale/cs/LC_MESSAGES	0		8
+/usr/share/locale/cs_CZ	0		8
+/usr/share/locale/cs_CZ/LC_MESSAGES	0		8
+/usr/share/locale/cy	0		8
+/usr/share/locale/cy/LC_MESSAGES	0		8
+/usr/share/locale/da	0		8
+/usr/share/locale/da/LC_MESSAGES	0		8
+/usr/share/locale/de	0		8
+/usr/share/locale/de/LC_MESSAGES	0		8
+/usr/share/locale/de_AT	0		8
+/usr/share/locale/de_AT/LC_MESSAGES	0		8
+/usr/share/locale/de_CH	0		8
+/usr/share/locale/de_CH/LC_MESSAGES	0		8
+/usr/share/locale/de_DE	0		8
+/usr/share/locale/de_DE/LC_MESSAGES	0		8
+/usr/share/locale/dz	0		8
+/usr/share/locale/dz/LC_MESSAGES	0		8
+/usr/share/locale/el	0		8
+/usr/share/locale/el/LC_MESSAGES	0		8
+/usr/share/locale/el_GR	0		8
+/usr/share/locale/el_GR/LC_MESSAGES	0		8
+/usr/share/locale/en	0		8
+/usr/share/locale/en/LC_MESSAGES	0		8
+/usr/share/locale/en@boldquot	0		8
+/usr/share/locale/en@boldquot/LC_MESSAGES	0		8
+/usr/share/locale/en@quot	0		8
+/usr/share/locale/en@quot/LC_MESSAGES	0		8
+/usr/share/locale/en@shaw	0		8
+/usr/share/locale/en@shaw/LC_MESSAGES	0		8
+/usr/share/locale/en_AU	0		8
+/usr/share/locale/en_AU/LC_MESSAGES	0		8
+/usr/share/locale/en_CA	0		8
+/usr/share/locale/en_CA/LC_MESSAGES	0		8
+/usr/share/locale/en_GB	0		8
+/usr/share/locale/en_GB/LC_MESSAGES	0		8
+/usr/share/locale/en_NZ	0		8
+/usr/share/locale/en_NZ/LC_MESSAGES	0		8
+/usr/share/locale/en_US	0		8
+/usr/share/locale/en_US/LC_MESSAGES	0		8
+/usr/share/locale/eo	0		8
+/usr/share/locale/eo/LC_MESSAGES	0		8
+/usr/share/locale/es	0		8
+/usr/share/locale/es/LC_MESSAGES	0		8
+/usr/share/locale/es_AR	0		8
+/usr/share/locale/es_AR/LC_MESSAGES	0		8
+/usr/share/locale/es_CL	0		8
+/usr/share/locale/es_CL/LC_MESSAGES	0		8
+/usr/share/locale/es_CO	0		8
+/usr/share/locale/es_CO/LC_MESSAGES	0		8
+/usr/share/locale/es_CR	0		8
+/usr/share/locale/es_CR/LC_MESSAGES	0		8
+/usr/share/locale/es_DO	0		8
+/usr/share/locale/es_DO/LC_MESSAGES	0		8
+/usr/share/locale/es_EC	0		8
+/usr/share/locale/es_EC/LC_MESSAGES	0		8
+/usr/share/locale/es_ES	0		8
+/usr/share/locale/es_ES/LC_MESSAGES	0		8
+/usr/share/locale/es_GT	0		8
+/usr/share/locale/es_GT/LC_MESSAGES	0		8
+/usr/share/locale/es_HN	0		8
+/usr/share/locale/es_HN/LC_MESSAGES	0		8
+/usr/share/locale/es_MX	0		8
+/usr/share/locale/es_MX/LC_MESSAGES	0		8
+/usr/share/locale/es_NI	0		8
+/usr/share/locale/es_NI/LC_MESSAGES	0		8
+/usr/share/locale/es_PA	0		8
+/usr/share/locale/es_PA/LC_MESSAGES	0		8
+/usr/share/locale/es_PE	0		8
+/usr/share/locale/es_PE/LC_MESSAGES	0		8
+/usr/share/locale/es_PR	0		8
+/usr/share/locale/es_PR/LC_MESSAGES	0		8
+/usr/share/locale/es_SV	0		8
+/usr/share/locale/es_SV/LC_MESSAGES	0		8
+/usr/share/locale/es_UY	0		8
+/usr/share/locale/es_UY/LC_MESSAGES	0		8
+/usr/share/locale/es_VE	0		8
+/usr/share/locale/es_VE/LC_MESSAGES	0		8
+/usr/share/locale/et	0		8
+/usr/share/locale/et/LC_MESSAGES	0		8
+/usr/share/locale/et_EE	0		8
+/usr/share/locale/et_EE/LC_MESSAGES	0		8
+/usr/share/locale/eu	0		8
+/usr/share/locale/eu/LC_MESSAGES	0		8
+/usr/share/locale/fa	0		8
+/usr/share/locale/fa/LC_MESSAGES	0		8
+/usr/share/locale/fi	0		8
+/usr/share/locale/fi/LC_MESSAGES	0		8
+/usr/share/locale/fi_FI	0		8
+/usr/share/locale/fi_FI/LC_MESSAGES	0		8
+/usr/share/locale/fr	0		8
+/usr/share/locale/fr/LC_MESSAGES	0		8
+/usr/share/locale/fr_CA	0		8
+/usr/share/locale/fr_CA/LC_MESSAGES	0		8
+/usr/share/locale/fr_CH	0		8
+/usr/share/locale/fr_CH/LC_MESSAGES	0		8
+/usr/share/locale/fr_FR	0		8
+/usr/share/locale/fr_FR/LC_MESSAGES	0		8
+/usr/share/locale/fur	0		8
+/usr/share/locale/fur/LC_MESSAGES	0		8
+/usr/share/locale/ga	0		8
+/usr/share/locale/ga/LC_MESSAGES	0		8
+/usr/share/locale/gd	0		8
+/usr/share/locale/gd/LC_MESSAGES	0		8
+/usr/share/locale/gl	0		8
+/usr/share/locale/gl/LC_MESSAGES	0		8
+/usr/share/locale/gu	0		8
+/usr/share/locale/gu/LC_MESSAGES	0		8
+/usr/share/locale/he	0		8
+/usr/share/locale/he/LC_MESSAGES	0		8
+/usr/share/locale/hi	0		8
+/usr/share/locale/hi/LC_MESSAGES	0		8
+/usr/share/locale/hr	0		8
+/usr/share/locale/hr/LC_MESSAGES	0		8
+/usr/share/locale/hu	0		8
+/usr/share/locale/hu/LC_MESSAGES	0		8
+/usr/share/locale/ia	0		8
+/usr/share/locale/ia/LC_MESSAGES	0		8
+/usr/share/locale/id	0		8
+/usr/share/locale/id/LC_MESSAGES	0		8
+/usr/share/locale/is	0		8
+/usr/share/locale/is/LC_MESSAGES	0		8
+/usr/share/locale/it	0		8
+/usr/share/locale/it/LC_MESSAGES	0		8
+/usr/share/locale/it_IT	0		8
+/usr/share/locale/it_IT/LC_MESSAGES	0		8
+/usr/share/locale/ja	0		8
+/usr/share/locale/ja/LC_MESSAGES	0		8
+/usr/share/locale/ka	0		8
+/usr/share/locale/ka/LC_MESSAGES	0		8
+/usr/share/locale/kk	0		8
+/usr/share/locale/kk/LC_MESSAGES	0		8
+/usr/share/locale/km	0		8
+/usr/share/locale/km/LC_MESSAGES	0		8
+/usr/share/locale/kn	0		8
+/usr/share/locale/kn/LC_MESSAGES	0		8
+/usr/share/locale/ko	0		8
+/usr/share/locale/ko/LC_MESSAGES	0		8
+/usr/share/locale/lt	0		8
+/usr/share/locale/lt/LC_MESSAGES	0		8
+/usr/share/locale/lv	0		8
+/usr/share/locale/lv/LC_MESSAGES	0		8
+/usr/share/locale/mai	0		8
+/usr/share/locale/mai/LC_MESSAGES	0		8
+/usr/share/locale/mk	0		8
+/usr/share/locale/mk/LC_MESSAGES	0		8
+/usr/share/locale/ml	0		8
+/usr/share/locale/ml/LC_MESSAGES	0		8
+/usr/share/locale/mr	0		8
+/usr/share/locale/mr/LC_MESSAGES	0		8
+/usr/share/locale/ms	0		8
+/usr/share/locale/ms/LC_MESSAGES	0		8
+/usr/share/locale/nb	0		8
+/usr/share/locale/nb/LC_MESSAGES	0		8
+/usr/share/locale/nb_NO	0		8
+/usr/share/locale/nb_NO/LC_MESSAGES	0		8
+/usr/share/locale/nds	0		8
+/usr/share/locale/nds/LC_MESSAGES	0		8
+/usr/share/locale/ne	0		8
+/usr/share/locale/ne/LC_MESSAGES	0		8
+/usr/share/locale/nl	0		8
+/usr/share/locale/nl/LC_MESSAGES	0		8
+/usr/share/locale/nl_BE	0		8
+/usr/share/locale/nl_BE/LC_MESSAGES	0		8
+/usr/share/locale/nn	0		8
+/usr/share/locale/nn/LC_MESSAGES	0		8
+/usr/share/locale/nn_NO	0		8
+/usr/share/locale/nn_NO/LC_MESSAGES	0		8
+/usr/share/locale/oc	0		8
+/usr/share/locale/oc/LC_MESSAGES	0		8
+/usr/share/locale/or	0		8
+/usr/share/locale/or/LC_MESSAGES	0		8
+/usr/share/locale/pa	0		8
+/usr/share/locale/pa/LC_MESSAGES	0		8
+/usr/share/locale/pl	0		8
+/usr/share/locale/pl/LC_MESSAGES	0		8
+/usr/share/locale/pl_PL	0		8
+/usr/share/locale/pl_PL/LC_MESSAGES	0		8
+/usr/share/locale/pt	0		8
+/usr/share/locale/pt/LC_MESSAGES	0		8
+/usr/share/locale/pt_BR	0		8
+/usr/share/locale/pt_BR/LC_MESSAGES	0		8
+/usr/share/locale/pt_PT	0		8
+/usr/share/locale/pt_PT/LC_MESSAGES	0		8
+/usr/share/locale/ro	0		8
+/usr/share/locale/ro/LC_MESSAGES	0		8
+/usr/share/locale/ru	0		8
+/usr/share/locale/ru/LC_MESSAGES	0		8
+/usr/share/locale/ru_RU	0		8
+/usr/share/locale/ru_RU/LC_MESSAGES	0		8
+/usr/share/locale/ru_UA.koi8u	0		8
+/usr/share/locale/ru_UA.koi8u/LC_MESSAGES	0		8
+/usr/share/locale/si	0		8
+/usr/share/locale/si/LC_MESSAGES	0		8
+/usr/share/locale/sk	0		8
+/usr/share/locale/sk/LC_MESSAGES	0		8
+/usr/share/locale/sl	0		8
+/usr/share/locale/sl/LC_MESSAGES	0		8
+/usr/share/locale/sl_SI	0		8
+/usr/share/locale/sl_SI/LC_MESSAGES	0		8
+/usr/share/locale/sq	0		8
+/usr/share/locale/sq/LC_MESSAGES	0		8
+/usr/share/locale/sr	0		8
+/usr/share/locale/sr/LC_MESSAGES	0		8
+/usr/share/locale/sr@ije	0		8
+/usr/share/locale/sr@ije/LC_MESSAGES	0		8
+/usr/share/locale/sr@ijekavian	0		8
+/usr/share/locale/sr@ijekavian/LC_MESSAGES	0		8
+/usr/share/locale/sr@ijekavianlatin	0		8
+/usr/share/locale/sr@ijekavianlatin/LC_MESSAGES	0		8
+/usr/share/locale/sr@latin	0		8
+/usr/share/locale/sr@latin/LC_MESSAGES	0		8
+/usr/share/locale/sv	0		8
+/usr/share/locale/sv/LC_MESSAGES	0		8
+/usr/share/locale/ta	0		8
+/usr/share/locale/ta/LC_MESSAGES	0		8
+/usr/share/locale/te	0		8
+/usr/share/locale/te/LC_MESSAGES	0		8
+/usr/share/locale/th	0		8
+/usr/share/locale/th/LC_MESSAGES	0		8
+/usr/share/locale/tr	0		8
+/usr/share/locale/tr/LC_MESSAGES	0		8
+/usr/share/locale/tr_TR	0		8
+/usr/share/locale/tr_TR/LC_MESSAGES	0		8
+/usr/share/locale/ug	0		8
+/usr/share/locale/ug/LC_MESSAGES	0		8
+/usr/share/locale/uk	0		8
+/usr/share/locale/uk/LC_MESSAGES	0		8
+/usr/share/locale/uk_UA	0		8
+/usr/share/locale/uk_UA/LC_MESSAGES	0		8
+/usr/share/locale/vi	0		8
+/usr/share/locale/vi/LC_MESSAGES	0		8
+/usr/share/locale/wa	0		8
+/usr/share/locale/wa/LC_MESSAGES	0		8
+/usr/share/locale/zh	0		8
+/usr/share/locale/zh/LC_MESSAGES	0		8
+/usr/share/locale/zh_CN	0		8
+/usr/share/locale/zh_CN/LC_MESSAGES	0		8
+/usr/share/locale/zh_HK	0		8
+/usr/share/locale/zh_HK/LC_MESSAGES	0		8
+/usr/share/locale/zh_Hans	0		8
+/usr/share/locale/zh_Hans/LC_MESSAGES	0		8
+/usr/share/locale/zh_Hant	0		8
+/usr/share/locale/zh_Hant/LC_MESSAGES	0		8
+/usr/share/locale/zh_TW	0		8
+/usr/share/locale/zh_TW/LC_MESSAGES	0		8
+/usr/share/man	0		8
+/usr/share/man/bg	0		8
+/usr/share/man/bg/man1	0		8
+/usr/share/man/bg/man2	0		8
+/usr/share/man/bg/man3	0		8
+/usr/share/man/bg/man4	0		8
+/usr/share/man/bg/man5	0		8
+/usr/share/man/bg/man6	0		8
+/usr/share/man/bg/man7	0		8
+/usr/share/man/bg/man8	0		8
+/usr/share/man/bg/man9	0		8
+/usr/share/man/bg/mann	0		8
+/usr/share/man/ca	0		8
+/usr/share/man/ca/man1	0		8
+/usr/share/man/ca/man2	0		8
+/usr/share/man/ca/man3	0		8
+/usr/share/man/ca/man4	0		8
+/usr/share/man/ca/man5	0		8
+/usr/share/man/ca/man6	0		8
+/usr/share/man/ca/man7	0		8
+/usr/share/man/ca/man8	0		8
+/usr/share/man/ca/man9	0		8
+/usr/share/man/ca/mann	0		8
+/usr/share/man/cs	0		8
+/usr/share/man/cs/man1	0		8
+/usr/share/man/cs/man2	0		8
+/usr/share/man/cs/man3	0		8
+/usr/share/man/cs/man4	0		8
+/usr/share/man/cs/man5	0		8
+/usr/share/man/cs/man6	0		8
+/usr/share/man/cs/man7	0		8
+/usr/share/man/cs/man8	0		8
+/usr/share/man/cs/man9	0		8
+/usr/share/man/cs/mann	0		8
+/usr/share/man/da	0		8
+/usr/share/man/da/man1	0		8
+/usr/share/man/da/man2	0		8
+/usr/share/man/da/man3	0		8
+/usr/share/man/da/man4	0		8
+/usr/share/man/da/man5	0		8
+/usr/share/man/da/man6	0		8
+/usr/share/man/da/man7	0		8
+/usr/share/man/da/man8	0		8
+/usr/share/man/da/man9	0		8
+/usr/share/man/da/mann	0		8
+/usr/share/man/de	0		8
+/usr/share/man/de/man1	0		8
+/usr/share/man/de/man2	0		8
+/usr/share/man/de/man3	0		8
+/usr/share/man/de/man4	0		8
+/usr/share/man/de/man5	0		8
+/usr/share/man/de/man6	0		8
+/usr/share/man/de/man7	0		8
+/usr/share/man/de/man8	0		8
+/usr/share/man/de/man9	0		8
+/usr/share/man/de/mann	0		8
+/usr/share/man/el	0		8
+/usr/share/man/el/man1	0		8
+/usr/share/man/el/man2	0		8
+/usr/share/man/el/man3	0		8
+/usr/share/man/el/man4	0		8
+/usr/share/man/el/man5	0		8
+/usr/share/man/el/man6	0		8
+/usr/share/man/el/man7	0		8
+/usr/share/man/el/man8	0		8
+/usr/share/man/el/man9	0		8
+/usr/share/man/el/mann	0		8
+/usr/share/man/eo	0		8
+/usr/share/man/eo/man1	0		8
+/usr/share/man/eo/man2	0		8
+/usr/share/man/eo/man3	0		8
+/usr/share/man/eo/man4	0		8
+/usr/share/man/eo/man5	0		8
+/usr/share/man/eo/man6	0		8
+/usr/share/man/eo/man7	0		8
+/usr/share/man/eo/man8	0		8
+/usr/share/man/eo/man9	0		8
+/usr/share/man/eo/mann	0		8
+/usr/share/man/es	0		8
+/usr/share/man/es/man1	0		8
+/usr/share/man/es/man2	0		8
+/usr/share/man/es/man3	0		8
+/usr/share/man/es/man4	0		8
+/usr/share/man/es/man5	0		8
+/usr/share/man/es/man6	0		8
+/usr/share/man/es/man7	0		8
+/usr/share/man/es/man8	0		8
+/usr/share/man/es/man9	0		8
+/usr/share/man/es/mann	0		8
+/usr/share/man/fr	0		8
+/usr/share/man/fr/man1	0		8
+/usr/share/man/fr/man2	0		8
+/usr/share/man/fr/man3	0		8
+/usr/share/man/fr/man4	0		8
+/usr/share/man/fr/man5	0		8
+/usr/share/man/fr/man6	0		8
+/usr/share/man/fr/man7	0		8
+/usr/share/man/fr/man8	0		8
+/usr/share/man/fr/man9	0		8
+/usr/share/man/fr/mann	0		8
+/usr/share/man/hu	0		8
+/usr/share/man/hu/man1	0		8
+/usr/share/man/hu/man2	0		8
+/usr/share/man/hu/man3	0		8
+/usr/share/man/hu/man4	0		8
+/usr/share/man/hu/man5	0		8
+/usr/share/man/hu/man6	0		8
+/usr/share/man/hu/man7	0		8
+/usr/share/man/hu/man8	0		8
+/usr/share/man/hu/man9	0		8
+/usr/share/man/hu/mann	0		8
+/usr/share/man/id	0		8
+/usr/share/man/id/man1	0		8
+/usr/share/man/id/man2	0		8
+/usr/share/man/id/man3	0		8
+/usr/share/man/id/man4	0		8
+/usr/share/man/id/man5	0		8
+/usr/share/man/id/man6	0		8
+/usr/share/man/id/man7	0		8
+/usr/share/man/id/man8	0		8
+/usr/share/man/id/man9	0		8
+/usr/share/man/id/mann	0		8
+/usr/share/man/it	0		8
+/usr/share/man/it/man1	0		8
+/usr/share/man/it/man2	0		8
+/usr/share/man/it/man3	0		8
+/usr/share/man/it/man4	0		8
+/usr/share/man/it/man5	0		8
+/usr/share/man/it/man6	0		8
+/usr/share/man/it/man7	0		8
+/usr/share/man/it/man8	0		8
+/usr/share/man/it/man9	0		8
+/usr/share/man/it/mann	0		8
+/usr/share/man/ja	0		8
+/usr/share/man/ja/man1	0		8
+/usr/share/man/ja/man2	0		8
+/usr/share/man/ja/man3	0		8
+/usr/share/man/ja/man4	0		8
+/usr/share/man/ja/man5	0		8
+/usr/share/man/ja/man6	0		8
+/usr/share/man/ja/man7	0		8
+/usr/share/man/ja/man8	0		8
+/usr/share/man/ja/man9	0		8
+/usr/share/man/ja/mann	0		8
+/usr/share/man/ko	0		8
+/usr/share/man/ko/man1	0		8
+/usr/share/man/ko/man2	0		8
+/usr/share/man/ko/man3	0		8
+/usr/share/man/ko/man4	0		8
+/usr/share/man/ko/man5	0		8
+/usr/share/man/ko/man6	0		8
+/usr/share/man/ko/man7	0		8
+/usr/share/man/ko/man8	0		8
+/usr/share/man/ko/man9	0		8
+/usr/share/man/ko/mann	0		8
+/usr/share/man/man1	0		8
+/usr/share/man/man2	0		8
+/usr/share/man/man3	0		8
+/usr/share/man/man4	0		8
+/usr/share/man/man5	0		8
+/usr/share/man/man6	0		8
+/usr/share/man/man7	0		8
+/usr/share/man/man8	0		8
+/usr/share/man/man9	0		8
+/usr/share/man/mann	0		8
+/usr/share/man/nl	0		8
+/usr/share/man/nl/man1	0		8
+/usr/share/man/nl/man2	0		8
+/usr/share/man/nl/man3	0		8
+/usr/share/man/nl/man4	0		8
+/usr/share/man/nl/man5	0		8
+/usr/share/man/nl/man6	0		8
+/usr/share/man/nl/man7	0		8
+/usr/share/man/nl/man8	0		8
+/usr/share/man/nl/man9	0		8
+/usr/share/man/nl/mann	0		8
+/usr/share/man/pl	0		8
+/usr/share/man/pl/man1	0		8
+/usr/share/man/pl/man2	0		8
+/usr/share/man/pl/man3	0		8
+/usr/share/man/pl/man4	0		8
+/usr/share/man/pl/man5	0		8
+/usr/share/man/pl/man6	0		8
+/usr/share/man/pl/man7	0		8
+/usr/share/man/pl/man8	0		8
+/usr/share/man/pl/man9	0		8
+/usr/share/man/pl/mann	0		8
+/usr/share/man/pt	0		8
+/usr/share/man/pt/man1	0		8
+/usr/share/man/pt/man2	0		8
+/usr/share/man/pt/man3	0		8
+/usr/share/man/pt/man4	0		8
+/usr/share/man/pt/man5	0		8
+/usr/share/man/pt/man6	0		8
+/usr/share/man/pt/man7	0		8
+/usr/share/man/pt/man8	0		8
+/usr/share/man/pt/man9	0		8
+/usr/share/man/pt/mann	0		8
+/usr/share/man/pt_BR	0		8
+/usr/share/man/pt_BR/man1	0		8
+/usr/share/man/pt_BR/man2	0		8
+/usr/share/man/pt_BR/man3	0		8
+/usr/share/man/pt_BR/man4	0		8
+/usr/share/man/pt_BR/man5	0		8
+/usr/share/man/pt_BR/man6	0		8
+/usr/share/man/pt_BR/man7	0		8
+/usr/share/man/pt_BR/man8	0		8
+/usr/share/man/pt_BR/man9	0		8
+/usr/share/man/pt_BR/mann	0		8
+/usr/share/man/ro	0		8
+/usr/share/man/ro/man1	0		8
+/usr/share/man/ro/man2	0		8
+/usr/share/man/ro/man3	0		8
+/usr/share/man/ro/man4	0		8
+/usr/share/man/ro/man5	0		8
+/usr/share/man/ro/man6	0		8
+/usr/share/man/ro/man7	0		8
+/usr/share/man/ro/man8	0		8
+/usr/share/man/ro/man9	0		8
+/usr/share/man/ro/mann	0		8
+/usr/share/man/ru	0		8
+/usr/share/man/ru/man1	0		8
+/usr/share/man/ru/man2	0		8
+/usr/share/man/ru/man3	0		8
+/usr/share/man/ru/man4	0		8
+/usr/share/man/ru/man5	0		8
+/usr/share/man/ru/man6	0		8
+/usr/share/man/ru/man7	0		8
+/usr/share/man/ru/man8	0		8
+/usr/share/man/ru/man9	0		8
+/usr/share/man/ru/mann	0		8
+/usr/share/man/sk	0		8
+/usr/share/man/sk/man1	0		8
+/usr/share/man/sk/man2	0		8
+/usr/share/man/sk/man3	0		8
+/usr/share/man/sk/man4	0		8
+/usr/share/man/sk/man5	0		8
+/usr/share/man/sk/man6	0		8
+/usr/share/man/sk/man7	0		8
+/usr/share/man/sk/man8	0		8
+/usr/share/man/sk/man9	0		8
+/usr/share/man/sk/mann	0		8
+/usr/share/man/sr	0		8
+/usr/share/man/sr/man1	0		8
+/usr/share/man/sr/man2	0		8
+/usr/share/man/sr/man3	0		8
+/usr/share/man/sr/man4	0		8
+/usr/share/man/sr/man5	0		8
+/usr/share/man/sr/man6	0		8
+/usr/share/man/sr/man7	0		8
+/usr/share/man/sr/man8	0		8
+/usr/share/man/sr/man9	0		8
+/usr/share/man/sr/mann	0		8
+/usr/share/man/sv	0		8
+/usr/share/man/sv/man1	0		8
+/usr/share/man/sv/man2	0		8
+/usr/share/man/sv/man3	0		8
+/usr/share/man/sv/man4	0		8
+/usr/share/man/sv/man5	0		8
+/usr/share/man/sv/man6	0		8
+/usr/share/man/sv/man7	0		8
+/usr/share/man/sv/man8	0		8
+/usr/share/man/sv/man9	0		8
+/usr/share/man/sv/mann	0		8
+/usr/share/man/tr	0		8
+/usr/share/man/tr/man1	0		8
+/usr/share/man/tr/man2	0		8
+/usr/share/man/tr/man3	0		8
+/usr/share/man/tr/man4	0		8
+/usr/share/man/tr/man5	0		8
+/usr/share/man/tr/man6	0		8
+/usr/share/man/tr/man7	0		8
+/usr/share/man/tr/man8	0		8
+/usr/share/man/tr/man9	0		8
+/usr/share/man/tr/mann	0		8
+/usr/share/man/uk	0		8
+/usr/share/man/uk/man1	0		8
+/usr/share/man/uk/man2	0		8
+/usr/share/man/uk/man3	0		8
+/usr/share/man/uk/man4	0		8
+/usr/share/man/uk/man5	0		8
+/usr/share/man/uk/man6	0		8
+/usr/share/man/uk/man7	0		8
+/usr/share/man/uk/man8	0		8
+/usr/share/man/uk/man9	0		8
+/usr/share/man/uk/mann	0		8
+/usr/share/man/zh	0		8
+/usr/share/man/zh/man1	0		8
+/usr/share/man/zh/man2	0		8
+/usr/share/man/zh/man3	0		8
+/usr/share/man/zh/man4	0		8
+/usr/share/man/zh/man5	0		8
+/usr/share/man/zh/man6	0		8
+/usr/share/man/zh/man7	0		8
+/usr/share/man/zh/man8	0		8
+/usr/share/man/zh/man9	0		8
+/usr/share/man/zh/mann	0		8
+/usr/share/man/zh_CN	0		8
+/usr/share/man/zh_CN/man1	0		8
+/usr/share/man/zh_CN/man2	0		8
+/usr/share/man/zh_CN/man3	0		8
+/usr/share/man/zh_CN/man4	0		8
+/usr/share/man/zh_CN/man5	0		8
+/usr/share/man/zh_CN/man6	0		8
+/usr/share/man/zh_CN/man7	0		8
+/usr/share/man/zh_CN/man8	0		8
+/usr/share/man/zh_CN/man9	0		8
+/usr/share/man/zh_CN/mann	0		8
+/usr/share/man/zh_Hans	0		8
+/usr/share/man/zh_Hans/man1	0		8
+/usr/share/man/zh_Hans/man2	0		8
+/usr/share/man/zh_Hans/man3	0		8
+/usr/share/man/zh_Hans/man4	0		8
+/usr/share/man/zh_Hans/man5	0		8
+/usr/share/man/zh_Hans/man6	0		8
+/usr/share/man/zh_Hans/man7	0		8
+/usr/share/man/zh_Hans/man8	0		8
+/usr/share/man/zh_Hans/man9	0		8
+/usr/share/man/zh_Hans/mann	0		8
+/usr/share/man/zh_Hant	0		8
+/usr/share/man/zh_Hant/man1	0		8
+/usr/share/man/zh_Hant/man2	0		8
+/usr/share/man/zh_Hant/man3	0		8
+/usr/share/man/zh_Hant/man4	0		8
+/usr/share/man/zh_Hant/man5	0		8
+/usr/share/man/zh_Hant/man6	0		8
+/usr/share/man/zh_Hant/man7	0		8
+/usr/share/man/zh_Hant/man8	0		8
+/usr/share/man/zh_Hant/man9	0		8
+/usr/share/man/zh_Hant/mann	0		8
+/usr/share/man/zh_TW	0		8
+/usr/share/man/zh_TW/man1	0		8
+/usr/share/man/zh_TW/man2	0		8
+/usr/share/man/zh_TW/man3	0		8
+/usr/share/man/zh_TW/man4	0		8
+/usr/share/man/zh_TW/man5	0		8
+/usr/share/man/zh_TW/man6	0		8
+/usr/share/man/zh_TW/man7	0		8
+/usr/share/man/zh_TW/man8	0		8
+/usr/share/man/zh_TW/man9	0		8
+/usr/share/man/zh_TW/mann	0		8
+/usr/share/metainfo	0		8
+/usr/share/mime	0		8
+/usr/share/mime/packages	0		8
+/usr/share/misc	0		8
+/usr/share/omc	0		8
+/usr/share/omc/svcinfo.d	0		8
+/usr/share/pixmaps	0		8
+/usr/share/pkgconfig	0		8
+/usr/share/polkit-1	0		8
+/usr/share/polkit-1/actions	0		8
+/usr/share/polkit-1/rules.d	0		8
+/usr/share/sgml	0		8
+/usr/share/sgml/docbook	0		8
+/usr/share/sounds	0		8
+/usr/share/themes	0		8
+/usr/share/user-tmpfiles.d	0		8
+/usr/share/xml	0		8
+/usr/share/xml/docbook	0		8
+/usr/share/xsessions	0		8
+/usr/src	0		8
+/usr/src/packages	0		8
+/usr/x86_64-suse-linux	0		8
+/usr/x86_64-suse-linux/bin	0		8
+/usr/x86_64-suse-linux/include	0		8
+/usr/x86_64-suse-linux/lib	0		8
+/var	0		8
+/var/adm	0		8
+/var/adm/backup	0		8
+/var/adm/update-messages	0		8
+/var/adm/update-scripts	0		8
+/var/cache	0		8
+/var/crash	0		8
+/var/lib	0		8
+/var/lib/empty	0		8
+/var/lib/misc	0		8
+/var/lock	64		8
+/var/log	0		8
+/var/opt	0		8
+/var/run	64		8
+/var/spool	0		8
+/var/tmp	0		8
+/etc/profile.d/gawk.csh	1	9ba2af9853121df6dd5edff9254a2946e39eab8dc6513348fea28f739ee96648	8
+/etc/profile.d/gawk.sh	1	70621a3b586d3d523b020e76977633b444a70013ba50e1ea901a3a07a676f15f	8
+/usr/bin/awk	0		8
+/usr/bin/gawk	0	61ded0d07e0a0c51192a4ce83b9acdb6b5085126b27c385d26810a752fd1a98a	8
+/usr/bin/gawkbug	0	35b71fe74a6cb389529a9d4f1eaf5e047a8e638d0dd89dabd2541c38b6f1c730	8
+/usr/include/gawkapi.h	0	e8961d2ed4c9e718d7649e28ab224911a4bbfc09421b1af52733a49cc3920b84	8
+/usr/lib64/gawk	0		8
+/usr/lib64/gawk/filefuncs.so	0	c4984aef41c10b77220dbf193f9864fde3eb4a49dda91ba86ee5318c21c010f1	8
+/usr/lib64/gawk/fnmatch.so	0	b3ee104f7f7c1535b8539f39b6617c3fa18d590d5d462188537be7426261dca9	8
+/usr/lib64/gawk/fork.so	0	9f2e13c646f0e26a6738e354c537ee6c35b84b79f9d600c752aa083418e4e77e	8
+/usr/lib64/gawk/inplace.so	0	5949eb0aa0ce0137143d1d80511d9807ccb741f454ed03bea598983c9c3ec2c8	8
+/usr/lib64/gawk/intdiv.so	0	309ef146f447b87e010d4e234f45d28e7e2e0d8d4c3b15bafd0a9a361ceb8be5	8
+/usr/lib64/gawk/ordchr.so	0	b13f323455300be075a26f7449c73bf840d98302aaed4aeaf53ba9903766400b	8
+/usr/lib64/gawk/readdir.so	0	7dcfc7ba74ac4d24cd9108a0fe71fee189d5a39d7f379b71c0fc42f2f4f1a66e	8
+/usr/lib64/gawk/readfile.so	0	01e8d0611b8098b04e6e54f9f1e54895e9fd2f146c27a50abbe6abaf90b2ab77	8
+/usr/lib64/gawk/revoutput.so	0	d526ecb7a1c896586aada6d00677d0434cf19d0ab26bdfc9cef3cd555b2e79ff	8
+/usr/lib64/gawk/revtwoway.so	0	f001374809f3711617b7ee0a5668e778cbc633f39627fce95ae35f2d40d157ae	8
+/usr/lib64/gawk/rwarray.so	0	23edc2511a5b34c2a9dbec5e3932bd654c4333be1293ff84e0466684db6963a2	8
+/usr/lib64/gawk/time.so	0	c91fc23437152248bdc1f56a68305a053ab655decedb0581b70e50fd7be8fecf	8
+/usr/libexec/awk	0		8
+/usr/libexec/awk/grcat	0	71481c07db610ed8ab403acb635110985638865db181a0ddcb6f50b015fc4d3b	8
+/usr/libexec/awk/pwcat	0	e2798c77730fea1fb30a2def4930e1b5c63f50e9631e5215b23678c18bd9688f	8
+/usr/share/awk	0		8
+/usr/share/awk/assert.awk	0	07f9e0362956d40ea6a92bedd4f292666185d038885387cb00adb5ade1582d93	8
+/usr/share/awk/bits2str.awk	0	d7529387edb12e4054b384e96bc4911cb3b0e544602fb1e9de8a983f5fd46c5a	8
+/usr/share/awk/cliff_rand.awk	0	41b20eba1d788cdc7d64c3860315b3bb8613f80b5f7d8f04774c31caef64dd42	8
+/usr/share/awk/ctime.awk	0	cf1b816f600516ec0a4f84901e12c48f44c5309bd6bd7b32f9a17abd026f2b86	8
+/usr/share/awk/ftrans.awk	0	9957afaddfec5f2c6bc4f9cb12c576e6c367c1b681a472e91ced9caff5292722	8
+/usr/share/awk/getopt.awk	0	c7f46386e232c34ce011d5c82b00472b4019e9c9e02fb62e19b3663df08bd22a	8
+/usr/share/awk/gettime.awk	0	7baacb670919547d1fc2ec186d6ad937c6f7cc2d03e0b2e8f6802742dc7c6023	8
+/usr/share/awk/group.awk	0	dcabe4d2e2f93972471e7eade26a7779e0c160c23570d3b32509433756083073	8
+/usr/share/awk/have_mpfr.awk	0	40d45f7e243e4f7faa1335852c5839fa80c60d70eccd94918cee7edbc58fd9a4	8
+/usr/share/awk/inplace.awk	0	9081138f1bb5564b2a330088ebd05afffc55d731f5b638058be3290915460de6	8
+/usr/share/awk/intdiv0.awk	0	c184f8a175c7226e9c567a8bb91e5e67ed8e239769012ad16f93c48f8e328bfd	8
+/usr/share/awk/isnumeric.awk	0	cff4e7e76e676da800f88d39a866c5bc1d42be27538ca959540e3cee9bdf2159	8
+/usr/share/awk/join.awk	0	9af26157a40c1e1c09dfa73152e07cbff4c4f4b31b7bf8132572270da6dfc052	8
+/usr/share/awk/libintl.awk	0	2b3a65b9053d2f4f08733870ef2cf1b5ee8aeba74dc6b9b1d1610fc0d9ac0eee	8
+/usr/share/awk/noassign.awk	0	7ffc84e6d111aaf56cb0d3756bbcbd73e2510069ee6fc05bc1ea0e412884663e	8
+/usr/share/awk/ns_passwd.awk	0	65670dbe643091de33dd490b71609677c875166d0aa59378a6576f979ba9886a	8
+/usr/share/awk/ord.awk	0	e7d37acc67a101dd2e23c19ed3f9dfd5d01ea93af63b2ebc8679976e1ef051ce	8
+/usr/share/awk/passwd.awk	0	bdaf71595b473e0cfffaa426f451e1cbeae6d8a9047c5e78cf254b33586ac5eb	8
+/usr/share/awk/processarray.awk	0	ac1e8e8dee8105c5c1ab2a1b87fcb668885473b7e90b7b0c137275742c704166	8
+/usr/share/awk/quicksort.awk	0	b769b7a892acedcdb98d18c3cf05544d4d85488a0378aaacba0c6e2ddb71bf35	8
+/usr/share/awk/readable.awk	0	06e27abeb78eff929cb1f44256f195fe2d86ebb62814f731f420df286c8f1094	8
+/usr/share/awk/readfile.awk	0	751d619465eb57c9d6314eb2a97e783ff84ff108cd1c4efeff8f62400dd77609	8
+/usr/share/awk/rewind.awk	0	878279434b70956b26eca128a0939c1a14da97b1626fe402eb76d44485fbc268	8
+/usr/share/awk/round.awk	0	28b705d2e2b01cc3ed450cc42e2ff99b058b55ef5a49cbc483aded7bdfa58aff	8
+/usr/share/awk/shellquote.awk	0	78e7df6e31f55536a4c3853f6d54644877aa892ed7fc6e1d4dc9080284d78565	8
+/usr/share/awk/strtonum.awk	0	abd27d285278e83655617efbd8e09b5f5271dd6ede37847b0ebd6632be2dde74	8
+/usr/share/awk/tocsv.awk	0	a0b55efb4b9a988cf0d45afb9bbd85ddd7651680c881ffcb376d4ee5d238b274	8
+/usr/share/awk/walkarray.awk	0	3a7f02f135e91bbf1c1cd498ea0e1489802d58c83bb4d112c0a407593db31dd8	8
+/usr/share/awk/zerofile.awk	0	c20a5e00b43fbfb9ea420da93f64422ce13d4aebb3b725e2ac3ba0102f169bee	8
+/usr/share/doc/packages/gawk	0		8
+/usr/share/doc/packages/gawk/AUTHORS	2	e3c25acbdb1de25778f2c57e7baeb9fc7bc7e8c5c4a3fc6541f2cc701c44f7b7	8
+/usr/share/doc/packages/gawk/ChangeLog	2	adef1fd60b9cfe4ac6716a1397fcd3fe089fa406811156dc899c3ac0ee1fd60a	8
+/usr/share/doc/packages/gawk/ChangeLog.0	2	c6287d94a5ce35dcbf97114c12034bedbf881fe2efe1402e5829640996511bf9	8
+/usr/share/doc/packages/gawk/ChangeLog.1	2	0302bf2865249c244eea786fbd41be7b82c90055f70fe7ac91392f371538dfe5	8
+/usr/share/doc/packages/gawk/NEWS	2	559a74655cd6551b2e51e8e7d09697012ffca63127479b9eab04f5f8466d92af	8
+/usr/share/doc/packages/gawk/POSIX.STD	2	88501d8e4253697d9b7fc64a69c630e007c6342eb88f3bf4248f74ec3da7d79c	8
+/usr/share/doc/packages/gawk/README	2	4393a62d5d928e03655b7fbb1320281464c64653d0a790e3f8af67a9426703ab	8
+/usr/share/info/gawk.info.gz	2	e210e729354d92e065833350d0f81c44f932c1fbd31a613a265f0a77b49189f0	8
+/usr/share/info/gawk_api-figure1.png	2	41e42a3d6934d030133f6cd2c3efdcf41c6bb01ce9c3efbec095dc001fdccbb2	8
+/usr/share/info/gawk_api-figure2.png	2	041787ff295495430fcb207791ed9be2a790609b7b403b0b97ff4908d457b67a	8
+/usr/share/info/gawk_api-figure3.png	2	98e28671fe6b83eb18af7942d29b730638c556b548b78a8a38d2c639919d9afa	8
+/usr/share/info/gawk_array-elements.png	2	452e2a51e60558f5bbe744c14bf085328c89b1b66e112835b3b6c98c9b9a4f58	8
+/usr/share/info/gawk_general-program.png	2	98a9ea38ab5764a614273faf5aa5b359f95a2b9d8782d77986cbbfc3515e0f90	8
+/usr/share/info/gawk_process-flow.png	2	33dd3a96fb977c56aeab7d63893ac72a0ce1f157667e88cd5cb2b7cf93c596fb	8
+/usr/share/info/gawk_statist.jpg	2	99c2883a5fb95fa4e69f929cc12f4dca039af30da85c30970af5f18d81f1c4ce	8
+/usr/share/info/gawkinet.info.gz	2	4c1334e694b36c6d34f7cd55c7bb62d0bbd5d6cacec9450808f559e57433005e	8
+/usr/share/info/gawkworkflow.info.gz	2	f9ce68b6b0f8bbf3e255b60e0d569189f45fed7aeb06ef1b90323a1543663848	8
+/usr/share/info/pm-gawk.info.gz	2	714bb6c0ec9ba5429d0c44285e9c84cd0b4cf823b70d49810957aa08d5ff1148	8
+/usr/share/licenses/gawk	0		8
+/usr/share/licenses/gawk/COPYING	128	8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903	8
+/usr/share/locale/bg/LC_MESSAGES/gawk.mo	0	cfa118687122bca4b5c5fb900c2ef7e77c8cc2a01c8a1009f200c5aaee02f495	8
+/usr/share/locale/ca/LC_MESSAGES/gawk.mo	0	1b2ca764449906fe6d894993f03c961d03d5cf8fdea78f309ac3e05693e0fa85	8
+/usr/share/locale/da/LC_MESSAGES/gawk.mo	0	4355ab86479b3bf95fbb6c013d93a50535c479d32391ba86e9ae995b5ca5deeb	8
+/usr/share/locale/de/LC_MESSAGES/gawk.mo	0	b36785dc64a648f8e33e2222b378fb71e8267dc46a25f29ffb06407232c7de1d	8
+/usr/share/locale/es/LC_MESSAGES/gawk.mo	0	9dc20ad5d30d5c4b7042792379ad84d094ac021424adf063c3ec8d28a9468065	8
+/usr/share/locale/fi/LC_MESSAGES/gawk.mo	0	1a9f0f02515c4f926a08a46a362db49fd38220cfa922948710ed9739cebecfdc	8
+/usr/share/locale/fr/LC_MESSAGES/gawk.mo	0	d2b9c565c3cc9db497813cd7476da521abcefd1a20891bc58d92d88cf9792ffd	8
+/usr/share/locale/id/LC_MESSAGES/gawk.mo	0	916b01b0a90c98417366e2c331ff44110244a8d35969a1405f270d3f89b461e9	8
+/usr/share/locale/it/LC_MESSAGES/gawk.mo	0	bafd34e0118722fed7211b8e1da5220e548b574a7f8b7576d6d2e909061cdf04	8
+/usr/share/locale/ja/LC_MESSAGES/gawk.mo	0	ec2ee1a75aa5c1f211492b9ac1a65e135a3bc7146922cbbef5f18f4db5a02c0a	8
+/usr/share/locale/ka/LC_MESSAGES/gawk.mo	0	cdf2b2240659046c6e0a77f94606171cfc4cfbbb9a13a47cd992a37698d84396	8
+/usr/share/locale/ko/LC_MESSAGES/gawk.mo	0	e9779d7dade64bd16be468cc62709afe8e6cfa78a663a4e74c4f64015c35ea82	8
+/usr/share/locale/ms/LC_MESSAGES/gawk.mo	0	40dd52656bd631fbb771de145c080507053c4e4042eac2f5febbadd9d02119bf	8
+/usr/share/locale/nl/LC_MESSAGES/gawk.mo	0	b1ee5f5951f8277415414570bbea38eb17433575dc633c3fb2f7fbc2f01cae83	8
+/usr/share/locale/pl/LC_MESSAGES/gawk.mo	0	c076f9d8e4cea6f46f838034897bcbdc938865e96345218c502cb93941c1b268	8
+/usr/share/locale/pt/LC_MESSAGES/gawk.mo	0	0d72fdfcb58c33fe8785f72fd5d69e434530395b467669a99247be0833f998a6	8
+/usr/share/locale/pt_BR/LC_MESSAGES/gawk.mo	0	1486c79eedb1edf24ff5636edea20e29e2b3f6e8993fb4a76993154fb9c25f83	8
+/usr/share/locale/ro/LC_MESSAGES/gawk.mo	0	b3f56e109e1b520e676f25a997465ad4acf8caf2b0debad94d7fcb653032c9fa	8
+/usr/share/locale/sr/LC_MESSAGES/gawk.mo	0	bed40a6af90ceabd4110086dea15dfb8ad9112ccaef224c46e718c3c56511476	8
+/usr/share/locale/sv/LC_MESSAGES/gawk.mo	0	6953d8f7e5b583965a509af2c736cee7bddc3e28732118c2a644fa1f7d3b2ab9	8
+/usr/share/locale/tr/LC_MESSAGES/gawk.mo	0	5d82df34a385fdd7a21b65dee3c2183cffb24dbc1465e0ba697ab3e43eac7843	8
+/usr/share/locale/uk/LC_MESSAGES/gawk.mo	0	ca4ef2f446dc91c0ad93cc90b9cb4c39ebc8d409e13f94096a78648c9c96619c	8
+/usr/share/locale/vi/LC_MESSAGES/gawk.mo	0	50e614ae830f2a3b9323050dd164ba9c65e4b142c7327a98c62487b4ae016a19	8
+/usr/share/locale/zh_CN/LC_MESSAGES/gawk.mo	0	d9066c26ad8e3af4e6f440ab48827b1e6c211064e3720c96e8a71605c7f732a7	8
+/usr/share/man/man1/awk.1.gz	2		8
+/usr/share/man/man1/gawk.1.gz	2	9e16d589beba39b13df224dfde84543a458a50786e78fc8a3a9031cdf2053890	8
+/usr/share/man/man1/gawkbug.1.gz	2	239c97c8bcab0a9ed31158bb536bf7573e0d256009f57843839042e59713e26b	8
+/usr/share/man/man1/pm-gawk.1.gz	2	509148a6d4db17c61198546fc0b34a9cd378cdebe11bc1a7188f3aeef4538e35	8
+/usr/share/man/man3/filefuncs.3am.gz	2	ed884b50d3d511d54b6a41783fe3f53a0fee3320887ea117d1585d11f3dcc7d5	8
+/usr/share/man/man3/fnmatch.3am.gz	2	a7f05e435844353a183415796eed5a40d247bd8ce1ffbcae429d826c95e01e5a	8
+/usr/share/man/man3/fork.3am.gz	2	ea0fdffb9781952e2d997a47080e8f7158d2ac89f022e901695f0e995fcf07f9	8
+/usr/share/man/man3/inplace.3am.gz	2	3b44f47459a1c33ecd3f4a4aa4fad8daa5f014396df990bca1c0ca0f473f7d67	8
+/usr/share/man/man3/ordchr.3am.gz	2	96d26f2399766e527400ba1e82085f62e0847abd18d918c05e5a0b599a388679	8
+/usr/share/man/man3/readdir.3am.gz	2	7cf53cd194e83bec5c8070c6d9cc83f430ae57648af02b00eac51acf7a5b203b	8
+/usr/share/man/man3/readfile.3am.gz	2	917dd81c423743fa7414d3a611e8147a66eb45b5e0373a2df9e565cb63d5f967	8
+/usr/share/man/man3/revoutput.3am.gz	2	1f892d4bbdf2d0d50a43914bd014db27f01e31cd20f70f4fce1a2c0cd626a5fd	8
+/usr/share/man/man3/revtwoway.3am.gz	2	1b4ca0df82eebf7e4aa0f597977994e3b6cd64364b1af68bac45d53c93039f44	8
+/usr/share/man/man3/rwarray.3am.gz	2	2cdc54e28127e8107888cbc4ae1062bb0117a9096e2c57ae7e1b9f19323b5343	8
+/usr/share/man/man3/time.3am.gz	2	81beaba215187635ce1fff3f11663ca3c35eba8e0a6ddcfe9daef0602677c478	8
+/etc/bindresvport.blacklist	17	4b0166e286cb27b577940432c6e39614b143b0d2c207dd3533906a19956e2c04	8
+/etc/gai.conf	89		8
+/etc/ld.so.cache	89		8
+/etc/ld.so.conf	1	0ad7a03c5985fc18c3ee981325a60a7c3f8a169151b9cd653ddfe2e77f01fa26	8
+/etc/nsswitch.conf	89		8
+/etc/rpc	17	3b24a975dcde688434258566813a83ce256a4c73efd7a8a9c3998327b0b4de68	8
+/usr/bin/gencat	0	bf7aaaaad423f0a3bba7aaa0f08f9bfc72022d4011dff2fd1bf03c27dc75f4a7	8
+/usr/bin/getconf	0		8
+/usr/bin/getent	0	146b47d558a67490ebb4ec751dac2564c2a5837259c7a3960cfdd37f35ebc06a	8
+/usr/bin/iconv	0	6e3c385de7fcd4fa9b527fa60f0fb46a46ca731c45848139f14cc5f0a0f660d2	8
+/usr/bin/ld.so	0		8
+/usr/bin/ldd	0	72ff0050c18928e04333f8290af7d5eb4a27b9517f56904e1067e884cb0387f3	8
+/usr/bin/locale	0	e7a6d5a38e594f37c01ba5f71c4be49fb22ada15f26d5c9f369dfee0487c6a9f	8
+/usr/bin/localedef	0	ee3fc72fcab2b2008664ca75f18fc4f69072d31d617c934a7eae49503ecc7b0c	8
+/usr/etc/nsswitch.conf	0	d9662b78cf882371fc78a4a1ffa9cb724479ce5fcff1b03bffc08a27c33d063a	8
+/usr/lib/tmpfiles.d/glibc.conf	0	2b049840a9ac4f61ae3ed15019e03aa81b1e79a98d8dba9ce3fb1d097b8f7fe4	8
+/usr/lib64/gconv	0		8
+/usr/lib64/gconv/ANSI_X3.110.so	0	659d478fd8306541a64932ce2c7f3ed9ce706fd99579880d9a5e54ab2d9ae96f	8
+/usr/lib64/gconv/CP1252.so	0	ce368afe6aa908ab73fb310d5cd9fe3f37dfa549616c04cb09ea1f376dbe7eb3	8
+/usr/lib64/gconv/ISO8859-1.so	0	9ae219b5ddd6c1771e0ebfa67e654d8f58cc8fe409a7d0c0f108adca576e027a	8
+/usr/lib64/gconv/ISO8859-15.so	0	9766b148fe8a696a994a3925c2889b8447ee702ffefc705bfad2e30474ba09c2	8
+/usr/lib64/gconv/UNICODE.so	0	1ebd82343fc486b50b19e79570fda2277c6428865decb2fc85fdc33f235a77a7	8
+/usr/lib64/gconv/UTF-16.so	0	7135c6ee12d1016a38f7842c3d08d8c8c29524e5f324e0e86db7bfe1dc2df283	8
+/usr/lib64/gconv/UTF-32.so	0	dfe3688f9db51a99f3980322e97a6735a767c7f82540f9bc61af90d35ff35f53	8
+/usr/lib64/gconv/UTF-7.so	0	75431afd10e0a887fdeff4557d073d1d63d86886d4e066c851964a85d821ee18	8
+/usr/lib64/gconv/gconv-modules	0	04a2796255a1fe21adc0b58e5ac5d2674c2a4f2b55ba030381c0b7a5e8ab0cf1	8
+/usr/lib64/gconv/gconv-modules.cache	64		8
+/usr/lib64/gconv/gconv-modules.d	0		8
+/usr/lib64/ld-linux-x86-64.so.2	0	b188490ff1aee15f63e769bfeeb4e571eb20e8de253748140564d3ec3cdc1170	8
+/usr/lib64/ld-lsb-x86-64.so.3	0		8
+/usr/lib64/libBrokenLocale.so.1	0	371cb1960212c10e5d01a4b88c89fa57c1dbba68984b140ca499be7fdf11024a	8
+/usr/lib64/libanl.so.1	0	c680aff3617379b803fd621e33e2080e03f39a9eb254d67f8267c6a8f2f30750	8
+/usr/lib64/libc.so.6	0	154318d633ec422aa7a8da678078379d1dbbc2e29d6b4a9b161858df848779cc	8
+/usr/lib64/libc_malloc_debug.so.0	0	1d54e7ff937e58cb8ecfcc8144dfaa3d1132642bb5826b7bb8190fa90b5c9e3a	8
+/usr/lib64/libdl.so.2	0	13a2f5cf2888943118dd5b31979d1b2cf0510e159fa07680428913834b4f3d00	8
+/usr/lib64/libm.so.6	0	3a24da09e3a4821801cc7926fbfb9916812526f52725b1b0023677e8db18e2f9	8
+/usr/lib64/libmvec.so.1	0	a02049b8ff4978bbaeb3241f29b73bfec416e155066f0362b4a57c9f871663a3	8
+/usr/lib64/libnss_compat.so.2	0	7d6bc69cf83f64eb9833e0909a6f4050a903f52a3372de549103c46a8ed6f64f	8
+/usr/lib64/libnss_db.so.2	0	6225b751a1837acc3bf9f553bc7fb469f275cbf75d7742330323a4e959bd7e0b	8
+/usr/lib64/libnss_dns.so.2	0	c5fe41d08e984c94f1ec094108859d79589bd3f892bc7b096e5acae33c833d86	8
+/usr/lib64/libnss_files.so.2	0	f8c7d3ee1227feafe2f8c9d83cabe6248ca95432d709a60b0bc005bed33b181c	8
+/usr/lib64/libnss_hesiod.so.2	0	52e089cd7fdd9eefb517a24b4716aad0c0d2608d9f284a5d04287848a9a721d5	8
+/usr/lib64/libpthread.so.0	0	3d580670da888f64141e2bc1bffb76a6fe7b940fc31b68d8a8fa4bba9b0443b1	8
+/usr/lib64/libresolv.so.2	0	177f483fc72710dfee192d9b0accc4ef8e758808a280aea7398b5eef3bc3ab20	8
+/usr/lib64/librt.so.1	0	1f4722af099a0abb1bc3a09f4b1972e68a1b5aada404fac5c9bb27a89d9a7365	8
+/usr/lib64/libthread_db.so.1	0	f56892c9ef9a0921089209d21dad34e7f005e93a754f8757629e0c15f2243b24	8
+/usr/lib64/libutil.so.1	0	e85e9fcf3beb67c641d97183e83975c9e141192fd3880cfd9bb96964d66cd39f	8
+/usr/libexec/getconf	0		8
+/usr/libexec/getconf/POSIX_V6_LP64_OFF64	0	6e8a291124dddfb00e5347523d1e631814b1c8f5892f4c4d3f8e74c4c7f6a647	8
+/usr/libexec/getconf/POSIX_V7_LP64_OFF64	0	6e8a291124dddfb00e5347523d1e631814b1c8f5892f4c4d3f8e74c4c7f6a647	8
+/usr/libexec/getconf/XBS5_LP64_OFF64	0	6e8a291124dddfb00e5347523d1e631814b1c8f5892f4c4d3f8e74c4c7f6a647	8
+/usr/libexec/getconf/getconf	0	6e8a291124dddfb00e5347523d1e631814b1c8f5892f4c4d3f8e74c4c7f6a647	8
+/usr/sbin/iconvconfig	0	9d3b06a66e6a262d56074e6868581de96b96f481e5089fa0c94be57aadd1b536	8
+/usr/sbin/ldconfig	0	95f75643c8614cbd8bf532ad247afd9c8b9007e7ca6359d3f6eab5a1c8d36f14	8
+/usr/share/doc/packages/glibc	0		8
+/usr/share/doc/packages/glibc/gai.conf	2	76a5771adee7b9f36c7ae66eae78d72f325557500269107f2d98a7e3560a1808	8
+/usr/share/licenses/glibc	0		8
+/usr/share/licenses/glibc/LICENSES	128	bba29819a3e938fae92674d6a88533e10605e389da8b51cdcba0a94f6221c5bc	8
+/usr/share/man/man1/gencat.1.gz	2	2aa75ddeb08e1772018ed74fe8bc1f1c4467c49c0a939052a2fe6ce2211f07da	8
+/usr/share/man/man1/getconf.1.gz	2	ec3d91ae40cbbf7aafb047a4799c25e00a04d340c0febe83d72f66ca2dfc7dc0	8
+/usr/share/man/man5/locale.alias.5.gz	2	397f8cd51dc51c12e1b387201c40191e72bc5b9a92ffa77a0864505e5bc0ec86	8
+/var/cache/ldconfig	64		8
+/etc/gnupg	0		8
+/etc/gnupg/gpgconf.conf	17	1174fdebb2a29b29bf003ea03a6ef0dbc9916b770a47bbc699e549323cddcd9c	8
+/usr/bin/g13	0	14ec54f59f4803602590505bd2fa22757d2a84e7d9ee3aaa2d19cc09365b0e40	8
+/usr/bin/gpg	0	efae14e2f2e595784dffbde8e2ef37ec3036a781dfbc3f2f84518b1524dbcee1	8
+/usr/bin/gpg-agent	0	d14f376bebb7446230ee8be690fd660b02d76ee684a7fad07d029ea1f458757e	8
+/usr/bin/gpg-authcode-sign.sh	0	32e563f2db6f62f1135940997830479078d5707fe96b338b02a102add71b5a82	8
+/usr/bin/gpg-card	0	fd8dc8adc25b00d292fddd95d76c4496b4a206f3cade329e7a5e3bac4a534472	8
+/usr/bin/gpg-connect-agent	0	6f4abd065a67ddeac7ae255e29ba15ec89fb8003a949891cffa714d0dd4b2cd8	8
+/usr/bin/gpg-mail-tube	0	ecf989d6d601e3f916e6441cec235f4d0f0d0bb5efc1186e775b3602017fdf87	8
+/usr/bin/gpg-wks-client	0	77a5d7e1f4b35a6be2bbf9d392440c80b03685f7367883f03ec8bbc3f153a5ca	8
+/usr/bin/gpg-wks-server	0	270d00309739a64dc0057a555a8fd28c7374ee268dcb2512ace9175abc6a9360	8
+/usr/bin/gpg2	0		8
+/usr/bin/gpgconf	0	6b9a17df6944db50845979b39a737a32e30c582a2da204d08bfdbfa68f815545	8
+/usr/bin/gpgparsemail	0	e07ad7365cdfa16d0b89c50f73f458fdb682478e20af4d02c69655e1e7eace06	8
+/usr/bin/gpgscm	0	bd30015b2c3fb9f33a3425c6fc41a283e4453bc11104a4fa7a39a235d4ca957b	8
+/usr/bin/gpgsm	0	5a367eb42738154d856145850bd8bde576059e8935a7377eb6b96dcd52f81701	8
+/usr/bin/gpgsplit	0	7640fdea22dd66219f53ee94a9cc0d6d26c45ecdcd6ab632656580aaf672fd28	8
+/usr/bin/gpgtar	0	4950609f520f1e9ea0964ea031c4ad1a54bf882c4823421cb1695fb2c7012f96	8
+/usr/bin/gpgv	0	a108020f118924fd61c6074cbd96dcc09c25006c2c16ffe2b3a45a32a19329d8	8
+/usr/bin/gpgv2	0		8
+/usr/bin/kbxutil	0	1002eb9588277698f98efdde27f97e7a898dd76416c74315cf4460d079bda8c9	8
+/usr/bin/watchgnupg	0	fcd7bd5b7b479042769c3f4328608ff5c220920f46253bb06ae8eae73d24071d	8
+/usr/lib/systemd/user/gpg-agent-browser.socket	0	894cfb7aaa5e75092ad738cd6b3cb1b2ac05c6082ae89071ef38d25558ba289e	8
+/usr/lib/systemd/user/gpg-agent-extra.socket	0	cea4b6b204d6b6701407c67ae1a1a8452e11593ea7f1e9805272f6c31c725213	8
+/usr/lib/systemd/user/gpg-agent-ssh.socket	0	97fc8122e45a2cac3f1a7708ac30cf4256cd0f19258fa56a292c206e81788126	8
+/usr/lib/systemd/user/gpg-agent.service	0	9ac6467622397b0f0cbef2bf82ab63230c4eab5fe265b9b4f534eedaf1ff1295	8
+/usr/lib/systemd/user/gpg-agent.socket	0	5ed1ff1e351db978cfa581c6e11278e685099a8195cbe68a7754a4165a169985	8
+/usr/lib/udev/rules.d/60-scdaemon.rules	0	85ed2b83663b171562b65414383f077871289f9339c27a5e208fbfcc04c7e2c5	8
+/usr/libexec/gpg-auth	0	7417c80e5dc744bd309bd1713ba1a84b8b4161542407eb0a84378999205cd960	8
+/usr/libexec/gpg-check-pattern	0	576dde64257043adb6122fdd2bd7c190825aefef396c3857add458f12d12957c	8
+/usr/libexec/gpg-pair-tool	0	458627c92b1e4742131b74b9960e264dc70a592d6f6288d58b36c914b4ab7928	8
+/usr/libexec/gpg-preset-passphrase	0	acc270e34e6f08951a30da0d279ffbdb83774a1fc0dcd5350d526e787a4dc0a0	8
+/usr/libexec/gpg-protect-tool	0	7a440019c53bb362dd5ec573e2e6395fa69dfaee9bd11fee2a126fdf4acc99c5	8
+/usr/libexec/gpg-wks-client	0	ce6cefbfdc918dca407287363e3f3a260df701a1e7e4d6c4fe63fd76b66071f6	8
+/usr/libexec/keyboxd	0	4d2fce5c10e79e17c9b96997d7855fbb66ae44da4567e8c636cb375255cffcce	8
+/usr/libexec/scdaemon	0	6a99021c4ad9a285fe9af2b31f1c1198237781c1a9501007d30ab93ae05c832c	8
+/usr/sbin/addgnupghome	0	f038f9525fa205e19477e31f57772981e87f85f7e2d84348ddadf49d3c67ba4b	8
+/usr/sbin/applygnupgdefaults	0	fd3dd5e998504628720e5047af75f2af198f016bc75ee5f8f6eabd735972cfe2	8
+/usr/sbin/g13-syshelp	0	b192e4082ab2669601b4742b3ed872e3a076b6cffe86dea61df1a4fab5cdde98	8
+/usr/share/doc/packages/gpg2	0		8
+/usr/share/doc/packages/gpg2/AUTHORS	2	f4014ef1ce9ce1df26c69a58703ae47326dc235b1fc1ea239144ebb043e726c2	8
+/usr/share/doc/packages/gpg2/ChangeLog	2	888d485f623f86c4d152afd09bdfadfd76a89e1cbfb1b7736068d913fa636231	8
+/usr/share/doc/packages/gpg2/DCO	2	51dfd51b4c955304ed6e2e7dc0c1973ef07ba2d38d6a3bd1308dbaefce249e36	8
+/usr/share/doc/packages/gpg2/DETAILS	2	055793a436a840f6cc52dad88967316df2a14403a46eb6b91dd403119415f35f	8
+/usr/share/doc/packages/gpg2/FAQ	2	3b5367b76118c5ca94a566f3dcbddf0672dc729251e7829f8e2f683f562f3e6b	8
+/usr/share/doc/packages/gpg2/HACKING	2	a10a88be1f3b2d1edd7eea4ee0702ae37d69b24f37b02c2eb9863eed64fae20c	8
+/usr/share/doc/packages/gpg2/KEYSERVER	2	2a196c18e82ef9c6e5b36c9f2290dbdaf5499e7d01aca6ef111d7f5c333e5d33	8
+/usr/share/doc/packages/gpg2/NEWS	2	6ce94cd8e21d30d87dfc53c74afa389c10f5a403f9de4b18cccea12588cf65c6	8
+/usr/share/doc/packages/gpg2/OpenPGP	2	e83d5a52e0dd8d1c9690751c88056f28fffbbc004f2fea7b28bf4cea8471cf04	8
+/usr/share/doc/packages/gpg2/README	2	89890bdfd45f1d853973caec71077c2d4b3198bbe1708181050f10c19ce16541	8
+/usr/share/doc/packages/gpg2/README.systemd	2	ea441cf584f22765926aa3619387bd730fd2a5d7937ec3413372950c6bd43d85	8
+/usr/share/doc/packages/gpg2/THANKS	2	ea4762bca1c48e8cf3ff515d27b81a61e9083dc78a96ae0d27febe071ed40e94	8
+/usr/share/doc/packages/gpg2/TODO	2	54385c2f6a5e8eefc5b89c42c85481f6faa27c975124ed315fcc522d614a945f	8
+/usr/share/doc/packages/gpg2/TRANSLATE	2	daa215a26149058730f3b4872176b993aaac3d4a3f3b71505de12cb048d1ca06	8
+/usr/share/doc/packages/gpg2/examples	0		8
+/usr/share/doc/packages/gpg2/examples/README	2	5c24442ba797c89825dbeec9b018146f326d4ee865d86de0270d94b3f1da1216	8
+/usr/share/doc/packages/gpg2/examples/common.conf	2	e5e63305f73a6bd4317a4833a50f6335ab65e47fe6f7783e0235855a045bd21d	8
+/usr/share/doc/packages/gpg2/examples/gpgconf.rnames	2	ea4efd381baf78ebdd75fca90b1213718355a50bc7dc2a2edd4d5140ca50b648	8
+/usr/share/doc/packages/gpg2/examples/pwpattern.list	2	7c1d7a1c780f015a46667cc06cd6355063c78c8fd5cfd57127d7937ab9c38765	8
+/usr/share/doc/packages/gpg2/examples/qualified.txt	2	7b104d9675b3332ef035c8f9daefa948b0fd262a07f017ab269bf67338be753e	8
+/usr/share/doc/packages/gpg2/examples/scd-event	2	20d82de3dbb976a1f2f3a42bfab5136874a32508f55a4a2ebf2f462197f564e1	8
+/usr/share/doc/packages/gpg2/examples/trustlist.txt	2	c81d77023148a016af2de936cf2bd27deaa4454aaa98f7b5726287b885f7f394	8
+/usr/share/gnupg	0		8
+/usr/share/gnupg/distsigkey.gpg	0	9eef5fbda734e925a49adf801f9f5523595ded0a9b2abcb8026b5a7721313615	8
+/usr/share/gnupg/help.be.txt	0		8
+/usr/share/gnupg/help.ca.txt	0		8
+/usr/share/gnupg/help.cs.txt	0		8
+/usr/share/gnupg/help.da.txt	0		8
+/usr/share/gnupg/help.de.txt	0	bf3782730db603ef4bddba546330d7d69b211c22213adc6d3791e2a8802f35fe	8
+/usr/share/gnupg/help.el.txt	0		8
+/usr/share/gnupg/help.eo.txt	0		8
+/usr/share/gnupg/help.es.txt	0	db9a70fce6bed52532b856323f4d4a6a47b7def90f83d145e5757c2ebf2c36ad	8
+/usr/share/gnupg/help.et.txt	0		8
+/usr/share/gnupg/help.fi.txt	0	8d89ec6367705a10152ba4f82a0e623851beeb031d097dd47e731f692bc03574	8
+/usr/share/gnupg/help.fr.txt	0	abad0bbc97849bf71917ca59f579db0a7caea436f523ab592294b4ce80826c4b	8
+/usr/share/gnupg/help.gl.txt	0		8
+/usr/share/gnupg/help.hu.txt	0	3eeea50fdd123a14d07b0df485cf390facfc1954b0ea82c8ae0d2c175393dff9	8
+/usr/share/gnupg/help.id.txt	0	d8b7ecd6463697591c771a71aaccdc3daac5c90325990fd491b2967396287895	8
+/usr/share/gnupg/help.it.txt	0	d75e4557580c0f681a5507ac7b3c0e64365f8ce6d5b37dc6221964631ac69c8a	8
+/usr/share/gnupg/help.ja.txt	0	1d82ee51c2312bee314c62cf00faec6cb0ded2532f69a26ebfe5d1c543e47291	8
+/usr/share/gnupg/help.nb.txt	0		8
+/usr/share/gnupg/help.pl.txt	0	1c44b176a46cc16b4fbd200b42c6f9d93c054fec1ec9bb3750b3e44e0d464ef5	8
+/usr/share/gnupg/help.pt.txt	0	3adaabcc79f80967196849b5b5d765f8f165b82dff7fd53c93b61eb3596006fb	8
+/usr/share/gnupg/help.pt_BR.txt	0	2f941a1b6e5b5172fddc4ac62a112cb3d7981dbcbcc5de3f706084210e35d265	8
+/usr/share/gnupg/help.ro.txt	0	9a2898d1358e4faef974ceb3c515b214fb63e1e30c9fc75d18b4dec1e6fb1350	8
+/usr/share/gnupg/help.ru.txt	0	6fba5ee88300f8599c18bacb0b5bbf6518c16c03b536e8ee12b832fe7bc72686	8
+/usr/share/gnupg/help.sk.txt	0	bb6d9916028dd5a14e6ef45d5724ceac4906b1ed5275b6d49e9460006435afbc	8
+/usr/share/gnupg/help.sv.txt	0	05cdf5a33891882a1b96e007c0ac8dc9f99592f3667f79d83904a38e38e8bbe2	8
+/usr/share/gnupg/help.tr.txt	0	9c51e8863bee4699fff0bce77ff5aad420daee802b30d92633705f509a933502	8
+/usr/share/gnupg/help.txt	0	b0d6dc6bb2eacf8d8807a1729e63820b72dca9493d190494ccfdbb7725cca4ca	8
+/usr/share/gnupg/help.zh_CN.txt	0	4db9ff74cac6669ac2d0a67594dd0b3d1b8c89241b525d15157c34b636281f00	8
+/usr/share/gnupg/help.zh_TW.txt	0	33cfb574991ab8f1fc7d7d02e9cdb12c5e21138d825c09160d889d7ab8837c73	8
+/usr/share/info/gnupg.info-1.gz	2	d8a9a91d60e0bb303e3ad2998fc48546cda2c583885bc691c0b83c2470d01b7e	8
+/usr/share/info/gnupg.info-2.gz	2	04cbbd02371c5a5f3b7a58e4e329942f28226640218e579d2a6ecec5eb705ec1	8
+/usr/share/info/gnupg.info-3.gz	2	551309c341f5638cdd8575fd88e7b2504a9dbfd4d6905bd936b927a8d9e154db	8
+/usr/share/info/gnupg.info.gz	2	6901124121ba7d1e037c7954f0394788be689d04ceeaabb5d72ba3782943b5fb	8
+/usr/share/licenses/gpg2	0		8
+/usr/share/licenses/gpg2/COPYING	128	bc2d6664f6276fa0a72d57633b3ae68dc7dcb677b71018bf08c8e93e509f1357	8
+/usr/share/licenses/gpg2/COPYING.CC0	128	ec4a7d97de212428cd53e09e0524616f0f584528e0698203fb4d71d6c55b48c5	8
+/usr/share/licenses/gpg2/COPYING.GPL2	128	8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643	8
+/usr/share/licenses/gpg2/COPYING.LGPL21	128	d31a714a7ab67eb95ccae12b701e74fe307d771682f8792af7ed4e1ba33074a6	8
+/usr/share/licenses/gpg2/COPYING.LGPL3	128	b40f7806e14dd7aad5e0254c04c61bf1212de37296f1cd5782ffbc9e98cbee87	8
+/usr/share/licenses/gpg2/COPYING.other	128	909878b98dc2eaf3b07bbe1694ecd9f0523b7a621467c508d55daf28e0408be1	8
+/usr/share/man/man1/gpg-agent.1.gz	2	1949aa41d026af0b7f69dcfd99872d7b956e3bdf2606146e293a9e86e3342fe1	8
+/usr/share/man/man1/gpg-card.1.gz	2	ad94adb7488989a2efefde1ecb7f2d99ce86bad0046f001b566282b71dd0d58f	8
+/usr/share/man/man1/gpg-check-pattern.1.gz	2	4d59502e3a7bd9a40ee27c0fef5b825728fbc738beaf5109083415005c2554f9	8
+/usr/share/man/man1/gpg-connect-agent.1.gz	2	f95bf20b5834ef3594fda6c05050ae054f95c7302fb465d2599c95c36ae7d3da	8
+/usr/share/man/man1/gpg-mail-tube.1.gz	2	8f533595c2757a666100f411a8e2370522b58c33776bf18b8293ca48d741e467	8
+/usr/share/man/man1/gpg-preset-passphrase.1.gz	2	2de0e4953902c10fc10dd64aa37f05112b4a5fcab3bf9c819396867fa98b3f25	8
+/usr/share/man/man1/gpg-wks-client.1.gz	2	beb08aa3755331a59c37f8ccc604b0bc29ddf1cf8d8e6f7e9dd506a8f93ccbc9	8
+/usr/share/man/man1/gpg-wks-server.1.gz	2	2cd8c26df0d9f5619ff7a97f51d86830b9a2ce9af71c9e83bdaba1dbe05cd392	8
+/usr/share/man/man1/gpg.1.gz	2	4083bb9724c967956d72f392b21fa8a8a5a08166033674602626cd114549e021	8
+/usr/share/man/man1/gpg2.1.gz	2		8
+/usr/share/man/man1/gpgconf.1.gz	2	0dba9fb442503d80266bb65b5a4fa4874b17bee8416442d64e2b73db01446a31	8
+/usr/share/man/man1/gpgparsemail.1.gz	2	2796937db52449ba4a063410f53dd96db1c41ce350623911b5e8a96881753b17	8
+/usr/share/man/man1/gpgsm.1.gz	2	baf326ed4e3081807ab8a5d74f771ae9723bdab25da771019a0b8025c6d35eea	8
+/usr/share/man/man1/gpgtar.1.gz	2	4e09d7c814cd89ad59d58813de254856dc706fa18acbc8095d6a65ac132a0c4c	8
+/usr/share/man/man1/gpgv.1.gz	2	2ddac502211579a0c9517f1fabc3cf187f58fa4f368d126396135cef033c14eb	8
+/usr/share/man/man1/gpgv2.1.gz	2		8
+/usr/share/man/man1/scdaemon.1.gz	2	19d88b8605d0ebd26e6a35c50e30e9b495adf4134576bd1fd3e3be5af9fe649a	8
+/usr/share/man/man1/watchgnupg.1.gz	2	2285270f100b0370a2c04119efd803b3b615c10b578c1c0d00c2095b50439e76	8
+/usr/share/man/man7/gnupg.7.gz	2	e5fe7127e8b653fc7f78d28be4229f063b3b3e6045a15ae06e17cc250ae231a9	8
+/usr/share/man/man7/gnupg2.7.gz	2		8
+/usr/share/man/man8/addgnupghome.8.gz	2	64f6c62d1510cc0058ff32a4c535ebc507c5f048b23904701f23118c2cf9af05	8
+/usr/share/man/man8/applygnupgdefaults.8.gz	2	53b4e8e1c0fcb956e068831988654a099b50ddde0783f7562e76d295344fdc24	8
+/etc/xattr.conf	1	756d8374248b53c70a43249d0406a586743594114db3f2958e38b18964628f3a	8
+/usr/lib64/libattr.so.1	0		8
+/usr/lib64/libattr.so.1.1.2600	0	1e1045bcc6d39d9709a981b46048b880dd4404153498befb1788cf7454bc401e	8
+/usr/share/licenses/libattr1	0		8
+/usr/share/licenses/libattr1/COPYING	128	98f318493be6b08bff3cd295791cde06c54e17882a3c74a1ed245eaa02533d52	8
+/usr/share/licenses/libattr1/COPYING.LGPL	128	5decad7e58d90d44335bf2f45ce27563bd911065c6a1a02dfa7647c4efee75c8	8
+/etc/libaudit.conf	17	d48318c90620fde96cb6a8e6eb1eb64663b21200f9d1d053f9e3b4fce24a2543	8
+/usr/lib64/libaudit.so.1	0		8
+/usr/lib64/libaudit.so.1.0.0	0	23540c2602c26678d6e87bd1b231bb46fccc03ed18fe17231b517181b9d8c4c6	8
+/usr/share/man/man5/libaudit.conf.5.gz	2	b45065b6598339d91e74ded8b66e39b0452d379b26935948b3c8faa085817b23	8
+/etc/gcrypt	0		8
+/etc/gcrypt/hwf.deny	17	a4440a78ef2541eebf94e36112ec795c9be63732f1613ff8d79e08018ea6e7ed	8
+/etc/gcrypt/random.conf	17	c5b50971a811c31215ff7be581cae7659b63b43d413a4b389b1ab0e8e8789eae	8
+/usr/lib64/libgcrypt.so.20	0		8
+/usr/lib64/libgcrypt.so.20.7.1	0	8fc7f8dfa570f650b1b29281898316bcaba90bfa2e1edaf6122e6f40eeaad6b1	8
+/usr/share/doc/packages/libgcrypt20	0		8
+/usr/share/doc/packages/libgcrypt20/AUTHORS	2	481225960dca5cdffc76a5d326f8a8227de869c947c1b2a1e3957cce82156758	8
+/usr/share/doc/packages/libgcrypt20/ChangeLog	2	fea9a103aacad21099a9accc3855467580d41185a1e465a87553c132446d34f2	8
+/usr/share/doc/packages/libgcrypt20/NEWS	2	1705d20d3d85a92010a55bab38df6efadf85e0fdf3f887f1032d3eb3dab50dd1	8
+/usr/share/doc/packages/libgcrypt20/README	2	33fe3d0a6ed5881cd29048fc10135fa94987f0a260fff729c771a8550e890a12	8
+/usr/share/doc/packages/libgcrypt20/THANKS	2	6d3eb2da4dd3fd7fd4e0a9cd53bff761ebd12827a90012de478537e87c8e70a0	8
+/usr/share/doc/packages/libgcrypt20/TODO	2	a2dea5f8bf4a444512f010f49ed3c785de5101a8b57fe3f202b1d7740f432a0a	8
+/usr/share/licenses/libgcrypt20	0		8
+/usr/share/licenses/libgcrypt20/COPYING	128	edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6	8
+/usr/share/licenses/libgcrypt20/COPYING.LIB	128	20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95	8
+/usr/share/licenses/libgcrypt20/LICENSES	128	289f9561592dbcee8f1f9a1aca26df3cb0dbf3a989dbdd08effac19a8192c834	8
+/etc/ssl/fips_local.cnf	1		8
+/usr/lib64/ossl-modules/fips.so	0	55ee33c79a218de22ca24f441fd183b0b553975433a78f622f557c8ad436310f	8
+/etc/ssl	0		8
+/etc/ssl/ct_log_list.cnf	17	f1c1803d13d1d0b755b13b23c28bd4e20e07baf9f2b744c9337ba5866aa0ec3b	8
+/etc/ssl/openssl-orig.cnf	1	bd2ebaa332222498117188182e1977dd35530c4b02e73bba3ab6fc21bf3c8506	8
+/etc/ssl/openssl.cnf	17	bd2ebaa332222498117188182e1977dd35530c4b02e73bba3ab6fc21bf3c8506	8
+/etc/ssl/private	0		8
+/usr/lib/tmpfiles.d/openssl-3.conf	0	675d510a177da889893f7b5ae5a54b314b2de4d82262e75802cb0695748081ab	8
+/usr/lib64/.libcrypto.so.3.hmac	0	a48e8d64453558d6a686af508e49a767a8ed8016910e1c75ee90549d8d659482	8
+/usr/lib64/.libssl.so.3.hmac	0	eea5638ed4ae6b3bab9465dbd94ffb9a015d0b426caa82b67f55e665765973b6	8
+/usr/lib64/engines-3	0		8
+/usr/lib64/engines-3/capi.so	0	a9324247815a46d77458e1479a1e1e23c4d63c3158eb2579fcf8da3339b2e5d3	8
+/usr/lib64/engines-3/loader_attic.so	0	76bcc06d3242b179dc8609375ad70630a8c6e1887fce7da969733fa291660891	8
+/usr/lib64/engines-3/padlock.so	0	9299bb5bb6ed3a659be4dcc8c4d6136dfa36714d218cbd6df7727ac9279520b7	8
+/usr/lib64/libcrypto.so.3	0		8
+/usr/lib64/libcrypto.so.3.5.0	0	8a5681b6ab847f664d9aae6997bcb12527563d86be2bc70f32d59ae3a481f102	8
+/usr/lib64/libssl.so.3	0		8
+/usr/lib64/libssl.so.3.5.0	0	55730621657617a62dee767268732a5dd2ec2ea6fc151592eddb066ed02684a8	8
+/usr/lib64/ossl-modules	0		8
+/usr/lib64/ossl-modules/legacy.so	0	4bcce46aab8aacb4ebc01d3697665901baef0dca0e61e266a9ff8fa20c9e40b2	8
+/usr/share/licenses/libopenssl3	0		8
+/usr/share/licenses/libopenssl3/LICENSE.txt	128	7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a	8
+/usr/share/ssl	0		8
+/usr/share/ssl/misc	0		8
+/usr/share/ssl/misc/CA.pl	0	f0b2e5ff5c26dd4ffd8e014db368c27a063201215203f0234a15d3f174a1aa81	8
+/usr/share/ssl/misc/tsget	0		8
+/usr/share/ssl/misc/tsget.pl	0	e4c6eb587d50705ee310fd353fd791e5a75e669f4a3dc66d7c0f5be73d0e2690	8
+/var/lib/ca-certificates	64		8
+/var/lib/ca-certificates/openssl	64		8
+/etc/pkcs11	0		8
+/etc/pkcs11/modules	0		8
+/usr/lib64/libp11-kit.so.0	0		8
+/usr/lib64/libp11-kit.so.0.4.8	0	501a81d8baf275cb956a485d33ddbaacfc60c7e5c08fb86084fe20894a3102b3	8
+/usr/lib64/p11-kit-proxy.so	0		8
+/usr/share/doc/packages/libp11-kit0	0		8
+/usr/share/doc/packages/libp11-kit0/AUTHORS	2	cde5ccbf5083e28d1b38333b5817be06c158fb3218f21ee5594b6125a9372591	8
+/usr/share/doc/packages/libp11-kit0/ChangeLog	2	e8df24272ed15807120e2e8effd519cd38f65deb64e5778653e710beb05b58b3	8
+/usr/share/doc/packages/libp11-kit0/NEWS	2	d22f8fd6bbf6bda9cf0f112f735ea3aefe9d455689e56b0a833e789df842b48b	8
+/usr/share/doc/packages/libp11-kit0/README	2	d4a1a9296b09de3498580fe7e1b25121b44df6712e12a6e923235daf33a6796a	8
+/usr/share/doc/packages/libp11-kit0/pkcs11.conf.example	2	5f8fb09ce1ecb5aac84612a6d8255111ade9cbf9ad972cad61858f4678a146df	8
+/usr/share/licenses/libp11-kit0	0		8
+/usr/share/licenses/libp11-kit0/COPYING	128	2e1ba993904df807a10c3eda1e5c272338edc35674b679773a8b3ad460731054	8
+/etc/selinux	0		8
+/etc/selinux/semanage.conf	17	da6d262f3890277162c5f1afdf7bb46bb80f9899197ae2c4432eea55dc14e07f	8
+/etc/zypp	0		8
+/etc/zypp/credentials.d	0		8
+/etc/zypp/multiversion.d	0		8
+/etc/zypp/needreboot	17	a309f006b119a36ccaaae94edf35e2bd86fa19ebc1c419808560e47fceb15068	8
+/etc/zypp/needreboot.d	0		8
+/etc/zypp/repos.d	0		8
+/etc/zypp/services.d	0		8
+/etc/zypp/systemCheck	17	c287ba4e78ebde02b84ff02c3d2ae9341bb3ecca5bd489ccf8b84ff1221edaa8	8
+/etc/zypp/systemCheck.d	0		8
+/etc/zypp/vars.d	0		8
+/etc/zypp/vendors.d	0		8
+/etc/zypp/zypp.conf.README	0	76a146f5f967b7ae39bac0398c82cd6b3423bd9346bd23a5e21a040a3166fcd4	8
+/etc/zypp/zypp.conf.d	0		8
+/usr/bin/zypp-NameReqPrv	0	0c6d777d631370ea1244fc58e014cb344e93691fd43b7b6a4efd9a60ea4923e7	8
+/usr/etc/logrotate.d/zypp-history.lr	0	1c779d040a8ffc575030d11dad0c4ae0a353abd9acae7598410dcfef78e5913d	8
+/usr/etc/zypp	0		8
+/usr/etc/zypp/zypp.conf	0	0039497c91129ecdad48e0b9d205b28fc96c97c4dfe4064f33729c4d142ac6b5	8
+/usr/etc/zypp/zypp.conf.d	0		8
+/usr/lib/zypp	0		8
+/usr/lib/zypp/plugins	0		8
+/usr/lib/zypp/plugins/appdata	0		8
+/usr/lib/zypp/plugins/commit	0		8
+/usr/lib/zypp/plugins/services	0		8
+/usr/lib/zypp/plugins/sigcheck	0		8
+/usr/lib/zypp/plugins/system	0		8
+/usr/lib/zypp/plugins/urlresolver	0		8
+/usr/lib64/libzypp.so.1735	0		8
+/usr/lib64/libzypp.so.1735.3.17	0	809f1630d49d563147716fc8ad627e940bc5f8bc2a20ee7f9dfdc21370ff1ce9	8
+/usr/libexec/zypp	0		8
+/usr/libexec/zypp/zypp-rpm	0	43d9f82820309cc9e32b6e83934d8e73a49ff2332822d5779849c9ac61ea98a1	8
+/usr/share/licenses/libzypp	0		8
+/usr/share/licenses/libzypp/COPYING	128	dce2130b5f2a6f37a9cc31b6b0ea016b281f1f9c47b0ad4cde092ea19f3dbe3a	8
+/usr/share/locale/af/LC_MESSAGES/zypp.mo	0	ea038188974d06ed087f338fd168a467d0e47b07c97474a9c238fb781f0a5011	8
+/usr/share/locale/ar/LC_MESSAGES/zypp.mo	0	7a852cde7e13671a76b3c3376abb8ea18240ad563bee879c126d2621070f9768	8
+/usr/share/locale/ast/LC_MESSAGES/zypp.mo	0	0daea4e6d152bca00cf1633d4797b3458b1899246beacb41f300b1ee9f9bf5b5	8
+/usr/share/locale/be/LC_MESSAGES/zypp.mo	0	8fd71930c49c95ffceb3f400b28c7189410e534c53067b84fc55e59cb343b739	8
+/usr/share/locale/bg/LC_MESSAGES/zypp.mo	0	4e55757c0722d42ed97ce8a28c9ec5c7fd07914864f087b1f1b5ff6a9790301e	8
+/usr/share/locale/bn/LC_MESSAGES/zypp.mo	0	99f85929b467f4b63f3b1c4fca562950782c94d8d945b3e2d035be224897603e	8
+/usr/share/locale/bs/LC_MESSAGES/zypp.mo	0	ab500d9d2c9a9f9e275a9465d7ba1a714f4735ac75a7cde4a899d1d5c4e22d5e	8
+/usr/share/locale/ca/LC_MESSAGES/zypp.mo	0	bc3e41638ec319b81b1983ae03c692bac0b40964b03b3f2974a2cef8f08879da	8
+/usr/share/locale/cs/LC_MESSAGES/zypp.mo	0	5edb044c10d5b5ea88f0786c542047b9d60a8d987c4a705deaa4e9851fdca44d	8
+/usr/share/locale/cy/LC_MESSAGES/zypp.mo	0	817390d447086e4241e7b5e00b7bffc1dd07d2ec522c41b161d6ae2f8b84df72	8
+/usr/share/locale/da/LC_MESSAGES/zypp.mo	0	51a2c1e6d96903a546feee573aa147208e940495cb093135871719533d259b4f	8
+/usr/share/locale/de/LC_MESSAGES/zypp.mo	0	8afacccebdc2e477b14ecf616fa4a344da53897926eda9560a0aaf46574fd89d	8
+/usr/share/locale/el/LC_MESSAGES/zypp.mo	0	ceb227bc63d5b8c5863f5559fb8f19ddc2bad6d595ad351f473e235aff0b31b3	8
+/usr/share/locale/en_GB/LC_MESSAGES/zypp.mo	0	645c06f2c15a392017aa1e8e0b8fc0e92a036f6bba85649f6eb426546832cb2a	8
+/usr/share/locale/es/LC_MESSAGES/zypp.mo	0	dad59a81cc32edee1894c831dded9b8d8fae57db48d34af5e24a9ec67386ec5f	8
+/usr/share/locale/et/LC_MESSAGES/zypp.mo	0	6c87de41f3cd1d6a6c51a8f0a2e7c427964644cc86f82d0cb2f8f47af0fac8f8	8
+/usr/share/locale/fa/LC_MESSAGES/zypp.mo	0	abfe27afc396d6241f222a604390be84568644d0824b7c6e3a73ecba64dbc376	8
+/usr/share/locale/fi/LC_MESSAGES/zypp.mo	0	846e09ff7a4922341df55c1b14f30ab30e4e3ed50b12581d3ce5f6bbf3113bae	8
+/usr/share/locale/fr/LC_MESSAGES/zypp.mo	0	bc51329faf5c2625205b14b3b8caab2e006864b328b449340934c0b14dcd40b1	8
+/usr/share/locale/gl/LC_MESSAGES/zypp.mo	0	cb4393ea02fda2f0d43cbdd51cf56bea7cea777a18abc47c5ee715449b6b598f	8
+/usr/share/locale/gu/LC_MESSAGES/zypp.mo	0	01339346c3abfa309e609abbbb9e85db0fc3fb9b40180c57c7af53ab891e892b	8
+/usr/share/locale/he/LC_MESSAGES/zypp.mo	0	28570fe9bed383dbd099518cad55b3306749771b656adec6a2b12d8c35d514d1	8
+/usr/share/locale/hi/LC_MESSAGES/zypp.mo	0	0cd696846214ac61e8c0c64d85552456b12be60d85f8a27c9f53dd3e8094cfd3	8
+/usr/share/locale/hr/LC_MESSAGES/zypp.mo	0	5a6915a3f9bbd7fe64d97655c2ce7e3be4d9a9cacd48b520f7e085704e2ded04	8
+/usr/share/locale/hu/LC_MESSAGES/zypp.mo	0	e549ffbea3aea7021bc90bd5a16e3c310313479454a55f0b941d25733dfa9fe5	8
+/usr/share/locale/id/LC_MESSAGES/zypp.mo	0	d85865034d3827c0ee725a90758200bb0fb76cff0090c72ae7de3673a8dab57e	8
+/usr/share/locale/it/LC_MESSAGES/zypp.mo	0	804171cdf231a0b7cc35d59ad1589e8a15d5de0f586ac58a52d70f52e5f2138d	8
+/usr/share/locale/ja/LC_MESSAGES/zypp.mo	0	04265ed22895822f82112446bccf8e2f636f71d79a49341db69c615516e70f02	8
+/usr/share/locale/ka/LC_MESSAGES/zypp.mo	0	a905e4a98798aaf230358e9dea6be4aa350ff2c1c08bab22d9f64ffa29d86f30	8
+/usr/share/locale/km/LC_MESSAGES/zypp.mo	0	188112ec938ebf5a0fe440fc623d95ca4da6325f1b76243948d71aafec4f235e	8
+/usr/share/locale/ko/LC_MESSAGES/zypp.mo	0	44d1332d737ddab72298b465479bb2d89b686413cb86504b2704b7c26dd472b1	8
+/usr/share/locale/lt/LC_MESSAGES/zypp.mo	0	75bd96c2f82ffdb00902136e7e812a23a047f25d5dc304c62b1d09110a047eb5	8
+/usr/share/locale/mk/LC_MESSAGES/zypp.mo	0	a3355f16aff1a715f20196e76d039252c2b3dd2712d51752778cb17a57a1fbd1	8
+/usr/share/locale/mr/LC_MESSAGES/zypp.mo	0	d6e2a8a4162f619c9886c943c52f28c912c0907657df775b068934ca2db57545	8
+/usr/share/locale/nb/LC_MESSAGES/zypp.mo	0	3fbf0030f307ead07e2a15ed23be5937cf5453aaf52989ebcc84de9692916cea	8
+/usr/share/locale/nl/LC_MESSAGES/zypp.mo	0	74af891f5a6b844ba4231f5c6ecfa4e5dd86f125f3afe39098433330a6368927	8
+/usr/share/locale/nn/LC_MESSAGES/zypp.mo	0	55f2249c9a217a0da16ad4c72995dfeaeafb3a2847e48e8593c55e9172cdd6f8	8
+/usr/share/locale/pa/LC_MESSAGES/zypp.mo	0	9e23fccdd703655ffa7f5cd1e02018185eb7b83a53cde73441b12ad86740274d	8
+/usr/share/locale/pl/LC_MESSAGES/zypp.mo	0	6521fe8fc88b2ebff044009115729c4d21e6a9763ffffca200c237292cbd9089	8
+/usr/share/locale/pt/LC_MESSAGES/zypp.mo	0	99e0ed016c4873a386a575237fee0543340d039549b26e652a770b35aa2c6b37	8
+/usr/share/locale/pt_BR/LC_MESSAGES/zypp.mo	0	3397bbbac75c4e9bbe68294b98f34ded3af0b1c9039b6dec87830c82db91f3d9	8
+/usr/share/locale/ro/LC_MESSAGES/zypp.mo	0	dfc1fe0781d5bb1add4c873890c1c90e440904f086b41a326f761eed13f572b3	8
+/usr/share/locale/ru/LC_MESSAGES/zypp.mo	0	79f499cf2c35c96136090cc072e0c02bd7f2eaf284d5c56b19ee110764ed1e3b	8
+/usr/share/locale/si/LC_MESSAGES/zypp.mo	0	264d27a51a6dea7540a34c7381198d8e597d692a59678417ae2a2c4f4cce3753	8
+/usr/share/locale/sk/LC_MESSAGES/zypp.mo	0	c6dedecb980a187ea1fa72885ac0303ee5c41ba22b922d4cc3c8151e888d0b0a	8
+/usr/share/locale/sl/LC_MESSAGES/zypp.mo	0	728fc8b4e9ca735feab638dc1f5f8f53829cb1950a086e8636c7635c1e2b241f	8
+/usr/share/locale/sr/LC_MESSAGES/zypp.mo	0	0962f96048d9d06f43d91cdc785b0d1100a7f4ffaa4f2168c80f92afd1fb9fa1	8
+/usr/share/locale/sv/LC_MESSAGES/zypp.mo	0	a8319dc61b9acb63df10c39e4397ddef795b1a9cbbe0deac25e30218db57f534	8
+/usr/share/locale/ta/LC_MESSAGES/zypp.mo	0	46f250d92ba40ac99d0274028b67696dbdd8ee8a5217f682214cd0768ff3e127	8
+/usr/share/locale/th/LC_MESSAGES/zypp.mo	0	5240fcd09ffe2ecbe4d3a88540bae6a6f98c41a25dfde9c024b0152f5fd30b8a	8
+/usr/share/locale/tr/LC_MESSAGES/zypp.mo	0	1db664ece05928bedbd8e72306abba0ad5b6931e100d08ee3a114c0a759d925f	8
+/usr/share/locale/uk/LC_MESSAGES/zypp.mo	0	ba9fa379cdc8fa33385e0fab66d0deec3e4f4426fc476b4e3034f720fea99818	8
+/usr/share/locale/vi/LC_MESSAGES/zypp.mo	0	51745c3d0cb78507946a637c9e2d4d4f0885dbc24a02599b8080ef4c93f6ec97	8
+/usr/share/locale/wa/LC_MESSAGES/zypp.mo	0	21d85426f731499234944129feced23b23239f1fe4a80e59ab81f3f6bd8073ed	8
+/usr/share/locale/zh_CN/LC_MESSAGES/zypp.mo	0	65c30f63b64c423af76e34638a7cdf03c8ca55f09faf74ef37d5591357e45787	8
+/usr/share/locale/zh_TW/LC_MESSAGES/zypp.mo	0	91f5fee2b3e1a3d600dd38bc560bc727c1bc906281b9bb0b7c5094544098284d	8
+/usr/share/man/man1/zypp-NameReqPrv.1.gz	2	175d01c38cb4f1b502d3352e7066e1a0b2d425ace8f08a46af54d0976327bc73	8
+/usr/share/man/man5/locks.5.gz	2	a765b4b556af82a4b8a2efb5ecf3f5da83b7d5374f6e8f1c3bc628c98d283eea	8
+/usr/share/man/man5/zypp.conf.5.gz	2	0d264303b0113851f0d22cfd6a126c37a6d94323a526a9b97e2130c6f055895f	8
+/usr/share/zypp	0		8
+/usr/share/zypp/schema	0		8
+/usr/share/zypp/schema/yum	0		8
+/usr/share/zypp/schema/yum/common-inc.rng	0	307a965a6848e924a3680f21808fd56fac2000248d72a0ac06c0b8c6e14815d8	8
+/usr/share/zypp/schema/yum/deltainfo.rng	0	5916a4a78bf2da6218b648ef4fd00488be1cd457be72557325dd3012f101dac3	8
+/usr/share/zypp/schema/yum/filelists.rng	0	be1443502947ae9803297c8f5d545baded062752b5c2aff6822875566662fc98	8
+/usr/share/zypp/schema/yum/other.rng	0	15361c7830cbf2c481f008dc4c80ff97c2c2d62fb84c491647591d51c55bb96b	8
+/usr/share/zypp/schema/yum/patch.rng	0	b84c59cd1bb58d720b611c6a0285465a2357f1c97922ac354612936769142645	8
+/usr/share/zypp/schema/yum/patches.rng	0	07ff57753759aa291c6d5c3daa521430b9ec787c82bb2a82258b350b7762cfc2	8
+/usr/share/zypp/schema/yum/patterns.rng	0	7143b687fae5a444f7720672bbbae2246b00fcc371edea09e90189d5e4e7a4ed	8
+/usr/share/zypp/schema/yum/primary.rng	0	9d62ac6180859a97d75a8ea4fc057aff741ffd57a29892275881831b91a55540	8
+/usr/share/zypp/schema/yum/product.rng	0	a5582fd1d5881808a71ecbb89a8b60c8c07f6dea2a271436a96c8dbf3a5d4fdc	8
+/usr/share/zypp/schema/yum/products.rng	0	9158ab9109b139f585ddfccb985ab2b44b476b7fef702f02eb3544daa4944e72	8
+/usr/share/zypp/schema/yum/repomd.rng	0	df83c2fa8831089d7ad59ea08d21dae54976344f38eafdb4e5a5786543e88a01	8
+/usr/share/zypp/schema/yum/rpm-inc.rng	0	5c762f6eb01c16a4b650022e6421bc3c5fc32228bada6bfb73463d84badf31f6	8
+/usr/share/zypp/schema/yum/susedata.rng	0	2c583326d2fca508ec8ef8d466b6e9611c836863c623d2722cc6a80d101c2a7b	8
+/usr/share/zypp/schema/yum/suseinfo.rng	0	8b8054a49dd99acf7139e8355dba8f6ddee18c6bea4c2a972be9cb498aa3c918	8
+/usr/share/zypp/schema/yum/updateinfo.rng	0	348946baf8d5c0e2825f7383d9e01fadd089e5d82f6d2561f87adcec9bb2a15f	8
+/var/cache/zypp	0		8
+/var/lib/zypp	0		8
+/var/log/zypp	0		8
+/etc/login.defs.d	0		8
+/usr/etc/login.defs	0	2bd982b438ad88aeed12091b6e6fc62b945ab047bfcb46d066c718e6f9af8765	8
+/usr/share/man/man5/login.defs.5.gz	2	400f4f3797890062ef5a28290266e6f52ea3a65965dd0c2f6ccd4a896985312f	8
+/etc/aliases	17	7f9215ad02d35b676ca13e58bcbeedfed9ee51494a1a30ab104768dc1de2e007	8
+/etc/ethertypes	17	ed38f9d644befc87eb41a8649c310073240d9a8cd75b2f9c115b5d9d7e5d033c	8
+/etc/exports	17	24132cf50efbb87930234ac77758d754abf20deffa0959f90ab1e032566a0a78	8
+/etc/exports.d	0		8
+/etc/host.conf	17	a2265a54d06a7f207088c3c081e120420787147410df1fe5822e7825d3bad89a	8
+/etc/hostname	17	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	8
+/etc/hosts	17	9a499b96518d59a4295393a16122442eed13d3f86cc9b188e0652ee79c6c9f8d	8
+/etc/services	0	1383304af2a81b25730df0155908b5525cd502a597acc83f444a25daa0f4259b	8
+/usr/etc/networks	0	f5d3a42050e7d0bbe993bcb425a4ba5a817c66723b4e20a111d6f66d04f543e3	8
+/usr/etc/protocols	0	50ddf0a9e376d52cd6201bae048285dae9b79e641ce1ca73ee5f7b75b6847d3b	8
+/usr/etc/services	0	a3b649764d3955ec4ce3ab93dd281410c2ecf5114de9295e9b4c51a55adc0ecc	8
+/usr/share/licenses/netcfg	0		8
+/usr/share/licenses/netcfg/COPYING	128	b532e6e8564dff375adfc741017023aa44c8625b0b48826f6a1f9c58acd400d9	8
+/etc/zypp/services.d/openSUSE.service	64		8
+/etc/zypp/vars.d/DIST_ARCH	0	aaf631698ae5160ceb04a97681a14887fdcab47cd6e0f163c87485b3b1340b62	8
+/usr/share/zypp/local	0		8
+/usr/share/zypp/local/service	0		8
+/usr/share/zypp/local/service/openSUSE	0		8
+/usr/share/zypp/local/service/openSUSE/repo	0		8
+/usr/share/zypp/local/service/openSUSE/repo/opensuse-leap-repoindex.xml	0	8e6b252563860379705a97f45b6b91eee75ce7cb15e5ced0f19ff83248e705b2	8
+/usr/share/zypp/local/service/openSUSE/repo/repoindex.xml	64		8
+/etc/pki	0		8
+/etc/pki/trust	0		8
+/etc/pki/trust/anchors	0		8
+/etc/pki/trust/blocklist	0		8
+/usr/lib64/pkcs11	0		8
+/usr/lib64/pkcs11/p11-kit-trust.so	0	512200633e8ac318dbef4b30c57953760daf61d610b8282f0d6fe5260ffb9c7e	8
+/usr/libexec/p11-kit	0		8
+/usr/libexec/p11-kit/p11-kit-extract-trust	0		8
+/usr/libexec/p11-kit/p11-kit-remote	0	efcff338cc6c8455cd01e0a8f4f26d25f65decf42a7a877a2dd8a8d0278ca1fc	8
+/usr/share/locale/ar/LC_MESSAGES/p11-kit.mo	0	3ae846a975b6a5a023cdeaeebc64fb2422902e9775597d3e6886fc8f3374ab15	8
+/usr/share/locale/as/LC_MESSAGES/p11-kit.mo	0	163c9cf7902881e158e5a528b678292e2115bfcbb2cda3cd96a8958c55c4ed53	8
+/usr/share/locale/ast/LC_MESSAGES/p11-kit.mo	0	5088f0c335b894de9d4df30b798430aa4ea59ec9402ec7eb2c44ee17c08d9a64	8
+/usr/share/locale/az/LC_MESSAGES/p11-kit.mo	0	a4b6400a6cf111599b2fbc4a21264161b98995166631c88eb6e800459c2272a1	8
+/usr/share/locale/bg/LC_MESSAGES/p11-kit.mo	0	39cdd046d12bda58b7f550c6ad2c76f5a3d2898b0845ebd9725c58b682653033	8
+/usr/share/locale/bn_IN/LC_MESSAGES/p11-kit.mo	0	25f638bfe470d5c39c677e6c2bca723c174fad22fc359847e5b9542ac15b6204	8
+/usr/share/locale/ca/LC_MESSAGES/p11-kit.mo	0	9c88ea60a55c61111272523c4668e83bd431be1bda236cbc00bd5a48d6a0ecd4	8
+/usr/share/locale/ca@valencia/LC_MESSAGES/p11-kit.mo	0	b520e1907966fb4b18dd2414f6b4ce0d81925612895c8978ef97923bd9038fa4	8
+/usr/share/locale/cs/LC_MESSAGES/p11-kit.mo	0	dce5200a79fd410877e4b2accc2e302ca096dcf488ffe35f151e54aadcc093ec	8
+/usr/share/locale/cy/LC_MESSAGES/p11-kit.mo	0	d9110ac7372b2b4d82d2db080af63e99217b1be545205d417e203b9be4851a93	8
+/usr/share/locale/da/LC_MESSAGES/p11-kit.mo	0	d8c67ada6702c9c63629d169066d090d4a9cc44785601b76f9a6eeecffc3e6c5	8
+/usr/share/locale/de/LC_MESSAGES/p11-kit.mo	0	30d1cd7ad8a1bfa8fb7acc08128a05d619b944ee8b551aaf71f9edd731a42760	8
+/usr/share/locale/el/LC_MESSAGES/p11-kit.mo	0	543ba2b041474bdeb775dfd09fdf45c9c9de49e302a9fad4c959e21545f343a9	8
+/usr/share/locale/en_GB/LC_MESSAGES/p11-kit.mo	0	9f398aad7311eb15072252ba662b8d231d7f16fb3d45fa32772966860231bebc	8
+/usr/share/locale/eo/LC_MESSAGES/p11-kit.mo	0	db27ff19220210e99719b4c54de118f0db479cf588f1a8c28f62392fed60e5c8	8
+/usr/share/locale/es/LC_MESSAGES/p11-kit.mo	0	b62d3536cb81b1972fa11433f4d33805ffe1cdf9aad14c2124e0a5db5842e97c	8
+/usr/share/locale/et/LC_MESSAGES/p11-kit.mo	0	75e5d2b6feba0ede90931acb4f30efb44bd1f97a3511689a6d1688dce8240894	8
+/usr/share/locale/eu/LC_MESSAGES/p11-kit.mo	0	fca90d17e91e26a17ce938ccd889d97e409d8fa3f04485b3a4b9ea174de44884	8
+/usr/share/locale/fa/LC_MESSAGES/p11-kit.mo	0	183a49dd2d2b98dd57b30859cdd53c8b1f19e971af231c187066e14518e2bdb6	8
+/usr/share/locale/fi/LC_MESSAGES/p11-kit.mo	0	d0582d387118f711637271941584ced70f457a4a28290a9e805e972f669ffc60	8
+/usr/share/locale/fr/LC_MESSAGES/p11-kit.mo	0	4bd1f68444e240ad510d8408c720104318942579b48c98991baacc2508f74866	8
+/usr/share/locale/fur/LC_MESSAGES/p11-kit.mo	0	1fe1c58ec47638d87c37f1d960f325283142d9d480476f3dcf7a9a1ee5102527	8
+/usr/share/locale/ga/LC_MESSAGES/p11-kit.mo	0	425e0e360fc7cb3196ec7e586c1e7f0d06e06e12905bea9295a880ff14511877	8
+/usr/share/locale/gl/LC_MESSAGES/p11-kit.mo	0	51039af01628b3b58a8c6a9762db44faa8c69d43d04300cd0e515566bd5ab857	8
+/usr/share/locale/gu/LC_MESSAGES/p11-kit.mo	0	5a738b15d87d1e2df516b41bd537fa7de8306a23a1db75b8c1a2b8e958f7e676	8
+/usr/share/locale/he/LC_MESSAGES/p11-kit.mo	0	e60a5b8682afd8f410270ffa1b43323342650bad3f2bfb77af567aeb15f5ee51	8
+/usr/share/locale/hi/LC_MESSAGES/p11-kit.mo	0	614ab5c48ea95182e24b0bd437ae9973d1b9f228d89d53582e5ff6b0569662c5	8
+/usr/share/locale/hr/LC_MESSAGES/p11-kit.mo	0	80fd1bab2e2347da484bcc9d41c715482b5abac88a185a19d16dc967b9e282a8	8
+/usr/share/locale/hu/LC_MESSAGES/p11-kit.mo	0	1592ccd2081fc2e2f5cbb1888e439d74253ade9897cbe8d75f0f8d89e4a75779	8
+/usr/share/locale/ia/LC_MESSAGES/p11-kit.mo	0	a5a958b1d80a40a100d998d9b2ca3255c06d99530a8a5ee00a6da78d8e324602	8
+/usr/share/locale/id/LC_MESSAGES/p11-kit.mo	0	7b98e58e241da2a7430e175b8a16bf33263b0e8f780c10f9fcac906f29b813f0	8
+/usr/share/locale/it/LC_MESSAGES/p11-kit.mo	0	43f442d149a7ee244c714aa950f42ac0ea59968da7d39e850c8fbd00b3d86b75	8
+/usr/share/locale/ja/LC_MESSAGES/p11-kit.mo	0	773fbcfcb4e396b7954ddd13f03f3b1ca0fafce59d1dd9bd1c7fe8783c9af75f	8
+/usr/share/locale/ka/LC_MESSAGES/p11-kit.mo	0	92f58691bb2b115fe8d9575a5027b6dbddf8329733fec40ce887c16b34e6c630	8
+/usr/share/locale/kk/LC_MESSAGES/p11-kit.mo	0	77ff85f6be17b7198fd9a25cf8daa1f883b819fc7ed1dff08e1a294fc91d0a4f	8
+/usr/share/locale/kn/LC_MESSAGES/p11-kit.mo	0	9ff92a36e50c33d19bd940809c6a333471c3a9353b4d2888aa032a7c8f28efd9	8
+/usr/share/locale/ko/LC_MESSAGES/p11-kit.mo	0	8e6a91cce61bee93459d94a0ac92c6d9e1cc9f3be80233e449fbde2f9b4a41de	8
+/usr/share/locale/lt/LC_MESSAGES/p11-kit.mo	0	af4b353bcc14577462fee4ccc9feac12736141e6424098d479ac25b57d62b3f1	8
+/usr/share/locale/lv/LC_MESSAGES/p11-kit.mo	0	c379206e5f004ebe9b58233d5596f2a792810043fb3819a0a68c268197d77cc8	8
+/usr/share/locale/ml/LC_MESSAGES/p11-kit.mo	0	43b33543a0b0114e364af40411dca7595a42d754c66cd16b16aec7345f08ded8	8
+/usr/share/locale/mr/LC_MESSAGES/p11-kit.mo	0	0d0cf84f350bd2a851a4d6558c939c09bc7b8b0b7eec43ddba006197510c1d8b	8
+/usr/share/locale/ms/LC_MESSAGES/p11-kit.mo	0	a326fc47ea0473f284818b4d3178627cea89bd3999cb89c2a557259c7767fdf9	8
+/usr/share/locale/nb/LC_MESSAGES/p11-kit.mo	0	078d5a5f40a4af6a0bea86cfec53428a69c37adf7fc2b8c27d866dce71506082	8
+/usr/share/locale/nl/LC_MESSAGES/p11-kit.mo	0	97fd21a164d73059591d2ba888d74504d9db13fcb1bb7b8f0ff535449e2285e2	8
+/usr/share/locale/nn/LC_MESSAGES/p11-kit.mo	0	47929d918fb1a0442d37cbefb6a564a5f2cdb53c6cd4c2c6cd3039016bef088f	8
+/usr/share/locale/oc/LC_MESSAGES/p11-kit.mo	0	f8aba4bc256f25540b7690d91745ae45918418b3d3542c9b4b9b300c0e62fe38	8
+/usr/share/locale/or/LC_MESSAGES/p11-kit.mo	0	fe516f6b53b1a0655abdeb71adca5733dce610ce4fb6d4c0d975b4c5822f7087	8
+/usr/share/locale/pa/LC_MESSAGES/p11-kit.mo	0	faaa83bec6235bb553998d2c02e0fcf01b9872f543367e9ce5661ecedfb0a994	8
+/usr/share/locale/pl/LC_MESSAGES/p11-kit.mo	0	90c77db517696019741783c8172ef5adb2b25e62770096c2c03374dbebd1c81d	8
+/usr/share/locale/pt/LC_MESSAGES/p11-kit.mo	0	edebaec565f03c368d0251440d4784b1c1ec1a4ce5d1bd219eabe271899879e5	8
+/usr/share/locale/pt_BR/LC_MESSAGES/p11-kit.mo	0	f44a3a983e3cf060163c03ca20cae6457b65286baee104819257ca3589ef0003	8
+/usr/share/locale/ro/LC_MESSAGES/p11-kit.mo	0	64fb9727e915de8e6c7ad11c86fa3b9c470cfaed8fefe4d59cc6b1f0d5c3402a	8
+/usr/share/locale/ru/LC_MESSAGES/p11-kit.mo	0	f82e5063e8cbf19d48476badb3219ca3d8e45daacf852c6619c20e0843700852	8
+/usr/share/locale/si/LC_MESSAGES/p11-kit.mo	0	e462fc35f268ccb57b4d051cc858b6054f1851daa4930a7af3c0b17abd23318a	8
+/usr/share/locale/sk/LC_MESSAGES/p11-kit.mo	0	14ef0e301d23148575b123afbe5ba56a2a1fe0b1aa2e0e6cf33b008c4e280884	8
+/usr/share/locale/sl/LC_MESSAGES/p11-kit.mo	0	821c84a0d9a0ed3f1a99a2683e3fdd71806f69f6304bdf078429ca59505c1fde	8
+/usr/share/locale/sq/LC_MESSAGES/p11-kit.mo	0	e50bd0d7f56652c993d24a2e48ab21b47afaa0945dd840bfbac40adbe6fb373f	8
+/usr/share/locale/sr/LC_MESSAGES/p11-kit.mo	0	68feda1eff5c043317d90d827f4d31ebe398ddbd508d9df30047dfa5fb684c82	8
+/usr/share/locale/sr@latin/LC_MESSAGES/p11-kit.mo	0	5ce94f007b97272f08a8b40b6dc7322f83aaaa37a96fb521b46fbed06bf2a849	8
+/usr/share/locale/sv/LC_MESSAGES/p11-kit.mo	0	8000083a75fa5875158122a1fda447e88cd4f94572f7a8cf6c62595aad335664	8
+/usr/share/locale/ta/LC_MESSAGES/p11-kit.mo	0	6f73e0534e6356d3fe09224065512c904c9aaa96884904d4ef9d5ed6b2c67db1	8
+/usr/share/locale/te/LC_MESSAGES/p11-kit.mo	0	8e14238d9327620d723de12ea0a21ee792b3c55972f9299de318b23e05633969	8
+/usr/share/locale/th/LC_MESSAGES/p11-kit.mo	0	1fee31021c6c98a9340cffa69b955c88da40a1c68a8e51ac17481c46a0ded52c	8
+/usr/share/locale/tr/LC_MESSAGES/p11-kit.mo	0	0d72f60b847f5a16cce6800fea6a9a8fd0361948b71be3cb8cc584cd6db6b4d7	8
+/usr/share/locale/uk/LC_MESSAGES/p11-kit.mo	0	94079a42afda257a8e19e46358aace53fcdb582dcc21792c07f16ba6f690d322	8
+/usr/share/locale/vi/LC_MESSAGES/p11-kit.mo	0	8af0885c20358ecbc53e5d96dd038ef772fc7e8cb33b681f4a699e53619f13b1	8
+/usr/share/locale/wa/LC_MESSAGES/p11-kit.mo	0	97f8fec1973d8b99659d33674a469dfc8ef0e56276ec9ab3c3d14fa45ed3d1c4	8
+/usr/share/locale/zh_CN/LC_MESSAGES/p11-kit.mo	0	4473e1663784f86877a86f3a5c6d029bbace1a0129096aa911674647d66f70da	8
+/usr/share/locale/zh_HK/LC_MESSAGES/p11-kit.mo	0	e3750970770df4ee0233512b07624378cd300fd6895ca84bdb13ecb48ad90cbe	8
+/usr/share/locale/zh_TW/LC_MESSAGES/p11-kit.mo	0	da54fb17c2e1bf9467f461f21823e48bd8878eded8d037984d949d7ec6674f41	8
+/usr/share/p11-kit	0		8
+/usr/share/p11-kit/modules	0		8
+/usr/share/p11-kit/modules/p11-kit-trust.module	0	c9bcaa8b0366e2bef1e89fb6af4f084932d53c76da846100824015f89ff75b31	8
+/usr/share/pki	0		8
+/usr/share/pki/trust	0		8
+/usr/share/pki/trust/anchors	0		8
+/usr/share/pki/trust/blocklist	0		8
+/etc/permissions.local	17	6cc07d712946a405b089d82f04e90c82e457b9bb96750691e578ce5997a9a106	8
+/usr/share/fillup-templates/sysconfig.security	0	35eca1eb5762d2b602f4b5114a54eb6e6815d26f10b5dab00cda67f2860ca4a3	8
+/usr/share/man/man5/permissions.5.gz	2	0fb2a1b14dda13c76f8c05fa09983b7a3d6610973a478bb969391d9f2c88267b	8
+/usr/share/permissions	0		8
+/usr/share/permissions/permissions	0	5e26a61d94cf013acc544ed9687e8468bdc14febf00990dc939976c70ff5a12a	8
+/usr/share/permissions/permissions.d	0		8
+/usr/share/permissions/permissions.easy	0	18895b5ca5fb53e37fa0da0e2b76e823577dec1438a876ca5d36ad353742dc08	8
+/usr/share/permissions/permissions.paranoid	0	2f55b018703bd4c63a4dfd39c7067f08c78a48c2c1377b54510f8582f39509dd	8
+/usr/share/permissions/permissions.secure	0	02e75cf327f066dacf2460aa2f04ddd3d99bb0f4b0a9f141ce8427abbee9aabd	8
+/usr/share/permissions/variables.conf	0	ae5ebcd35928b0a6ecfa1027a05755b0f7d207ea4daeb99098aa63f1261399ed	8
+/etc/subgid	17	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	8
+/etc/subuid	17	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	8
+/usr/bin/getsubids	0	f438929957f14908b8c23d1a1be1a79f4dcfe423ed646feb773d748f15d3abdc	8
+/usr/bin/gpasswd	0	538129c001716c6cacaa37cc6badb30bb6b13338c8eda5384f103ffb9dd1ea0a	8
+/usr/bin/newgrp	0	c271d031aa83a61af4411b4bcf4072a1b2006ae939921a2125694f756c78b835	8
+/usr/bin/sg	0		8
+/usr/lib/pam.d/chpasswd	0	f666b0f777927c1a9b6e5fe41525530e4130c880a0b378f143a63c33181e514e	8
+/usr/lib/pam.d/newusers	0	b1fb35dc981d1a478b2f4970e3aff98901bffee2f7e935937855b1a57abde617	8
+/usr/lib/systemd/system/shadow.service	0	07eea961e9b025bf9f0c4d9134d19e2abc9f93015e8ef27bc77c5426e5c4d492	8
+/usr/lib/systemd/system/shadow.timer	0	736eb7b16fc2fff9c902d4823641114338f290a6825e66831f41c5474e994207	8
+/usr/sbin/chpasswd	0	624b8aac04e016c25e970a6ec1e191625951101417cf750e71a43899a557b2c9	8
+/usr/sbin/groupadd	0	bad4c3804e1f854f2cd01f6b7897c39013a31a32b1ae82c5cee8d5d4515646f9	8
+/usr/sbin/groupdel	0	f06603af084f91f72df4c17626ebcfae5076f3670c1b74c33764fb6b5a9c7d48	8
+/usr/sbin/groupmod	0	26cb949063260d4c6cf22fd2f4269e51244f85d0b983c5d7a153a3f7608afd8e	8
+/usr/sbin/grpck	0	e0f0d06b6c3318075354f0f0291af91c1d3c82e55dcc4e877b429df9d856b897	8
+/usr/sbin/newusers	0	94b822ce77b0428f9dccf13c82cd8181d03f4bc4de2d45ce417dce6325a5aa87	8
+/usr/sbin/pwck	0	e7a42d7c202049196d6b2b1932de31908f960bb2ce98577e440076b111bac3c5	8
+/usr/sbin/pwconv	0	a651ed67ee6dba4a1b99c8e21cfa01df6bc498e342f85bf2869265a3326eacbc	8
+/usr/sbin/pwunconv	0	dee76aae4b51cf097d20a046b471c6be1633314928b08ad4c5620872650dbc77	8
+/usr/sbin/useradd	0	d1ff4ad3ce2e6bfdad49558d09619d994833b8da801d73574efc0ab6e86f61ed	8
+/usr/sbin/userdel	0	eb1bb93e7acf3e8ea4f51e7bdfb9e35c46017a63a8433cd7f111c31020e07705	8
+/usr/sbin/usermod	0	87530bbce39db9c3c17dd9bd5d5015e537f54490b44d76537e43518527d75204	8
+/usr/sbin/vigr	0		8
+/usr/sbin/vipw	0	9d8d278342b81921071cbf1f2930772a93c7e8eb0a56adf09e1add73097da20e	8
+/usr/share/doc/packages/shadow	0		8
+/usr/share/doc/packages/shadow/HOWTO	2	1206d318c004f35cb7f0507e5a737cf3953b37d32b9257648321298fc1275578	8
+/usr/share/doc/packages/shadow/NEWS	2	ade5e13391382add6184640732b61cc3307a721fb03244f030ac251f51b167e7	8
+/usr/share/doc/packages/shadow/README	2	1c6659a119cd68ce70e4b05b40f1a2a0a94c359c5718a9fa4684be6975052b98	8
+/usr/share/licenses/shadow	0		8
+/usr/share/licenses/shadow/COPYING	128	3d25ab8f43fdc14624296a56ff8dc3e72e499ad35f32ae0c803f4959cfe17c0a	8
+/usr/share/locale/bs/LC_MESSAGES/shadow.mo	0	9a52b7f02d537ecc1b1f3bbd66e3d0aa8f23eeb62e9f6d9ca4da2812787f268e	8
+/usr/share/locale/ca/LC_MESSAGES/shadow.mo	0	7378eb130fb354c093c8446ec6f3a7658fb7fd4ab26abf542b4de56222859992	8
+/usr/share/locale/cs/LC_MESSAGES/shadow.mo	0	1ade475d3579050fa12ee949b6f100fe1f63e741bcddd5b071b389b123b35c89	8
+/usr/share/locale/da/LC_MESSAGES/shadow.mo	0	9e7fe9fd681737a8184bc6ee0675b17a0e2bb0816547fb46776c325cac2a35fa	8
+/usr/share/locale/de/LC_MESSAGES/shadow.mo	0	b8cd186b198d94aaf7860154d01b90ea15e26b81be67e9c00ea8c74b4dd93180	8
+/usr/share/locale/dz/LC_MESSAGES/shadow.mo	0	32ec222e4cf544f2771a37810cd8efb91ab17eb6b23a6df9ac6c5339b116f03f	8
+/usr/share/locale/el/LC_MESSAGES/shadow.mo	0	7710a19fd35a6f88f02d7b05b0509f8e2a64b650df2a8d08d67ddd243ac5544c	8
+/usr/share/locale/es/LC_MESSAGES/shadow.mo	0	b9add36701a3582d7d62dc1a77cb0c0ad8323bf7e7015ffb789a13553ca00cd0	8
+/usr/share/locale/eu/LC_MESSAGES/shadow.mo	0	75d4496d6a6244dab3a0593aefa7c8c564cee3df941b19343352d4bc0a5ced2c	8
+/usr/share/locale/fi/LC_MESSAGES/shadow.mo	0	c5f87fb8d56f7013e54ad6036a03ac3e48c1c9e0548dc3c3903cd974dd5fab3b	8
+/usr/share/locale/fr/LC_MESSAGES/shadow.mo	0	cc17e63522510b59cca109a35218a2a730cd39844cc835df29b4a3b86950b9c9	8
+/usr/share/locale/gl/LC_MESSAGES/shadow.mo	0	b4eff4a64968e8b03ea5e50af461259c02606b65a14263a6582b9a975bcb355b	8
+/usr/share/locale/he/LC_MESSAGES/shadow.mo	0	47aa5e26c93d05ee7ace0bd9ba0454b85eb79cd8e702091a3fa9e0ed1441f282	8
+/usr/share/locale/hu/LC_MESSAGES/shadow.mo	0	e3dc75297b4d8b4d1526373c9e7708b88b5a26d6ca46e94007d5fe4be3d9c660	8
+/usr/share/locale/id/LC_MESSAGES/shadow.mo	0	207908052a9fb3c478740640d6418a4d59f742a241fdb1fedcc575170bbd7dfb	8
+/usr/share/locale/it/LC_MESSAGES/shadow.mo	0	10a68707710215f3337664d7384f79f757e7d6cfb655a46ec992bef14a0d853c	8
+/usr/share/locale/ja/LC_MESSAGES/shadow.mo	0	be1d9b4ad22ab0cfe8f91fd4da27b3d2a353549c0cfb211160cc197c6d522a82	8
+/usr/share/locale/ka/LC_MESSAGES/shadow.mo	0	2fd039aefbfe4e4fe4caef2aa7718ddb26f143efd146558c2fa4ba809a359cfe	8
+/usr/share/locale/kk/LC_MESSAGES/shadow.mo	0	8b8f3ae0c4736192ac0d671eebbf54c6165e3e55105f916541ffd858363b0156	8
+/usr/share/locale/km/LC_MESSAGES/shadow.mo	0	be845c3550db072f2af94f4ca6fdcbbdccce2846e494742eb6043853390ee94a	8
+/usr/share/locale/ko/LC_MESSAGES/shadow.mo	0	10748c3cc26c937576e58419a16a8ce3728bb143525569578b7d9ad88b47ca6d	8
+/usr/share/locale/nb/LC_MESSAGES/shadow.mo	0	3c6324143da1b3aff91f3174146cfa61516454ae49188b92e6c51084337f727f	8
+/usr/share/locale/ne/LC_MESSAGES/shadow.mo	0	80b4a3bef7c2c86790b8451b3cafd5b673695e59fa2872bc90d9fdebc7dc3f7d	8
+/usr/share/locale/nl/LC_MESSAGES/shadow.mo	0	1fe1cb94831f2671b7e2551d9865a692e251c998d0e38fe67d3942f95ffb488c	8
+/usr/share/locale/nn/LC_MESSAGES/shadow.mo	0	2ac6eacb12543e9833cef6bc7f272e0b90926a602cc152c0cc379329c2f2464f	8
+/usr/share/locale/pl/LC_MESSAGES/shadow.mo	0	97f232d14f51e20a52807b23fb020299e14fdf33e9eb4926e3e59d4cc0e21d2d	8
+/usr/share/locale/pt/LC_MESSAGES/shadow.mo	0	14e428d2bc1475f144554f69415eac937839946b9650e6505a168aae39a4f141	8
+/usr/share/locale/pt_BR/LC_MESSAGES/shadow.mo	0	3d30eefffee37ac3da5634686b7f0b971ab4e12179fd380ccae4c66560d3839b	8
+/usr/share/locale/ro/LC_MESSAGES/shadow.mo	0	a0f571d41246e848797eec2abd5d157f86213c4981af2be9cb65d8953ee76ed7	8
+/usr/share/locale/ru/LC_MESSAGES/shadow.mo	0	6747e5b6e6689fabb5c96e93db85ba90dbc3feb75e7e9b589b0f1c3d72dfefa3	8
+/usr/share/locale/sk/LC_MESSAGES/shadow.mo	0	e96dc9967d0161fb307956a5faa7f252495d5e6d338e896fe1bd365f8bbc124d	8
+/usr/share/locale/sq/LC_MESSAGES/shadow.mo	0	781ff25d3b589fc141d303b141c78b367c5737c579ecfd0c8eb5decf126f3ad0	8
+/usr/share/locale/sv/LC_MESSAGES/shadow.mo	0	3152eb57b497aea6df9953d34d10ae2fede3fcb798dfd417c2d627a67fa4307e	8
+/usr/share/locale/tr/LC_MESSAGES/shadow.mo	0	319ea25364faf0cef92f0c69146848a47a1a874829468886471d3020bdbd3287	8
+/usr/share/locale/uk/LC_MESSAGES/shadow.mo	0	15eeae7db815789f677266dc28a04fee56579ac7b33e5e15a61ab0cfcc9d3545	8
+/usr/share/locale/vi/LC_MESSAGES/shadow.mo	0	f77235825c56cd25c1d0138638f00ed1808518cc89987de33a0c5fbf04dca212	8
+/usr/share/locale/zh_CN/LC_MESSAGES/shadow.mo	0	3608f9b592b84a574237d4f1d88061126d80d2dc1f6a56d712144f8dc314c007	8
+/usr/share/locale/zh_TW/LC_MESSAGES/shadow.mo	0	4a0d99dbabefee121ba0f0734c14c3f38243ebcd7f64508a4cf993c9b66e56a6	8
+/usr/share/man/man1/getsubids.1.gz	2	894adbe548a4a5e523bc90b6dc4d62960f30d4fe152547857075077d53a0dd01	8
+/usr/share/man/man1/gpasswd.1.gz	2	c6eb038645c20661b9265f10194938374b512ba6ee59dc7de7608a11062dac74	8
+/usr/share/man/man1/newgrp.1.gz	2	add3b3cd45d62cd577b0b1857429b6cf9bce610a017371fe7fcebeefb1d7ac0d	8
+/usr/share/man/man1/sg.1.gz	2	bdbf78ec0222ee0681e9c51af70851615222f4d3ae17ad3333dee6491b9b964b	8
+/usr/share/man/man3/shadow.3.gz	2	46b029920ab9ab8188a10de787046e7c4dae966e7ee19db618b9b2a97f6f05ae	8
+/usr/share/man/man5/shadow.5.gz	2	33899caab9e89f52387a62c036dcf4e88ea6ac768458337075ce378843f276bc	8
+/usr/share/man/man5/subgid.5.gz	2	b0f40e2872540228d2df9d234cc6aced9e8b080886539a664ff56125334bc236	8
+/usr/share/man/man5/subuid.5.gz	2	7437afdff4b7cc5fd64281f665877349549add5a96e7fc2fbe4522b07b7d479b	8
+/usr/share/man/man8/chpasswd.8.gz	2	bf4842129e57bfbe3ec002b3f95962dee1353189170539f1bbf091e600f207d2	8
+/usr/share/man/man8/groupadd.8.gz	2	09617079829266e26df9765ee56762bdc5a75fbfb2a2ab90a48afd734f7d7eeb	8
+/usr/share/man/man8/groupdel.8.gz	2	1422ea8009710f2f3781122db4df4b62f42b87f5d0443d0e6f5ec031330563ba	8
+/usr/share/man/man8/groupmod.8.gz	2	dc766301a9a941d37ce03735f8f4e89bcdb4ef3395eadb4e9c042f03e00a91bc	8
+/usr/share/man/man8/grpck.8.gz	2	5e2e38bcabf960126539560de167ecbe2822c8a2c7e37432dda0c4d5a4953ad3	8
+/usr/share/man/man8/newusers.8.gz	2	7873f19277d259c284eb2527c5a112ee275d57bc601632dccc46c4376582b954	8
+/usr/share/man/man8/pwck.8.gz	2	87172639e0662c46e72d44e1bac247c4ba1d82768c6753fd9217cafbe3d4103d	8
+/usr/share/man/man8/pwconv.8.gz	2	b19be0ce3b3f764c392a591425d07675f41a8f6da3adc33e033714b1b2a96bba	8
+/usr/share/man/man8/pwunconv.8.gz	2	1de2873f0b66dd4bfc3d78fa621727e9b01a1304dd2f627f8ef92e454c06fdf0	8
+/usr/share/man/man8/useradd.8.gz	2	d125a10e6ac89da8d6d81cdd690e992f16b500fe7c14e03af3838df846211add	8
+/usr/share/man/man8/userdel.8.gz	2	5a19e819e7ac26fd18f46ee972e431bb347a43fa23a576d5470dd7c36b547822	8
+/usr/share/man/man8/usermod.8.gz	2	8bd1eb41a97a4b128905c8087b856d1a4da2c5f6d455d89528d6ce5acdbdc1b5	8
+/usr/share/man/man8/vigr.8.gz	2	d7e13de50506fd087784c5e0c52eb496c3daae11deae8e684eabf69b45ddb3db	8
+/usr/share/man/man8/vipw.8.gz	2	cc838c1472f9d5b889744e231789afcbd65c4e72a3fff6c6a687cfcda6be1396	8
+/etc/termcap	0		8
+/etc/terminfo	0		8
+/usr/share/misc/termcap	1	cab1b40c6c07f73d5287699d884273bb66b1930981ebc8622974a0e61ff8d705	8
+/usr/share/tabset	0		8
+/usr/share/tabset/std	0	fbadb5f608b355fe481c0c7d9c6265b2372bfa35250662f81f68d46540080770	8
+/usr/share/tabset/stdcrt	0	cf6c37b18ceea7c306f7e3a5e604a03b0dfb9c22ec99163e4b52f885ce063145	8
+/usr/share/tabset/vt100	0	075251754239d9973945d82b95c18cd90997acd2017393e70c8832e9297de056	8
+/usr/share/tabset/vt300	0	61f8388cad6a381feb819bc6a8d299d06a853d15e1f4bfdfd6b6f40069ad4956	8
+/usr/share/terminfo	0		8
+/usr/share/terminfo/1	0		8
+/usr/share/terminfo/2	0		8
+/usr/share/terminfo/3	0		8
+/usr/share/terminfo/4	0		8
+/usr/share/terminfo/5	0		8
+/usr/share/terminfo/6	0		8
+/usr/share/terminfo/7	0		8
+/usr/share/terminfo/8	0		8
+/usr/share/terminfo/9	0		8
+/usr/share/terminfo/A	0		8
+/usr/share/terminfo/E	0		8
+/usr/share/terminfo/L	0		8
+/usr/share/terminfo/M	0		8
+/usr/share/terminfo/N	0		8
+/usr/share/terminfo/P	0		8
+/usr/share/terminfo/Q	0		8
+/usr/share/terminfo/X	0		8
+/usr/share/terminfo/a	0		8
+/usr/share/terminfo/a/ansi	0	93ec8cb9beb0c898ebc7dda0f670de31addb605be9005735228680d592cff657	8
+/usr/share/terminfo/a/arpanet	0		8
+/usr/share/terminfo/b	0		8
+/usr/share/terminfo/c	0		8
+/usr/share/terminfo/d	0		8
+/usr/share/terminfo/d/dialup	0		8
+/usr/share/terminfo/d/dumb	0	123c85a2812a517d967db5f31660db0e6aded4a0b95ed943c5ab435368e7a25c	8
+/usr/share/terminfo/e	0		8
+/usr/share/terminfo/f	0		8
+/usr/share/terminfo/f/foot	0	0a9cdd834be33b5ce0614dfdfab6de58a8e0da312b11138b4264febef20b6107	8
+/usr/share/terminfo/g	0		8
+/usr/share/terminfo/g/gnome	0	9054b3a9afffd27c0fb4748f1181703168c8f0d0ce4dd0fa83af850a8672c2ab	8
+/usr/share/terminfo/g/gnome-fc5	0	7a82ee5e298574ea95c9e030a06c9ddfade14c9e9f36c0d6ba7d424704d07c82	8
+/usr/share/terminfo/g/gnome-rh72	0	cc587e16e8834fb93def4268a8f2b36badf7b1c7419adee14e78251d90e73ef0	8
+/usr/share/terminfo/g/gnome-rh80	0	8deaf30621274dbedbc6de43acfceb62958750341cb4482b25f18df9c81b5cbc	8
+/usr/share/terminfo/g/gnome-rh90	0	96f9fa938ea206ece1e4f30efae7a9f32e7956d58409ce5e3e7a46da98f52e4d	8
+/usr/share/terminfo/h	0		8
+/usr/share/terminfo/i	0		8
+/usr/share/terminfo/i/ibm327x	0	11e2d466a758dac6d8e31780b9393580eb0c97d65416a353b4e138bee38c9db0	8
+/usr/share/terminfo/j	0		8
+/usr/share/terminfo/k	0		8
+/usr/share/terminfo/k/klone+color	0	b66a8d9115c45b2d05196ed876d54905538d6243ba712747d5490ca9407086a7	8
+/usr/share/terminfo/k/konsole	0	b4e0fe135fb96f8c7028d923cd261e07b680e4728a06abe3f32f85f568c1498b	8
+/usr/share/terminfo/k/konsole-256color	0	a2bbc733347ae498e9c21137fc3ca77f5a93601925900e9d973db13d9fe68030	8
+/usr/share/terminfo/k/kvt	0	88fec925a8760136e0df4d8e16adc925ddbdfe61050ed0e01ea5acd239a1d106	8
+/usr/share/terminfo/k/kvt-rh	0	bc63192af79512be30a470b05ccf0c8396c5f5a801a87a3c5069bf3be75199b1	8
+/usr/share/terminfo/l	0		8
+/usr/share/terminfo/l/linux	0	743e3be2a812c3c05b4c4b192422763e649f98e89d29013961fd0e1af24d47f5	8
+/usr/share/terminfo/l/linux-m	0	a29e69ac37b73d81102ccca2e9ab1a18b9b8033eea0f46bdfae73be7fd43eadb	8
+/usr/share/terminfo/l/linux-nic	0	c0b84adcce20e0d3821e722ef3f79141483c395d309cf149eafa9d153d5ad888	8
+/usr/share/terminfo/m	0		8
+/usr/share/terminfo/m/mlterm	0	96781e234acf68c50e99895a154914f984a31c7d93b1cc588d764333e1c0b6ae	8
+/usr/share/terminfo/n	0		8
+/usr/share/terminfo/n/net	0	2f82394a4b6d57418d0df4a056e42f361741ce3e666de69c43d4a536c20569bd	8
+/usr/share/terminfo/n/network	0		8
+/usr/share/terminfo/n/nxterm	0		8
+/usr/share/terminfo/o	0		8
+/usr/share/terminfo/p	0		8
+/usr/share/terminfo/p/patch	0		8
+/usr/share/terminfo/q	0		8
+/usr/share/terminfo/r	0		8
+/usr/share/terminfo/r/rxvt	0	fb930c13ad1e5f7086c68a09342a43ec93ee6c50d5f41afb5c52891fed7be05b	8
+/usr/share/terminfo/r/rxvt-256color	0	c64a01bf2b303e18968e6f5e70cde699808cce211b4659cb9adba8ca355b1572	8
+/usr/share/terminfo/r/rxvt-basic	0	4e144f26ae7799eb3391c3a084533e947690a4480554594b2a39c4d97ba23516	8
+/usr/share/terminfo/r/rxvt-color	0		8
+/usr/share/terminfo/r/rxvt-unicode	0	8acade34e065efe8f11b687320c1de30d6a7fa518e59ff5b151bf57a5be64700	8
+/usr/share/terminfo/r/rxvt-unicode-256color	0	c28b94d60fa3060aba0e637a3d81192ae1b0a6ea9b19bd9680e2fcaa4691d3e5	8
+/usr/share/terminfo/s	0		8
+/usr/share/terminfo/s/screen	0	959a7f2be76d57c46890d4762c6f9b3658138d1f695ac0f4cd31fc7d5c3c6c79	8
+/usr/share/terminfo/s/screen+fkeys	0	a068f52236610a87f90470c9f67b62a741cc70cb7e37b745c6f140561d447e51	8
+/usr/share/terminfo/s/screen-16color	0	f38eb1cc8209eb0b693381e105a9d6d91a099360467f7dbb7b71dc01576668f2	8
+/usr/share/terminfo/s/screen-256color	0	33ec1d53ea6c5a494ec1e00148604f408bc43d0fd1669201e50f552619b22afa	8
+/usr/share/terminfo/s/screen-bce	0	ce1ef9fd5691d7ddc35fde0afdcbccd83f3cc69f2861e9db884f79a8ffe86933	8
+/usr/share/terminfo/s/screen-w	0	41ad1b7516e86ebbdef5571e5e3d8b2db34a9a6b00996207d93e5c28565ae222	8
+/usr/share/terminfo/s/sun	0	02e392161cb23f49a8fb1ba2f1a6583e013c0c26672f58c5eaca828db3b19914	8
+/usr/share/terminfo/s/switch	0		8
+/usr/share/terminfo/t	0		8
+/usr/share/terminfo/u	0		8
+/usr/share/terminfo/u/unknown	0	18403b88b86a277e7dad9ef2bbb1367028fa566cb5dac2a25085fda48c915a8b	8
+/usr/share/terminfo/v	0		8
+/usr/share/terminfo/v/vt100	0	779a219d6ed2ed282f9416ee04fe65f92a1c90606cf6e93a61cebfc3aa96c982	8
+/usr/share/terminfo/v/vt102	0	7fe8275bde4dc821f6b89ca2fd99badff00d02db7d92fe9a419ebe7331426e36	8
+/usr/share/terminfo/v/vt220	0	463acf11d61e842340295dfd230bfdca83d6fc3ee8b3a52aed0058b3f7ea7f17	8
+/usr/share/terminfo/v/vt220-8	0		8
+/usr/share/terminfo/v/vt220-8bit	0	576747cb29580f90bda981f1f00de2d6328f11505ce46eba754116420eab994b	8
+/usr/share/terminfo/v/vt320	0	8b602915ae980007bd73b0a65ce5ea321c42dd1849568bf0e5f6074de3442a0b	8
+/usr/share/terminfo/v/vt52	0	84e298d614f21185e2da434d327791c6a9900c81d1d7a40c51878223cff9e9db	8
+/usr/share/terminfo/v/vte	0	782d770d1be044e4d3bf44cd639a1b21bb5389484c615f79e9b8dc07ebe1a18b	8
+/usr/share/terminfo/w	0		8
+/usr/share/terminfo/x	0		8
+/usr/share/terminfo/x/xterm	0	258dbccf3cb114079baf5d3f870fbe0b6b1470303fa8399d2fca1dc56e9527c1	8
+/usr/share/terminfo/x/xterm-256color	0	1eb6ddea79d7512693e3be76ee66939984d134b5ad179b9418e73a651df9e5ef	8
+/usr/share/terminfo/x/xterm-basic	0	5d54cb15056ae0a673ef75dcce8cc6966dbe74579808ea81180e84965871dca0	8
+/usr/share/terminfo/x/xterm-color	0	f74fe619914bfe650f6071bbbaf242c439de8a2f0ecefe9e80870216dfb844b4	8
+/usr/share/terminfo/x/xterm-nic	0	0969e43ffbb079cea8f8d0d6c1192ae5194c0afd90a5acb91e9558989c9afd1e	8
+/usr/share/terminfo/x/xterm-r6	0	ee12fe6d2d8e1d0b83d1042fe8a38f1aed6fd73e2c7316e6db5ec5b061b09ef8	8
+/usr/share/terminfo/z	0		8
+/usr/bin/tree	0	0c447574c09c16b61887359a0eecd833f957f92f67cee76742901a66de236726	8
+/usr/share/doc/packages/tree	0		8
+/usr/share/doc/packages/tree/CHANGES	2	ea681ab61a854b849f01fbe5ae3d165fc271e6709a467549cc52a5b513070b9c	8
+/usr/share/doc/packages/tree/README	2	ec7dd970d2a01e5adb562f3760bd7f06186dd11e89d01edd2eaea0dce26781c3	8
+/usr/share/licenses/tree	0		8
+/usr/share/licenses/tree/LICENSE	128	204d8eff92f95aac4df6c8122bc1505f468f3a901e5a4cc08940e0ede1938994	8
+/usr/share/man/man1/tree.1.gz	2	54bd6a1dcec864824189d80b3278f59cabbe718a51106486f76f20b0d53f25dd	8
+/etc/zypp/zypper.conf	17	19b829af4941741124cab56ce85b650454a0129b30aa7a5dfd2748d95b4647ce	8
+/usr/bin/installation_sources	0	4c279e40e49127fa3a2d3af2837a2f74bbea272445c59eca61d56553519c8c74	8
+/usr/bin/yzpper	0		8
+/usr/bin/zypper	0	d4f8801ec18acc3abea5098875275a1891f0616512ce313ed939ff771fb7ce04	8
+/usr/etc/logrotate.d/zypp-refresh.lr	0	553ec9bf3c5f10884ed28af169b02aee73cd129055c6f11d17c64194841ebd4b	8
+/usr/etc/logrotate.d/zypper.lr	0	58e0f78c07093d3db3eaf6acd470ef0ca7006abbc2ca5c5b476019bf4267ada8	8
+/usr/lib/zypper	0		8
+/usr/lib/zypper/commands	0		8
+/usr/sbin/zypp-refresh	0	1a00b10dbc180c21fe5421e91961012d42fafead39432c53df913e3316eb457a	8
+/usr/share/bash-completion/completions/zypper	0	5c7f57565bcfbb5c01d0ca5ba1628e5a4dac27603cfcdd1025ae6b762798779b	8
+/usr/share/doc/packages/zypper	0		8
+/usr/share/doc/packages/zypper/HACKING	2	10c5f63b91bed6648dd91fcc800f7a8bf9a7bf442b6e643cce20b7ce2122caad	8
+/usr/share/licenses/zypper	0		8
+/usr/share/licenses/zypper/COPYING	128	dce2130b5f2a6f37a9cc31b6b0ea016b281f1f9c47b0ad4cde092ea19f3dbe3a	8
+/usr/share/locale/af/LC_MESSAGES/zypper.mo	0	88aea2d8ac08b5d322d5796b53d82865458a6075c9a1e728832454e75052eaa3	8
+/usr/share/locale/ar/LC_MESSAGES/zypper.mo	0	97375a5b1f40dfe1bc94caa2d911756a4bbb46bf4616f078c52a9d0f55455a16	8
+/usr/share/locale/ast/LC_MESSAGES/zypper.mo	0	2bcf321d6646fac594c642657c7f61fb689f9797511f18c63f97234390e4b0e4	8
+/usr/share/locale/be/LC_MESSAGES/zypper.mo	0	3401b27255e84f6f2370744c0d13e4e052c2636e5d55cdb88fb6e7b7bb8f2600	8
+/usr/share/locale/bg/LC_MESSAGES/zypper.mo	0	14f0af137057042f64198aea8b220a69436954d3b617fc632ef8d237964e0ce7	8
+/usr/share/locale/bn/LC_MESSAGES/zypper.mo	0	02866bd1fd1bd15b114651bbe78a2e5cf4c0014a7966e78d206f7de7c550f243	8
+/usr/share/locale/bs/LC_MESSAGES/zypper.mo	0	508b364b5613fa1dcc64471c1a8461d49b2ad887602e2096a09fe7f1740d3306	8
+/usr/share/locale/ca/LC_MESSAGES/zypper.mo	0	1a5eb46787062fbf59defb9381d43ade469f595bff40b8047567d73019ccfa2d	8
+/usr/share/locale/cs/LC_MESSAGES/zypper.mo	0	4f5ea069865d24983a8daf474f2722ab7dd7db722987376db30bbc6ba737966f	8
+/usr/share/locale/cy/LC_MESSAGES/zypper.mo	0	aadbd47b029a298a29c255eda99606fda92428a24f3387573a485afbc6bf6fdb	8
+/usr/share/locale/da/LC_MESSAGES/zypper.mo	0	dfee64312f87d26af567b52481b81ba72b8ddc1cc80d9f7ef5f383a933681c63	8
+/usr/share/locale/de/LC_MESSAGES/zypper.mo	0	4fb9d2de6748e95a51ed623b2a16891e6ab1cc0138b5fb97bb351253e8a8a8dc	8
+/usr/share/locale/el/LC_MESSAGES/zypper.mo	0	f46b9d9f6cc79b36a4a1e545f8f56b5735d32262d88ad33305b8f0eafa45b733	8
+/usr/share/locale/en_GB/LC_MESSAGES/zypper.mo	0	7fed0b39ce5e5a9e9c1bea724a8f8d0b63f111ea5aa12b5d340d651e33b152fb	8
+/usr/share/locale/eo/LC_MESSAGES/zypper.mo	0	323e2f98c29929a9f29e768826d9bda2549580f93d9902d584c7f7b1a93170fb	8
+/usr/share/locale/es/LC_MESSAGES/zypper.mo	0	e8bdd26293dde78e7c1436ae6119c99b0652609bfb861ef0b1375f0ad063b21c	8
+/usr/share/locale/et/LC_MESSAGES/zypper.mo	0	62140493c401cd8496323c221affbc278e247d52169a4352cc889365ed834b4b	8
+/usr/share/locale/fa/LC_MESSAGES/zypper.mo	0	4a8246766c18c7c54d4131b68aa37ca696e626c4639b0763954adf60cb6e8819	8
+/usr/share/locale/fi/LC_MESSAGES/zypper.mo	0	4a973b1fdad1d1baca23d1f5fb45fea9720a4caac20de7851bdbffaffde70e56	8
+/usr/share/locale/fr/LC_MESSAGES/zypper.mo	0	0623a7c30a84849183b60def472b7919c034e70646c714370dcda582735f8e06	8
+/usr/share/locale/gl/LC_MESSAGES/zypper.mo	0	bfd9d3d6d6dbd4f257a86a5345da452c8da8a734375d6016814a145b4a5b3e33	8
+/usr/share/locale/gu/LC_MESSAGES/zypper.mo	0	1fbeb93933937b453acda92d7d267d322e6b0ad9b9c9798d52875bcb944330a3	8
+/usr/share/locale/he/LC_MESSAGES/zypper.mo	0	305c78d080e1a837e62c161ae4f0f9be91e603728620132be8ec21c70e0a4020	8
+/usr/share/locale/hi/LC_MESSAGES/zypper.mo	0	4f402ccc49f1ef0b8fced26aef1d1c716668280207dc4df8231b90501f366ccb	8
+/usr/share/locale/hr/LC_MESSAGES/zypper.mo	0	68515e0aa985dd4c3870927afa5cfa10c6372200aae6a6e13ea9589080cdf667	8
+/usr/share/locale/hu/LC_MESSAGES/zypper.mo	0	c35ddb29bf82e57d425a4ce34d9717eb0a9f60beaec980d8ee1b2151a994a977	8
+/usr/share/locale/id/LC_MESSAGES/zypper.mo	0	5ea5b20a37ec544bbdcec9a8ad8ea2f5f2a97a555a9544c755c7fff8c9cb1d8f	8
+/usr/share/locale/it/LC_MESSAGES/zypper.mo	0	81dd7ed7e8f2e04e5722197392adccb78ec09adcc8b0c6c74490906687651e59	8
+/usr/share/locale/ja/LC_MESSAGES/zypper.mo	0	44bd896a59b5256a88144da4eec594bf5c0b920057ec3e33c3cb7aaed96c8705	8
+/usr/share/locale/ka/LC_MESSAGES/zypper.mo	0	e5fc455172c483dc61739aa6d6023140f1747bf56357102bc7840d737e7cd8d3	8
+/usr/share/locale/km/LC_MESSAGES/zypper.mo	0	704be168ce0eb6a49687cd23d022e5d170f4abc19fd009398757f476b12f8077	8
+/usr/share/locale/ko/LC_MESSAGES/zypper.mo	0	78d90297a1e510251182e50a8e2cf4bbb1fe0d7ab0115c7dbd2dd8e226469eaf	8
+/usr/share/locale/lt/LC_MESSAGES/zypper.mo	0	abe77f80190ae9c0d03b58fe5fd1e44dec92ff38dc707d718bb357d2aa7986e8	8
+/usr/share/locale/mk/LC_MESSAGES/zypper.mo	0	efda148fca26d66847e4eda2f148c468ad9b67ade7cdc989c7ae9f83d754ea6d	8
+/usr/share/locale/mr/LC_MESSAGES/zypper.mo	0	df6b2381ed6faa7042362a3ae1bbef40c6de0dafc96cdb355666ec6c60fac7ee	8
+/usr/share/locale/nb/LC_MESSAGES/zypper.mo	0	e3f67bda2316390d471c3693fdacd8aa1542ca1b2c36bc8e7de932f35f1c910b	8
+/usr/share/locale/nl/LC_MESSAGES/zypper.mo	0	b68917fb80564eeeebe79d30374ed711f05dcde872bddb955f4a625bdec034a0	8
+/usr/share/locale/nn/LC_MESSAGES/zypper.mo	0	80674a00a08994007bab550e356af90496fc4e283a3d935bb85b9637c107fca2	8
+/usr/share/locale/pa/LC_MESSAGES/zypper.mo	0	992249c88aea01134ce8504277f83d7c5bb2349539e2125d1a52704c0d5408f2	8
+/usr/share/locale/pl/LC_MESSAGES/zypper.mo	0	36f3010d7a89c59f246db2771d44fb0193634901ac3c7438e6a3f4a67f661bb1	8
+/usr/share/locale/pt/LC_MESSAGES/zypper.mo	0	c3d8bf6764760f037ff5438d7a7e4ef94ec21ba9d3e8211c96905a0eceb36095	8
+/usr/share/locale/pt_BR/LC_MESSAGES/zypper.mo	0	a2b424dbc5ee0a509177ece919e76f336f640d1cb88ec37c8fe495f21793414b	8
+/usr/share/locale/ro/LC_MESSAGES/zypper.mo	0	af901368e913a329f958f56030c3f87029ef95d7960199a26db028e8b7ddf058	8
+/usr/share/locale/ru/LC_MESSAGES/zypper.mo	0	8cbff5763f36cde8e1175e9e391116befed9ccb04b7cb6a10fe6d57c29e8e2af	8
+/usr/share/locale/si/LC_MESSAGES/zypper.mo	0	b9b3bacaaead7e96f2454a0f6a8d3a4005c04800f8cb5345cefb105cb7c1f8a4	8
+/usr/share/locale/sk/LC_MESSAGES/zypper.mo	0	c7fbb3a0bb1a4926a07d8b99de0fb550c4ebe1e0478b8d95773d85ca9a3766e4	8
+/usr/share/locale/sl/LC_MESSAGES/zypper.mo	0	4f81839feb56b1e9fac2a10649c35247e0a0da11749c4084abb62a2bfbf04aab	8
+/usr/share/locale/sr/LC_MESSAGES/zypper.mo	0	8cc8b48d4c18252749054bfb4405e141b2756a649622cc849081c68e3a441f68	8
+/usr/share/locale/sv/LC_MESSAGES/zypper.mo	0	8a11dfe758950e35f99f0fcef71cd44b09400fe10bd1a36f0cd3fff48ba23423	8
+/usr/share/locale/ta/LC_MESSAGES/zypper.mo	0	2d9cd50bfce7dc8b771163d9e97112ef9aa3d08061207045915700bc5cdd6dd1	8
+/usr/share/locale/th/LC_MESSAGES/zypper.mo	0	1e308cdaaaa7e3a64e4a1047915d194c6ea3c64a5370996bfb696240869a793b	8
+/usr/share/locale/tr/LC_MESSAGES/zypper.mo	0	1c2370a9a3530ab6fa7496af8e1dd721acef9de188bb03498485dcfb57c0bb5b	8
+/usr/share/locale/uk/LC_MESSAGES/zypper.mo	0	cc34e88ffde78a9cf436596c9696b1cd25990cc515eb84ecb556b4df13dda9f4	8
+/usr/share/locale/wa/LC_MESSAGES/zypper.mo	0	d3f56c3352715d2c85091b49337046bbfd8882a94937f3ee029dff7ed5b0c511	8
+/usr/share/locale/zh_CN/LC_MESSAGES/zypper.mo	0	f051e6ae68a393779b8d389471b12227ca8af6616c26a1e955d9c58da1c3c492	8
+/usr/share/locale/zh_TW/LC_MESSAGES/zypper.mo	0	fbc65403ef61bfaebbf746947112d5a8ec0ac66ae06ae1b2a8e892f4f88708cb	8
+/usr/share/man/man8/zypp-refresh.8.gz	2	14b159a4f47a4c83e711772c0d5cba2e3967661f7ba765daa2c28e8129f9d9ab	8
+/usr/share/man/man8/zypper.8.gz	2	3eccf64fd11a5a54132eacf1219efe2cfc74adecde965664273509d23d3e44f9	8
+/usr/share/zypper	0		8
+/usr/share/zypper/xml	0		8
+/usr/share/zypper/xml/xmlout.rnc	0	d3c96189f4e456d02724c739f7917f02237315b68d46aadc88ac6904c1a8d874	8
+/usr/share/zypper/zypper.aug	0	8ffeec0c78db6c6f09b7280f4b89d9f436b916ef718ee87e26c22c6f7eaf61c4	8
+/var/log/zypper.log	81		8

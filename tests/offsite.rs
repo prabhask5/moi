@@ -363,7 +363,7 @@ fn a_repository_at_its_ceiling_fails_the_run() {
     // restic missing altogether
     let s = server("offsite-no-restic");
     s.fixture.add_command("restic version", 127, "");
-    assert_eq!(s.offsite().1[0], "ERROR: restic not installed");
+    assert_eq!(s.offsite().1[0], "ERROR: restic is not installed (package restic)");
 }
 
 // ------------------------------------------------------------------ the state bundle

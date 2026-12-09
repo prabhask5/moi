@@ -4,16 +4,15 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
-use md5::{Digest, Md5};
-
 use super::{Live, Section};
 use crate::backup::under;
 use crate::config::Config;
 use crate::host::FileKind;
 use crate::snapshot::{View, Walk, walk_files};
+use crate::system::packages::nobodys;
 
 /// `/etc` paths other restore phases put back (users, cron, units, packages, mounts, network, moi itself).
-pub(crate) const HANDLED: [&str; 17] = [
+pub(crate) const HANDLED: [&str; 22] = [
     "/etc/cron.d",
     "/etc/cron.daily",
     "/etc/cron.hourly",
@@ -23,6 +22,11 @@ pub(crate) const HANDLED: [&str; 17] = [
     "/etc/anacrontab",
     "/etc/systemd/system",
     "/etc/apt",
+    "/etc/yum.repos.d",
+    "/etc/pki/rpm-gpg",
+    "/etc/zypp/repos.d",
+    "/etc/zypp/locks",
+    "/etc/pacman.conf",
     "/etc/passwd",
     "/etc/group",
     "/etc/shadow",
@@ -34,8 +38,9 @@ pub(crate) const HANDLED: [&str; 17] = [
 ];
 
 /// `/etc` paths the system writes by itself.
-const GENERATED: [&str; 29] = [
+const GENERATED: [&str; 33] = [
     "/etc/machine-id",
+    "/etc/os-release",
     "/etc/hosts",
     "/etc/resolv.conf",
     "/etc/mtab",
@@ -43,6 +48,9 @@ const GENERATED: [&str; 29] = [
     "/etc/ld.so.cache",
     "/etc/.pwd.lock",
     "/etc/ssl/certs",
+    "/etc/ca-certificates/extracted",
+    "/etc/pki/ca-trust/extracted",
+    "/etc/pacman.d/gnupg",
     "/etc/apparmor.d/cache",
     "/etc/alternatives",
     "/etc/ssl/private/ssl-cert-snakeoil.key",
@@ -153,8 +161,9 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
     }
 
     // files no package owns, changed since the OS was installed
-    if live.package_owned.is_empty() {
-        s.info("package ownership is unknown on this system (no dpkg file lists), so custom files in /etc cannot be told apart");
+    // a file is custom only when it is known that no package owns it: unknown or in doubt, it is the system's
+    if live.owned.is_none() {
+        s.info("package ownership is unknown on this system (moi reads it from apt, dnf, pacman and zypper), so custom files in /etc cannot be told apart");
     } else {
         let walk = Walk { skip_paths: GENERATED.iter().map(ToString::to_string).collect(), ..Walk::default() };
         let untouched_until = live.installed.map(|t| t + Duration::from_secs(86_400));
@@ -163,7 +172,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
             let path = file.display().to_string();
             let Ok(md) = host.symlink_metadata(&file) else { continue };
             if md.kind != FileKind::File
-                || live.package_owned.contains(&path)
+                || !nobodys(live.owned.as_ref(), host, &path)
                 || generated_by_packages(&path)
                 || restored(&path)
             {
@@ -191,13 +200,13 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
 
     // package config files the owner changed
     let mut modified = Vec::new();
-    for (path, shipped) in &live.conffiles {
+    for conffile in live.owned.iter().flat_map(|owned| &owned.conffiles) {
+        let path = &conffile.path;
         if !path.starts_with("/etc/") || GENERATED.iter().any(|g| under(path, g)) {
             continue;
         }
         let Ok(data) = host.read(Path::new(path)) else { continue };
-        let actual: String = Md5::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
-        if actual != *shipped {
+        if conffile.differs(&data) {
             modified.push(path.clone());
         }
     }

@@ -249,7 +249,7 @@ pub(super) fn app_state(view: &View<'_>, identity: &Identity, live: &Live) -> Se
             let size = live.sizes.get(&path).copied();
             let captured = view.captured(&path);
             if !is_dir
-                || live.package_owned.contains(&path)
+                || live.owned.as_ref().is_some_and(|owned| owned.owns(host, &path))
                 || REGENERABLE.iter().any(|r| under(&path, r))
                 || path == state_dir
                 || path == "/var/lib/docker"
