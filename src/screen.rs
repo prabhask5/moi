@@ -447,10 +447,20 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
             "backup failed".to_string()
         }
     });
-    // names that came and went, as the look that made or removed them wrote down
+    // names that came and went, as the look that made or removed them wrote down; many at one moment
+    // (the first look, a proxy that came back) are one line
+    let mut names: BTreeMap<(i64, bool), Vec<String>> = BTreeMap::new();
     for event in crate::routes::Book::load(db).lately {
-        let what = if event.came { format!("{} answers now", event.name) } else { format!("{} is gone", event.name) };
-        events.push(Event { at: event.at, what });
+        names.entry((event.at, event.came)).or_default().push(event.name);
+    }
+    for ((at, came), names) in names {
+        let what = match (names.as_slice(), came) {
+            ([one], true) => format!("{one} answers now"),
+            ([one], false) => format!("{one} is gone"),
+            (many, true) => format!("{} names answer now", many.len()),
+            (many, false) => format!("{} names are gone", many.len()),
+        };
+        events.push(Event { at, what });
     }
     let log = host.read_to_string(&state.volatile().join("changelog.txt")).unwrap_or_default();
     events.extend(log.lines().filter_map(change));

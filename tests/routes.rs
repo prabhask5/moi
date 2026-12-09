@@ -896,3 +896,148 @@ fn todays_public_names_are_made_again_by_route_add() {
         .collect();
     common::assert_golden(&golden("monitors.txt"), &format!("{}\n", rows.join("\n")));
 }
+
+/// Cloudflare's edge for a name: the sign-in in front of everything but the open paths, when there is
+/// an application.
+fn played_edge(behind_access: bool, open: &'static str) -> HttpHandler {
+    Arc::new(move |_, raw| {
+        let (_, path) = asked_for(raw);
+        let (status, more) = if behind_access && path != open {
+            (302, "Location: https://FAKEteam.cloudflareaccess.com/cdn-cgi/access/login/x\r\n")
+        } else {
+            (200, "")
+        };
+        format!("HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\n{more}Content-Length: 0\r\nConnection: close\r\n\r\n")
+            .into_bytes()
+    })
+}
+
+#[test]
+fn route_test_follows_a_name_from_outside_to_its_container_and_says_where_it_stops() {
+    let s = Server::open("routes-test");
+    s.public();
+    s.keep();
+    // a name whose record does not resolve yet stops at DNS
+    assert_eq!(s.add().0, 0);
+    let (code, out) = s.moi(&["route", "test", "media-requests"]);
+    assert_eq!(code, 1, "{out}");
+    common::assert_golden(&golden("test-stops-at-dns.txt"), &out);
+    // one that is whole
+    for answer in ["y", "y"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&[
+        "route", "add", "outline", "--name", "notes", "--who", "me", "--port", "3000", "--health", "/_health",
+        "--public", "none", "--block", "none", "--only", "none",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    s.fixture.set_http_at("notes.example.com:443", played_edge(true, "/_health"));
+    let (code, out) = s.moi(&["route", "test", "notes.example.com"]);
+    assert_eq!(code, 0, "{out}");
+    common::assert_golden(&golden("test-whole.txt"), &out);
+    let (code, json) = s.moi(&["--json", "route", "test", "notes.example.com"]);
+    assert_eq!(code, 0, "{json}");
+    common::assert_golden(&golden("test-whole.json"), &json);
+    // the application is gone at Cloudflare: the name answers without a sign-in, and that is where it stops
+    s.fixture.set_http_at("notes.example.com:443", played_edge(false, ""));
+    let (code, out) = s.moi(&["route", "test", "notes.example.com"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("  ✗ Access     notes.example.com answers without a sign-in (HTTP 200)"), "{out}");
+    assert!(out.ends_with("notes.example.com stops at: Access\n"), "{out}");
+    // a name on the LAN has two stages
+    let (code, out) = s.moi(&["route", "test", "bazarr.home"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("proxy") && out.contains("container") && !out.contains("DNS"), "{out}");
+    assert_eq!(s.moi(&["route", "test", "nothing.home"]).0, 2);
+}
+
+#[test]
+fn the_screen_counts_moi_s_names_and_names_the_one_that_does_not_work() {
+    let s = Server::open("routes-screen");
+    s.public();
+    s.keep();
+    s.fixture.advance(std::time::Duration::from_secs(60));
+    assert_eq!(s.add().0, 0);
+    let loaded = s.loaded();
+    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+    let facts = |s: &Server| cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
+    let before = facts(&s);
+    let sites = before.services.iter().find(|line| line.name == "sites").unwrap();
+    assert_eq!(sites.says, "13 at home, 1 public", "{sites:?}");
+    let lately: Vec<&str> = before.lately.iter().map(|e| e.what.as_str()).collect();
+    assert_eq!(lately[..2], ["media-requests.example.com answers now", "13 names answer now"], "{lately:?}");
+    assert!(!before.problems.iter().any(|p| p.command.starts_with("moi route")), "{:?}", before.problems);
+    // Traefik stops taking moi's file: the look says so, and the screen reads what the look left
+    s.frozen.store(true, Ordering::SeqCst);
+    s.moi(&["route", "edit", "bazarr", "--name", "subtitles"]);
+    let after = facts(&s);
+    let problem = after.problems.iter().find(|p| p.command == "moi route test subtitles.home");
+    assert!(problem.is_some_and(|p| p.what.starts_with("subtitles.home: ")), "{:?}", after.problems);
+    let sites = after.services.iter().find(|line| line.name == "sites").unwrap();
+    assert_eq!(sites.says, "13 at home, 1 public, 1 not working", "{sites:?}");
+}
+
+#[test]
+fn nginx_proxy_manager_s_login_is_asked_once_tried_and_stored_as_a_secret() {
+    const NPM: &str = "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666aaaa7777bbbb8888";
+    let s = Server::open("routes-npm-login");
+    // a server whose only proxy is Nginx Proxy Manager, its page on port 8181
+    let list = json!([{ "Id": NPM, "Names": ["/npm"], "Image": "jc21/nginx-proxy-manager:2.17.1", "State": "running", "Labels": {} }]);
+    s.fixture.set_docker("/containers/json", &list.to_string());
+    let port = |host: &str| json!([{ "HostIp": "0.0.0.0", "HostPort": host }]);
+    let inspect = json!({
+        "Id": NPM, "Name": "/npm", "State": { "Running": true, "StartedAt": "2026-11-01T00:00:00Z" },
+        "Config": { "Image": "jc21/nginx-proxy-manager:2.17.1", "Labels": {} },
+        "HostConfig": { "NetworkMode": "homelab" },
+        "NetworkSettings": {
+            "Ports": { "80/tcp": port("80"), "81/tcp": port("8181"), "443/tcp": port("443") },
+            "Networks": { "homelab": { "Gateway": "172.19.0.1", "IPAddress": "172.19.0.77" } }
+        }
+    });
+    s.fixture.set_docker(&format!("/containers/{NPM}/json"), &inspect.to_string());
+    let logins = Arc::new(Mutex::new(Vec::new()));
+    let tried = logins.clone();
+    s.fixture.set_http_at(
+        "127.0.0.1:8181",
+        Arc::new(move |_, raw| {
+            let text = String::from_utf8_lossy(raw).into_owned();
+            let json = |status: u16, body: &str| {
+                format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes()
+            };
+            if text.starts_with("POST /api/tokens") {
+                let body: Value = serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap();
+                tried.lock().unwrap().push(body["identity"].as_str().unwrap().to_string());
+                return if body["secret"] == "FAKE-npm-password" {
+                    json(200, r#"{"token":"FAKE-token","expires":"2030-01-01T00:00:00.000Z"}"#)
+                } else {
+                    json(400, r#"{"error":{"code":400,"message":"Invalid email or password"}}"#)
+                };
+            }
+            json(200, "[]")
+        }),
+    );
+    // nobody to ask: said, and where it is asked
+    let (code, out) = s.moi(&["route", "list"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Nginx Proxy Manager runs here, and moi has no login for it. `moi route list` at a terminal asks for it"), "{out}");
+    // at a terminal: the user, then the password until it works
+    for answer in ["moi@example.com", "FAKE-wrong", "FAKE-npm-password"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&["route", "list"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.fixture.asked_secret().len(), 2, "{:#?}", s.fixture.asked());
+    assert!(s.fixture.asked()[0].contains("Users → Add User"), "{:#?}", s.fixture.asked());
+    assert!(s.read("/etc/moi/secrets.toml").contains("nginx_proxy_manager_password = \"FAKE-npm-password\""));
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(
+        config.contains("npm_user = \"moi@example.com\"\nnpm_password = \"secret:nginx_proxy_manager_password\"\n"),
+        "{config}"
+    );
+    assert!(!out.contains("FAKE-npm-password"));
+    // never asked again
+    let asked = s.fixture.asked().len();
+    assert_eq!(s.moi(&["route", "list"]).0, 0);
+    assert_eq!(s.fixture.asked().len(), asked);
+    assert!(logins.lock().unwrap().iter().all(|user| user == "moi@example.com"));
+}

@@ -486,8 +486,10 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         };
         wanted.push(name.clone());
         let new = book.entry(name).is_none();
+        let mut written = false;
         let problem = match opened.proxy.put(&entry.route()) {
             Ok(applied) => {
+                written = true;
                 if new {
                     kept.added.push(name.clone());
                     book.note(now, name, true);
@@ -502,7 +504,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         } else {
             kept.names += 1;
         }
-        if !new || problem.is_none() {
+        // a route that is written is moi's name, also while the proxy does not answer for it yet
+        if !new || written {
             book.put(Entry { problem, ..entry });
         }
     }
