@@ -69,7 +69,7 @@ pub enum Block {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Section {
     /// Stable identifier: `reboot`, `large`, `docker`, `config`, `state`, `placement`, `secrets`,
-    /// `listeners`, `monitoring`, `system`.
+    /// `listeners`, `monitoring`, `system`, `leftovers`.
     pub id: &'static str,
     pub title: &'static str,
     pub blocks: Vec<Block>,
