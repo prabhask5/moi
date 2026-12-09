@@ -5,7 +5,7 @@ _Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide,
 - ✓ nothing found that would be lost on a reboot
 
 ## Large data not covered by the backup
-- directory sizes were not measured (no canned output for `nice -n 19 ionice -c3 du -x -B1 -d 2 /var/lib` in this fixture: add /home/prabhas/code/moi-system/tests/fixtures/hosts/fedora/commands/134f4e2c5e3ffe58.out)
+- backups are not configured (`[backup]`), so nothing here is covered
 
 ## Docker data a rebuild could lose
 - ✓ nothing found

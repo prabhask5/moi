@@ -143,6 +143,10 @@ for file, fmt in (("rpm-packages", r"%{NAME}\t%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{R
         line = f"rpm -qa --qf {fmt}"
         write(os.path.join(host, "commands", key(line) + ".cmd"), line + "\n")
         write(os.path.join(host, "commands", key(line) + ".out"), open(path).read())
+# the audit measures /var/lib: nothing of any size is there
+line = "nice -n 19 ionice -c3 du -x -B1 -d 2 /var/lib"
+write(os.path.join(host, "commands", key(line) + ".cmd"), line + "\n")
+write(os.path.join(host, "commands", key(line) + ".out"), "4096\t/var/lib\n")
 # what a container does not have
 write(os.path.join(root, "proc/sys/kernel/hostname"), name + "\n")
 write(os.path.join(root, "proc/sys/kernel/arch"), "x86_64\n")
