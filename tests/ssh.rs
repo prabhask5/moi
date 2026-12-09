@@ -1217,7 +1217,7 @@ fn the_ssh_check_runs_with_the_others_and_looks_from_outside_every_quarter_of_an
             check.monitor(&config).as_deref(),
             checks::journal_tag(&check.name()).as_str()
         ),
-        (300, Some("SSH tunnel"), "moi-check-ssh")
+        (300, Some("SSH Tunnel"), "moi-check-ssh")
     );
 
     // count the looks from outside

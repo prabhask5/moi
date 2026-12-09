@@ -7,7 +7,7 @@ moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
   change  dns          a proxied CNAME ssh.example.com → moi-myserver, last: the name leads nowhere before the sign-in stands
   ok      sshd         public keys only, no root login with a password
   note    verify       afterwards: the tunnel is asked for https://ssh.example.com/ from outside
-  change  records      write [ssh] to moi.toml; snapshot, CONTEXT.md, the `ssh` check and its monitor "SSH tunnel"
+  change  records      write [ssh] to moi.toml; snapshot, CONTEXT.md, the `ssh` check
   done   tunnel moi-myserver created
   done   moi-tunnel.service started with 4 edge connections
   done   policy "Only me (moi)": owner@example.com

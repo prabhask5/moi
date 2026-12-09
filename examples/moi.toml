@@ -42,6 +42,7 @@ hot = [
 
 [backup]
 databases = "auto"
+drill = "Sun 05:30"
 enabled = false
 exclude = [
     "*/cache",
@@ -137,8 +138,6 @@ tree_depth = 4
 custom = []
 default_interval = "5m"
 
-[checks.backup]
-
 [checks.edge]
 also = []
 enabled = false
@@ -220,8 +219,6 @@ fungible = []
 
 [devbox]
 dns = "auto"
-monitor = "Devbox"
-updates_monitor = "Devbox updates"
 
 [firewall]
 chains = [
@@ -231,9 +228,6 @@ chains = [
 manage = false
 rules_v4 = "/etc/moi/firewall/rules4.txt"
 rules_v6 = "/etc/moi/firewall/rules6.txt"
-
-[monitors]
-orphan_after = "7d"
 
 [monitors.healthchecks]
 expect_watchdog = false

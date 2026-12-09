@@ -31,6 +31,7 @@ hot = [
 
 [backup]
 databases = "auto"
+drill = "Sun 05:30"
 enabled = true
 exclude = [
     "*/cache",
@@ -131,8 +132,6 @@ tree_depth = 4
 custom = []
 default_interval = "5m"
 
-[checks.backup]
-
 [checks.edge]
 also = []
 enabled = false
@@ -160,7 +159,6 @@ cpu_limit = 90
 enabled = true
 interval = "5m"
 mem_limit = 90
-monitor = "Server Resources"
 oom_window = "6m"
 sustain_runs = 2
 swap_limit = 80
@@ -172,7 +170,6 @@ enabled = true
 exec = []
 ignore = []
 interval = "5m"
-monitor = "Server Internal Services"
 timeout = "150s"
 
 [[checks.services.http]]
@@ -222,8 +219,6 @@ fungible = []
 
 [devbox]
 dns = "auto"
-monitor = "Devbox"
-updates_monitor = "Devbox updates"
 
 [firewall]
 chains = [
@@ -233,9 +228,6 @@ chains = [
 manage = false
 rules_v4 = "/etc/moi/firewall/rules4.txt"
 rules_v6 = "/etc/moi/firewall/rules6.txt"
-
-[monitors]
-orphan_after = "7d"
 
 [monitors.healthchecks]
 expect_watchdog = false

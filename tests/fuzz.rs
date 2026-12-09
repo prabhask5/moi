@@ -218,7 +218,7 @@ fn no_damaged_docker_answer_makes_a_check_or_the_monitor_plan_panic() {
                 let _ = checks::run(&host, &config, &db, check, Mode::Dry);
             }
             let docker = Docker::new(host.clone());
-            let _ = cestmoi::monitors::desired(&config, &docker);
+            let _ = cestmoi::monitors::desired(host.as_ref(), &config, &docker, &db);
             let _ = cestmoi::daemon::compose_dirs(host.as_ref(), "/opt/services/**");
         });
         if let Err(panic) = outcome {

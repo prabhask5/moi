@@ -22,8 +22,8 @@ use crate::state::db::Db;
 pub const COMMENT: &str = "managed by moi (devbox)";
 /// Where in `moi.db` the records moi keeps are written down.
 const SETTING: &str = "devbox.dns";
-/// How often the daemon looks at the public address.
-pub const EVERY: Duration = Duration::from_secs(600);
+/// How often the daemon looks at the public address: twice in the ten minutes its monitor allows.
+pub const EVERY: Duration = Duration::from_secs(300);
 
 /// The records moi keeps for devbox, as written down in `moi.db`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,6 +42,11 @@ pub struct KeptRecord {
 
 pub fn kept(db: &Db) -> Option<Kept> {
     db.setting(SETTING).and_then(|text| serde_json::from_str(&text).ok())
+}
+
+/// Whether moi wrote down records of devbox's at all, whether or not what it wrote still reads.
+pub fn recorded(db: &Db) -> bool {
+    db.setting(SETTING).is_some()
 }
 
 fn keep(db: &Db, kept: &Kept) {

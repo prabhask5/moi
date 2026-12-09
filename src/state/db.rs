@@ -141,6 +141,26 @@ pub const MIGRATIONS: &[Migration] = &[
         DELETE FROM settings WHERE key LIKE 'migrate.%';
     ",
     },
+    Migration {
+        version: 6,
+        name: "monitors are found by their owner key in Kuma",
+        sql: "
+        -- Kuma says whose a monitor is; a binding remembers its id and push token, and whether moi
+        -- paused it (only those are resumed)
+        ALTER TABLE monitor_bindings DROP COLUMN created_by_moi;
+        ALTER TABLE monitor_bindings DROP COLUMN monitor_name;
+        ALTER TABLE monitor_bindings ADD COLUMN paused_by_moi INTEGER NOT NULL DEFAULT 0;
+
+        -- how long what a monitor is for has been seen missing (§ Monitors, What is gone)
+        CREATE TABLE monitor_absences (
+            owner      TEXT    PRIMARY KEY,
+            seen       INTEGER NOT NULL,              -- the last look that found it missing
+            total      INTEGER NOT NULL DEFAULT 0,    -- seconds seen missing, over every boot
+            boot       TEXT    NOT NULL,              -- the boot of the last look
+            boot_total INTEGER NOT NULL DEFAULT 0     -- seconds seen missing since that boot
+        ) WITHOUT ROWID;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

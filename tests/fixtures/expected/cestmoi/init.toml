@@ -76,7 +76,8 @@ rules_v4 = "/etc/moi/firewall/rules4.txt"        # the live rules (iptables-save
 rules_v6 = "/etc/moi/firewall/rules6.txt"
 
 # ------------------------------------------------------------------ monitors
-# `moi monitors sync --dry-run` shows what would be adopted or created; nothing changes until you sync.
+# `moi monitors sync --dry-run` shows the monitors moi would make and the questions it would ask;
+# nothing changes until you sync.
 [monitors.kuma]
 url = "http://172.19.0.33:3001"        # the container's address now: Docker may give it another one
 # username = "admin"                    # a login is only needed to create monitors:

@@ -80,7 +80,7 @@ impl Check for Resources {
     }
 
     fn monitor(&self, config: &Config) -> Option<String> {
-        config.checks.resources.common.monitor.clone()
+        crate::monitors::check_monitor(config, "resources")
     }
 
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {

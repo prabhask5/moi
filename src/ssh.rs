@@ -68,7 +68,7 @@ fn settings_for(host: &dyn Host, config: &crate::config::Config, hostname: Strin
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| "root".to_string()),
         metrics: config.cloudflare.metrics.clone(),
-        monitor: if ssh.enabled { ssh.monitor.clone() } else { Some(crate::config::SSH_MONITOR.to_string()) },
+        monitor: crate::monitors::check_monitor(config, "ssh"),
         keys_only: ssh.keys_only,
         browser: ssh.browser,
     }
@@ -974,11 +974,10 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
     }
     let quote = |s: &str| toml::Value::String(s.to_string()).to_string();
     text.push_str(&format!(
-        "\n{BLOCK_BEGIN}\n[ssh]\nhostname = {}\nalias = {}\nuser = {}\nmonitor = {}\n{BLOCK_END}\n",
+        "\n{BLOCK_BEGIN}\n[ssh]\nhostname = {}\nalias = {}\nuser = {}\n{BLOCK_END}\n",
         quote(&settings.hostname),
         quote(&settings.alias),
-        quote(&settings.user),
-        quote(settings.monitor.as_deref().unwrap_or_default())
+        quote(&settings.user)
     ));
     host.write(&paths.config, text.as_bytes(), 0o644).map_err(|e| format!("cannot write {config_path}: {e}"))?;
     Ok(vec![format!("[ssh] written to {config_path}")])

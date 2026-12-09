@@ -11,10 +11,8 @@ fungible = ["/srv/media"]                 # never backed up, never reported as a
 copies = ["/home/me/SERVER_CONTEXT.md"]
 
 [checks.resources]
-monitor = "myserver: resources"
 
 [checks.storage]
-monitor = "myserver: storage"
 
 [backup]
 schedule = "03:30"

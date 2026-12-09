@@ -449,8 +449,8 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
         return;
     }
     let last: Value = serde_json::from_str(&v.volatile("kuma-last.json")).unwrap_or(Value::Null);
-    doc.heading(2, "Monitoring & alerting (existing: adopt, never recreate)");
-    doc.line("_Uptime Kuma's monitors and what feeds them. Anything that automates monitors must match these by name and push token and keep them. Push tokens are masked here; the full values are in the snapshot._");
+    doc.heading(2, "Monitoring & alerting");
+    doc.line("_Uptime Kuma's monitors and what feeds them. The monitors moi made carry the tag `moi` and are kept right by moi; the others are their owner's: match them by name and push token, and keep them. Push tokens are masked here; the full values are in the snapshot._");
     let feeder = |i: &Value| {
         if i["file"].is_string() {
             text(&i["file"]).to_string()
@@ -458,24 +458,13 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
             format!("container {}", text(&i["container"]))
         }
     };
-    // which moi check reports to which monitor, by configured name
-    let checks = &doc.config.checks;
-    let mut owners: Vec<(String, String)> = Vec::new();
-    for (check, monitor, enabled) in [
-        ("resources", &checks.resources.common.monitor, checks.resources.common.enabled),
-        ("storage", &checks.storage.common.monitor, checks.storage.common.enabled),
-        ("services", &checks.services.common.monitor, checks.services.common.enabled),
-        ("backup", &checks.backup.monitor, doc.config.backup.enabled),
-    ] {
-        if let (Some(m), true) = (monitor, enabled) {
-            owners.push((m.clone(), format!("moi check `{check}`")));
-        }
-    }
-    for custom in checks.custom.iter().filter(|c| c.common.enabled) {
-        if let Some(m) = &custom.common.monitor {
-            owners.push((m.clone(), format!("moi check `{}`", custom.name)));
-        }
-    }
+    // moi feeds the push monitors it made: a check its own, the daemon the others
+    let fed_by_moi = |m: &Value| {
+        crate::monitors::owner_in_snapshot(m).map(|owner| match owner.strip_prefix("check:") {
+            Some(check) => format!("moi check `{check}`"),
+            None => format!("moi ({owner})"),
+        })
+    };
 
     if !monitors.is_empty() {
         let mut rows = Vec::new();
@@ -494,7 +483,7 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
                 .filter(|i| !text(&m["push_token"]).is_empty() && i["token"] == m["push_token"])
                 .map(|i| format!("{}{}", feeder(i), if i["stale_copy"] == true { " (stale copy)" } else { "" }))
                 .collect();
-            fed_by.extend(owners.iter().filter(|(monitor, _)| monitor == name).map(|(_, owner)| owner.clone()));
+            fed_by.extend(fed_by_moi(m).filter(|_| kind == "push"));
             fed_by.sort();
             fed_by.dedup();
             let live_feeders = fed_by.iter().filter(|f| !f.ends_with("(stale copy)")).count();

@@ -7,5 +7,5 @@ moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
   ok      dns          CNAME ssh.example.com → moi-myserver, proxied
   ok      sshd         public keys only, no root login with a password
   note    verify       afterwards: the tunnel is asked for https://ssh.example.com/ from outside
-  ok      records      [ssh] is in moi.toml, the `ssh` check and its monitor "SSH tunnel"
+  ok      records      [ssh] is in moi.toml, the `ssh` check
 everything already up to date

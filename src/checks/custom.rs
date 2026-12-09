@@ -35,7 +35,7 @@ impl Check for Custom {
     }
 
     fn monitor(&self, config: &Config) -> Option<String> {
-        self.settings(config).common.monitor.clone()
+        self.settings(config).monitor.clone()
     }
 
     fn run(&self, cx: &Cx, _memory: &mut Memory) -> Outcome {

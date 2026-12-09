@@ -33,6 +33,7 @@
     },
     "backup": {
       "databases": "auto",
+      "drill": "Sun 05:30",
       "enabled": true,
       "exclude": [
         "*/cache",
@@ -129,7 +130,6 @@
       "tree_depth": 4
     },
     "checks": {
-      "backup": {},
       "custom": [],
       "default_interval": "5m",
       "edge": {
@@ -158,7 +158,6 @@
         "enabled": true,
         "interval": "5m",
         "mem_limit": 90,
-        "monitor": "Server Resources",
         "oom_window": "6m",
         "sustain_runs": 2,
         "swap_limit": 80,
@@ -179,7 +178,6 @@
         ],
         "ignore": [],
         "interval": "5m",
-        "monitor": "Server Internal Services",
         "timeout": "150s"
       },
       "storage": {
@@ -223,9 +221,7 @@
       "fungible_reason": {}
     },
     "devbox": {
-      "dns": "auto",
-      "monitor": "Devbox",
-      "updates_monitor": "Devbox updates"
+      "dns": "auto"
     },
     "firewall": {
       "chains": [
@@ -252,8 +248,7 @@
         "push_base": "",
         "url": "http://kuma.lan:3001",
         "username": "admin"
-      },
-      "orphan_after": "7d"
+      }
     },
     "restore": {
       "etc_paths": [],

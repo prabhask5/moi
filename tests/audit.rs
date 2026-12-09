@@ -509,7 +509,7 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
     assert!(text.contains("\n  review "), "{text}");
     // a finding's list is shown under it, not only in the report
     assert!(text.contains("restore.etc_paths`:\n      /etc/sysctl.d/99-homelab.conf\n"), "{text}");
-    assert!(text.ends_with("6 gap(s), 14 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
+    assert!(text.ends_with("6 gap(s), 18 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
     assert!(s.host.exists(&s.state.snapshot().join("meta/hostname")), "the audit took the missing snapshot itself");
 
     // --quiet keeps the gaps only
@@ -538,16 +538,32 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
 
 #[test]
 fn moi_s_own_monitors_are_not_said_to_have_no_pusher() {
-    // once the script that pushed it is gone, moi's daemon is what pushes "Server Resources"
     let s = server("audit-own-monitors");
+    // Kuma has a push monitor moi made: no file on the server pushes to it, moi's daemon does
+    let db = "opt/services/monitoring/uptime-kuma/data/kuma.db";
+    let copy = s.overlay.join(db);
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::copy(common::fixture_dir("cestmoi").join("root").join(db), &copy).unwrap();
+    let conn = rusqlite::Connection::open(&copy).unwrap();
+    conn.execute_batch(
+        "INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563');
+         INSERT INTO monitor (id, name, type, active, interval, push_token, description)
+           VALUES (200, 'Server Snapshot', 'push', 1, 93600, 'FAKEmoisSnapshotTok1', 'Managed by moi (freshness:snapshot)');
+         INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (200, 50, '');
+         INSERT INTO monitor (id, name, type, active, interval, push_token, description)
+           VALUES (201, 'Looks like moi''s', 'push', 1, 60, 'FAKEnotMoisToken002', 'Managed by moi (check:storage)');",
+    )
+    .unwrap();
+    drop(conn);
+    // the script that pushed to somebody's "Server Resources" is gone as well
     s.host.write(Path::new("/opt/scripts/resource-check.sh"), b"#!/bin/sh\n", 0o755).unwrap();
     let reviews = texts(&s.audit(), "monitoring", Level::Review);
-    assert!(!reviews.iter().any(|r| r.contains("**Server Resources**")), "{reviews:#?}");
-    // fed by nothing at all, it is said
-    s.config(|t| t.replacen("monitor = \"Server Resources\"", "monitor = \"Resources\"", 1));
-    let reviews = texts(&s.audit(), "monitoring", Level::Review);
-    assert!(
-        reviews.iter().any(|r| r.contains("push monitor **Server Resources**") && r.contains("nothing captured")),
-        "{reviews:#?}"
-    );
+    assert!(!reviews.iter().any(|r| r.contains("**Server Snapshot**")), "{reviews:#?}");
+    // fed by nothing at all, it is said: of a monitor somebody made, and of one that only carries the description
+    for name in ["Server Resources", "Looks like moi's"] {
+        assert!(
+            reviews.iter().any(|r| r.contains(&format!("push monitor **{name}**")) && r.contains("nothing captured")),
+            "{name}: {reviews:#?}"
+        );
+    }
 }

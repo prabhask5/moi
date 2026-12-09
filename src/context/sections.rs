@@ -418,21 +418,21 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
         "resources",
         ck.resources.common.enabled,
         ck.resources.common.interval.to_string(),
-        &ck.resources.common.monitor,
+        &crate::monitors::check_monitor(c, "resources"),
         &crate::checks::journal_tag("resources"),
     );
     check(
         "storage",
         ck.storage.common.enabled,
         ck.storage.common.interval.to_string(),
-        &ck.storage.common.monitor,
+        &crate::monitors::check_monitor(c, "storage"),
         &crate::checks::journal_tag("storage"),
     );
     check(
         "services",
         ck.services.common.enabled,
         ck.services.common.interval.to_string(),
-        &ck.services.common.monitor,
+        &crate::monitors::check_monitor(c, "services"),
         &crate::checks::journal_tag("services"),
     );
     if ck.edge.enabled {
@@ -440,7 +440,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
             "edge",
             true,
             "with services".to_string(),
-            &ck.edge.monitor.clone().or_else(|| ck.services.common.monitor.clone()),
+            &ck.edge.monitor.clone().or_else(|| crate::monitors::check_monitor(c, "services")),
             "",
         );
     }
@@ -449,7 +449,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
             &custom.name,
             custom.common.enabled,
             custom.common.interval.to_string(),
-            &custom.common.monitor,
+            &custom.monitor,
             &crate::checks::journal_tag(&custom.name),
         );
     }
@@ -482,7 +482,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
             b.local_dir.clone().unwrap_or_default(),
             b.keep_local,
             b.max_local,
-            ck.backup.monitor.clone().unwrap_or_else(|| "none".to_string())
+            crate::monitors::check_monitor(c, "backup").unwrap_or_else(|| "none".to_string())
         ));
     } else {
         doc.line("- **Backup**: not configured (`[backup]`).");

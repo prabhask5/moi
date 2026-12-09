@@ -8,6 +8,7 @@
 
 pub mod calendar;
 mod jobs;
+pub(crate) use jobs::boot_id;
 pub use jobs::record_boot;
 pub mod watch;
 pub mod zone;
@@ -81,6 +82,8 @@ pub enum Work {
     DevboxDns(crate::config::Secret),
     /// The daily look at what moi has at Cloudflare; what is moi's own is put right.
     Cloudflare(Paths),
+    /// Keep moi's monitors in Uptime Kuma as moi wants them.
+    Monitors,
 }
 
 impl std::fmt::Debug for Work {
@@ -98,6 +101,7 @@ impl std::fmt::Debug for Work {
             Work::SelfTest(kind) => write!(f, "SelfTest({kind})"),
             Work::DevboxDns(_) => f.write_str("DevboxDns"),
             Work::Cloudflare(_) => f.write_str("Cloudflare"),
+            Work::Monitors => f.write_str("Monitors"),
         }
     }
 }
@@ -188,6 +192,7 @@ impl Work {
             Work::SelfTest(_) => minutes(10),
             Work::DevboxDns(_) => minutes(2),
             Work::Cloudflare(_) => minutes(10),
+            Work::Monitors => minutes(10),
             Work::Backup | Work::Drill => None,
         }
     }
@@ -341,6 +346,17 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::Cloudflare(self.paths.clone()),
+            });
+        }
+        // moi's monitors, kept as moi wants them; the snapshot after a change looks as well
+        if core.config.monitors.kuma.enabled {
+            self.jobs.push(Job {
+                name: "monitors".to_string(),
+                schedule: Schedule::Every(crate::monitors::EVERY),
+                next: self.started + i64::try_from(crate::monitors::EVERY.as_secs()).unwrap_or(300),
+                running: false,
+                last: None,
+                work: Work::Monitors,
             });
         }
         // on demand: the snapshot after a change, and the heal rules that fire on events

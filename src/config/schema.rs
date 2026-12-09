@@ -59,7 +59,7 @@ impl Config {
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
-            ssh: Ssh::read(root.table(cx, "ssh"), cx, &mut used),
+            ssh: Ssh::read(root.table(cx, "ssh"), cx),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             monitors,
         };
@@ -86,6 +86,8 @@ impl MonitorNames {
         for (i, (name, key, span)) in self.seen.iter().enumerate() {
             if let Some((_, first, _)) = self.seen[..i].iter().find(|(other, _, _)| other == name) {
                 cx.err(span, key, format!("monitor \"{name}\" is already used by {first}"));
+            } else if crate::monitors::is_fixed_name(name) {
+                cx.err(span, key, format!("\"{name}\" is the name of a monitor moi makes itself: choose another"));
             } else if !self.kuma {
                 cx.warn(span, key, "no [monitors.kuma] section, so nothing will be pushed to this monitor");
             }
@@ -367,19 +369,16 @@ pub struct CheckCommon {
     pub enabled: bool,
     pub interval: Dur,
     pub timeout: Dur,
-    /// Uptime Kuma push monitor to adopt or create.
-    pub monitor: Option<String>,
 }
 
 impl CheckCommon {
-    fn read(t: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
+    fn read(t: &mut Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur) -> Self {
         let interval = t.dur_or(cx, "interval", interval);
         Self {
             enabled: t.bool_or(cx, "enabled", t.present()),
             interval,
             // a check must be done well before its next run
             timeout: t.dur_or(cx, "timeout", Dur::from_secs((interval.as_secs() / 2).clamp(1, 240))),
-            monitor: used.read(t, cx, "monitor"),
         }
     }
 }
@@ -392,23 +391,16 @@ pub struct Checks {
     pub storage: StorageCheck,
     pub services: ServicesCheck,
     pub edge: EdgeCheck,
-    pub backup: BackupCheck,
     pub custom: Vec<CustomCheck>,
 }
 
 impl Checks {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, used: &mut MonitorNames) -> Self {
         let default_interval = t.dur_or(cx, "default_interval", Dur::from_secs(300));
-        let resources = ResourcesCheck::read(t.table(cx, "resources"), cx, default_interval, used);
-        let storage = StorageCheck::read(t.table(cx, "storage"), cx, default_interval, used);
-        let services = ServicesCheck::read(t.table(cx, "services"), cx, default_interval, used);
+        let resources = ResourcesCheck::read(t.table(cx, "resources"), cx, default_interval);
+        let storage = StorageCheck::read(t.table(cx, "storage"), cx, default_interval);
+        let services = ServicesCheck::read(t.table(cx, "services"), cx, default_interval);
         let edge = EdgeCheck::read(t.table(cx, "edge"), cx, used);
-        let mut backup = t.table(cx, "backup");
-        let backup_check = BackupCheck {
-            monitor: used.read(&mut backup, cx, "monitor"),
-            drill_monitor: used.read(&mut backup, cx, "drill_monitor"),
-        };
-        backup.finish(cx);
 
         let mut custom: Vec<CustomCheck> = Vec::new();
         let mut names: Vec<(String, String)> = Vec::new();
@@ -425,12 +417,13 @@ impl Checks {
                 c.missing(cx, "run");
             }
             let run = c.path_opt(cx, "run").unwrap_or_default();
-            let common = CheckCommon::read(&mut c, cx, default_interval, used);
+            let common = CheckCommon::read(&mut c, cx, default_interval);
+            let monitor = used.read(&mut c, cx, "monitor");
             c.finish(cx);
-            custom.push(CustomCheck { name, run, common });
+            custom.push(CustomCheck { name, run, common, monitor });
         }
         t.finish(cx);
-        Self { default_interval, resources, storage, services, edge, backup: backup_check, custom }
+        Self { default_interval, resources, storage, services, edge, custom }
     }
 }
 
@@ -452,9 +445,9 @@ pub struct ResourcesCheck {
 }
 
 impl ResourcesCheck {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur) -> Self {
         let this = Self {
-            common: CheckCommon::read(&mut t, cx, interval, used),
+            common: CheckCommon::read(&mut t, cx, interval),
             cpu_limit: t.percent_or(cx, "cpu_limit", 90),
             mem_limit: t.percent_or(cx, "mem_limit", 90),
             swap_limit: t.percent_or(cx, "swap_limit", 80),
@@ -519,8 +512,8 @@ pub struct Disk {
 }
 
 impl StorageCheck {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
-        let common = CheckCommon::read(&mut t, cx, interval, used);
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur) -> Self {
+        let common = CheckCommon::read(&mut t, cx, interval);
         let disks = match t.auto_or_tables(cx, "disks") {
             None => AutoOr::Auto,
             Some(tables) => AutoOr::List(
@@ -602,8 +595,8 @@ pub struct ExecCheck {
 }
 
 impl ServicesCheck {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur, used: &mut MonitorNames) -> Self {
-        let common = CheckCommon::read(&mut t, cx, interval, used);
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, interval: Dur) -> Self {
+        let common = CheckCommon::read(&mut t, cx, interval);
         let mut names: Vec<(String, String)> = Vec::new();
         let mut unique = |cx: &mut Ctx<'_>, item: &Tbl<'_, '_>, name: &str| {
             if let Some((_, first)) = names.iter().find(|(n, _)| !n.is_empty() && n == name) {
@@ -741,14 +734,6 @@ impl EdgeCheck {
     }
 }
 
-/// The backup monitor is pushed by the backup run itself (ARCHITECTURE.md § Backup).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct BackupCheck {
-    pub monitor: Option<String>,
-    /// Pushed by the restore drill.
-    pub drill_monitor: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CustomCheck {
     pub name: String,
@@ -756,6 +741,8 @@ pub struct CustomCheck {
     pub run: String,
     #[serde(flatten)]
     pub common: CheckCommon,
+    /// The Uptime Kuma push monitor it reports to, by the name the owner gives it.
+    pub monitor: Option<String>,
 }
 
 // -------------------------------------------------------------------------------------------- heal
@@ -1035,10 +1022,13 @@ pub struct Backup {
     pub volumes: AutoOr<String>,
     /// Image substring → dump user.
     pub special_users: BTreeMap<String, String>,
-    /// When the restore drill runs (`OnCalendar` syntax); unset: only by hand.
+    /// When the restore drill runs (`OnCalendar` syntax); `"off"` in the file is `None`: only by hand.
     pub drill: Option<String>,
     pub offsite: Offsite,
 }
+
+/// The restore drill runs weekly unless the owner says otherwise.
+pub const BACKUP_DRILL: &str = "Sun 05:30";
 
 impl Backup {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
@@ -1058,7 +1048,8 @@ impl Backup {
             databases: t.auto_or_list(cx, "databases", |_| Ok(())),
             volumes: t.auto_or_list(cx, "volumes", |_| Ok(())),
             special_users: t.string_map(cx, "special_users").into_iter().map(|(k, v, _)| (k.value, v.value)).collect(),
-            drill: t.checked(cx, "drill", schedule),
+            drill: Some(t.checked(cx, "drill", schedule_or_off).unwrap_or_else(|| BACKUP_DRILL.to_string()))
+                .filter(|when| when != "off"),
             offsite: Offsite::read(t.table(cx, "offsite"), cx),
         };
         t.finish(cx);
@@ -1199,10 +1190,6 @@ impl Restore {
 pub struct Devbox {
     /// `None`: auto — on when `/etc/devbox/devbox.toml` exists.
     pub enabled: Option<bool>,
-    /// The Uptime Kuma HTTP monitor of devbox's health endpoint; `None` for none.
-    pub monitor: Option<String>,
-    /// The Uptime Kuma push monitor every `devbox update` reports to; `None` for none.
-    pub updates_monitor: Option<String>,
     /// Who keeps the DNS record of devbox's SSH host (ARCHITECTURE.md § devbox (DNS)).
     pub dns: DevboxDns,
 }
@@ -1219,17 +1206,10 @@ pub enum DevboxDns {
     Off,
 }
 
-pub const DEVBOX_MONITOR: &str = "Devbox";
-pub const DEVBOX_UPDATES_MONITOR: &str = "Devbox updates";
-
 impl Devbox {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let this = Self {
             enabled: t.auto_or_bool(cx, "enabled"),
-            // not a push monitor: nothing of moi's reports to it, so it is not among the names checks claim
-            monitor: Some(t.string_or(cx, "monitor", DEVBOX_MONITOR)).filter(|m| !m.is_empty()),
-            // devbox pushes to it, not moi: not a claim either
-            updates_monitor: Some(t.string_or(cx, "updates_monitor", DEVBOX_UPDATES_MONITOR)).filter(|m| !m.is_empty()),
             dns: match t.string(cx, "dns") {
                 None => DevboxDns::Auto,
                 Some(s) if s.value == "auto" => DevboxDns::Auto,
@@ -1295,32 +1275,21 @@ pub struct Ssh {
     pub alias: Option<String>,
     /// The login the printed command uses.
     pub user: Option<String>,
-    /// Push monitor of the `ssh` check; `None` for none.
-    pub monitor: Option<String>,
     /// `moi ssh up` turns sshd's password logins off once a key may log in.
     pub keys_only: bool,
     /// The Access application in front of the name opens a terminal in the browser.
     pub browser: bool,
 }
 
-pub const SSH_MONITOR: &str = "SSH tunnel";
-
 impl Ssh {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, used: &mut MonitorNames) -> Self {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
         let hostname = t.checked(cx, "hostname", host_name);
-        // a name that is written down is checked like every other monitor; the default is not a claim
-        let monitor = if t.has("monitor") {
-            used.read(&mut t, cx, "monitor").filter(|m| !m.is_empty())
-        } else {
-            enabled.then(|| SSH_MONITOR.to_string())
-        };
         let this = Self {
             enabled,
             hostname,
             alias: t.string_opt(cx, "alias"),
             user: t.string_opt(cx, "user"),
-            monitor,
             keys_only: t.bool_or(cx, "keys_only", true),
             browser: t.bool_or(cx, "browser", true),
         };
@@ -1333,19 +1302,16 @@ impl Ssh {
 pub struct Monitors {
     pub kuma: Kuma,
     pub healthchecks: Healthchecks,
-    /// A push monitor nothing here pushes to is an orphan after this long without a heartbeat.
-    pub orphan_after: Dur,
 }
 
 impl Monitors {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        let orphan_after = t.dur_or(cx, "orphan_after", Dur::from_secs(7 * 86_400));
         let kuma = Kuma::read(t.table(cx, "kuma"), cx);
         let mut hc = t.table(cx, "healthchecks");
         let healthchecks = Healthchecks { expect_watchdog: hc.bool_or(cx, "expect_watchdog", false) };
         hc.finish(cx);
         t.finish(cx);
-        Self { kuma, healthchecks, orphan_after }
+        Self { kuma, healthchecks }
     }
 }
 
@@ -1357,15 +1323,15 @@ pub struct Kuma {
     /// Not a secret: it is often the owner's name, which is in paths and domains too.
     pub username: Option<String>,
     pub password: Option<Secret>,
-    /// Existing notifications attached to monitors moi creates.
+    /// The notifications on every monitor of moi's, by name; empty: as they are in Kuma.
     pub notifications: Vec<String>,
-    /// Group monitor for created monitors; empty = none.
+    /// Group monitor a monitor goes into when moi creates it; empty = none.
     pub group: String,
-    /// One Kuma `docker` monitor per container.
+    /// One Kuma `docker` monitor per container, and for Dokploy's two services.
     pub containers: bool,
     /// Kuma docker host to use or create.
     pub docker_host: String,
-    /// Push monitors for snapshot and backup freshness.
+    /// The push monitor that says the daily snapshot ran.
     pub freshness: bool,
     /// Base URL for pushes; empty = `url`.
     pub push_base: String,
