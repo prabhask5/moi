@@ -450,7 +450,7 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
     }
     let last: Value = serde_json::from_str(&v.volatile("kuma-last.json")).unwrap_or(Value::Null);
     doc.heading(2, "Monitoring & alerting");
-    doc.line("_Uptime Kuma's monitors and what feeds them. Anything that automates monitors must match these by name and push token and keep them. Push tokens are masked here; the full values are in the snapshot._");
+    doc.line("_Uptime Kuma's monitors and what feeds them. The monitors moi made carry the tag `moi` and are kept right by moi; the others are their owner's: match them by name and push token, and keep them. Push tokens are masked here; the full values are in the snapshot._");
     let feeder = |i: &Value| {
         if i["file"].is_string() {
             text(&i["file"]).to_string()
@@ -458,11 +458,13 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
             format!("container {}", text(&i["container"]))
         }
     };
-    // which moi check reports to which monitor
-    let owners: Vec<(String, String)> = crate::monitors::check_monitors(doc.config)
-        .into_iter()
-        .filter_map(|(check, monitor)| Some((monitor?, format!("moi check `{check}`"))))
-        .collect();
+    // moi feeds the push monitors it made: a check its own, the daemon the others
+    let fed_by_moi = |m: &Value| {
+        crate::monitors::owner_in_snapshot(m).map(|owner| match owner.strip_prefix("check:") {
+            Some(check) => format!("moi check `{check}`"),
+            None => format!("moi ({owner})"),
+        })
+    };
 
     if !monitors.is_empty() {
         let mut rows = Vec::new();
@@ -481,7 +483,7 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
                 .filter(|i| !text(&m["push_token"]).is_empty() && i["token"] == m["push_token"])
                 .map(|i| format!("{}{}", feeder(i), if i["stale_copy"] == true { " (stale copy)" } else { "" }))
                 .collect();
-            fed_by.extend(owners.iter().filter(|(monitor, _)| monitor == name).map(|(_, owner)| owner.clone()));
+            fed_by.extend(fed_by_moi(m).filter(|_| kind == "push"));
             fed_by.sort();
             fed_by.dedup();
             let live_feeders = fed_by.iter().filter(|f| !f.ends_with("(stale copy)")).count();

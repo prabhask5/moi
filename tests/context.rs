@@ -329,7 +329,10 @@ fn what_the_document_says_about_the_server() {
     assert!(moi.contains("| resources | 5m | Server Resources | moi-check-resources |"));
     assert!(moi.contains("- **Self-healing rules**: `traefik-homelab`, `traefik-config-guard`, `vpn-stack`."));
     let monitoring = section(&doc, "## Monitoring & alerting");
-    assert!(monitoring.contains("| Server Storage | push | push …0003 | 360 | yes |  | Email | /opt/scripts/storage-check.sh, moi check `storage` |"));
+    assert!(
+        monitoring
+            .contains("| Server Storage | push | push …0003 | 360 | yes |  | Email | /opt/scripts/storage-check.sh |")
+    );
     assert!(monitoring.contains("| devbox | ping | 10.143.9.20 | 60 | paused |"));
     assert!(
         monitoring

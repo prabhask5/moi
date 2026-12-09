@@ -163,10 +163,7 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config) -> Section {
 
     if !monitors.is_empty() {
         // moi's own monitors are fed by moi's daemon (and devbox's by devbox), which no captured file shows
-        let own = |m: &Value| {
-            m["description"].as_str().and_then(crate::monitors::owner_key).is_some()
-                && m["tags"].as_array().is_some_and(|tags| tags.iter().any(|t| t == crate::monitors::TAG))
-        };
+        let own = |m: &Value| crate::monitors::owner_in_snapshot(m).is_some();
         for m in monitors.iter().filter(|m| m["type"] == "push" && !own(m)) {
             let token = text(&m["push_token"]);
             if !pushes.iter().any(|i| i["stale_copy"] != true && text(&i["token"]) == token) {
@@ -216,8 +213,13 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config) -> Section {
             // a built-in check has its monitor whenever Uptime Kuma is configured
             None if !custom(&check) => {}
             None => s.review(format!("check **{check}** has no `monitor`: its result is only visible in `moi check`")),
-            Some(name) if !monitors.is_empty() && !monitors.iter().any(|m| m["name"] == name.as_str()) => {
-                s.review(format!("check **{check}** reports to monitor \"{name}\", which Uptime Kuma does not have yet (`moi monitors sync` creates it)"));
+            Some(name)
+                if !monitors.is_empty()
+                    && !monitors
+                        .iter()
+                        .any(|m| crate::monitors::owner_in_snapshot(m) == Some(&format!("check:{check}"))) =>
+            {
+                s.review(format!("check **{check}** reports to monitor \"{name}\", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)"));
             }
             Some(_) => {}
         }

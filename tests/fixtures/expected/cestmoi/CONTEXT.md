@@ -413,14 +413,14 @@ _Instance disks are declared fungible (devbox VM — rebuilt from github.com/pra
 _Pools, networks and profiles are in `/var/lib/moi/state/snapshot/incus/preseed.yaml` (restorable with `incus admin init --preseed`)._
 
 ## Monitoring & alerting
-_Uptime Kuma's monitors and what feeds them. Anything that automates monitors must match these by name and push token and keep them. Push tokens are masked here; the full values are in the snapshot._
+_Uptime Kuma's monitors and what feeds them. The monitors moi made carry the tag `moi` and are kept right by moi; the others are their owner's: match them by name and push token, and keep them. Push tokens are masked here; the full values are in the snapshot._
 Kuma database: `/opt/services/monitoring/uptime-kuma/data/kuma.db` — 21 monitors
 | Monitor | Type | Target | Every (s) | Active | Group | Notifications | Fed by | Last result |
 |---|---|---|---|---|---|---|---|---|
-| Server Resources | push | push …ok01 | 360 | yes |  | Email | /opt/scripts/resource-check.sh, moi check `resources` | up: CPU 4% \| Mem 41% \| Swap 2% \| Temp 48C \| Load 0.42 |
-| Server Internal Services | push | push …k002 | 360 | yes |  | Email | /opt/scripts/service-check.sh, moi check `services` | up: OK |
-| Server Storage | push | push …0003 | 360 | yes |  | Email | /opt/scripts/storage-check.sh, moi check `storage` | up: / 31% \| /mnt/storage 19% \| nvme0n1 34C 3% worn \| sda 31C |
-| Server Backup | push | push …0004 | 90000 | yes |  | Email | /opt/scripts/backup.sh, moi check `backup` | up: [object Object] |
+| Server Resources | push | push …ok01 | 360 | yes |  | Email | /opt/scripts/resource-check.sh | up: CPU 4% \| Mem 41% \| Swap 2% \| Temp 48C \| Load 0.42 |
+| Server Internal Services | push | push …k002 | 360 | yes |  | Email | /opt/scripts/service-check.sh | up: OK |
+| Server Storage | push | push …0003 | 360 | yes |  | Email | /opt/scripts/storage-check.sh | up: / 31% \| /mnt/storage 19% \| nvme0n1 34C 3% worn \| sda 31C |
+| Server Backup | push | push …0004 | 90000 | yes |  | Email | /opt/scripts/backup.sh | up: [object Object] |
 | Cloudflare DDNS | push | push …sh01 | 600 | yes |  | Email | /opt/services/ddns/.env, container ddns | up: OK |
 | Notes | http | https://notes.example.com/ | 60 | yes |  | Email |  | up: 200 - OK |
 | Books | http | https://books.example.com/ | 60 | yes |  | Email |  | up: 200 - OK |
@@ -755,6 +755,10 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 ### Monitoring integrity
 - review `/opt/scripts/backup.sh.bak` is a stale copy holding a token no monitor has (…pTok): delete it
 - review monitor **Server Backup** last received a malformed message (`[object Object]`): whatever feeds it sends an object, not text
+- review check **resources** reports to monitor "Server Resources", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
+- review check **storage** reports to monitor "Server Storage", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
+- review check **services** reports to monitor "Server Internal Services", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
+- review check **backup** reports to monitor "Server Backup", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
 
 ## Recent changes (newest first)
 ```

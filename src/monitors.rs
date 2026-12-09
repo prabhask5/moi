@@ -74,6 +74,13 @@ const NAMES: [(&str, &str); 13] = [
     ("service:dokploy-postgres", "Dokploy Postgres"),
 ];
 
+/// The owner key of a monitor as the snapshot describes it (`monitoring/kuma-monitors.json`), when it
+/// is moi's: the tag, the description, and no `manual`.
+pub fn owner_in_snapshot(monitor: &serde_json::Value) -> Option<&str> {
+    let tagged = |tag: &str| monitor["tags"].as_array().is_some_and(|tags| tags.iter().any(|t| t == tag));
+    monitor["description"].as_str().and_then(owner_key).filter(|_| tagged(TAG) && !tagged(MANUAL_TAG))
+}
+
 /// The name of the monitor of this owner key, when it is one moi names.
 pub fn fixed_name(owner: &str) -> Option<&'static str> {
     NAMES.iter().find(|(key, _)| *key == owner).map(|(_, name)| *name)
