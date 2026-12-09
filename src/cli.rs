@@ -2174,7 +2174,12 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         }
     }
     // what needs the service: the screen at login, and at the very end the cleanup
-    if init::binary(host.as_ref()).is_ok() {
+    if let Ok(binary) = init::binary(host.as_ref()) {
+        // a screen at login that is there is kept as it is, with this binary, without a question: an
+        // update of the system may have brought its own text back
+        if crate::screen::login::installed(host.as_ref()) {
+            crate::screen::login::install(host.as_ref(), binary)?;
+        }
         run(&mut session, groups::Stage::Running)?;
     }
     let open = std::mem::take(&mut session.open);
