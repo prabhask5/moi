@@ -107,6 +107,19 @@ fn every_entry_is_well_formed() {
             assert!(path(public) && *public != "/", "{name}: public {public:?}");
         }
         assert_eq!(app.public.iter().collect::<BTreeSet<_>>().len(), app.public.len(), "{name}");
+        for blocked in app.blocked {
+            assert!(path(blocked) && *blocked != "/", "{name}: blocked {blocked:?}");
+            // a path cannot be open to other programs and refused at once
+            assert!(!app.public.iter().any(|p| p.starts_with(blocked) || blocked.starts_with(p)), "{name}: {blocked}");
+        }
+        if let Some(front) = app.front {
+            for image in front.images {
+                assert_eq!(apps::repository(image), *image, "{name}: {image}");
+            }
+            assert!(front.port != 0 && path(front.health), "{name}: {front:?}");
+            // a gateway carries the app's name, so the app has a short one
+            assert!(app.lan.is_some(), "{name}: a gateway without a name for it");
+        }
         // what `moi init` writes for it is a probe the configuration takes
         let probe = format!("{}{}", app.port, app.health);
         assert!(!probe.contains('"') && !probe.contains('\\'), "{name}: {probe}");
@@ -251,4 +264,17 @@ fn an_app_that_answers_to_certain_names_only_is_asked_under_one_of_them() {
     assert_eq!(homepage.host_in(&json!(["HOMEPAGE_ALLOWED_HOSTS_OLD=x"]), 3000), Some("localhost:3000".to_string()));
     // every other app answers under its address
     assert_eq!(apps::lookup("jellyfin/jellyfin").unwrap().host_in(&json!(["HOMEPAGE_ALLOWED_HOSTS=x"]), 8096), None);
+}
+
+#[test]
+fn a_gateway_is_its_apps_only_next_to_the_apps_page() {
+    // Supabase's Kong, in the project that holds the dashboard
+    let (app, front) = apps::fronted("kong:2.8.1", ["supabase/postgres:15", "supabase/studio:2025.06.30"]).unwrap();
+    assert_eq!((app.name, app.lan, front.port), ("Supabase", Some("supabase"), 8000));
+    assert!(apps::fronted("envoyproxy/envoy:v1.36.2", ["supabase/studio:2026.11.03"]).is_some());
+    // anybody else's Kong is a container like any other
+    assert!(apps::fronted("kong:3.9", ["postgres:17", "kong:3.9"]).is_none());
+    assert!(apps::fronted("kong:3.9", []).is_none());
+    // and the dashboard's own image is no gateway
+    assert!(apps::fronted("supabase/studio", ["supabase/studio"]).is_none());
 }

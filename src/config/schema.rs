@@ -36,6 +36,7 @@ pub struct Config {
     pub backup: Backup,
     pub restore: Restore,
     pub cloudflare: Cloudflare,
+    pub routes: Routes,
     pub ssh: Ssh,
     pub devbox: Devbox,
     pub monitors: Monitors,
@@ -59,6 +60,7 @@ impl Config {
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
+            routes: Routes::read(root.table(cx, "routes"), cx),
             ssh: Ssh::read(root.table(cx, "ssh"), cx),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             monitors,
@@ -1264,6 +1266,55 @@ impl Cloudflare {
                     _ => Err("must be address:port, like 127.0.0.1:20241".to_string()),
                 })
                 .unwrap_or_else(|| TUNNEL_METRICS.to_string()),
+        };
+        t.finish(cx);
+        this
+    }
+}
+
+/// The names of the server's apps (ARCHITECTURE.md § Routes): written by `moi init` and by the first
+/// command that needs the login of Nginx Proxy Manager.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Routes {
+    /// What names on the LAN end in: `home` gives `jellyfin.home`.
+    pub ending: String,
+    /// The user of Nginx Proxy Manager moi writes its routes as, where that is the proxy.
+    pub npm_user: Option<String>,
+    pub npm_password: Option<Secret>,
+}
+
+/// The ending of LAN names unless `[routes] ending` says another.
+pub const HOME: &str = "home";
+
+/// Whether a text can be the last part of the names on the LAN: one label, not a public ending moi
+/// knows to be somebody's.
+pub fn lan_ending(s: &str) -> Result<(), String> {
+    let label =
+        !s.is_empty() && s.len() <= 63 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !label || s.starts_with('-') || s.ends_with('-') {
+        return Err(
+            "must be one word of lower case letters, digits and hyphens, like home, lan or internal".to_string()
+        );
+    }
+    if matches!(s, "com" | "net" | "org" | "io" | "dev" | "app" | "local") {
+        return Err(format!(
+            "`{s}` is not for names at home: {}",
+            if s == "local" {
+                "it belongs to mDNS, which answers before a DNS server is asked"
+            } else {
+                "it is an ending of the public internet"
+            }
+        ));
+    }
+    Ok(())
+}
+
+impl Routes {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let this = Self {
+            ending: t.checked(cx, "ending", lan_ending).unwrap_or_else(|| HOME.to_string()),
+            npm_user: t.string_opt(cx, "npm_user"),
+            npm_password: t.secret(cx, "npm_password", true),
         };
         t.finish(cx);
         this

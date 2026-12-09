@@ -24,6 +24,10 @@ use crate::net::Client;
 /// application answers with it, and neither proxy does by itself.
 pub const PROBE_STATUS: u16 = 418;
 
+/// The precedence of a route of moi's that answers in place of somebody else's: above a rule's
+/// length, which is what Traefik gives a router that names none, and below the parts of a route.
+const OVER: u32 = 50_000;
+
 /// The start of the line that records one of moi's routes, in Traefik's file and in an entry of Nginx
 /// Proxy Manager: the mark by which moi knows its own.
 const RECORD: &str = "# moi route ";
@@ -204,6 +208,17 @@ pub trait Proxy: std::fmt::Debug {
 
     /// Take moi's route for a name away. Nothing changes when there was none.
     fn remove(&self, host: &str) -> Result<Applied>;
+
+    /// [`Proxy::put`] for a name somebody else's route answers, after the owner said that moi's shall
+    /// answer instead. Where the proxy holds one entry per name, the other entry is deleted and what it
+    /// was is written into `keep` first; where two routes can stand on one name, moi's is given the
+    /// precedence and the other is left where it is, unanswered. Never called without that yes.
+    fn put_over(&self, route: &Route, keep: &std::path::Path) -> Result<Applied>;
+}
+
+/// Where this machine reaches a proxy's HTTPS port: what a tunnel's connector on the host is sent to.
+pub fn https_door(docker: &Docker, found: &Found) -> Option<(String, u16)> {
+    published(&docker.container(&found.container).ok()?, 443)
 }
 
 /// The proxies that run here, and whether moi can write to each.
@@ -308,6 +323,9 @@ struct Entry {
     route: Route,
     /// A container's name or an address of the host; empty for a redirect.
     at: String,
+    /// The owner let it answer in place of somebody else's route for the name ([`Proxy::put_over`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    over: bool,
 }
 
 impl Entry {

@@ -201,7 +201,7 @@ fn yes(host: &dyn Host, question: &str) -> bool {
 }
 
 /// The steps a fresh account needs at Cloudflare before Access can be used, with the values to type.
-fn organisation_steps(server: &str) -> String {
+pub(crate) fn organisation_steps(server: &str) -> String {
     format!(
         "This Cloudflare account has no Zero Trust organisation yet, and Access (the sign-in in front of the name) needs one. It is free and takes a minute:\n  1. Open https://one.dash.cloudflare.com/ and choose your account.\n  2. Team name: any name, for example `{server}` (it becomes {server}.cloudflareaccess.com, the address of the sign-in page).\n  3. Plan: Free ($0, up to 50 users).\n  4. Cloudflare asks for a payment method there even for the Free plan; nothing is charged for what moi uses.\n"
     )
@@ -753,7 +753,7 @@ pub fn load(host: &dyn Host, archive: &Path) -> Option<Record> {
     serde_json::from_slice(&host.read(&archive.join("record.json")).ok()?).ok()
 }
 
-fn gone(done: Result<(), ApiError>) -> Result<(), String> {
+pub(crate) fn gone(done: Result<(), ApiError>) -> Result<(), String> {
     match done {
         Ok(()) | Err(ApiError::NotFound) => Ok(()),
         Err(e) => Err(e.to_string()),
@@ -1086,13 +1086,13 @@ pub fn confirm(cx: &Cx<'_>) -> Result<String, Error> {
 }
 
 /// Words for what is done, or with a dry run would be.
-struct Saying {
-    dry_run: bool,
-    said: Vec<String>,
+pub(crate) struct Saying {
+    pub(crate) dry_run: bool,
+    pub(crate) said: Vec<String>,
 }
 
 impl Saying {
-    fn act(&mut self, what: String, doing: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    pub(crate) fn act(&mut self, what: String, doing: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         if self.dry_run {
             self.said.push(format!("would {what}"));
             return Ok(());
@@ -1147,6 +1147,20 @@ fn remove_route(
     if !dry_run {
         pieces.save(cx.db);
     }
+    leave_tunnel(cx, account, pieces, say)
+}
+
+/// With the tunnel's last name the tunnel goes, and with it its connector, the secret, the program
+/// and the policies. Nothing happens while a name is left.
+pub(crate) fn leave_tunnel(
+    cx: &Cx<'_>,
+    account: &Account<'_>,
+    pieces: &mut Pieces,
+    say: &mut Saying,
+) -> Result<(), String> {
+    let host = cx.host.as_ref();
+    let api = account.api;
+    let dry_run = say.dry_run;
     if !pieces.routes.is_empty() {
         return Ok(());
     }
@@ -1168,6 +1182,11 @@ fn remove_route(
     }
     if let Some(id) = pieces.only_me.clone() {
         say.act(format!("delete the policy \"{}\"", pieces::ONLY_ME), || {
+            gone(api.delete_access(account.id, "policies", &id))
+        })?;
+    }
+    if let Some(id) = pieces.public_api.clone() {
+        say.act(format!("delete the policy \"{}\"", pieces::PUBLIC_API), || {
             gone(api.delete_access(account.id, "policies", &id))
         })?;
     }

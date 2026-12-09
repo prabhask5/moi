@@ -1,0 +1,619 @@
+//! Names on the LAN: every container with a web page answers at `<name>.<ending>`, over plain HTTP,
+//! through the proxy. [`look`] says which container gets which name and why another gets none;
+//! [`keep`] writes the routes, takes away those whose container is gone, and looks after the public
+//! ones as well (ARCHITECTURE.md § Routes, Names on the LAN).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::{Book, Cx, Entry, Missing, Opened, Who, label, unix};
+use crate::apps::{self, App};
+use crate::docker::Docker;
+use crate::host::Host;
+use crate::net::Client;
+use crate::proxy::{self, Kind, Owner, To};
+
+/// How long a container must have been seen missing before its name goes.
+pub const GONE: i64 = 600;
+/// The most one look adds to that time: the time between two looks of the daemon, and a minute.
+const CREDIT: i64 = 360;
+/// How long a port gets to answer when moi looks for a page on it.
+const ANSWER: Duration = Duration::from_secs(2);
+
+/// One container, as `moi route list` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub container: String,
+    /// The name it has or would have.
+    pub name: Option<String>,
+    pub to: Option<To>,
+    pub app: Option<&'static App>,
+    /// Why it gets no name.
+    pub why_not: Option<String>,
+    /// Nothing the owner would look for in a list: a database, a stopped container, the proxy.
+    pub quiet: bool,
+    /// The network to connect it to first: the owner switched a hidden container on.
+    pub connect: Option<String>,
+    /// The path that says whether what answers is well, where the table knows one.
+    pub health: Option<&'static str>,
+}
+
+fn name_of(container: &Value) -> String {
+    container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
+}
+
+fn text<'a>(container: &'a Value, path: &[&str]) -> &'a str {
+    path.iter().fold(container, |v, key| &v[*key]).as_str().unwrap_or_default()
+}
+
+fn on_host_network(container: &Value) -> bool {
+    text(container, &["HostConfig", "NetworkMode"]) == "host"
+}
+
+/// Where a port of a container is published on the host, on every address of it.
+fn published(container: &Value, port: u16) -> Option<u16> {
+    let key = format!("{port}/tcp");
+    [&container["NetworkSettings"]["Ports"][&key], &container["HostConfig"]["PortBindings"][&key]]
+        .iter()
+        .flat_map(|b| b.as_array().into_iter().flatten())
+        .filter(|b| matches!(b["HostIp"].as_str().unwrap_or_default(), "" | "0.0.0.0" | "::"))
+        .find_map(|b| b["HostPort"].as_str()?.parse().ok())
+}
+
+fn publishes_anything(container: &Value) -> bool {
+    let bound = |ports: &Value| {
+        ports.as_object().is_some_and(|p| p.values().any(|b| b.as_array().is_some_and(|b| !b.is_empty())))
+    };
+    on_host_network(container)
+        || bound(&container["NetworkSettings"]["Ports"])
+        || bound(&container["HostConfig"]["PortBindings"])
+}
+
+/// The ports a container says it listens on, in order.
+fn exposed(container: &Value) -> Vec<u16> {
+    let mut ports: Vec<u16> = [&container["Config"]["ExposedPorts"], &container["NetworkSettings"]["Ports"]]
+        .iter()
+        .flat_map(|p| p.as_object().into_iter().flatten())
+        .filter_map(|(key, _)| key.strip_suffix("/tcp")?.parse().ok())
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
+fn address(container: &Value) -> Option<String> {
+    if on_host_network(container) {
+        return Some("127.0.0.1".to_string());
+    }
+    container["NetworkSettings"]["Networks"]
+        .as_object()?
+        .values()
+        .find_map(|n| n["IPAddress"].as_str().filter(|ip| !ip.is_empty()).map(str::to_string))
+}
+
+/// Whether a port answers a browser under the name it would get: a page, a redirect to one, or a
+/// sign-in prompt.
+fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -> bool {
+    let client = Client::new(Arc::clone(host)).with_timeout(ANSWER);
+    let Ok(answer) = client.send_as("GET", &format!("http://{address}:{port}/"), Some(name), &[], None) else {
+        return false;
+    };
+    let html = answer.header("content-type").is_some_and(|t| t.starts_with("text/html")) || {
+        let start = String::from_utf8_lossy(&answer.body[..answer.body.len().min(64)]).trim_start().to_lowercase();
+        start.starts_with("<!doctype html") || start.starts_with("<html")
+    };
+    match answer.status {
+        200..=299 => html,
+        300..=399 => answer.header("location").is_some(),
+        401 => answer.header("www-authenticate").is_some(),
+        _ => false,
+    }
+}
+
+/// The container whose network one lives in: itself, or the one its `container:<id>` names.
+fn home_of<'a>(containers: &'a [Value], c: &'a Value) -> Option<&'a Value> {
+    let Some(id) = text(c, &["HostConfig", "NetworkMode"]).strip_prefix("container:") else { return Some(c) };
+    containers.iter().find(|o| text(o, &["Id"]).starts_with(id) || name_of(o) == id)
+}
+
+/// What a look at the containers found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Looked {
+    pub seen: Vec<Seen>,
+    /// Every container Docker has, and whether it runs.
+    pub containers: Vec<(String, bool)>,
+}
+
+/// Which container gets which name on the LAN, and why another gets none. `Err`: Docker did not
+/// answer, and nothing can be said. Nothing is changed but what the book remembers of the ports asked.
+pub fn look(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>) -> Result<Vec<Seen>, String> {
+    looked(cx, docker, book, opened).map(|l| l.seen)
+}
+
+fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>) -> Result<Looked, String> {
+    let host = cx.host;
+    let ending = super::ending(&cx.loaded.config);
+    let mut containers = docker.containers_inspect().map_err(|e| format!("Docker does not answer: {e}"))?;
+    containers.sort_by_key(name_of);
+    let proxies: Vec<String> = proxy::find(host, docker).into_iter().map(|f| f.container).collect();
+    let proxy = opened.and_then(|o| containers.iter().find(|c| name_of(c) == o.found.container));
+    let taken = opened.and_then(|o| o.proxy.list().ok()).unwrap_or_default();
+    let project = |c: &Value| text(c, &["Config", "Labels", "com.docker.compose.project"]).to_string();
+    let image = |c: &Value| text(c, &["Config", "Image"]).to_string();
+    let running = |c: &Value| c["State"]["Running"] == true || text(c, &["State", "Status"]) == "running";
+    let images_of = |name: &str| -> Vec<String> {
+        if name.is_empty() {
+            return Vec::new();
+        }
+        containers.iter().filter(|c| project(c) == name && running(c)).map(&image).collect()
+    };
+    // whose network a container lives in: itself, or the one named by `container:<id>`
+    let lives_in = |c| home_of(&containers, c);
+    let found = |c: &Value| {
+        let others = images_of(&project(c));
+        let front = apps::fronted(&image(c), others.iter().map(String::as_str));
+        (front, apps::lookup(&image(c)))
+    };
+    // the ports each container says are its own: by the owner's word, the table, or its image
+    let claims = |c: &Value| -> Vec<u16> {
+        if let Some(port) = book.ports.get(&name_of(c)) {
+            return vec![*port];
+        }
+        match found(c) {
+            (Some((_, front)), _) => vec![front.port],
+            (None, Some(app)) => vec![app.port_in(&c["Config"]["Env"])],
+            (None, None) => exposed(c),
+        }
+    };
+    let mut seen: Vec<Seen> = Vec::new();
+    let mut asked: BTreeMap<String, Option<u16>> = BTreeMap::new();
+    for c in &containers {
+        let container = name_of(c);
+        let mut one = Seen {
+            container: container.clone(),
+            name: None,
+            to: None,
+            app: None,
+            why_not: None,
+            quiet: false,
+            connect: None,
+            health: None,
+        };
+        let no = |mut one: Seen, quiet: bool, why: String| {
+            one.quiet = quiet;
+            one.why_not = Some(why);
+            one
+        };
+        if !running(c) {
+            seen.push(no(one, true, "it is not running".to_string()));
+            continue;
+        }
+        if proxies.contains(&container) {
+            seen.push(no(one, true, "it is the reverse proxy".to_string()));
+            continue;
+        }
+        let (front, app) = found(c);
+        one.app = front.map(|(app, _)| app).or(app);
+        one.health = front.map(|(_, front)| front.health).or(app.map(|app| app.health));
+        // the page of an app with a gateway of its own is reached through the gateway
+        if let (None, Some(app)) = (front, app)
+            && let Some(gate) = app.front
+            && let Some(gateway) = containers.iter().find(|o| {
+                project(o) == project(c) && !project(c).is_empty() && gate.images.contains(&apps::repository(&image(o)))
+            })
+        {
+            seen.push(no(one, true, format!("{} is reached through its gateway {}", app.name, name_of(gateway))));
+            continue;
+        }
+        let short = book
+            .labels
+            .get(&container)
+            .cloned()
+            .or_else(|| one.app.and_then(|app| app.lan).map(str::to_string))
+            .unwrap_or_else(|| label(&container));
+        if short.is_empty() {
+            seen.push(no(one, true, "its name has no letter a host name could hold".to_string()));
+            continue;
+        }
+        let name = format!("{short}.{ending}");
+        one.name = Some(name.clone());
+        if book.off.contains(&container) {
+            seen.push(no(one, false, format!("switched off (`moi route edit {name} --on`)")));
+            continue;
+        }
+        let Some(home) = lives_in(c) else {
+            seen.push(no(one, false, "the container whose network it lives in is gone".to_string()));
+            continue;
+        };
+        // several containers in one network: a port belongs to the one that says it is its own, and
+        // to nobody when two say so
+        let together: Vec<&Value> =
+            containers.iter().filter(|o| running(o) && lives_in(o).is_some_and(|h| h["Id"] == home["Id"])).collect();
+        let mine = claims(c);
+        let contested: Vec<(u16, String)> = mine
+            .iter()
+            .filter_map(|port| {
+                let other = together.iter().find(|o| o["Id"] != c["Id"] && claims(o).contains(port))?;
+                Some((*port, name_of(other)))
+            })
+            .collect();
+        let free: Vec<u16> = mine.iter().copied().filter(|p| !contested.iter().any(|(c, _)| c == p)).collect();
+        if let (true, Some((port, other))) = (free.is_empty(), contested.first()) {
+            seen.push(no(
+                one,
+                false,
+                format!(
+                    "it shares the network of {} with {other}, and both say port {port} is theirs: `moi route edit {name} --port <port>` says which is its own",
+                    name_of(home)
+                ),
+            ));
+            continue;
+        }
+        // nothing published and on a network of its own only: its author hid it
+        let shared = proxy.and_then(|p| docker.shared_network(p, home).ok().flatten());
+        let swarm = !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty();
+        let hidden = proxy.is_some() && shared.is_none() && !publishes_anything(home) && !swarm;
+        if hidden && !book.on.contains(&container) {
+            let known = one.app.is_some();
+            seen.push(no(
+                one,
+                !known,
+                format!(
+                    "it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit {name} --on` gives it the name and connects it to the proxy's network)"
+                ),
+            ));
+            continue;
+        }
+        // the port of its page: said, known, or found by asking
+        let known = book.ports.contains_key(&container) || one.app.is_some();
+        let port = if known {
+            free.first().copied()
+        } else {
+            let key = format!("{}@{}", text(c, &["Id"]), text(c, &["State", "StartedAt"]));
+            let found = match book.pages.get(&key) {
+                Some(found) => *found,
+                None => address(home).and_then(|at| free.iter().copied().find(|port| page(host, &at, *port, &name))),
+            };
+            asked.insert(key, found);
+            found
+        };
+        let Some(port) = port else {
+            seen.push(no(one, true, "no web page was found on its ports".to_string()));
+            continue;
+        };
+        // how the proxy reaches it
+        let target = name_of(home);
+        let Some(proxy) = proxy else {
+            // no proxy to write into: the list still says what the name would be
+            one.to = Some(To::Container { name: target, port });
+            seen.push(one);
+            continue;
+        };
+        let proxy_name = name_of(proxy);
+        if on_host_network(home) {
+            one.to = Some(To::Host { port });
+        } else if swarm || on_host_network(proxy) {
+            match published(home, port) {
+                Some(port) => one.to = Some(To::Host { port }),
+                None if swarm => {
+                    seen.push(no(one, false, "it is a swarm service's container, whose name changes with every update, and its port is not published on the server".to_string()));
+                    continue;
+                }
+                None => {
+                    seen.push(no(one, false, format!("{proxy_name} runs on the server's own network, where a container's name means nothing, and port {port} of {target} is not published on the server")));
+                    continue;
+                }
+            }
+        } else if shared.is_some() {
+            one.to = Some(To::Container { name: target, port });
+        } else if hidden {
+            // switched on by the owner: the proxy's network, the first by name that has names
+            let networks = docker.networks().unwrap_or_default();
+            let mut names: Vec<String> = proxy["NetworkSettings"]["Networks"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(n, _)| n.clone())
+                .filter(|n| !matches!(n.as_str(), "bridge" | "docker_gwbridge"))
+                .filter(|n| networks.iter().any(|net| net["Name"] == n.as_str() && net["Driver"] == "bridge"))
+                .collect();
+            names.sort();
+            match names.into_iter().next() {
+                Some(network) => {
+                    one.connect = Some(network);
+                    one.to = Some(To::Container { name: target, port });
+                }
+                None => {
+                    seen.push(no(
+                        one,
+                        false,
+                        format!("{proxy_name} is on no bridge network of its own that {target} could be connected to"),
+                    ));
+                    continue;
+                }
+            }
+        } else {
+            seen.push(no(
+                one,
+                false,
+                format!("{proxy_name} and {target} share no network, so the proxy cannot reach it"),
+            ));
+            continue;
+        }
+        // somebody else's route answers for the name already
+        let key = format!("lan:{container}");
+        if let Some(other) = taken.iter().find(|n| n.host == name && n.owner != Owner::Moi(key.clone())) {
+            let whose = match &other.owner {
+                Owner::Moi(key) => format!("moi's route {key}"),
+                Owner::Dokploy(app) => format!("Dokploy's application {app}"),
+                Owner::Other => "a route moi did not make".to_string(),
+            };
+            seen.push(no(one, false, format!("{name} is answered already by {whose} ({})", other.source)));
+            continue;
+        }
+        if let Some(first) = seen.iter().find(|s| s.name.as_deref() == Some(&name) && s.why_not.is_none()) {
+            let why = format!(
+                "{name} is the name of {} already: `moi route edit` gives one of them another",
+                first.container
+            );
+            seen.push(no(one, false, why));
+            continue;
+        }
+        seen.push(one);
+    }
+    // what was asked stays asked while the container is the same one
+    book.pages = asked;
+    Ok(Looked { seen, containers: containers.iter().map(|c| (name_of(c), running(c))).collect() })
+}
+
+/// What a [`keep`] did and found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    /// Files of Traefik's that stopped every reload and were put right.
+    pub repaired: Vec<String>,
+    pub problems: Vec<String>,
+    /// Names in force, at home and public.
+    pub names: usize,
+    /// Why nothing could be done at all.
+    pub stopped: Option<String>,
+}
+
+impl Kept {
+    pub fn summary(&self) -> String {
+        let mut parts = vec![format!("{} names", self.names)];
+        for (what, list) in [("added", &self.added), ("removed", &self.removed), ("repaired", &self.repaired)] {
+            if !list.is_empty() {
+                parts.push(format!("{what} {}", list.join(", ")));
+            }
+        }
+        if let Some(first) = self.problems.first() {
+            parts
+                .push(format!("{first}{}", if self.problems.len() > 1 { " (and more: `moi route list`)" } else { "" }));
+        }
+        parts.join("; ")
+    }
+}
+
+/// Put every name right: the LAN names of the containers that are there, none for those that are
+/// gone for ten minutes, and moi's public routes as the book has them. `ask`: a person is there to
+/// give a missing login. What it found is in the book, for the list and the screen.
+pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
+    let host = cx.host;
+    let now = unix(host.as_ref());
+    let mut book = Book::load(cx.db);
+    let mut kept = Kept::default();
+    let opened = match super::open(cx, docker, ask) {
+        Ok(opened) => opened,
+        Err(why) => {
+            // nothing to write into: only said where somebody would miss it
+            let wanted = !book.names.is_empty() || !proxy::find(host, docker).is_empty();
+            book.stopped = wanted.then(|| why.clone());
+            book.looked = now;
+            book.save(cx.db);
+            kept.stopped = Some(why);
+            return kept;
+        }
+    };
+    book.stopped = None;
+    let looked = match looked(cx, docker, &mut book, Some(&opened)) {
+        Ok(looked) => looked,
+        Err(why) => {
+            // an error is not "gone": nothing is counted and nothing removed
+            kept.stopped = Some(why);
+            return kept;
+        }
+    };
+    // Dokploy's empty sections stop every reload of Traefik, and with it every route written below
+    if opened.found.kind == Kind::Traefik {
+        let keep = cx.state.archive().join("routes").join(format!("{now}-traefik"));
+        for broken in proxy::traefik::broken(host.as_ref(), docker) {
+            let file = broken.file.display().to_string();
+            match proxy::traefik::repair(host.as_ref(), &broken.file, &keep) {
+                Ok(true) => kept.repaired.push(format!("{file} ({}; as it was: {})", broken.error, keep.display())),
+                Ok(false) => kept.problems.push(format!(
+                    "{file} stops Traefik's reloads ({}) and cannot be put right without changing what it means",
+                    broken.error
+                )),
+                Err(e) => kept.problems.push(format!("{file} stops Traefik's reloads ({}): {e}", broken.error)),
+            }
+        }
+    }
+    let mut wanted: Vec<String> = Vec::new();
+    for one in looked.seen.iter().filter(|s| s.why_not.is_none()) {
+        let (Some(name), Some(to)) = (&one.name, &one.to) else { continue };
+        if let Some(network) = &one.connect
+            && let Err(e) = docker.network_connect(network, &one.container)
+        {
+            kept.problems.push(format!("{name}: {} cannot be connected to {network}: {e}", one.container));
+            continue;
+        }
+        let entry = Entry {
+            name: name.clone(),
+            public: false,
+            container: one.container.clone(),
+            to: to.clone(),
+            app: one.app.map_or_else(|| one.container.clone(), |app| app.name.to_string()),
+            who: Who::Anyone,
+            health: one.health.unwrap_or_default().to_string(),
+            open: Vec::new(),
+            blocked: Vec::new(),
+            only: Vec::new(),
+            keyword: None,
+            over: false,
+            problem: None,
+        };
+        wanted.push(name.clone());
+        let new = book.entry(name).is_none();
+        let problem = match opened.proxy.put(&entry.route()) {
+            Ok(applied) => {
+                if new {
+                    kept.added.push(name.clone());
+                    book.note(now, name, true);
+                }
+                (!applied.in_force)
+                    .then(|| applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into()))
+            }
+            Err(e) => Some(e.to_string()),
+        };
+        if let Some(why) = &problem {
+            kept.problems.push(format!("{name}: {why}"));
+        } else {
+            kept.names += 1;
+        }
+        if !new || problem.is_none() {
+            book.put(Entry { problem, ..entry });
+        }
+    }
+    // moi's LAN routes nobody wants any more: at once when the container is there (switched off,
+    // renamed, hidden again), after ten minutes of seeing it missing when it is gone
+    let boot = crate::daemon::boot_id(host.as_ref()).unwrap_or_default();
+    let mine: Vec<(String, String)> = opened
+        .proxy
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|n| match n.owner {
+            Owner::Moi(key) => key.strip_prefix("lan:").map(|c| (n.host, c.to_string())),
+            _ => None,
+        })
+        .collect();
+    let mut still_missing: BTreeMap<String, Missing> = BTreeMap::new();
+    for (name, container) in mine.iter().filter(|(name, _)| !wanted.contains(name)) {
+        let there = looked.containers.iter().find(|(c, _)| c == container);
+        // a container that is stopped is not gone: its name waits for it
+        if matches!(there, Some((_, false))) {
+            kept.names += 1;
+            continue;
+        }
+        if there.is_none() {
+            let before = book.missing.get(container).filter(|m| m.boot == boot);
+            let seconds = before.map_or(0, |m| m.seconds + (now - m.last).clamp(0, CREDIT));
+            if seconds < GONE {
+                still_missing.insert(container.clone(), Missing { boot: boot.clone(), seconds, last: now });
+                kept.names += 1;
+                continue;
+            }
+        }
+        match opened.proxy.remove(name) {
+            Ok(_) => {
+                book.take(name);
+                book.note(now, name, false);
+                kept.removed.push(name.clone());
+            }
+            Err(e) => kept.problems.push(format!("{name}: its route cannot be taken away: {e}")),
+        }
+    }
+    book.missing = still_missing;
+    // a name the book has and the proxy no longer does (its file was deleted, the proxy is another)
+    let lost: Vec<String> = book
+        .names
+        .iter()
+        .filter(|e| !e.public && !wanted.contains(&e.name) && !mine.iter().any(|(name, _)| *name == e.name))
+        .map(|e| e.name.clone())
+        .collect();
+    for name in lost {
+        book.take(&name);
+    }
+    // the public names: the route in the proxy only; what is at Cloudflare has its own daily look
+    for mut entry in book.names.clone().into_iter().filter(|e| e.public) {
+        entry.problem = match opened.proxy.put(&entry.route()) {
+            Ok(applied) if applied.in_force => None,
+            Ok(applied) => Some(applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into())),
+            Err(e) => Some(e.to_string()),
+        };
+        match &entry.problem {
+            Some(why) => kept.problems.push(format!("{}: {why}", entry.name)),
+            None => kept.names += 1,
+        }
+        book.put(entry);
+    }
+    book.looked = now;
+    book.save(cx.db);
+    kept
+}
+
+/// What the owner changes about a name on the LAN.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Change {
+    /// The first part of the name.
+    pub label: Option<String>,
+    pub port: Option<u16>,
+    /// Switched on or off.
+    pub on: Option<bool>,
+}
+
+/// Write a change into the book: the next [`keep`] carries it out. `name` is the name, its first
+/// part, or the container. Returns the container and what was noted.
+pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Result<(String, Vec<String>), String> {
+    let mut book = Book::load(cx.db);
+    let opened = super::open(cx, docker, true).ok();
+    let seen = look(cx, docker, &mut book, opened.as_ref())?;
+    let one = seen
+        .iter()
+        .find(|s| {
+            s.container == name
+                || s.name.as_deref() == Some(name)
+                || s.name.as_deref().and_then(|n| n.split('.').next()) == Some(name)
+        })
+        .ok_or_else(|| format!("no container has the name {name} (`moi route list --all` shows every one)"))?;
+    let container = one.container.clone();
+    let mut said = Vec::new();
+    if let Some(new) = &change.label {
+        let new = new.trim().to_lowercase();
+        let new = new.strip_suffix(&format!(".{}", super::ending(&cx.loaded.config))).unwrap_or(&new).to_string();
+        if new.is_empty() || label(&new) != new {
+            return Err(format!("`{new}` cannot be the first part of a name: lower case letters, digits and hyphens"));
+        }
+        said.push(format!("{container} is {new}.{} from now on", super::ending(&cx.loaded.config)));
+        book.labels.insert(container.clone(), new);
+    }
+    if let Some(port) = change.port {
+        said.push(format!("the page of {container} is on port {port}"));
+        book.ports.insert(container.clone(), port);
+    }
+    match change.on {
+        Some(false) => {
+            book.on.retain(|c| *c != container);
+            if !book.off.contains(&container) {
+                book.off.push(container.clone());
+            }
+            said.push(format!("{container} has no name on the LAN any more"));
+        }
+        Some(true) => {
+            book.off.retain(|c| *c != container);
+            // a container its author kept to itself: the owner's word connects it
+            if !book.on.contains(&container) {
+                book.on.push(container.clone());
+            }
+            said.push(format!("{container} gets its name on the LAN"));
+        }
+        None => {}
+    }
+    book.save(cx.db);
+    Ok((container, said))
+}

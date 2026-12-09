@@ -259,6 +259,26 @@ impl super::Proxy for Npm {
         Ok(names)
     }
 
+    fn put_over(&self, route: &Route, keep: &std::path::Path) -> Result<Applied> {
+        route.check()?;
+        let kinds =
+            [("proxy-hosts", "proxy host"), ("redirection-hosts", "redirection host"), ("dead-hosts", "404 host")];
+        for (path, kind) in kinds {
+            for entry in self.rows(&format!("/nginx/{path}"))? {
+                if !domains(&entry).contains(&route.host) || recorded(&entry).is_some() {
+                    continue;
+                }
+                // what it was, before it goes
+                let id = &entry["id"];
+                self.host.create_dir_all(keep, 0o700)?;
+                let text = serde_json::to_vec_pretty(&json!({ "kind": kind, "entry": entry })).unwrap_or_default();
+                self.host.write(&keep.join(format!("nginx-proxy-manager-{path}-{id}.json")), &text, 0o600)?;
+                self.api("DELETE", &format!("/nginx/{path}/{id}"), None)?;
+            }
+        }
+        self.put(route)
+    }
+
     fn put(&self, route: &Route) -> Result<Applied> {
         route.check()?;
         let hosts = self.rows("/nginx/proxy-hosts")?;
@@ -273,7 +293,8 @@ impl super::Proxy for Npm {
         if let Some((kind, entry)) = taken.iter().find(|(_, h)| domains(h).contains(&route.host)) {
             return Err(Error::Taken { host: route.host.clone(), by: format!("{kind} {}", entry["id"]) });
         }
-        let entry = Entry { route: route.clone(), at: super::reach(&self.docker, &self.container, &route.to)? };
+        let entry =
+            Entry { route: route.clone(), at: super::reach(&self.docker, &self.container, &route.to)?, over: false };
         let certificate = if route.scheme.tls() { self.certificate(&route.host)? } else { 0 };
         let (forward_host, forward_port) = match &route.to {
             To::Container { port, .. } | To::Host { port } => (entry.at.clone(), *port),

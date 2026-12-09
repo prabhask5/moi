@@ -32,6 +32,7 @@ pub mod pinned;
 pub mod proxy;
 pub mod redact;
 pub mod restore;
+pub mod routes;
 pub mod screen;
 pub mod secret;
 pub mod snapshot;
