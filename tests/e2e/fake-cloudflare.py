@@ -1,17 +1,35 @@
 #!/usr/bin/env python3
-"""The few calls of Cloudflare's API that `moi ssh up` makes, for a machine that has no account:
-one tunnel with a remote configuration, one zone, DNS records. State is kept in memory and printed
-on request (GET /state), so the test can see what moi sent.
+"""Cloudflare's API as `moi ssh up` uses it, for a machine that has no account: one zone, DNS
+records, tunnels with their rules, and Access (an organisation, the one-time PIN, applications,
+reusable policies). A write with an empty body is refused as invalid, as the real API refuses it.
+State is kept in memory and printed on request (GET /state), so the test can see what moi sent.
 
-    fake-cloudflare.py PORT ACCOUNT TUNNEL ZONE_NAME
+    fake-cloudflare.py PORT ACCOUNT ZONE_NAME OWNER_EMAIL
+
+The account starts with moi's policy "Only me (moi)" for OWNER_EMAIL: a run without a terminal has
+nobody to ask for the address and reads it from there.
 """
+import base64
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
-PORT, ACCOUNT, TUNNEL, ZONE = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
-state = {"config": {"ingress": [{"service": "http_status:404"}]}, "records": [], "requests": []}
+PORT, ACCOUNT, ZONE, EMAIL = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+state = {
+    "tunnels": [],
+    "records": [],
+    "apps": [],
+    "policies": [{"id": "policy1", "name": "Only me (moi)", "decision": "allow", "include": [{"email": {"email": EMAIL}}], "session_duration": "720h"}],
+    "identity_providers": [{"id": "pin1", "name": "One-time PIN", "type": "onetimepin", "config": {}}],
+    "requests": [],
+}
+count = [1]
+
+
+def new_id(kind):
+    count[0] += 1
+    return f"{kind}{count[0]}"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -31,34 +49,105 @@ class Handler(BaseHTTPRequestHandler):
         path, query = url.path.removeprefix("/client/v4"), parse_qs(url.query)
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
-        state["requests"].append(f"{self.command} {path}")
-        tunnel = f"/accounts/{ACCOUNT}/cfd_tunnel/{TUNNEL}"
         if path == "/state":
             return self.answer(200, state)
+        question = self.command == "POST" and body == {}
+        state["requests"].append(f"{self.command} {path}" + (" {}" if question else ""))
         if not self.headers.get("Authorization", "").startswith("Bearer "):
             return self.answer(401, error="no token")
-        if self.command == "GET" and path == tunnel:
-            return self.answer(200, {"id": TUNNEL, "name": "e2e"})
-        if path == tunnel + "/configurations":
-            if self.command == "PUT":
-                state["config"] = body["config"]
-            return self.answer(200, {"tunnel_id": TUNNEL, "config": state["config"]})
-        if self.command == "GET" and path == "/zones":
-            name = query.get("name", [""])[0]
-            return self.answer(200, [{"id": "zone1", "name": ZONE}] if name == ZONE else [])
-        if path == "/zones/zone1/dns_records":
-            if self.command == "POST":
-                record = dict(body, id=f"record{len(state['records']) + 1}")
-                state["records"].append(record)
-                return self.answer(200, record)
-            name = query.get("name", [""])[0]
-            return self.answer(200, [r for r in state["records"] if r["name"] == name])
-        if self.command == "DELETE" and path.startswith("/zones/zone1/dns_records/"):
-            state["records"] = [r for r in state["records"] if r["id"] != path.rsplit("/", 1)[1]]
+        if question:
+            return self.answer(400, error="a required field is missing")
+        parts = [p for p in path.split("/") if p]
+        name = query.get("name", [""])[0]
+        zone = {"id": "zone1", "name": ZONE, "account": {"id": ACCOUNT}}
+        if path == "/user/tokens/verify":
+            return self.answer(200, {"status": "active"})
+        if path == "/graphql":
             return self.answer(200, {})
+        if parts == ["zones"]:
+            return self.answer(200, [zone] if name in ("", ZONE) else [])
+        if parts[:3] == ["zones", "zone1", "dns_records"]:
+            return self.records(parts[3:], name, body)
+        if parts[:3] == ["accounts", ACCOUNT, "cfd_tunnel"]:
+            return self.tunnels(parts[3:], name, body)
+        if parts[:3] == ["accounts", ACCOUNT, "access"]:
+            return self.access(parts[3:], body)
         self.answer(404, error="no such route")
 
-    do_GET = do_PUT = do_POST = do_DELETE = handle_any
+    def records(self, rest, name, body):
+        if not rest:
+            if self.command == "POST":
+                record = dict(body, id=new_id("record"))
+                state["records"].append(record)
+                return self.answer(200, record)
+            return self.answer(200, [r for r in state["records"] if r["name"] == name])
+        found = [r for r in state["records"] if r["id"] == rest[0]]
+        if not found:
+            return self.answer(404, error="no such record")
+        if self.command == "PATCH":
+            found[0].update(body)
+        if self.command == "DELETE":
+            state["records"].remove(found[0])
+        self.answer(200, found[0])
+
+    def tunnels(self, rest, name, body):
+        live = [t for t in state["tunnels"] if not t["deleted_at"]]
+        if not rest:
+            if self.command == "POST":
+                tunnel = {"id": f"00000000-0000-4000-8000-{count[0]:012d}", "name": body["name"], "config_src": body["config_src"], "deleted_at": None, "config": None}
+                count[0] += 1
+                state["tunnels"].append(tunnel)
+                return self.answer(200, tunnel)
+            return self.answer(200, [t for t in live if t["name"].startswith(name)])
+        found = [t for t in state["tunnels"] if t["id"] == rest[0]]
+        if not found:
+            return self.answer(404, error="no such tunnel")
+        tunnel = found[0]
+        if rest[1:] == ["token"]:
+            # the shape of a real one: cloudflared reads the account, the tunnel and a secret from it
+            secret = base64.b64encode(bytes(32)).decode()
+            token = json.dumps({"a": ACCOUNT, "t": tunnel["id"], "s": secret}).encode()
+            return self.answer(200, base64.b64encode(token).decode())
+        if rest[1:] == ["connections"]:
+            return self.answer(200, [])
+        if rest[1:] == ["configurations"]:
+            if self.command == "PUT":
+                tunnel["config"] = body["config"]
+            return self.answer(200, {"tunnel_id": tunnel["id"], "config": tunnel["config"]})
+        if self.command == "DELETE":
+            tunnel["deleted_at"] = "2026-01-01T00:00:00Z"
+        self.answer(200, tunnel)
+
+    def access(self, rest, body):
+        if rest == ["organizations"]:
+            return self.answer(200, {"name": "e2e", "auth_domain": "e2e.cloudflareaccess.com"})
+        kind = rest[0]
+        if kind not in ("apps", "policies", "identity_providers"):
+            return self.answer(404, error="no such route")
+        things = state[kind]
+        if len(rest) == 1:
+            if self.command == "POST":
+                made = dict(body, id=new_id(kind))
+                things.append(made)
+                return self.answer(200, made)
+            return self.answer(200, things)
+        found = [t for t in things if t["id"] == rest[1]]
+        if not found:
+            return self.answer(404, error="not found")
+        if rest[2:] == ["ca"]:
+            if self.command == "POST":
+                found[0]["ca"] = "ecdsa-sha2-nistp256 AAAAFAKEe2eca open-ssh-ca@cloudflareaccess.org"
+            if "ca" not in found[0]:
+                return self.answer(404, error="no certificate authority")
+            return self.answer(200, {"public_key": found[0]["ca"]})
+        if self.command == "PUT":
+            found[0].clear()
+            found[0].update(body, id=rest[1])
+        if self.command == "DELETE":
+            things.remove(found[0])
+        self.answer(200, found[0])
+
+    do_GET = do_PUT = do_POST = do_DELETE = do_PATCH = handle_any
 
 
 HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

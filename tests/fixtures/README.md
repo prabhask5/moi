@@ -109,14 +109,15 @@ an Incus loop mount, read-only and log bind mounts, fungible media, a stale `bac
 
 Golden files are regenerated with `MOI_UPDATE_GOLDEN=1 cargo test` and reviewed in the PR diff.
 
-## `tests/fakes/cloudflare.rs` and `ssh/`
+## `tests/fakes/cloudflare.rs`
 
-A fake Cloudflare API for the `moi ssh` tests (served on the fixture host's network as `api.cloudflare.com`): one
-tunnel with its remote configuration, the zone `example.com`, DNS records, and a token whose two permissions can be
-switched off. It refuses an ingress without a last catch-all, as the real API does, and panics if moi ever tries
-to delete a tunnel. Connector tokens are built at run time (`tunnel_token()`), so nothing token-shaped is committed.
-`fixtures/ssh/cloudflare-main.gpg` is Cloudflare's *public* package signing key, as published — the apply checks
-its hash, so the test needs the real file. `fixtures/expected/ssh/` holds the plan, `connect` and record goldens.
+A fake Cloudflare API for the `moi ssh`, `moi cloudflare` and devbox DNS tests (served on the fixture host's network as
+`api.cloudflare.com`): an account with the zone `example.com` and its DNS records, tunnels with their rules and
+connectors, a Zero Trust organisation with Access applications, reusable policies and sign-in methods, and a token
+whose permissions can be taken away one by one (`State::lacks`). Like the real API it answers a token without the
+Access permission an empty list, refuses a write with an empty body as invalid, and refuses rules without a last
+catch-all. `fail` makes one request fail, `overwrite` plays another writer of a tunnel's rules. Every id and secret
+is made at run time and starts with `FAKE`. `fixtures/expected/ssh/` and `expected/cloudflare/` hold the goldens.
 
 ## `expected/devbox/`
 
