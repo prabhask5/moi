@@ -340,6 +340,13 @@ pub struct DevboxUpArgs {
     /// Stop when devbox is not installed on this host, instead of installing a release
     #[arg(long)]
     pub no_install: bool,
+    /// Install the metrics agent (Beszel's) in the VM for a hub: the hub's public key, one
+    /// `ssh-ed25519 …` line
+    #[arg(long, value_name = "PUBLIC KEY", conflicts_with = "no_metrics")]
+    pub metrics_key: Option<String>,
+    /// Remove the metrics agent from the VM
+    #[arg(long)]
+    pub no_metrics: bool,
     /// The port the gateway's SSH server listens on [default: 2222]
     #[arg(long, value_name = "PORT")]
     pub ssh_port: Option<u16>,
@@ -1734,13 +1741,21 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 last.push(json!({ "name": job, "last": { "at": at, "status": status } }));
             }
         }
+        let devbox = crate::devbox::problems(&host, &loaded.config);
         if cli.json {
             let not_working = not_working(host.as_ref(), Some(&loaded.config));
-            print_json(out, &json!({ "ok": true, "running": false, "jobs": last, "not_working": not_working }));
+            let mut status = json!({ "ok": true, "running": false, "jobs": last, "not_working": not_working });
+            if let Some(problems) = &devbox {
+                status["devbox_problems"] = json!(problems);
+            }
+            print_json(out, &status);
         } else {
             let _ = writeln!(out, "daemon: not running (systemctl status moi)");
             for line in not_working(host.as_ref(), Some(&loaded.config)) {
                 let _ = writeln!(out, "{line}");
+            }
+            for problem in devbox.iter().flatten() {
+                let _ = writeln!(out, "devbox: {problem}");
             }
             for job in &last {
                 let _ = writeln!(
@@ -1756,10 +1771,15 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     };
     let config = crate::config::load(host.as_ref(), &cli.paths()).ok().map(|loaded| loaded.config);
     let not_working = not_working(host.as_ref(), config.as_ref());
+    // what devbox's gateway says is wrong (§ devbox, Health): only where devbox is and the gateway answers
+    let devbox = config.as_ref().and_then(|config| crate::devbox::problems(&host, config));
     if cli.json {
         let mut status = status;
         status["ok"] = json!(true);
         status["not_working"] = json!(not_working);
+        if let Some(problems) = &devbox {
+            status["devbox_problems"] = json!(problems);
+        }
         print_json(out, &status);
         return Ok(());
     }
@@ -1789,6 +1809,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     }
     for line in &not_working {
         let _ = writeln!(out, "{line}");
+    }
+    for problem in devbox.iter().flatten() {
+        let _ = writeln!(out, "devbox: {problem}");
     }
     if down > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
 }
@@ -2512,6 +2535,7 @@ fn devbox_updates_url(
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
     use devbox_core::commands;
+    use devbox_core::metrics::Setting;
     use devbox_core::setup::{Routing, SecretString, UpOptions};
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     if loaded.config.devbox.enabled == Some(false) {
@@ -2563,6 +2587,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 binaries: args.binaries.clone(),
                 release: args.release.clone(),
                 no_install: args.no_install,
+                // neither flag: as it is, so that an `up` for something else keeps the agent that is there
+                metrics: match (&args.metrics_key, args.no_metrics) {
+                    (Some(key), _) => Setting::On(key.clone()),
+                    (None, true) => Setting::Off,
+                    (None, false) => Setting::Keep,
+                },
                 ssh_port: args.ssh_port,
                 http_port: args.http_port,
                 ..UpOptions::default()

@@ -997,12 +997,14 @@ none\:"Route the hosts yourself"))' \
 '--wake-password-file=[A file with the password that wakes the VM]:FILE:_files' \
 '--binaries=[A directory with devbox built for the VM, instead of a release]:DIR:_files' \
 '--release=[The release to install, on this host when it has none and in the VM \[default\: the newest final release\]]:TAG:_default' \
+'(--no-metrics)--metrics-key=[Install the metrics agent (Beszel'\''s) in the VM for a hub\: the hub'\''s public key, one \`ssh-ed25519 …\` line]:PUBLIC KEY:_default' \
 '--ssh-port=[The port the gateway'\''s SSH server listens on \[default\: 2222\]]:PORT:_default' \
 '--http-port=[The port the gateway'\''s HTTP listener takes \[default\: 8080\]]:PORT:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
+'--no-metrics[Remove the metrics agent from the VM]' \
 '--dry-run[Show what would change and change nothing]' \
 '--yes[Do not ask before applying (never supplies a password)]' \
 '--json[Machine-readable JSON output where supported]' \

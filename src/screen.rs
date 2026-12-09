@@ -285,7 +285,13 @@ fn apps_failing(message: &str) -> bool {
 }
 
 /// Everything that works or does not, in the order it is shown.
-fn services(host: &Arc<dyn Host>, config: &Config, db: &Db, latest: &BTreeMap<String, Run>) -> Vec<Service> {
+fn services(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    db: &Db,
+    latest: &BTreeMap<String, Run>,
+    wrong: usize,
+) -> Vec<Service> {
     let mut out: Vec<Service> = Vec::new();
     let mut add = |name: &str, state: State, says: String, at: Option<i64>| {
         out.push(Service { name: name.to_string(), state, says, at });
@@ -363,10 +369,19 @@ fn services(host: &Arc<dyn Host>, config: &Config, db: &Db, latest: &BTreeMap<St
         add("firewall", good(!missing), if missing { "rules missing" } else { "in place" }.to_string(), None);
     }
     if let Some(running) = crate::devbox::running(host.as_ref(), config) {
+        // what its gateway says is wrong counts awake and asleep: each problem is among the problems
+        let how = match running {
+            Some(true) => "awake",
+            Some(false) => "asleep",
+            None => "unknown",
+        };
         match running {
-            Some(true) => add("devbox", State::Good, "awake".to_string(), None),
-            Some(false) => add("devbox", State::Resting, "asleep".to_string(), None),
-            None => add("devbox", State::Unknown, "unknown".to_string(), None),
+            _ if wrong > 0 => {
+                add("devbox", State::Bad, format!("{how}, {}", draw::count(wrong, "problem", "problems")), None)
+            }
+            Some(true) => add("devbox", State::Good, how.to_string(), None),
+            Some(false) => add("devbox", State::Resting, how.to_string(), None),
+            None => add("devbox", State::Unknown, how.to_string(), None),
         }
     }
     // the tunnel and the owner's own checks; the built-in ones are the lines above, the vitals and the disks
@@ -555,6 +570,8 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
     }
     let often = enabled.iter().map(|c| c.interval(config).as_secs()).min().unwrap_or(3600);
     let limits = &config.checks.resources;
+    // asked once, with a time limit: the line among the services and the problems say the same
+    let devbox = crate::devbox::problems(host, config).unwrap_or_default();
     let mut facts = Facts {
         at: now,
         stale_at: now + i64::try_from(often * 3).unwrap_or(i64::MAX / 2).max(900),
@@ -587,10 +604,18 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
                     });
                 }
             }
+            // what devbox's gateway says is wrong: a storage pool that is nearly full, a VM that does not answer
+            for problem in &devbox {
+                all.push(Problem {
+                    what: format!("devbox: {problem}"),
+                    since: None,
+                    command: "moi devbox doctor".into(),
+                });
+            }
             all
         },
         disks: disks(host, config, latest.get("storage")),
-        services: services(host, config, db, &latest),
+        services: services(host, config, db, &latest, devbox.len()),
         lately: lately(h, state, db, &checked, now),
         waiting: waiting(h, config, state, db),
     };
