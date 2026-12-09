@@ -591,7 +591,7 @@ fn a_container_traefik_routes_to_gets_a_probe_and_every_database_one() {
     let (text, _) = dry_run(&s);
     assert!(
         text.contains(
-            "http = [        # an app moi knows, at its own port and health address; another container Traefik routes to, at its first exposed port\n  { name = \"web\", target = \"web\", path = \"8080/\" },\n]\nexec = [\n  { name = \"db\", container = \"db\", cmd = \"pg_isready -q\" },        # a database container\n]\n"
+            "http = [        # an app moi knows, at its own port and health address, if it answered there just now; another container Traefik routes to, at its first exposed port\n  { name = \"web\", target = \"web\", path = \"8080/\" },\n]\nexec = [\n  { name = \"db\", container = \"db\", cmd = \"pg_isready -q\" },        # a database container\n]\n"
         ),
         "{text}"
     );
@@ -887,6 +887,8 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let s = fresh("init-login");
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
+    // the first question is AdGuard Home's port, which nothing on this network shows: Enter
+    s.fixture.answer("");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-kuma-pw");
     let (code, out) = s.moi_out(&["init"]);
@@ -909,6 +911,8 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let s = fresh("init-bad-login");
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
+    // the first question is AdGuard Home's port, which nothing on this network shows: Enter
+    s.fixture.answer("");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-wrong");
     let (code, out) = s.moi_out(&["init"]);
