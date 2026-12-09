@@ -1,0 +1,22 @@
+Left over on box: what is not moi's, not the system's and not a running app's.
+
+Data: not marked, not archived, removed only after you type its group's name (79.0 MB)
+  stopped containers
+    1 [ ] old-blog  4.0 MB
+          Docker would start it again (unless-stopped), and it is stopped; last ran 2025-11-02 10:00; image ghost:5; its volumes stay unless they have no name: blog-content
+  unused volumes
+    2 [ ] scratch-data  75.0 MB
+          no container or swarm service mounts it; made 2026-01-10 08:00
+
+never offered:
+  /etc/cron.daily/logrotate: the system's: a package owns it
+  /var/lib/dpkg: in use: something in it changed in the last 90 days
+  /var/lib/moi: in use: a container, a job, a mount, a user or moi's configuration names it
+  the container traefik: a workload's: it runs
+  the image traefik:v3.3: a workload's: a container was made from it
+  the image ghost:5: a workload's: a container was made from it
+  the network bridge: Docker's own
+  the network host: Docker's own
+  the network none: Docker's own
+  the network web: a workload's: a container or a swarm service is on it
+  the volume blog-content: a workload's: a container or a swarm service mounts it

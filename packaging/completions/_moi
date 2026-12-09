@@ -35,10 +35,14 @@ _moi() {
         case $line[1] in
             (init)
 _arguments "${_arguments_options[@]}" : \
+'--network=[The Docker network the proxy and the containers with a web page share (made if it is not there)]:NAME:_default' \
+'--backup-dir=[Switch backups on, with the nightly archive in this directory]:DIR:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print what was found and the configuration; write nothing]' \
-'--yes[Ask nothing]' \
+'--yes[Ask nothing\: every question takes its default, and what has none is left open]' \
+'--weekly-clean[Let the daemon clear Docker'\''s build cache, untagged images and finished task containers every week]' \
+'--login-screen[Show moi'\''s screen at login, in place of the system'\''s text]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -171,6 +175,19 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (audit)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(clean)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
@@ -1617,6 +1634,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(clean)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (check)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1988,6 +2009,7 @@ _moi_commands() {
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
 'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
 'audit:Find what is not backed up, not restorable, lost on reboot, or on the wrong disk' \
+'clean:Show what is left over that is nobody'\''s, and remove what you say' \
 'check:Run health checks' \
 'monitors:Uptime Kuma monitors' \
 'backup:Back up databases and identity data locally and off-site' \
@@ -2027,6 +2049,11 @@ _moi__subcmd__backup_commands() {
 _moi__subcmd__check_commands() {
     local commands; commands=()
     _describe -t commands 'moi check commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__clean_commands] )) ||
+_moi__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi clean commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__cloudflare_commands] )) ||
 _moi__subcmd__cloudflare_commands() {
@@ -2559,6 +2586,7 @@ _moi__subcmd__help_commands() {
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
 'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
 'audit:Find what is not backed up, not restorable, lost on reboot, or on the wrong disk' \
+'clean:Show what is left over that is nobody'\''s, and remove what you say' \
 'check:Run health checks' \
 'monitors:Uptime Kuma monitors' \
 'backup:Back up databases and identity data locally and off-site' \
@@ -2598,6 +2626,11 @@ _moi__subcmd__help__subcmd__backup_commands() {
 _moi__subcmd__help__subcmd__check_commands() {
     local commands; commands=()
     _describe -t commands 'moi help check commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__clean_commands] )) ||
+_moi__subcmd__help__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help clean commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__cloudflare_commands] )) ||
 _moi__subcmd__help__subcmd__cloudflare_commands() {

@@ -509,7 +509,7 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
     assert!(text.contains("\n  review "), "{text}");
     // a finding's list is shown under it, not only in the report
     assert!(text.contains("restore.etc_paths`:\n      /etc/sysctl.d/99-homelab.conf\n"), "{text}");
-    assert!(text.ends_with("6 gap(s), 18 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
+    assert!(text.ends_with("6 gap(s), 19 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
     assert!(s.host.exists(&s.state.snapshot().join("meta/hostname")), "the audit took the missing snapshot itself");
 
     // --quiet keeps the gaps only
@@ -528,7 +528,18 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
     let ids: Vec<&str> = v["audit"]["sections"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
     assert_eq!(
         ids,
-        ["reboot", "large", "docker", "config", "state", "placement", "secrets", "listeners", "monitoring"]
+        [
+            "reboot",
+            "large",
+            "docker",
+            "config",
+            "state",
+            "placement",
+            "secrets",
+            "listeners",
+            "monitoring",
+            "leftovers"
+        ]
     );
     assert_eq!(
         v["audit"]["sections"][0]["blocks"][0],

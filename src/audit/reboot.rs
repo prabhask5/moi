@@ -24,7 +24,7 @@ pub(crate) fn custom_rules(iptables_save: &str) -> BTreeSet<String> {
 
 /// Text that loads firewall rules, not text that only looks at them: a restore, an `nft -f`, or
 /// iptables (by name or through a variable, `$ipt -F INPUT`) changing the host's own chains.
-fn loads_rules(text: &str) -> bool {
+pub(crate) fn loads_rules(text: &str) -> bool {
     ["iptables-restore", "ip6tables-restore", "iptables -A", "iptables -I", "nft -f"].iter().any(|w| text.contains(w))
         || (text.contains("iptables")
             && ["-P INPUT", "-F INPUT", "-A INPUT", "-I INPUT", "-F DOCKER-USER", "-A DOCKER-USER", "-I DOCKER-USER"]

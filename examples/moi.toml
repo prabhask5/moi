@@ -197,6 +197,10 @@ writable = []
 long = "Sun *-*-* 01:00"
 short = "*-*-* 02:00"
 
+[clean]
+schedule = "Sun 04:30"
+weekly = false
+
 [cloudflare]
 metrics = "127.0.0.1:20241"
 
@@ -240,6 +244,9 @@ freshness = true
 group = ""
 notifications = []
 push_base = ""
+
+[network]
+connect = []
 
 [restore]
 etc_paths = []

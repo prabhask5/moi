@@ -447,6 +447,11 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
             "backup failed".to_string()
         }
     });
+    // what the weekly cleanup freed, as it stored it
+    if let Some(tidied) = crate::clean::tidied(db).filter(|t| t.removed > 0) {
+        events
+            .push(Event { at: tidied.at, what: format!("weekly cleanup freed {}", crate::audit::human(tidied.freed)) });
+    }
     let log = host.read_to_string(&state.volatile().join("changelog.txt")).unwrap_or_default();
     events.extend(log.lines().filter_map(change));
     events.retain(|e| e.at > now - LATELY && e.at <= now);
@@ -546,6 +551,20 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
     if gaps > 0 {
         add(format!("{} in", draw::count(gaps, "gap", "gaps")), "moi audit");
+    }
+    // what the daemon's last look at the shared network found, and its daily look at what is left over
+    if let Some(network) =
+        crate::network::standing(db).filter(|n| config.network.shared.as_deref() == Some(n.network.as_str()))
+        && !network.off.is_empty()
+    {
+        add(
+            format!("{} off the shared network, see", draw::count(network.off.len(), "web page", "web pages")),
+            "moi init",
+        );
+    }
+    // from a size worth a line: below it the cleanup is something to do some day, not something that waits
+    if let Some(left) = crate::clean::standing(db).filter(|left| left.bytes >= crate::clean::WORTH_SAYING) {
+        add(format!("{} to free with", crate::audit::human(left.bytes)), "moi clean");
     }
     // the monitors moi may not decide about, as the last look at them found
     if config.monitors.kuma.enabled {

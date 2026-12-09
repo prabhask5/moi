@@ -1,0 +1,23 @@
+Left over on box: what is not moi's, not the system's and not a running app's.
+
+Marked for removal (1.7 GB)
+  images nothing uses
+    1 [x] registry.example/old-tool:1  250 MB
+          no container, compose project or swarm service uses it; a pull fetches it again; made 2025-06-15 15:06
+  build cache
+    2 [x] Docker's build cache  1.5 GB
+          the next build makes again what it needs
+
+never offered:
+  /etc/cron.daily/logrotate: the system's: a package owns it
+  /var/lib/dpkg: in use: something in it changed in the last 90 days
+  /var/lib/moi: in use: a container, a job, a mount, a user or moi's configuration names it
+  the container traefik: a workload's: it runs
+  the image traefik:v3.3: a workload's: a container was made from it
+  the image registry.example/batch:7: a workload's: a container or a swarm service names it, at any number of replicas
+  the network bridge: Docker's own
+  the network host: Docker's own
+  the network none: Docker's own
+  the network web: a workload's: a container or a swarm service is on it
+  the network batch-net: a workload's: a container or a swarm service is on it
+  the volume batch-data: a workload's: a container or a swarm service mounts it
