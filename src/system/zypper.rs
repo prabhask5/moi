@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::packages::{Aliases, Owned, Package, PackageManager, Read, Repositories, ask, field};
+use super::packages::{Aliases, Owned, Package, PackageManager, Read, Repositories, answer, ask, field};
 use super::{Family, rpm};
 use crate::host::{Cmd, Host};
 
@@ -87,6 +87,13 @@ impl PackageManager for Zypper {
     /// database, not in files: zypper asks about a key it does not know at the next refresh.
     fn repositories(&self) -> Repositories {
         Repositories { replace: &[], add: &["/etc/zypp/repos.d"], same_release: &[] }
+    }
+
+    /// `--no-refresh`: from the lists zypper has. A table row starting with `v` for each update.
+    fn updates_asked(&self, host: &dyn Host) -> Option<usize> {
+        let ask = Cmd::new("zypper").args(["--non-interactive", "--no-refresh", "--quiet", "list-updates"]);
+        let out = answer(host, ask).filter(crate::host::CmdOutput::success)?;
+        Some(out.stdout_str().lines().filter(|l| l.starts_with("v ")).count())
     }
 
     fn of_the_machine(&self, name: &str) -> bool {

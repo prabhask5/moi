@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::Family;
-use super::packages::{Algo, Aliases, Conffile, Owned, Package, PackageManager, Read, Repositories, ask};
+use super::packages::{Algo, Aliases, Conffile, Owned, Package, PackageManager, Read, Repositories, answer, ask};
 use crate::host::{Cmd, Host};
 
 #[derive(Debug)]
@@ -109,6 +109,18 @@ impl PackageManager for Pacman {
     /// machine's own: the keyring holds a key made here.
     fn repositories(&self) -> Repositories {
         Repositories { replace: &["/etc/pacman.conf"], add: &[], same_release: &[] }
+    }
+
+    /// `-Qu` compares with the lists as they are (never `-Sy`): a line `name old -> new` for each, and
+    /// exit code 1 both for "none" and, with a warning, for lists that were never fetched.
+    fn updates_asked(&self, host: &dyn Host) -> Option<usize> {
+        let out = answer(host, Cmd::new("pacman").arg("-Qu"))?;
+        match out.status {
+            // a package the owner holds back (`IgnorePkg`) is not waiting
+            0 => Some(out.stdout_str().lines().filter(|l| l.contains(" -> ") && !l.ends_with("[ignored]")).count()),
+            1 if out.stderr.is_empty() => Some(0),
+            _ => None,
+        }
     }
 
     fn of_the_machine(&self, name: &str) -> bool {

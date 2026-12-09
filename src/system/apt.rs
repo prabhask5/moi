@@ -156,6 +156,15 @@ impl PackageManager for Apt {
         }
     }
 
+    /// What `update-notifier` counted (Ubuntu, and Debian where it is installed).
+    fn updates_counted(&self, host: &dyn Host) -> Option<usize> {
+        host.read_to_string(Path::new("/var/lib/update-notifier/updates-available"))
+            .ok()?
+            .lines()
+            .find(|l| l.contains("can be applied immediately") || l.contains("can be installed immediately"))
+            .and_then(|l| l.split_whitespace().next()?.parse().ok())
+    }
+
     fn of_the_machine(&self, name: &str) -> bool {
         OF_THE_MACHINE.iter().any(|prefix| name.starts_with(prefix))
     }

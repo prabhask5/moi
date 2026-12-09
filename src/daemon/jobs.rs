@@ -135,6 +135,13 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
                 Err(e) => log.warn(&format!("history: could not fold old snapshots: {e}"), &[("job", "daily")]),
             }
         }
+        // the updates that wait, for the screen: from the package lists as they are, never fetched for this
+        if let Some(manager) = crate::system::detect(host.as_ref()).manager() {
+            match manager.updates_asked(host.as_ref()) {
+                Some(updates) => db.set_setting(crate::system::packages::UPDATES, &updates.to_string()),
+                None => db.unset_setting(crate::system::packages::UPDATES),
+            }
+        }
         let stale: Vec<&str> = report.failed().map(|c| c.name.as_str()).collect();
         let mut message = format!("snapshot OK, {changes} changes today");
         if !stale.is_empty() {

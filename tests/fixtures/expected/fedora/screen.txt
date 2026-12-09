@@ -1,0 +1,14 @@
+
+  █▀▄▀█ █▀█ █   fedora · Fedora Linux 45 (Container Image) · 12:00
+  █ ▀ █ █▄█ █   Nobody asked me to check anything.
+
+  disks
+  /          does not answer
+
+  lately
+  12:00      initial snapshot of fedora
+
+  waiting for you: 3 updates, 1 gap in moi audit
+
+  moi this screen   moi log what changed   moi --help everything else
+

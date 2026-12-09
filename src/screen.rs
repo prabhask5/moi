@@ -502,11 +502,12 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     if ["/run/reboot-required", "/var/run/reboot-required"].iter().any(|path| host.exists(Path::new(path))) {
         add("a restart".to_string(), "");
     }
-    // what the system counted by itself (Ubuntu, Debian with update-notifier); moi refreshes no lists
-    let updates = read(Path::new("/var/lib/update-notifier/updates-available"))
-        .lines()
-        .find(|l| l.contains("can be applied immediately") || l.contains("can be installed immediately"))
-        .and_then(|l| l.split_whitespace().next()?.parse::<usize>().ok())
+    // what the system counted by itself (Ubuntu, Debian with update-notifier), or what its package
+    // manager told the daily job from the lists it had; moi refreshes no lists
+    let updates = crate::system::detect(host)
+        .manager()
+        .and_then(|manager| manager.updates_counted(host))
+        .or_else(|| db.setting(crate::system::packages::UPDATES)?.parse().ok())
         .unwrap_or(0);
     if updates > 0 {
         add(draw::count(updates, "update", "updates"), "");

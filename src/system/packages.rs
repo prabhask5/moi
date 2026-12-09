@@ -88,6 +88,18 @@ pub trait PackageManager: fmt::Debug + Send + Sync {
     /// A package that belongs to the machine, not to the server's setup (kernel, boot loader,
     /// microcode): never installed from a list.
     fn of_the_machine(&self, name: &str) -> bool;
+
+    /// The updates that wait, where the system has already counted them into a file. Nothing is asked.
+    fn updates_counted(&self, _host: &dyn Host) -> Option<usize> {
+        None
+    }
+
+    /// The updates that wait according to the package lists as they are on the machine: asked of the
+    /// package manager, which is never told to fetch new lists for it. `None` when it cannot say (no
+    /// lists yet). It costs a command, so the daily job asks, not the screen.
+    fn updates_asked(&self, _host: &dyn Host) -> Option<usize> {
+        None
+    }
 }
 
 /// Directories that are links on this system (`/bin` → `usr/bin` where `/usr` is merged, `/usr/sbin` →
@@ -246,6 +258,16 @@ impl Owned {
 /// remove it.
 pub fn nobodys(owned: Option<&Owned>, host: &dyn Host, path: &str) -> bool {
     owned.is_some_and(|owned| !owned.owns(host, path))
+}
+
+/// Where the daily job keeps the number of updates it was told ([`PackageManager::updates_asked`]),
+/// for the screen (the `settings` table).
+pub const UPDATES: &str = "system.updates";
+
+/// The output of a command that only asks, whatever its exit code: some say "there are updates" with
+/// one. `None` when it could not run or took too long.
+pub(super) fn answer(host: &dyn Host, cmd: Cmd) -> Option<crate::host::CmdOutput> {
+    host.run(&cmd.timeout(std::time::Duration::from_secs(60))).ok().filter(|out| !out.timed_out)
 }
 
 /// Run a command that only asks. `None` unless it succeeds.

@@ -94,7 +94,7 @@ One small server of each other family, **recorded from a real container** of its
 - the package manager's own records, cut down to a handful of packages (the script's `KEEP` list) so the fixture stays small: `rpmdb.sqlite` with those rows only (Fedora, Rocky), `libdnf5/packages.toml` (Fedora), dnf 4's `history.sqlite` (Rocky), `pacman/local/<package>/` (Arch), `zypp/AutoInstalled` and the output of `rpm -qa --qf …` as a canned command, since Leap's RPM database is not SQLite (openSUSE);
 - the files in `/etc` of those packages, so that the audit has something to compare (none over 16 KB: `/etc/services` and its like are left out).
 
-No file of a container's own making is kept (`resolv.conf`, `hosts`, `hostname`, shadow files). Their goldens are `expected/<name>/{doctor.txt,packages.txt,audit.md,restore-dry-run.txt}` (`tests/systems.rs`).
+No file of a container's own making is kept (`resolv.conf`, `hosts`, `hostname`, shadow files). Their goldens are `expected/<name>/{doctor.txt,packages.txt,audit.md,restore-dry-run.txt,screen.txt}` (`tests/systems.rs`).
 
 ## `cestmoi`
 

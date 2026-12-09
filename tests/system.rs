@@ -398,6 +398,11 @@ fn a_part_in_use_that_does_not_work_is_said_by_doctor_status_and_audit_in_the_sa
     let facts = cestmoi::screen::gather(&dyn_host, &loaded.config, &state, &db, &loaded.masker);
     let problem = facts.problems.iter().find(|p| p.command == "moi doctor").expect("a problem on the screen");
     assert_eq!(problem.what, format!("Disk health: {sentence}"));
+    // as the screen draws it
+    cestmoi::screen::write(&dyn_host, &loaded.config, &state, &loaded.masker, false).unwrap();
+    let (_, screen) = moi(&host, &[]);
+    let expected = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/screen/part-missing.txt");
+    common::assert_golden(&expected, &screen);
     // with everything there, neither has anything to say
     let whole = cestmoi("system-part-there", &[]);
     assert_eq!(moi(&whole, &["doctor"]).0, 0);

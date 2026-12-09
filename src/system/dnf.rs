@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::packages::{Aliases, Owned, Package, PackageManager, Read, Repositories, ask, with_sqlite};
+use super::packages::{Aliases, Owned, Package, PackageManager, Read, Repositories, answer, ask, with_sqlite};
 use super::{Family, rpm};
 use crate::host::{Cmd, Host};
 
@@ -111,6 +111,26 @@ impl PackageManager for Dnf {
     /// The system's own repository files stay; the owner's are added, with their keys.
     fn repositories(&self) -> Repositories {
         Repositories { replace: &[], add: &["/etc/yum.repos.d", "/etc/pki/rpm-gpg"], same_release: &[] }
+    }
+
+    /// `-C`: from the lists dnf has, never fetching. It ends with 100 when there are updates and prints
+    /// one line `name.arch  version  repository` for each, then the packages that replace others.
+    fn updates_asked(&self, host: &dyn Host) -> Option<usize> {
+        let out = answer(host, Cmd::new("dnf").args(["-C", "-q", "check-update"]))?;
+        match out.status {
+            0 => Some(0),
+            100 => Some(
+                out.stdout_str()
+                    .lines()
+                    .take_while(|l| !l.starts_with("Obsoleting"))
+                    .filter(|l| {
+                        let mut words = l.split_whitespace();
+                        words.next().is_some_and(|name| name.contains('.')) && words.count() == 2
+                    })
+                    .count(),
+            ),
+            _ => None,
+        }
     }
 
     fn of_the_machine(&self, name: &str) -> bool {
