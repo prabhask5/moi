@@ -238,20 +238,26 @@ impl Services {
     /// naming the hosts whose backends are paused.
     fn edge(cx: &Cx, bad: &mut Failing) -> (usize, Option<String>) {
         let edge = &cx.config.checks.edge;
+        let mut lan: Vec<(String, String)> = edge.lan_hosts.iter().map(|h| (h.clone(), "/".to_string())).collect();
         let (public_urls, paused) = match &edge.public_urls {
             PublicUrls::List(urls) => (urls.clone(), None),
             PublicUrls::Traefik => {
                 let derived = crate::traefik::derive(&cx.host, &cx.docker, edge);
+                lan.extend(
+                    derived.lan.into_iter().filter(|(h, _)| !edge.lan_hosts.iter().any(|l| l.eq_ignore_ascii_case(h))),
+                );
                 (derived.urls, crate::traefik::paused_note(&derived.paused))
             }
         };
         let host = cx.host.as_ref();
         // 4b. LAN routing through the proxy
         let client = Client::new(cx.host.clone()).with_timeout(HTTP_TIMEOUT);
-        for site in &edge.lan_hosts {
-            let code = client
-                .send_as("GET", "http://127.0.0.1/", Some(site), &[], None)
-                .map_or_else(|_| "000".to_string(), |r| r.status.to_string());
+        let codes = side_by_side(&lan, |(site, path)| {
+            client
+                .send_as("GET", &format!("http://127.0.0.1{path}"), Some(site), &[], None)
+                .map_or_else(|_| "000".to_string(), |r| r.status.to_string())
+        });
+        for ((site, _), code) in lan.iter().zip(codes) {
             if !status_ok(&edge.ok_status, &code) {
                 bad.entry(&format!("traefik-lan:{site}"), &format!("HTTP {code}"));
             }
@@ -297,7 +303,7 @@ impl Services {
                 }
             }
         }
-        (edge.lan_hosts.len() + public_urls.len(), paused)
+        (lan.len() + public_urls.len(), paused)
     }
 }
 

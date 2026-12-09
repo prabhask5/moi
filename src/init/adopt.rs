@@ -789,6 +789,7 @@ fn edge(host: &Arc<dyn Host>, legacy: &Legacy, pushers: &[Pusher], containers: &
         let how = crate::traefik::Derive { entrypoints: &entrypoints, paths: &BTreeMap::new(), exclude: &[] };
         let derived = crate::traefik::public(&routers, &containers, &services, &how);
         let mut routed: BTreeSet<String> = derived.urls.iter().map(|u| host_of(u).0).collect();
+        routed.extend(derived.lan.iter().map(|(h, _)| h.clone()));
         routed.extend(derived.paused.iter().map(|(h, _)| h.clone()));
         let listed: BTreeMap<String, String> = public.iter().map(|u| host_of(u)).collect();
         lines.push("public_urls = \"traefik\"        # derived from Traefik's routers on every run".to_string());
