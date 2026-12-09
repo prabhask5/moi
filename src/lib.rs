@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod adguard;
 pub mod apps;
 pub mod audit;
 pub mod backup;
