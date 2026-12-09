@@ -87,8 +87,9 @@ fn the_inventory_is_read_from_kumas_database_found_through_its_container() {
     );
     assert_eq!(found.notifications, [(1, "Email".to_string())]);
     assert!(found.tags.iter().any(|(_, name)| name == "public"));
-    // nobody made these with moi: no description, and whose they are follows from that
-    assert!(found.monitors.iter().all(|m| m.description.is_none() && m.whose() == Whose::Other));
+    // nobody made these with moi: whatever their description says, they are somebody else's
+    assert_eq!(devbox.description.as_deref(), Some("paused: VM is rebuilt on demand"));
+    assert!(found.monitors.iter().all(|m| m.owner_key().is_none() && m.whose() == Whose::Other));
     let adguard = found.monitors.iter().find(|m| m.name == "AdGuard DNS").unwrap();
     assert_eq!(
         (adguard.hostname.as_deref(), adguard.port, adguard.dns_server.as_deref()),
@@ -273,14 +274,15 @@ fn the_names_are_mois_and_the_removed_keys_are_errors() {
         ("monitor = \"Mine\"", "[devbox]"),
         ("updates_monitor = \"Mine\"", "[devbox]"),
     ] {
-        let fixture = FixtureHost::open(&common::fixture_dir("minimal")).unwrap();
+        let fixture = common::minimal_rw("monitors-removed-keys");
         common::write_config(&fixture, &format!("{section}\n{key}\n"), None);
-        let err = config::load(&fixture, &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap_err().to_string();
+        let err =
+            config::load(fixture.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap_err().to_string();
         assert!(err.contains("unknown key"), "{section} {key}: {err}");
     }
-    let fixture = FixtureHost::open(&common::fixture_dir("minimal")).unwrap();
+    let fixture = common::minimal_rw("monitors-removed-keys");
     common::write_config(&fixture, "[checks.backup]\nmonitor = \"Mine\"\n", None);
-    let err = config::load(&fixture, &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap_err().to_string();
+    let err = config::load(fixture.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap_err().to_string();
     assert!(err.contains("unknown"), "{err}");
     // the owner cannot give one of moi's names to a monitor of their own
     s.edit_config(|t| {
@@ -661,10 +663,12 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
     case.absences.insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600 });
     let plan = case.plan(all.clone());
     assert_eq!(
-        brief(&plan)[2..],
+        brief(&plan),
         [
-            (Action::Pause, "Portainer", "the container portainer is gone"),
             (Action::Delete, "AdGuard DNS", "AdGuard Home has been gone for 7 days"),
+            (Action::Delete, "Server Storage", "check:storage is switched off"),
+            (Action::Pause, "Portainer", "the container portainer is gone"),
+            (Action::Delete, "Devbox", "devbox is switched off"),
         ]
     );
     // paused already: nothing more to do until the seven days are over
