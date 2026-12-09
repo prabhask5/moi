@@ -361,6 +361,17 @@ fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
     assert!(!s.read("/etc/moi/moi.toml").contains("[ssh]"));
     assert!(pieces::Pieces::load(&s.db()) == pieces::Pieces::default());
     assert!(s.moi(&["ssh", "down"]).1.contains("nothing to remove"));
+
+    // an `up` under one name and then under another: `down` removes both
+    s.write(&tunnel::PROGRAM.path().to_string_lossy(), "", 0o755);
+    assert_eq!(s.up().0, 0);
+    cloudflare::serve_ssh_over_websocket(&s.fixture, "ssh2.example.com", "SSH-2.0-OpenSSH_9.6p1\r\n");
+    let (code, out) = s.moi(&["ssh", "up", "--hostname", "ssh2.example.com", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.api.rules(&name).len(), 3);
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.api.everything(), before, "{out}");
 }
 
 #[test]

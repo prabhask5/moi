@@ -1143,11 +1143,12 @@ fn remove_route(
             cx.run("userdel", &[alias.as_str()])
         })?;
     }
+    // in the caller's copy also on a dry run, which then says what goes with the last name
+    pieces.routes.retain(|r| r.hostname != hostname);
     if !dry_run {
-        pieces.routes.retain(|r| r.hostname != hostname);
         pieces.save(cx.db);
     }
-    if pieces.routes.iter().any(|r| r.hostname != hostname) {
+    if !pieces.routes.is_empty() {
         return Ok(());
     }
     // the last rule went: the tunnel goes
@@ -1177,8 +1178,8 @@ fn remove_route(
                 .to_string(),
         );
     }
+    *pieces = Pieces::default();
     if !dry_run {
-        *pieces = Pieces::default();
         pieces.save(cx.db);
     }
     Ok(())
@@ -1244,7 +1245,16 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
             return Err("nothing was removed".to_string());
         }
     }
-    remove_route(cx, &account, &mut pieces, &hostname, &mut say)?;
+    // a name an earlier `up` served SSH on goes too: the server has one way in of this kind
+    let earlier: Vec<String> = pieces
+        .routes
+        .iter()
+        .filter(|r| r.service == SERVICE && r.hostname != hostname)
+        .map(|r| r.hostname.clone())
+        .collect();
+    for name in earlier.iter().chain([&hostname]) {
+        remove_route(cx, &account, &mut pieces, name, &mut say)?;
+    }
     if host.exists(Path::new(SSHD_DROP_IN)) {
         let question = format!(
             "sshd takes keys only ({SSHD_DROP_IN}, written by `moi ssh up`). Turn password logins on again? [y/N] "
