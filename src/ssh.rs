@@ -516,7 +516,7 @@ fn browser_step(host: &dyn Host, plan: &mut Plan, api: &Api, account: &str) {
     let names = cloudflare::allowed_names(app);
     let others: Vec<String> = names.clone().unwrap_or_default().into_iter().filter(|n| *n != user).collect();
     // Cloudflare's terminal logs in as the name before `@` (measured 2026-12-07: "Invalid user
-    // prabhas.kurapati"), so an address that is not the user's needs that name as a second name of
+    // first.last"), so an address that is not the user's needs that name as a second name of
     // the user's account, Cloudflare's documented way. A name that is someone else's is left alone.
     let Some((uid, ..)) = passwd_entry(host, &user) else {
         return plan.step(
