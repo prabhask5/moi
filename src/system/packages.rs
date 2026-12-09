@@ -97,6 +97,17 @@ pub trait PackageManager: fmt::Debug + Send + Sync {
     /// The updates that wait according to the package lists as they are on the machine: asked of the
     /// package manager, which is never told to fetch new lists for it. `None` when it cannot say (no
     /// lists yet). It costs a command, so the daily job asks, not the screen.
+    /// The packages that came along with others and that nothing needs any more, as the manager itself
+    /// says; it is only asked. `None` when it could not be asked.
+    fn unneeded(&self, _host: &dyn Host) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The command that removes them, after a yes in `moi clean`.
+    fn remove_unneeded(&self, _packages: &[String]) -> Option<Cmd> {
+        None
+    }
+
     fn updates_asked(&self, _host: &dyn Host) -> Option<usize> {
         None
     }
@@ -238,6 +249,12 @@ impl Owned {
 
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
+    }
+
+    /// Whether a package owns something below this directory.
+    pub fn owns_below(&self, dir: &str) -> bool {
+        let dir = format!("{}/", self.aliases.apply(dir.trim_end_matches('/')));
+        self.files.range(dir.clone()..).next().is_some_and(|path| path.starts_with(&dir))
     }
 
     /// Whether a package owns this path. In doubt (a directory on the way is a link that cannot be

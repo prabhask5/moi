@@ -111,6 +111,20 @@ impl PackageManager for Pacman {
         Repositories { replace: &["/etc/pacman.conf"], add: &[], same_release: &[] }
     }
 
+    /// `-Qdtq`: installed as a dependency and required by nothing. Exit code 1 says "none".
+    fn unneeded(&self, host: &dyn Host) -> Option<Vec<String>> {
+        let out = answer(host, Cmd::new("pacman").arg("-Qdtq"))?;
+        match out.status {
+            0 => Some(out.stdout_str().lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()),
+            1 if out.stderr.is_empty() => Some(Vec::new()),
+            _ => None,
+        }
+    }
+
+    fn remove_unneeded(&self, packages: &[String]) -> Option<Cmd> {
+        (!packages.is_empty()).then(|| Cmd::new("pacman").args(["-Rns", "--noconfirm"]).args(packages.iter().cloned()))
+    }
+
     /// `-Qu` compares with the lists as they are (never `-Sy`): a line `name old -> new` for each, and
     /// exit code 1 both for "none" and, with a warning, for lists that were never fetched.
     fn updates_asked(&self, host: &dyn Host) -> Option<usize> {

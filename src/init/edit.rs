@@ -1,0 +1,231 @@
+//! `moi.toml` changed as text: one setting put in its place, everything else left byte for byte as it
+//! was, comments included (ARCHITECTURE.md § Init (Changing a setting)).
+//!
+//! The file is the owner's to read, so it is never written out again from what was parsed: a value
+//! is replaced where it stands, a new one goes under its section's header, and a section that is not
+//! there is added at the end.
+
+use std::ops::Range;
+use std::path::Path;
+
+use toml::de::{DeTable, DeValue};
+
+use crate::config::Paths;
+use crate::error::Error;
+use crate::host::Host;
+
+/// Where the value of `section.key` stands, if it is written.
+fn value_span(text: &str, section: &str, key: &str) -> Option<Range<usize>> {
+    let doc = DeTable::parse(text).ok()?;
+    let mut table = doc.get_ref();
+    for part in section.split('.').filter(|p| !p.is_empty()) {
+        let (_, value) = table.iter().find(|(k, _)| k.get_ref().as_ref() == part)?;
+        match value.get_ref() {
+            DeValue::Table(inner) => table = inner,
+            _ => return None,
+        }
+    }
+    table.iter().find(|(k, _)| k.get_ref().as_ref() == key).map(|(_, v)| v.span())
+}
+
+/// Where the value of `section.key` stands in `text`, if it is written there.
+pub fn has(text: &str, section: &str, key: &str) -> Option<Range<usize>> {
+    value_span(text, section, key)
+}
+
+/// `text` with the header of `[section]`, where it has none.
+pub fn section(text: &str, section: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    if section_lines(&lines, section).is_some() {
+        return text.to_string();
+    }
+    let gap = if text.is_empty() || text.ends_with("\n\n") {
+        ""
+    } else if text.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    format!("{text}{gap}[{section}]\n")
+}
+
+/// A line without its comment and blanks: `[ backup ]  # x` is `[backup]`.
+fn bare(line: &str) -> String {
+    line.split('#').next().unwrap_or_default().trim().replace(' ', "")
+}
+
+/// The lines of a section: its header's index, and the index after its last line.
+fn section_lines(lines: &[&str], section: &str) -> Option<(usize, usize)> {
+    let header = lines.iter().position(|l| bare(l) == format!("[{section}]"))?;
+    let end = lines
+        .iter()
+        .skip(header + 1)
+        .position(|l| l.trim_start().starts_with('['))
+        .map_or(lines.len(), |n| header + 1 + n);
+    Some((header, end))
+}
+
+fn joined(lines: &[String]) -> String {
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+/// `text` with `key = value` in `[section]` (`value` is TOML: `"name"`, `true`, `["a", "b"]`). A value
+/// that is written is replaced where it stands; a commented line of the key (`# key = …`) becomes the
+/// live one; otherwise the line goes under the header, and a section that is not there is added at the
+/// end.
+pub fn set(text: &str, section: &str, key: &str, value: &str) -> String {
+    if let Some(span) = value_span(text, section, key) {
+        return format!("{}{value}{}", &text[..span.start], &text[span.end..]);
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let line = format!("{key} = {value}");
+    let Some((header, end)) = section_lines(&lines, section) else {
+        let gap = if text.is_empty() || text.ends_with("\n\n") {
+            ""
+        } else if text.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        return format!("{text}{gap}[{section}]\n{line}\n");
+    };
+    let mut out: Vec<String> = lines.iter().map(ToString::to_string).collect();
+    let commented = (header + 1..end).find(|&i| {
+        let rest = lines[i].trim_start();
+        rest.starts_with('#')
+            && rest
+                .trim_start_matches('#')
+                .trim_start()
+                .strip_prefix(key)
+                .is_some_and(|r| r.trim_start().starts_with('='))
+    });
+    match commented {
+        Some(i) => out[i] = line,
+        None => out.insert(header + 1, line),
+    }
+    joined(&out)
+}
+
+/// `text` with one more entry in the list `section.key` (`item` is TOML), unless it is there already.
+/// A list over several lines gets a line of its own; comments in it stay.
+pub fn append(text: &str, section: &str, key: &str, item: &str) -> String {
+    let Some(span) = value_span(text, section, key) else { return set(text, section, key, &format!("[{item}]")) };
+    let list = &text[span.clone()];
+    let Some(close) = list.rfind(']') else { return text.to_string() };
+    if toml::from_str::<toml::Table>(&format!("x = {list}"))
+        .ok()
+        .and_then(|t| t.get("x").and_then(toml::Value::as_array).cloned())
+        .is_some_and(|items| items.iter().any(|have| have.to_string() == item))
+    {
+        return text.to_string();
+    }
+    let inside = &list[..close];
+    let added = if inside.contains('\n') {
+        // the last entry may lack its comma
+        let body = inside.trim_end();
+        let comma =
+            if body.ends_with(',') || body.ends_with('[') || body.lines().last().is_some_and(|l| l.contains('#')) {
+                ""
+            } else {
+                ","
+            };
+        format!("{body}{comma}\n  {item},\n]")
+    } else if inside.trim_start_matches('[').trim().is_empty() {
+        format!("[{item}]")
+    } else {
+        format!("{}, {item}]", inside.trim_end().trim_end_matches(','))
+    };
+    format!("{}{added}{}", &text[..span.start], &text[span.end..])
+}
+
+/// `text` with the section that `moi init` wrote as a proposal (`# [section]` and the `# ` lines under
+/// it) switched on. `None` where there is no such proposal.
+pub fn uncomment(text: &str, section: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let live =
+        |l: &str| l.trim_start().strip_prefix('#').map(|rest| rest.strip_prefix(' ').unwrap_or(rest).to_string());
+    let header = lines.iter().position(|l| live(l).is_some_and(|l| bare(&l) == format!("[{section}]")))?;
+    let mut out: Vec<String> = lines.iter().map(ToString::to_string).collect();
+    for (i, line) in lines.iter().enumerate().skip(header) {
+        match live(line) {
+            Some(uncommented) => out[i] = uncommented,
+            None => break,
+        }
+    }
+    Some(joined(&out))
+}
+
+/// Write a changed `moi.toml`, and put the old one back if moi would not accept the new one.
+pub fn write(host: &dyn Host, paths: &Paths, before: &str, after: &str) -> Result<(), Error> {
+    if before == after {
+        return Ok(());
+    }
+    let path: &Path = &paths.config;
+    let mode = host.metadata(path).map_or(0o644, |m| m.mode & 0o777);
+    let put = |text: &str| {
+        host.write(path, text.as_bytes(), mode).map_err(|e| Error::host(format!("cannot write {}", path.display()), e))
+    };
+    put(after)?;
+    if let Err(e) = crate::config::load(host, paths) {
+        put(before)?;
+        return Err(Error::Usage(format!(
+            "{} was left as it was: with the change moi would not accept it ({e})",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Change `moi.toml` with `change` and keep the result.
+pub fn apply(host: &dyn Host, paths: &Paths, change: impl FnOnce(&str) -> String) -> Result<(), Error> {
+    let before = host
+        .read_to_string(&paths.config)
+        .map_err(|e| Error::host(format!("cannot read {}", paths.config.display()), e))?;
+    write(host, paths, &before, &change(&before))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &str = "# top\n[server]\nname = \"a\"   # the name\n\n[network]\n# shared = \"x\"\nconnect = [\n  \"one\", # first\n  \"two\"\n]\n\n# [backup]\n# local_dir = \"/b\"\n# paths = [\n#   \"/opt\",\n# ]\n";
+
+    #[test]
+    fn a_written_value_is_replaced_where_it_stands() {
+        let out = set(TEXT, "server", "name", "\"b\"");
+        assert!(out.contains("name = \"b\"   # the name\n"), "{out}");
+        assert_eq!(out.len(), TEXT.len());
+    }
+
+    #[test]
+    fn a_commented_line_becomes_the_live_one_and_a_new_key_goes_under_the_header() {
+        let out = set(TEXT, "network", "shared", "\"proxy\"");
+        assert!(out.contains("[network]\nshared = \"proxy\"\nconnect = ["), "{out}");
+        let out = set(TEXT, "server", "timezone", "\"Etc/UTC\"");
+        assert!(out.contains("[server]\ntimezone = \"Etc/UTC\"\nname = \"a\""), "{out}");
+    }
+
+    #[test]
+    fn a_section_that_is_not_there_is_added_at_the_end() {
+        let out = set(TEXT, "clean", "weekly", "true");
+        assert!(out.starts_with(TEXT) && out.ends_with("\n[clean]\nweekly = true\n"), "{out}");
+    }
+
+    #[test]
+    fn a_list_gets_one_more_entry_once_and_keeps_its_comments() {
+        let out = append(TEXT, "network", "connect", "\"three\"");
+        assert!(out.contains("  \"one\", # first\n  \"two\",\n  \"three\",\n]"), "{out}");
+        assert_eq!(append(&out, "network", "connect", "\"three\""), out);
+        assert!(append("[a]\nb = [\"x\"]\n", "a", "b", "\"y\"").contains("b = [\"x\", \"y\"]"));
+        assert!(append("[a]\n", "a", "b", "\"y\"").contains("b = [\"y\"]"));
+    }
+
+    #[test]
+    fn a_proposed_section_is_switched_on() {
+        let out = uncomment(TEXT, "backup").unwrap_or_default();
+        assert!(out.ends_with("[backup]\nlocal_dir = \"/b\"\npaths = [\n  \"/opt\",\n]\n"), "{out}");
+        assert!(uncomment(TEXT, "server").is_none());
+    }
+}
