@@ -4,7 +4,7 @@
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use cestmoi::cli;
@@ -12,7 +12,7 @@ use cestmoi::config::{self, Paths};
 use cestmoi::daemon::Daemon;
 use cestmoi::daemon::zone::Zone;
 use cestmoi::host::{FixtureHost, Host};
-use cestmoi::screen::{self, Disk, Event, Facts, Live, Problem, Service, State, draw, login};
+use cestmoi::screen::{self, Disk, Event, Facts, Live, Problem, Service, State, Waiting, draw, login, turns};
 use cestmoi::state::StateDir;
 use cestmoi::ui::Style;
 
@@ -98,8 +98,10 @@ fn atlas() -> (Facts, Live) {
             Event { at: NOW - 2_700, what: "changed: /etc/hosts".into() },
             Event { at: NOW - 90_000, what: "healed: proxy network".into() },
         ],
-        updates: Some(36),
-        gaps: 1,
+        waiting: vec![
+            Waiting { what: "36 updates".into(), command: String::new() },
+            Waiting { what: "1 gap in".into(), command: "moi audit".into() },
+        ],
         ..Facts::default()
     };
     let vitals =
@@ -262,6 +264,67 @@ fn a_site_that_fails_is_not_a_container_that_fails() {
     assert_eq!(states("Failing: sonarr (exited) sonarr (no IP) "), [Bad, Good, Good]);
     assert_eq!(states("Failing: firewall (missing: -A DOCKER-USER -j DROP) "), [Good, Good, Bad]);
     assert_eq!(states(&format!("Failing: sonarr (exited) {site}")), [Bad, Bad, Good]);
+}
+
+#[test]
+fn what_waits_for_the_owner_is_a_list_with_commands() {
+    let s = server("screen-waiting");
+    s.put("/run/reboot-required", "", 0o644);
+    s.put("/var/lib/update-notifier/updates-available", "\n36 updates can be applied immediately.\n", 0o644);
+    s.put("/var/lib/moi/state/audit.md", "- ✗ one\n- review two\n- ✗ three\n", 0o600);
+    s.daemon().tick().unwrap();
+    let facts = screen::read(s.host.as_ref()).unwrap();
+    let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
+    assert_eq!(waiting, [("a restart", ""), ("36 updates", ""), ("2 gaps in", "moi audit")]);
+    let (_, out) = s.moi(&[]);
+    assert!(out.contains("  waiting for you: a restart, 36 updates, 2 gaps in moi audit\n"), "{out}");
+}
+
+#[test]
+fn one_screen_is_written_and_one_waits_however_many_jobs_end() {
+    let turns = turns::Turns::default();
+    let (began, begun) = mpsc::channel();
+    let (go, gate) = mpsc::channel::<()>();
+    let gate = Arc::new(Mutex::new(gate));
+    let take = |n: u32| {
+        let (began, gate) = (began.clone(), Arc::clone(&gate));
+        turns.take("moi-screen-test", n, move |n| {
+            began.send(n).unwrap();
+            gate.lock().unwrap().recv().unwrap();
+            assert_ne!(n, 1, "a write that crashes is not the last one");
+        });
+    };
+    let wait = Duration::from_secs(10);
+    take(1);
+    assert_eq!(begun.recv_timeout(wait), Ok(1));
+    (2..=50).for_each(&take);
+    assert!(begun.try_recv().is_err(), "the first one hangs, and nothing starts beside it");
+    go.send(()).unwrap();
+    assert_eq!(begun.recv_timeout(wait), Ok(50), "the latest is the one that waited");
+    go.send(()).unwrap();
+    assert!(begun.recv_timeout(Duration::from_millis(100)).is_err(), "the ones between are not made up for");
+    take(51);
+    assert_eq!(begun.recv_timeout(wait), Ok(51));
+    go.send(()).unwrap();
+}
+
+#[test]
+fn a_disk_that_hangs_is_asked_once_until_it_answers() {
+    let disk = Arc::new(());
+    let (answer, hangs) = mpsc::channel::<()>();
+    let short = Duration::from_millis(20);
+    assert_eq!(turns::ask(&disk, "/mnt", short, move |()| hangs.recv().is_ok()), None);
+    for _ in 0..20 {
+        assert_eq!(turns::ask(&disk, "/mnt", short, |()| panic!("asked again")), None::<()>);
+    }
+    let long = Duration::from_secs(10);
+    assert_eq!(turns::ask(&disk, "/", long, |()| 1), Some(1), "the others are still asked");
+    answer.send(()).unwrap();
+    let again = (0..500).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        turns::ask(&disk, "/mnt", long, |()| 2)
+    });
+    assert_eq!(again, Some(2));
 }
 
 #[test]

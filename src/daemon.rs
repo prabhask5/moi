@@ -151,6 +151,8 @@ pub struct Daemon {
     changes: watch::Debounce,
     /// Running jobs: when each began, and whether it has been said that it is taking too long.
     since: std::collections::BTreeMap<String, (i64, bool)>,
+    /// Writing the screen's facts, beside the loop.
+    screens: crate::screen::turns::Turns<Arc<Core>>,
 }
 
 /// A running job that is past the time it may take.
@@ -212,6 +214,7 @@ impl Daemon {
             started,
             changes: watch::Debounce::default(),
             since: Default::default(),
+            screens: Default::default(),
         };
         daemon.plan()?;
         Ok(daemon)
@@ -690,8 +693,7 @@ impl Daemon {
                         self.finish(index, outcome)?;
                     }
                     // on a thread of its own: a disk or an Incus that hangs must not stop this loop
-                    let core = Arc::clone(&self.core);
-                    let _ = thread::Builder::new().name("moi-screen".into()).spawn(move || core.screen());
+                    self.screens.take("moi-screen", Arc::clone(&self.core), |core| core.screen());
                 }
                 Ok(Event::Docker(event)) => self.docker_event(&event),
                 Ok(Event::DockerBack) => self.docker_back(),

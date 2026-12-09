@@ -98,7 +98,7 @@ Where things go:
 - **A snapshot collector**: a `Collector` in `src/snapshot/<area>.rs`, registered in `snapshot::collectors()`; output is `stable` (committed) or `volatile` (ignored); external tools through `snapshot::run_tool` (absent tool = nothing recorded). The cestmoi snapshot golden changes: regenerate and review. See ARCHITECTURE.md § Snapshot.
 - **A check**: a `Check` in `src/checks/<name>.rs`, added in `checks::enabled`, its name in `BUILTIN_CHECKS` (`src/config/schema.rs`), a `[checks.<name>]` section, a monitor row in `monitors` if it reports. See ARCHITECTURE.md § Checks.
 - **A restore phase**: an entry in `PHASES` (`src/restore.rs`) and its function; it must be idempotent, honour `--dry-run`, and say what it would do. The dry-run golden changes. See ARCHITECTURE.md § Restore and verify.
-- **A line on the screen**: whatever runs or can fail gets one, in the pull request that adds it: a `Service` in `screen::services`, a `Problem` with the command that helps in `screen::problems`, an `Event` in `screen::lately`. The layout follows by itself. See ARCHITECTURE.md § The screen.
+- **A line on the screen**: whatever runs or can fail gets one, in the pull request that adds it: a `Service` in `screen::services`, a `Problem` with the command that helps in `screen::problems`, an `Event` in `screen::lately`; what is not broken but the owner's to do or decide, a `Waiting` in `screen::waiting`. What can hang is asked with a time limit, through `screen::turns::ask` where the call has none. The layout follows by itself. See ARCHITECTURE.md § The screen.
 - **A daemon job**: `src/daemon/jobs.rs`, with a time limit. See ARCHITECTURE.md § Daemon.
 
 ### Tests

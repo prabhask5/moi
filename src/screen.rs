@@ -6,10 +6,11 @@
 
 pub mod draw;
 pub mod login;
+pub mod turns;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -61,9 +62,7 @@ pub struct Facts {
     pub disks: Vec<Disk>,
     pub services: Vec<Service>,
     pub lately: Vec<Event>,
-    pub updates: Option<u64>,
-    pub restart: bool,
-    pub gaps: usize,
+    pub waiting: Vec<Waiting>,
 }
 
 /// Something that wants the owner.
@@ -72,6 +71,15 @@ pub struct Problem {
     pub what: String,
     pub since: Option<i64>,
     /// The command to go on with.
+    pub command: String,
+}
+
+/// Something that is not broken, and the owner's to do or decide.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    /// Reads on into the command where there is one: `1 gap in` `moi audit`.
+    pub what: String,
+    /// The command to go on with; empty where moi has none.
     pub command: String,
 }
 
@@ -224,8 +232,8 @@ fn disks(host: &Arc<dyn Host>, config: &Config, storage: Option<&Run>) -> Vec<Di
     mounts
         .into_iter()
         .map(|mount| {
-            let (probe, path) = (Arc::clone(host), PathBuf::from(&mount));
-            let usage = checks::with_timeout(DISK_TIMEOUT, move || probe.statvfs(&path)).and_then(Result::ok);
+            let path = PathBuf::from(&mount);
+            let usage = turns::ask(host, &mount, DISK_TIMEOUT, move |h| h.statvfs(&path)).and_then(Result::ok);
             // df's numbers: used / (used + available to users), rounded up
             let used = usage.as_ref().and_then(|u| {
                 let used = u.blocks.saturating_sub(u.blocks_free);
@@ -470,6 +478,30 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>) -> V
     out
 }
 
+/// What waits for the owner, in the order it is shown.
+fn waiting(host: &dyn Host, state: &StateDir) -> Vec<Waiting> {
+    let mut out = Vec::new();
+    let mut add = |what: String, command: &str| out.push(Waiting { what, command: command.to_string() });
+    let read = |path: &Path| host.read_to_string(path).unwrap_or_default();
+    if ["/run/reboot-required", "/var/run/reboot-required"].iter().any(|path| host.exists(Path::new(path))) {
+        add("a restart".to_string(), "");
+    }
+    // what the system counted by itself (Ubuntu, Debian with update-notifier); moi refreshes no lists
+    let updates = read(Path::new("/var/lib/update-notifier/updates-available"))
+        .lines()
+        .find(|l| l.contains("can be applied immediately") || l.contains("can be installed immediately"))
+        .and_then(|l| l.split_whitespace().next()?.parse::<usize>().ok())
+        .unwrap_or(0);
+    if updates > 0 {
+        add(draw::count(updates, "update", "updates"), "");
+    }
+    let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
+    if gaps > 0 {
+        add(format!("{} in", draw::count(gaps, "gap", "gaps")), "moi audit");
+    }
+    out
+}
+
 /// What the daemon knows now.
 pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, masker: &Masker) -> Facts {
     let h = host.as_ref();
@@ -484,7 +516,6 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
     }
     let often = enabled.iter().map(|c| c.interval(config).as_secs()).min().unwrap_or(3600);
     let limits = &config.checks.resources;
-    let read = |path: &str| h.read_to_string(Path::new(path)).unwrap_or_default();
     let mut facts = Facts {
         at: now,
         stale_at: now + i64::try_from(often * 3).unwrap_or(i64::MAX / 2).max(900),
@@ -507,14 +538,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         disks: disks(host, config, latest.get("storage")),
         services: services(host, config, db, &latest),
         lately: lately(h, state, db, &checked, now),
-        // what the system counted by itself (Ubuntu, Debian with update-notifier); moi refreshes no lists
-        updates: read("/var/lib/update-notifier/updates-available")
-            .lines()
-            .find(|l| l.contains("can be applied immediately") || l.contains("can be installed immediately"))
-            .and_then(|l| l.split_whitespace().next()?.parse().ok())
-            .filter(|n| *n > 0),
-        restart: h.exists(Path::new("/run/reboot-required")) || h.exists(Path::new("/var/run/reboot-required")),
-        gaps: h.read_to_string(&state.audit()).unwrap_or_default().lines().filter(|l| l.starts_with("- ✗")).count(),
+        waiting: waiting(h, state),
     };
     for text in facts
         .problems
@@ -522,6 +546,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         .map(|p| &mut p.what)
         .chain(facts.lately.iter_mut().map(|e| &mut e.what))
         .chain(facts.services.iter_mut().map(|s| &mut s.says))
+        .chain(facts.waiting.iter_mut().map(|w| &mut w.what))
     {
         *text = masker.mask(text);
     }
@@ -537,9 +562,6 @@ pub fn write(
     masker: &Masker,
     daemon: bool,
 ) -> Result<(), Error> {
-    // one at a time, each looking after the one before has written: the last one is the latest
-    static WRITING: Mutex<()> = Mutex::new(());
-    let _turn = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let db = state.open_db(host.as_ref())?;
     let mut facts = gather(host, config, state, &db, masker);
     facts.pid = if daemon {
