@@ -30,15 +30,16 @@ name = "unit"
 run = "cargo test --all-features"
 covers = ["tests/*.rs"]
 
-# The #[ignore]d tests, against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server and restic.
+# The #[ignore]d tests, against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server, restic, two
+# Homepages and a full YAML reader (PyYAML).
 [[stage]]
 name = "integration"
 timeout = 30
 setup = ["rust", "docker"]
-apt = ["restic"]
+apt = ["restic", "python3-yaml"]
 before = ["scripts/it-services.sh up"]
 run = 'eval "$(scripts/it-services.sh env)" && cargo test --all-features -- --ignored'
-on-failure = ["docker ps -a --filter name=moi-it-", "for c in $(docker ps -aq --filter name=moi-it-); do docker logs --tail 40 \"$c\" 2>&1; done"]
+on-failure = ["docker ps -a --filter name=moi-it- --filter name=homepage", "for c in $(docker ps -aq --filter name=moi-it- --filter name=homepage); do docker logs --tail 40 \"$c\" 2>&1; done"]
 covers = ["tests/*_it.rs", "tests/monitors_sync.rs", "tests/share.rs", "tests/firewall.rs"]
 
 [[stage]]
