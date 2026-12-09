@@ -246,14 +246,6 @@ pub enum DevboxPassword {
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
-pub enum DevboxRouting {
-    /// Write a Traefik dynamic configuration file
-    TraefikFile,
-    /// Route the hosts yourself
-    None,
-}
-
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum DevboxTokenSource {
     Gh,
     Env,
@@ -300,12 +292,6 @@ pub struct DevboxUpArgs {
     /// Agents not to install (claude, codex, opencode)
     #[arg(long, value_name = "AGENTS", value_delimiter = ',')]
     pub no_agents: Vec<String>,
-    /// How the hosts are routed to the gateway [default: traefik-file]
-    #[arg(long)]
-    pub routing: Option<DevboxRouting>,
-    /// The Traefik dynamic configuration file to write
-    #[arg(long, value_name = "PATH")]
-    pub traefik_file: Option<PathBuf>,
     /// The Docker network Traefik is on [default: the bridge network found on its container]
     #[arg(long, value_name = "NAME")]
     pub traefik_network: Option<String>,
@@ -518,6 +504,12 @@ pub struct InitArgs {
     /// Ask nothing
     #[arg(long)]
     pub yes: bool,
+    /// What names on the home network end in (`home`, `lan`, `internal`, …); asked when left out
+    #[arg(long, value_name = "WORD")]
+    pub ending: Option<String>,
+    /// Your domain at Cloudflare for public names; asked when left out
+    #[arg(long, value_name = "DOMAIN")]
+    pub domain: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -2180,6 +2172,17 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     if !args.yes {
         init_login(host.as_ref(), out)?;
     }
+    // the names: what they end in at home, and whether there is a public domain (each asked once)
+    let names = crate::routes::init_questions(
+        host.as_ref(),
+        &paths,
+        args.ending.as_deref(),
+        args.domain.as_deref(),
+        !args.yes,
+    );
+    for line in names.map_err(Error::Usage)? {
+        let _ = writeln!(out, "{line}");
+    }
     let _ = writeln!(out, "next:");
     let _ = writeln!(out, "  moi audit                      what is not backed up, or would not survive a reboot");
     let _ = writeln!(out, "  less {}", state.context().display());
@@ -2610,6 +2613,53 @@ fn devbox_updates_url(
     monitors::bound_push_url(config, &db, DEVBOX_UPDATES)
 }
 
+/// The editor's public name, a route of moi's like any other: only the owner, and devbox's own health
+/// address, where asleep counts as well. Made once; afterwards `moi route edit` and `remove` are how
+/// it changes. A failure is said and is not `up`'s: devbox stands, and `up` again tries again.
+fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool, out: &mut dyn Write) {
+    use crate::routes::{self, public};
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let Some(found) = crate::devbox::host_config(host.as_ref(), &loaded.config) else { return };
+    let Some(code) = found.get("hosts").and_then(|h| h.get("code")).and_then(toml::Value::as_str) else { return };
+    let port = found
+        .get("routing")
+        .and_then(|r| r.get("service_url"))
+        .and_then(toml::Value::as_str)
+        .and_then(|url| url.trim_end_matches('/').rsplit(':').next()?.parse::<u16>().ok());
+    let (Some(port), Ok(db)) = (port, state.open_db(host.as_ref())) else { return };
+    if routes::Book::load(&db).entry(code).is_some() {
+        return;
+    }
+    let cx = routes::Cx { host, loaded: &loaded, state, db: &db };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let asked = public::Asked {
+        name: Some(code.to_string()),
+        on_host: Some((port, "devbox".to_string())),
+        who: Some(routes::Who::Me),
+        health: Some("/__devbox/health".to_string()),
+        open: Some("none".to_string()),
+        domain: code.split_once('.').map(|(_, domain)| domain.to_string()),
+        yes,
+        ..public::Asked::default()
+    };
+    let made = match public::plan(&cx, &docker, &asked) {
+        Ok(public::Planned::Go(plan)) => routes::open(&cx, &docker, !yes)
+            .and_then(|opened| public::apply(&cx, &opened, &plan))
+            .map(|lines| lines.len()),
+        Ok(public::Planned::Stop(why, _)) => Err(why),
+        Err(e) => Err(e.to_string()),
+    };
+    let _ = match made {
+        Ok(_) => writeln!(out, "moi: {code} is a public name of moi's now, only for you (`moi route test {code}`)"),
+        Err(why) => writeln!(
+            out,
+            "moi: {code} has no route yet: {}
+     `moi devbox up` again makes it",
+            loaded.masker.mask(&why)
+        ),
+    };
+}
+
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
     use devbox_core::commands;
@@ -2649,11 +2699,8 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 dotfiles: args.dotfiles.clone(),
                 idle: args.idle.clone(),
                 no_agents: args.no_agents.clone(),
-                routing: args.routing.map(|routing| match routing {
-                    DevboxRouting::TraefikFile => Routing::TraefikFile,
-                    DevboxRouting::None => Routing::None,
-                }),
-                traefik_file: args.traefik_file.clone(),
+                // the editor's public name is a route of moi's like any other, made below
+                routing: Some(Routing::None),
                 traefik_network: args.traefik_network.clone(),
                 kuma_updates_url: args.kuma_updates_url.clone(),
                 ntfy_url: args.ntfy_url.clone(),
@@ -2741,6 +2788,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     {
         let ask = (&loaded.paths, !args.yes);
         devbox_monitors(&host, &on, &state, ask, &|owner| owner.starts_with("devbox"), out);
+    }
+    if let DevboxCommand::Up(args) = command
+        && !args.dry_run
+        && done.code == 0
+    {
+        devbox_route(&host, &cli.paths(), &state, args.yes, out);
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file

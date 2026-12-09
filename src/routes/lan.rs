@@ -168,6 +168,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             (None, None) => exposed(c),
         }
     };
+    let services = docker.services().unwrap_or_default();
     let mut seen: Vec<Seen> = Vec::new();
     let mut asked: BTreeMap<String, Option<u16>> = BTreeMap::new();
     for c in &containers {
@@ -236,7 +237,10 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         let contested: Vec<(u16, String)> = mine
             .iter()
             .filter_map(|port| {
-                let other = together.iter().find(|o| o["Id"] != c["Id"] && claims(o).contains(port))?;
+                // the container that lends its network lists its guests' ports as its own without
+                // saying so: only what it is known to serve itself counts against a guest
+                let says = |o: &Value| o["Id"] != home["Id"] || found(o) != (None, None) || book.ports.contains_key(&name_of(o));
+                let other = together.iter().find(|o| o["Id"] != c["Id"] && says(o) && claims(o).contains(port))?;
                 Some((*port, name_of(other)))
             })
             .collect();
@@ -296,7 +300,18 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         if on_host_network(home) {
             one.to = Some(To::Host { port });
         } else if swarm || on_host_network(proxy) {
-            match published(home, port) {
+            // a swarm service says in its own description where its port is on the server
+            let service = text(c, &["Config", "Labels", "com.docker.swarm.service.name"]);
+            let by_service = || {
+                services.iter().filter(|s| s["Spec"]["Name"] == service && !service.is_empty()).find_map(|s| {
+                    [&s["Endpoint"]["Ports"], &s["Spec"]["EndpointSpec"]["Ports"]]
+                        .iter()
+                        .flat_map(|ports| ports.as_array().into_iter().flatten())
+                        .find(|p| p["TargetPort"] == port && p["Protocol"].as_str().unwrap_or("tcp") == "tcp")
+                        .and_then(|p| u16::try_from(p["PublishedPort"].as_u64()?).ok())
+                })
+            };
+            match published(home, port).or_else(by_service) {
                 Some(port) => one.to = Some(To::Host { port }),
                 None if swarm => {
                     seen.push(no(one, false, "it is a swarm service's container, whose name changes with every update, and its port is not published on the server".to_string()));

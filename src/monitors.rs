@@ -294,7 +294,9 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
                 None => {}
             }
             // every public name of moi's, asked from outside as a visitor asks it (ARCHITECTURE.md § Routes)
-            for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
+            // (the editor's name has devbox's own monitor of the same address above)
+            let devbox = |e: &crate::routes::Entry| e.container.is_empty() && e.app == "devbox";
+            for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public && !devbox(e)) {
                 let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
                 let kind = if entry.keyword.is_some() { Kind::Keyword } else { Kind::Http };
                 out.push(Desired {

@@ -52,7 +52,23 @@ pub struct State {
     pub fail: Option<String>,
     /// Another writer: right after the next write of a tunnel's rules, these replace them, once.
     pub overwrite: Option<Value>,
+    /// Whether a second application may be made on a domain that has one. Not known of the real API,
+    /// so both are played: `false` answers a conflict.
+    pub two_on_a_domain: bool,
+    /// Called after every request that is no question, with the state as it then is: what a test
+    /// wants to hold at every moment.
+    pub watch: Option<Watch>,
     next: u32,
+}
+
+/// What a test holds at every moment: called with the state after each change, and the request.
+#[derive(Clone)]
+pub struct Watch(pub Arc<dyn Fn(&State, &str) + Send + Sync>);
+
+impl std::fmt::Debug for Watch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Watch")
+    }
 }
 
 impl State {
@@ -110,6 +126,8 @@ impl FakeCloudflare {
             requests: Vec::new(),
             fail: None,
             overwrite: None,
+            two_on_a_domain: false,
+            watch: None,
             next: 0,
         })))
     }
@@ -199,6 +217,17 @@ impl FakeCloudflare {
     }
 
     fn answer(&self, raw: &[u8]) -> Vec<u8> {
+        let answer = self.handle(raw);
+        let state = self.state();
+        if let (Some(watch), Some(last)) = (&state.watch, state.requests.last())
+            && !last.starts_with("GET ")
+        {
+            (watch.0)(&state, last);
+        }
+        answer
+    }
+
+    fn handle(&self, raw: &[u8]) -> Vec<u8> {
         let text = String::from_utf8_lossy(raw).into_owned();
         let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
         let mut first = head.lines().next().unwrap_or_default().split_whitespace();
@@ -393,6 +422,7 @@ impl FakeCloudflare {
                     _ => "signin-",
                 };
                 let new_id = if method == "POST" && rest.is_empty() { state.id(prefix) } else { String::new() };
+                let two = state.two_on_a_domain;
                 let list = match *kind {
                     "apps" => &mut state.apps,
                     "policies" => &mut state.policies,
@@ -410,7 +440,7 @@ impl FakeCloudflare {
                                 made["policies"].as_array().is_some_and(|p| !p.is_empty()),
                                 "an application without policies"
                             );
-                            if list.iter().any(|a| a["domain"] == made["domain"]) {
+                            if !two && list.iter().any(|a| a["domain"] == made["domain"]) {
                                 return error(400, 12130, "access.api.error.conflict: domain already in use");
                             }
                         }

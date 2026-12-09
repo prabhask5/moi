@@ -435,11 +435,13 @@ pub struct Derive<'a> {
     pub entrypoints: &'a [String],
     pub paths: &'a BTreeMap<String, String>,
     pub exclude: &'a [String],
+    /// What names on the LAN end in (`[routes] ending`).
+    pub ending: &'a str,
 }
 
 /// A name for the LAN only: public DNS does not know it, and the server itself may not either.
-fn lan_only(host: &str) -> bool {
-    host == "home" || host.ends_with(".home")
+fn lan_only(host: &str, ending: &str) -> bool {
+    host == ending || host.strip_suffix(ending).is_some_and(|rest| rest.ends_with('.'))
 }
 
 pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how: &Derive<'_>) -> Public {
@@ -462,7 +464,7 @@ pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how:
                 continue;
             }
             // probed over plain HTTP on this machine, which a router with TLS does not answer
-            if lan_only(h) && !plain {
+            if lan_only(h, how.ending) && !plain {
                 continue;
             }
             let entry = hosts.entry(h.clone()).or_default();
@@ -482,7 +484,7 @@ pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how:
             continue;
         }
         let path = how.paths.get(&h).map_or("/", String::as_str);
-        if lan_only(&h) {
+        if lan_only(&h, how.ending) {
             let path = path.to_string();
             out.lan.push((h, path));
             continue;
@@ -493,11 +495,11 @@ pub fn public(routers: &[Router], containers: &[Value], services: &[Value], how:
 }
 
 /// The public URLs and LAN names of `[checks.edge] public_urls = "traefik"`, read now.
-pub fn derive(host: &Arc<dyn Host>, docker: &Docker, edge: &EdgeCheck) -> Public {
+pub fn derive(host: &Arc<dyn Host>, docker: &Docker, edge: &EdgeCheck, ending: &str) -> Public {
     let routers = routers(host.as_ref(), docker);
     let containers = docker.containers(true).unwrap_or_default();
     let services = docker.services().unwrap_or_default();
-    let how = Derive { entrypoints: &edge.entrypoints, paths: &edge.paths, exclude: &edge.exclude };
+    let how = Derive { entrypoints: &edge.entrypoints, paths: &edge.paths, exclude: &edge.exclude, ending };
     let mut found = public(&routers, &containers, &services, &how);
     // served outside Traefik, probed all the same (`also`)
     for url in &edge.also {

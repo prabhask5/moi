@@ -544,7 +544,7 @@ fn the_sections_read_off_the_machine_are_what_runs_there() {
     let docker = cestmoi::docker::Docker::new(s.host.clone());
     // the public names are Traefik's routers, read on every run
     assert!(config.checks.edge.public_urls.is_traefik());
-    assert!(!cestmoi::traefik::derive(&s.host, &docker, &config.checks.edge).urls.is_empty());
+    assert!(!cestmoi::traefik::derive(&s.host, &docker, &config.checks.edge, &config.routes.ending).urls.is_empty());
     // the containers in gluetun's network namespace are restarted after it
     let [rule] = &config.heal[..] else { panic!("{:?}", config.heal) };
     assert_eq!(rule.name, "gluetun-stack");
