@@ -432,9 +432,9 @@ impl Cx<'_> {
         planned: &setup::UpReport,
         db: &crate::state::db::Db,
         replace: &mut Option<bool>,
-    ) -> Result<Option<(crate::ssh::cloudflare::Api, dns::Plan)>, Error> {
+    ) -> Result<Option<(crate::cloudflare::Api, dns::Plan)>, Error> {
+        use crate::cloudflare::Api;
         use crate::config::DevboxDns;
-        use crate::ssh::cloudflare::Api;
         let name = planned.ssh_host.as_str();
         let text = render::human(planned);
         let left = text.lines().map(str::trim_start).find(|l| l.starts_with(LEFT_TO_YOU_DNS));
@@ -452,10 +452,14 @@ impl Cx<'_> {
         if let Some(reason) = why.clone().filter(|_| !args.flags.dry_run && !args.flags.yes) {
             let question = format!(
                 "moi can make the DNS record {name} and keep it on this server's address, with a Cloudflare API token: {reason}.\n{}(Changing the permissions of a token you have works too: then type the same one.)\nCloudflare API token (not shown as you type; Enter to keep the record yourself): ",
-                crate::ssh::TOKEN_HOWTO
+                crate::cloudflare::token::howto(&self.config.server.name)
             );
-            let key =
-                crate::secret::name_for(self.host.as_ref(), self.paths, "ssh.api_token", crate::ssh::API_TOKEN_SECRET);
+            let key = crate::secret::name_for(
+                self.host.as_ref(),
+                self.paths,
+                "cloudflare.api_token",
+                crate::cloudflare::token::SECRET,
+            );
             let check = |token: &crate::config::Secret| refused(token).unwrap_or_else(|e| Some(e.to_string()));
             if let Some(typed) =
                 crate::secret::ask_until_it_works(self.host.as_ref(), self.paths, &key, &question, &check)?
@@ -524,7 +528,7 @@ struct MoiUp<'a, 'u> {
     /// Whether moi gives the monitor's URL (the owner did not pass `--kuma-updates-url`).
     mine: bool,
     db: crate::state::db::Db,
-    dns: Option<(crate::ssh::cloudflare::Api, dns::Plan)>,
+    dns: Option<(crate::cloudflare::Api, dns::Plan)>,
     /// What the owner answered when asked whether moi may replace a record that is not its own.
     replace: Option<bool>,
 }
@@ -600,11 +604,11 @@ pub fn down(
                 format!(
                     "moi keeps the DNS record of {} and has no Cloudflare API token to take it away with ({} in secrets.toml)",
                     kept.host,
-                    crate::ssh::API_TOKEN_SECRET
+                    crate::cloudflare::token::SECRET
                 ),
             ));
         };
-        let api = crate::ssh::cloudflare::Api::new(cx.host, token);
+        let api = crate::cloudflare::Api::new(cx.host, token);
         let would = if dry_run { "would be: " } else { "" };
         for line in dns::undo(&api, &db, dry_run).map_err(|why| failed("down", why))? {
             let _ = writeln!(out, "DNS: {would}{line}");

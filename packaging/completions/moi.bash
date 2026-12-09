@@ -25,6 +25,9 @@ _moi() {
             moi,check)
                 cmd="moi__subcmd__check"
                 ;;
+            moi,cloudflare)
+                cmd="moi__subcmd__cloudflare"
+                ;;
             moi,completions)
                 cmd="moi__subcmd__completions"
                 ;;
@@ -96,6 +99,18 @@ _moi() {
                 ;;
             moi,verify)
                 cmd="moi__subcmd__verify"
+                ;;
+            moi__subcmd__cloudflare,help)
+                cmd="moi__subcmd__cloudflare__subcmd__help"
+                ;;
+            moi__subcmd__cloudflare,status)
+                cmd="moi__subcmd__cloudflare__subcmd__status"
+                ;;
+            moi__subcmd__cloudflare__subcmd__help,help)
+                cmd="moi__subcmd__cloudflare__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__cloudflare__subcmd__help,status)
+                cmd="moi__subcmd__cloudflare__subcmd__help__subcmd__status"
                 ;;
             moi__subcmd__config,check)
                 cmd="moi__subcmd__config__subcmd__check"
@@ -322,6 +337,9 @@ _moi() {
             moi__subcmd__help,check)
                 cmd="moi__subcmd__help__subcmd__check"
                 ;;
+            moi__subcmd__help,cloudflare)
+                cmd="moi__subcmd__help__subcmd__cloudflare"
+                ;;
             moi__subcmd__help,completions)
                 cmd="moi__subcmd__help__subcmd__completions"
                 ;;
@@ -393,6 +411,9 @@ _moi() {
                 ;;
             moi__subcmd__help,verify)
                 cmd="moi__subcmd__help__subcmd__verify"
+                ;;
+            moi__subcmd__help__subcmd__cloudflare,status)
+                cmd="moi__subcmd__help__subcmd__cloudflare__subcmd__status"
                 ;;
             moi__subcmd__help__subcmd__config,check)
                 cmd="moi__subcmd__help__subcmd__config__subcmd__check"
@@ -605,7 +626,7 @@ _moi() {
 
     case "${cmd}" in
         moi)
-            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall config secret status daemon uninstall ssh devbox completions screen man help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall config secret status daemon uninstall ssh cloudflare devbox completions screen man help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -681,6 +702,92 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__cloudflare)
+            opts="-q -h -V --config --secrets --json --quiet --help --version status help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__cloudflare__subcmd__help)
+            opts="status help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__cloudflare__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__cloudflare__subcmd__help__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__cloudflare__subcmd__status)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2175,7 +2282,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help)
-            opts="init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall config secret status daemon uninstall ssh devbox completions screen man help"
+            opts="init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall config secret status daemon uninstall ssh cloudflare devbox completions screen man help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2219,6 +2326,34 @@ _moi() {
         moi__subcmd__help__subcmd__check)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__cloudflare)
+            opts="status"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__cloudflare__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi

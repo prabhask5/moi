@@ -1,71 +1,84 @@
 #!/usr/bin/env bash
-# `moi ssh up` on a real machine, as far as it can go without a Cloudflare account: the real package
-# repository with the key moi pins, the real `cloudflared service install`, moi's drop-in, and
-# cloudflared's own metrics. Cloudflare's API is tests/e2e/fake-cloudflare.py; the tunnel is not a
-# real one, so the connector's service cannot start — and that is where the run must stop, having
-# changed nothing at Cloudflare. Runs as root inside the throwaway VM (tests/e2e/run.sh).
+# `moi ssh up` on a real machine, as far as it can go without a Cloudflare account: cloudflared is
+# downloaded from Cloudflare's real release and checked against the checksum in moi's source, and
+# real systemd runs it as moi-tunnel.service, under a user of its own, with the tunnel's secret as a
+# credential. Cloudflare's API is tests/e2e/fake-cloudflare.py; the tunnel is not a real one, so the
+# connector cannot connect — and that is where the run must stop, with nothing leading to it: no
+# sign-in, no rule, no record. Runs as root inside the throwaway VM (tests/e2e/run.sh).
 set -euxo pipefail
-export DEBIAN_FRONTEND=noninteractive
 
 account=FAKEaccount0000000000000000000001
-tunnel=00000000-0000-4000-8000-00000000e2e0
-token=$(printf '{"a":"%s","t":"%s","s":"%s"}' "$account" "$tunnel" "$(head -c 32 /dev/zero | base64 -w0)" | base64 -w0)
-python3 /root/fake-cloudflare.py 8787 "$account" "$tunnel" moi-e2e.test > /root/fake-cloudflare.log 2>&1 &
+python3 /root/fake-cloudflare.py 8787 "$account" moi-e2e.test owner@moi-e2e.test > /root/fake-cloudflare.log 2>&1 &
 for _ in $(seq 20); do curl -fsS http://127.0.0.1:8787/client/v4/state >/dev/null && break; sleep 1; done
 
-printf 'cloudflare_api_token = "FAKEe2eapitoken"\ncloudflare_tunnel_token = "%s"\n' "$token" >> /etc/moi/secrets.toml
+printf 'cloudflare_api_token = "FAKEe2eapitoken"\n' >> /etc/moi/secrets.toml
 # the daemon and the commands talk to the fake
 export MOI_CF_API_URL=http://127.0.0.1:8787/client/v4
 config_before=$(sha256sum /etc/moi/moi.toml)
 
 moi ssh up --hostname ssh.moi-e2e.test --dry-run | tee /root/ssh-plan.txt
-grep -q 'change  connector    install cloudflared from Cloudflare' /root/ssh-plan.txt
-grep -q 'change  ingress      add ssh.moi-e2e.test → ssh://localhost:22' /root/ssh-plan.txt
-grep -q 'change  dns          create a proxied CNAME' /root/ssh-plan.txt
-if command -v cloudflared; then echo "cloudflared is installed before the run" >&2; exit 1; fi
+grep -q 'change  tunnel       create the tunnel moi-' /root/ssh-plan.txt
+grep -q 'change  connector    download cloudflared ' /root/ssh-plan.txt
+grep -q 'change  dns          a proxied CNAME ssh.moi-e2e.test' /root/ssh-plan.txt
+test ! -e /usr/local/lib/moi
+test ! -e /etc/systemd/system/moi-tunnel.service
 
-# for real: the package comes from Cloudflare's repository, with the key moi pins, and cloudflared
-# installs its own service. This tunnel does not exist, so that service cannot start (cloudflared
-# reports ready to systemd only once it has registered with the edge) — and there the run must stop.
+# for real: the binary comes from Cloudflare's release and has the checksum moi knows; the service
+# starts under systemd's protections and reads the secret; the tunnel does not exist, so it never
+# connects, and the run stops there (after the minute a connector gets).
 set +e
 moi ssh up --hostname ssh.moi-e2e.test --yes > /root/ssh-up.txt 2>&1
 code=$?
 set -e
 cat /root/ssh-up.txt
 test "$code" = 2
-grep -q '`cloudflared service install \*\*\*` failed' /root/ssh-up.txt     # and the token is not shown
-if grep -q "$token" /root/ssh-up.txt; then echo "the tunnel token was printed" >&2; exit 1; fi
-grep -q '`moi ssh down` puts back what was changed so far' /root/ssh-up.txt
-# the key in Cloudflare's repository is the one moi pins; apt accepted the repository; the binary runs
-cloudflared --version
-grep -q 'signed-by=/usr/share/keyrings/cloudflare-main.gpg' /etc/apt/sources.list.d/cloudflared.list
-ls -la /etc/systemd/system/ | grep -i cloudflared || true
-ls -la /etc/cloudflared 2>/dev/null || true
+grep -q 'moi-tunnel.service has no connection to Cloudflare after 60 s' /root/ssh-up.txt
+grep -q '`moi ssh down` removes what was made so far' /root/ssh-up.txt
+secret=$(cat /etc/moi/tunnel-token)
+if grep -q "$secret" /root/ssh-up.txt; then echo "the tunnel's secret was printed" >&2; exit 1; fi
 
-# What moi's drop-in relies on, shown with the real binary: TUNNEL_METRICS sets the metrics address,
-# and /ready answers there in the shape moi reads, 503 with no edge connection.
-TUNNEL_METRICS=127.0.0.1:20241 cloudflared --no-autoupdate tunnel run --token "$token" > /root/cloudflared.log 2>&1 &
+# the program: one version, in moi's directory, and it runs
+program=$(echo /usr/local/lib/moi/cloudflared-*/cloudflared)
+"$program" --version
+# the secret: root's alone, and on no command line
+test "$(stat -c '%a %U' /etc/moi/tunnel-token)" = "600 root"
+if grep -q "$secret" /etc/systemd/system/moi-tunnel.service; then echo "the secret is in the unit" >&2; exit 1; fi
+# the service: real systemd accepted the unit, runs the pinned program as a user that is not root,
+# and cloudflared read the secret from its credential — it answers on its metrics address in the
+# shape moi reads, with no edge connection
+systemctl is-enabled moi-tunnel.service
+systemctl cat moi-tunnel.service
 ready=""
 for _ in $(seq 150); do
   if curl -s -o /root/ready.json -w '%{http_code}' http://127.0.0.1:20241/ready > /root/ready.code 2>/dev/null && [ -s /root/ready.json ]; then ready=1; break; fi
   sleep 0.2
 done
-pkill -f 'cloudflared --no-autoupdate tunnel run' || true
-if [ -z "$ready" ]; then tail -20 /root/cloudflared.log; echo "cloudflared did not answer on TUNNEL_METRICS" >&2; exit 1; fi
+if [ -z "$ready" ]; then journalctl -u moi-tunnel.service --no-pager | tail -30; echo "the connector did not answer on its metrics address" >&2; exit 1; fi
 cat /root/ready.json; cat /root/ready.code
 grep -q '"readyConnections":0' /root/ready.json
-grep -q '"status":503' /root/ready.json
 test "$(cat /root/ready.code)" = 503
-# nothing that worked before was touched: no rule, no record, moi.toml as it was
+pid=$(systemctl show -p MainPID --value moi-tunnel.service)
+test "$pid" != 0
+test "$(stat -c '%u' "/proc/$pid")" != 0
+if tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "$secret"; then echo "the secret is on the command line" >&2; exit 1; fi
+tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- '--no-autoupdate'
+# how much the connector takes while it tries (the daemon's own budget does not include it)
+ps -o rss=,pcpu= -p "$pid"
+
+# at Cloudflare: the tunnel, and nothing that leads to it
 curl -fsS http://127.0.0.1:8787/client/v4/state | tee /root/cf-state.json
 grep -q '"records": \[\]' /root/cf-state.json
-if grep -q '"PUT\|"POST\|"DELETE\|ssh.moi-e2e.test' /root/cf-state.json; then echo "something was changed at Cloudflare" >&2; exit 1; fi
+grep -q '"apps": \[\]' /root/cf-state.json
+if grep -q '"PUT \|ssh.moi-e2e.test' /root/cf-state.json; then echo "something leads to a tunnel that is not connected" >&2; exit 1; fi
 test "$(sha256sum /etc/moi/moi.toml)" = "$config_before"
 
-# and back: what was installed for it goes again
-moi ssh down 2>&1 | tee /root/ssh-down.txt || true
-test ! -e /etc/systemd/system/cloudflared.service
-test ! -e /etc/systemd/system/cloudflared.service.d/moi.conf
-if systemctl is-active --quiet cloudflared.service; then echo "a connector is still running" >&2; exit 1; fi
+# and away: everything that was made for it goes again
+moi ssh down 2>&1 | tee /root/ssh-down.txt
+test ! -e /etc/systemd/system/moi-tunnel.service
+test ! -e /etc/moi/tunnel-token
+test ! -e /usr/local/lib/moi
+if systemctl is-active --quiet moi-tunnel.service; then echo "a connector is still running" >&2; exit 1; fi
+curl -fsS http://127.0.0.1:8787/client/v4/state > /root/cf-state.json
+grep -q '"deleted_at": "2026' /root/cf-state.json
 sed -i '/cloudflare_/d' /etc/moi/secrets.toml
 echo "ssh up on a real machine: ok"

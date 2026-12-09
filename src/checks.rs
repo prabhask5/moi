@@ -193,10 +193,7 @@ pub fn enabled(config: &Config) -> Vec<Arc<dyn Check>> {
         checks.push(Arc::new(services::Services { part: services::Part::Edge }));
     }
     // the tunnel `ssh <server>` comes in by (ARCHITECTURE.md § SSH); provider `none` has nothing of moi's to watch
-    if config.ssh.enabled
-        && config.ssh.provider == crate::config::SshProvider::Cloudflare
-        && config.ssh.hostname.is_some()
-    {
+    if config.ssh.enabled && config.ssh.hostname.is_some() {
         checks.push(Arc::new(ssh::Ssh));
     }
     for (index, custom) in config.checks.custom.iter().enumerate() {

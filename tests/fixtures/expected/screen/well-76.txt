@@ -16,7 +16,7 @@
   ● containers  41 running             ● sites       10 answering
   ● backup      04:00                  ● drill       Dec 6 12:51, restored
   ● last boot   25 of 25 checks        ○ devbox      asleep
-  ? ups         not checked yet
+  ● tunnel      ok                     ? ups         not checked yet
 
   lately
   19:40            changed: /etc/hosts

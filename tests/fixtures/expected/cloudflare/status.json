@@ -1,0 +1,54 @@
+{
+  "cloudflare": {
+    "account": "FAKEaccount0000000000000000000001",
+    "fixed": [],
+    "pieces": [
+      {
+        "kind": "tunnel",
+        "name": "moi-myserver",
+        "ok": true,
+        "state": "ok"
+      },
+      {
+        "kind": "connector",
+        "name": "moi-tunnel.service (cloudflared 2026.12.0)",
+        "ok": true,
+        "state": "ok"
+      },
+      {
+        "kind": "policy",
+        "name": "Only me (moi) (owner@example.com)",
+        "ok": true,
+        "state": "ok"
+      },
+      {
+        "kind": "sign-in",
+        "name": "one-time PIN",
+        "ok": true,
+        "state": "ok"
+      },
+      {
+        "kind": "application",
+        "name": "ssh.example.com (moi)",
+        "ok": true,
+        "state": "ok"
+      },
+      {
+        "kind": "rule",
+        "name": "ssh.example.com → ssh://localhost:22",
+        "ok": true,
+        "state": "ok"
+      },
+      {
+        "kind": "record",
+        "name": "CNAME ssh.example.com",
+        "ok": true,
+        "state": "ok"
+      }
+    ],
+    "problems": [],
+    "token_lacks": [],
+    "token_lacks_later": []
+  },
+  "ok": true
+}

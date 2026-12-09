@@ -13,9 +13,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::cloudflare::{Api, ApiError};
 use crate::config::{Loaded, Secret};
 use crate::host::{Cmd, Host};
-use crate::ssh::cloudflare::{Api, ApiError};
 use crate::state::db::Db;
 
 /// The comment on every record moi keeps for devbox; the only records it ever changes.
@@ -44,19 +44,19 @@ pub fn kept(db: &Db) -> Option<Kept> {
     db.setting(SETTING).and_then(|text| serde_json::from_str(&text).ok())
 }
 
+/// Whether moi wrote down records of devbox's at all, whether or not what it wrote still reads.
+pub fn recorded(db: &Db) -> bool {
+    db.setting(SETTING).is_some()
+}
+
 fn keep(db: &Db, kept: &Kept) {
     db.set_setting(SETTING, &serde_json::to_string(kept).unwrap_or_default());
 }
 
-/// The API token moi keeps the record with: `[ssh] api_token`, else the secret `cloudflare_api_token`.
+/// The API token moi keeps the record with: `[cloudflare] api_token`, else the secret `cloudflare_api_token`.
 /// Whether it is used is `[devbox] dns`'s to say; `down` uses it whatever that says now.
 pub fn token(host: &dyn Host, loaded: &Loaded) -> Option<Secret> {
-    loaded
-        .config
-        .ssh
-        .api_token
-        .clone()
-        .or_else(|| crate::config::secret_named(host, &loaded.paths, crate::ssh::API_TOKEN_SECRET))
+    crate::cloudflare::token::stored(host, loaded)
 }
 
 /// This server's addresses on the internet, as a service out there sees them: asked the way
@@ -223,8 +223,8 @@ pub fn plan(
         Ok(None) => return plan.stop(format!("{name} is in no zone the Cloudflare API token can see")),
         Err(e) => return plan.stop(format!("Cloudflare: {e}")),
     };
-    plan.zone = Some(zone.0.clone());
-    let records = match api.dns_records(&zone.0, name) {
+    plan.zone = Some(zone.id.clone());
+    let records = match api.dns_records(&zone.id, name) {
         Ok(records) => records,
         Err(e) => return plan.stop(format!("the records of {name} cannot be read: {e}")),
     };
@@ -265,7 +265,7 @@ pub fn plan(
             would.push(format!("~ moi: replace {kind} {name} ({}), as you agreed: DNS only → {address}, commented \"{COMMENT}\"; it is moi's from then on, and the daemon keeps it current", shown(record)));
             patches.push(patch(record));
         } else {
-            creates.push((format!("+ moi: create {kind} {name} → {address} in the Cloudflare zone {}, DNS only (not proxied), commented \"{COMMENT}\"; the daemon keeps it current", zone.1), Change::Create { kind: kind.to_string(), content: address.clone() }));
+            creates.push((format!("+ moi: create {kind} {name} → {address} in the Cloudflare zone {}, DNS only (not proxied), commented \"{COMMENT}\"; the daemon keeps it current", zone.name), Change::Create { kind: kind.to_string(), content: address.clone() }));
         }
     }
     let mut deletes = Vec::new();
@@ -300,7 +300,7 @@ pub fn plan(
     // a name covered only by a proxied wildcard gets a record of its own: it wins for this name alone
     if records.is_empty()
         && let Some((_, parent)) = name.split_once('.')
-        && let Ok(wild) = api.dns_records(&zone.0, &format!("*.{parent}"))
+        && let Ok(wild) = api.dns_records(&zone.id, &format!("*.{parent}"))
         && let Some(w) = wild.iter().find(|r| r["proxied"] == true)
     {
         plan.say(format!("  the proxied wildcard *.{parent} ({}) answers for {name} now; the record of its own overrides it for {name} alone", shown(w)));
