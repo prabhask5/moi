@@ -139,6 +139,9 @@ impl Host for Sandbox {
     fn write(&self, path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
         self.inner.write(path, data, mode)
     }
+    fn overwrite(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        self.inner.overwrite(path, data)
+    }
     fn create_dir_all(&self, path: &Path, mode: u32) -> io::Result<()> {
         self.inner.create_dir_all(path, mode)
     }

@@ -120,6 +120,10 @@ impl Host for RealHost {
         rooted::write_atomic(&self.real(path, true)?, data, mode)
     }
 
+    fn overwrite(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        rooted::overwrite(&self.real(path, true)?, data)
+    }
+
     fn create_dir_all(&self, path: &Path, mode: u32) -> io::Result<()> {
         rooted::create_dir_all(&self.real(path, true)?, mode)
     }

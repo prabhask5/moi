@@ -709,6 +709,13 @@ impl Host for FixtureHost {
         rooted::write_atomic(&self.writable(path)?, data, mode)
     }
 
+    fn overwrite(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        // the fixture's own file is never written: a copy in the overlay is, in place once it is there
+        let mode = self.stat(path, true)?.mode;
+        let target = self.writable(path)?;
+        if target.exists() { rooted::overwrite(&target, data) } else { rooted::write_atomic(&target, data, mode) }
+    }
+
     fn create_dir_all(&self, path: &Path, mode: u32) -> io::Result<()> {
         let overlay = self.overlay.as_deref().ok_or_else(|| self.read_only(path))?;
         let logical = self.locate(path, true)?.logical;

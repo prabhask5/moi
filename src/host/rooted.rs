@@ -168,6 +168,18 @@ pub(crate) fn write_atomic(real: &Path, data: &[u8], mode: u32) -> io::Result<()
     result
 }
 
+/// New contents for a file that stays the same file ([`crate::host::Host::overwrite`]).
+pub(crate) fn overwrite(real: &Path, data: &[u8]) -> io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    let f = fs::OpenOptions::new().write(true).open(real)?;
+    let old = usize::try_from(f.metadata()?.len()).unwrap_or(usize::MAX);
+    let mut padded = data.to_vec();
+    padded.resize(data.len().max(old), b'\n');
+    f.write_all_at(&padded, 0)?;
+    f.set_len(data.len() as u64)?;
+    f.sync_all()
+}
+
 /// `mkdir -p` where every directory this call creates gets exactly `mode`.
 pub(crate) fn create_dir_all(real: &Path, mode: u32) -> io::Result<()> {
     let mut missing = Vec::new();
