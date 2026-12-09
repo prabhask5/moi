@@ -1763,6 +1763,10 @@ fn init_login(host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> {
 /// What goes wrong with them is said and does not undo the rest of `moi init`.
 fn init_r2(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) -> Result<(), Error> {
     use crate::cloudflare::r2::setup;
+    // a question: nobody at the terminal, nothing said
+    if !host.at_terminal() {
+        return Ok(());
+    }
     let answers = setup::Answers { from_init: true, ..setup::Answers::default() };
     if let Err(e) = setup::group(host, paths, out, &answers) {
         let _ = writeln!(

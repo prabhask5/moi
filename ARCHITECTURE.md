@@ -782,7 +782,7 @@ Code: `src/cloudflare.rs`, `src/cloudflare/{token,tunnel,pieces}.rs`, `src/pinne
 
 ### Buckets
 
-moi's two buckets at Cloudflare R2, made and looked after with the one token (§ Cloudflare): one for the off-site backups (§ Backup), one for `moi context share` (§ Context). `moi cloudflare r2` and the questions of `moi init` set them up; `moi cloudflare status` shows them. The rules are the ones of § Cloudflare: moi makes its own beside whatever the account has, and a bucket it did not make is never written to, never taken over, and deleted only after its name was typed at a terminal.
+moi's two buckets at Cloudflare R2, made and looked after with the one token (§ Cloudflare): one for the off-site backups (§ Backup), one for `moi context share` (§ Context). `moi cloudflare r2` and the questions of `moi init` (asked at a terminal only, and not with `--yes`; without the token it is one sentence that says the token comes first) set them up; `moi cloudflare status` shows them. The rules are the ones of § Cloudflare: moi makes its own beside whatever the account has, and a bucket it did not make is never written to, never taken over, and deleted only after its name was typed at a terminal.
 
 **Cloudflare use stays free, and moi never says what "free" is.** R2 has free limits per account and bills past them. moi turns nothing on by itself: an account without R2 is sent to Cloudflare's own page, with a link to Cloudflare's pricing page and the sentence that moi stays under the free limits by refusing uploads. No price and no number of Cloudflare's appears in moi's words, because they change; the numbers moi does hold are the guard's limits, which are the owner's settings.
 
