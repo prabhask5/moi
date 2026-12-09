@@ -2625,6 +2625,15 @@ fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool
     if routes::Book::load(&db).entry(code).is_some() {
         return;
     }
+    // `up` has asked for the token already where it had none; a second question for it here would
+    // be the same one again
+    if crate::cloudflare::token::stored(host.as_ref(), &loaded).is_none() {
+        let _ = writeln!(
+            out,
+            "moi: {code} has no public name yet: that takes the Cloudflare API token `moi devbox up` asks for at a terminal"
+        );
+        return;
+    }
     let cx = routes::Cx { host, loaded: &loaded, state, db: &db };
     let docker = crate::docker::Docker::new(Arc::clone(host));
     let asked = public::Asked {
@@ -2696,7 +2705,14 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 no_agents: args.no_agents.clone(),
                 // the editor's public name is a route of moi's like any other, made below
                 routing: Some(Routing::None),
-                traefik_network: args.traefik_network.clone(),
+                // the gateway listens where the proxy reaches the server: on the network moi's
+                // route to it goes over
+                traefik_network: args.traefik_network.clone().or_else(|| {
+                    let docker = crate::docker::Docker::new(Arc::clone(&host));
+                    let found = crate::proxy::find(&host, &docker).into_iter().next()?;
+                    let container = docker.container(&found.container).ok()?;
+                    crate::proxy::host_network(&docker, &container).ok().flatten().map(|(network, _)| network)
+                }),
                 kuma_updates_url: args.kuma_updates_url.clone(),
                 ntfy_url: args.ntfy_url.clone(),
                 ntfy_topic: args.ntfy_topic.clone().map(SecretString::new),

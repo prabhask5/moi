@@ -364,6 +364,23 @@ fn networks(container: &Value) -> Vec<(&str, &str)> {
     networks.into_iter().flatten().map(|(name, n)| (name.as_str(), n["Gateway"].as_str().unwrap_or_default())).collect()
 }
 
+/// The network on which a proxy's container reaches the server itself, and the server's address
+/// there: the first bridge network it is on. The gateway of a bridge network is the host; that of an
+/// overlay network is not. `None` for a proxy on no bridge network (one on the host's own network
+/// reaches `127.0.0.1`).
+pub fn host_network(docker: &Docker, proxy: &Value) -> Result<Option<(String, String)>> {
+    let bridges: Vec<String> = docker
+        .networks()?
+        .iter()
+        .filter(|n| n["Driver"] == "bridge")
+        .filter_map(|n| n["Name"].as_str().map(str::to_string))
+        .collect();
+    Ok(networks(proxy)
+        .into_iter()
+        .find(|(network, gateway)| !gateway.is_empty() && bridges.iter().any(|b| b == network))
+        .map(|(network, gateway)| (network.to_string(), gateway.to_string())))
+}
+
 fn on_host_network(container: &Value) -> bool {
     container["HostConfig"]["NetworkMode"] == "host"
 }
@@ -377,17 +394,8 @@ fn reach(docker: &Docker, proxy: &Value, to: &To) -> Result<String> {
         To::Redirect(_) => Ok(String::new()),
         To::Host { .. } if on_host_network(proxy) => Ok("127.0.0.1".into()),
         To::Host { .. } => {
-            // the gateway of a bridge network is the host; that of an overlay network is not
-            let bridges: Vec<String> = docker
-                .networks()?
-                .iter()
-                .filter(|n| n["Driver"] == "bridge")
-                .filter_map(|n| n["Name"].as_str().map(str::to_string))
-                .collect();
-            networks(proxy)
-                .into_iter()
-                .find(|(network, gateway)| !gateway.is_empty() && bridges.iter().any(|b| b == network))
-                .map(|(_, gateway)| gateway.to_string())
+            host_network(docker, proxy)?
+                .map(|(_, gateway)| gateway)
                 .ok_or_else(|| {
                     Error::Unreachable(format!(
                         "{proxy_name} is on no bridge network, so it has no address for the host: connect it to one (docker network connect bridge {proxy_name})"

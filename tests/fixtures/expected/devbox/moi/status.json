@@ -1,0 +1,53 @@
+{
+  "domain": "example.com",
+  "dotfiles": null,
+  "gateway": {
+    "health": "ok",
+    "idle": {
+      "gatewayIdleMs": 240000,
+      "idleMs": 0,
+      "limitMs": 900000,
+      "vmBusy": [
+        "claude on pts/3",
+        "node vite"
+      ],
+      "vmIdleMs": 0
+    },
+    "lastStop": {
+      "at": 1789990000000,
+      "mode": "stateful",
+      "ms": 4200,
+      "reason": "idle"
+    },
+    "phase": "idle",
+    "problems": [],
+    "ssh": {
+      "banned": 1,
+      "bans": 2,
+      "failures": 14
+    },
+    "version": "3f9c2d1"
+  },
+  "hosts": {
+    "code": "code.example.com",
+    "ssh": "devbox.example.com"
+  },
+  "release": "v2.0.0",
+  "routing": {
+    "file": "/etc/dokploy/traefik/dynamic/devbox.yml",
+    "provider": "none"
+  },
+  "sleep": {
+    "idle": "15m",
+    "mode": "stateful"
+  },
+  "update": null,
+  "v": 1,
+  "vm": {
+    "address": "10.77.0.10",
+    "memorySaved": false,
+    "name": "devbox",
+    "state": "running",
+    "user": "dev"
+  }
+}
