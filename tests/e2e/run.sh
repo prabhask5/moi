@@ -82,7 +82,8 @@ launch() {
 
 if ! command -v incus >/dev/null; then
     sudo apt-get update -q
-    sudo apt-get install -y -q incus qemu-system-x86
+    sudo apt-get install -y -q incus qemu-system-x86 genisoimage
+    # genisoimage: Incus builds the disk with the agent's files with it (`agent:config`)
 fi
 sudo incus admin init --auto
 # Docker on the runner drops forwarded packets that are not its own: let the VMs' bridge through
