@@ -32,6 +32,8 @@ pub enum Backend {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Router {
     pub name: String,
+    /// The rule as it is written.
+    pub rule: String,
     /// The hosts of a rule made of `Host(…)` terms only; empty for any other rule.
     pub hosts: Vec<String>,
     /// Empty: every entrypoint (Traefik's default).
@@ -68,6 +70,29 @@ pub fn rule_hosts(rule: &str) -> Vec<String> {
     }
 }
 
+/// Every name in a `Host(…)` term of a rule, whatever else the rule holds (`&&`, paths): the names a
+/// router can answer for, which is what "is this name taken" asks.
+pub fn rule_names(rule: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut rest = rule;
+    while let Some(at) = rest.find("Host(") {
+        // `HostRegexp(` and the like are other matchers
+        let boundary = rest[..at].chars().next_back().is_none_or(|c| !c.is_ascii_alphanumeric());
+        rest = &rest[at + 5..];
+        let Some(close) = rest.find(')') else { break };
+        if boundary {
+            for part in rest[..close].split(',') {
+                let name = part.trim().trim_matches(|c| c == '`' || c == '"' || c == '\'');
+                if !name.is_empty() {
+                    names.push(name.to_ascii_lowercase());
+                }
+            }
+        }
+        rest = &rest[close..];
+    }
+    names
+}
+
 fn strings(value: &Value) -> Vec<String> {
     match value {
         Value::String(s) => s.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect(),
@@ -99,7 +124,8 @@ pub fn routers(host: &dyn Host, docker: &Docker) -> Vec<Router> {
     found
 }
 
-fn parse(path: &Path, text: &str) -> Value {
+/// A static or dynamic file of Traefik's as a tree: TOML by its extension, YAML otherwise.
+pub fn parse(path: &Path, text: &str) -> Value {
     if path.extension().is_some_and(|e| e == "toml") {
         toml::from_str::<Value>(text).unwrap_or(Value::Null)
     } else {
@@ -123,6 +149,7 @@ pub fn file_routers(doc: &Value, source: &str) -> Vec<Router> {
             };
             Router {
                 name: name.clone(),
+                rule: r["rule"].as_str().unwrap_or_default().to_string(),
                 hosts: r["rule"].as_str().map(rule_hosts).unwrap_or_default(),
                 entrypoints: strings(&r["entryPoints"]),
                 tls: !r["tls"].is_null(),
@@ -154,6 +181,7 @@ pub fn label_routers(labels: &Value, backend: &Backend, source: &str) -> Vec<Rou
         let Some((name, setting)) = rest.split_once('.') else { continue };
         let router = by_name.entry(name).or_insert_with(|| Router {
             name: name.to_string(),
+            rule: String::new(),
             hosts: Vec::new(),
             entrypoints: Vec::new(),
             tls: false,
@@ -162,7 +190,10 @@ pub fn label_routers(labels: &Value, backend: &Backend, source: &str) -> Vec<Rou
         });
         let value = value.as_str().unwrap_or_default();
         match setting.to_ascii_lowercase().as_str() {
-            "rule" => router.hosts = rule_hosts(value),
+            "rule" => {
+                router.hosts = rule_hosts(value);
+                router.rule = value.to_string();
+            }
             "entrypoints" => router.entrypoints = strings(&Value::String(value.to_string())),
             "tls" => router.tls |= value == "true",
             s if s.starts_with("tls.") => router.tls = true,
@@ -172,43 +203,32 @@ pub fn label_routers(labels: &Value, backend: &Backend, source: &str) -> Vec<Rou
     by_name.into_values().collect()
 }
 
-/// Where the Traefik container's file provider reads, as paths on this machine: the files, or the
-/// files in the directory (and below it). Nothing when there is no Traefik container or no file
-/// provider.
-pub fn provider_files(host: &dyn Host, docker: &Docker) -> Vec<PathBuf> {
-    let Some(inspected) = traefik_container(docker) else { return Vec::new() };
-    let mounts: Vec<(String, String)> = inspected["Mounts"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| Some((m["Source"].as_str()?.to_string(), m["Destination"].as_str()?.to_string())))
-        .collect();
-    let outside = |inside: &str| -> Option<PathBuf> {
-        mounts
+/// The running Traefik: its container as Docker describes it, and its static configuration (the
+/// arguments of the container over its static file, which is how the two are read here; Traefik itself
+/// takes one or the other).
+#[derive(Debug, Clone)]
+pub struct Running {
+    /// The container, inspected.
+    pub container: Value,
+    settings: Value,
+}
+
+impl Running {
+    /// The running container whose image is Traefik, with its settings read.
+    pub fn find(host: &dyn Host, docker: &Docker) -> Option<Self> {
+        let container = traefik_container(docker)?;
+        let mut running = Self { container, settings: Value::Null };
+        let mut args: Vec<String> = Vec::new();
+        for part in ["Entrypoint", "Cmd"]
+            .map(|k| &running.container["Config"][k])
             .iter()
-            .filter(|(_, dest)| inside == dest || inside.starts_with(&format!("{}/", dest.trim_end_matches('/'))))
-            .max_by_key(|(_, dest)| dest.len())
-            .map(|(src, dest)| PathBuf::from(format!("{src}{}", &inside[dest.len()..])))
-    };
-    let mut args: Vec<String> = Vec::new();
-    for part in [&inspected["Config"]["Entrypoint"], &inspected["Config"]["Cmd"], &inspected["Args"]] {
-        args.extend(part.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string));
-    }
-    let flag = |name: &str| -> Option<String> {
-        args.iter().enumerate().find_map(|(i, a)| {
-            let lower = a.to_ascii_lowercase();
-            let bare = lower.trim_start_matches('-');
-            if let Some(value) = bare.strip_prefix(&format!("{name}=")) {
-                let offset = a.len() - value.len();
-                return Some(a[offset..].to_string());
-            }
-            (bare == name).then(|| args.get(i + 1).cloned()).flatten()
-        })
-    };
-    let (mut directory, mut filename) = (flag("providers.file.directory"), flag("providers.file.filename"));
-    if directory.is_none() && filename.is_none() {
-        let candidates = match flag("configfile") {
-            Some(file) => vec![file],
+            .chain([&running.container["Args"]].iter())
+        {
+            args.extend(part.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string));
+        }
+        let flags = flags(&args);
+        let candidates = match lookup(&flags, "configfile").and_then(Value::as_str) {
+            Some(file) => vec![file.to_string()],
             None => [
                 "/etc/traefik/traefik.yml",
                 "/etc/traefik/traefik.yaml",
@@ -221,20 +241,114 @@ pub fn provider_files(host: &dyn Host, docker: &Docker) -> Vec<PathBuf> {
             .to_vec(),
         };
         for inside in candidates {
-            let Some(path) = outside(&inside) else { continue };
+            let Some(path) = running.outside(&inside) else { continue };
             let Ok(text) = host.read_to_string(&path) else { continue };
-            let doc = parse(&path, &text);
-            let file = &doc["providers"]["file"];
-            directory = file["directory"].as_str().map(str::to_string);
-            filename = file["filename"].as_str().map(str::to_string);
+            running.settings = parse(&path, &text);
             break;
         }
+        overlay(&mut running.settings, flags);
+        Some(running)
     }
+
+    /// The container's name.
+    pub fn name(&self) -> String {
+        self.container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
+    }
+
+    /// A static setting by its dotted path (`providers.file.directory`), whatever the case of its keys.
+    pub fn setting(&self, path: &str) -> Option<&Value> {
+        lookup(&self.settings, path)
+    }
+
+    /// A path inside the container as a path on this machine, through the container's mounts.
+    pub fn outside(&self, inside: &str) -> Option<PathBuf> {
+        let mounts = self.container["Mounts"].as_array()?;
+        mounts
+            .iter()
+            .filter_map(|m| Some((m["Source"].as_str()?, m["Destination"].as_str()?)))
+            .filter(|(_, dest)| inside == *dest || inside.starts_with(&format!("{}/", dest.trim_end_matches('/'))))
+            .max_by_key(|(_, dest)| dest.len())
+            .map(|(src, dest)| PathBuf::from(format!("{src}{}", &inside[dest.len()..])))
+    }
+
+    /// The directory the file provider watches, on this machine.
+    pub fn directory(&self) -> Option<PathBuf> {
+        self.outside(self.setting("providers.file.directory")?.as_str()?)
+    }
+
+    /// The single file the file provider reads, on this machine.
+    pub fn file(&self) -> Option<PathBuf> {
+        self.outside(self.setting("providers.file.filename")?.as_str()?)
+    }
+}
+
+/// `--a.b=c`, `--a.b c` and `--a.b` (true) as a tree.
+fn flags(args: &[String]) -> Value {
+    let mut tree = Value::Null;
+    let mut at = 0;
+    while let Some(arg) = args.get(at) {
+        at += 1;
+        let Some(bare) = arg.strip_prefix('-').map(|a| a.trim_start_matches('-')) else { continue };
+        let (key, value) = match bare.split_once('=') {
+            Some((key, value)) => (key, value.to_string()),
+            None => match args.get(at).filter(|next| !next.starts_with('-')) {
+                Some(next) => {
+                    at += 1;
+                    (bare, next.clone())
+                }
+                None => (bare, "true".to_string()),
+            },
+        };
+        let mut node = &mut tree;
+        for part in key.split('.') {
+            if !node.is_object() {
+                *node = Value::Object(serde_json::Map::new());
+            }
+            let Value::Object(map) = node else { break };
+            let name = map.keys().find(|k| k.eq_ignore_ascii_case(part)).cloned().unwrap_or_else(|| part.to_string());
+            node = map.entry(name).or_insert(Value::Null);
+        }
+        *node = Value::String(value);
+    }
+    tree
+}
+
+/// Lay `over` on `base`: its leaves win, keys are matched whatever their case.
+fn overlay(base: &mut Value, over: Value) {
+    let Value::Object(over) = over else {
+        if !over.is_null() {
+            *base = over;
+        }
+        return;
+    };
+    if !base.is_object() {
+        *base = Value::Object(serde_json::Map::new());
+    }
+    let Value::Object(map) = base else { return };
+    for (key, value) in over {
+        let name = map.keys().find(|k| k.eq_ignore_ascii_case(&key)).cloned().unwrap_or(key);
+        overlay(map.entry(name).or_insert(Value::Null), value);
+    }
+}
+
+fn lookup<'a>(tree: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut node = tree;
+    for part in path.split('.') {
+        node = node.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(part))?.1;
+    }
+    (!node.is_null()).then_some(node)
+}
+
+/// Where the Traefik container's file provider reads, as paths on this machine: the files, or the
+/// files in the directory (and below it). Nothing when there is no Traefik container or no file
+/// provider.
+pub fn provider_files(host: &dyn Host, docker: &Docker) -> Vec<PathBuf> {
+    let Some(running) = Running::find(host, docker) else { return Vec::new() };
     let mut files = Vec::new();
-    if let Some(path) = filename.as_deref().and_then(outside) {
+    if let Some(path) = running.file() {
         files.push(path);
     }
-    if let Some(dir) = directory.as_deref().and_then(outside) {
+    if let Some(dir) = running.directory() {
         collect(host, &dir, 0, &mut files);
     }
     files
@@ -258,16 +372,18 @@ fn collect(host: &dyn Host, dir: &Path, depth: usize, files: &mut Vec<PathBuf>) 
 
 /// The running container whose image is Traefik, inspected.
 fn traefik_container(docker: &Docker) -> Option<Value> {
+    container_of(docker, "traefik")
+}
+
+/// The running container of an image, whatever its registry, owner and tag (`traefik`,
+/// `docker.io/library/traefik:v3`), inspected.
+pub fn container_of(docker: &Docker, image: &str) -> Option<Value> {
     let list = docker.containers(false).ok()?;
     let id = list.iter().find_map(|c| {
-        let image = c["Image"].as_str()?;
-        let repo = image.split('@').next()?.rsplit_once(':').map_or(
-            image,
-            |(r, tag)| {
-                if tag.contains('/') { image } else { r }
-            },
-        );
-        (repo == "traefik" || repo.ends_with("/traefik")).then(|| c["Id"].as_str().map(str::to_string))?
+        let full = c["Image"].as_str()?;
+        let repo =
+            full.split('@').next()?.rsplit_once(':').map_or(full, |(r, tag)| if tag.contains('/') { full } else { r });
+        (repo == image || repo.ends_with(&format!("/{image}"))).then(|| c["Id"].as_str().map(str::to_string))?
     })?;
     docker.container(&id).ok()
 }

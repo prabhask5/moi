@@ -28,7 +28,7 @@ MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo ru
 | `cargo fmt --all` / `cargo clippy --all-targets --all-features -- -D warnings` | Formatting and lints                            |
 | `cargo deny check`                                | Licenses, advisories, sources (`deny.toml`)                                           |
 | `scripts/budgets.sh`                              | The release build against `budgets.toml`                                              |
-| `scripts/it-services.sh up` then `eval "$(scripts/it-services.sh env)" && cargo test -- --ignored` | The integration tests against real Uptime Kuma 1.23 and 2.x, Postgres and an S3 server (`down` removes them; restic must be installed) |
+| `scripts/it-services.sh up` then `eval "$(scripts/it-services.sh env)" && cargo test -- --ignored` | The integration tests against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server, Traefik 3 and Nginx Proxy Manager (`down` removes them; restic must be installed; `proxies` instead of `up` starts only the two proxies and their web server, for `tests/proxy_it.rs`) |
 | `scripts/check-tests-location.sh`, `scripts/check-secrets.sh`, `scripts/check-hygiene.sh`, `python3 scripts/check-links.py` | The repository checks (the last also checks every `ARCHITECTURE.md §` citation in the code) |
 | `tests/e2e/run.sh <moi binary>`                   | The restore end to end on Incus VMs (only on a throwaway machine with KVM)            |
 

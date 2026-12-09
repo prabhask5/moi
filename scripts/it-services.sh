@@ -1,17 +1,49 @@
 #!/usr/bin/env bash
 # The real services the integration tests (`MOI_IT=1 cargo test -- --ignored`) talk to, in Docker:
 # Uptime Kuma 1.23.17 and 2.x, Postgres 16, an S3-compatible server (CloudServer, which checks
-# SigV4, so presigned links are really tested), and AdGuard Home v0.107.43, the oldest release moi
-# talks to. (moi's own AdGuard Home is started by its test, from moi's compose file, in
-# MOI_IT_ADGUARD_DIR.) Prints the MOI_IT_* variables the tests read.
+# SigV4, so presigned links are really tested), AdGuard Home v0.107.43, the oldest release moi
+# talks to (moi's own AdGuard Home is started by its test, from moi's compose file, in
+# MOI_IT_ADGUARD_DIR); and for the proxy routes a small web server behind Traefik 3 (once as it comes,
+# once redirecting all plain HTTP to HTTPS) and Nginx Proxy Manager. Prints the MOI_IT_* variables
+# the tests read.
 #
 #   scripts/it-services.sh up      start them and wait until each answers
+#   scripts/it-services.sh proxies start only the proxies and their web server
 #   scripts/it-services.sh env     print the variables (eval "$(scripts/it-services.sh env)")
 #   scripts/it-services.sh down    remove them
 set -euo pipefail
 
 adguard_old=adguard/adguardhome:v0.107.43
 adguard_dir=${MOI_IT_ADGUARD_DIR:-${TMPDIR:-/tmp}/moi-it-adguard}
+# Where the Traefiks' watched directories are: each under a root that a test's fixture host writes into.
+proxy_dir=${MOI_IT_DIR:-/tmp/moi-it}/proxy
+
+traefik() {
+  local name=$1 http=$2 https=$3
+  shift 3
+  mkdir -p "$proxy_dir/$name/etc/traefik/dynamic"
+  docker run -d --name "moi-it-$name" --network moi-it-proxy -p "127.0.0.1:$http:80" -p "127.0.0.1:$https:443" \
+    -v "$proxy_dir/$name/etc/traefik/dynamic:/etc/traefik/dynamic" traefik:v3 \
+    --entrypoints.web.address=:80 --entrypoints.websecure.address=:443 \
+    --providers.file.directory=/etc/traefik/dynamic --providers.file.watch=true "$@" >/dev/null
+}
+
+proxies() {
+  rm -rf "$proxy_dir"
+  docker network create moi-it-proxy >/dev/null
+  docker run -d --name moi-it-web --network moi-it-proxy traefik/whoami >/dev/null
+  traefik traefik 8480 8443
+  traefik traefik-https 8481 8444 --entrypoints.web.http.redirections.entrypoint.to=websecure \
+    --entrypoints.web.http.redirections.entrypoint.scheme=https
+  # it refuses to start without its two volumes
+  docker run -d --name moi-it-npm --network moi-it-proxy -p 127.0.0.1:8580:80 -p 127.0.0.1:8581:81 \
+    -v /data -v /etc/letsencrypt -e INITIAL_ADMIN_EMAIL=moi-it@example.com \
+    -e INITIAL_ADMIN_PASSWORD=FAKE-npm-passw0rd-for-CI jc21/nginx-proxy-manager:2 >/dev/null
+  wait_for "Traefik" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8480 | grep -q 404'
+  wait_for "the Traefik that redirects" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8481 | grep -q 30'
+  # its nginx answers 502 until the application behind it has made its first user
+  wait_for "Nginx Proxy Manager" bash -c 'curl -fsS http://127.0.0.1:8581/api/ | grep -q "\"setup\":true"'
+}
 
 up() {
   docker run -d --name moi-it-kuma -p 3001:3001 louislam/uptime-kuma:1.23.17 >/dev/null
@@ -32,6 +64,7 @@ up() {
   # its first-time setup, as its own page does it
   curl -fsS -o /dev/null -X POST -H 'Content-Type: application/json' http://127.0.0.1:3003/control/install/configure \
     -d '{"web":{"ip":"0.0.0.0","port":3000},"dns":{"ip":"0.0.0.0","port":53},"username":"moi","password":"fake-password"}'
+  proxies
 }
 
 wait_for() {
@@ -60,7 +93,10 @@ export MOI_IT_S3_ACCESS_KEY=fakeaccesskey
 export MOI_IT_S3_SECRET_KEY=fakesecretkey123
 export MOI_IT_ADGUARD_OLD_URL=http://127.0.0.1:3003
 export MOI_IT_ADGUARD_OLD_DNS=127.0.0.1:5303
+export MOI_IT_NPM_EMAIL=moi-it@example.com
+export MOI_IT_NPM_PASSWORD=FAKE-npm-passw0rd-for-CI
 VARS
+  echo "export MOI_IT_PROXY_DIR=$proxy_dir"
   # moi's own runs on the host's network, where port 53 of every address is often the system
   # resolver's: its DNS server gets the address of Docker's bridge, which nothing else listens on
   echo "export MOI_IT_ADGUARD_DIR=$adguard_dir"
@@ -74,11 +110,15 @@ down() {
     docker run --rm --entrypoint rm -v "$adguard_dir:/dir" "$adguard_old" -rf /dir/conf /dir/work >/dev/null 2>&1 || true
     rm -rf "$adguard_dir"
   fi
+  docker rm -fv moi-it-web moi-it-traefik moi-it-traefik-https moi-it-npm >/dev/null 2>&1 || true
+  docker network rm moi-it-proxy >/dev/null 2>&1 || true
+  rm -rf "$proxy_dir"
 }
 
 case "${1:-}" in
   up) up ;;
+  proxies) proxies ;;
   env) env_vars ;;
   down) down ;;
-  *) echo "usage: scripts/it-services.sh up|env|down" >&2; exit 2 ;;
+  *) echo "usage: scripts/it-services.sh up|proxies|env|down" >&2; exit 2 ;;
 esac
