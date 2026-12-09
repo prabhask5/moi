@@ -1995,12 +1995,15 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         }
         return Ok(());
     }
-    let observed = init::observed::observe(&host, &found);
+    let observed = init::observed::observe(&host, &found, !args.yes && !args.dry_run);
     if args.dry_run {
         let text = init::config_text(&found, &observed, None);
         let files: Vec<&PathBuf> = observed.files.iter().map(|(path, _, _)| path).collect();
         if cli.json {
-            print_json(out, &json!({ "ok": true, "written": false, "found": found, "config": text, "files": files }));
+            print_json(
+                out,
+                &json!({ "ok": true, "written": false, "found": found, "config": text, "files": files, "unanswered": observed.unanswered }),
+            );
         } else {
             let _ = writeln!(out, "{} would be:\n", paths.config.display());
             let _ = write!(out, "{text}");
@@ -2051,7 +2054,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     if cli.json {
         print_json(
             out,
-            &json!({ "ok": true, "written": true, "config": paths.config, "secrets": paths.secrets, "found": found, "snapshot_files": report.stable_files, "service": binary }),
+            &json!({ "ok": true, "written": true, "config": paths.config, "secrets": paths.secrets, "found": found, "unanswered": observed.unanswered, "snapshot_files": report.stable_files, "service": binary }),
         );
         return Ok(());
     }
@@ -2066,6 +2069,13 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     let _ = writeln!(out, "found: {}", seen.join(", "));
     let _ = writeln!(out, "first snapshot: {} files in {}", report.stable_files, state.state().display());
     let _ = writeln!(out, "moi.service installed and started ({binary} daemon)");
+    if !observed.unanswered.is_empty() {
+        let _ =
+            writeln!(out, "not checked, because they did not answer (their probes are comments in [checks.services]):");
+        for app in &observed.unanswered {
+            let _ = writeln!(out, "  {app}");
+        }
+    }
     if !args.yes {
         init_login(host.as_ref(), out)?;
     }
