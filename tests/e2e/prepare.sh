@@ -36,35 +36,87 @@ case "$ID" in
     command -v firewall-cmd >/dev/null 2>&1 || native firewalld
     systemctl enable --now firewalld
     firewall-cmd --state
-    # SELinux, enforcing with the distribution's own policy
-    if [ "$(selinux_here)" != enforcing ]; then
-      if [ -e /root/.selinux-asked ]; then
-        cat /proc/cmdline; cat /etc/selinux/config || true
-        if [ "$manager" = zypper ]; then
-          # the image of openSUSE comes without SELinux; an installed Leap has it. Said, not hidden:
-          # the run goes on and its last line says that SELinux was not on
-          echo "NOT PROVEN: SELinux could not be turned on in this image of $PRETTY_NAME"
-          touch /root/.selinux-not-here
-        else
-          echo "SELinux is not enforcing after the reboot that should have turned it on" >&2
-          exit 1
-        fi
+    # SELinux, enforcing with the distribution's own policy. Where the image comes without it, it is
+    # turned on the way its documentation says: permissive for the boot that labels the disk, then
+    # enforcing while the machine runs, then a boot that has to come up enforcing.
+    not_proven() {
+      cat /proc/cmdline; cat /etc/selinux/config || true
+      cat /root/agent-denials.txt 2>/dev/null || true
+      if [ "$manager" = zypper ]; then
+        # the image of openSUSE comes without SELinux; an installed Leap has it. Said, not hidden:
+        # the run goes on and its last line says that SELinux was not on
+        echo "NOT PROVEN: SELinux could not be turned on in this image of $PRETTY_NAME"
+        sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config || true
+        touch /root/.selinux-not-here
       else
+        echo "SELinux is not enforcing on this machine after it was turned on" >&2
+        exit 1
+      fi
+    }
+    if [ -e /root/.selinux-not-here ]; then
+      :
+    elif [ "$(selinux_here)" = enforcing ]; then
+      if [ -e /root/.selinux-tried ] && [ ! -e /root/.selinux-booted ]; then
+        touch /root/.selinux-booted
+        again=1
+      fi
+    elif [ -e /root/.selinux-tried ]; then
+      not_proven
+    elif [ -e /root/.selinux-asked ]; then
+      if [ ! -e /sys/fs/selinux/enforce ]; then
+        not_proven
+      else
+        for _ in $(seq 60); do [ -e /.autorelabel ] || break; sleep 5; done
+        # what the policy would have refused during this boot, for whoever reads a red night
+        (ausearch -m avc -ts boot 2>/dev/null || journalctl -k -b --no-pager | grep -i 'avc:') | tail -n 40 || true
+        # The way into this VM is Incus's agent, which the image starts from a disk without labels:
+        # a confined init may not run a program from there. It runs from a copy that has the label
+        # programs have, as a package would give it; nothing of SELinux is loosened.
+        mkdir -p /etc/systemd/system/incus-agent.service.d
+        cat > /etc/systemd/system/incus-agent.service.d/labelled.conf <<'UNIT'
+[Service]
+ExecStartPre=/bin/sh -c 'install -m 0700 /run/incus_agent/incus-agent /usr/local/sbin/incus-agent && restorecon /usr/local/sbin/incus-agent'
+ExecStart=
+ExecStart=/usr/local/sbin/incus-agent
+UNIT
+        restorecon -v /usr/lib/systemd/incus-agent-setup /etc/systemd/system/incus-agent.service.d/labelled.conf || true
+        systemctl daemon-reload
+        sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
+        # enforcing now, and the agent started again under it; if it does not start, back to
+        # permissive with the refusals written down, so that the next call can say why
+        cat > /root/enforce.sh <<'TRY'
+#!/bin/sh
+setenforce 1
+systemctl restart incus-agent.service
+sleep 25
+if ! systemctl is-active --quiet incus-agent.service; then
+  setenforce 0
+  { systemctl status incus-agent.service --no-pager; ausearch -m avc -ts recent 2>/dev/null || journalctl -k --since -2min --no-pager | grep -i 'avc:'; } > /root/agent-denials.txt 2>&1
+  systemctl restart incus-agent.service
+fi
+TRY
+        chmod 0755 /root/enforce.sh
+        systemd-run --on-active=3 --unit moi-e2e-enforce /root/enforce.sh
+        touch /root/.selinux-tried
+        exit 101
+      fi
+    else
+      if [ ! -e /root/.selinux-asked ]; then
         case $manager in
           dnf) native selinux-policy-targeted policycoreutils policycoreutils-python-utils grubby ;;
           # one transaction: rpm's SELinux plugin fails on the policy's own package when the package
           # before it has just written /etc/selinux/config
           zypper) ZYPP_SINGLE_RPMTRANS=1 zypper --non-interactive install selinux-policy-targeted policycoreutils selinux-tools ;;
         esac
-        sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
-        grep -q '^SELINUX=enforcing' /etc/selinux/config || echo 'SELINUX=enforcing' >> /etc/selinux/config
+        sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
+        grep -q '^SELINUX=permissive' /etc/selinux/config || echo 'SELINUX=permissive' >> /etc/selinux/config
         grep -q '^SELINUXTYPE=' /etc/selinux/config || echo 'SELINUXTYPE=targeted' >> /etc/selinux/config
         # a kernel command line that turns it off, or (openSUSE) does not turn it on
         if command -v grubby >/dev/null 2>&1; then
           grubby --update-kernel ALL --remove-args "selinux=0 enforcing=0" || true
         fi
         if [ "$manager" = zypper ]; then
-          add="security=selinux selinux=1 enforcing=1"
+          add="security=selinux selinux=1"
           if [ -e /etc/kernel/cmdline ]; then
             sed -i "s/\$/ $add/" /etc/kernel/cmdline
             sdbootutil update-all-entries 2>/dev/null || sdbootutil add-all-kernels 2>/dev/null || true
@@ -76,16 +128,9 @@ case "$ID" in
           command -v grubby >/dev/null 2>&1 && grubby --update-kernel ALL --args "$add" || true
           ls /boot /boot/efi 2>/dev/null || true
         fi
-        # The way into this VM is Incus's agent, which the image starts from files that come off a
-        # disk without labels: a confined init may not run those. They get the label programs
-        # have, as a package would give them; nothing of SELinux is loosened.
-        systemctl cat incus-agent.service || true
-        ls -l /usr/lib/systemd/incus-agent* /run/incus_agent 2>/dev/null || true
         if command -v semanage >/dev/null 2>&1; then
           semanage fcontext -a -t bin_t '/usr/lib/systemd/incus-agent-setup' || true
         fi
-        mkdir -p /etc/systemd/system/incus-agent.service.d
-        printf '[Service]\nExecStartPre=-/usr/bin/chcon -R -t bin_t /run/incus_agent\n' > /etc/systemd/system/incus-agent.service.d/labels.conf
         touch /.autorelabel /root/.selinux-asked
         again=1
       fi

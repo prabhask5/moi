@@ -77,17 +77,19 @@ launch() {
     # the label of its place, as install.sh gives it
     sudo incus exec "$vm" -- sh -c 'command -v restorecon >/dev/null 2>&1 && restorecon /usr/local/bin/moi || true'
     # the system as its installer leaves it; a reboot where that takes one (a new kernel, SELinux's labels)
-    for _ in 1 2 3; do
+    for _ in 1 2 3 4 5; do
         code=0
         run_in "$vm" prepare.sh || code=$?
         if [[ $code == 0 ]]; then return; fi
+        # 101: it is trying something that takes the agent away for a moment; ask again, without a boot
+        if [[ $code == 101 ]]; then sleep 75; up "$vm"; continue; fi
         if [[ $code != 100 ]]; then exit "$code"; fi
         sudo incus restart "$vm" || true
         # SELinux labels the whole disk on the next boot and boots once more by itself
         sleep 60
         up "$vm"
     done
-    echo "$vm was not ready after three boots" >&2
+    echo "$vm was not ready after five tries" >&2
     exit 1
 }
 

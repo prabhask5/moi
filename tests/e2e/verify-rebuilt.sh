@@ -52,5 +52,6 @@ if [ -e /etc/profile.d/moi.sh ]; then
   test ! -e /run/motd.d/50-moi
 else
   for _ in $(seq 30); do test -s /run/motd.d/50-moi && break; sleep 10; done
+  test -s /run/motd.d/50-moi || { journalctl -u moi.service -b --no-pager | tail -n 60; ls -la /run/motd.d /etc/profile.d || true; }
   cat /run/motd.d/50-moi
 fi
