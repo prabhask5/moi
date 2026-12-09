@@ -185,7 +185,8 @@ pub struct Wanted {
 
 impl Wanted {
     pub fn judged(&self, owner: &str) -> bool {
-        !self.unjudged.iter().any(|prefix| owner.starts_with(prefix))
+        // `container:` stands for every container; `devbox` for that key only, not `devbox:updates`
+        !self.unjudged.iter().any(|key| if key.ends_with(':') { owner.starts_with(key) } else { owner == *key })
     }
 
     fn has(&self, owner: &str) -> bool {
@@ -255,14 +256,25 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     }
     if crate::devbox::enabled(host, config) {
         // devbox's health endpoint: asleep is healthy there, so a sleeping VM never alerts
-        if let Some(url) = crate::devbox::health_url(host, config) {
-            out.push(Desired { url: Some(url), ..Desired::new("devbox", "Devbox", Kind::Http, 60, 2) });
+        match crate::devbox::health_url(host, config) {
+            Some(url) => out.push(Desired { url: Some(url), ..Desired::new("devbox", "Devbox", Kind::Http, 60, 2) }),
+            // devbox.toml is there and cannot be read or understood: that is no decision of the owner's,
+            // so the monitor stays as it is (`moi devbox down` removes the file, and then it goes)
+            None if host.exists(std::path::Path::new(crate::devbox::CONFIG)) => {
+                wanted.unjudged.push("devbox");
+            }
+            None => {}
         }
         // every `devbox update` pushes its result here, once a day
         out.push(Desired::push(DEVBOX_UPDATES, "Devbox Updates", 26 * 3600));
         // the daemon's job runs every five minutes and may miss one run
-        if config.devbox.dns != crate::config::DevboxDns::Off && crate::devbox::dns::kept(db).is_some() {
-            out.push(Desired::push(DEVBOX_DNS, "Cloudflare DDNS", 600));
+        if config.devbox.dns != crate::config::DevboxDns::Off {
+            match crate::devbox::dns::kept(db) {
+                Some(_) => out.push(Desired::push(DEVBOX_DNS, "Cloudflare DDNS", 600)),
+                // written down, and not understood: the record may well still be moi's
+                None if crate::devbox::dns::recorded(db) => wanted.unjudged.push(DEVBOX_DNS),
+                None => {}
+            }
         }
     }
     let containers = match docker.containers_inspect() {
