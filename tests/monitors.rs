@@ -702,6 +702,72 @@ fn what_could_not_be_judged_is_left_exactly_as_it_is() {
 }
 
 #[test]
+fn a_devbox_toml_that_cannot_be_read_is_no_reason_to_delete_the_devbox_monitor() {
+    let s = server("monitors-devbox-unread");
+    let config = Path::new("/etc/devbox/devbox.toml");
+    let devbox_rows = |wanted: &Wanted| -> Vec<String> {
+        wanted.rows.iter().filter(|d| d.owner.starts_with("devbox")).map(|d| d.owner.clone()).collect()
+    };
+    s.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
+
+    // readable: the health monitor is wanted
+    s.host.write(config, b"[hosts]\ncode = \"code.example.com\"\n", 0o644).unwrap();
+    let wanted = s.wanted();
+    assert_eq!(devbox_rows(&wanted), ["devbox", "devbox:updates"]);
+    assert!(wanted.judged("devbox"));
+
+    // not understood: left exactly as it is, and the other rows of devbox's are still judged
+    s.host.write(config, b"[hosts\ncode = ", 0o644).unwrap();
+    let wanted = s.wanted();
+    assert_eq!(devbox_rows(&wanted), ["devbox:updates"]);
+    assert!(!wanted.judged("devbox"));
+    assert!(wanted.judged("devbox:updates") && wanted.judged("devbox:dns"));
+
+    // not readable at all (here: a directory in its place): the same
+    s.host.remove_file(config).unwrap();
+    s.host.create_dir_all(config, 0o755).unwrap();
+    assert!(!s.wanted().judged("devbox"));
+
+    // gone, as after `moi devbox down`: nothing of devbox's is wanted, and its monitors are judged
+    s.host.remove_dir(config).unwrap();
+    let wanted = s.wanted();
+    assert!(devbox_rows(&wanted).is_empty());
+    assert!(wanted.judged("devbox"));
+}
+
+#[test]
+fn the_plan_leaves_the_devbox_monitor_alone_while_its_file_cannot_be_read_and_deletes_it_once_it_is_gone() {
+    let mut case = Case::new(vec![row("check:resources", "Server Resources", Kind::Push, 360)]);
+    let mut resources = mine(1, "Server Resources", "push", "check:resources");
+    resources.interval = Some(360);
+    let monitors =
+        vec![resources, mine(2, "Devbox", "http", "devbox"), mine(3, "Cloudflare DDNS", "push", "devbox:dns")];
+    case.unjudged = vec!["devbox", "devbox:dns"];
+    assert_eq!(brief(&case.plan(monitors.clone())), []);
+    case.unjudged = vec![];
+    assert_eq!(
+        brief(&case.plan(monitors)),
+        [
+            (Action::Delete, "Devbox", "devbox is switched off"),
+            (Action::Delete, "Cloudflare DDNS", "devbox:dns is switched off")
+        ]
+    );
+}
+
+#[test]
+fn a_record_of_devboxs_dns_that_does_not_read_is_no_reason_to_delete_its_monitor() {
+    let s = server("monitors-devbox-dns-unread");
+    s.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
+    s.host.write(Path::new("/etc/devbox/devbox.toml"), b"[hosts]\ncode = \"code.example.com\"\n", 0o644).unwrap();
+    let db = s.db();
+    assert!(s.wanted().judged("devbox:dns"), "nothing written down: nothing to keep");
+    db.set_setting("devbox.dns", "{not json");
+    let wanted = s.wanted();
+    assert!(!wanted.rows.iter().any(|d| d.owner == "devbox:dns"));
+    assert!(!wanted.judged("devbox:dns"));
+}
+
+#[test]
 fn a_missing_watchdog_or_notification_is_a_warning() {
     let mut case = Case::new(Vec::new());
     case.config.monitors.healthchecks.expect_watchdog = true;
