@@ -441,6 +441,9 @@ impl FakeCloudflare {
                                 let mut put = sent;
                                 assert!(put.get("id").is_none(), "read-only fields sent back");
                                 put["id"] = json!(id);
+                                if *kind == "policies" {
+                                    put["reusable"] = json!(true);
+                                }
                                 list[at] = put.clone();
                                 ok(put)
                             }

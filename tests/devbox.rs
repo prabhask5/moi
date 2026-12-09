@@ -1313,8 +1313,7 @@ fn snapshot_context_and_audit_describe_devbox_and_never_its_secrets() {
 #[test]
 fn the_context_tells_the_way_to_the_vm_apart_from_the_way_to_the_server() {
     let s = server("devbox-ssh-access");
-    let config =
-        format!("{}\n[ssh]\nprovider = \"none\"\nhostname = \"ssh.example.com\"\n", s.read("/etc/moi/moi.toml"));
+    let config = format!("{}\n[ssh]\nhostname = \"ssh.example.com\"\n", s.read("/etc/moi/moi.toml"));
     s.write("/etc/moi/moi.toml", &config, 0o644);
     assert_eq!(s.up().0, 0);
     let context = s.read("/var/lib/moi/state/CONTEXT.md");
@@ -1576,10 +1575,8 @@ impl Server {
 
     /// One run of the daemon's `devbox:dns` job.
     fn dns_job(&self) -> Result<String, String> {
-        let api = cestmoi::cloudflare::Api::new(
-            &self.host,
-            cestmoi::config::Secret::new(cloudflare::API_TOKEN.to_string()),
-        );
+        let api =
+            cestmoi::cloudflare::Api::new(&self.host, cestmoi::config::Secret::new(cloudflare::API_TOKEN.to_string()));
         devbox::dns::keep_current(self.host.as_ref(), &api, &self.db())
     }
 }
