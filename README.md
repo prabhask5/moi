@@ -40,6 +40,7 @@ sudo moi init
 | | |
 |---|---|
 | `moi init [--dry-run] [--yes]` | discover the server, write `/etc/moi/moi.toml`, install the service; `--dry-run` prints the file and writes nothing, `--yes` asks nothing |
+| `moi doctor` | what this system is and which parts of moi work on it; offers to install what is missing |
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
 | `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
@@ -107,7 +108,20 @@ Every key with its default and what it does is in [examples/moi.toml](examples/m
 
 **Do I have to list my public sites?** Not with Traefik: `public_urls = "traefik"` under `[checks.edge]` makes the edge check read Traefik's routers (its file provider and Docker labels) on every run and probe each public host. A `.home` name is tested through the proxy on the server itself, without DNS. An app scaled to zero, or whose containers are stopped, is skipped and named as paused, and checked again once it runs. `paths` sets the path probed on a host whose `/` does not answer 2xx/3xx, `exclude` leaves hosts out, and `also` adds sites served outside Traefik.
 
-**Which systems?** Linux with systemd, x86_64 and aarch64. The binary is static.
+**Which systems?** Linux with systemd, x86_64 and aarch64. The binary is static. `moi doctor` says what moi makes of the machine it is on, and which of its parts work there, before anything is set up.
+
+| System | Versions tested | Packages |
+|---|---|---|
+| Debian | 13 | apt |
+| Ubuntu | 24.04, 26.04 | apt |
+| Fedora | the current release | dnf |
+| Rocky Linux | 10 | dnf (restic and pipx come from EPEL) |
+| Arch Linux | rolling | pacman |
+| openSUSE Leap | the current release | zypper |
+
+*Tested* means that every night moi runs in a container of that system, installs each package it may ever ask for, and compares what it reads (the packages you chose, the ones you hold, who owns a file) with the package manager's own answer. A system built on one of these (Linux Mint, AlmaLinux, Manjaro, …), or another version of one, is treated exactly the same and called **not tested**: moi works there as on its relative, nobody has checked it, and `moi doctor` and `moi init` say so in one sentence. Not every system has a package for everything: Rocky Linux has no Docker or Incus in its repositories, only Ubuntu has ZFS, and moi says so instead of guessing. On Arch moi installs with `pacman -S` and never refreshes the package lists by themselves; the upgrade stays yours.
+
+Systems that are generated or read-only (Fedora CoreOS and the other OSTree systems, NixOS, TrueNAS, Unraid) are recognised: moi watches and records there, installs nothing, and `moi restore` refuses. On Proxmox VE moi works, and advises a VM for it. Without systemd, `moi init` stops and says so.
 
 ## Development
 

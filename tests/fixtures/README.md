@@ -86,6 +86,16 @@ A small Docker host for the client tests: a compose stack (`web`, `db`), a stopp
 
 - **Modes and owners**: git stores neither. Fixture files are 0644 (0755 when executable), directories 0755, everything `root:root`, unless `modes` says otherwise. A `.gitkeep` keeps an otherwise empty directory in git and is invisible to the host.
 
+## `fedora`, `rocky`, `arch`, `opensuse`
+
+One small server of each other family, **recorded from a real container** of its image by `tests/fixtures/record.sh <name>` (Docker; run it again when a format changes, then review the diff). Each is the image after what an owner does: `tree` installed by choice (not on Arch, whose image has no package lists to install from), `bash` held at its version, one configuration file of a package changed, `/etc/myapp.conf` written by hand, an empty `/etc/moi/moi.toml`. What is kept is what moi reads and nothing else:
+
+- `/etc/os-release` and the package manager's configuration, repositories and locks;
+- the package manager's own records, cut down to a handful of packages (the script's `KEEP` list) so the fixture stays small: `rpmdb.sqlite` with those rows only (Fedora, Rocky), `libdnf5/packages.toml` (Fedora), dnf 4's `history.sqlite` (Rocky), `pacman/local/<package>/` (Arch), `zypp/AutoInstalled` and the output of `rpm -qa --qf …` as a canned command, since Leap's RPM database is not SQLite (openSUSE);
+- the files in `/etc` of those packages, so that the audit has something to compare.
+
+No file of a container's own making is kept (`resolv.conf`, `hosts`, `hostname`, shadow files). Their goldens are `expected/<name>/{doctor.txt,packages.txt,audit.md,restore-dry-run.txt}` (`tests/systems.rs`).
+
 ## `cestmoi`
 
 The first real server, rebuilt from a non-secret profile of it and its redacted legacy
