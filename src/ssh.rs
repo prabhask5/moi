@@ -1180,6 +1180,7 @@ fn remove_route(
     *pieces = Pieces::default();
     if !dry_run {
         pieces.save(cx.db);
+        cx.db.unset_setting(crate::cloudflare::STANDING);
     }
     Ok(())
 }

@@ -122,6 +122,20 @@ impl Server {
     }
 
     /// One run of the daemon's `cloudflare` job.
+    /// The screen's problems about Cloudflare, and how many of its lines are the tunnel's.
+    fn screen(&self) -> (Vec<(String, Option<i64>, String)>, usize) {
+        let loaded = self.loaded();
+        let state = cestmoi::state::StateDir::new("/var/lib/moi");
+        let facts = cestmoi::screen::gather(&self.host, &loaded.config, &state, &self.db(), &loaded.masker);
+        let problems = facts
+            .problems
+            .into_iter()
+            .filter(|p| p.what.starts_with("Cloudflare: "))
+            .map(|p| (p.what, p.since, p.command));
+        let lines = facts.services.iter().filter(|s| s.name == "tunnel" || s.name.contains("ssh")).count();
+        (problems.collect(), lines)
+    }
+
     fn job(&self) -> cestmoi::cloudflare::Report {
         cestmoi::cloudflare::keep(&self.host, &self.loaded(), &self.db(), true)
     }
@@ -278,6 +292,29 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
         ]
     );
     assert_eq!(s.api.changes().len(), changes, "somebody's record is not replaced without a question");
+    // the screen says so from what this look stored, without asking Cloudflare; the first time
+    // something was wrong is kept while something is
+    let since = cestmoi::cloudflare::standing(&s.db()).unwrap().since.unwrap();
+    s.fixture.advance(std::time::Duration::from_secs(3600));
+    s.api.state().lacks = vec!["dns"];
+    assert_eq!(s.job().problems.len(), 3);
+    let asked = s.api.state().requests.len();
+    let (problem, tunnel) = s.screen();
+    assert_eq!(
+        problem,
+        [(
+            "Cloudflare: the API token lacks Zone → DNS → Edit (and 2 more)".to_string(),
+            Some(since),
+            "moi cloudflare status".to_string()
+        )]
+    );
+    assert_eq!(tunnel, 1, "one line for the tunnel, and none called ssh");
+    assert_eq!(s.api.state().requests.len(), asked);
+    // `moi ssh down` takes the problem with it
+    s.api.state().lacks = Vec::new();
+    let (code, out) = s.moi(&["ssh", "down"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!((cestmoi::cloudflare::standing(&s.db()), s.screen().0.len()), (None, 0));
     // a server that has nothing at Cloudflare has nothing to look at
     let s = server("cloudflare-daily-nothing");
     assert_eq!(s.job(), cestmoi::cloudflare::Report::default());

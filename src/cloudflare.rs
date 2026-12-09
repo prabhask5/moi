@@ -307,6 +307,36 @@ pub struct Report {
 /// job): the tunnel, its connector here, and for every name its sign-in, rule and record. A piece
 /// that cannot be put right is a problem, said and never worked around.
 pub fn keep(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state::db::Db, act: bool) -> Report {
+    let report = look(host, loaded, db, act);
+    // for the screen, which never asks Cloudflare: what this look found, and since when
+    if report.account.is_empty() && report.problems.is_empty() {
+        db.unset_setting(STANDING);
+    } else {
+        let now = crate::host::unix_seconds(host.now());
+        let since = (!report.problems.is_empty()).then(|| standing(db).and_then(|before| before.since).unwrap_or(now));
+        let found = Standing { at: now, since, problems: report.problems.clone() };
+        db.set_setting(STANDING, &serde_json::to_string(&found).unwrap_or_default());
+    }
+    report
+}
+
+/// The setting in `moi.db` that holds what the last look found.
+pub const STANDING: &str = "cloudflare.standing";
+
+/// What the last look at Cloudflare found wrong (`moi cloudflare status` or the daemon's), and
+/// since when something has been: the screen's problem.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Standing {
+    pub at: i64,
+    pub since: Option<i64>,
+    pub problems: Vec<String>,
+}
+
+pub fn standing(db: &crate::state::db::Db) -> Option<Standing> {
+    serde_json::from_str(&db.setting(STANDING)?).ok()
+}
+
+fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state::db::Db, act: bool) -> Report {
     use pieces::{Account, Pieces, Was};
     let mut pieces = Pieces::load(db);
     let mut report = Report { account: pieces.account.clone(), ..Report::default() };
@@ -319,7 +349,9 @@ pub fn keep(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::st
         return report;
     };
     let api = Api::new(host, secret.clone());
-    if !act {
+    // the daily look tries the token as well, where moi has something there: a permission that was
+    // taken away is said before it is needed
+    if !act || !pieces.account.is_empty() {
         match token::try_it(host, &api, &secret, loaded.config.cloudflare.domain.as_deref()) {
             Ok(trial) => (report.token_lacks, report.token_lacks_later) = (trial.lacks, trial.later),
             Err(e) => report.problems.push(format!("the API token cannot be tried: {e}")),
