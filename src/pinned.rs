@@ -1,6 +1,6 @@
-//! A pinned program: somebody else's release binary that moi runs as a service, in one version that
-//! is written into moi's source together with its checksum (ARCHITECTURE.md § Cloudflare (The
-//! program)). It lives in moi's own directory, one directory per version, so a new version is
+//! A pinned program (ARCHITECTURE.md § Cloudflare (The program)): somebody else's release binary
+//! that moi runs as a service, in one version that is written into moi's source together with its
+//! checksum. It lives in moi's own directory, one directory per version, so a new version is
 //! installed beside the old one and the old one is still there to go back to. The program's own
 //! updates are off: a new version comes with a new moi.
 
