@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A port opened and closed again in the firewall that is there (ARCHITECTURE.md § Firewalls and
-# SELinux), with containers running: afterwards the firewall lets in exactly what it let
+# ARCHITECTURE.md § Firewalls and SELinux.
+# A port opened and closed again in the firewall that is there, with containers running: afterwards the firewall lets in exactly what it let
 # in before, sshd's port included, and the containers still reach each other and the internet.
 #
 #   firewall-test.sh        the firewall this system ships: firewalld, or moi's own rules file
