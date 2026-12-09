@@ -369,4 +369,17 @@ fn on_another_system_the_machine_is_held_to_what_came_back_and_not_to_the_old_sy
     assert!(kept.ports.iter().all(|port| all.ports.contains(port)));
     assert!(!kept.mounts.iter().any(|mount| mount == "/" || mount.starts_with("/boot")), "{:?}", kept.mounts);
     assert!(kept.mounts.contains(&"/mnt/storage".to_string()), "{:?}", kept.mounts);
+
+    // On the rebuilt machine the snapshot in the state directory is still the old server's until
+    // the first one is taken here: whatever makes the expectation again from it (the daemon after
+    // the reboot) holds this system to the same, and never to Ubuntu's own services.
+    assert_eq!(Expect::for_here(server.host.as_ref(), &state), all, "the system the snapshot was taken on");
+    server
+        .host
+        .write(Path::new("/etc/os-release"), b"ID=fedora\nVERSION_ID=44\nPRETTY_NAME=\"Fedora Linux 44\"\n", 0o644)
+        .unwrap();
+    let here = Expect::for_here(server.host.as_ref(), &state);
+    assert!(!here.units.iter().any(|unit| unit == "chrony.service"), "{:?}", here.units);
+    assert!(here.units.iter().any(|unit| unit == "traefik-homelab.service"), "{:?}", here.units);
+    assert!(here.timers.len() < all.timers.len(), "{:?}", here.timers);
 }

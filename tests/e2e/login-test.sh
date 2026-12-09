@@ -56,7 +56,14 @@ test "$(grep -c 'this screen' /root/login.txt)" = 1
 # a command, a copy, a sync: nothing of it, and they work
 test "$(ssh "${options[@]}" alice@127.0.0.1 echo marker 2>&1)" = marker
 echo "copied" > /root/e2e-file
-scp -q "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-scp > /root/scp.txt 2>&1 || { cat /root/scp.txt; scp -v "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-scp 2>&1 | tail -n 30; exit 1; }
+# scp the old way goes through the user's shell, which is where a screen would get in its way; the
+# new way (the sftp subsystem) too, where this sshd offers it (Rocky's image does not)
+scp -O -q "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-scp > /root/scp.txt 2>&1 || { cat /root/scp.txt; exit 1; }
+if sshd -T 2>/dev/null | grep -qi '^subsystem sftp'; then
+  scp -q "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-sftp > /root/sftp.txt 2>&1 || { cat /root/sftp.txt; exit 1; }
+  test ! -s /root/sftp.txt
+  test "$(cat /tmp/e2e-sftp)" = copied
+fi
 rsync -e "ssh ${options[*]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-rsync > /root/rsync.txt 2>&1 || { cat /root/rsync.txt; exit 1; }
 test ! -s /root/scp.txt
 test ! -s /root/rsync.txt

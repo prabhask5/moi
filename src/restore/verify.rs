@@ -127,6 +127,20 @@ impl Expect {
         }
     }
 
+    /// What this machine is held to by the snapshot in `state`: all of it when the snapshot was taken
+    /// on this system, and [`Expect::on_another_system`] while it is still the one a rebuild
+    /// brought from another system (until the first snapshot here replaces it).
+    #[must_use]
+    pub fn for_here(host: &dyn Host, state: &StateDir) -> Self {
+        let all = Self::from_state(host, state);
+        let old = host.read_to_string(&state.snapshot().join("meta/os-release")).unwrap_or_default();
+        let system = crate::system::detect(host);
+        match system.crossing(&crate::system::release_of(&old)) {
+            Some(_) => all.on_another_system(host, state, &system),
+            None => all,
+        }
+    }
+
     /// The same, for a machine that runs another system than the one the snapshot was taken on
     /// (ARCHITECTURE.md § Rebuilding on another system). What the old system itself ran is
     /// not owed here: its services, its ports and its own mounts belong to its packages, which are
@@ -226,7 +240,7 @@ pub fn last(db: &Db) -> Option<Verified> {
 /// expectations just because a snapshot ran first).
 pub fn refresh(host: &dyn Host, state: &StateDir, db: &Db) {
     if pending(db).is_none() {
-        let _ = Expect::from_state(host, state).save(host, state);
+        let _ = Expect::for_here(host, state).save(host, state);
     }
 }
 
@@ -264,7 +278,7 @@ fn tool(host: &dyn Host, program: &str, args: &[&str]) -> Option<String> {
 /// Compare the machine with the expectations and with what the configuration promises.
 pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: &Db) -> Result<Vec<Item>, Error> {
     let h = host.as_ref();
-    let expect = Expect::load(h, state).unwrap_or_else(|| Expect::from_state(h, state));
+    let expect = Expect::load(h, state).unwrap_or_else(|| Expect::for_here(h, state));
     let mut items = Vec::new();
     let docker = Docker::new(Arc::clone(host));
 

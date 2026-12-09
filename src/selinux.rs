@@ -94,6 +94,31 @@ pub fn label_volume(host: &dyn Host, dir: &Path, made: &[PathBuf]) -> Result<boo
     }
 }
 
+/// The label programs have (`bin_t`).
+const PROGRAM: &str = "bin_t";
+
+/// Give a program moi installed in its own directory the label programs have. The policy's label
+/// for a file below `/usr/local/lib` is a library's, and systemd starts a library's file without
+/// leaving its own domain, where it may not, for one, connect to a port: cloudflared never reached
+/// Cloudflare. With `semanage` the rule is written into the policy's local file contexts, so a
+/// relabel of the disk keeps it; without it the label is set on the file alone. Where SELinux is
+/// off this does nothing.
+pub fn program(host: &dyn Host, path: &Path) {
+    if mode(host).is_none() {
+        return;
+    }
+    let file = path.to_string_lossy();
+    let run = |program: &str, args: &[&str]| {
+        host.run(&Cmd::new(program).args(args.iter().copied()).timeout(Duration::from_secs(120)))
+            .is_ok_and(|out| out.success())
+    };
+    if !run("semanage", &["fcontext", "-a", "-t", PROGRAM, &file]) {
+        // already there from an earlier install, or no semanage on this machine
+        run("semanage", &["fcontext", "-m", "-t", PROGRAM, &file]);
+    }
+    run("chcon", &["-t", PROGRAM, &file]);
+}
+
 /// Whether the Docker engine here confines containers with SELinux (`docker info`, SecurityOptions).
 pub fn docker_confines(security_options: &[String]) -> bool {
     security_options.iter().any(|option| option.contains("name=selinux"))

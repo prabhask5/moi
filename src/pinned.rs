@@ -122,6 +122,9 @@ impl Pinned {
                 "the file at {url} is not the one moi knows (sha256 {have}, expected {sum}); nothing of it was kept"
             )));
         }
-        host.set_mode(&path, 0o755).map_err(|e| fail(format!("cannot make {} runnable: {e}", path.display())))
+        host.set_mode(&path, 0o755).map_err(|e| fail(format!("cannot make {} runnable: {e}", path.display())))?;
+        // a program, not a library, whatever SELinux makes of the directory it is in
+        crate::selinux::program(host.as_ref(), &path);
+        Ok(())
     }
 }

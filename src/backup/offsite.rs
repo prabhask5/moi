@@ -106,7 +106,19 @@ impl Restic {
         {
             return Ok(out);
         }
-        self.run(&["restore", snapshot, "--target", target, "--exclude-xattr", "security.selinux"], timeout)
+        let again =
+            self.run(&["restore", snapshot, "--target", target, "--exclude-xattr", "security.selinux"], timeout)?;
+        // a restic from before 0.18 does not know the flag. Its errors were about attributes alone:
+        // the files are there, and their labels are the caller's to give in either case
+        let said = out.stderr_str();
+        let only_attributes = said
+            .lines()
+            .filter(|line| !line.trim().is_empty() && !line.starts_with("Fatal:"))
+            .all(|l| l.contains("xattr"));
+        if again.status != 0 && again.stderr_str().contains("unknown flag") && only_attributes {
+            return Ok(CmdOutput { status: 0, ..out });
+        }
+        Ok(again)
     }
 
     pub fn installed(&self) -> bool {
