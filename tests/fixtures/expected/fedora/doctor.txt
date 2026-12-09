@@ -1,0 +1,15 @@
+fedora: Fedora Linux 45 (Container Image), x86_64. Tested with moi.
+
+  works     Record, checks, context
+  works     The service
+  works     Installed software
+  works     Uptime Kuma
+  missing   Disk health              smartctl is not installed (package smartmontools)
+  missing   Off-site backup          restic is not installed (package restic)
+  off       Docker
+  off       Firewall
+  not here  devbox                   this CPU has no virtualization (or it is off in the BIOS)
+  works     Rebuild on new hardware
+
+To install what is missing, run `moi doctor` at a terminal, or these yourself:
+  dnf install -y -q smartmontools restic

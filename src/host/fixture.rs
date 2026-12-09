@@ -919,6 +919,11 @@ impl Host for FixtureHost {
         Ok(answer)
     }
 
+    /// Someone is there while a test has an answer queued.
+    fn at_terminal(&self) -> bool {
+        !self.state().answers.is_empty()
+    }
+
     fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
         self.state().asked_secret.push(prompt.to_string());
         self.ask(prompt, timeout)

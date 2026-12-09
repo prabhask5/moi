@@ -40,6 +40,20 @@ pub(super) fn secrets(view: &View<'_>) -> Section {
     s.or_nothing("none found")
 }
 
+/// What moi cannot do on this system (ARCHITECTURE.md § The system): the same facts as `moi doctor`.
+/// Nothing to say is no section.
+pub(super) fn system(host: &dyn crate::host::Host, config: &Config) -> Option<Section> {
+    let system = crate::system::detect(host);
+    let mut s = Section::new("system", "This system");
+    for sentence in [system.untested(), system.advice()].into_iter().flatten() {
+        s.info(sentence);
+    }
+    for finding in crate::system::parts::survey(host, &system, Some(config)).iter().filter(|f| f.broken()) {
+        s.gap(finding.line());
+    }
+    (!s.blocks.is_empty()).then_some(s)
+}
+
 /// devbox (ARCHITECTURE.md § devbox): its configuration and the gateway's history are identity; the VM's disk is not.
 pub(super) fn devbox(
     view: &View<'_>,

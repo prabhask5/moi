@@ -1,0 +1,6 @@
+#
+# RPM macros to identify Leap distribution
+#
+#==================================================
+
+%is_opensuse 1

@@ -1,0 +1,28 @@
+
+  █▀▄▀█ █▀█ █   cestmoi · Ubuntu 26.04.1 LTS · 12:00
+  █ ▀ █ █▄█ █   I need you for one thing.
+
+  ✗ Disk health: smartctl is not installed (package smartmontools)
+    moi doctor
+
+  vitals
+  memory     ━━━━━━──────────  38%
+  swap       ────────────────  2%
+  heat       ━━━━━━━━────────  48 °C
+
+  disks
+  /             ━━━━━───────────  31% of 246 GB
+  /mnt/storage  ━━━─────────────  19% of 3.9 TB
+
+  services
+  ? containers  42 running             ? sites       not checked yet
+  ? backup      none yet               ? drill       none yet
+  ? monitors    none yet
+
+  lately
+  12:00      initial snapshot of cestmoi
+
+  waiting for you: 7 gaps in moi audit
+
+  moi this screen   moi log what changed   moi --help everything else
+

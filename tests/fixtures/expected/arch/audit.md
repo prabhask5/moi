@@ -1,0 +1,35 @@
+# Coverage & reboot audit — arch
+_Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. Close gaps in `/etc/moi/moi.toml` (`[backup]`, `[data] fungible`, `[restore]`) or explain them with `moi notes`._
+
+## Would it survive a reboot?
+- ✓ nothing found that would be lost on a reboot
+
+## Large data not covered by the backup
+- backups are not configured (`[backup]`), so nothing here is covered
+
+## Docker data a rebuild could lose
+- ✓ nothing found
+
+## Configuration a restore would not put back
+- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back — add the ones that matter to `restore.etc_paths`:
+```
+/etc/myapp.conf
+```
+- ✓ `/etc/group` differs from the version its package ships; it is put back by the restore (in `restore.etc_paths` or another phase)
+- ✓ `/etc/makepkg.conf` differs from the version its package ships; the restore puts it back (`restore_modified_conffiles`, showing the diff)
+- ✓ `/etc/passwd` differs from the version its package ships; it is put back by the restore (in `restore.etc_paths` or another phase)
+
+## Application state outside the usual places
+- ✓ nothing
+
+## Storage placement
+- ✓ no containers to place
+
+## Secrets written into scripts
+- ✓ none found
+
+## Programs listening on the host outside Docker
+- ✓ only the usual (sshd, docker-proxy, systemd)
+
+## Monitoring integrity
+- ✓ nothing found

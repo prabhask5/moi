@@ -34,6 +34,14 @@ const REPLACED: [&str; 8] = [
     "91-contract-ua-esm-status",
 ];
 
+/// Cockpit's line ("Web console: https://…"): a link of its package into `/run` (Fedora, RHEL and
+/// theirs, openSUSE). The link goes, as a link of Ubuntu's does.
+const COCKPIT: &str = "/etc/motd.d/cockpit";
+/// openSUSE's greeting, which its release package keeps in `/usr`, and the name under which a link to
+/// `/dev/null` silences it (pam_motd(8)): moi adds that link and changes nothing of the package's.
+const WELCOME: &str = "/usr/lib/motd.d/welcome";
+const WELCOME_OFF: &str = "/etc/motd.d/welcome";
+
 pub fn installed(host: &dyn Host) -> bool {
     host.exists(Path::new(SCRIPT))
 }
@@ -47,6 +55,22 @@ fn shown(host: &dyn Host) -> Vec<String> {
         .collect()
 }
 
+fn is_link(host: &dyn Host, path: &str) -> bool {
+    host.symlink_metadata(Path::new(path)).is_ok_and(|m| m.kind == FileKind::Symlink)
+}
+
+/// The texts of the other systems that show now: links that go, and files that get silenced.
+fn others(host: &dyn Host) -> (Vec<String>, Vec<(String, String)>) {
+    let links = if is_link(host, COCKPIT) { vec![COCKPIT.to_string()] } else { Vec::new() };
+    let nothing_there_yet = host.symlink_metadata(Path::new(WELCOME_OFF)).is_err();
+    let silenced = if host.exists(Path::new(WELCOME)) && nothing_there_yet {
+        vec![(WELCOME.to_string(), WELCOME_OFF.to_string())]
+    } else {
+        Vec::new()
+    };
+    (links, silenced)
+}
+
 /// zsh's own file, when it needs a line of moi's.
 fn zsh_needs_it(host: &dyn Host) -> Option<String> {
     let text = host.read_to_string(Path::new(ZSH)).ok()?;
@@ -58,9 +82,16 @@ fn zsh_needs_it(host: &dyn Host) -> Option<String> {
 pub fn question(host: &dyn Host) -> String {
     let mut changes = String::new();
     let off = shown(host);
+    let mut texts = Vec::new();
     if !off.is_empty() {
         let names: Vec<&str> = off.iter().filter_map(|p| p.rsplit('/').next()).collect();
-        changes.push_str(&format!("This turns off the system's own text ({SYSTEM}: {}).\n", names.join(", ")));
+        texts.push(format!("{SYSTEM}: {}", names.join(", ")));
+    }
+    let (links, silenced) = others(host);
+    texts.extend(links);
+    texts.extend(silenced.into_iter().map(|(text, _)| text));
+    if !texts.is_empty() {
+        changes.push_str(&format!("This turns off the system's own text ({}).\n", texts.join("; ")));
     }
     if zsh_needs_it(host).is_some() {
         changes.push_str(&format!("This adds a line to {ZSH}.\n"));
@@ -80,13 +111,14 @@ fn script(binary: &str, record: &[String]) -> String {
     )
 }
 
-/// What moi's script says was changed: `off <path> <mode>` and `link <path> <target>`.
+/// What moi's script says was changed: `off <path> <mode>`, `link <path> <target>` (a link that was
+/// removed) and `mask <path> <target>` (a link moi added).
 fn recorded(host: &dyn Host) -> Vec<String> {
     host.read_to_string(Path::new(SCRIPT))
         .unwrap_or_default()
         .lines()
         .filter_map(|l| l.strip_prefix("# "))
-        .filter(|l| l.starts_with("off /") || l.starts_with("link /"))
+        .filter(|l| l.starts_with("off /") || l.starts_with("link /") || l.starts_with("mask /"))
         .map(str::to_string)
         .collect()
 }
@@ -117,6 +149,21 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
             record.push(line);
         }
     }
+    let (more_links, silenced) = others(host);
+    for path in more_links {
+        let target = host.read_link(Path::new(&path)).map_err(|e| Error::host(format!("cannot read {path}"), e))?;
+        let line = format!("link {path} {}", target.display());
+        if !record.contains(&line) {
+            record.push(line);
+        }
+        links.push(path);
+    }
+    for (_, off) in &silenced {
+        let line = format!("mask {off} /dev/null");
+        if !record.contains(&line) {
+            record.push(line);
+        }
+    }
     // the record first: whatever happens next can be undone
     host.create_dir_all(Path::new("/etc/profile.d"), 0o755)
         .map_err(|e| Error::host("cannot create /etc/profile.d", e))?;
@@ -127,6 +174,12 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
     for (path, mode) in scripts {
         host.set_mode(Path::new(&path), mode & !0o111)
             .map_err(|e| Error::host(format!("cannot turn off {path}"), e))?;
+    }
+    for (_, off) in silenced {
+        host.create_dir_all(Path::new("/etc/motd.d"), 0o755)
+            .map_err(|e| Error::host("cannot create /etc/motd.d", e))?;
+        host.symlink(Path::new("/dev/null"), Path::new(&off))
+            .map_err(|e| Error::host(format!("cannot write {off}"), e))?;
     }
     if let Some(text) = zsh_needs_it(host) {
         let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
@@ -161,7 +214,13 @@ pub fn remove(host: &dyn Host) -> Vec<String> {
             // a package that was removed since took its script along
             "off" if !host.exists(file) => continue,
             "off" => u32::from_str_radix(was, 8).is_ok_and(|mode| host.set_mode(file, mode).is_ok()),
-            _ if host.symlink_metadata(file).is_ok() || !host.exists(Path::new(was)) => continue,
+            // moi's own link goes; one that became something else since is not moi's any more
+            "mask" if !host.read_link(file).is_ok_and(|target| target == Path::new(was)) => continue,
+            "mask" => host.remove_file(file).is_ok(),
+            _ if host.symlink_metadata(file).is_ok() => continue,
+            // a link into a package that was removed since stays away; one into `/run` (or beside
+            // itself) leads to what its service writes while it runs, there or not
+            _ if was.starts_with('/') && !was.starts_with("/run/") && !host.exists(Path::new(was)) => continue,
             _ => host.symlink(Path::new(was), file).is_ok(),
         };
         if !back {

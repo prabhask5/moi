@@ -183,7 +183,8 @@ pub fn run(
         Err(e) => return fail(log, &e.to_string()),
     };
     if !restic.installed() {
-        return fail(log, "restic not installed");
+        let system = crate::system::detect(host.as_ref());
+        return fail(log, &crate::system::names::not_installed(&system, crate::system::names::Tool::Restic));
     }
     let now = host::unix_seconds(host.now());
     // ---- 1. never more than one upload per interval, whatever calls this

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use super::collect::{DATA_SUFFIXES, LIGHT_PRUNE, expand_glob, is_text, lines};
 use super::{Collector, Ctx, Output, Walk, walk_files};
 use crate::host::{FileKind, Host};
+use crate::system::packages::{Aliases, Read};
 
 pub(crate) struct Scripts;
 
@@ -144,24 +145,23 @@ fn generated_entry_point(text: &str) -> bool {
         })
 }
 
-/// Paths (among `candidates`) that a Debian package installed.
-fn dpkg_owned(host: &dyn Host, candidates: &BTreeSet<String>) -> BTreeSet<String> {
-    let mut owned = BTreeSet::new();
+/// Paths (among `candidates`, below `/opt` and `/usr`) that a package installed. Where ownership is not
+/// known nothing counts as a package's here: an index entry only means the file is captured, and one
+/// file too many in the record costs nothing.
+fn package_owned(cx: &Ctx, candidates: &BTreeSet<String>) -> BTreeSet<String> {
+    let host = cx.host.as_ref();
     let relevant: Vec<&String> =
         candidates.iter().filter(|p| p.starts_with("/opt/") || p.starts_with("/usr/")).collect();
-    if relevant.is_empty() {
-        return owned;
-    }
-    let info = Path::new("/var/lib/dpkg/info");
-    for name in host.read_dir(info).unwrap_or_default().into_iter().filter(|n| n.ends_with(".list")) {
-        let list = host.read_to_string(&info.join(name)).unwrap_or_default();
-        for line in list.lines() {
-            if relevant.iter().any(|p| p.as_str() == line) {
-                owned.insert(line.to_string());
-            }
-        }
-    }
-    owned
+    let Some(manager) = crate::system::detect(host).manager().filter(|_| !relevant.is_empty()) else {
+        return BTreeSet::new();
+    };
+    let aliases = Aliases::read(host);
+    // where each candidate really is: a package names a file by its real directory or through a link
+    let real: BTreeSet<String> = relevant.iter().filter_map(|p| aliases.resolve(host, p)).collect();
+    let scratch = Path::new(&cx.config.state.dir).join("tmp");
+    let read = Read { host, scratch: Some(&scratch) };
+    let Some(owned) = manager.owned(&read, aliases, &|path| real.contains(path)) else { return BTreeSet::new() };
+    relevant.into_iter().filter(|p| owned.owns(host, p)).cloned().collect()
 }
 
 impl Collector for Scripts {
@@ -197,7 +197,7 @@ impl Collector for Scripts {
             out.grab_all(walk_files(host, Path::new(extra), &light(8)));
         }
 
-        let owned = dpkg_owned(host, &candidates);
+        let owned = package_owned(cx, &candidates);
         let mut index = Vec::new();
         for path in &candidates {
             let p = Path::new(path);

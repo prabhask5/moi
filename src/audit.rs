@@ -26,6 +26,7 @@ use crate::host::{self, Cmd, Host};
 use crate::redact::Masker;
 use crate::snapshot::View;
 use crate::state::StateDir;
+use crate::system::packages::{Aliases, Owned, Read};
 
 /// What a finding means for the owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -67,7 +68,7 @@ pub enum Block {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Section {
     /// Stable identifier: `reboot`, `large`, `docker`, `config`, `state`, `placement`, `secrets`,
-    /// `listeners`, `monitoring`.
+    /// `listeners`, `monitoring`, `system`.
     pub id: &'static str,
     pub title: &'static str,
     pub blocks: Vec<Block>,
@@ -211,10 +212,9 @@ pub(crate) struct Live {
     pub size_rw: BTreeMap<String, u64>,
     /// Image tags that have no registry digest (built on this machine).
     pub local_images: Vec<String>,
-    /// Every path a package installed.
-    pub package_owned: BTreeSet<String>,
-    /// Package conffile → md5 the package shipped.
-    pub conffiles: Vec<(String, String)>,
+    /// What packages own below `/etc`, `/var/lib`, `/opt` and `/srv`, and every configuration file
+    /// with the checksum its package shipped. `None` where ownership is not known.
+    pub owned: Option<Owned>,
     /// When the OS was installed, as far as files can tell.
     pub installed: Option<SystemTime>,
 }
@@ -247,7 +247,7 @@ fn sizing_roots(view: &View<'_>) -> Vec<String> {
     roots
 }
 
-fn gather(host: &Arc<dyn Host>, view: &View<'_>) -> Live {
+fn gather(host: &Arc<dyn Host>, view: &View<'_>, state: &StateDir) -> Live {
     let mut live = Live::default();
     // Sizes: only ever at the lowest CPU and IO priority. Without `nice`/`ionice` there is no sizing.
     for root in sizing_roots(view) {
@@ -293,25 +293,13 @@ fn gather(host: &Arc<dyn Host>, view: &View<'_>) -> Live {
         }
         live.local_images.sort();
     }
-    let info = Path::new("/var/lib/dpkg/info");
-    for name in host.read_dir(info).unwrap_or_default().into_iter().filter(|n| n.ends_with(".list")) {
-        live.package_owned
-            .extend(host.read_to_string(&info.join(name)).unwrap_or_default().lines().map(str::to_string));
-    }
-    let status = host.read_to_string(Path::new("/var/lib/dpkg/status")).unwrap_or_default();
-    let mut in_conffiles = false;
-    for line in status.lines() {
-        if line.starts_with("Conffiles:") {
-            in_conffiles = true;
-        } else if in_conffiles && line.starts_with(' ') {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            if fields.len() == 2 {
-                live.conffiles.push((fields[0].to_string(), fields[1].to_string()));
-            }
-        } else {
-            in_conffiles = false;
-        }
-    }
+    let scratch = state.root().join("tmp");
+    let read = Read { host: host.as_ref(), scratch: Some(&scratch) };
+    let audited = |path: &str| ["/etc", "/var/lib", "/opt", "/srv"].iter().any(|root| crate::backup::under(path, root));
+    live.owned = crate::system::detect(host.as_ref())
+        .manager()
+        .and_then(|manager| manager.owned(&read, Aliases::read(host.as_ref()), &audited))
+        .filter(|owned| !owned.is_empty());
     live.installed = ["/var/log/installer", "/etc/machine-id"]
         .iter()
         .filter_map(|p| host.metadata(Path::new(p)).ok())
@@ -327,7 +315,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
     if !view.exists() {
         return Err(Error::Usage("no snapshot yet: run `moi snapshot` first (the audit works from it)".into()));
     }
-    let live = gather(host, &view);
+    let live = gather(host, &view, state);
     let identity = Identity::compute(config, &view);
     // the record of devbox's SSH host, when moi keeps it
     let kept_dns = state.open_db(host.as_ref()).ok().and_then(|db| crate::devbox::dns::kept(&db));
@@ -346,6 +334,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
             misc::monitoring(&view, config),
         ]
         .into_iter()
+        .chain(misc::system(host.as_ref(), config))
         .chain(misc::devbox(&view, &identity, kept_dns.as_ref()))
         .chain(misc::ssh_access(&view))
         .collect(),

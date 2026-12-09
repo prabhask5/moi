@@ -1,0 +1,14 @@
+
+  █▀▄▀█ █▀█ █   opensuse · openSUSE Leap 16.1 · 12:00
+  █ ▀ █ █▄█ █   Nobody asked me to check anything.
+
+  disks
+  /          does not answer
+
+  lately
+  12:00      initial snapshot of opensuse
+
+  waiting for you: 1 update, 1 gap in moi audit
+
+  moi this screen   moi log what changed   moi --help everything else
+
