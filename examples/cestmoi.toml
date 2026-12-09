@@ -24,14 +24,12 @@ default_ttl = "1h"
 
 # ------------------------------------------------------------------ checks
 [checks.resources]
-monitor = "Server Resources"
 cpu_limit = 90
 mem_limit = 90
 swap_limit = 80
 temp_limit = 85
 
 [checks.storage]
-monitor = "Server Storage"
 mounts = ["/", "/mnt/storage"]
 writable = ["/mnt/storage"]
 disk_limit = 85
@@ -44,7 +42,6 @@ disks = [
 ]
 
 [checks.services]
-monitor = "Server Internal Services"
 timeout = "4m"          # the VPN heal waits up to 2 minutes for Gluetun
 network = "homelab"
 ignore = []
@@ -91,9 +88,6 @@ public_urls = [
   "https://compiler.example.com/healthz",
 ]
 firewall_required = ["Intra-network container traffic", "Swarm outbound Internet", "devbox: VM to Internet", "-A DOCKER-USER -j DROP"]
-
-[checks.backup]
-monitor = "Server Backup"
 
 # ------------------------------------------------------------------ self-healing
 [[heal]]

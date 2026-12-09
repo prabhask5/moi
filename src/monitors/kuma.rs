@@ -132,16 +132,9 @@ impl Kuma {
         Ok(Inventory { db: String::new(), monitors, notifications, tags, docker_hosts })
     }
 
-    /// Every monitor as Kuma itself describes it (the `monitorList` it sent last).
+    /// Every monitor as Kuma itself describes it (the `monitorList` it sent after the login).
     pub fn monitor_list(&mut self) -> Result<Value, String> {
         self.session.event("monitorList")
-    }
-
-    /// Ask Kuma for its monitors again: what it has now, not what it had at the login.
-    pub fn refresh(&mut self) -> Result<Inventory, String> {
-        self.session.forget("monitorList");
-        ok("cannot list the monitors", self.session.emit("getMonitorList", &[])?)?;
-        self.inventory()
     }
 
     pub fn tags(&mut self) -> Result<Vec<(i64, String)>, String> {

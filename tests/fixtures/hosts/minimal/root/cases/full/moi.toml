@@ -2,10 +2,8 @@
 name = "full"
 
 [checks.resources]
-monitor = "Server Resources"
 
 [checks.services]
-monitor = "Server Internal Services"
 http = [
   { name = "sonarr", target = "sonarr", path = "8989/api/v3/health", api_key = "secret:sonarr_key", trouble = '"error"' },
 ]

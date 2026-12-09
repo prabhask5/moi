@@ -32,6 +32,10 @@ pub struct State {
     pub pushes: Vec<String>,
     /// `add` fails for monitors with this name.
     pub refuse_name: Option<String>,
+    /// The next event of this name is carried out and never acknowledged: the answer is lost.
+    pub lose_answer: Option<String>,
+    /// Kuma is restarting: every request gets a 503.
+    pub down: bool,
     pub pings_sent: usize,
     pub pongs: usize,
 }
@@ -103,6 +107,7 @@ impl FakeKuma {
                 json!({
                     "id": m.id, "name": m.name, "type": m.kind, "active": m.active, "interval": m.interval, "maxretries": m.retries.unwrap_or(0),
                     "pushToken": m.push_token, "docker_container": m.docker_container, "docker_host": m.docker_host, "url": m.url, "parent": m.parent, "hostname": m.hostname, "port": m.port,
+                    "dns_resolve_server": m.dns_server, "dns_resolve_type": m.dns_type, "description": m.description,
                     "notificationIDList": notifications, "accepted_statuscodes": ["200-299"], "retryInterval": 60,
                 }),
             );
@@ -153,6 +158,9 @@ impl FakeKuma {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let param = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(&format!("{name}="))).map(decode);
         let mut state = self.0.lock().unwrap();
+        if state.down {
+            return http("503 Service Unavailable", "restarting");
+        }
         if let Some(token) = path.strip_prefix("/api/push/") {
             let known = state.monitors.values().any(|m| m["pushToken"] == token && m["active"] != false);
             if !known {
@@ -209,8 +217,14 @@ impl FakeKuma {
                 let mut items: Vec<Value> = serde_json::from_str(json_text).unwrap();
                 let event = items.remove(0).as_str().unwrap().to_string();
                 let (answer, after) = state.handle(&sid, &event, &items);
+                let lost = state.lose_answer.as_deref() == Some(event.as_str());
+                if lost {
+                    state.lose_answer = None;
+                }
                 let Some(session) = state.sessions.get_mut(&sid) else { continue };
-                session.1.push(format!("43{id}[{answer}]"));
+                if !lost {
+                    session.1.push(format!("43{id}[{answer}]"));
+                }
                 session.1.extend(after);
             }
         }
@@ -303,6 +317,11 @@ impl State {
             "addMonitorTag" => {
                 self.monitor_tags.push((args[0].as_i64().unwrap(), args[1].as_i64().unwrap()));
                 json!({ "ok": true, "msg": "Added Successfully." })
+            }
+            "deleteMonitorTag" => {
+                let (tag, monitor) = (args[0].as_i64().unwrap(), args[1].as_i64().unwrap());
+                self.monitor_tags.retain(|pair| *pair != (tag, monitor));
+                json!({ "ok": true, "msg": "Deleted Successfully." })
             }
             "addDockerHost" => {
                 let id = self.next();
