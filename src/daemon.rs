@@ -8,6 +8,7 @@
 
 pub mod calendar;
 mod jobs;
+pub(crate) use jobs::boot_id;
 pub use jobs::record_boot;
 pub mod watch;
 pub mod zone;

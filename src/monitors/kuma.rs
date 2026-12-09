@@ -94,6 +94,9 @@ impl Kuma {
                 parent: m["parent"].as_i64().filter(|id| *id != 0),
                 hostname: text(&m["hostname"]),
                 port: m["port"].as_i64().filter(|p| *p != 0),
+                dns_server: text(&m["dns_resolve_server"]),
+                dns_type: text(&m["dns_resolve_type"]),
+                description: text(&m["description"]),
                 tags: m["tags"].as_array().into_iter().flatten().filter_map(|t| text(&t["name"])).collect(),
                 notifications: m["notificationIDList"]
                     .as_object()
@@ -129,9 +132,16 @@ impl Kuma {
         Ok(Inventory { db: String::new(), monitors, notifications, tags, docker_hosts })
     }
 
-    /// Every monitor as Kuma itself describes it (the `monitorList` it sent after the login).
+    /// Every monitor as Kuma itself describes it (the `monitorList` it sent last).
     pub fn monitor_list(&mut self) -> Result<Value, String> {
         self.session.event("monitorList")
+    }
+
+    /// Ask Kuma for its monitors again: what it has now, not what it had at the login.
+    pub fn refresh(&mut self) -> Result<Inventory, String> {
+        self.session.forget("monitorList");
+        ok("cannot list the monitors", self.session.emit("getMonitorList", &[])?)?;
+        self.inventory()
     }
 
     pub fn tags(&mut self) -> Result<Vec<(i64, String)>, String> {
@@ -153,6 +163,14 @@ impl Kuma {
     pub fn tag_monitor(&mut self, tag: i64, monitor: i64) -> Result<(), String> {
         ok("cannot tag the monitor", self.session.emit("addMonitorTag", &[json!(tag), json!(monitor), json!("")])?)
             .map(|_| ())
+    }
+
+    pub fn untag_monitor(&mut self, tag: i64, monitor: i64) -> Result<(), String> {
+        ok(
+            "cannot take the tag off the monitor",
+            self.session.emit("deleteMonitorTag", &[json!(tag), json!(monitor), json!("")])?,
+        )
+        .map(|_| ())
     }
 
     /// Register a Docker daemon Kuma can ask about containers; returns its id.

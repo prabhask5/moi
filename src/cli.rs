@@ -471,26 +471,24 @@ pub enum ContextCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum MonitorsCommand {
-    /// Adopt existing monitors and create missing ones
+    /// Make moi's monitors, put them right and clean them up; ask about monitors in their way
     Sync {
-        /// Print the plan only (works with read-only access to kuma.db)
+        /// Print what a sync would do and ask, without logging in (reads kuma.db)
         #[arg(long)]
         dry_run: bool,
-        /// Apply drift (never changes push tokens)
-        #[arg(long)]
-        update: bool,
-        /// Delete orphaned monitors that moi created
-        #[arg(long)]
-        prune: bool,
-        /// Delete monitors moi did not create whose target is gone (archived first; asks before)
-        #[arg(long)]
-        prune_orphans: bool,
-        /// Do not ask before --prune-orphans deletes
-        #[arg(long, requires = "prune_orphans")]
-        yes: bool,
     },
-    /// List monitors and which check owns each
+    /// List monitors and whose each is
     List,
+    /// Take over a monitor of moi's: moi stops changing it
+    Manual {
+        /// The monitor's name in Uptime Kuma, or its id
+        name: String,
+    },
+    /// Give a monitor you took over, or kept, back to moi
+    Managed {
+        /// The monitor's name in Uptime Kuma, or its id
+        name: String,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -1426,126 +1424,131 @@ fn acknowledge(
     if unread > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
+/// The monitor a name or an id means. A name two monitors have is asked about.
+fn pick_monitor<'a>(
+    host: &dyn Host,
+    inventory: &'a crate::monitors::Inventory,
+    name: &str,
+) -> Result<&'a crate::monitors::KumaMonitor, Error> {
+    if let Some(m) = name.parse::<i64>().ok().and_then(|id| inventory.by_id(id)) {
+        return Ok(m);
+    }
+    let named: Vec<&crate::monitors::KumaMonitor> = inventory.monitors.iter().filter(|m| m.name == name).collect();
+    match named.as_slice() {
+        [] => Err(Error::Usage(format!(
+            "Uptime Kuma has no monitor \"{name}\" (`moi monitors list` shows them; an id works too)"
+        ))),
+        [one] => Ok(one),
+        several => {
+            let mut question = format!("Uptime Kuma has {} monitors named \"{name}\":\n", several.len());
+            for m in several {
+                question.push_str(&format!("  {}  {} ({})\n", m.id, m.name, m.kind));
+            }
+            question.push_str("Which one? Its id: ");
+            let said = host.ask(&question, std::time::Duration::from_secs(300)).ok().flatten();
+            let id = said.and_then(|id| id.trim().parse::<i64>().ok());
+            several.iter().find(|m| Some(m.id) == id).copied().ok_or_else(|| {
+                let ids: Vec<String> = several.iter().map(|m| m.id.to_string()).collect();
+                Error::Usage(format!(
+                    "{} monitors are named \"{name}\": say which by its id ({})",
+                    several.len(),
+                    ids.join(", ")
+                ))
+            })
+        }
+    }
+}
+
 fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::monitors::{self, Options};
+    use crate::monitors::{self, Answer, Whose};
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;
     let docker = crate::docker::Docker::new(Arc::clone(&host));
+    let config = &loaded.config;
     match command {
-        MonitorsCommand::Sync { dry_run, update, prune, prune_orphans, yes } => {
-            let orphans = if *prune_orphans { monitors::Orphans::Prune } else { monitors::Orphans::Name };
-            let options = Options { update: *update, prune: *prune, orphans };
-            let config = &loaded.config;
-            if *dry_run {
+        MonitorsCommand::Sync { dry_run } => {
+            let (plan, done) = if *dry_run {
                 // a dry run needs no login: Kuma's own database says what it has
                 let inventory = monitors::local_inventory(host.as_ref(), config, &docker)?;
-                let plan = monitors::plan_for(host.as_ref(), config, &docker, &state, &db, &inventory, options)?;
-                if cli.json {
-                    print_json(
-                        out,
-                        &json!({ "ok": true, "dry_run": true, "changes": plan.changes(), "plan": plan.steps, "warnings": plan.warnings }),
-                    );
-                } else {
-                    let _ = write!(out, "{}", plan.render());
-                    for warning in &plan.warnings {
-                        let _ = writeln!(out, "warning: {warning}");
-                    }
-                }
-                return Ok(());
-            }
-            let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
-            let inventory = kuma.inventory().map_err(Error::Monitors)?;
-            let mut plan = monitors::plan_for(host.as_ref(), config, &docker, &state, &db, &inventory, options)?;
-            // deleting what moi did not create is asked for, once, with the whole list
-            if !plan.orphans().is_empty()
-                && plan.orphans().iter().any(|s| s.action == monitors::Action::Delete)
-                && !*yes
-            {
-                let mut question = String::from("These monitors were not created by moi and their targets are gone:\n");
-                for step in plan.orphans() {
-                    question.push_str(&format!("  {} ({}): {}\n", step.monitor, step.kind, step.detail));
-                }
-                question.push_str(&format!(
-                    "Delete these {} monitors from Uptime Kuma (a copy of each goes to {}/kuma)? [y/N] ",
-                    plan.orphans().len(),
-                    state.archive().display()
-                ));
-                let agreed = host.ask(&question, std::time::Duration::from_secs(300)).ok().flatten();
-                if !matches!(agreed.as_deref().map(str::trim), Some("y" | "Y" | "yes")) {
-                    let _ = writeln!(out, "no monitor deleted");
-                    plan.keep_orphans();
-                }
-            }
-            // a copy of everything Kuma has, before the first sync that changes it
-            if plan.changes() > 0 {
-                monitors::apply::export_once(host.as_ref(), &state, &db, &mut kuma).map_err(Error::Monitors)?;
-            }
-            let kuma_db = monitors::inventory::locate(host.as_ref(), &docker);
-            let mut report =
-                monitors::apply::prune_orphans(host.as_ref(), &state, &mut kuma, &plan, kuma_db.as_deref());
-            let applied = monitors::apply::apply(&host, config, &docker, &db, &mut kuma, &plan, &inventory)?;
-            report.merge(applied);
-            let log = Logger::new(Arc::clone(&host), "moi").with_masker(loaded.masker.clone());
-            if plan.changes() > 0 {
-                log.info(&format!("monitors sync: {}", report.summary()), &[("job", "monitors-sync")]);
-            }
-            if cli.json {
-                print_json(
-                    out,
-                    &json!({ "ok": true, "dry_run": false, "changes": plan.changes(), "plan": plan.steps, "result": report, "warnings": plan.warnings, "kuma": kuma.version }),
-                );
+                let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
+                (monitors::plan_for(config, &db, &look, &inventory)?, None)
             } else {
-                // what was done, without the monitors that are none of moi's business
-                let rows: Vec<[String; 4]> = plan
-                    .steps
-                    .iter()
-                    .filter(|s| s.owner.is_some())
-                    .map(|s| [s.action.as_str().to_string(), s.monitor.clone(), s.kind.clone(), s.detail.clone()])
-                    .collect();
-                if !rows.is_empty() {
-                    let _ = write!(out, "{}", monitors::table(["ACTION", "MONITOR", "TYPE", "DETAIL"], &rows));
+                let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
+                // only somebody at a terminal is asked: without one nothing happens to a monitor of another's
+                let mut ask = |question: &monitors::Question| -> Option<Answer> {
+                    if cli.json {
+                        return None;
+                    }
+                    let said = host.ask(&question.text(), std::time::Duration::from_secs(300)).ok().flatten()?;
+                    Some(if matches!(said.trim(), "r" | "R" | "replace") { Answer::Replace } else { Answer::Keep })
+                };
+                let synced = monitors::sync(&host, config, &state, &db, &mut kuma, &|_| true, &mut ask)?;
+                if synced.plan.changes() > 0 {
+                    let log = Logger::new(Arc::clone(&host), "moi").with_masker(loaded.masker.clone());
+                    log.info(&format!("monitors sync: {}", synced.report.summary()), &[("job", "monitors-sync")]);
                 }
-                for failure in &report.failed {
+                (synced.plan, Some((synced.report, kuma.version.clone())))
+            };
+            if cli.json {
+                let mut answer = json!({
+                    "ok": true, "dry_run": dry_run, "changes": plan.changes(), "plan": plan.steps,
+                    "questions": plan.questions, "notes": plan.notes, "warnings": plan.warnings,
+                });
+                if let Some((report, version)) = &done {
+                    answer["result"] = json!(report);
+                    answer["kuma"] = json!(version);
+                }
+                print_json(out, &answer);
+            } else {
+                let _ = write!(out, "{}", plan.render());
+                for failure in done.iter().flat_map(|(report, _)| &report.failed) {
                     let _ = writeln!(out, "failed: {}: {}", failure.monitor, failure.error);
+                }
+                for question in &plan.questions {
+                    let _ = writeln!(
+                        out,
+                        "{}: \"{}\" ({}) is not moi's and {}: replace it, or keep it as yours? (for {})",
+                        if *dry_run { "would ask" } else { "not asked" },
+                        question.monitor,
+                        question.kind,
+                        question.why,
+                        question.owner
+                    );
+                }
+                for note in &plan.notes {
+                    let _ = writeln!(out, "note: {note}");
                 }
                 for warning in &plan.warnings {
                     let _ = writeln!(out, "warning: {warning}");
                 }
-                let _ = writeln!(out, "{}", report.summary());
+                let _ = match &done {
+                    Some((report, _)) => writeln!(out, "{}", report.summary()),
+                    None if plan.changes() == 0 => writeln!(out, "{}", monitors::apply::Report::default().summary()),
+                    None => writeln!(out, "{} changes (dry run: nothing was changed)", plan.changes()),
+                };
             }
-            if report.failed.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
+            if done.is_some_and(|(report, _)| !report.failed.is_empty()) { Err(Error::ProblemsFound) } else { Ok(()) }
         }
         MonitorsCommand::List => {
-            let inventory = monitors::local_inventory(host.as_ref(), &loaded.config, &docker)?;
-            let plan = monitors::plan_for(
-                host.as_ref(),
-                &loaded.config,
-                &docker,
-                &state,
-                &db,
-                &inventory,
-                Options { orphans: monitors::Orphans::Name, ..Options::default() },
-            )?;
-            // who a monitor belongs to: its binding, or what a sync would bind it to
-            let owner = |id: i64| {
-                plan.steps
-                    .iter()
-                    .find(|s| s.kuma_id == Some(id) && s.owner.is_some())
-                    .map(|s| (s.action, s.owner.clone().unwrap_or_default()))
-            };
+            let inventory = monitors::local_inventory(host.as_ref(), config, &docker)?;
+            let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
+            let plan = monitors::plan_for(config, &db, &look, &inventory)?;
+            let owners = monitors::owners(&inventory, &monitors::bindings(&db)?);
             let rows: Vec<serde_json::Value> = inventory
                 .monitors
                 .iter()
                 .map(|m| {
                     let status = if m.active { m.last_status.clone().unwrap_or_else(|| "no data".to_string()) } else { "paused".to_string() };
-                    let (bound, owner) = match owner(m.id) {
-                        Some((monitors::Action::Keep, owner)) => (true, Some(owner)),
-                        Some((_, owner)) => (false, Some(owner)),
-                        None => (false, None),
+                    let (whose, owner) = match m.whose() {
+                        Whose::Moi(key) if owners.contains_key(&m.id) => ("moi", Some(key)),
+                        Whose::Moi(key) => ("copy", Some(key)),
+                        Whose::Manual => ("manual", m.owner_key()),
+                        Whose::Other => ("other", None),
                     };
-                    json!({ "id": m.id, "name": m.name, "type": m.kind, "status": status, "owner": owner, "bound": bound, "watchdog": m.is_watchdog() })
+                    let asks = plan.questions.iter().any(|q| q.kuma_id == m.id);
+                    json!({ "id": m.id, "name": m.name, "type": m.kind, "status": status, "whose": whose, "owner": owner, "asks": asks, "watchdog": m.is_watchdog() })
                 })
                 .collect();
             if cli.json {
@@ -1554,21 +1557,80 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 let cells: Vec<[String; 4]> = rows
                     .iter()
                     .map(|r| {
-                        let owner = match (r["owner"].as_str(), r["bound"].as_bool()) {
-                            (Some(owner), Some(true)) => owner.to_string(),
-                            (Some(owner), _) => format!("{owner} (not bound yet: moi monitors sync)"),
-                            (None, _) if r["watchdog"] == true => "- (watchdog)".to_string(),
-                            (None, _) => "-".to_string(),
+                        let owner = r["owner"].as_str().unwrap_or_default();
+                        let whose = match r["whose"].as_str().unwrap_or_default() {
+                            "moi" => format!("moi's ({owner})"),
+                            "copy" => format!("a copy of moi's ({owner}): left alone"),
+                            "manual" => "yours (manual)".to_string(),
+                            _ if r["watchdog"] == true => "somebody else's (watchdog)".to_string(),
+                            _ if r["asks"] == true => {
+                                "somebody else's, in the way of moi's: `moi monitors sync` asks".to_string()
+                            }
+                            _ => "somebody else's".to_string(),
                         };
                         [
                             r["name"].as_str().unwrap_or_default().to_string(),
                             r["type"].as_str().unwrap_or_default().to_string(),
                             r["status"].as_str().unwrap_or_default().to_string(),
-                            owner,
+                            whose,
                         ]
                     })
                     .collect();
-                let _ = write!(out, "{}", monitors::table(["MONITOR", "TYPE", "STATUS", "OWNER"], &cells));
+                let _ = write!(out, "{}", monitors::table(["MONITOR", "TYPE", "STATUS", "WHOSE"], &cells));
+            }
+            Ok(())
+        }
+        MonitorsCommand::Manual { name } | MonitorsCommand::Managed { name } => {
+            let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
+            let inventory = kuma.inventory().map_err(Error::Monitors)?;
+            let m = pick_monitor(host.as_ref(), &inventory, name)?;
+            let owners = monitors::owners(&inventory, &monitors::bindings(&db)?);
+            let said = if matches!(command, MonitorsCommand::Manual { .. }) {
+                let Whose::Moi(owner) = m.whose() else {
+                    return Err(Error::Usage(format!(
+                        "\"{}\" is not a monitor of moi's: there is nothing to take over",
+                        m.name
+                    )));
+                };
+                let fed = owners.contains_key(&m.id);
+                if fed && m.kind == "push" {
+                    return Err(Error::Usage(format!(
+                        "\"{}\" is a push monitor that only moi feeds ({owner}): taken over it would go silent, or moi would make it a second time. To be without it, pause it in Uptime Kuma: moi leaves a monitor you paused as it is",
+                        m.name
+                    )));
+                }
+                monitors::apply::export_once(host.as_ref(), &state, &db, &mut kuma).map_err(Error::Monitors)?;
+                monitors::apply::hand_over(&mut kuma, &db, &inventory, m.id, if fed { owner } else { "" })
+                    .map_err(Error::Monitors)?;
+                format!(
+                    "\"{}\" is yours now (tag `manual`): moi no longer changes it and makes none for what it checks. `moi monitors managed {}` gives it back",
+                    m.name, m.id
+                )
+            } else {
+                if m.whose() != Whose::Manual {
+                    return Err(Error::Usage(format!(
+                        "\"{}\" does not have the tag `manual`: there is nothing to give back",
+                        m.name
+                    )));
+                }
+                monitors::apply::export_once(host.as_ref(), &state, &db, &mut kuma).map_err(Error::Monitors)?;
+                monitors::apply::take_back(&mut kuma, &inventory, m.id, m.owner_key().is_some())
+                    .map_err(Error::Monitors)?;
+                match m.owner_key() {
+                    Some(owner) => format!(
+                        "\"{}\" is moi's again ({owner}): the next `moi monitors sync` puts it right, with its history",
+                        m.name
+                    ),
+                    None => format!(
+                        "\"{}\" no longer has the tag `manual`. moi did not make it: where it is in the way of a monitor of moi's, `moi monitors sync` asks what to do with it",
+                        m.name
+                    ),
+                }
+            };
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "monitor": m.name, "id": m.id, "message": said }));
+            } else {
+                let _ = writeln!(out, "{said}");
             }
             Ok(())
         }
@@ -2206,30 +2268,9 @@ fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Wri
     Ok(())
 }
 
-/// The adopt, create and update steps of the monitors `keep` picks, from what Kuma has.
-fn devbox_monitor_steps(
-    host: &Arc<dyn Host>,
-    config: &crate::config::Config,
-    state: &StateDir,
-    db: &crate::state::db::Db,
-    inventory: &crate::monitors::Inventory,
-    keep: &dyn Fn(&str) -> bool,
-) -> Result<Vec<crate::monitors::Step>, Error> {
-    use crate::monitors::{self, Action, Options};
-    let docker = crate::docker::Docker::new(Arc::clone(host));
-    let options = Options { update: true, ..Options::default() };
-    let plan = monitors::plan_for(host.as_ref(), config, &docker, state, db, inventory, options)?;
-    Ok(plan
-        .steps
-        .into_iter()
-        .filter(|s| {
-            s.owner.as_deref().is_some_and(keep) && matches!(s.action, Action::Adopt | Action::Create | Action::Update)
-        })
-        .collect())
-}
-
-/// Shows the steps of `keep`'s monitors and carries them out with a Kuma login: running
-/// `moi devbox up` is asking for them.
+/// Shows what a sync would do to the monitors `keep` picks and does it with a Kuma login: running
+/// `moi devbox up` is asking for them. Nothing is asked here: a monitor somebody made that is in the way
+/// is named with the command that asks.
 fn devbox_monitors(
     host: &Arc<dyn Host>,
     config: &crate::config::Config,
@@ -2241,37 +2282,41 @@ fn devbox_monitors(
     use crate::monitors;
     let Ok(db) = state.open_db(host.as_ref()) else { return };
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let steps = monitors::local_inventory(host.as_ref(), config, &docker)
-        .and_then(|inventory| devbox_monitor_steps(host, config, state, &db, &inventory, keep))
-        .unwrap_or_default();
-    for step in &steps {
+    let planned = monitors::local_inventory(host.as_ref(), config, &docker).and_then(|inventory| {
+        let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
+        monitors::plan_for(config, &db, &look, &inventory)
+    });
+    let Ok(mut plan) = planned else { return };
+    plan.steps.retain(|s| keep(&s.owner));
+    plan.questions.retain(|q| keep(&q.owner));
+    for step in &plan.steps {
         let _ = writeln!(out, "moi: monitor \"{}\": {} ({})", step.monitor, step.action.as_str(), step.detail);
     }
-    if steps.is_empty() {
+    for line in plan.waiting() {
+        let _ = writeln!(out, "moi: monitor {line}");
+    }
+    if plan.steps.is_empty() {
         return;
     }
-    let applied = crate::secret::kuma_login(host, config, paths, may_ask).and_then(|mut kuma| {
-        let inventory = kuma.inventory().map_err(Error::Monitors)?;
-        let steps = devbox_monitor_steps(host, config, state, &db, &inventory, keep)?;
-        let plan = monitors::Plan { steps, warnings: Vec::new() };
-        monitors::apply::apply(host, config, &docker, &db, &mut kuma, &plan, &inventory)
-    });
+    let applied = crate::secret::kuma_login(host, config, paths, may_ask)
+        .and_then(|mut kuma| monitors::sync(host, config, state, &db, &mut kuma, keep, &mut |_| None));
     let _ = match applied {
-        Ok(report) if report.failed.is_empty() => writeln!(out, "moi: monitor done ({})", report.summary()),
-        Ok(report) => writeln!(
+        Ok(synced) if synced.report.failed.is_empty() => {
+            writeln!(out, "moi: monitor done ({})", synced.report.summary())
+        }
+        Ok(synced) => writeln!(
             out,
             "moi: monitor not changed: {}",
-            report.failed.iter().map(|f| f.error.clone()).collect::<Vec<_>>().join("; ")
+            synced.report.failed.iter().map(|f| f.error.clone()).collect::<Vec<_>>().join("; ")
         ),
-        Err(e) => writeln!(
-            out,
-            "moi: monitor not changed ({e}): `moi monitors sync --update` does it once Kuma can be reached"
-        ),
+        Err(e) => {
+            writeln!(out, "moi: monitor not changed ({e}): `moi monitors sync` does it once Kuma can be reached")
+        }
     };
 }
 
-/// The push URL of the "Devbox updates" monitor, for `devbox.toml`: bound already, or found by its
-/// name in Kuma's own database; with `create`, made in Kuma when there is none.
+/// The push URL of the "Devbox Updates" monitor, for `devbox.toml`: remembered already, or found by
+/// its owner key in Kuma's own database; with `create`, made in Kuma when there is none.
 fn devbox_updates_url(
     host: &Arc<dyn Host>,
     config: &crate::config::Config,
@@ -2280,19 +2325,17 @@ fn devbox_updates_url(
     create: bool,
     out: &mut dyn Write,
 ) -> Option<String> {
-    use crate::monitors::{self, DEVBOX_UPDATES, Kind};
-    let name = config.devbox.updates_monitor.as_ref().filter(|_| config.monitors.kuma.enabled)?;
+    use crate::monitors::{self, DEVBOX_UPDATES, Whose};
+    if !config.monitors.kuma.enabled {
+        return None;
+    }
     let db = state.open_db(host.as_ref()).ok()?;
     if let Some(url) = monitors::bound_push_url(config, &db, DEVBOX_UPDATES) {
         return Some(url);
     }
     let docker = crate::docker::Docker::new(Arc::clone(host));
     let found = monitors::local_inventory(host.as_ref(), config, &docker).ok().and_then(|inventory| {
-        inventory
-            .monitors
-            .iter()
-            .find(|m| m.name == *name && m.kind == Kind::Push.as_str())
-            .and_then(|m| m.push_token.clone())
+        inventory.monitors.iter().find(|m| m.whose() == Whose::Moi(DEVBOX_UPDATES)).and_then(|m| m.push_token.clone())
     });
     if let Some(token) = found {
         return monitors::push_url(config, &token);
@@ -2548,9 +2591,6 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 Err(why) => say(out, &format!("  ✗ {why}")),
             }
             record(out);
-            for line in crate::monitors::orphan_report(&host, &loaded.config, &state, &db) {
-                say(out, &format!("  {line}"));
-            }
             // the proof: an SSH server answers behind the public name
             let verified = if plan.tunnel.is_some() {
                 match apply::handshake(&host, &plan.settings.hostname) {

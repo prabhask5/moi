@@ -162,9 +162,12 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config) -> Section {
     };
 
     if !monitors.is_empty() {
-        // moi's own monitors are fed by moi's daemon, which no captured file shows
-        let own = crate::monitors::pushed_by_moi(config);
-        for m in monitors.iter().filter(|m| m["type"] == "push" && !own.contains(&text(&m["name"]))) {
+        // moi's own monitors are fed by moi's daemon (and devbox's by devbox), which no captured file shows
+        let own = |m: &Value| {
+            m["description"].as_str().and_then(crate::monitors::owner_key).is_some()
+                && m["tags"].as_array().is_some_and(|tags| tags.iter().any(|t| t == crate::monitors::TAG))
+        };
+        for m in monitors.iter().filter(|m| m["type"] == "push" && !own(m)) {
             let token = text(&m["push_token"]);
             if !pushes.iter().any(|i| i["stale_copy"] != true && text(&i["token"]) == token) {
                 s.review(format!(
@@ -207,16 +210,11 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config) -> Section {
     }
 
     // moi's own checks and where their results go
-    let checks = &config.checks;
-    let mut wanted: Vec<(&str, &Option<String>, bool)> = vec![
-        ("resources", &checks.resources.common.monitor, checks.resources.common.enabled),
-        ("storage", &checks.storage.common.monitor, checks.storage.common.enabled),
-        ("services", &checks.services.common.monitor, checks.services.common.enabled),
-        ("backup", &checks.backup.monitor, config.backup.enabled),
-    ];
-    wanted.extend(checks.custom.iter().map(|c| (c.name.as_str(), &c.common.monitor, c.common.enabled)));
-    for (check, monitor, _) in wanted.into_iter().filter(|(_, _, enabled)| *enabled) {
+    let custom = |check: &str| config.checks.custom.iter().any(|c| c.name == check);
+    for (check, monitor) in crate::monitors::check_monitors(config) {
         match monitor {
+            // a built-in check has its monitor whenever Uptime Kuma is configured
+            None if !custom(&check) => {}
             None => s.review(format!("check **{check}** has no `monitor`: its result is only visible in `moi check`")),
             Some(name) if !monitors.is_empty() && !monitors.iter().any(|m| m["name"] == name.as_str()) => {
                 s.review(format!("check **{check}** reports to monitor \"{name}\", which Uptime Kuma does not have yet (`moi monitors sync` creates it)"));

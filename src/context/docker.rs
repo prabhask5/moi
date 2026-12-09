@@ -458,24 +458,11 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
             format!("container {}", text(&i["container"]))
         }
     };
-    // which moi check reports to which monitor, by configured name
-    let checks = &doc.config.checks;
-    let mut owners: Vec<(String, String)> = Vec::new();
-    for (check, monitor, enabled) in [
-        ("resources", &checks.resources.common.monitor, checks.resources.common.enabled),
-        ("storage", &checks.storage.common.monitor, checks.storage.common.enabled),
-        ("services", &checks.services.common.monitor, checks.services.common.enabled),
-        ("backup", &checks.backup.monitor, doc.config.backup.enabled),
-    ] {
-        if let (Some(m), true) = (monitor, enabled) {
-            owners.push((m.clone(), format!("moi check `{check}`")));
-        }
-    }
-    for custom in checks.custom.iter().filter(|c| c.common.enabled) {
-        if let Some(m) = &custom.common.monitor {
-            owners.push((m.clone(), format!("moi check `{}`", custom.name)));
-        }
-    }
+    // which moi check reports to which monitor
+    let owners: Vec<(String, String)> = crate::monitors::check_monitors(doc.config)
+        .into_iter()
+        .filter_map(|(check, monitor)| Some((monitor?, format!("moi check `{check}`"))))
+        .collect();
 
     if !monitors.is_empty() {
         let mut rows = Vec::new();
