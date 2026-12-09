@@ -132,7 +132,7 @@ impl FakeKuma {
 
     /// Events that change something, in order.
     pub fn changes(&self) -> Vec<String> {
-        let reads = ["login", "getTags", "getMonitor", "needSetup"];
+        let reads = ["login", "getTags", "getMonitor", "getMonitorList", "needSetup"];
         self.state().events.iter().filter(|e| !reads.contains(&e.split(' ').next().unwrap())).cloned().collect()
     }
 
@@ -323,6 +323,7 @@ impl State {
                 self.monitor_tags.retain(|pair| *pair != (tag, monitor));
                 json!({ "ok": true, "msg": "Deleted Successfully." })
             }
+            "getMonitorList" => return (json!({ "ok": true }), vec![emit("monitorList", self.monitor_list())]),
             "addDockerHost" => {
                 let id = self.next();
                 self.docker_hosts.push(json!({ "id": id, "name": args[0]["name"], "dockerDaemon": args[0]["dockerDaemon"], "dockerType": args[0]["dockerType"] }));

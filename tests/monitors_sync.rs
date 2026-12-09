@@ -807,16 +807,18 @@ fn against_a_real_kuma(test: &str, url: &str) {
         human.add_monitor(json!({ "type": "push", "name": "Server Storage", "interval": 300, "pushToken": "FAKEhumanStorageToken00000000001" })).unwrap();
         human.add_monitor(json!({ "type": "push", "name": "Made by a human", "interval": 120, "pushToken": "FAKEhumanOwnMonitorToken00000002" })).unwrap();
     }
-    drop(human);
+    // one session looks at Kuma all the way through: Kuma lets a user log in only so often in a minute
+    let mut watch = human;
     let human_made = |kuma: &mut Kuma| -> Vec<monitors::KumaMonitor> {
-        kuma.inventory()
+        let tokens = ["FAKEhumanStorageToken00000000001", "FAKEhumanOwnMonitorToken00000002"];
+        kuma.refresh()
             .unwrap()
             .monitors
             .into_iter()
-            .filter(|m| m.name == "Server Storage" || m.name == "Made by a human")
+            .filter(|m| m.push_token.as_deref().is_some_and(|token| tokens.contains(&token)))
             .collect()
     };
-    let before = human_made(&mut login());
+    let before = human_made(&mut watch);
     assert_eq!(before.len(), 2);
     assert_eq!(
         before[0].push_token.as_deref(),
@@ -829,12 +831,11 @@ fn against_a_real_kuma(test: &str, url: &str) {
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(out.lines().last().unwrap(), "44 created, 1 kept as yours", "{out}");
-    let mut kuma = login();
-    let live = kuma.inventory().unwrap();
+    let live = watch.refresh().unwrap();
     let strip = |monitors: Vec<monitors::KumaMonitor>| -> Vec<monitors::KumaMonitor> {
         monitors.into_iter().map(|m| monitors::KumaMonitor { tags: Vec::new(), ..m }).collect()
     };
-    assert_eq!(strip(human_made(&mut kuma)), strip(before.clone()), "monitors made by a person are untouched");
+    assert_eq!(strip(human_made(&mut watch)), strip(before.clone()), "monitors made by a person are untouched");
     let of = |live: &monitors::Inventory, owner: &str| {
         let mut found = live.monitors.iter().filter(|m| m.owner_key() == Some(owner));
         let monitor = found.next().unwrap_or_else(|| panic!("{owner} missing in Kuma")).clone();
@@ -873,7 +874,6 @@ fn against_a_real_kuma(test: &str, url: &str) {
     );
     assert_eq!(live.monitors.iter().filter(|m| m.tags.iter().any(|t| t == "moi")).count(), 44);
     assert_eq!(live.tags.iter().filter(|(_, name)| name == "moi" || name == "manual").count(), 2);
-    drop(kuma);
     let bindings = s.bindings();
     assert_eq!(bindings.len(), 44);
     assert_eq!(bindings.iter().find(|b| b.owner == "check:resources").unwrap().push_token, resources.push_token);
@@ -881,16 +881,22 @@ fn against_a_real_kuma(test: &str, url: &str) {
     // ---- everything a second time: nothing to do
     let nothing = |s: &Server| {
         let (code, out) = s.moi(&["monitors", "sync"]);
-        assert_eq!((code, out.as_str()), (0, "nothing to do: every monitor of moi's is as moi wants it\n"));
+        // (this Kuma has no watchdog monitor, which is a warning and nothing to do)
+        assert_eq!(
+            (code, out.lines().last().unwrap()),
+            (0, "nothing to do: every monitor of moi's is as moi wants it"),
+            "{out}"
+        );
+        assert!(!out.contains("\ncreate") && !out.starts_with("ACTION"), "{out}");
     };
     nothing(&s);
-    assert_eq!(login().inventory().unwrap().monitors.len(), live.monitors.len());
+    assert_eq!(watch.refresh().unwrap().monitors.len(), live.monitors.len());
 
     // ---- `moi.db` is lost: every monitor is found again by what Kuma says, and none is created
     std::fs::remove_file(s.overlay.join("var/lib/moi/moi.db")).unwrap();
     nothing(&s);
     assert_eq!(s.bindings(), bindings);
-    assert_eq!(login().inventory().unwrap().monitors.len(), live.monitors.len());
+    assert_eq!(watch.refresh().unwrap().monitors.len(), live.monitors.len());
 
     // ---- pushes arrive at moi's monitors
     for check in ["storage", "resources"] {
@@ -900,33 +906,32 @@ fn against_a_real_kuma(test: &str, url: &str) {
     }
 
     // ---- update in place: a person changed moi's monitor; the same monitor is put right, token and all
-    let mut kuma = login();
-    let mut fields = kuma.monitor(storage.id).unwrap();
+    let mut fields = watch.monitor(storage.id).unwrap();
     fields["interval"] = json!(300);
     fields["name"] = json!("storage, renamed");
-    kuma.edit_monitor(&fields).unwrap();
-    drop(kuma);
+    watch.edit_monitor(&fields).unwrap();
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, out.lines().last().unwrap()), (0, "1 updated"), "{out}");
     assert!(out.contains("interval 300 → 360, name storage, renamed → Server Storage"), "{out}");
-    let live = login().inventory().unwrap();
+    let live = watch.refresh().unwrap();
     let updated = of(&live, "check:storage");
     assert_eq!(
         (updated.id, updated.interval, updated.name.as_str(), &updated.push_token),
         (storage.id, Some(360), "Server Storage", &storage.push_token)
     );
-    assert_eq!(strip(human_made(&mut login())), strip(before.clone()));
+    assert_eq!(strip(human_made(&mut watch)), strip(before.clone()));
     nothing(&s);
 
     // ---- a container goes away: after ten minutes its monitor is paused
-    let ten_minutes = std::time::Duration::from_secs(600);
     let watchtower = of(&live, "container:watchtower");
     s.remove_container("watchtower");
     nothing(&s);
-    s.fixture.advance(ten_minutes);
+    s.fixture.advance(FIVE_MINUTES);
+    nothing(&s);
+    s.fixture.advance(FIVE_MINUTES);
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, out.lines().last().unwrap()), (0, "1 paused"), "{out}");
-    assert!(!of(&login().inventory().unwrap(), "container:watchtower").active);
+    assert!(!of(&watch.refresh().unwrap(), "container:watchtower").active);
     // ---- it comes back: resumed, the same monitor
     s.fixture.set_docker(
         "/containers/json",
@@ -935,16 +940,16 @@ fn against_a_real_kuma(test: &str, url: &str) {
     );
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, out.lines().last().unwrap()), (0, "1 resumed"), "{out}");
-    let back = of(&login().inventory().unwrap(), "container:watchtower");
+    let back = of(&watch.refresh().unwrap(), "container:watchtower");
     assert_eq!((back.id, back.active), (watchtower.id, true));
     // ---- what the configuration turns off is deleted; nothing else goes
     s.edit_config(|t| t.replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, out.lines().last().unwrap()), (0, "1 deleted"), "{out}");
-    let after = login().inventory().unwrap();
+    let after = watch.refresh().unwrap();
     assert!(!after.monitors.iter().any(|m| m.owner_key() == Some("backup:drill")));
     assert_eq!(after.monitors.len(), live.monitors.len() - 1);
-    assert_eq!(strip(human_made(&mut login())), strip(before));
+    assert_eq!(strip(human_made(&mut watch)), strip(before));
     nothing(&s);
 }
 

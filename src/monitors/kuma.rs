@@ -137,6 +137,14 @@ impl Kuma {
         self.session.event("monitorList")
     }
 
+    /// Ask Kuma for its monitors again: what it has now, not what it had at the login (a 2.x Kuma
+    /// sends only what changed afterwards).
+    pub fn refresh(&mut self) -> Result<Inventory, String> {
+        self.session.forget("monitorList");
+        ok("cannot list the monitors", self.session.emit("getMonitorList", &[])?)?;
+        self.inventory()
+    }
+
     pub fn tags(&mut self) -> Result<Vec<(i64, String)>, String> {
         let answer = ok("cannot list tags", self.session.emit("getTags", &[])?)?;
         Ok(answer["tags"]

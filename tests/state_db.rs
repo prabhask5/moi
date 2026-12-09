@@ -142,24 +142,23 @@ fn the_monitors_a_server_has_bound_keep_their_id_and_push_token() {
             .unwrap();
     }
     let db = Db::open_with(host.as_ref(), path, MIGRATIONS).unwrap();
-    let kept: Vec<(String, Option<i64>, Option<String>, i64, bool)> = {
-        let mut st = db
-            .conn()
-            .prepare("SELECT owner, kuma_id, push_token, updated_at, paused_by_moi FROM monitor_bindings ORDER BY updated_at")
-            .unwrap();
-        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect()
+    let kept: Vec<(String, Option<i64>, Option<String>)> = {
+        let mut st =
+            db.conn().prepare("SELECT owner, kuma_id, push_token FROM monitor_bindings ORDER BY updated_at").unwrap();
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
     };
     assert_eq!(
         kept,
         [
-            ("check:resources".to_string(), Some(1), Some("FAKEresourcesTok01".to_string()), 5, false),
-            ("devbox:updates".to_string(), Some(41), Some("FAKEupdatesToken02".to_string()), 6, false),
-            ("container:jellyfin".to_string(), Some(17), None, 7, false),
+            ("check:resources".to_string(), Some(1), Some("FAKEresourcesTok01".to_string())),
+            ("devbox:updates".to_string(), Some(41), Some("FAKEupdatesToken02".to_string())),
+            ("container:jellyfin".to_string(), Some(17), None),
         ]
     );
+    // moi has paused none of them
+    let paused: i64 =
+        db.conn().query_row("SELECT COUNT(*) FROM monitor_bindings WHERE paused_by_moi", [], |r| r.get(0)).unwrap();
+    assert_eq!(paused, 0);
 }
 
 #[test]
