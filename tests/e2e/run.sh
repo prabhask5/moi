@@ -39,7 +39,18 @@ image_of() {
 
 up() {
     # the agent answers once the machine is up
-    for _ in $(seq 180); do sudo incus exec "$1" -- true 2>/dev/null && break; sleep 5; done
+    local answered=0
+    for _ in $(seq 180); do
+        if sudo incus exec "$1" -- true 2>/dev/null; then answered=1; break; fi
+        sleep 5
+    done
+    if [ "$answered" = 0 ]; then
+        # what the machine printed while it started says why
+        sudo incus info "$1" || true
+        sudo incus console "$1" --show-log | tail -n 120 || true
+        echo "$1 did not come up" >&2
+        exit 1
+    fi
     sudo incus exec "$1" -- sh -c 'command -v cloud-init >/dev/null && cloud-init status --wait || true'
     sudo incus exec "$1" -- systemctl is-system-running --wait || true
 }

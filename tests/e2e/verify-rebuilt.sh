@@ -43,6 +43,14 @@ if [ "$(selinux_here)" = enforcing ]; then
 fi
 containers_reach
 systemctl is-active moi.service
-# the daemon verified this boot by itself and told the login message
-for _ in $(seq 30); do test -s /run/motd.d/50-moi && break; sleep 10; done
-cat /run/motd.d/50-moi
+# the daemon verified this boot by itself, and whoever logs in next is told: by moi's screen where
+# the owner chose it at login (the choice came back with /etc), else by the login message
+if [ -e /etc/profile.d/moi.sh ]; then
+  for _ in $(seq 30); do journalctl -u moi.service --no-pager > /root/moi-journal.txt; grep -q 'verify OK' /root/moi-journal.txt && break; sleep 10; done
+  grep 'verify' /root/moi-journal.txt
+  grep -q 'verify OK' /root/moi-journal.txt
+  test ! -e /run/motd.d/50-moi
+else
+  for _ in $(seq 30); do test -s /run/motd.d/50-moi && break; sleep 10; done
+  cat /run/motd.d/50-moi
+fi

@@ -76,6 +76,16 @@ case "$ID" in
           command -v grubby >/dev/null 2>&1 && grubby --update-kernel ALL --args "$add" || true
           ls /boot /boot/efi 2>/dev/null || true
         fi
+        # The way into this VM is Incus's agent, which the image starts from files that come off a
+        # disk without labels: a confined init may not run those. They get the label programs
+        # have, as a package would give them; nothing of SELinux is loosened.
+        systemctl cat incus-agent.service || true
+        ls -l /usr/lib/systemd/incus-agent* /run/incus_agent 2>/dev/null || true
+        if command -v semanage >/dev/null 2>&1; then
+          semanage fcontext -a -t bin_t '/usr/lib/systemd/incus-agent-setup' || true
+        fi
+        mkdir -p /etc/systemd/system/incus-agent.service.d
+        printf '[Service]\nExecStartPre=-/usr/bin/chcon -R -t bin_t /run/incus_agent\n' > /etc/systemd/system/incus-agent.service.d/labels.conf
         touch /.autorelabel /root/.selinux-asked
         again=1
       fi
