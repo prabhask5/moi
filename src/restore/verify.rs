@@ -512,15 +512,25 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
                 ),
                 Err(e) => bad(format!("backups: restic cannot run: {e}"), "install restic"),
             });
-            let guard = &backup.offsite.r2_guard;
-            if let (true, Some(account), Some(token)) = (guard.enabled, &guard.account_id, &guard.api_token) {
-                items.push(match crate::backup::offsite::r2_usage(host, account.expose(), token.expose()) {
+            if let Some(token) = &config.cloudflare.api_token
+                && crate::cloudflare::r2::guarded(config, db)
+            {
+                let api = crate::cloudflare::Api::new(host, token.clone());
+                let seen = crate::cloudflare::r2::account(&api, config, db).and_then(|account| {
+                    crate::cloudflare::r2::look(host, &api, token, &account, &backup.offsite.r2_guard)
+                });
+                items.push(match seen {
                     Ok(_) => good("backups: R2 usage can be read"),
                     Err(why) => bad(
                         format!("backups: {why}"),
-                        "the next upload would be refused: check the Cloudflare account id and token",
+                        "the next upload would be refused: `moi cloudflare status` says what the token lacks",
                     ),
                 });
+            } else if crate::cloudflare::r2::guarded(config, db) {
+                items.push(bad(
+                    "backups: the R2 guard has no Cloudflare API token to ask with",
+                    "the next upload would be refused: `moi cloudflare r2` asks for the token",
+                ));
             }
         }
     }

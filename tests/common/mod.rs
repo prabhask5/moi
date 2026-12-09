@@ -62,3 +62,17 @@ pub fn assert_golden(path: &Path, actual: &str) {
         path.display()
     );
 }
+
+/// The one Cloudflare token on a fixture server that has none: `[cloudflare]` with the secret the
+/// cestmoi fixture holds, and the account on record, as after `moi cloudflare r2`.
+pub fn with_cloudflare_token(host: &dyn Host) {
+    let path = Path::new("/etc/moi/moi.toml");
+    let text = host.read_to_string(path).unwrap();
+    let text = format!("{text}\n[cloudflare]\napi_token = \"secret:cf_api_token\"\n");
+    host.write(path, text.as_bytes(), 0o644).unwrap();
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    state.ensure(host).unwrap();
+    let db = state.open_db(host).unwrap();
+    cestmoi::cloudflare::r2::Buckets { account: "FAKEaccount0000000000000000000001".to_string(), ..Default::default() }
+        .save(&db);
+}

@@ -494,6 +494,14 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>) -> V
             command: "moi cloudflare status".to_string(),
         });
     }
+    // an upload the R2 guard refused, as the backup that met it stored it
+    if let Some((since, why)) = crate::cloudflare::r2::standing(db).and_then(|view| view.refused) {
+        out.push(Problem {
+            what: format!("the R2 guard refused the upload: {why}"),
+            since: Some(since),
+            command: "moi cloudflare status".to_string(),
+        });
+    }
     // the other jobs say why in the journal and in `moi status`
     for (name, what) in [
         ("drill", "the backup could not be restored in the drill"),
@@ -537,6 +545,16 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         for case in crate::monitors::standing(db).map(|last| last.undecided).unwrap_or_default() {
             add(case, "moi monitors sync");
         }
+    }
+    // Cloudflare's free limits, as the daily look and the last backup found them: never asked here
+    if let Some(view) = crate::cloudflare::r2::standing(db) {
+        for (what, left) in view.close() {
+            add(format!("R2 close to the free limit: {left} of {what} left, see"), "moi cloudflare status");
+        }
+    }
+    // the bucket the backups went to before, while nobody said what becomes of it
+    if let Some(old) = crate::cloudflare::r2::Buckets::load(db).old.filter(|old| !old.kept) {
+        add(format!("the old backup bucket {} is still there: decide with", old.bucket), "moi cloudflare r2");
     }
     out
 }

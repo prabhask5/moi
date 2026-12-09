@@ -358,6 +358,27 @@ pub struct DevboxUpArgs {
 pub enum CloudflareCommand {
     /// Every piece moi has there, what is wrong with it, and what the API token lacks
     Status,
+    /// Make moi's own R2 buckets, for the backups and for `moi context share`, and guard the free limits
+    R2 {
+        /// Back up off this server to R2 (without it, asked at a terminal)
+        #[arg(long)]
+        backup: bool,
+        /// Share context through R2 (without it, asked at a terminal)
+        #[arg(long)]
+        context: bool,
+        /// The name of the backups' bucket (default: moi-<server>-backup)
+        #[arg(long, value_name = "NAME")]
+        backup_bucket: Option<String>,
+        /// The name of the bucket for context shares (default: moi-<server>-context)
+        #[arg(long, value_name = "NAME")]
+        context_bucket: Option<String>,
+        /// A file with the buckets' Access Key ID on its first line and the Secret Access Key on its second
+        #[arg(long, value_name = "FILE")]
+        keys_from: Option<PathBuf>,
+        /// Ask nothing: what has no flag is a no, and a bucket moi did not make is kept
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -685,6 +706,7 @@ impl Command {
                     "Making this server's tunnel at Cloudflare, connecting it, and putting a sign-in, a rule and a record on the name",
                 ),
             ),
+            Command::Cloudflare(CloudflareCommand::R2 { .. }) => ("Setting up moi's R2 buckets", None),
             Command::Cloudflare(_) => ("Looking at what moi has at Cloudflare", None),
             Command::Ssh(_) => ("Working on SSH to this server", None),
             Command::Devbox(DevboxCommand::Down { .. }) => ("Taking devbox down", None),
@@ -827,6 +849,25 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
                 let _ = write!(out, "{}", loaded.masker.mask(&crate::cloudflare::render(&report)));
             }
             if report.problems.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
+        }
+        Command::Cloudflare(CloudflareCommand::R2 { backup, context, backup_bucket, context_bucket, keys_from, yes }) => {
+            use crate::cloudflare::r2::setup;
+            if cli.json {
+                return Err(Error::Usage(
+                    "`moi cloudflare r2` asks questions and has no --json: `moi cloudflare status --json` shows the buckets".to_string(),
+                ));
+            }
+            // a flag is a yes; without one the question is asked, and `--yes` makes that a no
+            let answers = setup::Answers {
+                backup: backup.then_some(true),
+                context: context.then_some(true),
+                backup_bucket: backup_bucket.clone(),
+                context_bucket: context_bucket.clone(),
+                keys_from: keys_from.clone(),
+                yes: *yes,
+                from_init: false,
+            };
+            setup::group(&host, &cli.paths(), out, &answers).map(|_| ())
         }
         Command::Devbox(command) => devbox(cli, command, host, out),
         Command::Completions { shell } => {
@@ -1277,7 +1318,7 @@ fn context_share(
         }
         // the first share sets its bucket up; there is nothing to list or revoke before it
         if !cli.json && !revoke && !list {
-            loaded = share::setup::run(&host, &cli.paths(), &loaded.config)?;
+            loaded = share::setup::run(&host, &cli.paths(), &loaded, out)?;
         }
     }
     let log = cli.logger(Arc::clone(&host)).with_masker(loaded.masker.clone());
@@ -1711,6 +1752,18 @@ fn init_login(host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> {
     Ok(())
 }
 
+/// The questions of `moi init` about Cloudflare R2: the copy off this server, and context shares.
+/// What goes wrong with them is said and does not undo the rest of `moi init`.
+fn init_r2(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::cloudflare::r2::setup;
+    let answers = setup::Answers { from_init: true, ..setup::Answers::default() };
+    if let Err(e) = setup::group(host, paths, out, &answers) {
+        let _ = writeln!(out, "R2 was not set up: {e}
+`moi cloudflare r2` takes it up again.");
+    }
+    Ok(())
+}
+
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let asked = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }));
     let Some(status) = asked else {
@@ -1993,6 +2046,9 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         if !args.yes && !cli.json && init::binary(host.as_ref()).is_ok() {
             init_login(host.as_ref(), out)?;
         }
+        if !args.yes && !cli.json {
+            init_r2(&host, &paths, out)?;
+        }
         return Ok(());
     }
     let observed = init::observed::observe(&host, &found, !args.yes && !args.dry_run);
@@ -2078,6 +2134,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     }
     if !args.yes {
         init_login(host.as_ref(), out)?;
+        init_r2(&host, &paths, out)?;
     }
     let _ = writeln!(out, "next:");
     let _ = writeln!(out, "  moi audit                      what is not backed up, or would not survive a reboot");

@@ -20,8 +20,8 @@ pub struct Permission {
     key: &'static str,
     kind: &'static str,
     pub why: &'static str,
-    /// Needed by what moi does today; the others are for the backups' bucket, so that one token is
-    /// made once, and a token without them is only told so.
+    /// Needed whatever moi does at Cloudflare; the others only once moi has buckets
+    /// (`cloudflare::r2`), and a token without them is only told so until then.
     pub now: bool,
 }
 
@@ -54,12 +54,12 @@ pub const ACCESS_ORG: Permission = permission(
     true,
 );
 pub const R2: Permission =
-    permission("Account → Workers R2 Storage → Edit", "workers_r2", "edit", "the backups' bucket", false);
+    permission("Account → Workers R2 Storage → Edit", "workers_r2", "edit", "moi's two buckets", false);
 pub const ANALYTICS: Permission = permission(
     "Account → Account Analytics → Read",
     "account_analytics",
     "read",
-    "R2's usage, to stay inside the free tier",
+    "R2's usage, to stay inside the free limits",
     false,
 );
 pub const PERMISSIONS: [&Permission; 7] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG, &R2, &ANALYTICS];
@@ -98,7 +98,7 @@ pub struct Trial {
     pub zone: Option<Zone>,
     /// What it lacks of what moi does today.
     pub lacks: Vec<&'static str>,
-    /// What it lacks of what the backups' bucket will need.
+    /// What it lacks of what moi's buckets need.
     pub later: Vec<&'static str>,
 }
 
@@ -163,7 +163,7 @@ pub fn try_it(host: &Arc<dyn Host>, api: &Api, token: &Secret, name: Option<&str
     lacking(&ACCESS_ORG, format!("/accounts/{account}/access/identity_providers"))?;
     lacking(&R2, format!("/accounts/{account}/r2/buckets"))?;
     // a read cannot be asked for with a write: the usage query itself is the trial
-    if crate::backup::offsite::r2_usage(host, &account, token.expose()).is_err_and(|why| why.contains("query failed")) {
+    if super::r2::usage(host, &account, token.expose()).is_err_and(|why| why.contains("query failed")) {
         trial.later.push(ANALYTICS.name);
     }
     Ok(trial)

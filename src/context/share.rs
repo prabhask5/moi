@@ -29,13 +29,13 @@ const LIFECYCLE_RULE: &str = "moi-ctx-expire";
 /// Keys for one bucket's objects only, the ones setting up asks for, may not do it: said once.
 const LIFECYCLE_REFUSED: &str = "skipped: the keys may not change the bucket's settings";
 
-fn fail(message: impl Into<String>) -> Error {
+pub(crate) fn fail(message: impl Into<String>) -> Error {
     Error::Share(message.into())
 }
 
 // ---------------------------------------------------------------------------------------------- SigV4
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -232,7 +232,7 @@ impl<'a> Bucket<'a> {
             .map_err(|e| fail(format!("cannot reach the share bucket: {e}")))
     }
 
-    fn expect(&self, what: &str, response: Response) -> Result<Response, Error> {
+    pub(crate) fn expect(&self, what: &str, response: Response) -> Result<Response, Error> {
         if response.is_success() {
             return Ok(response);
         }
@@ -265,6 +265,11 @@ impl<'a> Bucket<'a> {
 
     /// Every key under `ctx/`.
     pub fn list(&self) -> Result<Vec<String>, Error> {
+        self.list_under(PREFIX)
+    }
+
+    /// Every key that begins with `prefix`; with an empty one, every key of the bucket.
+    pub fn list_under(&self, prefix: &str) -> Result<Vec<String>, Error> {
         let mut keys = Vec::new();
         let mut token: Option<String> = None;
         loop {
@@ -272,8 +277,8 @@ impl<'a> Bucket<'a> {
             if let Some(token) = &token {
                 query.push_str(&format!("continuation-token={}&", net::encode(token)));
             }
-            query.push_str(&format!("list-type=2&prefix={}", net::encode(PREFIX)));
-            let body = self.expect("listing shares", self.request("GET", "", &query, &[], b"")?)?.text();
+            query.push_str(&format!("list-type=2&prefix={}", net::encode(prefix)));
+            let body = self.expect("listing", self.request("GET", "", &query, &[], b"")?)?.text();
             for part in body.split("<Key>").skip(1) {
                 if let Some(key) = part.split("</Key>").next() {
                     keys.push(key.replace("&amp;", "&"));
