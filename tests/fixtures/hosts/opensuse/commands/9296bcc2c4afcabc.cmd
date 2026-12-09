@@ -1,0 +1,1 @@
+rpm -qa --qf [%{FILENAMES}\t%{FILEFLAGS}\t%{FILEDIGESTS}\t%{=FILEDIGESTALGO}\n]

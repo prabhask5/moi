@@ -7,6 +7,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::Run;
+use crate::system::names::Tool;
 
 /// A filesystem of the old server: what `lsblk` knew about the device behind a mount.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -104,12 +105,16 @@ pub(super) fn storage(run: &mut Run<'_>) {
     if !run.snapshot_file("storage/mdadm-scan.txt").trim().is_empty()
         && run.ask("The old server had mdadm arrays. Assemble them now (only if those disks were moved over)?", false)
     {
-        run.apt_install(&["mdadm"]);
+        if !run.have("mdadm") {
+            run.install_tool(Tool::Mdadm, "storage");
+        }
         run.act(&["mdadm", "--assemble", "--scan"]);
     }
     let pools = run.snapshot_lines("storage/zpool-list.txt");
     if !pools.is_empty() && run.ask("The old server had ZFS pools. Import them (disks moved over)?", false) {
-        run.apt_install(&["zfsutils-linux"]);
+        if !run.have("zpool") {
+            run.install_tool(Tool::Zfs, "storage");
+        }
         for pool in pools.iter().filter_map(|l| l.split_whitespace().next()) {
             if !run.act(&["zpool", "import", "-f", pool]) {
                 run.warn(&format!("could not import the pool {pool}"));

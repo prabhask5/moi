@@ -1,0 +1,10 @@
+# Repository 'openSUSE:repo-openh264' is maintained by the 'openSUSE' service.
+# Manual changes may be overwritten by a service refresh.
+# See also 'man zypper', section 'Services'.
+[openSUSE:repo-openh264]
+name=repo-openh264 (${releasever})
+enabled=1
+autorefresh=1
+baseurl=https://codecs.opensuse.org/openh264/openSUSE_Leap_16
+gpgkey=https://codecs.opensuse.org/openh264/openSUSE_Leap_16/repodata/repomd.xml.key
+service=openSUSE

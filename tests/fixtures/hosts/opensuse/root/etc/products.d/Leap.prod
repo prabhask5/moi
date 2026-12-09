@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<product schemeversion="0">
+  <vendor>openSUSE</vendor>
+  <name>Leap</name>
+  <version>16.1</version>
+  <release>1</release>
+  <endoflife>2028-11-30</endoflife>
+  <arch>x86_64</arch>
+  <cpeid>cpe:/o:opensuse:leap:16.1</cpeid>
+  <productline>Leap</productline>
+  <codestream>
+    <name>Leap 16</name>
+    <endoflife>2031-11-30</endoflife>
+  </codestream>
+  <register>
+    <pool>
+      <repository url="http://cdn.opensuse.org/distribution/leap/16.1/repo/oss">
+        <zypp name="openSUSE-Leap-16.1-Pool" alias="openSUSE-Leap-16.1-Pool"/>
+      </repository>
+      <repository url="http://cdn.opensuse.org/distribution/leap/16.1/repo/non-oss/">
+        <zypp name="openSUSE-Leap-16.1-NonOss-Pool" alias="openSUSE-Leap-16.1-NonOss-Pool"/>
+      </repository>
+    </pool>
+    <updates>
+      <distrotarget arch="x86_64">Leap-16.1-x86_64</distrotarget>
+      <distrotarget arch="aarch64">Leap-16.1-aarch64</distrotarget>
+      <distrotarget arch="ppc64le">Leap-16.1-ppc64le</distrotarget>
+      <distrotarget arch="s390x">Leap-16.1-s390x</distrotarget>
+      <!--Use main project as updates just like in Micro 6.0-->
+      <repository project="openSUSE:Leap:16.1" name="standard">
+        <zypp name="openSUSE-Leap-16.1-Updates" alias="openSUSE-Leap-16.1-Updates"/>
+      </repository>
+      <repository project="openSUSE:Leap:16.1:NonFree" name="standard">
+        <zypp name="openSUSE-Leap-16.1-NonOss-Updates" alias="openSUSE-Leap-16.1-NonOss-Updates"/>
+      </repository>
+    </updates>
+  </register>
+  <repositories>
+    <repository type="update" repoid="obsrepository://build.opensuse.org/openSUSE:Leap:16.1/product"/>
+  </repositories>
+  <updaterepokey>000000000</updaterepokey>
+  <summary>openSUSE Leap 16.1</summary>
+  <shortsummary>Leap</shortsummary>
+  <description>openSUSE Leap 16.1.</description>
+  <linguas>
+    <language>cs</language>
+    <language>da</language>
+    <language>de</language>
+    <language>en</language>
+    <language>en_GB</language>
+    <language>en_US</language>
+    <language>es</language>
+    <language>fi</language>
+    <language>fr</language>
+    <language>hu</language>
+    <language>it</language>
+    <language>ja</language>
+    <language>nb</language>
+    <language>nl</language>
+    <language>pl</language>
+    <language>pt</language>
+    <language>pt_BR</language>
+    <language>ru</language>
+    <language>sv</language>
+    <language>zh</language>
+    <language>zh_CN</language>
+    <language>zh_TW</language>
+    <language>ar</language>
+    <language>bg</language>
+    <language>bs</language>
+    <language>ca</language>
+    <language>el</language>
+    <language>eo</language>
+    <language>et</language>
+    <language>fa</language>
+    <language>id</language>
+    <language>ko</language>
+    <language>lt</language>
+    <language>sk</language>
+    <language>sl</language>
+    <language>uk</language>
+  </linguas>
+  <urls>
+    <url name="releasenotes">http://doc.opensuse.org/release-notes/x86_64/openSUSE/Leap/16.1/release-notes-openSUSE.rpm</url>
+    <url name="repository">http://cdn.opensuse.org</url>
+  </urls>
+  <buildconfig>
+    <producttheme>openSUSE</producttheme>
+    <create_flavors>true</create_flavors>
+  </buildconfig>
+  <installconfig>
+    <defaultlang>en_US</defaultlang>
+    <releasepackage name="Leap-release" flag="EQ" version="16.1" release="lp161.12.1"/>
+    <distribution>openSUSE</distribution>
+  </installconfig>
+  <runtimeconfig/>
+</product>
+

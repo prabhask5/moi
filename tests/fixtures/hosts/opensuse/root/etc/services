@@ -1,0 +1,4 @@
+# The system provided service entries are now located in /usr/etc/services
+# This file will be removed in a future release.
+# System libraries will read both /etc/services and /usr/etc/services
+# To add additional service entries, append them to /etc/services creating the file as needed.

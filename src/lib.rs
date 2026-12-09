@@ -36,6 +36,7 @@ pub mod secret;
 pub mod snapshot;
 pub mod ssh;
 pub mod state;
+pub mod system;
 pub mod traefik;
 /// The terminal (ARCHITECTURE.md § The terminal): devbox's own module, so `moi` and `devbox` look
 /// the same and there is one copy.

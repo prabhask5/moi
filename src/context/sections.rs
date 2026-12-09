@@ -88,6 +88,14 @@ pub(super) fn system(doc: &mut Doc<'_>) {
         ("Swap", kb("SwapTotal")),
         ("Timezone", v.text("meta/timezone").trim().to_string()),
         ("Uptime", uptime.unwrap_or_default()),
+        // the distribution's own commands, so that nobody suggests another system's
+        (
+            "Packages",
+            crate::system::Family::from_word(v.text("packages/family").trim()).map_or(String::new(), |family| {
+                let [install, remove, upgrade] = family.commands();
+                format!("{} — install `{install}`, remove `{remove}`, upgrade `{upgrade}`", family.manager())
+            }),
+        ),
         (
             "Docker",
             if docker_version.is_empty() {
@@ -792,13 +800,14 @@ pub(super) fn scripts(doc: &mut Doc<'_>) {
 pub(super) fn software(doc: &mut Doc<'_>) {
     let v = doc.view;
     doc.heading(2, "Installed software");
-    let manual = v.lines("packages/apt-manual.txt");
+    let manager = crate::system::Family::from_word(v.text("packages/family").trim()).map_or("apt", |f| f.manager());
+    let manual = v.lines(&format!("packages/{manager}-manual.txt"));
     if !manual.is_empty() {
-        doc.line(format!("**apt (manually installed, {}):** {}", manual.len(), manual.join(", ")));
+        doc.line(format!("**{manager} (manually installed, {}):** {}", manual.len(), manual.join(", ")));
     }
-    let held = v.lines("packages/apt-hold.txt");
+    let held = v.lines(&format!("packages/{manager}-hold.txt"));
     if !held.is_empty() {
-        doc.line(format!("**apt (held back):** {}", held.join(", ")));
+        doc.line(format!("**{manager} (held back):** {}", held.join(", ")));
     }
     for (file, title) in [
         ("snap.txt", "snaps"),

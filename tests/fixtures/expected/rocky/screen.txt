@@ -1,0 +1,14 @@
+
+  █▀▄▀█ █▀█ █   rocky · Rocky Linux 10.3 (Red Quartz) · 12:00
+  █ ▀ █ █▄█ █   Nobody asked me to check anything.
+
+  disks
+  /          does not answer
+
+  lately
+  12:00      initial snapshot of rocky
+
+  waiting for you: 2 updates, 1 gap in moi audit
+
+  moi this screen   moi log what changed   moi --help everything else
+

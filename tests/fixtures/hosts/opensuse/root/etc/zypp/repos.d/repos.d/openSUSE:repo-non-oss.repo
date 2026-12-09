@@ -1,0 +1,10 @@
+# Repository 'openSUSE:repo-non-oss' is maintained by the 'openSUSE' service.
+# Manual changes may be overwritten by a service refresh.
+# See also 'man zypper', section 'Services'.
+[openSUSE:repo-non-oss]
+name=repo-non-oss (${releasever})
+enabled=0
+autorefresh=1
+baseurl=http://cdn.opensuse.org/distribution/leap/${releasever}/repo/non-oss/$basearch
+gpgkey=http://cdn.opensuse.org/distribution/leap/${releasever}/repo/non-oss/$basearch/repodata/repomd.xml.key
+service=openSUSE

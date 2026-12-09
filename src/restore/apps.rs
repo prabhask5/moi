@@ -14,6 +14,7 @@ use crate::backup::offsite::Restic;
 use crate::docker::{Docker, ExecOptions};
 use crate::host::Cmd;
 use crate::state::StateDir;
+use crate::system::names::Tool;
 
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -24,28 +25,28 @@ fn parsed(run: &Run<'_>, file: &str) -> Vec<Value> {
 }
 
 pub(super) fn docker_engine(run: &mut Run<'_>) {
-    if !run.have("docker") {
-        // what the old server used: the distribution's packages, or Docker's own
-        let manual = run.snapshot_lines("packages/apt-manual.txt");
-        if manual.iter().any(|p| p == "docker.io") {
-            let compose = if manual.iter().any(|p| p == "docker-compose-v2") {
-                "docker-compose-v2"
-            } else {
-                "docker-compose-plugin"
-            };
-            run.apt_install(&["docker.io", compose]);
-        } else if manual.iter().any(|p| p == "docker-ce") {
-            run.apt_install(&[
+    let had_docker = !run.snapshot_file("docker/version").trim().is_empty();
+    if !had_docker {
+        run.info("the old server had no Docker");
+    } else if !run.have("docker") {
+        // what the old server used: Docker's own packages (their repository came back in the packages
+        // phase), the compose package it had, or what this system calls them
+        let manager = run.system.family.map_or("", crate::system::Family::manager);
+        let manual = run.snapshot_lines(&format!("packages/{manager}-manual.txt"));
+        let had = |name: &str| manual.iter().any(|p| p == name);
+        if had("docker-ce") {
+            run.install(&[
                 "docker-ce",
                 "docker-ce-cli",
                 "containerd.io",
                 "docker-buildx-plugin",
                 "docker-compose-plugin",
             ]);
-        } else if run.have("apt-get") {
-            run.apt_install(&["docker.io", "docker-compose-v2"]);
+        } else if had("docker.io") {
+            let compose = ["docker-compose-v2", "docker-compose"].into_iter().find(|name| had(name));
+            run.install(&["docker.io", compose.unwrap_or("docker-compose-plugin")]);
         } else {
-            run.warn("Docker is not installed and this machine has no apt: install Docker, then run `moi restore --from docker-engine` again");
+            run.install_tool(Tool::Docker, "docker-engine");
         }
     }
     run.restore_path("/etc/docker", false);
@@ -154,7 +155,7 @@ pub(super) fn incus(run: &mut Run<'_>) {
         return;
     }
     if !run.have("incus") {
-        run.apt_install(&["incus"]);
+        run.install_tool(Tool::Incus, "incus");
     }
     // storage pools, networks and profiles as they were
     let init = Cmd::new("incus").args(["admin", "init", "--preseed"]).stdin(preseed.into_bytes());

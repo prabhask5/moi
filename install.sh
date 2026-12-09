@@ -52,6 +52,7 @@ if ! command -v restic >/dev/null 2>&1; then
   if command -v apt-get >/dev/null 2>&1; then GET="apt-get install -y restic"
   elif command -v dnf >/dev/null 2>&1; then GET="dnf install -y restic"
   elif command -v pacman >/dev/null 2>&1; then GET="pacman -S --noconfirm restic"
+  elif command -v zypper >/dev/null 2>&1; then GET="zypper --non-interactive install restic"
   else GET=""; fi
   ANSWER=n
   if [ -n "$GET" ] && [ "$YES" = 1 ]; then ANSWER=y

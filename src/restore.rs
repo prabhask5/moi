@@ -19,11 +19,13 @@ use std::time::Duration;
 use crate::config::{Loaded, Paths};
 use crate::error::Error;
 use crate::host::{self, Cmd, CmdOutput, FileKind, Host};
+use crate::system::System;
+use crate::system::names::{self, Tool};
 
 /// The phases, in order, with what each does.
 pub const PHASES: [(&str, &str); 20] = [
     ("preflight", "compare the old machine with this one; install base tools"),
-    ("packages", "apt repositories and keys, manually installed packages, holds, snaps, pipx, npm"),
+    ("packages", "the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm"),
     ("users", "groups and users with the same ids, password hashes, group memberships"),
     ("home", "home directories as captured: dotfiles, ~/.ssh, tool configuration"),
     ("storage", "map the old mounts to this machine's disks; fstab"),
@@ -69,6 +71,8 @@ pub struct Run<'a> {
     pub etc_moi: PathBuf,
     /// The old server's configuration, when the bundle's loads.
     pub old: Option<Loaded>,
+    /// The system this machine runs ([`crate::system`]).
+    pub system: System,
     /// mode, owner, group of every captured file.
     manifest: BTreeMap<String, (u32, String, String)>,
     out: &'a mut dyn Write,
@@ -126,6 +130,7 @@ impl<'a> Run<'a> {
             snap,
             etc_moi,
             old,
+            system: crate::system::detect(host.as_ref()),
             manifest,
             out,
             warnings: 0,
@@ -218,9 +223,7 @@ impl<'a> Run<'a> {
     }
 
     pub fn have(&self, tool: &str) -> bool {
-        ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/usr/local/bin", "/snap/bin"]
-            .iter()
-            .any(|dir| self.host.exists(&Path::new(dir).join(tool)))
+        crate::system::has(self.host.as_ref(), tool)
     }
 
     /// A file of the old server's snapshot, or nothing.
@@ -333,11 +336,28 @@ impl<'a> Run<'a> {
         written
     }
 
-    /// `apt-get install` without questions.
-    pub fn apt_install(&mut self, packages: &[&str]) -> bool {
-        let mut cmd = Cmd::new("apt-get").args(["install", "-y", "-q"]).env("DEBIAN_FRONTEND", "noninteractive");
-        cmd = cmd.args(packages.iter().copied());
-        self.act_cmd(cmd)
+    /// Install packages with this system's package manager, without questions. Where nothing can be
+    /// installed the reason is a warning.
+    pub fn install(&mut self, packages: &[&str]) -> bool {
+        match self.system.installer(self.host.as_ref()) {
+            Ok(manager) => self.act_cmd(manager.install(packages)),
+            Err(why) => {
+                self.warn(&format!("{} not installed: {why}", packages.join(", ")));
+                false
+            }
+        }
+    }
+
+    /// Install a tool under the name its package has on this system, with what its repository needs
+    /// first. A tool this system's repositories do not have is a warning that names `phase`, the one
+    /// to run again once the owner has installed it.
+    pub fn install_tool(&mut self, tool: Tool, phase: &str) -> bool {
+        let Some(cell) = names::cell(&self.system, tool) else {
+            let sentence = names::not_installed(&self.system, tool);
+            self.warn(&format!("{sentence}: install it, then run `moi restore --from {phase}` again"));
+            return false;
+        };
+        (cell.first.is_empty() || self.install(cell.first)) && self.install(cell.packages)
     }
 
     /// When the snapshot in the bundle was taken.
@@ -370,6 +390,13 @@ pub fn selected(options: &Options) -> Result<Vec<&'static str>, Error> {
 pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut dyn Write) -> Result<usize, Error> {
     let phases = selected(options)?;
     let mut run = Run::open(host, bundle, options, out)?;
+    // a system that undoes or blocks what a restore changes is not rebuilt this way
+    if let crate::system::Kind::Generated(what) = &run.system.kind {
+        return Err(Error::Usage(format!(
+            "moi restore does not run here: {} is {what}, and it undoes or blocks changes made from outside it. Rebuild it its own way; the data is in the restic repository the recovery card names",
+            run.system.name
+        )));
+    }
     if !run.dry() {
         host.create_dir_all(Path::new(LOG).parent().unwrap_or(Path::new("/")), 0o700)
             .map_err(|e| Error::host("cannot create the restore log's directory", e))?;
