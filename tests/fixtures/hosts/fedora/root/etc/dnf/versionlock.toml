@@ -1,0 +1,11 @@
+version = "1.0"
+
+[[packages]]
+name = "bash"
+comment = "Added by 'versionlock add' command on 2026-12-09 02:12:12"
+
+[[packages.conditions]]
+key = "evr"
+comparator = "="
+value = "5.3.15-2.fc45"
+

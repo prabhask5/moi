@@ -1,0 +1,10 @@
+family: rhel
+chosen by the owner:
+bash
+dnf5
+gawk
+gzip
+tree
+vim-minimal
+held:
+bash

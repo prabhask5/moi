@@ -1,0 +1,54 @@
+%NAME%
+nftables
+
+%VERSION%
+1:1.1.7-3
+
+%BASE%
+nftables
+
+%DESC%
+Netfilter tables userspace tools
+
+%URL%
+https://netfilter.org/projects/nftables/
+
+%ARCH%
+x86_64
+
+%BUILDDATE%
+1788293182
+
+%INSTALLDATE%
+1796515200
+
+%PACKAGER%
+Christian Hesse <eworm@archlinux.org>
+
+%SIZE%
+1210499
+
+%REASON%
+1
+
+%LICENSE%
+GPL-2.0-only
+
+%VALIDATION%
+pgp
+
+%DEPENDS%
+glibc
+gmp
+jansson
+libmnl
+libnftnl
+readline
+
+%OPTDEPENDS%
+python: Python bindings
+python-jsonschema: Python bindings
+
+%XDATA%
+pkgtype=pkg
+

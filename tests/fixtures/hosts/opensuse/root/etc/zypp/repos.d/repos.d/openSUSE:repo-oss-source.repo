@@ -1,0 +1,10 @@
+# Repository 'openSUSE:repo-oss-source' is maintained by the 'openSUSE' service.
+# Manual changes may be overwritten by a service refresh.
+# See also 'man zypper', section 'Services'.
+[openSUSE:repo-oss-source]
+name=repo-oss-source (${releasever})
+enabled=0
+autorefresh=1
+baseurl=http://cdn.opensuse.org/source/distribution/leap/${releasever}/repo/oss
+gpgkey=http://cdn.opensuse.org/source/distribution/leap/${releasever}/repo/oss/repodata/repomd.xml.key
+service=openSUSE
