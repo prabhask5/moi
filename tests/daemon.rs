@@ -464,7 +464,7 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     assert_eq!(status["jobs"][0]["last"]["message"], "OK: RAM 38%, swap 2%, CPU 48C");
     let told = s.fixture.notifications();
     assert_eq!(told[0], "READY=1");
-    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=13 jobs, "), "{told:?}");
+    assert!(told[1].starts_with("WATCHDOG=1\nSTATUS=15 jobs, "), "{told:?}");
     assert!(
         !told.iter().any(|t| t.contains("heal:")),
         "jobs that wait to be asked for are not announced as next: {told:?}"
@@ -890,8 +890,7 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
             .join("\n")
     };
     // the owner has never synced: the daemon does not start creating monitors on its own
-    let said = change(&mut daemon);
-    assert!(said.contains("; monitors: waiting for the first `moi monitors sync`"), "{said}");
+    assert!(!change(&mut daemon).contains("monitors"));
     assert_eq!(monitors_job(&s, &mut daemon).message, "waiting for the first `moi monitors sync`");
     assert_eq!((kuma.changes(), logins(&kuma)), (Vec::<String>::new(), 0));
 

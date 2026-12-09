@@ -60,7 +60,7 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
         }
         Work::Monitors => {
             let db = core.state.open_db(core.host.as_ref())?;
-            Ok(("ok".to_string(), keep_monitors(core, &db, false)))
+            Ok(("ok".to_string(), keep_monitors(core, &db, false).0))
         }
         Work::Verify => verify(core),
         Work::Firewall => firewall(core, &core.config.firewall.chains).map(|message| ("ok".to_string(), message)),
@@ -160,8 +160,9 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
 }
 
 /// Keep moi's monitors as moi wants them, and say so in the journal when something was done or could
-/// not be. `changed`: something on the server just changed.
-fn keep_monitors(core: &Arc<Core>, db: &crate::state::db::Db, changed: bool) -> String {
+/// not be. `changed`: something on the server just changed. With what it came to: whether anything was
+/// done or went wrong (the rest is only worth saying where the job itself is asked about).
+fn keep_monitors(core: &Arc<Core>, db: &crate::state::db::Db, changed: bool) -> (String, bool) {
     let job = [("job", "monitors")];
     let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
     match monitors::keep_in_sync(&core.host, &core.config, &core.state, db, changed) {
@@ -172,11 +173,11 @@ fn keep_monitors(core: &Arc<Core>, db: &crate::state::db::Db, changed: bool) -> 
                     log.warn(&format!("monitor {}: {}", failure.monitor, failure.error), &job);
                 }
             }
-            kept.summary()
+            (kept.summary(), kept.report.is_some())
         }
         Err(e) => {
             log.warn(&format!("monitors not synced: {e}"), &job);
-            format!("not synced: {e}")
+            (format!("not synced: {e}"), true)
         }
     }
 }
@@ -191,7 +192,11 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
         None => "nothing changed".to_string(),
     };
     if core.config.monitors.kuma.enabled {
-        message.push_str(&format!("; monitors: {}", keep_monitors(core, &db, true)));
+        // said here only when something happened: the `monitors` job says the rest
+        let (said, acted) = keep_monitors(core, &db, true);
+        if acted {
+            message.push_str(&format!("; monitors: {said}"));
+        }
     }
     // what changed is off-site within the hour (the nightly backup pushes it in any case)
     if commit.is_some()
