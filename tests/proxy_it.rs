@@ -548,7 +548,10 @@ fn moi_s_route_replaces_another_s_entry_in_a_real_nginx_proxy_manager_and_keeps_
     let kept = host.read_dir(keep).unwrap();
     assert_eq!(kept.len(), 1, "{kept:?}");
     let copy: Value = serde_json::from_str(&host.read_to_string(&keep.join(&kept[0])).unwrap()).unwrap();
-    assert_eq!((&copy["id"], &copy["forward_port"]), (&theirs["id"], &json!(9)));
+    assert_eq!(
+        (&copy["kind"], &copy["entry"]["id"], &copy["entry"]["forward_port"]),
+        (&json!("proxy host"), &theirs["id"], &json!(9))
+    );
     let now = npm_api(&token, "GET", "/nginx/proxy-hosts", None);
     assert!(now.as_array().unwrap().iter().all(|e| e["id"] != theirs["id"]), "{now}");
     assert_eq!(npm.remove("over.test").unwrap(), DONE);

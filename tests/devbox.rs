@@ -652,13 +652,13 @@ fn update_asks_first_and_says_how_it_went() {
 /// devbox's rules as devbox writes them (`devbox_core::setup::files::iptables_line`): the gateway's SSH
 /// port from anywhere, its HTTP port from Traefik's network to the host's address on it.
 const MARKER: &str = "# devbox: the gateway's ports, kept by `moi devbox up`";
-const RULES: &str = "-A INPUT -p tcp -m tcp --dport 2222 -m comment --comment \"devbox: gateway\" -j ACCEPT\n-A INPUT -s 172.18.0.0/16 -d 172.18.0.1/32 -p tcp -m tcp --dport 8080 -m comment --comment \"devbox: gateway\" -j ACCEPT";
+const RULES: &str = "-A INPUT -p tcp -m tcp --dport 2222 -m comment --comment \"devbox: gateway\" -j ACCEPT\n-A INPUT -s 172.19.0.0/16 -d 172.19.0.1/32 -p tcp -m tcp --dport 8080 -m comment --comment \"devbox: gateway\" -j ACCEPT";
 
 fn rule() -> devbox_core::firewall::Rule {
     use devbox_core::firewall::{Allow, Rule};
     Rule::new(vec![
         Allow::anywhere(2222),
-        Allow { source: Some("172.18.0.0/16".into()), address: Some("172.18.0.1".into()), port: 8080 },
+        Allow { source: Some("172.19.0.0/16".into()), address: Some("172.19.0.1".into()), port: 8080 },
     ])
 }
 
@@ -732,7 +732,7 @@ fn other_ports_reach_the_rule_and_the_router_step_and_the_old_port_goes() {
     let other = ["devbox", "up", "--ssh-port", "2200", "--http-port", "8081"];
     let (code, plan) = s.moi(&[&other[..], &["--dry-run"]].concat());
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains("    + moi: allow tcp 2200 from anywhere, tcp 172.18.0.1:8081 from 172.18.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)\n"), "{plan}");
+    assert!(plan.contains("    + moi: allow tcp 2200 from anywhere, tcp 172.19.0.1:8081 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)\n"), "{plan}");
     assert!(plan.contains("    left to you: on your router, forward TCP port 22 to this host's port 2200\n"), "{plan}");
     let (code, out) = s.moi(&[&other[..], &["--yes"]].concat());
     assert_eq!(code, 0, "{out}");
