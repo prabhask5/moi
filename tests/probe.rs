@@ -101,7 +101,7 @@ fn every_stage_that_fails_is_named() {
 
 #[test]
 fn the_status_is_kept_when_the_rest_of_the_response_fails() {
-    // curl reports the code of a response whose body never finished, and the legacy check judged by it
+    // the status of a response whose body never finished is what the check judges by
     let host =
         network("probe-slow-status", "dns site.test 192.0.2.7\ntcp 192.0.2.7:443 slow\nhttp site.test/ 302 moved\n");
     let probe = net::probe(&host, "https://site.test/", LIMIT);

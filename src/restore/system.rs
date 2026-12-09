@@ -499,7 +499,7 @@ pub(super) fn scripts(run: &mut Run<'_>) {
 }
 
 pub(super) fn systemd(run: &mut Run<'_>) {
-    // the unit moi installs replaces whatever the legacy setup had for it; it has its own phase
+    // the unit moi installs has its own phase
     let mut custom: Vec<String> = Vec::new();
     for file in run.snapshot_lines("systemd/custom-units.txt") {
         if file.ends_with("/moi.service") {

@@ -494,7 +494,7 @@ fn dry_run_prints_the_plan_for_cestmoi_without_credentials_or_network() {
     assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(40)));
     assert_eq!(
         v["plan"][0],
-        serde_json::json!({ "action": "adopt", "monitor": "Server Resources", "kind": "push", "detail": "token …ok01 (fed by /opt/scripts/resource-check.sh — migration map)", "owner": "check:resources", "kuma_id": 1 })
+        serde_json::json!({ "action": "adopt", "monitor": "Server Resources", "kind": "push", "detail": "token …ok01", "owner": "check:resources", "kuma_id": 1 })
     );
 }
 

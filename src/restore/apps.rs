@@ -69,7 +69,7 @@ pub(super) fn docker_engine(run: &mut Run<'_>) {
 
 pub(super) fn data(run: &mut Run<'_>) {
     let Some(old) = &run.old else {
-        run.warn("the bundle's moi.toml does not load, so moi does not know where the backup is: restore the data yourself, then go on with --from config");
+        run.warn("the bundle holds no moi.toml, so moi does not know where the backup is: restore the data yourself, then go on with --from config");
         return;
     };
     let config = old.config.clone();
@@ -708,7 +708,7 @@ pub(super) fn devbox(run: &mut Run<'_>) {
 /// only changed if they are not what they were.
 pub(super) fn ssh(run: &mut Run<'_>) {
     let Some(old) = run.old.clone() else {
-        run.info("the bundle's moi.toml does not load: `moi ssh up` by hand once moi is configured");
+        run.info("the bundle holds no moi.toml: `moi ssh up` by hand once moi is configured");
         return;
     };
     let Some(settings) = crate::ssh::settings_of(run.host.as_ref(), &old.config) else {

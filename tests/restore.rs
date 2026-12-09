@@ -141,6 +141,27 @@ fn a_directory_that_is_not_a_bundle_is_refused() {
 }
 
 #[test]
+fn a_bundle_whose_configuration_this_moi_cannot_read_stops_the_restore_before_anything_is_changed() {
+    let host = new_machine("restore-old-config");
+    // the bundle of a 0.3.10 server: a key this moi does not have
+    let settings = Path::new(BUNDLE).join("etc/moi/moi.toml");
+    let text = host.read_to_string(&settings).unwrap();
+    let line = text.lines().count() + 2;
+    host.write(&settings, format!("{text}\n[migrate]\nremove = [\"/opt/scripts/disk-audit.sh\"]\n").as_bytes(), 0o644)
+        .unwrap();
+    let before = (host.commands_run().len(), fstab(&host));
+    let h: Arc<dyn Host> = host.clone();
+    for options in [Options { yes: true, ..Options::default() }, Options { dry_run: true, ..Options::default() }] {
+        let mut out = Vec::new();
+        let error = restore::restore(&h, Path::new(BUNDLE), &options, &mut out).unwrap_err().to_string();
+        assert_eq!(error, format!("{BUNDLE}/etc/moi/moi.toml:{line}:2: migrate: unknown key"));
+        assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
+    }
+    assert_eq!((host.commands_run().len(), fstab(&host)), before);
+    assert!(!host.exists(Path::new(restore::LOG)), "not even a log");
+}
+
+#[test]
 fn full_dry_run_on_a_new_machine_changes_nothing() {
     let host = new_machine("restore-dry-run");
     let before = host.commands_run().len();

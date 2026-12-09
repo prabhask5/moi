@@ -160,9 +160,6 @@ impl Check for Fake {
     fn monitor(&self, _: &Config) -> Option<String> {
         None
     }
-    fn journal_tag(&self, _: &Config) -> String {
-        "moi-check-fake".into()
-    }
     fn run(&self, _: &Cx, memory: &mut Memory) -> Outcome {
         memory.values.insert("touched".into(), "yes".into());
         (self.behaviour)()
@@ -471,12 +468,12 @@ fn push_sends_one_status_and_one_message_to_the_bound_monitor() {
             "uptime.home:80 GET /api/push/FAKEstorageTok0003?status=up&msg=OK%3A%20nvme0n1%203%25%20worn%2C%20nvme0n1%2034C%2C%20sda%2031C%2C%20%2F%2031%25%20used%2C%20%2Fmnt%2Fstorage%2019%25%20used&ping= HTTP/1.1"
         ]
     );
-    assert_eq!(sent[0].matches("status=").count(), 1, "exactly one status (the legacy backup push sent two)");
+    assert_eq!(sent[0].matches("status=").count(), 1, "exactly one status");
     assert_eq!(sent[0].matches("msg=").count(), 1);
-    // the result is in the journal under the check's legacy tag
+    // the result is in the journal under the check's tag
     let entry = &s.fixture.journal_entries()[0];
     assert_eq!(entry[0].1, "up: OK: nvme0n1 3% worn, nvme0n1 34C, sda 31C, / 31% used, /mnt/storage 19% used");
-    assert_eq!(entry[2], ("SYSLOG_IDENTIFIER".to_string(), "storage-check".to_string()));
+    assert_eq!(entry[2], ("SYSLOG_IDENTIFIER".to_string(), "moi-check-storage".to_string()));
 }
 
 #[test]
@@ -504,12 +501,6 @@ fn a_push_that_cannot_happen_says_why_and_never_fails_the_check() {
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["checks"][0]["pushed"], "push failed: HTTP 404");
     assert_eq!(requests.lock().unwrap().len(), 3);
-    // shadow mode (migration): checks run, nothing is pushed
-    s.edit_config(|t| t.replace("[monitors.kuma]", "[monitors]\nmode = \"shadow\"\n\n[monitors.kuma]"));
-    let before = requests.lock().unwrap().len();
-    let (_, out) = s.moi(&["check", "resources", "--push"]);
-    assert!(out.ends_with("not pushed: monitors.mode is shadow\n"), "{out}");
-    assert_eq!(requests.lock().unwrap().len(), before);
 }
 
 // ------------------------------------------------------------------ the command
@@ -532,7 +523,7 @@ fn moi_check_exits_1_when_something_is_down_and_prints_json_on_request() {
         ),
         "{out}"
     );
-    // one check alone prints exactly what the legacy script printed
+    // one check alone prints exactly `status: message`
     let (code, out) = s.moi(&["check", "resources"]);
     assert_eq!(
         (code, out.as_str()),
@@ -761,12 +752,12 @@ fn a_swarm_task_is_judged_by_its_service_unless_it_says_it_is_unhealthy() {
 }
 
 #[test]
-fn failed_public_probes_are_logged_even_when_the_retry_works() {
+fn failed_public_probes_are_in_the_journal_even_when_the_retry_works() {
     let s = server("checks-services-probe-log");
     let case = common::scratch("checks-services-probe-log-case");
     std::fs::write(case.join("net"), "http notes.example.com/ 502,200\nhttp books.example.com/ 503\n").unwrap();
     let overlay = common::scratch("checks-services-probe-log-overlay");
-    let host: Arc<dyn Host> = Arc::new(
+    let fixture = Arc::new(
         FixtureHost::open(&common::fixture_dir("cestmoi"))
             .unwrap()
             .with_case(&case)
@@ -774,26 +765,28 @@ fn failed_public_probes_are_logged_even_when_the_retry_works() {
             .with_overlay(&overlay)
             .unwrap(),
     );
+    fixture.set_env("JOURNAL_STREAM", "8:1");
+    let host: Arc<dyn Host> = fixture.clone();
     let result = checks::run(&host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
     assert_eq!(
         result.message,
         "Failing: public:books.example.com/ (HTTP 503 in 0.412000s; retry failed: HTTP 503 in 0.412000s; DNS now: 203.0.113.12) "
     );
-    // appended to what the legacy script had logged
-    let log = host.read_to_string(Path::new("/var/log/service-check-public.log")).unwrap();
+    // under the check's own name, the probe that recovered too
+    let probes: Vec<String> = fixture
+        .journal_entries()
+        .into_iter()
+        .filter(|e| e.contains(&("SYSLOG_IDENTIFIER".to_string(), "moi-check-services".to_string())))
+        .map(|e| e[0].1.clone())
+        .collect();
     assert_eq!(
-        log,
-        "2026-11-26T16:55:00 notes.example.com 200\n\
-         2026-11-26T17:00:00Z public:notes.example.com/ (HTTP 502 in 0.412000s; retry OK in 0.412000s; DNS now: 203.0.113.11)\n\
-         2026-11-26T17:00:00Z public:books.example.com/ (HTTP 503 in 0.412000s; retry failed: HTTP 503 in 0.412000s; DNS now: 203.0.113.12)\n"
+        probes,
+        [
+            "public:notes.example.com/ (HTTP 502 in 0.412000s; retry OK in 0.412000s; DNS now: 203.0.113.11)",
+            "public:books.example.com/ (HTTP 503 in 0.412000s; retry failed: HTTP 503 in 0.412000s; DNS now: 203.0.113.12)",
+        ]
     );
-    // the next run appends
-    checks::run(&host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
-    assert_eq!(
-        host.read_to_string(Path::new("/var/log/service-check-public.log")).unwrap().lines().count(),
-        4,
-        "notes answers now"
-    );
+    assert!(!host.exists(Path::new("/var/log/moi")), "no log file of moi's own");
 }
 
 #[test]

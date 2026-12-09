@@ -144,7 +144,7 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
         .iter()
         .map(|e| e.iter().find(|(k, _)| k == "SYSLOG_IDENTIFIER").unwrap().1.clone())
         .collect();
-    assert_eq!(tags, ["resource-check", "storage-check", "service-check"]);
+    assert_eq!(tags, ["moi-check-resources", "moi-check-storage", "moi-check-services"]);
     assert_eq!(s.fixture.journal_entries()[0][0].1, "up: OK: RAM 38%, swap 2%, CPU 48C");
 
     // nothing is due until five minutes have passed
@@ -201,12 +201,6 @@ fn every_scheduled_check_is_pushed_once_and_a_manual_check_changes_nothing() {
     let ran = daemon.tick().unwrap();
     assert_eq!(ran[0].1.message, "OK: CPU 95%, RAM 38%, swap 2%, CPU 48C");
     assert_eq!(Memory::load(&s.db(), "resources").unwrap().sustained["cpu"], 1);
-    assert_eq!(pushes.lock().unwrap().len(), 4);
-
-    // shadow mode (migration): checks run and are recorded, nothing is pushed
-    s.edit_config(|t| t.replace("[monitors.kuma]", "[monitors]\nmode = \"shadow\"\n\n[monitors.kuma]"));
-    let mut shadow = s.daemon();
-    assert_eq!(shadow.tick().unwrap().len(), 3);
     assert_eq!(pushes.lock().unwrap().len(), 4);
 }
 

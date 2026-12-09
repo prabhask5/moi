@@ -103,7 +103,7 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 
 ## Secrets written into scripts
-- review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (a migrated check reads `secret:` references instead)
+- review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)
 
 ## Programs listening on the host outside Docker
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)

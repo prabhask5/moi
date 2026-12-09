@@ -12,16 +12,7 @@ use crate::monitors;
 /// Run a job to its end. Never fails: a job that could not do its work says so in its outcome.
 pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
     let started = Instant::now();
-    // what the legacy setup still does during a migration, moi leaves alone
-    let held =
-        |item: &str| core.state.open_db(core.host.as_ref()).is_ok_and(|db| crate::migrate::shadow::held(&db, item));
-    let shadow = |item: &str| {
-        Ok(("ok".to_string(), format!("shadow: the legacy setup still does this (moi migrate switch --only {item})")))
-    };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match work {
-        Work::Backup if held("backup") => shadow("backup"),
-        Work::Firewall if held("firewall") => shadow("firewall"),
-        Work::Heal(rule, _) if held(&format!("heal:{}", rule.name)) => shadow(&format!("heal:{}", rule.name)),
         Work::Check(check) => self::check(core, check),
         Work::Daily => daily(core).map(|message| ("ok".to_string(), message)),
         Work::Snapshot => snapshot(core).map(|message| ("ok".to_string(), message)),
@@ -86,7 +77,7 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
 fn check(core: &Arc<Core>, check: &Arc<dyn checks::Check>) -> Result<(String, String), Error> {
     let db = core.state.open_db(core.host.as_ref())?;
     let mut result = checks::run(&core.host, &core.config, &db, check, Mode::Record)?;
-    let log = Logger::new(Arc::clone(&core.host), &check.journal_tag(&core.config)).with_masker(core.masker.clone());
+    let log = Logger::new(Arc::clone(&core.host), &checks::journal_tag(&check.name())).with_masker(core.masker.clone());
     let line = format!("{}: {}", result.status.as_str(), result.message);
     match result.status {
         Status::Up => log.info(&line, &[("check", &result.name)]),
@@ -94,7 +85,7 @@ fn check(core: &Arc<Core>, check: &Arc<dyn checks::Check>) -> Result<(String, St
     }
     if result.monitor.is_some() {
         let pushed = checks::push(&core.host, &core.config, &db, &result);
-        // a monitor that cannot be reached is worth a line; "not bound yet" and shadow mode are states
+        // a monitor that cannot be reached is worth a line; "not bound yet" is a state
         if pushed.starts_with("push failed") {
             log.warn(&pushed, &[("check", &result.name)]);
         }
@@ -225,7 +216,7 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
 /// This boot's id, as the kernel gives it.
 /// The boot the server is in counts as dealt with: what `moi init` does before it starts the
 /// service, so that the daemon's first start (no boot of its own on record) does not take itself for a
-/// boot and load the firewall or start stacks the legacy setup still looks after.
+/// boot and load the firewall or start the stacks again.
 pub fn record_boot(host: &dyn crate::host::Host, db: &crate::state::db::Db) -> Result<(), Error> {
     let Some(id) = boot_id(host) else { return Ok(()) };
     db.conn()
@@ -305,12 +296,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     // 1. the host's own firewall must not wait for anything
     let (own, later): (Vec<String>, Vec<String>) =
         config.firewall.chains.iter().cloned().partition(|chain| crate::firewall::builtin(chain));
-    let held = |item: &str| core.state.open_db(host.as_ref()).is_ok_and(|db| crate::migrate::shadow::held(&db, item));
-    let (firewall_held, stacks_held) = (held("firewall"), held("boot"));
-    if firewall_held || stacks_held {
-        done.push("shadow: the legacy units still do part of this".to_string());
-    }
-    if config.firewall.manage && !own.is_empty() && !firewall_held {
+    if config.firewall.manage && !own.is_empty() {
         match firewall(core, &own) {
             Ok(message) => done.push(message),
             Err(e) => problems.push(format!("firewall not applied: {e}")),
@@ -328,11 +314,11 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     }
     // 3. Docker, and the chains it has to exist for
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let stacks: &[String] = if stacks_held { &[] } else { &config.boot.compose_up };
-    let needs_docker = !later.is_empty() && config.firewall.manage && !firewall_held || !stacks.is_empty();
+    let stacks = &config.boot.compose_up;
+    let needs_docker = !later.is_empty() && config.firewall.manage || !stacks.is_empty();
     if needs_docker {
         if wait(&|| docker.ping(), 120) {
-            if config.firewall.manage && !later.is_empty() && !firewall_held {
+            if config.firewall.manage && !later.is_empty() {
                 match firewall(core, &config.firewall.chains) {
                     Ok(message) => done.push(message),
                     Err(e) => problems.push(format!("firewall not applied: {e}")),
@@ -370,9 +356,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                         Err(e) => problems.push(e),
                     }
                 }
-                if !stacks_held {
-                    done.push(format!("{started} stacks started"));
-                }
+                done.push(format!("{started} stacks started"));
             } else if !stacks.is_empty() {
                 problems.push("stacks not started: their data is not mounted".to_string());
             }

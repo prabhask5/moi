@@ -18,7 +18,7 @@ type Mount = (String, String, String);
 const SKIP: [&str; 7] = ["docker.sock", "/etc/localtime", "/etc/timezone", "/dev/", "/proc", "/sys", "/run/"];
 
 /// A keyword matches anywhere in the lower-cased `source destination`; one ending in `$` must be
-/// followed by `/` or end the text (the script's `($|/)`).
+/// followed by `/` or end the text.
 pub(crate) fn matches(keywords: &[String], text: &str) -> bool {
     keywords.iter().any(|keyword| match keyword.strip_suffix('$') {
         Some(k) => text.match_indices(k).any(|(i, _)| {
@@ -121,7 +121,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
             // where the container mounts it says what it is before where it comes from, and a
             // database or configuration word before a bulk one: `/var/lib/postgresql/data` is a
             // database and `/config` ← `…/qbittorrent` configuration, while `/var/lib/storage` ←
-            // `…/database/storage` is bulk (ARCHITECTURE.md § Audit, deviation from the script)
+            // `…/database/storage` is bulk (ARCHITECTURE.md § Audit)
             let target = destination.to_lowercase();
             let hot = if matches(&placement.hot, &target) {
                 true

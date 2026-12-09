@@ -13,7 +13,7 @@ use serde::Serialize;
 
 pub use inventory::{Inventory, KumaMonitor};
 
-use crate::config::{Config, MonitorMode};
+use crate::config::Config;
 use crate::docker::Docker;
 use crate::error::Error;
 use crate::host::Host;
@@ -187,7 +187,7 @@ pub fn bindings(db: &Db) -> Result<Vec<Binding>, Error> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-/// A legacy script that pushes to a Kuma monitor and that a moi check replaces (ARCHITECTURE.md § Migration): what lets moi
+/// A legacy script that pushes to a Kuma monitor and that a moi check replaces (ARCHITECTURE.md § Monitors): what lets moi
 /// adopt that monitor by its token even if the names differ.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Feeder {
@@ -197,8 +197,7 @@ pub struct Feeder {
 }
 
 /// The legacy feeders among the push integrations the last snapshot found: a script named like the
-/// check, like `<check>-check`, or like the check's journal tag (`resource-check.sh` → the check
-/// logging as `resource-check`). Stale copies and scripts nothing calls do not count.
+/// check or like `<check>-check`. Stale copies and scripts nothing calls do not count.
 pub fn feeders(host: &dyn Host, config: &Config, state: &StateDir) -> Vec<Feeder> {
     let file = state.snapshot().join("monitoring/integrations.json");
     let found: serde_json::Value =
@@ -206,7 +205,6 @@ pub fn feeders(host: &dyn Host, config: &Config, state: &StateDir) -> Vec<Feeder
     let mut names: Vec<(String, String)> = Vec::new();
     for check in crate::checks::enabled(config) {
         let name = check.name();
-        names.push((check.journal_tag(config), format!("check:{name}")));
         names.push((format!("{name}-check"), format!("check:{name}")));
         names.push((name.clone(), format!("check:{name}")));
     }
@@ -605,8 +603,8 @@ pub fn plan_for(
     Ok(plan)
 }
 
-/// The orphans Kuma has now, one line each, for a command that may have made some (`migrate finish`,
-/// `moi ssh up`): never deleted there, only named with the command that would.
+/// The orphans Kuma has now, one line each, for a command that may have made some
+/// (`moi ssh up`): never deleted there, only named with the command that would.
 pub fn orphan_report(host: &std::sync::Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> Vec<String> {
     if !config.monitors.kuma.enabled {
         return Vec::new();
@@ -669,16 +667,6 @@ pub fn push(
     message: &str,
 ) -> Result<(), String> {
     let kuma = &config.monitors.kuma;
-    if config.monitors.mode == MonitorMode::Shadow {
-        return Err("not pushed: monitors.mode is shadow".to_string());
-    }
-    // during a migration the legacy script still reports to this monitor: two voices would alternate
-    let item = owner.strip_prefix("check:").unwrap_or(owner);
-    if crate::migrate::shadow::held(db, item) {
-        return Err(format!(
-            "not pushed: shadow — the legacy script still reports here (moi migrate switch --only {item})"
-        ));
-    }
     if !kuma.enabled || push_base(config).is_none() {
         return Err("not pushed: no [monitors.kuma] url".to_string());
     }
@@ -713,9 +701,9 @@ pub fn sync_containers(
     if !settings.enabled || !settings.containers || settings.username.is_none() || settings.password.is_none() {
         return Ok(None);
     }
-    // Only once the owner has synced by hand, and never while migrating: the daemon keeps a set of
-    // monitors current, it does not introduce one.
-    if config.monitors.mode == MonitorMode::Shadow || bindings(db)?.is_empty() {
+    // Only once the owner has synced by hand: the daemon keeps a set of monitors current, it does not
+    // introduce one.
+    if bindings(db)?.is_empty() {
         return Ok(None);
     }
     let own = |step: &Step| {

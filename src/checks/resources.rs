@@ -1,5 +1,5 @@
 //! `resources`: CPU, memory, swap, CPU temperature, OOM kills, containers that crashed and restarted.
-//! A port of `resource-check.sh`; the message is the script's, byte for byte.
+//! The message is a contract (`tests/check-cases/resources/`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -28,10 +28,6 @@ impl Check for Resources {
 
     fn monitor(&self, config: &Config) -> Option<String> {
         config.checks.resources.common.monitor.clone()
-    }
-
-    fn journal_tag(&self, config: &Config) -> String {
-        config.checks.resources.common.journal_tag.clone()
     }
 
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome {

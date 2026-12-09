@@ -13,7 +13,7 @@ Crate: `cestmoi` (crates.io). Binary: `moi`. License: MIT. Rust stable, edition 
 Product pillars, used to break ties:
 
 1. **Never lose identity, never back up the fungible.** Configs, databases and app state are the server's identity and are backed up and restorable. Media libraries, downloads, rebuildable VMs, images and caches are fungible: never backed up, never reported as gaps once declared.
-2. **Adopt, never duplicate, never sever.** Existing monitors, push tokens, backup repositories, schedules and integrations are discovered and adopted. moi creates only what is missing and never deletes or breaks what it did not create, except orphans (monitors whose target is gone), after confirmation, with an archive. Every migration step is reversible.
+2. **Add and remove, never migrate.** moi makes its own thing, then removes the old one: no code detects, converts or takes over an older setup. What moi made, it keeps in sync and cleans up without asking. What moi did not make is removed only after a question, which `--yes` never answers; without a terminal nothing of this kind is removed. An app that already runs is used where it is: using it means adding entries, not converting what it holds.
 3. **Fast and quiet.** One long-running daemon, no process-per-check. Reads the kernel and the Docker API directly. A full check cycle costs milliseconds; idle cost is near zero. Budgets are enforced in CI (ARCHITECTURE.md § Performance).
 4. **Safe by default.** Read-only unless told otherwise. Destructive actions (formatting a disk, applying a firewall over SSH, overwriting files, deleting anything) need an explicit confirmation, keep a backup of what they replace, and can be rolled back.
 5. **Truthful output.** Health messages are precise and stable (other tools and humans parse them); the context file states only what was observed, with secrets redacted.
@@ -22,7 +22,7 @@ Product pillars, used to break ties:
 
 | Command | What it does |
 |---|---|
-| `moi init [--dry-run] [--fresh] [--yes]` | Discover the server and adopt its legacy scripts, units and cron jobs, write `/etc/moi/moi.toml` + `secrets.toml`, install `moi.service`, take the first snapshot; `--dry-run` prints the config and the `decide:` list, `--fresh` archives an earlier install, `--yes` starts the migration's shadow |
+| `moi init [--dry-run] [--yes]` | Discover the server, write `/etc/moi/moi.toml` + `secrets.toml` (and the firewall rules files, from the live chains), install `moi.service`, take the first snapshot; an existing configuration is never overwritten, only compared; `--dry-run` prints the configuration and writes nothing, `--yes` asks nothing |
 | `moi snapshot` / `moi log` / `moi diff [rev]` | Capture full server state into the versioned state dir; show history |
 | `moi context` / `moi notes` | Regenerate `CONTEXT.md`; edit the owner's notes merged into it |
 | `moi context share [--ttl 1h]` | Expiring link to CONTEXT.md (private R2 bucket, presigned) for pasting into AI chats; the first one asks for the bucket and its keys, tries them and writes `[context.share]` |
@@ -32,8 +32,8 @@ Product pillars, used to break ties:
 | `moi backup [--dry-run]` | Database dumps + identity data → local archive → restic off-site (+ state bundle) |
 | `moi push` / `moi pull` | Upload/download the encrypted state bundle |
 | `moi restore` / `moi verify` | Phased rebuild on new hardware; post-reboot verification |
+| `moi recovery-card` | What must be kept outside the server to rebuild it |
 | `moi daemon` | The service: scheduler, watcher, checks, heal actions, boot tasks, backups |
-| `moi migrate {plan,shadow,compare,switch,rollback,finish}` | Move a server from legacy scripts/cron to moi without breaking monitors |
 | `moi status` | What the daemon runs and when (asked over `/run/moi.sock`) |
 | `moi firewall {apply,diff,status}` | The managed firewall chains: apply atomically (rolled back over SSH unless confirmed), compare, report |
 | `moi completions {bash,zsh,fish}` | Shell completion script |
@@ -43,7 +43,7 @@ Product pillars, used to break ties:
 | `moi devbox ssh keys [add <file\|key line\|-> [--name N] \| pair [--name N] \| remove <name\|fingerprint>]` / `moi devbox ssh connect [--name N] [--port P]` / `moi devbox ssh status` | SSH to the devbox VM (not the server): the keys the gateway's SSH server lets in (`-` reads one from stdin; `pair` lets the phone in through a one-time link), the block a computer pastes, and how it stands |
 | `moi devbox ntfy {show,test,rotate}` | Where devbox's pushes to the owner's phone go: how to subscribe, a test push, a new topic |
 | `moi ssh {up,status,connect,authorize,confirm,down}` | SSH to the server itself from anywhere: a Cloudflare Tunnel connector as a host service, its ingress and DNS, the `ssh` check; prints the one command for a computer (an SSH `Host` block whose `ProxyCommand` is Cloudflare's `cloudflared access ssh`) |
-| `moi uninstall [--purge]` | Remove moi, restore anything it replaced |
+| `moi uninstall` | Remove moi and nothing more: the service, the context copies; then ask whether the history and archive in the state directory go too (the server's name is typed; without a terminal they are kept) |
 
 Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`), `--json`, `--quiet`. A command that needs root (all but `completions`, `config path` and `man`), run by another user, starts itself again through `sudo` (`src/elevate.rs`; `MOI_NO_SUDO=1` turns it off). Exit codes: `0` ok, `1` the command worked and found problems (check, audit, verify), `2` usage, configuration or runtime error. The clap definitions in `src/cli.rs` are the authority; `tests/cli.rs` holds every command to this table.
 
@@ -73,7 +73,7 @@ Toolchain: Rust stable, MSRV in `Cargo.toml` (`rust-version`, built in CI). Form
 
 - **Never run moi, tests or scripts against the real system of the machine you are on** (no real `/etc`, `/proc`, Docker socket, `systemctl`, `iptables`). Tests use `FixtureHost`; what needs a real machine runs in CI containers and VMs.
 - **Every OS interaction goes through `host::Host`** (§ 3). A new kind of access is a new trait method with a `RealHost` and a `FixtureHost` implementation, never a direct call.
-- **Never weaken a parity test** to make it pass: the messages of `resources`, `storage` and `services` are a contract with monitors and people (ARCHITECTURE.md § Checks). `expected` files change only for a deviation written down there.
+- **Never weaken a check case** to make it pass: the messages of `resources`, `storage` and `services` are a contract with monitors and people (ARCHITECTURE.md § Checks; `tests/check-cases/`). An `expected` file changes only with a change of the message that the pull request names as breaking.
 - **No command looks hung, and plain output never changes.** Long work shows on a terminal through `crate::ui`, which is devbox's module `devbox_core::ui` (ARCHITECTURE.md § The terminal): a spinner, a bar and the time left, the latest mid-message, a plain-words reason. It draws on stderr only when that is a terminal and colours stdout only when that is one, so piped output and `--json` stay byte for byte what the golden tests hold. Tests call `cli::execute`, which never draws. A change to how the terminal looks is a change in devbox, released as its crates, then taken up here.
 - **`moi devbox` runs devbox's own commands** (`devbox_core::commands`, through `devbox::run`): their questions, steps and text are devbox's. What moi adds lives in `src/devbox.rs` as moi's part (`UpExtras`: the DNS record, the "Devbox updates" monitor; the firewall manager; the records afterwards). Never copy a flow from devbox into moi; if moi needs it to differ, the change goes into devbox's `Front`/`UpExtras` first (ARCHITECTURE.md § devbox).
 - **Output that other systems read is a contract**: Kuma messages, `--json`, CONTEXT.md's structure, `moi ssh connect`'s command. Golden files pin them; changing one is a breaking change and is said so in the PR.

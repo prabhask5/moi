@@ -10,7 +10,7 @@ hosts/<name>/
   clock            # fixed "now" (RFC 3339); 2026-01-01T00:00:00Z if absent
   modes            # "mode uid gid /path" lines for what git cannot store (0600 files, owners); everything else is root:root
   secrets          # every secret value planted in this fixture (used by no-leak tests)
-expected/<name>/   # golden outputs (snapshot tree, CONTEXT.md, audit.md, check messages, migrate plan, config-check)
+expected/<name>/   # golden outputs (snapshot tree, CONTEXT.md, audit.md, check messages, config-check)
 ```
 
 How `FixtureHost` behaves:
@@ -59,7 +59,7 @@ a case or need saying explicitly:
 - `unwritable` — paths below which writes fail.
 - `commands/<key>.missing` — the tool is not installed; `commands/<key>.timeout` — it never finishes.
 
-The parity suites (`tests/parity/`) are cases over `cestmoi`.
+The check cases (`tests/check-cases/`) are cases over `cestmoi`.
 
 ## `cases/self-test-running`
 
@@ -69,7 +69,7 @@ A case over `cestmoi` for the self-test jobs: both disks report a SMART self-tes
 ### smartctl outputs
 
 cestmoi's `smartctl --json` outputs (the storage check's read with and without `-n standby,3`, the self-test
-jobs' `-c -l selftest` probe and `-t short|long`) and those of the storage parity cases follow smartmontools 7.4's
+jobs' `-c -l selftest` probe and `-t short|long`) and those of the storage check cases follow smartmontools 7.4's
 JSON layout key for key, as its `ataprint.cpp`, `nvmeprint.cpp` and `smartctl.cpp` write it: a SATA HDD behind a
 USB bridge (`-d sat`) and an NVMe SSD; a disk in standby (exit 3, only `device` and the information message
 `Device is in STANDBY mode, exit(3)`); a self-test running; a failed extended test (`Completed: read failure`,
@@ -108,14 +108,6 @@ an Incus loop mount, read-only and log bind mounts, fungible media, a stale `bac
 `expected/cestmoi/CONTEXT.md` is the golden context file (after an audit) and `expected/cestmoi/audit.md` the golden audit of this host. `expected/cestmoi/snapshot/` is the golden stable tree of a snapshot of this host (without `files/`, which the manifest pins by hash).
 
 Golden files are regenerated with `MOI_UPDATE_GOLDEN=1 cargo test` and reviewed in the PR diff.
-
-## `cases/legacy-state`
-
-A case over `cestmoi` for the migration tests: what the legacy scripts left behind and the prototype's
-installation — `/var/lib/resource-check` (CPU counters, restart counts), `/var/lib/offsite-backup/last-upload`,
-`/var/tmp/service-check-heal`, `/root/.config/restic/r2.env` with its password file, `/etc/serverstate.conf`,
-`/var/lib/serverstate` and `/usr/local/lib/serverstate`. Kept out of the host itself so that its snapshot,
-audit and context goldens stay what they are.
 
 ## `tests/fakes/cloudflare.rs` and `ssh/`
 

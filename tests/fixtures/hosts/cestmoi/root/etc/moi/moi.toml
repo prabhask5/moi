@@ -1,6 +1,4 @@
 # moi.toml for cestmoi — the first real deployment (redacted: domains -> example.com, all secrets are secret: refs).
-# It reproduces the legacy scripts in tests/fixtures/hosts/cestmoi/root/opt/scripts/ exactly (spec 05 parity) and replaces
-# every legacy cron job, script and helper unit (spec 11).
 
 [server]
 name = "cestmoi"
@@ -24,10 +22,9 @@ access_key_id = "secret:share_key_id"
 secret_access_key = "secret:share_secret"
 default_ttl = "1h"
 
-# ------------------------------------------------------------------ checks (parity with the legacy scripts)
+# ------------------------------------------------------------------ checks
 [checks.resources]
 monitor = "Server Resources"
-journal_tag = "resource-check"
 cpu_limit = 90
 mem_limit = 90
 swap_limit = 80
@@ -35,7 +32,6 @@ temp_limit = 85
 
 [checks.storage]
 monitor = "Server Storage"
-journal_tag = "storage-check"
 mounts = ["/", "/mnt/storage"]
 writable = ["/mnt/storage"]
 disk_limit = 85
@@ -49,7 +45,6 @@ disks = [
 
 [checks.services]
 monitor = "Server Internal Services"
-journal_tag = "service-check"
 timeout = "4m"          # the VPN heal waits up to 2 minutes for Gluetun
 network = "homelab"
 ignore = []
@@ -95,13 +90,12 @@ public_urls = [
   "https://shortless.example.com/api/health",
   "https://compiler.example.com/healthz",
 ]
-public_log = "/var/log/service-check-public.log"
 firewall_required = ["Intra-network container traffic", "Swarm outbound Internet", "devbox: VM to Internet", "-A DOCKER-USER -j DROP"]
 
 [checks.backup]
 monitor = "Server Backup"
 
-# ------------------------------------------------------------------ self-healing (replaces traefik-homelab.service, traefik-config-guard.path, VPN auto-fix)
+# ------------------------------------------------------------------ self-healing
 [[heal]]
 name = "traefik-homelab"
 when = { docker_event = { container = "dokploy-traefik", action = "start" } }
@@ -124,24 +118,24 @@ cooldown = "30m"
 report = "[auto-restarted gluetun + qbittorrent sabnzbd; next check confirms the fix]"
 report_cooldown = "[auto-restart already tried in the last 30 min, needs a look]"
 
-# ------------------------------------------------------------------ boot (replaces homelab-services, yams.service, homelab-selfcheck)
+# ------------------------------------------------------------------ boot
 [boot]
 wait_for_mounts = ["/mnt/storage"]
 compose_up = ["/opt/services/**", "/opt/yams"]
-verify_after = "4m"        # replaces homelab-selfcheck.timer
+verify_after = "4m"
 reach = [
   { name = "supabase containers reach db", network = "supabase_default", host = "db", port = 5432 },
   { name = "apps can reach supabase pooler", network = "dokploy-network", host = "supabase-pooler", port = 5432 },
 ]
 
-# ------------------------------------------------------------------ firewall (replaces host-firewall.service)
+# ------------------------------------------------------------------ firewall
 [firewall]
 manage = true
 chains = ["INPUT", "DOCKER-USER"]
 rules_v4 = "/etc/moi/firewall/rules4.txt"
 rules_v6 = "/etc/moi/firewall/rules6.txt"
 
-# ------------------------------------------------------------------ backup (replaces backup.sh + offsite-backup.sh + server-backup.timer)
+# ------------------------------------------------------------------ backup
 [backup]
 schedule = "03:30"
 local_dir = "/mnt/storage/backups"
@@ -154,7 +148,6 @@ exclude = ["*/cache", "*/Cache", "*/transcodes", "*/logs", "*/log", "/etc/dokplo
 databases = "auto"
 volumes = "auto"
 special_users = { "supabase/postgres" = "supabase_admin" }
-log_file = "/var/log/server-backup.log"
 
 [backup.offsite]
 repository = "secret:restic_repository"
@@ -178,10 +171,6 @@ max_storage = "8GB"
 # ------------------------------------------------------------------ restore
 [restore]
 etc_paths = ["/etc/dokploy", "/etc/systemd/resolved.conf"]
-
-# ------------------------------------------------------------------ migration
-[migrate]
-remove = ["/opt/scripts/disk-audit.sh"]   # replaced by `moi audit`; nothing calls it, so moi cannot tell by itself
 
 # ------------------------------------------------------------------ monitors
 [monitors.kuma]

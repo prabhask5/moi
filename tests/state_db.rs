@@ -125,6 +125,37 @@ fn migrations_run_forward_once_and_keep_data() {
 }
 
 #[test]
+fn the_settings_of_the_removed_migrate_command_are_deleted_and_the_others_kept() {
+    let host = common::minimal_rw("db-migrate-settings");
+    let path = Path::new("/moi.db");
+    // a database as 0.3.10 left it in the middle of a migration
+    {
+        let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..4]).unwrap();
+        for (key, value) in [
+            ("migrate.active", "1"),
+            ("migrate.items", "resources\nbackup"),
+            ("migrate.switched", "resources"),
+            ("migrate.item.resources", "{}"),
+            ("migrate.undo.resources", "[]"),
+            ("migrate.bound.resources", "1"),
+            ("migrate.switched_at.resources", "1772366400"),
+            ("migrate.history_imported", "12"),
+            ("offsite.last_upload", "1772366400"),
+            ("daemon.boot_id", "FAKE-boot"),
+        ] {
+            db.conn().execute("INSERT INTO settings (key, value) VALUES (?1, ?2)", (key, value)).unwrap();
+        }
+    }
+    let db = Db::open(host.as_ref(), path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), MIGRATIONS.last().unwrap().version);
+    let left: Vec<String> = {
+        let mut st = db.conn().prepare("SELECT key FROM settings ORDER BY key").unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(left, ["daemon.boot_id", "offsite.last_upload"]);
+}
+
+#[test]
 fn a_failing_migration_rolls_back_completely_and_reports_which_one() {
     let host = common::minimal_rw("db-rollback");
     let path = Path::new("/moi.db");

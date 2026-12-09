@@ -1179,7 +1179,11 @@ fn the_ssh_check_runs_with_the_others_and_looks_from_outside_every_quarter_of_an
     let config = Arc::new(loaded.config);
     let check = checks::enabled(&config).into_iter().find(|c| c.name() == "ssh").expect("[ssh] switches the check on");
     assert_eq!(
-        (check.interval(&config).as_secs(), check.monitor(&config).as_deref(), check.journal_tag(&config).as_str()),
+        (
+            check.interval(&config).as_secs(),
+            check.monitor(&config).as_deref(),
+            checks::journal_tag(&check.name()).as_str()
+        ),
         (300, Some("SSH tunnel"), "moi-check-ssh")
     );
     // its monitor: a push monitor like every check's, late by a fifth of the interval at most
@@ -1374,7 +1378,7 @@ fn init_says_that_a_tunnel_is_there_to_be_adopted() {
     let s = cestmoi("ssh-init");
     let found = cestmoi::init::discover(&s.host);
     assert_eq!(found.tunnel.as_deref(), Some("container cloudflared"));
-    let text = cestmoi::init::config_text(&found, &cestmoi::init::adopt::Adoption::default(), false);
+    let text = cestmoi::init::config_text(&found, &cestmoi::init::observed::Observed::default(), None);
     assert!(text.contains("# A Cloudflare Tunnel connects this server (container cloudflared). `moi ssh up --hostname ssh.<your zone>` makes\n# `ssh cestmoi` work from any computer through it"), "{text}");
     assert!(!text.contains("\n[ssh]"), "the section is `moi ssh up`'s to write");
     assert_eq!(cestmoi::init::discover(&fresh("ssh-init-none").host).tunnel, None);

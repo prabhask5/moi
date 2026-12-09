@@ -126,7 +126,6 @@ fn a_whole_local_backup_goes_off_site_behind_every_guard() {
             "{secret} on a command line or in output"
         );
     }
-    assert!(!s.host.read_to_string(Path::new("/var/log/server-backup.log")).unwrap().contains("FAKE-"));
 }
 
 #[test]

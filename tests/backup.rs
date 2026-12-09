@@ -159,7 +159,7 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
     let (code, out) = s.moi(&["backup"]);
     assert_eq!(code, 0, "{out}");
-    // the log, in the legacy format
+    // the log, in its format
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[0], "[2026-11-26 12:00:00] Dumping Postgres: bookorbit-db (user bookorbit)");
     assert!(lines.contains(&"[2026-11-26 12:00:00] Dumping Postgres: supabase-db (user supabase_admin)"));
@@ -173,13 +173,6 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
     assert!(lines.contains(&"[2026-11-26 12:00:00] All backups: 0 GB (limit 20 GB)"));
     assert_eq!(*lines.last().unwrap(), format!("[2026-11-26 12:00:00] Backup OK: {RUN}"));
     assert!(!out.contains("ERROR") && !out.contains("warning"), "{out}");
-    // appended to the log file the host-logs container reads, after what the legacy script wrote
-    let log = s.host.read_to_string(Path::new("/var/log/server-backup.log")).unwrap();
-    assert!(
-        log.contains("[2026-11-26 03:41:10] offsite: uploaded\n[2026-11-26 12:00:00] Dumping Postgres: bookorbit-db"),
-        "{log}"
-    );
-    assert!(log.ends_with(&format!("[2026-11-26 12:00:00] Backup OK: {RUN}\n")));
 
     // dumps: what the database printed, compressed; one per database, the service under its own name
     let mut dumps = s.host.read_dir(Path::new(&format!("{RUN}/db"))).unwrap();

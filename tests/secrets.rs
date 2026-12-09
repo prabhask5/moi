@@ -257,8 +257,6 @@ fn whichever_command_needs_the_configuration_asks_for_a_missing_secret_and_store
         &["backup"],
         &["push"],
         &["monitors", "sync"],
-        &["migrate", "plan"],
-        &["migrate", "shadow"],
         &["ssh", "up", "--hostname", "ssh.example.com"],
         &["ssh", "down"],
         &["devbox", "up", "--domain", "example.com"],

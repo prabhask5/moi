@@ -364,7 +364,6 @@ fn no_text_from_outside_makes_the_small_parsers_panic() {
             let _ = cestmoi::redact::mask_token(&text);
             let _ = cestmoi::redact::Masker::new([text.clone(), "é".to_string()]).mask(&format!("x{text}y{text}"));
             let _ = cestmoi::host::parse_rfc3339(&text);
-            let _ = cestmoi::migrate::compare::mask_numbers(&text);
         });
         if let Err(panic) = outcome {
             panic!("round {round}: {text:?} caused a panic ({panic})");

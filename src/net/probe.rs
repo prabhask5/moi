@@ -1,6 +1,6 @@
 //! A staged HTTP probe: resolve, connect, TLS, request — each stage timed and bounded, so a failure
-//! names the stage it happened in (ARCHITECTURE.md § Checks (Probe)). The legacy check got this from
-//! curl's `-w` timings; the messages are the ones it built from them.
+//! names the stage it happened in (ARCHITECTURE.md § Checks (Probe)). The messages are those
+//! one would build from curl's `-w` timings.
 
 use std::io::{self, Read};
 use std::sync::Arc;
@@ -30,7 +30,7 @@ pub enum Failure {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Probe {
     /// The HTTP status, once the head of a response arrived — also when the rest then failed, which is
-    /// how curl reports it (and what the legacy check judged by).
+    /// how curl reports it.
     pub status: Option<u16>,
     pub failure: Option<Failure>,
     /// The address that was tried, once the name resolved.

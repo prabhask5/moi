@@ -457,16 +457,16 @@ Version <version> · configuration `/etc/moi/moi.toml` (secrets in `secrets.toml
 ### Health checks (which check feeds which monitor)
 | Check | Every | Uptime Kuma monitor | Journal tag |
 |---|---|---|---|
-| resources | 5m | Server Resources | resource-check |
-| storage | 5m | Server Storage | storage-check |
-| services | 5m | Server Internal Services | service-check |
+| resources | 5m | Server Resources | moi-check-resources |
+| storage | 5m | Server Storage | moi-check-storage |
+| services | 5m | Server Internal Services | moi-check-services |
 | edge | with services | Server Internal Services |  |
 `services` runs 17 HTTP and 4 exec probes; change them in `[checks.services]`, not in scripts.
 - **Backup**: daily at `03:30` to `/mnt/storage/backups` (kept 7d, at most 20GB), off-site with restic (tag `nightly`, at most one upload per 20h, prune on Sun). Monitor: Server Backup.
 - **Self-healing rules**: `traefik-homelab`, `traefik-config-guard`, `vpn-stack`.
 - **Boot**: waits for `/mnt/storage`, then starts the stacks in `/opt/services/**`, `/opt/yams`; verifies after 4m.
 - **Firewall**: moi owns the chains INPUT, DOCKER-USER (rules in `/etc/moi/firewall/rules4.txt` and `/etc/moi/firewall/rules6.txt`) and applies them at boot; Docker owns the rest.
-- **Monitors**: Uptime Kuma at http://uptime.home (live mode). moi adopts existing monitors by name and push token and never recreates them.
+- **Monitors**: Uptime Kuma at http://uptime.home. moi adopts existing monitors by name and push token and never recreates them.
 
 ## Firewall & access control
 Active managers: none detected (raw iptables / Docker only) — the owned chains are applied by moi
@@ -747,7 +747,7 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 
 ### Secrets written into scripts
-- review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (a migrated check reads `secret:` references instead)
+- review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)
 
 ### Programs listening on the host outside Docker
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)

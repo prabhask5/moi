@@ -7,7 +7,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use cestmoi::config::{self, Action, AutoOr, Diagnostic, Loaded, MonitorMode, Paths, When};
+use cestmoi::config::{self, Action, AutoOr, Diagnostic, Loaded, Paths, When};
 use cestmoi::error::Error;
 use cestmoi::host::{FixtureHost, Host};
 
@@ -40,6 +40,50 @@ fn only(test: &str, config: &str) -> String {
     l.into_iter().next().unwrap()
 }
 
+// ------------------------------------------------------------------ keys this moi does not have
+
+#[test]
+fn a_configuration_of_0_3_10_names_each_removed_key_and_its_line() {
+    // the keys the first deployment's file had, each where it stood
+    let old = r#"[checks.resources]
+journal_tag = "resource-check"
+
+[checks.storage]
+journal_tag = "storage-check"
+
+[checks.services]
+journal_tag = "service-check"
+
+[checks.edge]
+public_urls = ["https://notes.example.com/"]
+public_log = "/var/log/service-check-public.log"
+
+[backup]
+local_dir = "/mnt/storage/backups"
+log_file = "/var/log/server-backup.log"
+
+[monitors]
+mode = "live"
+
+[migrate]
+remove = ["/opt/scripts/disk-audit.sh"]
+"#;
+    let mut found = lines(load("cfg-0-3-10", old, None));
+    found.sort();
+    let mut expected = [
+        "/etc/moi/moi.toml:2:1: checks.resources.journal_tag: unknown key",
+        "/etc/moi/moi.toml:5:1: checks.storage.journal_tag: unknown key",
+        "/etc/moi/moi.toml:8:1: checks.services.journal_tag: unknown key",
+        "/etc/moi/moi.toml:12:1: checks.edge.public_log: unknown key",
+        "/etc/moi/moi.toml:16:1: backup.log_file: unknown key",
+        "/etc/moi/moi.toml:19:1: monitors.mode: unknown key",
+        "/etc/moi/moi.toml:21:2: migrate: unknown key",
+    ]
+    .map(str::to_string);
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
 // ------------------------------------------------------------------ defaults
 
 #[test]
@@ -64,7 +108,6 @@ fn empty_config_is_valid_and_capture_only() {
     assert!(!c.backup.enabled && !c.backup.offsite.enabled && !c.backup.offsite.r2_guard.enabled);
     assert!(!c.monitors.kuma.enabled);
     assert!(!c.firewall.manage);
-    assert_eq!(c.monitors.mode, MonitorMode::Live);
     assert!(l.warnings.is_empty());
     assert_eq!(l.secrets_resolved, 0);
 }
@@ -77,7 +120,6 @@ fn a_section_is_enabled_by_being_present_and_gets_documented_defaults() {
 [checks.resources]
 [checks.storage]
 interval = "10m"
-journal_tag = "storage-check"
 [checks.services]
 enabled = false
 [backup]
@@ -93,7 +135,6 @@ url = "http://kuma.lan:3001"
     assert!(r.common.enabled);
     assert_eq!(r.common.interval.as_duration(), Duration::from_secs(300));
     assert_eq!(r.common.timeout.as_duration(), Duration::from_secs(150), "half the interval");
-    assert_eq!(r.common.journal_tag, "moi-check-resources");
     assert_eq!(r.common.monitor, None);
     assert_eq!((r.cpu_limit, r.mem_limit, r.swap_limit, r.temp_limit, r.sustain_runs), (90, 90, 80, 85, 2));
     assert_eq!(r.oom_window.as_duration(), Duration::from_secs(360));
@@ -101,7 +142,6 @@ url = "http://kuma.lan:3001"
 
     let s = &c.checks.storage;
     assert_eq!(s.common.interval.as_duration(), Duration::from_secs(600));
-    assert_eq!(s.common.journal_tag, "storage-check");
     assert_eq!(s.mounts, ["/"]);
     assert_eq!((s.disk_limit, s.inode_limit, s.nvme_wear_limit, s.allowed_bad_sectors), (85, 85, 90, 0));
     assert_eq!(s.disks, AutoOr::Auto);
@@ -134,7 +174,6 @@ fn default_interval_applies_to_checks_without_their_own() {
     assert_eq!(l.config.checks.resources.common.interval.as_duration(), Duration::from_secs(60));
     let custom = &l.config.checks.custom[0];
     assert_eq!(custom.common.interval.as_duration(), Duration::from_secs(60));
-    assert_eq!(custom.common.journal_tag, "moi-check-x");
     assert!(custom.common.enabled);
 }
 
@@ -250,10 +289,6 @@ fn out_of_range_and_relative_paths_and_bad_enums_are_errors() {
     assert_eq!(
         only("cfg-relpath", "[state]\ndir = \"var/lib/moi\"\n"),
         "/etc/moi/moi.toml:2:7: state.dir: must be an absolute path"
-    );
-    assert_eq!(
-        only("cfg-mode", "[monitors]\nmode = \"quiet\"\n"),
-        "/etc/moi/moi.toml:2:8: monitors.mode: must be \"live\" or \"shadow\""
     );
     assert_eq!(
         only("cfg-schedule", "[backup]\nlocal_dir = \"/b\"\nschedule = \"half past three\"\n"),

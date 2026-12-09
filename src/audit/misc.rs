@@ -35,7 +35,7 @@ pub(super) fn secrets(view: &View<'_>) -> Section {
         }
     }
     for item in found {
-        s.review(format!("{item} — captured and restored as it is; move it to `secrets.toml` (a migrated check reads `secret:` references instead)"));
+        s.review(format!("{item} — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)"));
     }
     s.or_nothing("none found")
 }

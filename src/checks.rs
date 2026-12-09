@@ -1,8 +1,8 @@
 //! Health checks: the engine, the built-ins and custom scripts.
 //!
 //! Spec: ARCHITECTURE.md § Checks. A check reads the machine through `host::Host` and the Docker API and
-//! returns a status and a message. The built-ins reproduce the messages of the legacy scripts byte for
-//! byte (`tests/parity/`). What a check must remember between runs — CPU counters, restart counts,
+//! returns a status and a message. The messages of the built-ins are a contract, held byte for
+//! byte by the cases in `tests/check-cases/`. What a check must remember between runs — CPU counters, restart counts,
 //! how many runs in a row a condition has held — lives in `moi.db` and is only written by recorded runs
 //! (the daemon's); a manual `moi check` reads it and leaves it alone.
 
@@ -161,12 +161,14 @@ pub trait Check: Send + Sync {
     /// The Uptime Kuma monitor it reports to, if any.
     fn monitor(&self, config: &Config) -> Option<String>;
 
-    /// `SYSLOG_IDENTIFIER` of its journal entries.
-    fn journal_tag(&self, config: &Config) -> String;
-
     /// Look at the machine. `memory` holds what the previous recorded run left and takes what this run
     /// wants remembered.
     fn run(&self, cx: &Cx, memory: &mut Memory) -> Outcome;
+}
+
+/// `SYSLOG_IDENTIFIER` of a check's journal entries.
+pub fn journal_tag(name: &str) -> String {
+    format!("moi-check-{name}")
 }
 
 /// The enabled checks, in the order they are run and listed.
@@ -267,7 +269,7 @@ pub fn run(
         (outcome, memory)
     });
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    // A check that dies still reports: the legacy scripts pushed nothing and Kuma only noticed later.
+    // A check that dies still reports: silence is only noticed when the monitor's heartbeat runs out.
     let (outcome, memory) = match finished {
         Some((Ok(outcome), memory)) => (outcome, Some(memory)),
         Some((Err(panic), _)) => {

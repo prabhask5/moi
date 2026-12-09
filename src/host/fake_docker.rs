@@ -26,7 +26,7 @@ pub(crate) struct DockerState {
 
 #[derive(Debug)]
 pub(crate) struct FakeConn {
-    /// `docker/` directories, most specific first (a parity case, then the fixture host).
+    /// `docker/` directories, most specific first (a check case, then the fixture host).
     dirs: Vec<PathBuf>,
     state: Arc<Mutex<DockerState>>,
     request: Vec<u8>,
