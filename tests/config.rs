@@ -383,9 +383,14 @@ fn heal_rules_need_exactly_one_trigger_and_one_action() {
         None,
     ));
     assert_eq!(l.len(), 2, "{l:#?}");
-    assert!(l[0].ends_with("heal[0].when: exactly one of docker_event, path_changed, failing is required"), "{l:#?}");
     assert!(
-        l[1].ends_with("heal[0].action: exactly one of network_connect, run, compose_up, restart is required"),
+        l[0].ends_with("heal[0].when: exactly one of docker_event, path_changed, failing, network_hang is required"),
+        "{l:#?}"
+    );
+    assert!(
+        l[1].ends_with(
+            "heal[0].action: exactly one of network_connect, run, compose_up, restart, reset_network is required"
+        ),
         "{l:#?}"
     );
 }

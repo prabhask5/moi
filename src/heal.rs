@@ -2,10 +2,11 @@
 //! the report it adds to the services message. The services check runs the rules it triggers itself
 //! (a container off its network, named results failing); the daemon runs the event-triggered ones.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::config::{Action, HealCheck, HealRule};
+use crate::config::{Action, HealCheck, HealRule, When};
 use crate::docker::Docker;
 use crate::host::{self, Cmd, Host};
 use crate::log::Logger;
@@ -15,6 +16,13 @@ use crate::state::StateDir;
 const HEALTH_POLL: Duration = Duration::from_secs(5);
 /// Longest a `run` action may take.
 const RUN_TIMEOUT: Duration = Duration::from_secs(120);
+/// How often a hung network card is reset before the action gives up.
+const RESETS: u32 = 3;
+/// How long a card that was reset has to send something: the link takes seconds to come up, and a
+/// server that asks for its address by DHCP a few more.
+const RESET_WAIT: Duration = Duration::from_secs(30);
+/// How far back the kernel must have said that a card hangs (it repeats it every few seconds).
+const HANG_WINDOW: Duration = Duration::from_secs(60);
 
 /// What a rule needs to act.
 #[derive(Debug, Clone)]
@@ -131,6 +139,7 @@ impl Healer {
                 Ok(out.stdout_str().into_owned())
             }
             Action::ComposeUp { compose_up: dir } => self.compose_up(dir).map(|()| String::new()),
+            Action::ResetNetwork { reset_network: interface } => self.reset_network(interface).map(|()| String::new()),
         }
     }
 
@@ -149,9 +158,43 @@ impl Healer {
         Ok(())
     }
 
-    /// Whether a rule's precondition says it must act: the container is not on the network (or gone).
-    /// A rule without a precondition always must.
+    /// Restart a network card the way pulling its cable does, until it sends again. `ethtool -r` and not
+    /// `ip link set down`: the interface stays configured, and whoever manages it sees a link that was
+    /// gone for a moment.
+    fn reset_network(&self, interface: &str) -> Result<(), String> {
+        let host = self.host.as_ref();
+        for _ in 0..RESETS {
+            let before = packets_sent(host, interface).ok_or_else(|| format!("there is no interface {interface}"))?;
+            let cmd = Cmd::new("ethtool").args(["-r", interface]).timeout(RUN_TIMEOUT);
+            let out = host.run(&cmd).map_err(|e| format!("cannot run ethtool (is it installed?): {e}"))?;
+            if !out.success() {
+                let said = out.stderr_str();
+                return Err(format!(
+                    "ethtool -r {interface} failed: {}",
+                    said.lines().last().unwrap_or("no output").trim()
+                ));
+            }
+            let mut waited = Duration::ZERO;
+            while waited < RESET_WAIT {
+                host.sleep(HEALTH_POLL);
+                waited += HEALTH_POLL;
+                // any other number: some drivers start counting again
+                if packets_sent(host, interface).is_some_and(|now| now != before) {
+                    return Ok(());
+                }
+            }
+        }
+        Err(format!("{interface} still sends nothing after {RESETS} resets"))
+    }
+
+    /// Whether a rule must act: its container is not on the network (or gone), its network card is one
+    /// the kernel says hangs. A rule without such a condition always must.
     pub fn needed(&self, rule: &HealRule) -> bool {
+        if let When::NetworkHang(interface) = &rule.when
+            && !hangs(self.host.as_ref(), interface)
+        {
+            return false;
+        }
         match &rule.check {
             Some(HealCheck::ContainerOnNetwork(want)) => {
                 on_network(&self.docker, &want.container, Some(&want.network)).is_none()
@@ -166,7 +209,10 @@ impl Healer {
         let report = self.fire(rule, why)?;
         if let Ok(db) = self.state.open_db(self.host.as_ref()) {
             let mut waiting = pending(&db);
-            waiting.push(report.clone());
+            // a fault that lasts is reported once per message, however often its rule fired
+            if !waiting.contains(&report) {
+                waiting.push(report.clone());
+            }
             let _ = db.conn().execute(
                 "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (PENDING, serde_json::to_string(&waiting).unwrap_or_default()),
@@ -199,6 +245,30 @@ pub fn pending(db: &crate::state::db::Db) -> Vec<String> {
 /// Forget the waiting reports (they went into a services message).
 pub fn clear_pending(db: &crate::state::db::Db) {
     let _ = db.conn().execute("DELETE FROM settings WHERE key = ?1", [PENDING]);
+}
+
+/// Packets an interface has sent since it came up, as its driver counts them.
+pub fn packets_sent(host: &dyn Host, interface: &str) -> Option<u64> {
+    let path = format!("/sys/class/net/{interface}/statistics/tx_packets");
+    host.read_to_string(Path::new(&path)).ok()?.trim().parse().ok()
+}
+
+/// Whether the kernel says now that this interface's card hangs.
+fn hangs(host: &dyn Host, interface: &str) -> bool {
+    let interface = interface.to_lowercase();
+    crate::checks::kernel_log_matches(host, HANG_WINDOW, |line| says_hang(line, &interface)) > 0
+}
+
+/// A line (lower-cased) in which a driver or the kernel's transmit watchdog says that this interface is
+/// stuck:
+/// - `e1000e 0000:00:1f.6 eno1: Detected Hardware Unit Hang:` (Intel's other drivers: `Detected Tx Unit Hang`)
+/// - `r8169 0000:03:00.0 enp3s0: NETDEV WATCHDOG: CPU: 2: transmit queue 0 timed out 5012 ms`
+/// - `NETDEV WATCHDOG: eno1 (e1000e): transmit queue 0 timed out` (older kernels)
+fn says_hang(line: &str, interface: &str) -> bool {
+    let by_interface = line.split_once(&format!(" {interface}: ")).is_some_and(|(_, said)| {
+        said.starts_with("netdev watchdog") || said.starts_with("detected ") && said.contains(" unit hang")
+    });
+    by_interface || line.contains(&format!("netdev watchdog: {interface} ("))
 }
 
 /// The address of a container on a network (any of its networks when none is named).

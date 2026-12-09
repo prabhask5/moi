@@ -783,6 +783,125 @@ fn a_compose_up_rule_brings_its_stack_up() {
     assert!(s.fixture.commands_run().iter().any(|c| c == "docker compose --project-directory /opt/yams up -d"));
 }
 
+const KERNEL_LOG: &str = "journalctl -k --since -1min --no-pager -q";
+/// What cestmoi's kernel said on 2026-12-08, every two seconds, until the cable was pulled.
+const HANG: &str =
+    "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: Detected Hardware Unit Hang:\n  TDH <0>\n  TDT <5>\n";
+
+fn interface(host: &dyn Host, name: &str, file: &str, value: &str) {
+    let path = format!("/sys/class/net/{name}/{file}");
+    host.create_dir_all(Path::new(&path).parent().unwrap(), 0o755).unwrap();
+    host.write(Path::new(&path), format!("{value}\n").as_bytes(), 0o644).unwrap();
+}
+
+fn sent(host: &dyn Host, packets: u64) {
+    interface(host, "eno1", "statistics/tx_packets", &packets.to_string());
+}
+
+/// cestmoi with a rule for its network card, which has sent 1000 packets when the daemon starts.
+fn with_network_rule(test: &str) -> (Server, Daemon) {
+    let s = server(test);
+    s.fixture.set_env("JOURNAL_STREAM", "8:1");
+    s.edit_config(|t| format!("{t}\n[[heal]]\nname = \"eno1-hang\"\nwhen = {{ network_hang = \"eno1\" }}\naction = {{ reset_network = \"eno1\" }}\nreport = \"[eno1 hung: reset]\"\n"));
+    sent(s.host.as_ref(), 1000);
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    (s, daemon)
+}
+
+/// Half a minute later: what the rule's job said, if it ran.
+fn half_a_minute_later(s: &Server, daemon: &mut Daemon) -> Option<String> {
+    s.fixture.advance(Duration::from_secs(30));
+    let ran = daemon.tick().unwrap();
+    ran.into_iter().find(|(name, _)| name == "heal:eno1-hang").map(|(_, outcome)| outcome.message)
+}
+
+fn resets(s: &Server) -> usize {
+    s.fixture.commands_run().iter().filter(|c| *c == "ethtool -r eno1").count()
+}
+
+#[test]
+fn a_network_card_that_hangs_is_reset_and_the_next_message_says_so() {
+    let (s, mut daemon) = with_network_rule("daemon-nic-hang");
+    s.fixture.add_command(KERNEL_LOG, 0, HANG);
+    // the second reset is the one that helps
+    let (host, tries) = (s.host.clone(), Arc::new(Mutex::new(0)));
+    s.fixture.add_command("ethtool -r eno1", 0, "");
+    s.fixture.on_command(
+        "ethtool -r eno1",
+        Arc::new(move || {
+            let mut tries = tries.lock().unwrap();
+            *tries += 1;
+            if *tries == 2 {
+                sent(host.as_ref(), 1001);
+            }
+        }),
+    );
+    assert_eq!(half_a_minute_later(&s, &mut daemon).as_deref(), Some("[eno1 hung: reset]"));
+    assert_eq!(resets(&s), 2);
+    let logged: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
+    assert!(logged.iter().any(|m| m == "heal eno1-hang: eno1 hangs: nothing sent for 30 s"), "{logged:?}");
+
+    // it sends again: left alone, and the owner hears of it once
+    for packets in 1002..1005 {
+        sent(s.host.as_ref(), packets);
+        assert_eq!(half_a_minute_later(&s, &mut daemon), None);
+    }
+    sent(s.host.as_ref(), 2000);
+    s.fixture.advance(Duration::from_secs(300));
+    let ran = daemon.tick().unwrap();
+    assert_eq!(
+        ran.iter().find(|(name, _)| name == "check:services").unwrap().1.message,
+        "Failing: [eno1 hung: reset] "
+    );
+    assert_eq!(resets(&s), 2);
+}
+
+#[test]
+fn a_network_card_is_only_reset_when_the_kernel_says_that_it_hangs() {
+    let (s, mut daemon) = with_network_rule("daemon-nic-quiet");
+    // it sends: not even the kernel log is read
+    sent(s.host.as_ref(), 1001);
+    assert_eq!(half_a_minute_later(&s, &mut daemon), None);
+    // a quiet server, and another card's trouble
+    for log in [
+        "",
+        "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: NIC Link is Up 1000 Mbps Full Duplex\n",
+        "Dec 08 21:40:11 cestmoi kernel: igb 0000:01:00.0 eno10: Detected Tx Unit Hang\n",
+        "Dec 08 21:40:11 cestmoi kernel: NETDEV WATCHDOG: eno10 (igb): transmit queue 0 timed out\n",
+    ] {
+        s.fixture.add_command(KERNEL_LOG, 0, log);
+        assert_eq!(half_a_minute_later(&s, &mut daemon).as_deref(), Some("nothing to do"), "{log}");
+    }
+    // no cable: nothing to look for
+    s.fixture.add_command(KERNEL_LOG, 0, HANG);
+    interface(s.host.as_ref(), "eno1", "carrier", "0");
+    assert_eq!(half_a_minute_later(&s, &mut daemon), None);
+    assert_eq!(resets(&s), 0);
+}
+
+#[test]
+fn a_network_card_that_stays_stuck_is_reported_once_per_message_and_tried_again() {
+    let (s, mut daemon) = with_network_rule("daemon-nic-stuck");
+    // what the kernel's own transmit watchdog says, on new and old kernels
+    for log in [
+        "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: NETDEV WATCHDOG: CPU: 2: transmit queue 0 timed out 5012 ms\n",
+        "Dec 08 21:40:11 cestmoi kernel: NETDEV WATCHDOG: eno1 (e1000e): transmit queue 0 timed out\n",
+    ] {
+        s.fixture.add_command(KERNEL_LOG, 0, log);
+        s.fixture.add_command("ethtool -r eno1", 0, "");
+        let said = half_a_minute_later(&s, &mut daemon).unwrap();
+        assert_eq!(said, "[eno1-hang: heal failed: eno1 still sends nothing after 3 resets]");
+    }
+    assert_eq!(resets(&s), 6);
+    let (_, manual) = s.moi(&["check", "services"]);
+    assert_eq!(manual.matches("eno1 still sends nothing").count(), 1, "{manual}");
+    // a driver that refuses
+    s.fixture.add_command("ethtool -r eno1", 1, "");
+    let said = half_a_minute_later(&s, &mut daemon).unwrap();
+    assert!(said.starts_with("[eno1-hang: heal failed: ethtool -r eno1 failed: "), "{said}");
+}
+
 #[test]
 fn a_changed_configuration_is_taken_at_once_and_a_broken_one_is_not() {
     let s = server("daemon-reload");

@@ -76,7 +76,7 @@ moi                        # how the server is, at a glance
 sudo moi status            # what the daemon runs and when
 ```
 
-`moi init` never overwrites a configuration that exists. What it writes is read off the machine: the disks and mounts to check, the containers Traefik routes to and the databases as probes, Traefik's routers as the public sites, the compose projects running now as what starts at boot, a rule that restarts containers sharing another container's network after it, and the firewall chains that hold rules of yours, with the live rules as moi's rules files, rule for rule, so that nothing changes when moi first applies them. Backups are a commented proposal. `moi init --dry-run` prints the file and writes nothing.
+`moi init` never overwrites a configuration that exists. What it writes is read off the machine: the disks and mounts to check, the containers Traefik routes to and the databases as probes, Traefik's routers as the public sites, the compose projects running now as what starts at boot, a rule that restarts containers sharing another container's network after it, a rule that resets the network card when it hangs, and the firewall chains that hold rules of yours, with the live rules as moi's rules files, rule for rule, so that nothing changes when moi first applies them. Backups are a commented proposal. `moi init --dry-run` prints the file and writes nothing.
 
 To rebuild a server elsewhere: `moi pull --repository <URL>` on the new machine, `moi restore --bundle <DIR> --dry-run` to see every step, then without `--dry-run`. It asks before each phase, formats a disk only after you type `FORMAT` and its name, and ends with `moi verify` and the reboot that proves the result.
 
