@@ -900,7 +900,7 @@ fn dry_run_prints_the_plan_for_cestmoi_without_credentials_or_network() {
 
     let (_, json) = s.moi(&["monitors", "sync", "--dry-run", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(37)));
+    assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(36)));
     assert_eq!(
         v["plan"][0],
         serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects a push every 691200s", "owner": "backup:drill", "kuma_id": null })
@@ -918,7 +918,7 @@ fn dry_run_prints_the_plan_for_cestmoi_without_credentials_or_network() {
         v["questions"][0],
         serde_json::json!({ "monitor": "Server Resources", "kuma_id": 1, "kind": "push", "owner": "check:resources", "why": "has the name moi's would have" })
     );
-    assert_eq!(v["questions"].as_array().unwrap().len(), 6);
+    assert_eq!(v["questions"].as_array().unwrap().len(), 8);
     assert!(!json.contains("FAKEresourcesTok01"));
 }
 

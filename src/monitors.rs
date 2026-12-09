@@ -1115,6 +1115,9 @@ pub fn keep_in_sync(
     if bindings(db)?.is_empty() {
         return idle("waiting for the first `moi monitors sync`");
     }
+    // the job every five minutes and the one after a change never work on Kuma at the same time
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let docker = Docker::new(std::sync::Arc::clone(host));
     let now = host::unix_seconds(host.now());
     match local_inventory(host.as_ref(), config, &docker) {
