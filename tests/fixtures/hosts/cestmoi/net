@@ -18,6 +18,18 @@ http 172.19.0.32:8080/api/health 200 {"success":true}
 http 172.19.0.44:9000/ 200
 http 172.19.0.14:3000/ 200
 http 172.19.0.31:61208/ 200
+# what `moi init` asks the apps it knows (src/apps.rs), each at its health address
+http 172.19.0.13:8080/healthcheck 200
+http 172.19.0.15:8080/healthcheck 200
+http home/api/healthcheck 200 up
+http 172.21.0.29:3000/api/platform/profile 200 {"id":1}
+http 172.19.0.33:3001/api/entry-page 200 {"type":"entryPage","entryPage":"dashboard"}
+http 172.19.0.34:8080/api?mode=version 200 {"version":"4.5.5"}
+http 172.19.0.37:8989/ping 200 {"status":"OK"}
+http 172.19.0.38:7878/ping 200 {"status":"OK"}
+http 172.19.0.39:9696/ping 200 {"status":"OK"}
+http 172.19.0.40:6767/api/system/ping 200 {"status": "OK"}
+http 172.19.0.44:9000/api/system/status 200 {"Version":"2.33.4"}
 # AdGuard runs on the host network
 http 127.0.0.1:8085/ 200
 

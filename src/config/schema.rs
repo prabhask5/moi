@@ -580,6 +580,10 @@ pub struct HttpCheck {
     pub target: String,
     /// `port/path`.
     pub path: String,
+    /// The `Host` header sent, for an app that answers under certain names only; the address and port
+    /// asked when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     pub api_key: Option<Secret>,
     /// Text in the response body that means trouble.
     pub trouble: Option<String>,
@@ -610,6 +614,7 @@ impl ServicesCheck {
                 name: h.string_req(cx, "name"),
                 target: h.string_req(cx, "target"),
                 path: h.string_req(cx, "path"),
+                host: h.string_opt(cx, "host"),
                 api_key: h.secret(cx, "api_key", true),
                 trouble: h.string_opt(cx, "trouble"),
             };
