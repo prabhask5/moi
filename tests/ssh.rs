@@ -222,6 +222,21 @@ fn a_dry_run_on_a_fresh_account_says_everything_and_changes_nothing() {
     assert!(out.contains("  STOP    access       moi does not know yet whose email address may sign in"), "{out}");
     assert!(s.api.changes().is_empty() && s.fixture.asked().is_empty());
     assert!(!s.host.exists(Path::new(tunnel::UNIT)));
+    // what is not a host name is refused before Cloudflare is asked anything
+    let asked = s.api.state().requests.len();
+    for name in ["bad name", "localhost", "https://ssh.example.com/", "ssh..example.com"] {
+        let (code, out) = s.moi(&["ssh", "up", "--hostname", name, "--dry-run"]);
+        assert_eq!(
+            (code, out),
+            (2, format!("`{name}` is not a host name: give one in your zone, like ssh.example.com"))
+        );
+    }
+    assert_eq!(s.api.state().requests.len(), asked);
+    // without a token there is no name yet, and the plan says so
+    s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
+    let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.starts_with("moi ssh up — the name is not known yet (Cloudflare Tunnel, behind Cloudflare Access)\n  STOP    token        `moi ssh up` needs a Cloudflare API token."), "{out}");
 }
 
 #[test]

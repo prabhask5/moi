@@ -215,6 +215,10 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
     let server = cx.server();
     let mut pieces = Pieces::load(cx.db);
     let name = hostname.map(str::to_string).or_else(|| config.ssh.hostname.clone());
+    let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if let Some(name) = name.as_deref().filter(|n| !n.contains('.') || !n.split('.').all(label)) {
+        return Err(Error::Usage(format!("`{name}` is not a host name: give one in your zone, like ssh.example.com")));
+    }
     let domain = name.clone().or_else(|| config.cloudflare.domain.clone());
     let mut plan = Plan::new(settings_for(host.as_ref(), config, name.clone().unwrap_or_default()));
 
@@ -1762,7 +1766,8 @@ pub fn render_status(status: &Status) -> String {
 
 /// The plan as people read it.
 pub fn render(plan: &Plan) -> String {
-    let mut out = format!("moi ssh up — {} (Cloudflare Tunnel, behind Cloudflare Access)\n", plan.settings.hostname);
+    let name = if plan.settings.hostname.is_empty() { "the name is not known yet" } else { &plan.settings.hostname };
+    let mut out = format!("moi ssh up — {name} (Cloudflare Tunnel, behind Cloudflare Access)\n");
     for step in &plan.steps {
         let mark = match step.action {
             Action::Ok => "ok    ",
