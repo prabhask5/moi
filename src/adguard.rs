@@ -315,7 +315,10 @@ fn web_inside(host: &dyn Host, container: &Value) -> std::result::Result<(String
         Ok(text) => {
             let doc = crate::yaml::parse(&text);
             let new = doc["http"]["address"].as_str().and_then(split_address);
-            let old = doc["bind_port"].as_u64().and_then(|p| u16::try_from(p).ok());
+            // moi's reader gives a number as it is written
+            let old = &doc["bind_port"];
+            let old = old.as_u64().map(|p| p.to_string()).or_else(|| old.as_str().map(str::to_string));
+            let old = old.and_then(|p| p.parse::<u16>().ok());
             new.or_else(|| Some((doc["bind_host"].as_str().unwrap_or_default().to_string(), old?)))
                 .ok_or_else(|| format!("{} does not say where the web page listens", file.display()))
         }
