@@ -684,7 +684,7 @@ pub struct EdgeCheck {
     pub entrypoints: Vec<String>,
     /// With `public_urls = "traefik"`: the path probed on a host instead of `/`.
     pub paths: BTreeMap<String, String>,
-    /// With `public_urls = "traefik"`: hosts left out.
+    /// With `public_urls = "traefik"`: hosts left out, public and `.home` ones.
     pub exclude: Vec<String>,
     /// With `public_urls = "traefik"`: URLs probed as well, served outside Traefik (a Cloudflare
     /// page, a tunnel straight to a container, another host).

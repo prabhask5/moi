@@ -105,7 +105,7 @@ Every key with its default and what it does is in [examples/moi.toml](examples/m
 
 **How do I remove it?** `sudo moi uninstall` stops the service and removes what moi wrote outside its own directories, then asks whether its history and archive in `/var/lib/moi` go too: type the server's name to delete them, Enter keeps them, and without a terminal they are kept. Monitors in Kuma, firewall rules in the kernel and backups in their repository are left as they are.
 
-**Do I have to list my public sites?** Not with Traefik: `public_urls = "traefik"` under `[checks.edge]` makes the edge check read Traefik's routers (its file provider and Docker labels) on every run and probe each public host. An app scaled to zero, or whose containers are stopped, is skipped and named as paused, and checked again once it runs. `paths` sets the path probed on a host whose `/` does not answer 2xx/3xx, `exclude` leaves hosts out, and `also` adds sites served outside Traefik.
+**Do I have to list my public sites?** Not with Traefik: `public_urls = "traefik"` under `[checks.edge]` makes the edge check read Traefik's routers (its file provider and Docker labels) on every run and probe each public host. A `.home` name is tested through the proxy on the server itself, without DNS. An app scaled to zero, or whose containers are stopped, is skipped and named as paused, and checked again once it runs. `paths` sets the path probed on a host whose `/` does not answer 2xx/3xx, `exclude` leaves hosts out, and `also` adds sites served outside Traefik.
 
 **Which systems?** Linux with systemd, x86_64 and aarch64. The binary is static.
 
