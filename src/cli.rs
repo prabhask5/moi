@@ -1833,9 +1833,12 @@ fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     if cli.json {
         let mut doc = parts::json(host.as_ref(), &system, &findings);
         doc["ok"] = json!(true);
-        doc["selinux"] = json!({ "mode": crate::selinux::mode(host.as_ref()), "denials": crate::selinux::denials(host.as_ref()) });
+        doc["selinux"] =
+            json!({ "mode": crate::selinux::mode(host.as_ref()), "denials": crate::selinux::denials(host.as_ref()) });
         doc["firewall"] = match &config {
-            Some(config) => json!(crate::firewall::ports::look(&host, config, &StateDir::new(PathBuf::from(&config.state.dir)))),
+            Some(config) => {
+                json!(crate::firewall::ports::look(&host, config, &StateDir::new(PathBuf::from(&config.state.dir))))
+            }
             None => json!({ "in_charge": crate::firewall::ports::in_charge(host.as_ref(), None) }),
         };
         print_json(out, &doc);
@@ -1899,7 +1902,13 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
                 &json!({ "ok": true, "in_charge": door.name(), "changed": change.changed, "in_force": in_force, "what": change.summary }),
             );
         } else {
-            let _ = writeln!(out, "{}: {}{}", door.name(), change.summary, if change.changed { "" } else { " (nothing changed)" });
+            let _ = writeln!(
+                out,
+                "{}: {}{}",
+                door.name(),
+                change.summary,
+                if change.changed { "" } else { " (nothing changed)" }
+            );
             let _ = writeln!(out, "{} is {}", wanted.what(), if in_force { "let in" } else { "not let in" });
         }
         return Ok(());

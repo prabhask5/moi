@@ -74,7 +74,8 @@ fn interface_of(host: &dyn Host, network: &str) -> Option<String> {
     lines(host, "ip", &["-o", "-4", "addr", "show"]).iter().find_map(|line| {
         // `5: br-abc    inet 172.18.0.1/16 brd 172.18.255.255 scope global br-abc`
         let words: Vec<&str> = line.split_whitespace().collect();
-        let (address, bits) = words.iter().position(|w| *w == "inet").and_then(|i| words.get(i + 1))?.split_once('/')?;
+        let (address, bits) =
+            words.iter().position(|w| *w == "inet").and_then(|i| words.get(i + 1))?.split_once('/')?;
         let bits: u32 = bits.parse().ok().filter(|bits| *bits <= 32)?;
         let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
         (v4(address)? & mask == base & mask).then(|| words.get(1).map(|name| name.trim_end_matches(':').to_string()))?
@@ -96,7 +97,8 @@ fn item(port: &Port) -> (&'static str, String) {
     if port.from.is_none() && port.to.is_none() {
         return ("port", port.short());
     }
-    let family = if port.from.as_deref().or(port.to.as_deref()).is_some_and(|a| a.contains(':')) { "ipv6" } else { "ipv4" };
+    let family =
+        if port.from.as_deref().or(port.to.as_deref()).is_some_and(|a| a.contains(':')) { "ipv6" } else { "ipv4" };
     let mut rule = format!("rule family=\"{family}\"");
     if let Some(from) = &port.from {
         rule.push_str(&format!(" source address=\"{from}\""));

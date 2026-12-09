@@ -14,11 +14,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use crate::firewall::file::DEVBOX;
+use crate::firewall::ports::{Port, Ports, Proto};
 use devbox_core::commands::{self, Failed, Front, Shown, UpExtras, UpFlags};
 pub use devbox_core::commands::{Done, Keys, Ntfy};
 use devbox_core::firewall::{self as dfw, Change, Manager, Rule};
-use crate::firewall::file::DEVBOX;
-use crate::firewall::ports::{Port, Ports, Proto};
 use devbox_core::render;
 use devbox_core::setup::{self, DownOptions, Paths, StatusOptions, UpOptions, Yes};
 use devbox_core::system::{self as dsys, System};
@@ -234,7 +234,12 @@ impl System for DevboxHost<'_> {
 fn ports_of(rule: &Rule) -> Vec<Port> {
     rule.allow
         .iter()
-        .map(|allow| Port { port: allow.port, proto: Proto::Tcp, from: allow.source.clone(), to: allow.address.clone() })
+        .map(|allow| Port {
+            port: allow.port,
+            proto: Proto::Tcp,
+            from: allow.source.clone(),
+            to: allow.address.clone(),
+        })
         .collect()
 }
 
@@ -447,7 +452,7 @@ impl Cx<'_> {
 
     fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
         use crate::firewall::ports::{self, Charge};
-        match ports::in_charge(self.host.as_ref(), Some(&self.config)) {
+        match ports::in_charge(self.host.as_ref(), Some(self.config)) {
             Charge::Nobody => {
                 return Err(Error::Usage(
                     "moi does not manage this server's firewall (firewall.manage is off), and neither firewalld nor ufw runs, so it cannot place devbox's rules.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <ufw|nftables|none>`".to_string(),
@@ -461,7 +466,7 @@ impl Cx<'_> {
             }
             _ => {}
         }
-        Ok(Arc::new(MoiFirewall { ports: ports::ports(self.host, &self.config, &self.state, true)? }))
+        Ok(Arc::new(MoiFirewall { ports: ports::ports(self.host, self.config, self.state, true)? }))
     }
 }
 

@@ -238,6 +238,16 @@ pub fn survey(host: &dyn Host, system: &System, config: Option<&Config>) -> Vec<
             let install = if state == State::Missing { install } else { Vec::new() };
             // a firewall of the system's own that runs is the one in charge: moi uses it where it is,
             // and its own rules (and iptables) are not needed
+            if part.key == "docker" && super::docker_is_podman(host) {
+                return Finding {
+                    key: part.key,
+                    title: part.title,
+                    state: State::NotHere,
+                    why: Some(format!("{} ({})", super::PODMAN_DOCKER, names::not_installed(system, Tool::Docker))),
+                    in_use,
+                    install: Vec::new(),
+                };
+            }
             if part.key == "firewall" {
                 let charge = crate::firewall::ports::in_charge(host, config);
                 if charge.theirs() {
@@ -303,6 +313,12 @@ pub fn install_commands(host: &dyn Host, system: &System, tools: &[Tool]) -> Vec
     if !first.is_empty() {
         out.push(manager.install(&first));
     }
+    // a repository of the tool's own makers, fetched with curl (installed first where it is missing)
+    let repos: Vec<names::Repo> = cells.iter().filter_map(|cell| cell.repo).collect();
+    if !repos.is_empty() && !has(host, "curl") {
+        out.push(manager.install(&["curl"]));
+    }
+    out.extend(repos.iter().map(names::Repo::fetch));
     out.push(manager.install(&packages));
     out
 }
@@ -317,6 +333,7 @@ pub fn json(host: &dyn Host, system: &System, findings: &[Finding]) -> serde_jso
                 json!({
                     "packages": cell.packages,
                     "first": cell.first,
+                    "repo": cell.repo,
                     "installed": has(host, tool.program()),
                     "install": lines(install_commands(host, system, &[*tool])),
                 })

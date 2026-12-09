@@ -46,6 +46,8 @@ SUDO=""
 if [ "$(id -u)" -ne 0 ] && ! { mkdir -p "$PREFIX/bin" 2>/dev/null && [ -w "$PREFIX/bin" ]; }; then SUDO=sudo; fi
 $SUDO install -d "$PREFIX/bin"
 $SUDO install -m 755 "$TMP/$NAME/moi" "$PREFIX/bin/moi"
+# SELinux: the label of the place, or systemd may not start what was copied there
+if command -v restorecon >/dev/null 2>&1; then $SUDO restorecon "$PREFIX/bin/moi" 2>/dev/null || true; fi
 echo "installed $PREFIX/bin/moi ($("$PREFIX/bin/moi" --version))"
 # off-site backups need restic: offered, never installed unasked
 if ! command -v restic >/dev/null 2>&1; then

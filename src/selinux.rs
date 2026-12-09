@@ -120,7 +120,9 @@ impl Denial {
     pub fn line(&self) -> String {
         format!(
             "{} {} for {} on {} ({} → {}){}",
-            crate::host::format_rfc3339(std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(self.at).unwrap_or(0))),
+            crate::host::format_rfc3339(
+                std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(self.at).unwrap_or(0))
+            ),
             self.what,
             self.by,
             self.on,
@@ -150,9 +152,7 @@ fn denial(line: &str, fallback: i64) -> Option<Denial> {
     let by = field("comm").unwrap_or_default();
     let on = field("path").or_else(|| field("name")).unwrap_or_else(|| field("tclass").unwrap_or_default());
     let exe = field("exe").unwrap_or_default();
-    let concerns = |text: &str| {
-        text.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| CONCERNS.contains(&part))
-    };
+    let concerns = |text: &str| text.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| CONCERNS.contains(&part));
     if !(concerns(&by) || concerns(&on) || concerns(&exe)) {
         return None;
     }
@@ -162,7 +162,8 @@ fn denial(line: &str, fallback: i64) -> Option<Denial> {
         .and_then(|(_, stamp)| stamp.split(['.', ':']).next()?.parse().ok())
         .unwrap_or(fallback);
     // only the type says what a label allows; the rest of it is the same on every line
-    let kind = |context: Option<String>| context.and_then(|c| c.split(':').nth(2).map(str::to_string)).unwrap_or_default();
+    let kind =
+        |context: Option<String>| context.and_then(|c| c.split(':').nth(2).map(str::to_string)).unwrap_or_default();
     Some(Denial {
         at,
         what: what.trim().to_string(),
@@ -200,7 +201,8 @@ pub fn denials(host: &dyn Host) -> Vec<Denial> {
             String::from_utf8_lossy(&text).into_owned()
         }
         Err(_) => {
-            let cmd = Cmd::new("journalctl").args(["-k", "--since", "-24h", "-o", "short-unix", "--no-pager", "-g", "avc:"]);
+            let cmd =
+                Cmd::new("journalctl").args(["-k", "--since", "-24h", "-o", "short-unix", "--no-pager", "-g", "avc:"]);
             host.run(&cmd.timeout(Duration::from_secs(20))).map(|out| out.stdout_str().into_owned()).unwrap_or_default()
         }
     };
@@ -223,7 +225,8 @@ pub fn report(host: &dyn Host) -> String {
         Mode::Enforcing => "enforcing",
         Mode::Permissive => "permissive (denials are logged, not enforced)",
     };
-    let mut text = format!("\nSELinux: {state}. What moi writes outside its own directories gets the label of its place.\n");
+    let mut text =
+        format!("\nSELinux: {state}. What moi writes outside its own directories gets the label of its place.\n");
     let denials = denials(host);
     if denials.is_empty() {
         text.push_str("No denial in the last 24 hours concerns moi.\n");

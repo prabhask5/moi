@@ -12,8 +12,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::{label, rooted};
 use super::{Cmd, CmdOutput, Conn, FsUsage, Host, Metadata};
+use super::{label, rooted};
 
 const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
 

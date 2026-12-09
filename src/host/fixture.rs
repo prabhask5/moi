@@ -744,7 +744,8 @@ impl Host for FixtureHost {
         while !existing.as_os_str().is_empty() && !roots.iter().any(|root| root.join(existing).is_dir()) {
             existing = existing.parent().unwrap_or(Path::new(""));
         }
-        let made = if super::label::wanted(self, &self.own, path) { super::label::first_missing(self, path) } else { None };
+        let made =
+            if super::label::wanted(self, &self.own, path) { super::label::first_missing(self, path) } else { None };
         fs::create_dir_all(overlay.join(existing))?;
         rooted::create_dir_all(&overlay.join(relative), mode)?;
         if let Some(made) = made {

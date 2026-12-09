@@ -173,6 +173,91 @@ fn version_is(version: &str, tested: &str) -> bool {
     version.strip_prefix(tested).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
+/// A system as an os-release file describes it: enough to tell whether two machines run the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub family: Option<Family>,
+}
+
+/// What an os-release file says (the old server's, kept in its snapshot).
+pub fn release_of(text: &str) -> Release {
+    let os = os_release(text);
+    let field = |key: &str| os.get(key).cloned().unwrap_or_default();
+    let id = field("ID").to_lowercase();
+    let by_word =
+        |word: &str| LIKE.iter().find(|(like, _)| *like == word || word.starts_with(&format!("{like}-"))).map(|l| l.1);
+    let family = TESTED
+        .iter()
+        .find(|(tested, _, _)| *tested == id)
+        .map(|(_, _, family)| *family)
+        .or_else(|| by_word(&id))
+        .or_else(|| field("ID_LIKE").split_whitespace().find_map(|word| by_word(&word.to_lowercase())));
+    let name = match field("PRETTY_NAME") {
+        pretty if pretty.is_empty() => format!("{} {}", field("NAME"), field("VERSION_ID")).trim().to_string(),
+        pretty => pretty,
+    };
+    Release { id, name, version: field("VERSION_ID"), family }
+}
+
+impl Release {
+    /// The part of the version that a rebuild must share for the old package list to fit: the major
+    /// version, and for Ubuntu the whole of it (24.04 and 24.10 are two releases). A rolling system
+    /// has none.
+    pub fn major(&self) -> &str {
+        if self.id == "ubuntu" { &self.version } else { self.version.split('.').next().unwrap_or_default() }
+    }
+}
+
+/// How a rebuilt machine's system differs from the old server's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Crossing {
+    /// Another family: another package manager, other names, other places.
+    Family,
+    /// The same family, another distribution or another major version of it.
+    Version,
+}
+
+/// A service whose unit is named differently between systems.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    Ssh,
+    Cron,
+}
+
+impl Service {
+    /// Every name the service's unit has on the systems moi knows.
+    pub fn units(self) -> &'static [&'static str] {
+        match self {
+            Service::Ssh => &["ssh.service", "sshd.service"],
+            Service::Cron => &["cron.service", "crond.service", "cronie.service"],
+        }
+    }
+
+    /// The service a unit name belongs to, if it is one of those that differ.
+    pub fn of(unit: &str) -> Option<Self> {
+        [Service::Ssh, Service::Cron].into_iter().find(|service| service.units().contains(&unit))
+    }
+}
+
+/// The group whose members may become root: `sudo` on Debian and Ubuntu, `wheel` everywhere else.
+pub const ADMIN_GROUPS: [&str; 2] = ["sudo", "wheel"];
+
+/// Whether the `docker` program here is Podman's stand-in (the package `podman-docker` on Red Hat
+/// systems: a script that runs `podman`). moi talks to Docker's engine and needs Docker itself.
+pub fn docker_is_podman(host: &dyn Host) -> bool {
+    PROGRAM_DIRS.iter().map(|dir| Path::new(dir).join("docker")).find(|path| host.exists(path)).is_some_and(|path| {
+        host.read_link(&path).is_ok_and(|target| target.to_string_lossy().contains("podman"))
+            || host.metadata(&path).is_ok_and(|meta| meta.size < 4096)
+                && host.read_to_string(&path).is_ok_and(|text| text.starts_with("#!") && text.contains("podman"))
+    })
+}
+
+/// What to say where the `docker` that is there is Podman's.
+pub const PODMAN_DOCKER: &str = "the `docker` program here is Podman's stand-in (package podman-docker), and moi needs Docker itself: its engine, its socket and its networks. Remove podman-docker, then install Docker";
+
 /// Look at the machine.
 pub fn detect(host: &dyn Host) -> System {
     let text = ["/etc/os-release", "/usr/lib/os-release"]
@@ -306,6 +391,38 @@ impl System {
                     .to_string(),
             ),
         }
+    }
+
+    /// This system as a [`Release`].
+    pub fn release(&self) -> Release {
+        Release { id: self.id.clone(), name: self.name.clone(), version: self.version.clone(), family: self.family }
+    }
+
+    /// Whether rebuilding `old` here crosses into another system. `None`: the same family and major
+    /// version, where the old server's repositories, packages and held versions fit.
+    pub fn crossing(&self, old: &Release) -> Option<Crossing> {
+        let here = self.release();
+        if old.id.is_empty() || self.id.is_empty() {
+            return None;
+        }
+        if old.family != here.family {
+            Some(Crossing::Family)
+        } else if old.id != here.id || old.major() != here.major() {
+            Some(Crossing::Version)
+        } else {
+            None
+        }
+    }
+
+    /// The unit a service has here: the first of its names that this machine's systemd knows.
+    pub fn unit(&self, host: &dyn Host, service: Service) -> Option<&'static str> {
+        const DIRS: [&str; 3] = ["/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"];
+        service.units().iter().copied().find(|unit| DIRS.iter().any(|dir| host.exists(&Path::new(dir).join(unit))))
+    }
+
+    /// The group whose members may become root here.
+    pub fn admin_group(&self) -> &'static str {
+        if self.family == Some(Family::Debian) { "sudo" } else { "wheel" }
     }
 
     /// The first line of `moi doctor`: `Fedora Linux 45, x86_64. Tested with moi.`

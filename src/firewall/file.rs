@@ -119,7 +119,12 @@ impl std::fmt::Debug for RulesFile {
 
 impl RulesFile {
     /// Refuses when the rules could not take effect: ports to the host are `INPUT` rules.
-    pub fn new(host: Arc<dyn Host>, config: &Config, state: StateDir, apply: bool) -> Result<Self, crate::error::Error> {
+    pub fn new(
+        host: Arc<dyn Host>,
+        config: &Config,
+        state: StateDir,
+        apply: bool,
+    ) -> Result<Self, crate::error::Error> {
         if !config.firewall.chains.iter().any(|chain| chain == "INPUT") {
             return Err(crate::error::Error::Usage(format!(
                 "a port to this server is a rule in the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}",

@@ -23,6 +23,39 @@ const NEVER: [&str; 5] = [
     "/etc/pacman.d/gnupg",
 ];
 
+/// NetworkManager's connection files: never copied as they are.
+const CONNECTIONS: &str = "/etc/NetworkManager/system-connections";
+
+/// A NetworkManager connection file without its secrets: the value of every key that holds a
+/// password or a key (`psk`, `password`, `wep-key0`, `private-key`, `pin`, …), and of every key in a
+/// section of secrets (`[vpn-secrets]`), is masked.
+pub fn masked_connection(text: &str) -> String {
+    const SECRET: [&str; 6] = ["psk", "password", "secret", "wep-key", "private-key", "pin"];
+    let mut secrets_section = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            secrets_section = trimmed.trim_end_matches(']').ends_with("-secrets");
+        }
+        match line.split_once('=') {
+            Some((key, value))
+                if !trimmed.starts_with('#')
+                    && !value.is_empty()
+                    && !key.trim().ends_with("-flags")
+                    && (secrets_section || SECRET.iter().any(|word| key.trim().to_lowercase().contains(word))) =>
+            {
+                out.push_str(&format!("{key}=<masked by moi>\n"));
+            }
+            _ => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
 impl Collector for Etc {
     fn name(&self) -> &'static str {
         "etc"
@@ -32,9 +65,17 @@ impl Collector for Etc {
         let mut skip_paths = cx.config.capture.etc_exclude.clone();
         skip_paths.extend(GENERATED.iter().map(ToString::to_string));
         skip_paths.extend(NEVER.iter().map(ToString::to_string));
+        skip_paths.push(CONNECTIONS.to_string());
         let walk = Walk { prune_names: vec![".git".to_string()], skip_paths, ..Walk::default() };
         let mut out = Output::default();
         out.grab_all(walk_files(cx.host.as_ref(), Path::new("/etc"), &walk));
+        // NetworkManager's connections hold Wi-Fi and VPN passwords: kept for reading, without them
+        let host = cx.host.as_ref();
+        for name in host.read_dir(Path::new(CONNECTIONS)).unwrap_or_default() {
+            if let Ok(text) = host.read_to_string(&Path::new(CONNECTIONS).join(&name)) {
+                out.stable(&format!("files{CONNECTIONS}/{name}"), masked_connection(&text));
+            }
+        }
         Ok(out)
     }
 }

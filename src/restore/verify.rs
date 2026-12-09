@@ -335,7 +335,13 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
     );
     if let Some(running) = &running {
         let now: BTreeSet<&str> = running.lines().filter_map(|l| l.split_whitespace().next()).collect();
-        let missing = expect.units.iter().filter(|u| !now.contains(u.as_str())).cloned().collect();
+        // a service whose unit has another name on this system (ssh and sshd, cron and crond) runs
+        // when any of its names does
+        let runs = |unit: &str| {
+            now.contains(unit)
+                || crate::system::Service::of(unit).is_some_and(|s| s.units().iter().any(|name| now.contains(name)))
+        };
+        let missing = expect.units.iter().filter(|u| !runs(u.as_str())).cloned().collect();
         items.extend(all_present(
             "services running",
             expect.units.len(),
@@ -363,9 +369,7 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
         .cron
         .iter()
         .filter(|entry| match entry.strip_prefix("crontab of ") {
-            Some(user) => {
-                !["/var/spool/cron/crontabs", "/var/spool/cron"].iter().any(|dir| h.exists(&Path::new(dir).join(user)))
-            }
+            Some(user) => !crate::snapshot::cron::CRONTABS.iter().any(|dir| h.exists(&Path::new(dir).join(user))),
             None => !h.exists(Path::new(entry)),
         })
         .cloned()

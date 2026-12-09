@@ -2,7 +2,7 @@
 //! with their databases first, swarm services, Incus — and then moi itself, the firewall, the
 //! monitors and the final verification.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,12 +28,17 @@ pub(super) fn docker_engine(run: &mut Run<'_>) {
     let had_docker = !run.snapshot_file("docker/version").trim().is_empty();
     if !had_docker {
         run.info("the old server had no Docker");
+    } else if crate::system::docker_is_podman(run.host.as_ref()) {
+        run.warn(&format!("{}, then run `moi restore --from docker-engine` again", crate::system::PODMAN_DOCKER));
+        return;
     } else if !run.have("docker") {
         // what the old server used: Docker's own packages (their repository came back in the packages
         // phase), the compose package it had, or what this system calls them
         let manager = run.system.family.map_or("", crate::system::Family::manager);
         let manual = run.snapshot_lines(&format!("packages/{manager}-manual.txt"));
         let had = |name: &str| manual.iter().any(|p| p == name);
+        // on another system than the old server's its package names do not fit: this system's own
+        let had = |name: &str| run.crossing.is_none() && had(name);
         if had("docker-ce") {
             run.install(&[
                 "docker-ce",
@@ -131,7 +136,10 @@ pub(super) fn data(run: &mut Run<'_>) {
         run.say(&format!("    [dry-run] restic restore {snapshot} --target /"));
     } else {
         match restic.run(&["restore", &snapshot, "--target", "/"], None) {
-            Ok(out) if out.status == 0 => run.ok("data restored"),
+            Ok(out) if out.status == 0 => {
+                run.ok("data restored");
+                relabel(run, &config.backup.paths);
+            }
             Ok(out) => run.warn(&format!(
                 "restic restore ended with status {}: {}",
                 out.status,
@@ -144,6 +152,65 @@ pub(super) fn data(run: &mut Run<'_>) {
     for path in &config.data.fungible {
         if !run.host.exists(Path::new(path)) {
             run.act(&["mkdir", "-p", path]);
+        }
+    }
+}
+
+/// SELinux: restic puts a file's label back as the old server had it, which is right between two
+/// machines with the same policy and nothing where the old server had no SELinux. What came back is
+/// given the labels this machine's policy has for its paths; a label the policy calls customizable
+/// (a container's volume) stays. Only what the backup brought back is touched.
+fn relabel(run: &mut Run<'_>, paths: &[String]) {
+    run.brought_back = paths.iter().map(PathBuf::from).collect();
+    if crate::selinux::mode(run.host.as_ref()).is_none() {
+        return;
+    }
+    let mut done = 0;
+    for path in paths {
+        if !run.host.exists(Path::new(path)) {
+            continue;
+        }
+        match crate::selinux::relabel(run.host.as_ref(), Path::new(path)) {
+            Ok(()) => done += 1,
+            Err(why) => run.warn(&format!("SELinux labels of {path} were not put right: {why} (restorecon -R {path})")),
+        }
+    }
+    run.ok(&format!("SELinux labels put right on {done} restored paths (restorecon; containers' own labels kept)"));
+}
+
+/// Where Docker confines containers with SELinux, a container reads a directory of the host only
+/// when it is labelled for containers. The old server's compose files say so themselves (`:z`) when
+/// it ran SELinux; coming from a system without it, they do not. The directories that the backup
+/// brought back and that a container had mounted are labelled here: they are moi's to label, since
+/// this rebuild made them. Nothing else is, and never a system directory, a home or a disk.
+fn label_volumes(run: &mut Run<'_>, containers: &[Value]) {
+    if run.dry() || crate::selinux::mode(run.host.as_ref()).is_none() {
+        return;
+    }
+    let confined = run
+        .look(&["docker", "info", "--format", "{{json .SecurityOptions}}"])
+        .and_then(|out| serde_json::from_slice::<Vec<String>>(&out.stdout).ok())
+        .is_some_and(|options| crate::selinux::docker_confines(&options));
+    if !confined {
+        return;
+    }
+    let mut made = run.brought_back.clone();
+    made.extend(run.old.iter().flat_map(|old| old.config.backup.paths.iter().map(PathBuf::from)));
+    let mut sources: Vec<String> = containers
+        .iter()
+        .flat_map(|c| c["mounts"].as_array().into_iter().flatten())
+        .filter(|m| text(&m["type"]) == "bind")
+        .map(|m| text(&m["source"]).to_string())
+        .filter(|source| made.iter().any(|made| Path::new(source).starts_with(made)))
+        .collect();
+    sources.sort();
+    sources.dedup();
+    for source in sources {
+        match crate::selinux::label_volume(run.host.as_ref(), Path::new(&source), &made) {
+            Ok(true) => run.info(&format!("{source}: labelled for containers (container_file_t)")),
+            Ok(false) => {}
+            // a single file (a socket, a configuration file) or a place moi does not relabel
+            Err(why) => run.info(&format!("not labelled for containers: {why}")),
         }
     }
 }
@@ -358,6 +425,7 @@ pub(super) fn docker(run: &mut Run<'_>) {
         return;
     }
     let containers = parsed(run, "docker/containers.json");
+    label_volumes(run, &containers);
     let existing_networks: Vec<String> =
         docker.networks().unwrap_or_default().iter().map(|n| text(&n["Name"]).to_string()).collect();
     let network_spec = |n: &Value| {
@@ -898,8 +966,38 @@ pub(super) fn firewall(run: &mut Run<'_>) {
         run.warn("moi's configuration is not in place (run the moi phase first): the firewall was not touched");
         return;
     };
+    // a firewall of this system's own that runs is in charge here: moi's rules file is not applied
+    // next to it, and no port is opened that nobody asked for
+    let charge = crate::firewall::ports::in_charge(run.host.as_ref(), Some(&loaded.config));
+    if charge.theirs() {
+        run.info(&format!(
+            "{} runs on this machine and is in charge of its firewall: moi applies no rules of its own here, and closes nothing",
+            charge.name()
+        ));
+        if loaded.config.firewall.manage {
+            let text = run.host.read_to_string(Path::new(&loaded.config.firewall.rules_v4)).unwrap_or_default();
+            let mut let_in: Vec<String> = Vec::new();
+            for line in text.lines().filter(|l| l.starts_with("-A INPUT ") && l.trim_end().ends_with("-j ACCEPT")) {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                let after = |flag: &str| words.iter().position(|w| *w == flag).and_then(|i| words.get(i + 1)).copied();
+                if let (Some(port), Some(proto)) = (after("--dport"), after("-p")) {
+                    let from = after("-s").map(|net| format!(" --from {net}")).unwrap_or_default();
+                    let_in.push(format!("{port}/{proto}{from}"));
+                }
+            }
+            let_in.dedup();
+            if !let_in.is_empty() {
+                run.warn(&format!(
+                    "the old server's rules let these ports in, and {} decides here: open the ones this server still needs with `moi firewall open <port>` ({}). Then set firewall.manage = false in moi.toml",
+                    charge.name(),
+                    let_in.join(", ")
+                ));
+            }
+        }
+        return;
+    }
     if !loaded.config.firewall.manage {
-        run.info("the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (ufw, nftables, iptables-persistent) by hand after checking the interface names");
+        run.info("the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (firewalld, ufw, nftables, iptables-persistent) by hand after checking the interface names");
         return;
     }
     run.info(&format!("managed chains: {}", loaded.config.firewall.chains.join(", ")));
