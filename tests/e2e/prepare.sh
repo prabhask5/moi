@@ -25,9 +25,9 @@ esac
 # what the test itself uses, and what every server has: sshd, and a way to copy files to it
 case $manager in
   apt) native openssh-server openssh-client rsync curl python3 ;;
-  dnf) native openssh-server openssh-clients rsync curl python3 ;;
-  pacman) native openssh rsync curl python ;;
-  zypper) native openssh rsync curl python3 ;;
+  dnf) native openssh-server openssh-clients rsync curl python3 tar ;;
+  pacman) native openssh rsync curl python tar ;;
+  zypper) native openssh rsync curl python3 tar ;;
 esac
 
 case "$ID" in
