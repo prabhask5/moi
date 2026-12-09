@@ -79,6 +79,24 @@ run = [
   "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi",
 ]
 
+# moi on the real systems it is tested on, each in a container of its image: the names table
+# installs, and moi's answers are the package manager's own. ARCHITECTURE.md § The system.
+[[stage]]
+name = "systems"
+on = ["nightly"]
+paths = ["tests/e2e/systems-test.sh", "Cargo.toml", "src/system.rs", "src/system/**", "src/snapshot/packages.rs", "src/audit/config.rs"]
+retry = 0
+timeout = 45
+setup = ["rust", "zig", "docker"]
+tools = ["cargo-zigbuild"]
+matrix = { system = ["debian-13", "ubuntu-24.04", "ubuntu-26.04", "fedora", "rocky-10", "arch", "opensuse-leap"] }
+before = ["rustup target add x86_64-unknown-linux-musl"]
+run = [
+  "cargo zigbuild --target x86_64-unknown-linux-musl",
+  "tests/e2e/systems-test.sh target/x86_64-unknown-linux-musl/debug/moi {matrix.system}",
+]
+covers = ["tests/e2e/systems-test.sh"]
+
 # Release readiness: no secret anywhere in the history, no dependency that nothing uses.
 [[stage]]
 name = "readiness"
