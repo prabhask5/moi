@@ -1039,7 +1039,7 @@ impl Backup {
             volumes: t.auto_or_list(cx, "volumes", |_| Ok(())),
             special_users: t.string_map(cx, "special_users").into_iter().map(|(k, v, _)| (k.value, v.value)).collect(),
             drill: Some(t.checked(cx, "drill", schedule_or_off).unwrap_or_else(|| BACKUP_DRILL.to_string()))
-                .filter(|when| enabled && when != "off"),
+                .filter(|when| when != "off"),
             offsite: Offsite::read(t.table(cx, "offsite"), cx),
         };
         t.finish(cx);

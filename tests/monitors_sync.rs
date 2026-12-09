@@ -160,7 +160,8 @@ impl Server {
     /// The monitor moi made for an owner key, as Kuma has it.
     fn mine(&self, owner: &str) -> Value {
         let state = self.kuma.state();
-        let mut found = state.monitors.values().filter(|m| m["description"] == format!("Managed by moi ({owner})").as_str());
+        let mut found =
+            state.monitors.values().filter(|m| m["description"] == format!("Managed by moi ({owner})").as_str());
         let monitor = found.next().unwrap_or_else(|| panic!("no monitor for {owner}")).clone();
         assert!(found.next().is_none(), "two monitors for {owner}");
         monitor
@@ -205,7 +206,10 @@ fn the_first_sync_and_the_second(test: &str, version: &str) {
     assert_eq!(copies.iter().filter(|name| name.ends_with("-1-Server_Resources.json")).count(), 1, "{copies:?}");
     assert_eq!(copies.iter().filter(|name| name.starts_with("export-")).count(), 1, "the copy of everything, once");
     let resources = s.mine("check:resources");
-    assert_eq!((&resources["name"], &resources["type"], &resources["interval"]), (&json!("Server Resources"), &json!("push"), &json!(360)));
+    assert_eq!(
+        (&resources["name"], &resources["type"], &resources["interval"]),
+        (&json!("Server Resources"), &json!("push"), &json!(360))
+    );
     assert_eq!(s.kuma.tags_of(resources["id"].as_i64().unwrap()), ["moi"]);
     assert_eq!(resources["pushToken"].as_str().map(str::len), Some(32));
     assert_ne!(resources["pushToken"], "FAKEresourcesTok01");
@@ -220,11 +224,20 @@ fn the_first_sync_and_the_second(test: &str, version: &str) {
     assert_eq!(s.kuma.state().monitors.values().filter(|m| m["name"] == "Server Backup").count(), 2);
     // what the owner keeps, moi makes none for
     for owner in ["adguard:dns", "service:dokploy", "container:homepage", "container:outline"] {
-        assert!(!s.kuma.state().monitors.values().any(|m| m["description"] == format!("Managed by moi ({owner})").as_str()), "{owner}");
+        assert!(
+            !s.kuma.state().monitors.values().any(|m| m["description"] == format!("Managed by moi ({owner})").as_str()),
+            "{owner}"
+        );
     }
     let jellyfin = s.mine("container:jellyfin");
     assert_eq!(
-        (&jellyfin["name"], &jellyfin["type"], &jellyfin["docker_container"], &jellyfin["interval"], &jellyfin["maxretries"]),
+        (
+            &jellyfin["name"],
+            &jellyfin["type"],
+            &jellyfin["docker_container"],
+            &jellyfin["interval"],
+            &jellyfin["maxretries"]
+        ),
         (&json!("Jellyfin"), &json!("docker"), &json!("jellyfin"), &json!(60), &json!(1))
     );
     let postgres = s.mine("service:dokploy-postgres");
@@ -236,7 +249,10 @@ fn the_first_sync_and_the_second(test: &str, version: &str) {
     let bindings = s.bindings();
     assert_eq!(bindings.len(), 40);
     let bound = bindings.iter().find(|b| b.owner == "check:resources").unwrap();
-    assert_eq!((bound.kuma_id, bound.push_token.as_deref()), (resources["id"].as_i64(), resources["pushToken"].as_str()));
+    assert_eq!(
+        (bound.kuma_id, bound.push_token.as_deref()),
+        (resources["id"].as_i64(), resources["pushToken"].as_str())
+    );
 
     // everything a second time: nothing to do, nothing asked
     s.nothing_to_do();
@@ -260,7 +276,9 @@ fn a_2x_kuma_is_synced_the_same_way_with_the_fields_it_requires() {
 
 #[test]
 fn with_nobody_to_ask_nothing_happens_to_a_monitor_that_is_not_mois() {
-    for (test, args) in [("sync-nobody", vec!["monitors", "sync"]), ("sync-nobody-json", vec!["monitors", "sync", "--json"])] {
+    for (test, args) in
+        [("sync-nobody", vec!["monitors", "sync"]), ("sync-nobody-json", vec!["monitors", "sync", "--json"])]
+    {
         let s = server(test, "1.23.17");
         let before: Vec<Value> = s.kuma.state().monitors.values().cloned().collect();
         let (code, out) = s.moi(&args);
@@ -305,7 +323,10 @@ fn an_empty_moi_db_finds_every_monitor_again_and_creates_none() {
     assert_eq!(after, Vec::<String>::new(), "nothing is created, changed or asked");
     assert_eq!(s.bindings().len(), remembered.len());
     assert_eq!(tokens(&s), had, "every push token is the one the server uses now");
-    assert_eq!(s.bindings().iter().map(|b| b.kuma_id).collect::<Vec<_>>(), remembered.iter().map(|b| b.kuma_id).collect::<Vec<_>>());
+    assert_eq!(
+        s.bindings().iter().map(|b| b.kuma_id).collect::<Vec<_>>(),
+        remembered.iter().map(|b| b.kuma_id).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -335,7 +356,10 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     let now = s.mine("freshness:snapshot");
     assert_eq!(now["id"], id, "the same monitor: its history and its place on a status page stay");
     assert_eq!(now["pushToken"], token, "the token never changes");
-    assert_eq!((&now["name"], &now["interval"], &now["notificationIDList"]), (&json!("Server Snapshot"), &json!(93_600), &json!({ "1": true })));
+    assert_eq!(
+        (&now["name"], &now["interval"], &now["notificationIDList"]),
+        (&json!("Server Snapshot"), &json!(93_600), &json!({ "1": true }))
+    );
     assert_eq!((&now["parent"], &now["resendInterval"]), (&json!(77), &json!(5)), "what the table does not name stays");
     assert!(s.kuma.tags_of(id).contains(&"public".to_string()));
     let changes = s.kuma.changes();
@@ -406,7 +430,8 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
     // back before the seven days: resumed, the same monitor
     s.fixture.set_docker(
         "/containers/json",
-        &String::from_utf8(std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap()).unwrap(),
+        &String::from_utf8(std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap())
+            .unwrap(),
     );
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, out.lines().last().unwrap()), (0, "1 resumed"), "{out}");
@@ -420,7 +445,10 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
     s.nothing_to_do();
     s.fixture.advance(FIVE_MINUTES);
     assert_eq!(s.moi(&["monitors", "sync"]).1.lines().last().unwrap(), "1 paused");
-    s.db().conn().execute("UPDATE monitor_absences SET total = ?1 WHERE owner = 'container:watchtower'", [7 * 86_400 - 300]).unwrap();
+    s.db()
+        .conn()
+        .execute("UPDATE monitor_absences SET total = ?1 WHERE owner = 'container:watchtower'", [7 * 86_400 - 300])
+        .unwrap();
     s.nothing_to_do();
     // a boot in between: the ten minutes start again, whatever is written down
     s.host.write(Path::new("/proc/sys/kernel/random/boot_id"), b"another-boot\n", 0o444).unwrap();
@@ -477,13 +505,16 @@ fn a_step_that_fails_is_reported_and_the_others_still_happen() {
 #[test]
 fn a_monitor_is_not_made_twice_because_an_answer_was_lost() {
     let s = server("sync-lost-answer", "1.23.17");
-    s.edit_config(|t| t.replace("containers = true", "containers = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
+    s.edit_config(|t| {
+        t.replace("containers = true", "containers = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n")
+    });
     // Kuma makes the monitor, and its answer never arrives
     s.kuma.state().lose_answer = Some("add".to_string());
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("failed: Server Snapshot: "), "{out}");
-    let made: Vec<Value> = s.kuma.state().monitors.values().filter(|m| m["name"] == "Server Snapshot").cloned().collect();
+    let made: Vec<Value> =
+        s.kuma.state().monitors.values().filter(|m| m["name"] == "Server Snapshot").cloned().collect();
     assert_eq!(made.len(), 1, "it exists, without its tag");
     assert_eq!(s.kuma.tags_of(made[0]["id"].as_i64().unwrap()), Vec::<String>::new());
     // the next run looks before it creates: the one that is there is finished
@@ -501,10 +532,15 @@ fn a_monitor_is_not_made_twice_because_an_answer_was_lost() {
     assert_eq!(s.kuma.state().monitors.values().filter(|m| m["name"] == "Server Snapshot").count(), 1);
     // without that mark, a monitor that only carries the description is somebody's, and asked about
     let s = server("sync-not-lost", "1.23.17");
-    s.edit_config(|t| t.replace("containers = true", "containers = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
+    s.edit_config(|t| {
+        t.replace("containers = true", "containers = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n")
+    });
     s.kuma.state().monitors.insert(900, json!({ "id": 900, "name": "Server Snapshot", "type": "push", "active": true, "interval": 60, "description": "Managed by moi (freshness:snapshot)" }));
     let (_, out) = s.moi(&["monitors", "sync"]);
-    assert!(out.contains("not asked: \"Server Snapshot\" (push) is not moi's and has the name moi's would have"), "{out}");
+    assert!(
+        out.contains("not asked: \"Server Snapshot\" (push) is not moi's and has the name moi's would have"),
+        "{out}"
+    );
     assert_eq!(s.kuma.tags_of(900), Vec::<String>::new());
     assert_eq!(s.kuma.state().monitors.values().filter(|m| m["name"] == "Server Snapshot").count(), 1);
 }
@@ -552,7 +588,11 @@ fn the_owner_takes_a_monitor_over_and_gives_it_back() {
     assert_eq!(code, 0, "{out}");
     assert!(out.starts_with("\"Jellyfin\" is yours now (tag `manual`): moi no longer changes it"), "{out}");
     assert_eq!(s.kuma.tags_of(id), ["manual"], "moi's tag goes, `manual` comes");
-    assert_eq!(s.kuma.state().monitors[&id]["description"], "Managed by moi (container:jellyfin)", "the description stays");
+    assert_eq!(
+        s.kuma.state().monitors[&id]["description"],
+        "Managed by moi (container:jellyfin)",
+        "the description stays"
+    );
     assert!(!s.bindings().iter().any(|b| b.owner == "container:jellyfin"));
     // moi stops changing it, and makes none for the container
     s.kuma.state().monitors.get_mut(&id).unwrap()["interval"] = json!(300);
@@ -580,7 +620,10 @@ fn the_owner_takes_a_monitor_over_and_gives_it_back() {
     assert!(out.starts_with("\"Dokploy\" no longer has the tag `manual`. moi did not make it"), "{out}");
     let (_, out) = s.moi(&["monitors", "sync"]);
     assert!(out.starts_with("not asked: \"Dokploy\" (http) is not moi's and has the name moi's would have"), "{out}");
-    assert_eq!(s.fixture.asked().last().unwrap().lines().next().unwrap(), "Uptime Kuma already has \"Dokploy\", which moi did not make. It has the name moi's would have.");
+    assert_eq!(
+        s.fixture.asked().last().unwrap().lines().next().unwrap(),
+        "Uptime Kuma already has \"Dokploy\", which moi did not make. It has the name moi's would have."
+    );
     // errors that say what to do
     let (code, err) = s.moi(&["monitors", "managed", "Sonarr"]);
     assert_eq!((code, err.as_str()), (2, "\"Sonarr\" does not have the tag `manual`: there is nothing to give back"));
@@ -597,7 +640,13 @@ fn a_name_two_monitors_have_is_asked_about() {
     let (code, err) = s.moi(&["monitors", "managed", "Server Backup"]);
     assert_eq!(code, 2);
     assert!(err.starts_with("2 monitors are named \"Server Backup\": say which by its id (4, "), "{err}");
-    assert!(s.fixture.asked().last().unwrap().starts_with("Uptime Kuma has 2 monitors named \"Server Backup\":\n  4  Server Backup (push)\n"));
+    assert!(
+        s.fixture
+            .asked()
+            .last()
+            .unwrap()
+            .starts_with("Uptime Kuma has 2 monitors named \"Server Backup\":\n  4  Server Backup (push)\n")
+    );
     s.fixture.answer("4");
     let (code, out) = s.moi(&["monitors", "managed", "Server Backup"]);
     assert_eq!(code, 0, "{out}");
@@ -818,7 +867,10 @@ fn against_a_real_kuma(test: &str, url: &str) {
         (adguard.name.as_str(), adguard.kind.as_str(), adguard.hostname.as_deref(), adguard.dns_type.as_deref()),
         ("AdGuard DNS", "dns", Some("google.com"), Some("A"))
     );
-    assert_eq!((adguard.dns_server.as_deref(), adguard.interval, adguard.retries), (Some("192.168.1.10"), Some(60), Some(0)));
+    assert_eq!(
+        (adguard.dns_server.as_deref(), adguard.interval, adguard.retries),
+        (Some("192.168.1.10"), Some(60), Some(0))
+    );
     assert_eq!(live.monitors.iter().filter(|m| m.tags.iter().any(|t| t == "moi")).count(), 44);
     assert_eq!(live.tags.iter().filter(|(_, name)| name == "moi" || name == "manual").count(), 2);
     drop(kuma);
@@ -878,7 +930,8 @@ fn against_a_real_kuma(test: &str, url: &str) {
     // ---- it comes back: resumed, the same monitor
     s.fixture.set_docker(
         "/containers/json",
-        &String::from_utf8(std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap()).unwrap(),
+        &String::from_utf8(std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap())
+            .unwrap(),
     );
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, out.lines().last().unwrap()), (0, "1 resumed"), "{out}");

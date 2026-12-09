@@ -783,7 +783,7 @@ fn up_on_a_fresh_host_installs_the_connector_adds_rule_and_record_and_down_puts_
     let config = s.read("/etc/moi/moi.toml");
     assert!(config.starts_with(&config_before), "what was in moi.toml is untouched");
     assert!(
-        config.ends_with("# >>> moi ssh up (managed block: `moi ssh down` removes it)\n[ssh]\nprovider = \"cloudflare\"\nhostname = \"ssh.example.com\"\nalias = \"myserver\"\nuser = \"owner\"\napi_token = \"secret:cloudflare_api_token\"\ntunnel_token = \"secret:cloudflare_tunnel_token\"\nmetrics = \"127.0.0.1:20241\"\nmonitor = \"SSH tunnel\"\n# <<< moi ssh up\n"),
+        config.ends_with("# >>> moi ssh up (managed block: `moi ssh down` removes it)\n[ssh]\nprovider = \"cloudflare\"\nhostname = \"ssh.example.com\"\nalias = \"myserver\"\nuser = \"owner\"\napi_token = \"secret:cloudflare_api_token\"\ntunnel_token = \"secret:cloudflare_tunnel_token\"\nmetrics = \"127.0.0.1:20241\"\n# <<< moi ssh up\n"),
         "{config}"
     );
     assert_eq!(s.moi(&["config", "check", "--quiet"]).0, 0, "the configuration it wrote loads");

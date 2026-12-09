@@ -1095,9 +1095,7 @@ fn up_creates_or_repoints_the_monitor_in_kuma() {
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains(
-            "moi: monitor \"Devbox\": create (https://code.example.com/__devbox/health every 60s)\n"
-        ),
+        out.contains("moi: monitor \"Devbox\": create (https://code.example.com/__devbox/health every 60s)\n"),
         "{out}"
     );
     let monitor = kuma.monitor_named("Devbox").expect("the monitor exists in Kuma");

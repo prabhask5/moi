@@ -449,7 +449,7 @@ pub(super) fn monitoring(doc: &mut Doc<'_>) {
         return;
     }
     let last: Value = serde_json::from_str(&v.volatile("kuma-last.json")).unwrap_or(Value::Null);
-    doc.heading(2, "Monitoring & alerting (existing: adopt, never recreate)");
+    doc.heading(2, "Monitoring & alerting");
     doc.line("_Uptime Kuma's monitors and what feeds them. Anything that automates monitors must match these by name and push token and keep them. Push tokens are masked here; the full values are in the snapshot._");
     let feeder = |i: &Value| {
         if i["file"].is_string() {

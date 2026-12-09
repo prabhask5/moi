@@ -64,6 +64,7 @@ fn a_new_database_gets_the_current_schema() {
             "check_values",
             "context_shares",
             "heal_cooldowns",
+            "monitor_absences",
             "monitor_bindings",
             "schedule_runs",
             "schema_history",
@@ -122,6 +123,43 @@ fn migrations_run_forward_once_and_keep_data() {
         st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
     };
     assert_eq!(applied, [(1, 1_772_366_400), (2, 1_772_366_460)]);
+}
+
+#[test]
+fn the_monitors_a_server_has_bound_keep_their_id_and_push_token() {
+    let host = common::minimal_rw("db-bindings-kept");
+    let path = Path::new("/moi.db");
+    {
+        // a database as 0.3.10 left it
+        let db = Db::open_with(host.as_ref(), path, &MIGRATIONS[..5]).unwrap();
+        db.conn()
+            .execute_batch(
+                "INSERT INTO monitor_bindings (owner, monitor_name, kuma_id, push_token, created_by_moi, updated_at) VALUES
+                 ('check:resources', 'Server Resources', 1, 'FAKEresourcesTok01', 0, 5),
+                 ('devbox:updates', 'Devbox updates', 41, 'FAKEupdatesToken02', 1, 6),
+                 ('container:jellyfin', 'cestmoi: jellyfin', 17, NULL, 1, 7);",
+            )
+            .unwrap();
+    }
+    let db = Db::open_with(host.as_ref(), path, MIGRATIONS).unwrap();
+    let kept: Vec<(String, Option<i64>, Option<String>, i64, bool)> = {
+        let mut st = db
+            .conn()
+            .prepare("SELECT owner, kuma_id, push_token, updated_at, paused_by_moi FROM monitor_bindings ORDER BY updated_at")
+            .unwrap();
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        kept,
+        [
+            ("check:resources".to_string(), Some(1), Some("FAKEresourcesTok01".to_string()), 5, false),
+            ("devbox:updates".to_string(), Some(41), Some("FAKEupdatesToken02".to_string()), 6, false),
+            ("container:jellyfin".to_string(), Some(17), None, 7, false),
+        ]
+    );
 }
 
 #[test]

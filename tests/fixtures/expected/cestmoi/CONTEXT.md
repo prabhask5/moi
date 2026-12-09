@@ -412,7 +412,7 @@ Link 2 (enp1s0): 192.168.1.1
 _Instance disks are declared fungible (devbox VM — rebuilt from github.com/prabhask5/dotfiles): they are not backed up._
 _Pools, networks and profiles are in `/var/lib/moi/state/snapshot/incus/preseed.yaml` (restorable with `incus admin init --preseed`)._
 
-## Monitoring & alerting (existing: adopt, never recreate)
+## Monitoring & alerting
 _Uptime Kuma's monitors and what feeds them. Anything that automates monitors must match these by name and push token and keep them. Push tokens are masked here; the full values are in the snapshot._
 Kuma database: `/opt/services/monitoring/uptime-kuma/data/kuma.db` — 21 monitors
 | Monitor | Type | Target | Every (s) | Active | Group | Notifications | Fed by | Last result |

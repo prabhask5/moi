@@ -60,7 +60,7 @@ impl Server {
         );
         StateDir::new("/var/lib/moi").ensure(self.host.as_ref()).unwrap();
         let db = StateDir::new("/var/lib/moi").open_db(self.host.as_ref()).unwrap();
-        db.conn().execute("INSERT INTO monitor_bindings (owner, monitor_name, push_token, updated_at) VALUES ('check:backup', 'Server Backup', 'FAKEbackupTok00004', 0)", []).unwrap();
+        db.conn().execute("INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES ('check:backup', 'FAKEbackupTok00004', 0)", []).unwrap();
         seen
     }
 

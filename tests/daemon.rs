@@ -81,10 +81,7 @@ impl Server {
     fn bind(&self, owner: &str, token: &str) {
         self.db()
             .conn()
-            .execute(
-                "INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES (?1, ?2, 0)",
-                (owner, token),
-            )
+            .execute("INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES (?1, ?2, 0)", (owner, token))
             .unwrap();
     }
 }
@@ -156,10 +153,7 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
     assert_eq!(names(&daemon.tick().unwrap()), ["verify"]);
     s.fixture.advance(Duration::from_secs(1));
     // (the three checks, and the look at the monitors)
-    assert_eq!(
-        names(&daemon.tick().unwrap()),
-        ["check:resources", "check:storage", "check:services", "monitors"]
-    );
+    assert_eq!(names(&daemon.tick().unwrap()), ["check:resources", "check:storage", "check:services", "monitors"]);
     // a run that starts late does not push the schedule back: still on the five-minute grid
     s.fixture.advance(Duration::from_secs(317));
     assert_eq!(daemon.tick().unwrap().len(), 4);
@@ -848,9 +842,10 @@ const KUMA_DB: &str = "/opt/services/monitoring/uptime-kuma/data/kuma.db";
 
 /// The list of containers Docker gives, without some.
 fn containers_without(names: &[&str]) -> String {
-    let list: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap())
-            .unwrap();
+    let list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
     let kept: Vec<&serde_json::Value> = list
         .as_array()
         .unwrap()
@@ -916,7 +911,6 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
     let watchtower = kuma.monitor_named("Watchtower").unwrap();
     assert_eq!(watchtower["docker_container"], "watchtower");
     assert_eq!(kuma.changes().len(), before + 2, "one monitor added and tagged: {:?}", &kuma.changes()[before..]);
-
 }
 
 /// A server whose Kuma database holds monitors of moi's, as moi wants them: (id, owner, name, type, interval).
@@ -944,14 +938,18 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
 
 #[test]
 fn a_container_that_goes_is_paused_by_the_daemon_and_resumed_when_it_is_back() {
-    let (s, _conn) = server_with_monitors("daemon-monitors-gone", &[(210, "container:watchtower", "Watchtower", "docker", 60)]);
+    let (s, _conn) =
+        server_with_monitors("daemon-monitors-gone", &[(210, "container:watchtower", "Watchtower", "docker", 60)]);
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
     // the owner has synced before: moi remembers its monitor
     s.db()
         .conn()
-        .execute("INSERT INTO monitor_bindings (owner, kuma_id, updated_at) VALUES ('container:watchtower', 210, 0)", [])
+        .execute(
+            "INSERT INTO monitor_bindings (owner, kuma_id, updated_at) VALUES ('container:watchtower', 210, 0)",
+            [],
+        )
         .unwrap();
     // it goes away: paused once it was seen missing for ten minutes, and not before
     s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
@@ -996,7 +994,9 @@ fn the_daemon_reads_kumas_database_and_logs_in_only_when_there_is_something_to_d
             (204, "freshness:snapshot", "Server Snapshot", "push", 93_600),
         ],
     );
-    s.edit_config(|t| t.replace("containers = true", "containers = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
+    s.edit_config(|t| {
+        t.replace("containers = true", "containers = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n")
+    });
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
@@ -1008,8 +1008,11 @@ fn the_daemon_reads_kumas_database_and_logs_in_only_when_there_is_something_to_d
     assert_eq!(quiet.status, "ok");
     assert!(quiet.message.starts_with("every monitor is as moi wants it"), "{quiet:?}");
     assert_eq!((logins(&kuma), kuma.state().events.len()), (0, 0), "Kuma was not asked anything");
-    let remembered: i64 =
-        s.db().conn().query_row("SELECT COUNT(*) FROM monitor_bindings WHERE push_token LIKE 'FAKEmoisOwnToken%'", [], |r| r.get(0)).unwrap();
+    let remembered: i64 = s
+        .db()
+        .conn()
+        .query_row("SELECT COUNT(*) FROM monitor_bindings WHERE push_token LIKE 'FAKEmoisOwnToken%'", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(remembered, 5);
     // somebody changes an interval: the daemon logs in and puts it right
     conn.execute("UPDATE monitor SET interval = 120 WHERE id = 204", []).unwrap();

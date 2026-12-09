@@ -236,6 +236,7 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
             "daily",
             "storage:short-test",
             "storage:long-test",
+            "monitors",
             "snapshot",
             "firewall",
             "boot",

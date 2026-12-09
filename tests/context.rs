@@ -104,7 +104,7 @@ fn sections_come_in_the_specified_order() {
             "## Domains / reverse-proxy routes",
             "## Docker",
             "## VMs & system containers (Incus)",
-            "## Monitoring & alerting (existing: adopt, never recreate)",
+            "## Monitoring & alerting",
             "## moi",
             "## Firewall & access control",
             "## Scheduled jobs",
@@ -328,7 +328,7 @@ fn what_the_document_says_about_the_server() {
     let moi = section(&doc, "## moi");
     assert!(moi.contains("| resources | 5m | Server Resources | moi-check-resources |"));
     assert!(moi.contains("- **Self-healing rules**: `traefik-homelab`, `traefik-config-guard`, `vpn-stack`."));
-    let monitoring = section(&doc, "## Monitoring & alerting (existing: adopt, never recreate)");
+    let monitoring = section(&doc, "## Monitoring & alerting");
     assert!(monitoring.contains("| Server Storage | push | push …0003 | 360 | yes |  | Email | /opt/scripts/storage-check.sh, moi check `storage` |"));
     assert!(monitoring.contains("| devbox | ping | 10.143.9.20 | 60 | paused |"));
     assert!(
