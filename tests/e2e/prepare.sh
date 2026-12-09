@@ -69,7 +69,7 @@ case "$ID" in
         for _ in $(seq 60); do [ -e /.autorelabel ] || break; sleep 5; done
         # an image without the service that labels the disk at boot (openSUSE's): labelled here
         ls -Z /usr/bin/bash /etc/passwd || true
-        if ls -Z /usr/bin/bash | grep -q unlabeled_t; then
+        if ! ls -Z /usr/bin/bash | grep -q ':object_r:[a-z_]*_t' || ls -Z /usr/bin/bash | grep -q unlabeled_t; then
           restorecon -RF -e /proc -e /sys -e /dev -e /run / > /dev/null 2>&1 || true
           ls -Z /usr/bin/bash /etc/passwd || true
         fi
