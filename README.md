@@ -39,6 +39,7 @@ sudo moi init
 
 | | |
 |---|---|
+| `moi` | how the server is, at a glance: problems first, then vitals with their last 24 hours, disks, services, what happened lately and what waits for you. Fits the terminal, a phone's too |
 | `moi init [--dry-run] [--yes]` | discover the server, write `/etc/moi/moi.toml`, install the service; `--dry-run` prints the file and writes nothing, `--yes` asks nothing |
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
@@ -59,7 +60,7 @@ Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`, default `se
 
 On a terminal, moi shows what it is doing as it does it: a spinner, a progress bar and the time left for long work, a line on why it takes time, and colour. Piped or redirected it prints plain text; `NO_COLOR=1` turns colour off, `--quiet` the live part, and `MOI_PLAIN=1` both.
 
-Every command needs root except `completions` and `config path`. Typed without `sudo`, moi starts itself again through `sudo` with the same arguments, so sudo asks for your password and the command runs as if you had typed `sudo moi …`. `MOI_CONFIG`, `MOI_SECRETS` and `MOI_SECRET_*` go along; `MOI_NO_SUDO=1` turns this off.
+Every command needs root except `moi` alone, `completions` and `config path`. Typed without `sudo`, moi starts itself again through `sudo` with the same arguments, so sudo asks for your password and the command runs as if you had typed `sudo moi …`. `MOI_CONFIG`, `MOI_SECRETS` and `MOI_SECRET_*` go along; `MOI_NO_SUDO=1` turns this off.
 
 Exit codes: `0` ok · `1` problems found · `2` error.
 
@@ -70,6 +71,7 @@ sudo moi init              # looks at the server, writes /etc/moi/moi.toml, star
 sudo moi audit             # what is not backed up, would not survive a reboot, would not be restored
 sudo moi context           # /var/lib/moi/state/CONTEXT.md: the whole server in one file for an AI assistant
 sudo moi check             # the health checks, once, by hand
+moi                        # how the server is, at a glance
 sudo moi status            # what the daemon runs and when
 ```
 
@@ -98,6 +100,8 @@ Every key with its default and what it does is in [examples/moi.toml](examples/m
 **Does it need Docker, or Uptime Kuma, or restic?** No. Each is used when it is there: without Docker there is nothing of Docker to record, without a `[monitors.kuma]` section nothing is pushed, and restic is needed only for off-site backups.
 
 **What does it change on my server?** Its own files (`/etc/moi`, `/var/lib/moi`, `moi.service`), and what the sections of `moi.toml` say: backups, monitors, heal rules, boot tasks and the firewall act only when configured (`moi init --dry-run` shows the sections it would write); anything destructive asks first and keeps what it replaces.
+
+**Can I see it when I log in?** Yes: `moi init` asks, also on a server that has moi already. After a yes, your shell (bash, zsh, fish) shows moi's screen once per login, and the system's own welcome text, news and advertisements are off; "restart required" stays. `ssh server command`, `scp` and `rsync` are not touched, `touch ~/.hushlogin` turns it off for one user, and `moi uninstall` puts the system's text back.
 
 **Where are my secrets?** In `/etc/moi/secrets.toml` (root only), never in `moi.toml`, the journal, `CONTEXT.md` or `--json` output — values are masked wherever text leaves the process. The state directory does hold copies of your configuration files as they are; it is root-only, and the off-site bundle is encrypted by restic.
 

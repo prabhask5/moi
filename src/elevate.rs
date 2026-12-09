@@ -30,7 +30,10 @@ pub enum Decision {
 
 /// Every command reads or changes root's files (`/etc/moi`, the state dir, the system), except these.
 pub fn needs_root(command: &Command) -> bool {
-    !matches!(command, Command::Completions { .. } | Command::Man | Command::Config(ConfigCommand::Path))
+    !matches!(
+        command,
+        Command::Completions { .. } | Command::Screen | Command::Man | Command::Config(ConfigCommand::Path)
+    )
 }
 
 /// Whether and how to start again through sudo. `exe` is this binary, `args` the command line after

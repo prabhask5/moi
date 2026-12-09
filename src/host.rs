@@ -51,6 +51,8 @@ pub struct Metadata {
 /// Space and inode usage of a filesystem, in the filesystem's own block units (`statvfs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FsUsage {
+    /// Bytes in a block.
+    pub block_size: u64,
     pub blocks: u64,
     /// Free blocks, including those reserved for root.
     pub blocks_free: u64,

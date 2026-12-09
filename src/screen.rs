@@ -1,0 +1,615 @@
+//! The screen `moi` shows without a command, and at login (ARCHITECTURE.md § The screen).
+//!
+//! Two halves. The daemon [`write`]s the [`Facts`] only root can know to [`FACTS`] after each job; [`show`]
+//! reads them as any user, adds what changes by the second (CPU, memory, temperature, uptime) and draws
+//! for the width there is. Drawing asks nobody and waits for nothing, so a login is never held up.
+
+pub mod draw;
+pub mod login;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::checks;
+use crate::config::Config;
+use crate::daemon::zone::Zone;
+use crate::docker::Docker;
+use crate::error::Error;
+use crate::host::{self, Host};
+use crate::redact::Masker;
+use crate::restore::verify;
+use crate::state::StateDir;
+use crate::state::db::Db;
+
+/// What the daemon knows, for everyone on the server to read: no secrets (masked), gone with a reboot.
+pub const FACTS: &str = "/run/moi/screen.json";
+
+const DAY: i64 = 86_400;
+/// How far back "lately" looks, and how much of it is shown.
+const LATELY: i64 = 2 * DAY;
+const EVENTS: usize = 5;
+/// Hours in a graph, one column each.
+const HOURS: usize = 24;
+/// A disk that hangs must not hold up the rest.
+const DISK_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Facts {
+    /// When this was written.
+    pub at: i64,
+    /// From when on nothing new means that something is wrong with moi itself.
+    pub stale_at: i64,
+    /// The daemon's process.
+    pub pid: Option<u32>,
+    pub server: String,
+    pub address: Option<String>,
+    /// The kernel's CPU counters at `at`: the difference to now is the true average since.
+    pub cpu: Option<(u64, u64)>,
+    /// Where each vital becomes a problem.
+    pub limits: BTreeMap<String, u64>,
+    /// The last 24 hours of each vital, one average per hour, the latest last; `None` where nothing ran.
+    pub graphs: BTreeMap<String, Vec<Option<u64>>>,
+    /// How many checks are on, and how many of them have not run yet.
+    pub checks: usize,
+    pub unchecked: usize,
+    pub problems: Vec<Problem>,
+    pub disks: Vec<Disk>,
+    pub services: Vec<Service>,
+    pub lately: Vec<Event>,
+    pub updates: Option<u64>,
+    pub restart: bool,
+    pub gaps: usize,
+}
+
+/// Something that wants the owner.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Problem {
+    pub what: String,
+    pub since: Option<i64>,
+    /// The command to go on with.
+    pub command: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Disk {
+    pub mount: String,
+    /// In percent, as `df` counts; `None` when the file system did not answer.
+    pub used: Option<u64>,
+    pub bytes: u64,
+    pub limit: u64,
+    /// What the storage check last said about the disk under it (`31C`, `asleep`).
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Good,
+    Bad,
+    /// Off, asleep: as it should be, and not running.
+    Resting,
+    /// moi could not find out. Never shown as good.
+    #[default]
+    Unknown,
+}
+
+/// One thing that works, or does not. A part of moi that has something to say here adds one in
+/// [`services`]; the screen lays them out by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Service {
+    pub name: String,
+    pub state: State,
+    pub says: String,
+    /// A moment that belongs to it (the last backup), shown before what it says.
+    pub at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Event {
+    pub at: i64,
+    pub what: String,
+}
+
+/// What changes by the second, read by whoever looks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Live {
+    pub now: i64,
+    pub system: String,
+    pub uptime: Option<u64>,
+    /// Processor, memory, swap (percent) and heat (°C), as far as the machine has them.
+    pub vitals: BTreeMap<String, u64>,
+    /// Whether the daemon that wrote the facts still runs.
+    pub running: bool,
+}
+
+/// One recorded run of a check.
+struct Run {
+    at: i64,
+    up: bool,
+    message: String,
+}
+
+fn runs(db: &Db, check: &str) -> Vec<Run> {
+    let read = || -> rusqlite::Result<Vec<Run>> {
+        db.conn()
+            .prepare("SELECT at, status, message FROM check_results WHERE check_name = ?1 ORDER BY id")?
+            .query_map([check], |r| Ok(Run { at: r.get(0)?, up: r.get::<_, String>(1)? == "up", message: r.get(2)? }))?
+            .collect()
+    };
+    read().unwrap_or_default()
+}
+
+/// A check's message without the words that only say that it is one.
+fn complaint(message: &str) -> String {
+    let message = message.split(" | ").next().unwrap_or(message);
+    let message = ["Failing: ", "Problem: "].iter().find_map(|p| message.strip_prefix(p)).unwrap_or(message);
+    message.trim().to_string()
+}
+
+/// `CPU 24%, RAM 29%, swap 39%, CPU 65C`, the numbers of the resources message (a contract).
+fn vitals_in(message: &str) -> Vec<(&'static str, u64)> {
+    let numbers = message.rsplit(" | ").next().unwrap_or(message);
+    let numbers = numbers.strip_prefix("OK: ").unwrap_or(numbers);
+    numbers
+        .split(", ")
+        .filter_map(|part| {
+            let (name, value) = part.split_once(' ')?;
+            let name = match (name, value.ends_with('C')) {
+                ("CPU", true) => "heat",
+                ("CPU", false) => "processor",
+                ("RAM", _) => "memory",
+                ("swap", _) => "swap",
+                _ => return None,
+            };
+            Some((name, value.trim_end_matches(['%', 'C']).parse().ok()?))
+        })
+        .collect()
+}
+
+fn graphs(runs: &[Run], now: i64) -> BTreeMap<String, Vec<Option<u64>>> {
+    let mut sums: BTreeMap<String, Vec<(u64, u64)>> = BTreeMap::new();
+    for run in runs {
+        let hours_ago = (now - run.at).div_euclid(3600);
+        let Some(slot) = usize::try_from(hours_ago).ok().filter(|h| *h < HOURS).map(|h| HOURS - 1 - h) else {
+            continue;
+        };
+        for (name, value) in vitals_in(&run.message) {
+            let sum = &mut sums.entry(name.to_string()).or_insert_with(|| vec![(0, 0); HOURS])[slot];
+            *sum = (sum.0 + value, sum.1 + 1);
+        }
+    }
+    sums.into_iter()
+        .map(|(name, slots)| (name, slots.into_iter().map(|(sum, count)| sum.checked_div(count)).collect()))
+        .collect()
+}
+
+/// The server's address on its own network: the one on the interface the default route leaves by.
+fn address(host: &dyn Host) -> Option<String> {
+    let hex = |s: &str| u32::from_str_radix(s, 16).ok().map(u32::swap_bytes);
+    let routes = host.read_to_string(Path::new("/proc/net/route")).ok()?;
+    let rows: Vec<Vec<&str>> = routes.lines().skip(1).map(|l| l.split_whitespace().collect()).collect();
+    let out = rows.iter().find(|r| r.get(1) == Some(&"00000000") && r.get(7) == Some(&"00000000"))?.first()?;
+    let networks: Vec<(u32, u32)> = rows
+        .iter()
+        .filter(|r| r.first() == Some(out))
+        .filter_map(|r| Some((hex(r.get(1)?)?, hex(r.get(7)?)?)))
+        .filter(|(_, mask)| *mask != 0 && *mask != u32::MAX)
+        .collect();
+    let trie = host.read_to_string(Path::new("/proc/net/fib_trie")).ok()?;
+    let mut last = None;
+    for line in trie.lines() {
+        if let Some(found) = line.trim().strip_prefix("|-- ") {
+            last = found.parse::<std::net::Ipv4Addr>().ok();
+        } else if line.trim() == "/32 host LOCAL"
+            && let Some(ip) = last
+            && networks.iter().any(|(network, mask)| u32::from(ip) & mask == *network)
+        {
+            return Some(ip.to_string());
+        }
+    }
+    None
+}
+
+fn disks(host: &Arc<dyn Host>, config: &Config, storage: Option<&Run>) -> Vec<Disk> {
+    let mut mounts = config.checks.storage.mounts.clone();
+    if !mounts.iter().any(|m| m == "/") {
+        mounts.insert(0, "/".to_string());
+    }
+    let mounted = crate::snapshot::mounts(host.as_ref());
+    mounts
+        .into_iter()
+        .map(|mount| {
+            let (probe, path) = (Arc::clone(host), PathBuf::from(&mount));
+            let usage = checks::with_timeout(DISK_TIMEOUT, move || probe.statvfs(&path)).and_then(Result::ok);
+            // df's numbers: used / (used + available to users), rounded up
+            let used = usage.as_ref().and_then(|u| {
+                let used = u.blocks.saturating_sub(u.blocks_free);
+                let total = used + u.blocks_available;
+                (total > 0).then(|| (used * 100).div_ceil(total))
+            });
+            let note = mounted
+                .iter()
+                .rfind(|m| m.target == mount)
+                .and_then(|m| m.source.strip_prefix("/dev/"))
+                .and_then(|device| {
+                    // `OK: nvme0n1 34C, sda asleep, …`; a partition's name starts with its disk's
+                    let message = storage.filter(|run| run.up)?.message.strip_prefix("OK: ")?;
+                    message.split(", ").filter_map(|part| part.split_once(' ')).find(|(disk, says)| {
+                        !disk.starts_with('/') && device.starts_with(disk) && !says.ends_with("worn")
+                    })
+                })
+                .map(|(_, says)| says.to_string())
+                .unwrap_or_default();
+            Disk {
+                mount,
+                used,
+                bytes: usage.map_or(0, |u| u.blocks.saturating_mul(u.block_size)),
+                limit: u64::from(config.checks.storage.disk_limit),
+                note,
+            }
+        })
+        .collect()
+}
+
+/// `17 app, 10 edge checks OK` → 10.
+fn edge_count(message: &str) -> Option<u64> {
+    let before = message.split(" edge").next().filter(|b| b.len() < message.len())?;
+    before.rsplit(' ').next()?.parse().ok()
+}
+
+/// How many entries of a failing check's message are sites.
+fn sites_failing(message: &str) -> usize {
+    message.split_whitespace().filter(|w| w.starts_with("public:") || w.starts_with("traefik-lan:")).count()
+}
+
+/// Whether a failing services message names anything besides the sites and the firewall, which have lines
+/// of their own.
+fn apps_failing(message: &str) -> bool {
+    let elsewhere = ["public:", "traefik-lan:", "firewall (", ";"];
+    complaint(message)
+        .split(") ")
+        .any(|entry| !entry.trim().is_empty() && !elsewhere.iter().any(|e| entry.trim_start().starts_with(e)))
+}
+
+/// Everything that works or does not, in the order it is shown.
+fn services(host: &Arc<dyn Host>, config: &Config, db: &Db, latest: &BTreeMap<String, Run>) -> Vec<Service> {
+    let mut out: Vec<Service> = Vec::new();
+    let mut add = |name: &str, state: State, says: String, at: Option<i64>| {
+        out.push(Service { name: name.to_string(), state, says, at });
+    };
+    let good = |ok: bool| if ok { State::Good } else { State::Bad };
+    if config.checks.services.common.enabled {
+        let containers = Docker::new(Arc::clone(host)).with_timeout(DISK_TIMEOUT).containers(false);
+        let checked = latest.get("services");
+        match containers {
+            Err(_) => add("containers", State::Bad, "Docker does not answer".to_string(), None),
+            Ok(running) => {
+                // the sites have a line of their own below
+                let state = checked.map_or(State::Unknown, |run| good(run.up || !apps_failing(&run.message)));
+                add("containers", state, format!("{} running", running.len()), None);
+            }
+        }
+    }
+    if config.checks.edge.enabled {
+        let run = latest.get("edge").or_else(|| latest.get("services"));
+        let failing = run.map_or(0, |run| sites_failing(&run.message));
+        let (state, says) = match run {
+            None => (State::Unknown, "not checked yet".to_string()),
+            Some(_) if failing > 0 => (State::Bad, format!("{failing} not answering")),
+            Some(run) => (
+                State::Good,
+                edge_count(&run.message).map_or_else(|| "answering".to_string(), |n| format!("{n} answering")),
+            ),
+        };
+        add("sites", state, says, None);
+    }
+    if config.backup.enabled {
+        let last: Option<(i64, String)> = db
+            .conn()
+            .query_row("SELECT at, status FROM backup_runs ORDER BY id DESC LIMIT 1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .ok();
+        match last {
+            Some((at, status)) if status == "ok" => add("backup", State::Good, String::new(), Some(at)),
+            Some((at, _)) => add("backup", State::Bad, "failed".to_string(), Some(at)),
+            None => add("backup", State::Unknown, "none yet".to_string(), None),
+        }
+        if config.backup.drill.is_some() {
+            match job(db, "drill") {
+                Some((at, status)) if status == "ok" => add("drill", State::Good, "restored".to_string(), Some(at)),
+                Some((at, _)) => add("drill", State::Bad, "failed".to_string(), Some(at)),
+                None => add("drill", State::Unknown, "none yet".to_string(), None),
+            }
+        }
+    }
+    if let Some(boot) = verify::last(db) {
+        let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
+        add("last boot", good(boot.failed.is_empty()), says, None);
+    }
+    if !config.checks.edge.firewall_required.is_empty()
+        && let Some(run) = latest.get("edge").or_else(|| latest.get("services"))
+    {
+        let missing = run.message.contains("firewall (missing");
+        add("firewall", good(!missing), if missing { "rules missing" } else { "in place" }.to_string(), None);
+    }
+    if let Some(running) = crate::devbox::running(host.as_ref(), config) {
+        match running {
+            Some(true) => add("devbox", State::Good, "awake".to_string(), None),
+            Some(false) => add("devbox", State::Resting, "asleep".to_string(), None),
+            None => add("devbox", State::Unknown, "unknown".to_string(), None),
+        }
+    }
+    // the tunnel and the owner's own checks; the built-in ones are the lines above, the vitals and the disks
+    for check in checks::enabled(config) {
+        let name = check.name();
+        if ["resources", "storage", "services", "edge"].contains(&name.as_str()) {
+            continue;
+        }
+        let shown = if name == "ssh" { "ssh tunnel" } else { name.as_str() };
+        match latest.get(&name) {
+            Some(run) => add(shown, good(run.up), if run.up { "ok" } else { "failing" }.to_string(), None),
+            None => add(shown, State::Unknown, "not checked yet".to_string(), None),
+        }
+    }
+    out
+}
+
+/// When a job last ran, and how it ended.
+fn job(db: &Db, name: &str) -> Option<(i64, String)> {
+    db.conn()
+        .query_row("SELECT last_run, last_status FROM schedule_runs WHERE job = ?1", [name], |r| {
+            Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default()))
+        })
+        .ok()
+}
+
+/// `### 2026-11-26 17:02 — changed: /etc/hosts`, a line of the history.
+fn change(line: &str) -> Option<Event> {
+    let (when, what) = line.strip_prefix("### ")?.split_once(" — ")?;
+    let at = host::parse_rfc3339(&format!("{}:00Z", when.replacen(' ', "T", 1)))?;
+    Some(Event { at: host::unix_seconds(at), what: what.to_string() })
+}
+
+/// What happened in the last days, the latest first.
+fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now: i64) -> Vec<Event> {
+    let mut events: Vec<Event> = Vec::new();
+    for (name, runs) in checked {
+        for pair in runs.windows(2) {
+            let what = match (pair[0].up, pair[1].up) {
+                (true, false) => format!("{name}: {}", complaint(&pair[1].message)),
+                (false, true) => format!("{name}: fine again"),
+                _ => continue,
+            };
+            events.push(Event { at: pair[1].at, what });
+        }
+    }
+    let mut query = |sql: &str, say: &dyn Fn(String, i64) -> String| {
+        let rows = || -> rusqlite::Result<Vec<Event>> {
+            db.conn()
+                .prepare(sql)?
+                .query_map([now - LATELY], |r| Ok(Event { at: r.get(0)?, what: say(r.get(1)?, r.get(2)?) }))?
+                .collect()
+        };
+        events.extend(rows().unwrap_or_default());
+    };
+    query("SELECT last_run, rule, 0 FROM heal_cooldowns WHERE last_run > ?1", &|rule, _| format!("healed: {rule}"));
+    query("SELECT at, status, duration_s FROM backup_runs WHERE at > ?1", &|status, seconds| {
+        if status == "ok" {
+            let took = crate::ui::duration(Duration::from_secs(u64::try_from(seconds).unwrap_or(0)));
+            format!("backup finished in {took}")
+        } else {
+            "backup failed".to_string()
+        }
+    });
+    let log = host.read_to_string(&state.volatile().join("changelog.txt")).unwrap_or_default();
+    events.extend(log.lines().filter_map(change));
+    events.retain(|e| e.at > now - LATELY && e.at <= now);
+    events.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.what.cmp(&b.what)));
+    events.truncate(EVENTS);
+    events
+}
+
+fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>) -> Vec<Problem> {
+    let mut out = Vec::new();
+    for check in checks::enabled(config) {
+        let name = check.name();
+        let runs = checked.get(&name).map_or(&[][..], Vec::as_slice);
+        if let Some(last) = runs.last().filter(|run| !run.up) {
+            let since = runs.iter().rev().take_while(|run| !run.up).last().map(|run| run.at);
+            out.push(Problem {
+                what: format!("{name}: {}", complaint(&last.message)),
+                since,
+                command: format!("moi check {name}"),
+            });
+        }
+    }
+    if let Some(boot) = verify::last(db)
+        && !boot.failed.is_empty()
+    {
+        out.push(Problem {
+            what: format!("not back since the last boot: {}", boot.failed.join("; ")),
+            since: Some(boot.at),
+            command: "moi verify".to_string(),
+        });
+    }
+    if config.backup.enabled {
+        let failed: Option<(i64, String)> = db
+            .conn()
+            .query_row("SELECT at, message, status FROM backup_runs ORDER BY id DESC LIMIT 1", [], |r| {
+                Ok((r.get::<_, String>(2)? != "ok").then_some((r.get(0)?, r.get(1)?)))
+            })
+            .ok()
+            .flatten();
+        if let Some((at, message)) = failed {
+            out.push(Problem {
+                what: format!("backup: {message}"),
+                since: Some(at),
+                command: "moi backup".to_string(),
+            });
+        }
+    }
+    // the other jobs say why in the journal and in `moi status`
+    for (name, what) in [
+        ("drill", "the backup could not be restored in the drill"),
+        ("daily", "the daily snapshot failed"),
+        ("snapshot", "the last snapshot failed"),
+        ("boot", "the tasks after the boot failed"),
+        ("devbox:dns", "devbox's DNS record could not be kept current"),
+    ] {
+        let on = name != "drill" || (config.backup.enabled && config.backup.drill.is_some());
+        if let Some((at, _)) = job(db, name).filter(|(_, status)| on && status == "failed") {
+            out.push(Problem { what: what.to_string(), since: Some(at), command: "moi status".to_string() });
+        }
+    }
+    out
+}
+
+/// What the daemon knows now.
+pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, masker: &Masker) -> Facts {
+    let h = host.as_ref();
+    let now = host::unix_seconds(h.now());
+    let enabled = checks::enabled(config);
+    let checked: BTreeMap<String, Vec<Run>> = enabled.iter().map(|c| (c.name(), runs(db, &c.name()))).collect();
+    let mut latest: BTreeMap<String, Run> = BTreeMap::new();
+    for (name, runs) in &checked {
+        if let Some(run) = runs.last() {
+            latest.insert(name.clone(), Run { at: run.at, up: run.up, message: run.message.clone() });
+        }
+    }
+    let often = enabled.iter().map(|c| c.interval(config).as_secs()).min().unwrap_or(3600);
+    let limits = &config.checks.resources;
+    let read = |path: &str| h.read_to_string(Path::new(path)).unwrap_or_default();
+    let mut facts = Facts {
+        at: now,
+        stale_at: now + i64::try_from(often * 3).unwrap_or(i64::MAX / 2).max(900),
+        pid: None,
+        server: config.server.name.clone(),
+        address: address(h),
+        cpu: checks::cpu_counters(h),
+        limits: [
+            ("processor", limits.cpu_limit),
+            ("memory", limits.mem_limit),
+            ("swap", limits.swap_limit),
+            ("heat", limits.temp_limit),
+        ]
+        .map(|(name, limit)| (name.to_string(), u64::from(limit)))
+        .into(),
+        graphs: graphs(checked.get("resources").map_or(&[][..], Vec::as_slice), now),
+        checks: enabled.len(),
+        unchecked: checked.values().filter(|runs| runs.is_empty()).count(),
+        problems: problems(config, db, &checked),
+        disks: disks(host, config, latest.get("storage")),
+        services: services(host, config, db, &latest),
+        lately: lately(h, state, db, &checked, now),
+        // what the system counted by itself (Ubuntu, Debian with update-notifier); moi refreshes no lists
+        updates: read("/var/lib/update-notifier/updates-available")
+            .lines()
+            .find(|l| l.contains("can be applied immediately") || l.contains("can be installed immediately"))
+            .and_then(|l| l.split_whitespace().next()?.parse().ok())
+            .filter(|n| *n > 0),
+        restart: h.exists(Path::new("/run/reboot-required")) || h.exists(Path::new("/var/run/reboot-required")),
+        gaps: h.read_to_string(&state.audit()).unwrap_or_default().lines().filter(|l| l.starts_with("- ✗")).count(),
+    };
+    for text in facts
+        .problems
+        .iter_mut()
+        .map(|p| &mut p.what)
+        .chain(facts.lately.iter_mut().map(|e| &mut e.what))
+        .chain(facts.services.iter_mut().map(|s| &mut s.says))
+    {
+        *text = masker.mask(text);
+    }
+    facts
+}
+
+/// Write the facts for whoever looks next. `daemon`: written by the daemon, which says so; a command that
+/// changed something keeps the daemon's mark as it is.
+pub fn write(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    state: &StateDir,
+    masker: &Masker,
+    daemon: bool,
+) -> Result<(), Error> {
+    // one at a time, each looking after the one before has written: the last one is the latest
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _turn = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let db = state.open_db(host.as_ref())?;
+    let mut facts = gather(host, config, state, &db, masker);
+    facts.pid = if daemon {
+        host.read_link(Path::new("/proc/self")).ok().and_then(|pid| pid.to_str()?.parse().ok())
+    } else {
+        read(host.as_ref()).and_then(|before| before.pid)
+    };
+    let failed = |e| Error::host(format!("cannot write {FACTS}"), e);
+    host.create_dir_all(Path::new("/run/moi"), 0o755).map_err(failed)?;
+    host.write(Path::new(FACTS), &serde_json::to_vec(&facts).unwrap_or_default(), 0o644).map_err(failed)
+}
+
+pub fn read(host: &dyn Host) -> Option<Facts> {
+    serde_json::from_str(&host.read_to_string(Path::new(FACTS)).ok()?).ok()
+}
+
+/// What can be read by anyone, at once.
+pub fn live(host: &dyn Host, facts: Option<&Facts>) -> Live {
+    let read = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
+    let mut vitals = BTreeMap::new();
+    let mut put = |name: &str, value: Option<u64>| {
+        if let Some(value) = value {
+            vitals.insert(name.to_string(), value);
+        }
+    };
+    let last = |name: &str| facts.and_then(|f| f.graphs.get(name)?.iter().rev().find_map(|v| *v));
+    let since = facts.and_then(|f| f.cpu).zip(checks::cpu_counters(host));
+    put("processor", since.and_then(|(before, now)| checks::cpu_percent(before, now)).or_else(|| last("processor")));
+    let (memory, swap) = checks::memory_percent(host);
+    put("memory", memory);
+    put("swap", swap);
+    put("heat", checks::cpu_temperature(host).and_then(|t| u64::try_from(t).ok()));
+    let system = read("/etc/os-release")
+        .lines()
+        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+        .map(|name| name.trim_matches('"').to_string())
+        .unwrap_or_default();
+    // where other people's processes are hidden (`hidepid`), not seeing one says nothing: then init is hidden too
+    let gone = |pid: u32| host.exists(Path::new("/proc/1")) && !host.exists(Path::new(&format!("/proc/{pid}")));
+    Live {
+        now: host::unix_seconds(host.now()),
+        system,
+        uptime: read("/proc/uptime").split('.').next().and_then(|s| s.parse().ok()),
+        vitals,
+        running: facts.is_some_and(|f| !f.pid.is_some_and(gone)),
+    }
+}
+
+/// The screen, for this terminal.
+pub fn show(host: &dyn Host, style: crate::ui::Style) -> String {
+    let facts = read(host);
+    let live = live(host, facts.as_ref());
+    let facts = facts.unwrap_or_else(|| Facts { server: host::short_hostname(host), ..Facts::default() });
+    draw::screen(&facts, &live, &Zone::load(host), style)
+}
+
+/// `19:40`, `yesterday 19:40`, `Dec 5 19:40`.
+pub(crate) fn when(at: i64, now: i64, zone: &Zone) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let local = zone.to_local(at);
+    let time = host::format_rfc3339(UNIX_EPOCH + Duration::from_secs(u64::try_from(local).unwrap_or(0)));
+    let clock = time.get(11..16).unwrap_or_default();
+    let day = local.div_euclid(DAY);
+    match zone.to_local(now).div_euclid(DAY) - day {
+        0 => clock.to_string(),
+        1 => format!("yesterday {clock}"),
+        _ => {
+            let (_, month, day) = host::civil_from_days(day);
+            let month = usize::try_from(month).ok().and_then(|m| MONTHS.get(m.checked_sub(1)?)).unwrap_or(&"");
+            format!("{month} {day} {clock}")
+        }
+    }
+}

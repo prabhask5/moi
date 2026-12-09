@@ -42,6 +42,16 @@ pub fn host_config(host: &dyn Host, config: &Config) -> Option<toml::Table> {
     host.read_to_string(Path::new(CONFIG)).ok()?.parse().ok()
 }
 
+/// Whether devbox's VM is awake, as Incus says (asking it never wakes the VM): `None` without devbox,
+/// `Some(None)` when Incus does not say.
+pub fn running(host: &dyn Host, config: &Config) -> Option<Option<bool>> {
+    let found = host_config(host, config)?;
+    let name = found.get("instance").and_then(toml::Value::as_str).unwrap_or("devbox");
+    let paths = Paths::default();
+    let found = devbox_core::incus::Incus::new(&DevboxHost(host), &paths.incus_socket).instance(name);
+    Some(found.ok().flatten().map(|instance| instance.status == "Running"))
+}
+
 /// Where devbox's gateway says how it is: asleep counts as healthy there.
 pub fn health_url(host: &dyn Host, config: &Config) -> Option<String> {
     let code = host_config(host, config)?.get("hosts")?.get("code")?.as_str()?.to_string();

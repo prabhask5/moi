@@ -129,6 +129,17 @@ pub struct Core {
     pub zone: Zone,
 }
 
+impl Core {
+    /// What `moi` shows is as fresh as the last job.
+    fn screen(&self) {
+        if let Err(e) = crate::screen::write(&self.host, &self.config, &self.state, &self.masker, true) {
+            Logger::new(Arc::clone(&self.host), "moi")
+                .with_masker(self.masker.clone())
+                .warn(&format!("screen: {e}"), &[]);
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Daemon {
     core: Arc<Core>,
@@ -463,6 +474,9 @@ impl Daemon {
             self.finish(index, outcome.clone())?;
             ran.push((self.jobs[index].name.clone(), outcome));
         }
+        if !ran.is_empty() {
+            self.core.screen();
+        }
         Ok(ran)
     }
 
@@ -675,6 +689,9 @@ impl Daemon {
                     if let Some(index) = self.jobs.iter().position(|j| j.name == name) {
                         self.finish(index, outcome)?;
                     }
+                    // on a thread of its own: a disk or an Incus that hangs must not stop this loop
+                    let core = Arc::clone(&self.core);
+                    let _ = thread::Builder::new().name("moi-screen".into()).spawn(move || core.screen());
                 }
                 Ok(Event::Docker(event)) => self.docker_event(&event),
                 Ok(Event::DockerBack) => self.docker_back(),
