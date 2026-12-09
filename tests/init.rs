@@ -194,18 +194,20 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     let lines: Vec<&str> = after_overview(&out).lines().collect();
     assert_eq!(lines[0], "wrote /etc/moi/moi.toml and /etc/moi/secrets.toml");
     assert_eq!(lines[1], "found: 2 disks, 3 data roots, Docker, Uptime Kuma at http://172.19.0.33:3001");
-    assert!(
-        lines[2].starts_with("first snapshot: ") && lines[2].ends_with(" files in /var/lib/moi/state"),
-        "{}",
-        lines[2]
-    );
-    assert_eq!(lines[3], "moi.service installed and started (/usr/local/bin/moi daemon)");
+    // then what the groups did with their defaults, the snapshot and the service, in that order
+    let at = |start: &str| lines.iter().position(|l| l.starts_with(start)).unwrap_or_else(|| panic!("{start}\n{out}"));
+    assert!(lines[at("first snapshot: ")].ends_with(" files in /var/lib/moi/state"), "{out}");
+    assert!(at("first snapshot: ") < at("moi.service installed and started (/usr/local/bin/moi daemon)"), "{out}");
+    assert!(at("moi.service installed") < at("left open:") && at("left open:") < at("next:"), "{out}");
     assert!(out.contains("  moi monitors sync --dry-run    what Uptime Kuma would be given\n"));
     assert!(out.ends_with("  moi monitors sync --dry-run    what Uptime Kuma would be given\n"), "{out}");
 
     // the configuration: exactly what discovery found, loadable, with nothing invented
     let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
-    common::assert_golden(&expected("cestmoi/init.toml"), &text);
+    // what discovery wrote, and after it what the groups added with their defaults: the shared network
+    let (discovered, asked) = text.split_once("\n[network]\n").expect("the network group's section");
+    assert_eq!(asked, "shared = \"homelab\"\n");
+    common::assert_golden(&expected("cestmoi/init.toml"), discovered);
     assert!(s.fixture.asked().is_empty() && s.fixture.asked_secret().is_empty(), "--yes asks nothing");
     let config = s.config();
     assert!(
@@ -256,6 +258,7 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
             "storage:short-test",
             "storage:long-test",
             "monitors",
+            "network",
             "snapshot",
             "firewall",
             "boot",
@@ -763,7 +766,7 @@ fn with_yes_a_dry_run_or_nobody_at_the_terminal_the_port_is_not_asked_for_and_th
     let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(text.contains(ADGUARD_NOT_FOUND), "{text}");
     assert!(
-        out.contains("moi.service installed and started (/usr/local/bin/moi daemon)\nnot checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\nnext:\n"),
+        out.contains("moi.service installed and started (/usr/local/bin/moi daemon)\nnot checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\nleft open:\n"),
         "{out}"
     );
     // a dry run, which says it in `--json` too
@@ -883,7 +886,7 @@ fn a_probe_of_the_table_runs_only_if_the_app_answered_it_during_init() {
     // init says which, and why
     assert!(
         out.contains(
-            "not checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\n  qbittorrent (qBittorrent): no answer on port 8080\n  sabnzbd (SABnzbd): no answer on port 8080\n  jellyfin (Jellyfin): HTTP 503 on port 8096\n  sonarr (Sonarr): no answer on port 8989\nnext:\n"
+            "not checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\n  qbittorrent (qBittorrent): no answer on port 8080\n  sabnzbd (SABnzbd): no answer on port 8080\n  jellyfin (Jellyfin): HTTP 503 on port 8096\n  sonarr (Sonarr): no answer on port 8989\nleft open:\n"
         ),
         "{out}"
     );

@@ -2127,6 +2127,18 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         }
         Ok(())
     };
+    // what was written and found, before the first question about it
+    if first && !cli.json {
+        session.say(&format!("wrote {} and {}", paths.config.display(), paths.secrets.display()));
+        let mut seen = vec![format!("{} disks", found.disks.len()), format!("{} data roots", found.data_roots.len())];
+        if found.docker {
+            seen.push("Docker".to_string());
+        }
+        if let Some(url) = &found.kuma_url {
+            seen.push(format!("Uptime Kuma at {url}"));
+        }
+        session.say(&format!("found: {}", seen.join(", ")));
+    }
     run(&mut session, groups::Stage::Configuration)?;
     // the snapshot and the service, with the configuration as the groups left it: on the first run,
     // and for a configuration that was written by hand or came back with a restore and has no service
@@ -2148,18 +2160,6 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         service = Some(init::install_service(host.as_ref())?);
     }
     if !cli.json {
-        if first {
-            session.say(&format!("wrote {} and {}", paths.config.display(), paths.secrets.display()));
-            let mut seen =
-                vec![format!("{} disks", found.disks.len()), format!("{} data roots", found.data_roots.len())];
-            if found.docker {
-                seen.push("Docker".to_string());
-            }
-            if let Some(url) = &found.kuma_url {
-                seen.push(format!("Uptime Kuma at {url}"));
-            }
-            session.say(&format!("found: {}", seen.join(", ")));
-        }
         if let Some(files) = snapshot_files {
             session.say(&format!("first snapshot: {files} files in {}", state.state().display()));
         }
