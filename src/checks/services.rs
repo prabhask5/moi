@@ -90,10 +90,12 @@ fn http_check(cx: &Cx, check: &HttpCheck) -> Option<String> {
     let headers: Vec<(String, String)> =
         check.api_key.iter().map(|key| ("X-Api-Key".to_string(), key.expose().to_string())).collect();
     let client = Client::new(cx.host.clone()).with_timeout(HTTP_TIMEOUT);
-    let response = match client.send("GET", &format!("http://{address}:{}", check.path), &headers, None) {
-        Ok(response) if response.status < 500 => response,
-        _ => return Some("no response".to_string()),
-    };
+    let response =
+        match client.send_as("GET", &format!("http://{address}:{}", check.path), check.host.as_deref(), &headers, None)
+        {
+            Ok(response) if response.status < 500 => response,
+            _ => return Some("no response".to_string()),
+        };
     if check.api_key.is_some() && response.status != 200 {
         return Some(format!("HTTP {}, check API key", response.status));
     }

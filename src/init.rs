@@ -7,7 +7,7 @@
 
 pub mod observed;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -28,6 +28,29 @@ const FUNGIBLE: [&str; 9] =
 const SYSTEM_SOURCES: [&str; 9] =
     ["/proc", "/sys", "/dev", "/run", "/var/run", "/var/lib/docker", "/etc", "/lib", "/usr"];
 
+/// A probe of an app moi knows, as discovery proposes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Known {
+    /// The app's name for people.
+    pub app: &'static str,
+    pub target: String,
+    pub port: u16,
+    /// The health path.
+    pub path: &'static str,
+    /// The `Host` to ask under, where the app refuses the address.
+    pub host: Option<String>,
+    /// The owner chooses this app's port and nothing on the machine says which: `port` is a guess.
+    pub port_guessed: bool,
+}
+
+impl Known {
+    /// The probe as a line of `checks.services.http`, on `port`.
+    pub fn line(&self, name: &str, port: u16) -> String {
+        let host = self.host.as_ref().map(|h| format!(", host = {h:?}")).unwrap_or_default();
+        format!("{{ name = \"{name}\", target = \"{}\", path = \"{port}{}\"{host} }}", self.target, self.path)
+    }
+}
+
 /// What discovery found.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Found {
@@ -42,6 +65,8 @@ pub struct Found {
     /// Commented example lines for `checks.services.http` / `.exec`.
     pub http_examples: Vec<String>,
     pub exec_examples: Vec<String>,
+    /// The probes in `http_examples` that come from the table of apps (`crate::apps`), by the probe's name.
+    pub known: BTreeMap<String, Known>,
     pub kuma_url: Option<String>,
     /// Docker keeps that address (a published port, or one fixed on its network).
     pub kuma_url_stays: bool,
@@ -127,7 +152,13 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
     found.docker = docker.ping();
     let mut stacks: BTreeSet<String> = BTreeSet::new();
     let mut sources: BTreeSet<String> = BTreeSet::new();
-    for container in docker.containers_inspect().unwrap_or_default() {
+    let containers = docker.containers_inspect().unwrap_or_default();
+    // a container in another's network names it by id
+    let names: BTreeMap<String, String> = containers
+        .iter()
+        .filter_map(|c| Some((c["Id"].as_str()?.to_string(), c["Name"].as_str()?.trim_start_matches('/').to_string())))
+        .collect();
+    for container in containers {
         let labels = &container["Config"]["Labels"];
         if labels["com.docker.swarm.task.id"].as_str().is_some_and(|id| !id.is_empty()) {
             continue;
@@ -167,6 +198,9 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                 "{{ name = \"{name}\", container = \"{name}\", cmd = \"redis-cli ping\", expect = \"PONG\" }}"
             )),
             _ => {
+                // an app moi knows is asked at its own port and health address; any other at its first
+                // exposed port
+                let app = crate::apps::lookup(image);
                 let mut ports: Vec<u32> = container["Config"]["ExposedPorts"]
                     .as_object()
                     .into_iter()
@@ -175,13 +209,50 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                     .filter_map(|(p, _)| p.split('/').next()?.parse().ok())
                     .collect();
                 ports.sort_unstable();
+                // where it answers: at its own address; in another container's network, at that one's;
+                // on the host's network, on the host
                 let networks = container["NetworkSettings"]["Networks"].as_object();
                 let reachable = networks
                     .is_some_and(|n| n.values().any(|net| net["IPAddress"].as_str().is_some_and(|ip| !ip.is_empty())));
-                if let (Some(port), true) = (ports.first(), reachable) {
-                    found
-                        .http_examples
-                        .push(format!("{{ name = \"{name}\", target = \"{name}\", path = \"{port}/\" }}"));
+                let mode = container["HostConfig"]["NetworkMode"].as_str().unwrap_or_default();
+                let target = if reachable {
+                    Some(name.clone())
+                } else if mode == "host" {
+                    Some("localhost".to_string())
+                } else {
+                    mode.strip_prefix("container:").and_then(|owner| names.get(owner).cloned())
+                };
+                let env = &container["Config"]["Env"];
+                match (app, target) {
+                    (Some(app), Some(target)) => {
+                        // the port: the app's variable, its own configuration file, the table
+                        let moved = Some(app.port_in(env)).filter(|port| *port != app.port);
+                        let written = app.port_file.and_then(|file| {
+                            let dir = container["Mounts"].as_array()?.iter().find_map(|m| {
+                                (m["Destination"].as_str() == Some(file.dir)).then(|| m["Source"].as_str())?
+                            })?;
+                            app.port_from(&h.read_to_string(&Path::new(dir).join(file.file)).ok()?)
+                        });
+                        let port = moved.or(written).unwrap_or(app.port);
+                        let known = Known {
+                            app: app.name,
+                            target,
+                            port,
+                            path: app.health,
+                            host: app.host_in(env, port),
+                            port_guessed: !app.ports.is_empty() && moved.or(written).is_none(),
+                        };
+                        found.http_examples.push(known.line(&name, port));
+                        found.known.insert(name.clone(), known);
+                    }
+                    (None, Some(target)) => {
+                        if let Some(port) = ports.first() {
+                            found
+                                .http_examples
+                                .push(format!("{{ name = \"{name}\", target = \"{target}\", path = \"{port}/\" }}"));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
