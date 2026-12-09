@@ -1019,7 +1019,12 @@ fn nginx_proxy_manager_s_login_is_asked_once_tried_and_stored_as_a_secret() {
     // nobody to ask: said, and where it is asked
     let (code, out) = s.moi(&["route", "list"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("Nginx Proxy Manager runs here, and moi has no login for it. `moi route list` at a terminal asks for it"), "{out}");
+    assert!(
+        out.contains(
+            "Nginx Proxy Manager runs here, and moi has no login for it. `moi route list` at a terminal asks for it"
+        ),
+        "{out}"
+    );
     // at a terminal: the user, then the password until it works
     for answer in ["moi@example.com", "FAKE-wrong", "FAKE-npm-password"] {
         s.fixture.answer(answer);

@@ -65,7 +65,9 @@ pub struct State {
 
 /// What a test holds at every moment: called with the state after each change, and the request.
 #[derive(Clone)]
-pub struct Watch(pub Arc<dyn Fn(&State, &str) + Send + Sync>);
+pub struct Watch(pub Arc<Watching>);
+
+pub type Watching = dyn Fn(&State, &str) + Send + Sync;
 
 impl std::fmt::Debug for Watch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
