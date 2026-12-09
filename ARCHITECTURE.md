@@ -10,7 +10,7 @@ This document is how moi works and why: the module map, where moi keeps things o
 
 - [The system at a glance](#the-system-at-a-glance)
 - [Modules](#modules), and [files on a server](#files-on-a-server)
-- [How each area behaves, and why](#how-each-area-behaves-and-why): config, snapshot, context, audit, checks, monitors, backup, bundle, restore and verify, daemon, distribution, performance, security, devbox, SSH, the terminal
+- [How each area behaves, and why](#how-each-area-behaves-and-why): config, snapshot, context, audit, checks, monitors, backup, bundle, restore and verify, daemon, distribution, performance, security, devbox, SSH, AdGuard Home, the terminal
 - [Testing](#testing), and [CI](#ci)
 - [Limits](#limits)
 
@@ -65,6 +65,7 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | `cloudflare` | The Cloudflare API client, the one token and its trial, this server's tunnel and its connector service, and the pieces moi keeps there (rule, record, Access application, policy); `moi cloudflare status` and the daemon's daily look (§ Cloudflare) |
 | `pinned` | A pinned program: a release binary in one version with its checksum, in moi's own directory (§ Cloudflare, The program) |
 | `ssh` | `moi ssh`: the plan and apply of `up` over the pieces of `cloudflare`, sshd (keys only, the terminal in a browser), the rollback timer, `down`, `connect`, `authorize`, the `ssh` check, collector, context block, monitor row and restore phase (§ SSH) |
+| `adguard` | AdGuard Home as a building block, with no command of its own yet: finding one that runs, the compose file and first-time setup of moi's own, signing in once, rewrites, one DNS question over TCP (`adguard/dns`), DHCP that is never switched on beside another server (§ AdGuard Home) |
 | `screen` | What `moi` alone and the login show: the facts the daemon writes, the live numbers, the drawing, the login hook (§ The screen) |
 | `ui` | devbox's `devbox_core::ui`, re-exported: how a command looks on a terminal: colour, a live region with a spinner, progress bars, the time left and plain-words explanations; never changes plain output (§ The terminal) |
 | `log` | Structured journal entries under systemd (native protocol via `Host`), stderr lines otherwise; masks known secrets |
@@ -818,6 +819,54 @@ Protection stands before the name leads anywhere; `down` is the reverse (record,
 
 Code: `src/ssh.rs`, `src/checks/ssh.rs`, `src/snapshot/ssh.rs`, `src/context/sections.rs`, `src/audit/misc.rs`, `src/restore/apps.rs`, `src/net/probe.rs`.
 
+### AdGuard Home
+
+`src/adguard.rs` talks to AdGuard Home, the DNS server (and, where the owner wants it, the DHCP server) of a house. It is a building block: no command, configuration key or daemon job uses it yet. What it offers is what installing one in `init`, names on the LAN and names that stay in the house need, and nothing more.
+
+**The house depends on it.** While AdGuard Home is down or wrong, nobody at home has internet. So nothing in the module restarts a running one, writes its configuration file, or changes a setting of one that already ran: there moi adds and removes rewrites, and switches DHCP on when the caller asks. Everything else is reading. Where something of somebody else's is in the way, the module says so in its result or its error; asking the owner is the command's job.
+
+| | |
+|---|---|
+| `find(host, docker)` | every running AdGuard Home as a `Found`: container, release, `mine`, `host_network`, the web page and the DNS server as this machine reaches them, and its `State`: `Open`, `NeedsLogin`, `NotSetUp`, `NotAnswering(why)` |
+| `port_holders(host, port)` | who listens on a port (`ss`), to say whose port 53 is |
+| `compose()` | the compose file of moi's own; the caller writes and starts it |
+| `setup(host, &found, &Setup)` | the first-time setup of moi's own with the caller's login, then moi's defaults; a signed-in `Client` |
+| `Client::sign_in(host, &found, login)` | a session; `NotAnswering`, `NotSetUp`, `NeedsLogin`, `WrongLogin`, `LockedOut`, `TooOld` told apart |
+| `client.rewrites()`, `.add_rewrite(name, address)`, `.remove_rewrite(name, address)` | list; add (`Added`, `Already`, `SwitchedOff`, `Elsewhere(where)`); remove (whether there was one) |
+| `client.ask(name)`, `ask_at(host, server, port, name, timeout)` | one DNS question: the server's code and the addresses |
+| `client.dhcp()`, `.other_dhcp(interface)`, `.dhcp_on(&DhcpRange)` | on or off and the range; whether another DHCP server answers; switch it on |
+
+**Finding.** A running container whose image is `adguardhome` (whatever the registry), or one with moi's label. *Why by image:* this is discovery of what the machine shows, as for Kuma; nothing is changed because of it. Whether moi made it is the label `moi.adguard` and nothing else: `setup` refuses a container without it (`NotMine`), also a fresh one, because setting up somebody else's container is changing it.
+- **Where the web page is** is read, not guessed: the container's `--web-addr` (or `-p`) argument, else `http.address` (older configuration files: `bind_host`/`bind_port`) in its `AdGuardHome.yaml`, found through the container's mounts and read through `Host`; no file yet means the first-time setup's port 3000. On the host's network that port is on `127.0.0.1` (or the one address it binds); otherwise it is where Docker publishes it, else the container's own address. When it cannot be read, `web` is empty and the state says why. *Why no port scan:* a page that answers 401 on some port is not proof of anything.
+- **How it stands** is one `GET /control/status` without a login: 200 with a version is `Open`, 401 (403 on v0.107.43) is `NeedsLogin`, a redirect to `install.html` is `NotSetUp`. Measured: a request without credentials does not count as a wrong login.
+- **Both ways of running it exist**, the host's network and published ports, and both are found. The DNS server of a published one is asked where Docker publishes `53/tcp` (else at the container's address); one on the host's network says itself where it listens.
+
+**moi's own.** `compose()` is one service, container `moi-adguard`, image `adguard/adguardhome` pinned to `VERSION` (v1.0.2), with the labels `moi.adguard` and `com.centurylinklabs.watchtower.enable: "false"`, its `conf/` and `work/` next to the file.
+- *Why the host's network:* DHCP works nowhere else, and clients show with their own addresses instead of Docker's.
+- *Why `--web-addr 0.0.0.0:8085` on the command line:* a new AdGuard Home serves its setup page on port 3000, which is another program's on many servers. With the argument the page is on 8085 from the first second and stays there.
+- *Why set up through the API and not by writing `AdGuardHome.yaml`:* the file holds the password as a bcrypt hash, which would be a new dependency, and its layout changes between releases; the setup calls are the ones AdGuard Home's own page makes.
+- **Setup** asks AdGuard Home to try its ports first (`install/check_config`, never with its "autofix", which would switch off the system's resolver by itself). Port 53 in use is `PortTaken`, with what AdGuard Home said and who holds it; on many systems that is `systemd-resolved` on `127.0.0.53`. Freeing it is the command's decision, and so is `Setup::dns_address`: `0.0.0.0`, or one address of the machine beside a resolver that stays.
+- **Defaults**, applied once through the API after the setup and never to one that already ran: upstreams `https://dns.quad9.net/dns-query` and `1.1.1.1`, load balanced; bootstrap `9.9.9.9` and `149.112.112.112` (Quad9); DNSSEC on; optimistic cache; no rate limit; the AdGuard DNS filter, switched on or added if it is not, lists updated every 24 hours; statistics for 1 day; query log for 7 days.
+
+**Signing in, once.** AdGuard Home locks an address out for 15 minutes after 5 wrong logins. `sign_in` sends the login exactly once (`POST /control/login`) and keeps the session cookie; nothing in the module sends a login a second time, and `setup` uses its one.
+- *Why a session and not Basic authentication on every request:* measured on v1.0.2, a locked-out address gets 401 for a right Basic login too, which cannot be told from a wrong one, and every request would count as a try. The login call answers 429 with `Retry-After`, which becomes `LockedOut` with the minutes left.
+- A wrong login is 403 (400 on v0.107.43): `WrongLogin`, naming the user and never the password.
+- A session that is refused later is `SignedOut`, and the client then asks nothing more. The caller signs in again, deliberately.
+- Dropping the client signs out (`GET /control/logout`). *Why:* a session lives for a year in AdGuard Home's list otherwise, one per command. A session survives a restart of AdGuard Home (tested for real).
+- One without users needs no login and is sent none.
+
+**Releases.** The release is read from `/control/status` after signing in. Older than `OLDEST` (v0.107.43, December 2023) is `TooOld`, with both versions in the message; a newer one, and a build without numbers (`edge`), is talked to. *Why that floor:* it is the oldest release the integration tests run against, and three years covers somebody who updates now and then; v0.107.0 was tried by hand and takes its DHCP question in another format, so a floor nobody tests would be a guess. What differs within the range and is handled: the status codes above, and `enabled` on a rewrite (v0.107.43 has none: every rewrite is on).
+
+**Rewrites.** A rewrite is a name (also `*.home`) and an address. AdGuard Home has no field for a mark on one, so the caller keeps the list of moi's own, name and address, and passes exactly those to `remove_rewrite`.
+- `add_rewrite` reads the list first. The same name to the same address is `Already`, or `SwitchedOff` when somebody switched it off; it stays off. The same name to anything else (another address, another name, of either address family) is `Elsewhere` with where it goes, and nothing is changed. *Why read first:* measured, AdGuard Home takes the same rewrite twice and lists it twice.
+- `remove_rewrite` removes the one pair, spelled as AdGuard Home holds it, and says whether it was there (AdGuard Home answers "done" either way). Names compare without regard to capitals or a final dot.
+
+**Does it answer.** `ask` sends one question for a name's IPv4 addresses and, when that is answered, one for IPv6, and returns the server's code (`NOERROR`, `NXDOMAIN`, …) and the addresses. *Why over TCP:* `Host` has TCP connections and no UDP socket, every DNS server answers on TCP, and a test answers it like any other connection; a new `Host` method for one question was not worth it. A DNS server that does not answer while the web page does is `DnsNotAnswering`. A container that listens for DNS on another port than 53 behind published ports is asked on the wrong one and says so that way.
+
+**DHCP.** Two DHCP servers break a network slowly and at random. `dhcp_on` asks AdGuard Home every time whether another one answers on the interface (`dhcp/find_active_dhcp`, which waits some seconds for offers) and switches nothing on when one does (`OtherDhcpServer`) or when the question could not be answered (`OtherDhcpUnknown`, with the reason: an error from AdGuard Home, a failed request). Behind published ports it refuses before asking (`DhcpNeedsHostNetwork`). There is no way to switch it on without the question, and no function switches it off: that is not something moi does to a house by itself.
+
+**Tests.** `tests/adguard.rs` runs against `tests/fakes/adguard.rs`, which answers as v1.0.2 does and, with `legacy`, as v0.107.43 (the answers were copied from the real ones), and counts logins and requests. `tests/adguard_it.rs` uses real ones in the `integration` stage: moi's own from `compose()` on the runner's host network with its DNS server on the address of Docker's bridge (the runner's own resolver holds `127.0.0.53`), set up, defaults read back, a wrong login, rewrites with a wildcard asked through DNS, a restart; and v0.107.43 behind published ports, set up by `scripts/it-services.sh`. DHCP is switched on only against the fake.
+
 ### The terminal
 
 `crate::ui` is how moi looks on a terminal. It is devbox's module (`devbox_core::ui`, re-exported in `src/lib.rs`), detected under the name `moi`, so `moi` and `devbox` look the same and there is one copy: a change to it is made in devbox. It gives colour, a live region with a spinner, a progress bar, the time taken and the time left, the latest thing that happened, and a sentence on why the work takes the time it does. No long command looks hung: one that runs past 350 ms shows what it is doing, and one that took more than 2 s ends with `✓ done in 1m 04s` (or `✕ failed after …`).
@@ -862,7 +911,7 @@ Code: `src/screen.rs` (facts, live numbers), `src/screen/draw.rs`, `src/screen/l
 | Fixture tests | `tests/*.rs` against `tests/fixtures/hosts/{minimal,docker,cestmoi}` (+ `cases/`), goldens in `tests/fixtures/expected/` | `cargo test`, everywhere |
 | Check cases | `tests/check-cases/<check>/<case>/` + `tests/check_cases.rs`: the exact message of `resources`, `storage` and `services` for each machine state | `cargo test` |
 | Mutation tests | `tests/fuzz.rs` (parsers survive damaged input), `#[cfg(test)]` in `src/net/http1.rs` | `cargo test` |
-| Real services | `#[ignore]`d tests in `tests/backup_it.rs`, `tests/monitors_sync.rs`, `tests/share.rs`, `tests/firewall.rs` …: Uptime Kuma 1.23.17 and 2.x, Postgres, an S3 server, restic, a network namespace with real iptables | CI stage `integration` (services from `scripts/it-services.sh`, `MOI_IT=1`, `cargo test -- --ignored`) |
+| Real services | `#[ignore]`d tests in `tests/backup_it.rs`, `tests/monitors_sync.rs`, `tests/share.rs`, `tests/firewall.rs`, `tests/adguard_it.rs` …: Uptime Kuma 1.23.17 and 2.x, Postgres, an S3 server, restic, a network namespace with real iptables, AdGuard Home v1.0.2 from moi's compose file and v0.107.43 | CI stage `integration` (services from `scripts/it-services.sh`, `MOI_IT=1`, `cargo test -- --ignored`) |
 | Budgets | `scripts/budgets.sh` against `budgets.toml` (§ Performance) | CI stage `budgets` |
 | Real machines | `tests/e2e/run.sh` on Incus VMs: `old-server.sh` builds a server and backs it up, `old-extras.sh` (the firewall's rollback timer firing by itself), `new-server.sh` rebuilds it elsewhere, reboot, `verify-rebuilt.sh`, `ssh-up-test.sh` (the real `cloudflared` release against moi's checksum, `moi-tunnel.service` under real systemd, fake Cloudflare API `fake-cloudflare.py`) | CI stage `restore-e2e` (nightly, and on PRs that touch `tests/e2e/**` the restore code or `src/cloudflare/**`) |
 | Real SSH client | `tests/e2e/ssh-client-test.sh`: the command `moi ssh connect` prints, run by another user with Cloudflare's released `cloudflared` and OpenSSH through `ws-bridge.py` to a real sshd; `tests/ssh_it.rs` runs moi's probe against the same origin | CI stage `ssh-client` (nightly, and on PRs that touch it or `src/ssh*`) |
@@ -875,7 +924,7 @@ Reading a CI failure: `gh pr checks <n>`, then `gh api repos/prabhask5/moi/actio
 
 ## CI
 
-CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)) with the stages in `tests/ci.toml`: `static` (test locations, secrets, hygiene, rustfmt, clippy with warnings as errors, the declared minimum Rust version, links, `cargo deny`), `unit` (`cargo test`), `integration` (the `#[ignore]`d tests against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server and restic, started by `scripts/it-services.sh`), `build` (static musl binaries for both architectures with `cargo zigbuild`) and `budgets`. Nightly, and on pull requests that touch what they test: the restore end to end on two VMs, the release-readiness scan (secrets in the whole history, unused dependencies) and the SSH client test. `ci / required` gates merges into `main`, which takes squash-merged pull requests only. Releases (`[[release]]`, on `v*` tags) are described in [§ Distribution](#distribution).
+CI is the shared pipeline ([prabhask5/standards](https://github.com/prabhask5/standards)) with the stages in `tests/ci.toml`: `static` (test locations, secrets, hygiene, rustfmt, clippy with warnings as errors, the declared minimum Rust version, links, `cargo deny`), `unit` (`cargo test`), `integration` (the `#[ignore]`d tests against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server, restic and AdGuard Home, started by `scripts/it-services.sh`), `build` (static musl binaries for both architectures with `cargo zigbuild`) and `budgets`. Nightly, and on pull requests that touch what they test: the restore end to end on two VMs, the release-readiness scan (secrets in the whole history, unused dependencies) and the SSH client test. `ci / required` gates merges into `main`, which takes squash-merged pull requests only. Releases (`[[release]]`, on `v*` tags) are described in [§ Distribution](#distribution).
 
 ## Limits
 
@@ -885,4 +934,5 @@ What no test in the repository stands in for, and the gaps left on purpose.
 - **A real hang of a network card.** The rule is tested with the kernel lines of cestmoi's hang (2026-12-08) and a fake `ethtool`; that `ethtool -r` ends a real one has not been seen, because a hang cannot be made to order.
 - **`moi devbox up` on real Incus** with the devbox gateway as a host service, its `INPUT` rules and the "Devbox Updates" monitor is covered by devbox's fakes and moi's goldens, not by a VM test.
 - **Publishing.** GitHub releases exist from `v0.1.0`; crates.io publishing waits for its repository secret (CLAUDE.md, Releases). A release needs the devbox-core version it was built against on crates.io (§ devbox (Versions)).
+- **AdGuard Home's DHCP** is switched on only against a fake: no test hands out addresses on a real network, and whether AdGuard Home's question finds a real second DHCP server has not been seen.
 - **Left out deliberately:** Kuma users with two-factor authentication are refused (use a user of moi's own without it); heal rules have no interval trigger; package ownership is read from dpkg only; one off-site repository.
