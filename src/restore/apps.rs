@@ -652,7 +652,7 @@ pub(super) fn docker(run: &mut Run<'_>) {
 }
 
 /// devbox (ARCHITECTURE.md § devbox): the VM is rebuilt from the restored `/etc/devbox` — its disk was never in the backup
-/// — or adopted when the disk came along. No question is asked: the configuration says what the VM
+/// — or used again when the disk came along. No question is asked: the configuration says what the VM
 /// is, and the restored secrets hold the password hashes.
 pub(super) fn devbox(run: &mut Run<'_>) {
     if !run.host.exists(Path::new(crate::devbox::CONFIG)) {
@@ -672,17 +672,17 @@ pub(super) fn devbox(run: &mut Run<'_>) {
         .and_then(|text| text.parse::<toml::Table>().ok())
         .and_then(|config| config.get("instance").and_then(toml::Value::as_str).map(str::to_string))
         .unwrap_or_else(|| "devbox".to_string());
-    // there already (its disk was moved over): only the configuration is reconciled
+    // there already (its disk was moved over): devbox.toml names it, so it is devbox's and is used
     let exists = run
         .look(&["incus", "list", "-c", "n", "-f", "csv"])
         .is_some_and(|o| o.status == 0 && o.stdout_str().lines().any(|l| l.trim() == instance));
     run.info(&if exists {
-        format!("the instance {instance} exists: adopted, its disk and data kept")
+        format!("the instance {instance} exists: used again, its disk and data kept")
     } else {
         format!("the instance {instance} does not exist: rebuilt from /etc/devbox (its disk was never backed up)")
     });
     let state = StateDir::new(loaded.config.state.dir.clone());
-    match crate::devbox::rebuild(run.host, &loaded.config, &state, exists, run.dry()) {
+    match crate::devbox::rebuild(run.host, &loaded.config, &state, run.dry()) {
         Ok((text, health)) => {
             for line in text.lines() {
                 run.say(&format!("    {line}"));

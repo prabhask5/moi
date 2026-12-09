@@ -130,20 +130,14 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum DevboxCommand {
-    /// Set up or adopt the VM, the gateway, routing, the firewall rules and the monitors
+    /// Set up the VM, the gateway, routing, the firewall rules and the monitors
     Up(Box<DevboxUpArgs>),
-    /// Undo routing, firewall and config changes, restoring what was there
+    /// Remove what `up` made on this server; asks whether the VM goes too
     Down {
-        /// Keep the VM (the default; here so that the choice can be written out)
-        #[arg(long, conflicts_with = "destroy")]
-        keep_vm: bool,
-        /// Also delete the VM, if `devbox up` created it
-        #[arg(long)]
-        destroy: bool,
-        /// Show what would be undone and change nothing
+        /// Show what would be removed and change nothing
         #[arg(long)]
         dry_run: bool,
-        /// Do not ask before undoing
+        /// Do not ask before removing; the VM is kept
         #[arg(long)]
         yes: bool,
     },
@@ -271,13 +265,6 @@ pub struct DevboxUpArgs {
     /// The Incus instance [default: devbox]
     #[arg(long, value_name = "NAME")]
     pub instance: Option<String>,
-    /// Use an instance that exists already; its disk and data are kept
-    #[arg(long)]
-    pub adopt: bool,
-    /// Take over the SSH host's DNS record when it is not moi's (proxied, or pointing elsewhere);
-    /// `down` puts it back as it was
-    #[arg(long)]
-    pub adopt_dns: bool,
     /// vCPUs of a new VM [default: 3]
     #[arg(long)]
     pub cpu: Option<u32>,
@@ -345,12 +332,12 @@ pub struct DevboxUpArgs {
     /// Stop when devbox is not installed on this host, instead of installing a release
     #[arg(long)]
     pub no_install: bool,
-    /// Do not snapshot an existing VM before changing it
-    #[arg(long)]
-    pub no_snapshot: bool,
-    /// Leave an adopted VM's scheduled Incus snapshots as they are
-    #[arg(long)]
-    pub keep_snapshot_schedule: bool,
+    /// The port the gateway's SSH server listens on [default: 2222]
+    #[arg(long, value_name = "PORT")]
+    pub ssh_port: Option<u16>,
+    /// The port the gateway's HTTP listener takes [default: 8080]
+    #[arg(long, value_name = "PORT")]
+    pub http_port: Option<u16>,
     /// Show what would change and change nothing
     #[arg(long)]
     pub dry_run: bool,
@@ -2335,7 +2322,6 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 code_host: args.code_host.clone(),
                 ssh_host: args.ssh_host.clone(),
                 instance: args.instance.clone(),
-                adopt: args.adopt,
                 cpu: args.cpu,
                 memory: args.memory.clone(),
                 disk: args.disk.clone(),
@@ -2359,8 +2345,8 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 binaries: args.binaries.clone(),
                 release: args.release.clone(),
                 no_install: args.no_install,
-                no_snapshot: args.no_snapshot,
-                keep_snapshot_schedule: args.keep_snapshot_schedule,
+                ssh_port: args.ssh_port,
+                http_port: args.http_port,
                 ..UpOptions::default()
             };
             let flags = devbox_core::commands::UpFlags {
@@ -2369,25 +2355,20 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 dry_run: args.dry_run,
                 yes: args.yes,
             };
-            let up = devbox::UpArgs {
-                options,
-                flags,
-                dns_token: devbox::dns::token(host.as_ref(), &loaded),
-                adopt_dns: args.adopt_dns,
-            };
+            let up = devbox::UpArgs { options, flags, dns_token: devbox::dns::token(host.as_ref(), &loaded) };
             let mut updates = |create: bool, out: &mut dyn Write| {
                 devbox_updates_url(&host, &on, &state, (&loaded.paths, !args.yes), create, out)
             };
             devbox::up(&cx, &up, &mut updates, out)?
         }
-        DevboxCommand::Down { destroy, dry_run, yes, keep_vm: _ } => {
+        DevboxCommand::Down { dry_run, yes } => {
             state.ensure(host.as_ref())?;
             let mut token = devbox::dns::token(host.as_ref(), &loaded);
             if token.is_none() && !*dry_run && devbox::dns::kept(&state.open_db(host.as_ref())?).is_some() {
                 let what = "the Cloudflare API token, to take devbox's DNS record away";
                 token = crate::secret::ask_and_store(host.as_ref(), &cli.paths(), crate::ssh::API_TOKEN_SECRET, what)?;
             }
-            devbox::down(&cx, (*destroy, *dry_run, *yes), token, out)?
+            devbox::down(&cx, (*dry_run, *yes), token, out)?
         }
         DevboxCommand::Update { release, dry_run, yes } => {
             state.ensure(host.as_ref())?;
