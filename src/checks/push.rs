@@ -14,8 +14,8 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, db: &Db, result: &CheckResult
     let owner = format!("check:{}", result.name);
     match crate::monitors::push(host, config, db, &owner, result.status.as_str(), &result.message) {
         Ok(()) => "ok".to_string(),
-        Err(why) if why.contains("is bound to") => {
-            format!("not pushed: monitor \"{monitor}\" is not bound to this check yet (run `moi monitors sync`)")
+        Err(why) if why.contains("no monitor") => {
+            format!("not pushed: Uptime Kuma has no monitor \"{monitor}\" of moi's yet (`moi monitors sync` makes it)")
         }
         Err(why) => why,
     }

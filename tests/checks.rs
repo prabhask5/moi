@@ -411,11 +411,11 @@ fn a_custom_check_is_up_on_exit_0_and_its_first_line_is_the_message() {
 
 // ------------------------------------------------------------------ pushing
 
-fn bind(db: &Db, check: &str, monitor: &str, token: &str) {
+fn bind(db: &Db, check: &str, token: &str) {
     db.conn()
         .execute(
-            "INSERT INTO monitor_bindings (owner, monitor_name, push_token, updated_at) VALUES (?1, ?2, ?3, 0)",
-            (format!("check:{check}"), monitor, token),
+            "INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES (?1, ?2, 0)",
+            (format!("check:{check}"), token),
         )
         .unwrap();
 }
@@ -439,7 +439,7 @@ fn kuma(s: &Server) -> Arc<Mutex<Vec<String>>> {
 fn moi_check_without_push_never_contacts_kuma() {
     let s = server("checks-no-push");
     let requests = kuma(&s);
-    bind(&s.db(), "resources", "Server Resources", "FAKEresourcesTok01");
+    bind(&s.db(), "resources", "FAKEresourcesTok01");
     let (code, out) = s.moi(&["check"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(
@@ -454,7 +454,7 @@ fn moi_check_without_push_never_contacts_kuma() {
 fn push_sends_one_status_and_one_message_to_the_bound_monitor() {
     let s = server("checks-push");
     let requests = kuma(&s);
-    bind(&s.db(), "storage", "Server Storage", "FAKEstorageTok0003");
+    bind(&s.db(), "storage", "FAKEstorageTok0003");
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
     let (code, out) = s.moi(&["check", "storage", "--push"]);
     assert_eq!(
@@ -485,10 +485,10 @@ fn a_push_that_cannot_happen_says_why_and_never_fails_the_check() {
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        "up: OK: RAM 38%, swap 2%, CPU 48C\nnot pushed: monitor \"Server Resources\" is not bound to this check yet (run `moi monitors sync`)\n"
+        "up: OK: RAM 38%, swap 2%, CPU 48C\nnot pushed: Uptime Kuma has no monitor \"Server Resources\" of moi's yet (`moi monitors sync` makes it)\n"
     );
     // bound, but Kuma answers with an error: three attempts (curl --retry 2), then the reason
-    bind(&s.db(), "resources", "Server Resources", "FAKEresourcesTok01");
+    bind(&s.db(), "resources", "FAKEresourcesTok01");
     s.fixture.set_http(Arc::new({
         let log = requests.clone();
         move |_, _| {

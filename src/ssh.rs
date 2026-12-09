@@ -62,7 +62,7 @@ pub fn settings_of(host: &dyn Host, config: &crate::config::Config) -> Option<Se
         api_token: ssh.api_token.clone(),
         tunnel_token: ssh.tunnel_token.clone(),
         metrics: ssh.metrics.clone(),
-        monitor: ssh.monitor.clone(),
+        monitor: crate::monitors::check_monitor(config, "ssh"),
         keys_only: ssh.keys_only,
         browser: ssh.browser,
         recorded: true,
@@ -92,7 +92,7 @@ pub fn settings(host: &dyn Host, loaded: &Loaded, hostname: Option<&str>) -> Res
         api_token: secret(&ssh.api_token, API_TOKEN_SECRET),
         tunnel_token: secret(&ssh.tunnel_token, TUNNEL_TOKEN_SECRET),
         metrics: ssh.metrics.clone(),
-        monitor: if ssh.enabled { ssh.monitor.clone() } else { Some(crate::config::SSH_MONITOR.to_string()) },
+        monitor: crate::monitors::check_monitor(&loaded.config, "ssh"),
         keys_only: ssh.keys_only,
         browser: ssh.browser,
     })

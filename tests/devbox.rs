@@ -1087,67 +1087,68 @@ fn config_of(s: &Server) -> cestmoi::config::Config {
         .config
 }
 
+/// What moi wants in Uptime Kuma on this server.
+fn wanted_monitors(s: &Server) -> Vec<cestmoi::monitors::Desired> {
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    state.ensure(s.host.as_ref()).unwrap();
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let docker = cestmoi::docker::Docker::new(s.host.clone());
+    cestmoi::monitors::desired(s.host.as_ref(), &config_of(s), &docker, &db).rows
+}
+
 #[test]
-fn the_health_monitor_is_adopted_by_name_drifts_on_its_url_and_is_created_when_missing() {
-    use cestmoi::docker::Docker;
+fn the_health_monitor_is_created_when_missing_and_put_right_when_it_points_elsewhere() {
     use cestmoi::monitors::inventory::{Inventory, KumaMonitor};
-    use cestmoi::monitors::{self, Action, Kind, Options};
+    use cestmoi::monitors::{self, Action, Kind, Wanted};
     let s = server("devbox-monitor");
     assert_eq!(s.up().0, 0);
     let config = config_of(&s);
-    let wanted = monitors::desired(&config, &Docker::new(s.host.clone()));
-    let row = wanted.iter().find(|d| d.owner == "devbox").expect("a row for devbox");
+    let row = wanted_monitors(&s).into_iter().find(|d| d.owner == "devbox").expect("a row for devbox");
     assert_eq!(
         (row.name.as_str(), row.kind, row.interval, row.retries, row.url.as_deref()),
         ("Devbox", Kind::Http, 60, 2, Some("https://code.example.com/__devbox/health"))
     );
-    let plan = |monitors: Vec<KumaMonitor>, update: bool| {
-        let inventory = Inventory { monitors, ..Inventory::default() };
-        monitors::plan(
-            &config,
-            std::slice::from_ref(row),
-            &inventory,
-            &[],
-            &[],
-            Options { update, ..Options::default() },
-        )
+    let wanted = Wanted { rows: vec![row.clone()], unjudged: Vec::new() };
+    let plan = |monitors: Vec<KumaMonitor>| {
+        let inventory = Inventory { monitors, notifications: vec![(1, "Email".to_string())], ..Inventory::default() };
+        monitors::plan(&config, &wanted, &inventory, &[], &Default::default(), &[])
     };
     // missing: created, with what Kuma will ask
-    let created = plan(Vec::new(), false);
+    let created = plan(Vec::new());
     assert_eq!(
         (created.steps[0].action, created.steps[0].detail.as_str()),
         (Action::Create, "https://code.example.com/__devbox/health every 60s")
     );
-    // there under that name: adopted; pointing at the old address, checking less often and paused is drift
+    // moi's, pointing at the old address and checking less often: put right in place
     let old = KumaMonitor {
         id: 7,
         name: "Devbox".into(),
         kind: "http".into(),
-        active: false,
+        active: true,
         interval: Some(120),
         retries: Some(0),
         url: Some("http://10.77.0.10:8080/healthz".into()),
+        tags: vec!["moi".into()],
+        description: Some("Managed by moi (devbox)".into()),
+        notifications: vec!["Email".into()],
         ..KumaMonitor::default()
     };
-    let adopted = plan(vec![old.clone()], false);
-    assert_eq!((adopted.steps[0].action, adopted.steps[0].kuma_id), (Action::Adopt, Some(7)));
+    let updated = plan(vec![old.clone()]);
     assert_eq!(
-        (adopted.steps[1].action, adopted.steps[1].detail.as_str()),
+        (updated.steps[0].action, updated.steps[0].kuma_id, updated.steps[0].detail.as_str()),
         (
-            Action::Drift,
-            "interval 120 (moi default 60), url http://10.77.0.10:8080/healthz (moi default https://code.example.com/__devbox/health), retries 0 (moi default 2), paused"
+            Action::Update,
+            Some(7),
+            "interval 120 → 60, retries 0 → 2, url http://10.77.0.10:8080/healthz → https://code.example.com/__devbox/health"
         )
     );
-    assert_eq!(plan(vec![old.clone()], true).steps[1].action, Action::Update);
-    // as it should be: adopted, and nothing else to say
-    let right = KumaMonitor { active: true, interval: Some(60), retries: Some(2), url: row.url.clone(), ..old.clone() };
-    assert_eq!(plan(vec![right], false).steps.len(), 1);
-    // a monitor of another kind under that name is not taken over
-    let push = KumaMonitor { kind: "push".into(), ..old };
-    assert_eq!(plan(vec![push], false).steps[0].action, Action::Conflict);
-    // no monitor wanted: no row
-    s.write("/etc/moi/moi.toml", &format!("{}\n[devbox]\nmonitor = \"\"\n", s.read("/etc/moi/moi.toml")), 0o644);
-    assert!(!monitors::desired(&config_of(&s), &Docker::new(s.host.clone())).iter().any(|d| d.owner == "devbox"));
+    // as it should be: nothing to say
+    let right = KumaMonitor { interval: Some(60), retries: Some(2), url: row.url.clone(), ..old.clone() };
+    assert_eq!(plan(vec![right]).steps, []);
+    // one of that name somebody else made is a question, and nothing happens to it
+    let theirs = KumaMonitor { tags: Vec::new(), description: None, ..old };
+    let asked = plan(vec![theirs]);
+    assert_eq!((asked.steps.len(), asked.questions.len(), asked.questions[0].kuma_id), (0, 1, 7));
 }
 
 #[test]
@@ -1160,9 +1161,7 @@ fn up_creates_or_repoints_the_monitor_in_kuma() {
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains(
-            "moi: monitor \"Devbox\": create (https://code.example.com/__devbox/health every 60s)\nmoi: monitor done ("
-        ),
+        out.contains("moi: monitor \"Devbox\": create (https://code.example.com/__devbox/health every 60s)\n"),
         "{out}"
     );
     let monitor = kuma.monitor_named("Devbox").expect("the monitor exists in Kuma");
@@ -1177,13 +1176,14 @@ fn up_creates_or_repoints_the_monitor_in_kuma() {
     );
     assert_eq!(monitor["accepted_statuscodes"], serde_json::json!(["200-299"]));
     assert!(kuma.tags_of(monitor["id"].as_i64().unwrap()).contains(&"moi".to_string()), "tagged as moi's");
+    assert_eq!(monitor["description"], "Managed by moi (devbox)");
 
     // the push monitor every `devbox update` reports to: created once the plan is agreed to, before
     // devbox is set up, so that devbox.toml has its URL
-    let updates = kuma.monitor_named("Devbox updates").expect("the updates monitor exists in Kuma");
+    let updates = kuma.monitor_named("Devbox Updates").expect("the updates monitor exists in Kuma");
     assert_eq!((updates["type"].as_str(), updates["interval"].as_u64()), (Some("push"), Some(26 * 3600)));
     let token = updates["pushToken"].as_str().unwrap();
-    assert!(out.contains("moi: monitor \"Devbox updates\": create (interval 93600s)\n"), "{out}");
+    assert!(out.contains("moi: monitor \"Devbox Updates\": create (expects a push every 93600s)\n"), "{out}");
     let config = s.read("/etc/devbox/devbox.toml");
     assert!(
         config.contains(&format!("[monitor]\nupdates_url = \"http://uptime.home/api/push/{token}\"\n")),
@@ -1196,7 +1196,7 @@ fn up_creates_or_repoints_the_monitor_in_kuma() {
     // itself has decides what is done)
     assert!(
         again.contains("\nEverything is already up to date.\n")
-            && again.contains("moi: monitor done (nothing to do: Uptime Kuma already has every monitor moi wants)"),
+            && again.contains("moi: monitor done (nothing to do: every monitor of moi's is as moi wants it)"),
         "{again}"
     );
     // the token is not in CONTEXT.md
@@ -1205,33 +1205,20 @@ fn up_creates_or_repoints_the_monitor_in_kuma() {
 
 #[test]
 fn the_updates_monitor_is_a_push_row_once_devbox_is_set_up() {
-    use cestmoi::docker::Docker;
     use cestmoi::monitors::{self, Kind};
     let s = server("devbox-updates-monitor");
     // before devbox is set up, there is no row (the integration is off by itself)
-    let wanted = monitors::desired(&config_of(&s), &Docker::new(s.host.clone()));
-    assert!(!wanted.iter().any(|d| d.owner == monitors::DEVBOX_UPDATES));
+    assert!(!wanted_monitors(&s).iter().any(|d| d.owner == monitors::DEVBOX_UPDATES));
     // none in Kuma yet: the plan says devbox's own words, and moi creates it once the plan is agreed to
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
     assert!(plan.contains("left to you: an Uptime Kuma push monitor \"Devbox updates\""), "none yet: {plan}");
     assert_eq!(s.up().0, 0);
-    let row = monitors::desired(&config_of(&s), &Docker::new(s.host.clone()))
+    let row = wanted_monitors(&s)
         .into_iter()
         .find(|d| d.owner == monitors::DEVBOX_UPDATES)
         .expect("a row once devbox is set up");
-    assert_eq!((row.name.as_str(), row.kind, row.interval, row.retries), ("Devbox updates", Kind::Push, 93_600, 1));
-    // `[devbox] updates_monitor = ""`: none
-    s.write(
-        "/etc/moi/moi.toml",
-        &format!("{}\n[devbox]\nupdates_monitor = \"\"\n", s.read("/etc/moi/moi.toml")),
-        0o644,
-    );
-    assert!(
-        !monitors::desired(&config_of(&s), &Docker::new(s.host.clone()))
-            .iter()
-            .any(|d| d.owner == monitors::DEVBOX_UPDATES)
-    );
+    assert_eq!((row.name.as_str(), row.kind, row.interval, row.retries), ("Devbox Updates", Kind::Push, 93_600, 1));
 }
 
 #[test]
@@ -1387,7 +1374,7 @@ fn init_writes_the_section_and_declares_the_disk_only_where_devbox_is() {
     let found = cestmoi::init::discover(&s.host);
     assert!(found.devbox && found.fungible.contains(&"/var/lib/incus".to_string()));
     let text = cestmoi::init::config_text(&found, &cestmoi::init::observed::Observed::default(), None);
-    assert!(text.contains("\n[devbox]\nenabled = \"auto\"\nmonitor = \"Devbox\"\n"), "{text}");
+    assert!(text.contains("\n[devbox]\nenabled = \"auto\"\n") && !text.contains("monitor = \"Devbox\""), "{text}");
     assert!(
         text.contains("fungible_reason = { \"/var/lib/incus\" = \"devbox VM, rebuilt by `moi devbox up`\" }"),
         "{text}"

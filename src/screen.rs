@@ -336,6 +336,22 @@ fn services(host: &Arc<dyn Host>, config: &Config, db: &Db, latest: &BTreeMap<St
             }
         }
     }
+    if config.monitors.kuma.enabled {
+        // what the last look at Uptime Kuma left behind: the screen never asks Kuma itself
+        let made = crate::monitors::bindings(db).unwrap_or_default();
+        let paused = made.iter().filter(|b| b.paused_by_moi).count();
+        let kept =
+            if paused > 0 { format!("{} kept, {paused} paused", made.len()) } else { format!("{} kept", made.len()) };
+        match crate::monitors::standing(db) {
+            _ if made.is_empty() => add("monitors", State::Unknown, "none yet".to_string(), None),
+            None => add("monitors", State::Unknown, "not looked at yet".to_string(), None),
+            Some(last) if !last.reached => {
+                add("monitors", State::Unknown, "Uptime Kuma does not answer".to_string(), None)
+            }
+            Some(last) if last.failed > 0 => add("monitors", State::Bad, format!("{} not changed", last.failed), None),
+            Some(_) => add("monitors", State::Good, kept, None),
+        }
+    }
     if let Some(boot) = verify::last(db) {
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
         add("last boot", good(boot.failed.is_empty()), says, None);
@@ -479,7 +495,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>) -> V
 }
 
 /// What waits for the owner, in the order it is shown.
-fn waiting(host: &dyn Host, state: &StateDir) -> Vec<Waiting> {
+fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<Waiting> {
     let mut out = Vec::new();
     let mut add = |what: String, command: &str| out.push(Waiting { what, command: command.to_string() });
     let read = |path: &Path| host.read_to_string(path).unwrap_or_default();
@@ -498,6 +514,12 @@ fn waiting(host: &dyn Host, state: &StateDir) -> Vec<Waiting> {
     let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
     if gaps > 0 {
         add(format!("{} in", draw::count(gaps, "gap", "gaps")), "moi audit");
+    }
+    // the monitors moi may not decide about, as the last look at them found
+    if config.monitors.kuma.enabled {
+        for case in crate::monitors::standing(db).map(|last| last.undecided).unwrap_or_default() {
+            add(case, "moi monitors sync");
+        }
     }
     out
 }
@@ -538,7 +560,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         disks: disks(host, config, latest.get("storage")),
         services: services(host, config, db, &latest),
         lately: lately(h, state, db, &checked, now),
-        waiting: waiting(h, state),
+        waiting: waiting(h, config, state, db),
     };
     for text in facts
         .problems

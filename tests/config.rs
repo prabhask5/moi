@@ -135,7 +135,6 @@ url = "http://kuma.lan:3001"
     assert!(r.common.enabled);
     assert_eq!(r.common.interval.as_duration(), Duration::from_secs(300));
     assert_eq!(r.common.timeout.as_duration(), Duration::from_secs(150), "half the interval");
-    assert_eq!(r.common.monitor, None);
     assert_eq!((r.cpu_limit, r.mem_limit, r.swap_limit, r.temp_limit, r.sustain_runs), (90, 90, 80, 85, 2));
     assert_eq!(r.oom_window.as_duration(), Duration::from_secs(360));
     assert!(r.container_restarts);
@@ -337,13 +336,14 @@ fn duplicate_names_and_monitors_are_errors() {
     let l = lines(load(
         "cfg-dups",
         r#"
-[checks.resources]
+[checks.edge]
 monitor = "Server"
-[checks.storage]
-monitor = "Server"
+[boot]
+verify_monitor = "Server"
 [[checks.custom]]
 name = "resources"
 run = "/bin/a"
+monitor = "Server Storage"
 [[checks.custom]]
 name = "a"
 run = "/bin/a"
@@ -356,9 +356,10 @@ run = "/bin/b"
     assert_eq!(
         l,
         [
-            "/etc/moi/moi.toml:5:11: checks.storage.monitor: monitor \"Server\" is already used by checks.resources.monitor",
+            "/etc/moi/moi.toml:5:18: boot.verify_monitor: monitor \"Server\" is already used by checks.edge.monitor",
             "/etc/moi/moi.toml:7:8: checks.custom[0].name: \"resources\" is the name of a built-in check",
-            "/etc/moi/moi.toml:13:8: checks.custom[2].name: duplicate name \"a\" (also checks.custom[1])",
+            "/etc/moi/moi.toml:9:11: checks.custom[0].monitor: \"Server Storage\" is the name of a monitor moi makes itself: choose another",
+            "/etc/moi/moi.toml:14:8: checks.custom[2].name: duplicate name \"a\" (also checks.custom[1])",
         ]
     );
 }
@@ -596,12 +597,12 @@ fn debug_output_never_contains_secret_values() {
 
 #[test]
 fn monitor_without_kuma_is_a_warning_not_an_error() {
-    let l = load("cfg-warning", "[checks.resources]\nmonitor = \"Server Resources\"\n", None).unwrap();
+    let l = load("cfg-warning", "[boot]\nverify_monitor = \"Server Boot\"\n", None).unwrap();
     let w: Vec<String> = l.warnings.iter().map(ToString::to_string).collect();
     assert_eq!(
         w,
         [
-            "/etc/moi/moi.toml:2:11: checks.resources.monitor: no [monitors.kuma] section, so nothing will be pushed to this monitor"
+            "/etc/moi/moi.toml:2:18: boot.verify_monitor: no [monitors.kuma] section, so nothing will be pushed to this monitor"
         ]
     );
 }

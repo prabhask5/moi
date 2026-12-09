@@ -66,7 +66,7 @@ impl Server {
             s.db()
                 .conn()
                 .execute(
-                    "INSERT INTO monitor_bindings (owner, monitor_name, push_token, updated_at) VALUES (?1, ?1, ?2, 0)",
+                    "INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES (?1, ?2, 0)",
                     (owner, token),
                 )
                 .unwrap();
@@ -241,7 +241,11 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
             b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}".to_vec()
         }),
     );
-    s.db().conn().execute("INSERT INTO monitor_bindings (owner, monitor_name, push_token, updated_at) VALUES ('boot:verify', 'Server Boot', 'FAKEbootVerifyTok6', 0)", []).unwrap();
+    // the owner wants a monitor for it, and `moi monitors sync` has made it
+    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let config = config.replace("[boot]\n", "[boot]\nverify_monitor = \"Server Boot\"\n");
+    s.host.write(Path::new("/etc/moi/moi.toml"), config.as_bytes(), 0o644).unwrap();
+    s.db().conn().execute("INSERT INTO monitor_bindings (owner, push_token, updated_at) VALUES ('boot:verify', 'FAKEbootVerifyTok6', 0)", []).unwrap();
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
 
     // the machine boots, and one container does not come back
