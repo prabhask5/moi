@@ -1,7 +1,7 @@
 //! `moi devbox`: devbox's host commands through moi's own host, firewall and records
 //! (ARCHITECTURE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
 //! fakes (`devbox_core::fake`), put behind a moi fixture host; what is printed is compared with
-//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.7.0` into `tests/fixtures/expected/devbox/`.
+//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.0` into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "fakes/cloudflare.rs"]
@@ -97,6 +97,59 @@ fn printed(text: &str) -> Option<dsys::Output> {
 
 fn failed(code: i32) -> Option<dsys::Output> {
     Some(dsys::Output { code: Some(code), ..dsys::Output::default() })
+}
+
+/// What programs run inside the VM answer.
+fn inside(command: &[String]) -> (i64, String, String) {
+    let script = command.get(2).map(String::as_str).unwrap_or_default();
+    if script.starts_with("id -u 'dev'") {
+        (0, "1000\n1000\n/home/dev\n".to_owned(), String::new())
+    } else if script.starts_with("id -u") {
+        (1, String::new(), "id: no such user\n".to_owned())
+    } else if script.contains("ssh_host_ed25519_key.pub") && !script.contains("code_server=") {
+        (0, "ssh-ed25519 AAAAFAKEVMHOSTKEY root@devbox\n".to_owned(), String::new())
+    } else if script.contains("echo \"code_server=") {
+        (0, VM_FINE.to_owned(), String::new())
+    } else {
+        (0, "done\n".to_owned(), String::new())
+    }
+}
+
+/// A hub's public key, as devbox's own tests have it: 32 bytes of 7 as an ed25519 key.
+const HUB_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH";
+
+/// Gives the VM a stand-in for devbox's metrics script (after `agent` in devbox's
+/// `tests/rust/src/hosts.rs`): it answers as the script does and keeps how it was called, `on` with
+/// the key it was given. Everything else in the VM answers as before.
+fn metrics_agent(s: &Server) -> Arc<Mutex<Vec<String>>> {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let (kept, key) = (Arc::clone(&calls), Mutex::new(None::<String>));
+    let program = move |command: &[String]| {
+        if !command.get(2).is_some_and(|script| script.starts_with("#!/bin/sh\n# devbox's metrics agent in the VM")) {
+            return inside(command);
+        }
+        let mut key = key.lock().unwrap();
+        let said = match command.get(4).map(String::as_str) {
+            Some("on") => {
+                *key = Some(format!("{} {}", command[5], command[6]));
+                kept.lock().unwrap().push(format!("on {} {}", command[5], command[6]));
+                format!("version={0}\nbanner=SSH-2.0-beszel_{0}\n", command[7])
+            }
+            Some("off") => {
+                *key = None;
+                kept.lock().unwrap().push("off".to_string());
+                "removed=yes\n".to_string()
+            }
+            _ if key.is_none() => "unit=no\ntaken=\n".to_string(),
+            _ => {
+                let version = devbox_core::metrics::VERSION;
+                format!("unit=yes\nactive=active\nversion={version}\nbanner=SSH-2.0-beszel_{version}\ntaken=\n")
+            }
+        };
+        (0, said, String::new())
+    };
+    s.machine.incus(|incus| incus.inside = Some(Box::new(program)));
+    calls
 }
 
 /// The cestmoi server with what devbox's own tests put on theirs (`tests/rust/src/hosts.rs` there,
@@ -216,22 +269,7 @@ fn server(test: &str) -> Server {
         };
         printed(&format!("{bits} SHA256:{} no comment ({name})\n", blob.trim_start_matches("AAAA")))
     });
-    machine.incus(|incus| {
-        incus.inside = Some(Box::new(|command: &[String]| {
-            let script = command.get(2).map(String::as_str).unwrap_or_default();
-            if script.starts_with("id -u 'dev'") {
-                (0, "1000\n1000\n/home/dev\n".to_owned(), String::new())
-            } else if script.starts_with("id -u") {
-                (1, String::new(), "id: no such user\n".to_owned())
-            } else if script.contains("ssh_host_ed25519_key.pub") && !script.contains("code_server=") {
-                (0, "ssh-ed25519 AAAAFAKEVMHOSTKEY root@devbox\n".to_owned(), String::new())
-            } else if script.contains("echo \"code_server=") {
-                (0, VM_FINE.to_owned(), String::new())
-            } else {
-                (0, "done\n".to_owned(), String::new())
-            }
-        }));
-    });
+    machine.incus(|incus| incus.inside = Some(Box::new(inside)));
     // the programs devbox runs are the fake machine's; a command given a directory arrives as `env -C`
     let programs = machine.clone();
     fixture.set_programs(Arc::new(move |cmd: &Cmd| {
@@ -724,6 +762,119 @@ fn other_ports_reach_the_rule_and_the_router_step_and_the_old_port_goes() {
 }
 
 #[test]
+fn a_metrics_key_reaches_devbox_and_an_up_without_the_flag_keeps_the_agent() {
+    let s = server("devbox-metrics-key");
+    let calls = metrics_agent(&s);
+    // without either flag devbox is told "as it is": nothing about metrics is asked of the VM or written
+    assert_eq!(s.up().0, 0);
+    assert!(!s.read(devbox::CONFIG).contains("[metrics]"));
+    let (code, out) = s.moi(&["devbox", "up", "--metrics-key", &format!("{HUB_KEY} hub@beszel"), "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    // devbox checked the key, dropped its comment, wrote it down and installed the agent for it
+    assert!(
+        s.read(devbox::CONFIG).contains(&format!("[metrics]\nkey = \"{HUB_KEY}\"\n")),
+        "{}",
+        s.read(devbox::CONFIG)
+    );
+    assert_eq!(*calls.lock().unwrap(), [format!("on {HUB_KEY}")], "{out}");
+    assert_eq!(devbox_core::metrics::configured(&DevboxHost(s.host.as_ref()), &paths(&s)).as_deref(), Some(HUB_KEY));
+    // an `up` for something else, and the unattended one, keep it: no flag is "as it is", never "off"
+    for again in [&["devbox", "up", "--yes"][..], &["devbox", "up", "--yes", "--keep-asleep"]] {
+        let (code, out) = s.moi(again);
+        assert_eq!(code, 0, "{out}");
+    }
+    assert!(s.read(devbox::CONFIG).contains(&format!("key = \"{HUB_KEY}\"")));
+    assert!(!calls.lock().unwrap().contains(&"off".to_string()), "{calls:?}");
+    // devbox refuses what is not one ed25519 public key, and changes nothing
+    let (code, out) = s.moi(&["devbox", "up", "--metrics-key", "not a key", "--yes"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(s.read(devbox::CONFIG).contains(&format!("key = \"{HUB_KEY}\"")));
+}
+
+#[test]
+fn no_metrics_reaches_devbox_and_the_agent_and_its_key_go() {
+    let s = server("devbox-no-metrics");
+    let calls = metrics_agent(&s);
+    assert_eq!(s.up().0, 0);
+    assert_eq!(s.moi(&["devbox", "up", "--metrics-key", HUB_KEY, "--yes"]).0, 0);
+    let (code, out) = s.moi(&["devbox", "up", "--no-metrics", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.read(devbox::CONFIG).contains("[metrics]"), "{}", s.read(devbox::CONFIG));
+    assert_eq!(calls.lock().unwrap().last().map(String::as_str), Some("off"), "{out}");
+    assert_eq!(devbox_core::metrics::configured(&DevboxHost(s.host.as_ref()), &paths(&s)), None);
+    // on and off at once is nothing moi passes on
+    let both = cli::parse(&["devbox", "up", "--metrics-key", HUB_KEY, "--no-metrics"]);
+    assert!(both.is_err(), "the two flags exclude each other");
+}
+
+/// A gateway that listens where `devbox.toml` says and reports `problems` as its health.
+fn gateway_says(s: &Server, problems: &[&str]) {
+    let status = if problems.is_empty() { "ok" } else { "problem" };
+    let body = serde_json::json!({ "v": 1, "status": status, "problems": problems, "vm": "running", "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
+    s.fixture.set_http_at(
+        "172.18.0.1:8080",
+        Arc::new(move |_, request| {
+            assert!(request.starts_with(b"GET /__devbox/health "), "{}", String::from_utf8_lossy(request));
+            // unhealthy is not 200 for a monitor: what is wrong is in the body all the same
+            let code = if body.contains("\"ok\"") { "200 OK" } else { "503 Service Unavailable" };
+            format!("HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+                .into_bytes()
+        }),
+    );
+}
+
+#[test]
+fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
+    use cestmoi::screen::{self, State};
+    const POOL: &str = "storage pool is nearly full: default has 3 GiB free of 100 GiB, and saving the VM's memory needs 5 GiB, so it stays awake";
+    let s = server("devbox-pool-space");
+    assert_eq!(s.up().0, 0);
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let look = || screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    let line = |facts: &screen::Facts| {
+        let devbox = facts.services.iter().find(|service| service.name == "devbox").unwrap();
+        (devbox.state, devbox.says.clone())
+    };
+
+    // a healthy gateway, and one that does not answer: the line is what Incus says, and nothing is a problem
+    for healthy in [false, true] {
+        if healthy {
+            gateway_says(&s, &[]);
+        }
+        let facts = look();
+        assert_eq!(line(&facts), (State::Good, "awake".to_string()));
+        assert!(!facts.problems.iter().any(|p| p.command == "moi devbox doctor"), "{:?}", facts.problems);
+        let (_, status) = s.moi(&["status"]);
+        assert!(!status.contains("storage pool"), "{status}");
+    }
+    let (_, json) = s.moi(&["status", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["devbox_problems"], serde_json::json!([]));
+
+    // the pool is nearly full: devbox's sentence, word for word, with the command that says what helps
+    gateway_says(&s, &[POOL]);
+    let facts = look();
+    assert_eq!(line(&facts), (State::Bad, "awake, 1 problem".to_string()));
+    let problem = facts.problems.iter().find(|p| p.command == "moi devbox doctor").unwrap();
+    assert_eq!((problem.what.as_str(), problem.command.as_str()), (&*format!("devbox: {POOL}"), "moi devbox doctor"));
+    let (_, status) = s.moi(&["status"]);
+    assert!(status.contains(&format!("\ndevbox: {POOL}\n")), "{status}");
+    let (_, json) = s.moi(&["status", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["devbox_problems"], serde_json::json!([POOL]));
+
+    // asleep it is said too (the gateway looks at the pool without the VM), next to any other problem
+    s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
+    gateway_says(&s, &["the VM's sshd does not answer", POOL]);
+    let facts = look();
+    assert_eq!(line(&facts), (State::Bad, "asleep, 2 problems".to_string()));
+    assert!(facts.problems.iter().any(|p| p.what == format!("devbox: {POOL}")), "{:?}", facts.problems);
+}
+
+#[test]
 fn without_a_managed_firewall_moi_refuses_and_says_what_to_do() {
     let s = server("devbox-firewall-off");
     let config = s.read("/etc/moi/moi.toml").replace("[firewall]\nmanage = true", "[firewall]\nmanage = false");
@@ -1085,6 +1236,11 @@ fn config_of(s: &Server) -> cestmoi::config::Config {
     cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
         .unwrap()
         .config
+}
+
+/// devbox's paths on this server.
+fn paths(s: &Server) -> devbox_core::setup::Paths {
+    devbox_core::setup::Paths::from_env(&DevboxHost(s.host.as_ref()))
 }
 
 /// What moi wants in Uptime Kuma on this server.

@@ -60,6 +60,24 @@ pub fn health_url(host: &dyn Host, config: &Config) -> Option<String> {
     Some(format!("https://{code}/__devbox/health"))
 }
 
+/// How long the gateway has to say how it is: it listens on this host and answers from what it knows.
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// What devbox's gateway says is wrong, in its own stable sentences (a storage pool that is nearly
+/// full among them), for the screen and `moi status`. Asked where the gateway listens on this host,
+/// with a time limit; the gateway wakes no VM for it. `None` without devbox and when the gateway
+/// gives no answer, which is the "Devbox" monitor's to report.
+pub fn problems(host: &Arc<dyn Host>, config: &Config) -> Option<Vec<String>> {
+    let found = host_config(host.as_ref(), config)?;
+    let (address, port) = found.get("gateway")?.get("listen")?.as_str()?.rsplit_once(':')?;
+    let address = if matches!(address, "" | "0.0.0.0" | "[::]") { "127.0.0.1" } else { address };
+    let url = format!("http://{address}:{port}/__devbox/health");
+    // unhealthy may come with another status than 200: the body says what is wrong either way
+    let answer = crate::net::Client::new(Arc::clone(host)).with_timeout(HEALTH_TIMEOUT).send("GET", &url, &[], None);
+    let health: serde_json::Value = serde_json::from_str(&answer.ok()?.text()).ok()?;
+    Some(health["problems"].as_array()?.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
+}
+
 // ------------------------------------------------------------------------------------------------ the adapter
 
 /// devbox's view of the machine a moi host stands for: `devbox_core::system::System`, method for
