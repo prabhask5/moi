@@ -111,6 +111,8 @@ pub enum Command {
     Secret(SecretCommand),
     /// Daemon status, last results and next scheduled jobs
     Status,
+    /// What this system is, and which parts of moi work on it; offers to install what is missing
+    Doctor,
     /// Run the daemon (used by moi.service)
     Daemon,
     /// Remove moi's service and context copies, then ask whether its history and archive go too
@@ -677,6 +679,7 @@ impl Command {
             | Command::Config(_)
             | Command::Secret(_)
             | Command::Status
+            | Command::Doctor
             | Command::Daemon
             | Command::Completions { .. }
             | Command::Man => return None,
@@ -763,6 +766,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             crate::daemon::Daemon::new(host, loaded)?.run()
         }
         Command::Status => status(cli, host, out),
+        Command::Doctor => doctor(cli, host, out),
         Command::Firewall(command) => firewall(cli, command, host, out),
         Command::Init(args) => init(cli, args, host, out),
         Command::Uninstall => uninstall(cli, host, out),
@@ -807,6 +811,7 @@ impl Command {
             Command::Config(_)
             | Command::Secret(_)
             | Command::Daemon
+            | Command::Doctor
             | Command::Init(_)
             | Command::Uninstall
             | Command::Pull { .. }
@@ -1586,9 +1591,13 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
         }
         if cli.json {
-            print_json(out, &json!({ "ok": true, "running": false, "jobs": last }));
+            let not_working = not_working(host.as_ref(), Some(&loaded.config));
+            print_json(out, &json!({ "ok": true, "running": false, "jobs": last, "not_working": not_working }));
         } else {
             let _ = writeln!(out, "daemon: not running (systemctl status moi)");
+            for line in not_working(host.as_ref(), Some(&loaded.config)) {
+                let _ = writeln!(out, "{line}");
+            }
             for job in &last {
                 let _ = writeln!(
                     out,
@@ -1601,9 +1610,12 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         }
         return Err(Error::ProblemsFound);
     };
+    let config = crate::config::load(host.as_ref(), &cli.paths()).ok().map(|loaded| loaded.config);
+    let not_working = not_working(host.as_ref(), config.as_ref());
     if cli.json {
         let mut status = status;
         status["ok"] = json!(true);
+        status["not_working"] = json!(not_working);
         print_json(out, &status);
         return Ok(());
     }
@@ -1631,7 +1643,53 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             let _ = writeln!(out, "  {:<18} next {} UTC", "", when(&job["next"]));
         }
     }
+    for line in &not_working {
+        let _ = writeln!(out, "{line}");
+    }
     if down > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// One line for each part in use that does not work on this system (`moi doctor` has the rest). Without
+/// a configuration nothing is in use yet.
+fn not_working(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<String> {
+    let Some(config) = config else { return Vec::new() };
+    let system = crate::system::detect(host);
+    crate::system::parts::survey(host, &system, Some(config))
+        .iter()
+        .filter(|finding| finding.broken())
+        .map(crate::system::parts::Finding::line)
+        .collect()
+}
+
+/// `moi doctor`: what this system is, and for each part of moi whether it works here. It needs no
+/// configuration (it can be run before `moi init`), and changes nothing but what the owner says yes to.
+fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::system::parts;
+    let system = crate::system::detect(host.as_ref());
+    let paths = cli.paths();
+    let exists = host.exists(&paths.config);
+    let config = crate::config::load(host.as_ref(), &paths).ok().filter(|_| exists).map(|loaded| loaded.config);
+    let mut findings = parts::survey(host.as_ref(), &system, config.as_ref());
+    if cli.json {
+        let mut doc = parts::json(host.as_ref(), &system, &findings);
+        doc["ok"] = json!(true);
+        print_json(out, &doc);
+    } else {
+        let server = crate::host::short_hostname(host.as_ref());
+        let _ = write!(out, "{}", parts::overview(&server, &system, &findings));
+        if exists && config.is_none() {
+            let _ = writeln!(
+                out,
+                "\n{} does not load (`moi config check` says why), so no part counts as in use.",
+                paths.config.display()
+            );
+        }
+        if parts::offer(host.as_ref(), &system, &findings, config.is_some(), out) {
+            findings = parts::survey(host.as_ref(), &system, config.as_ref());
+            let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
+        }
+    }
+    if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
 /// How long someone applying rules over SSH has to say they can still get in.
@@ -1729,6 +1787,25 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
 fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::init;
     let paths = cli.paths();
+    // what this system is and which parts of moi work on it, before anything else
+    let system = crate::system::detect(host.as_ref());
+    if !system.systemd {
+        return Err(Error::Usage(
+            "moi runs as a systemd service, and this system does not run systemd: it cannot be set up here (`moi doctor` says what moi sees)".to_string(),
+        ));
+    }
+    if !cli.json {
+        use crate::system::parts;
+        let exists = host.exists(&paths.config);
+        let config = crate::config::load(host.as_ref(), &paths).ok().filter(|_| exists).map(|loaded| loaded.config);
+        let findings = parts::survey(host.as_ref(), &system, config.as_ref());
+        let server = crate::host::short_hostname(host.as_ref());
+        let _ = writeln!(out, "{}", parts::overview(&server, &system, &findings));
+        // the same installation `moi doctor` offers; a dry run and `--yes` ask nothing
+        if !args.dry_run && !args.yes && parts::offer(host.as_ref(), &system, &findings, config.is_some(), out) {
+            let _ = writeln!(out);
+        }
+    }
     let found = init::discover(&host);
     // an existing configuration is the owner's: never overwritten, only compared
     if host.exists(&paths.config) && !args.dry_run {

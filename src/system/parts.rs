@@ -1,0 +1,370 @@
+//! Which parts of moi work on this machine: one table of what each part needs, read by `moi doctor`,
+//! `moi init`, `moi status`, `moi audit` and `moi restore`'s preflight (ARCHITECTURE.md § The system,
+//! Parts).
+
+use std::io::Write;
+use std::path::Path;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::json;
+
+use super::names::{self, Tool};
+use super::{Kind, System, has};
+use crate::config::Config;
+use crate::host::{Cmd, Host};
+
+/// The four words a part is described with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum State {
+    #[serde(rename = "works")]
+    Works,
+    /// The owner does not use it.
+    #[serde(rename = "off")]
+    Off,
+    /// A program is not installed; the finding says which package has it.
+    #[serde(rename = "missing")]
+    Missing,
+    /// It cannot work on this machine; the finding says why.
+    #[serde(rename = "not here")]
+    NotHere,
+}
+
+impl State {
+    pub fn word(self) -> &'static str {
+        match self {
+            State::Works => "works",
+            State::Off => "off",
+            State::Missing => "missing",
+            State::NotHere => "not here",
+        }
+    }
+}
+
+/// What a part needs of the machine.
+#[derive(Debug, Clone, Copy)]
+enum Need {
+    Program(Tool),
+    Systemd,
+    Virtualization,
+    /// A package manager moi knows.
+    Packages,
+    /// A system that keeps changes made from outside it.
+    Changes,
+}
+
+/// Who says that a part is in use.
+#[derive(Debug, Clone, Copy)]
+enum Use {
+    Always,
+    /// A capability of the machine, shown with its state. Nobody turns it on, so it never counts as a
+    /// part in use that does not work.
+    Shown,
+    /// The configuration; before there is one, the owner is about to decide, and it is looked at as if
+    /// in use when `before` says so.
+    Config {
+        on: fn(&dyn Host, &Config) -> bool,
+        before: bool,
+    },
+    /// The Docker engine's socket is there.
+    Docker,
+    /// devbox is set up here, or the configuration says so.
+    Devbox,
+}
+
+struct Part {
+    key: &'static str,
+    title: &'static str,
+    needs: &'static [Need],
+    used: Use,
+}
+
+/// What each part of moi needs. The order is the order of `moi doctor`.
+const PARTS: [Part; 10] = [
+    Part { key: "record", title: "Record, checks, context", needs: &[], used: Use::Always },
+    Part { key: "service", title: "The service", needs: &[Need::Systemd], used: Use::Always },
+    Part { key: "software", title: "Installed software", needs: &[Need::Packages], used: Use::Shown },
+    Part {
+        key: "kuma",
+        title: "Uptime Kuma",
+        needs: &[],
+        used: Use::Config { on: |_, config| config.monitors.kuma.enabled, before: true },
+    },
+    Part {
+        key: "disk-health",
+        title: "Disk health",
+        needs: &[Need::Program(Tool::Smartctl)],
+        used: Use::Config {
+            on: |host, config| {
+                let storage = &config.checks.storage;
+                storage.common.enabled && !crate::checks::storage::disks(host, storage).is_empty()
+            },
+            before: true,
+        },
+    },
+    Part {
+        key: "backup",
+        title: "Off-site backup",
+        needs: &[Need::Program(Tool::Restic)],
+        used: Use::Config { on: |_, config| config.backup.enabled && config.backup.offsite.enabled, before: true },
+    },
+    Part { key: "docker", title: "Docker", needs: &[Need::Program(Tool::Docker)], used: Use::Docker },
+    Part {
+        key: "firewall",
+        title: "Firewall",
+        needs: &[Need::Program(Tool::Iptables)],
+        used: Use::Config { on: |_, config| config.firewall.manage, before: false },
+    },
+    Part { key: "devbox", title: "devbox", needs: &[Need::Virtualization], used: Use::Devbox },
+    Part {
+        key: "restore",
+        title: "Rebuild on new hardware",
+        needs: &[Need::Packages, Need::Changes],
+        used: Use::Shown,
+    },
+];
+
+/// How one part stands on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Finding {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub state: State,
+    /// What would help (`missing`), or why not (`not here`).
+    pub why: Option<String>,
+    /// The owner uses this part (or, before there is a configuration, is about to).
+    pub in_use: bool,
+    /// What moi can install to make it work.
+    #[serde(skip)]
+    pub install: Vec<Tool>,
+}
+
+impl Finding {
+    /// A part in use that does not work here.
+    pub fn broken(&self) -> bool {
+        self.in_use && matches!(self.state, State::Missing | State::NotHere)
+    }
+
+    /// The one line `moi status` and `moi audit` have for a part in use that does not work.
+    pub fn line(&self) -> String {
+        format!(
+            "{} does not work here: {} (`moi doctor` says what to do)",
+            self.title,
+            self.why.as_deref().unwrap_or("")
+        )
+    }
+}
+
+/// Whether the CPU can run virtual machines, as far as the machine shows.
+fn virtualization(host: &dyn Host) -> bool {
+    host.exists(Path::new("/dev/kvm"))
+        || host
+            .read_to_string(Path::new("/proc/cpuinfo"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.starts_with("flags") || line.starts_with("Features"))
+            .any(|line| line.split_whitespace().any(|flag| flag == "vmx" || flag == "svm"))
+}
+
+/// Look at every part. Without a configuration (before `moi init`) the parts the owner is about to
+/// decide on are looked at as if in use, and none counts as broken.
+pub fn survey(host: &dyn Host, system: &System, config: Option<&Config>) -> Vec<Finding> {
+    let installer = system.installer(host);
+    PARTS
+        .iter()
+        .map(|part| {
+            let (looked_at, in_use) = match part.used {
+                Use::Always => (true, true),
+                Use::Shown => (true, false),
+                Use::Config { on, before } => match config {
+                    Some(config) => (on(host, config), on(host, config)),
+                    None => (before, false),
+                },
+                Use::Docker => {
+                    let there = ["/var/run/docker.sock", "/run/docker.sock"].iter().any(|s| host.exists(Path::new(s)));
+                    (there, there)
+                }
+                Use::Devbox => {
+                    let there = config
+                        .and_then(|config| config.devbox.enabled)
+                        .unwrap_or_else(|| host.exists(Path::new(crate::devbox::CONFIG)));
+                    (there, there)
+                }
+            };
+            // `not here` for a reason of the machine holds whether the part is used or not; a program
+            // nobody can install matters only for a part that is looked at
+            let (mut not_here, mut no_package, mut missing, mut install) = (None, None, None, Vec::new());
+            for need in part.needs {
+                match need {
+                    Need::Systemd if !system.systemd => {
+                        not_here = Some(
+                            "this system does not run systemd, which starts moi's service and keeps it running"
+                                .to_string(),
+                        );
+                    }
+                    Need::Virtualization if !virtualization(host) => {
+                        not_here = Some("this CPU has no virtualization (or it is off in the BIOS)".to_string());
+                    }
+                    Need::Packages if system.family.is_none() => {
+                        not_here =
+                            Some("moi knows apt, dnf, pacman and zypper, and this system has none of them".to_string());
+                    }
+                    Need::Changes => {
+                        if let Kind::Generated(what) = &system.kind {
+                            not_here = Some(format!("{} is {what}", system.name));
+                        }
+                    }
+                    Need::Program(tool) if !has(host, tool.program()) => {
+                        let sentence = names::not_installed(system, *tool);
+                        match (names::cell(system, *tool), &installer) {
+                            (Some(_), Ok(_)) => {
+                                install.push(*tool);
+                                missing = Some(sentence);
+                            }
+                            (Some(_), Err(why)) => missing = Some(format!("{sentence}; {why}")),
+                            (None, _) => no_package = Some(sentence),
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let (state, why) = match (not_here, no_package, missing) {
+                (Some(why), _, _) => (State::NotHere, Some(why)),
+                _ if !looked_at => (State::Off, None),
+                (None, Some(why), _) => (State::NotHere, Some(why)),
+                (None, None, Some(why)) => (State::Missing, Some(why)),
+                (None, None, None) => (State::Works, None),
+            };
+            let install = if state == State::Missing { install } else { Vec::new() };
+            Finding { key: part.key, title: part.title, state, why, in_use, install }
+        })
+        .collect()
+}
+
+/// The overview `moi doctor` and `moi init` print: what the system is, then every part.
+pub fn overview(server: &str, system: &System, findings: &[Finding]) -> String {
+    let mut text = format!("{server}: {}\n", system.headline());
+    for sentence in [system.untested(), system.advice()].into_iter().flatten() {
+        text.push_str(&sentence);
+        text.push('\n');
+    }
+    text.push('\n');
+    let width = findings.iter().map(|f| f.title.chars().count()).max().unwrap_or(0);
+    for finding in findings {
+        let line = match &finding.why {
+            Some(why) => format!("  {:<9} {:<width$}  {why}", finding.state.word(), finding.title),
+            None => format!("  {:<9} {}", finding.state.word(), finding.title),
+        };
+        text.push_str(line.trim_end());
+        text.push('\n');
+    }
+    text
+}
+
+/// The commands that install these tools on this system, in order: the lists first where the manager
+/// fetches them by themselves, what the repositories need first, then the packages.
+pub fn install_commands(host: &dyn Host, system: &System, tools: &[Tool]) -> Vec<Cmd> {
+    let Ok(manager) = system.installer(host) else { return Vec::new() };
+    let cells: Vec<names::Cell> = tools.iter().filter_map(|tool| names::cell(system, *tool)).collect();
+    let unique = |lists: Vec<&[&'static str]>| {
+        let mut out: Vec<&str> = Vec::new();
+        for name in lists.into_iter().flatten() {
+            if !out.contains(name) {
+                out.push(name);
+            }
+        }
+        out
+    };
+    let first = unique(cells.iter().map(|cell| cell.first).collect());
+    let packages = unique(cells.iter().map(|cell| cell.packages).collect());
+    if packages.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<Cmd> = manager.refresh().into_iter().collect();
+    if !first.is_empty() {
+        out.push(manager.install(&first));
+    }
+    out.push(manager.install(&packages));
+    out
+}
+
+/// What `--json` says about the system: every part, and the whole names table as it reads here.
+pub fn json(host: &dyn Host, system: &System, findings: &[Finding]) -> serde_json::Value {
+    let lines = |commands: Vec<Cmd>| commands.iter().map(Cmd::line).collect::<Vec<_>>();
+    let packages: serde_json::Map<String, serde_json::Value> = Tool::ALL
+        .iter()
+        .map(|tool| {
+            let cell = names::cell(system, *tool).map(|cell| {
+                json!({
+                    "packages": cell.packages,
+                    "first": cell.first,
+                    "installed": has(host, tool.program()),
+                    "install": lines(install_commands(host, system, &[*tool])),
+                })
+            });
+            (tool.key().to_string(), cell.unwrap_or(serde_json::Value::Null))
+        })
+        .collect();
+    let wanted: Vec<Tool> = findings.iter().filter(|f| f.in_use).flat_map(|f| f.install.clone()).collect();
+    json!({
+        "system": system,
+        "manager": system.family.map(super::Family::manager),
+        "untested": system.untested(),
+        "advice": system.advice(),
+        "parts": findings,
+        "packages": packages,
+        "install": lines(install_commands(host, system, &wanted)),
+    })
+}
+
+/// At a terminal, offer to install what the parts in use are missing (before there is a configuration:
+/// the parts the owner is about to decide on). The exact commands are shown first. Without a terminal,
+/// or with nothing to install, nothing is asked. Returns whether something was installed.
+pub fn offer(host: &dyn Host, system: &System, findings: &[Finding], decided: bool, out: &mut dyn Write) -> bool {
+    let wanted: Vec<Tool> = findings.iter().filter(|f| f.in_use || !decided).flat_map(|f| f.install.clone()).collect();
+    let commands = install_commands(host, system, &wanted);
+    if commands.is_empty() {
+        return false;
+    }
+    let names: Vec<&str> = wanted
+        .iter()
+        .filter_map(|tool| names::cell(system, *tool))
+        .flat_map(|cell| cell.packages.iter().copied())
+        .collect();
+    if !host.at_terminal() {
+        let _ = writeln!(out, "\nTo install what is missing, run `moi doctor` at a terminal, or these yourself:");
+        for command in &commands {
+            let _ = writeln!(out, "  {}", command.line());
+        }
+        return false;
+    }
+    let _ = writeln!(out, "\nmoi would run:");
+    for command in &commands {
+        let _ = writeln!(out, "  {}", command.line());
+    }
+    let question = format!("Install {} now? [Y/n] ", names.join(" and "));
+    let Ok(Some(answer)) = host.ask(&question, Duration::from_secs(600)) else { return false };
+    if !(answer.trim().is_empty() || answer.trim().starts_with(['y', 'Y'])) {
+        return false;
+    }
+    let task = crate::ui::current()
+        .task(&format!("Installing {}", names.join(", ")))
+        .explain("the package manager downloads the packages and what they depend on");
+    for command in commands {
+        task.say(&command.line());
+        let done = host.run(&command.clone().timeout(Duration::from_secs(1800)));
+        let failure = match &done {
+            Ok(result) if result.success() => continue,
+            Ok(result) => result.stderr_str().trim().lines().last().unwrap_or("it failed").to_string(),
+            Err(e) => e.to_string(),
+        };
+        task.end(false, &failure);
+        let _ = writeln!(out, "`{}` failed: {failure}", command.line());
+        if let Some(hint) = system.manager().and_then(|manager| manager.when_install_fails()) {
+            let _ = writeln!(out, "{hint}.");
+        }
+        return false;
+    }
+    task.end(true, "");
+    true
+}

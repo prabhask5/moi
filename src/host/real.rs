@@ -237,6 +237,11 @@ impl Host for RealHost {
         })
     }
 
+    fn at_terminal(&self) -> bool {
+        use std::io::IsTerminal;
+        self.is_system() && io::stdin().is_terminal() && io::stderr().is_terminal()
+    }
+
     fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
         // The terminal's live region steps aside while the terminal is someone else's.
         crate::ui::current().pause(|| {

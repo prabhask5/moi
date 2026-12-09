@@ -61,6 +61,12 @@ const NOT_MOIS: &[&str] = &[
     "/etc/systemd/system/yams.service",
 ];
 
+/// What `moi init` prints after its overview of the system: the system's name, an empty line, the
+/// table of parts, an empty line.
+fn after_overview(out: &str) -> &str {
+    out.splitn(3, "\n\n").nth(2).unwrap_or_else(|| panic!("no overview before: {out}"))
+}
+
 fn expected(file: &str) -> std::path::PathBuf {
     common::fixture_dir("cestmoi").parent().unwrap().parent().unwrap().join("expected").join(file)
 }
@@ -172,7 +178,13 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     let s = fresh("init-fresh");
     let (code, out) = s.moi(&["init", "--yes"]);
     assert_eq!(code, 0, "{out}");
-    let lines: Vec<&str> = out.lines().collect();
+    assert!(
+        out.starts_with(
+            "cestmoi: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.\n\n  works     Record, checks, context\n"
+        ),
+        "{out}"
+    );
+    let lines: Vec<&str> = after_overview(&out).lines().collect();
     assert_eq!(lines[0], "wrote /etc/moi/moi.toml and /etc/moi/secrets.toml");
     assert_eq!(lines[1], "found: 2 disks, 3 data roots, Docker, Uptime Kuma at http://172.19.0.33:3001");
     assert!(
@@ -295,7 +307,7 @@ fn what_init_writes_agrees_with_the_hand_written_cestmoi_configuration() {
         (code, String::from_utf8(out).unwrap())
     };
     assert_eq!(
-        (code, out.as_str()),
+        (code, after_overview(&out)),
         (
             0,
             "/etc/moi/moi.toml exists and was not changed.\nIt covers everything `moi init` would propose for this server.\n"
@@ -314,7 +326,7 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap(), mine);
     assert!(
-        out.starts_with(
+        after_overview(&out).starts_with(
             "/etc/moi/moi.toml exists and was not changed.\nWhat `moi init` would propose that it does not have:\n"
         ),
         "{out}"
@@ -464,7 +476,7 @@ fn the_dry_run_writes_nothing_and_asks_nothing() {
     let s = fresh("init-dry-run");
     let (code, out) = s.moi_out(&["init", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.starts_with("/etc/moi/moi.toml would be:\n\n# moi.toml"), "{out}");
+    assert!(after_overview(&out).starts_with("/etc/moi/moi.toml would be:\n\n# moi.toml"), "{out}");
     assert!(out.contains("\nand /etc/moi/firewall/rules4.txt would be written\n"), "{out}");
     assert!(!s.host.exists(Path::new("/etc/moi")) && !s.host.exists(Path::new("/var/lib/moi/state")));
     assert!(s.systemctl().is_empty() && s.fixture.asked().is_empty(), "nothing asked, nothing started");

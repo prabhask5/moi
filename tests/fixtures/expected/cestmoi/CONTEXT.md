@@ -36,6 +36,7 @@ _No notes yet: run `sudo moi notes` to say what this server is for._
 | Swap | 4.0 GB |
 | Timezone | America/New_York |
 | Uptime | 5 days 0 h |
+| Packages | apt — install `apt-get install <name>`, remove `apt-get remove <name>`, upgrade `apt-get update && apt-get upgrade` |
 | Docker | 29.1.3 (compose 2.40.3), data root /var/lib/docker |
 
 ## Storage

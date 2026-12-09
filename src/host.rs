@@ -259,6 +259,13 @@ pub trait Host: fmt::Debug + Send + Sync {
     /// nobody answers in time or there is no terminal to ask on.
     fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>>;
 
+    /// Whether a person is at a terminal to answer [`Host::ask`]. A question whose yes changes the
+    /// machine is put only to a person: a pipe that happens to hold a `y` is not one, and a terminal
+    /// that is not there must not be waited for.
+    fn at_terminal(&self) -> bool {
+        false
+    }
+
     /// Like [`Host::ask`], but what is typed is not shown (passwords, API tokens). `None` when nobody
     /// answers in time; an error of kind `NotConnected` when stdin is not a terminal.
     fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>>;

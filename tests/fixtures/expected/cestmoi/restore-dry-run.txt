@@ -9,7 +9,7 @@ WARN: the operating system differs: package names and repositories may not match
     [dry-run] apt-get update -q
     [dry-run] apt-get install -y -q curl ca-certificates gnupg restic
 
-==> phase: packages — apt repositories and keys, manually installed packages, holds, snaps, pipx, npm
+==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
     kept this machine's apt sources; the old third-party repositories are in the bundle under files/etc/apt/sources.list.d
     [dry-run] apt-get update -q
     installing 7 apt packages

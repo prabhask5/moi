@@ -33,6 +33,7 @@ fn help_lists_every_command() {
         "config",
         "secret",
         "status",
+        "doctor",
         "daemon",
         "uninstall",
     ] {

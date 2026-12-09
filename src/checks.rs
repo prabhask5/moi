@@ -11,7 +11,7 @@ mod push;
 mod resources;
 mod services;
 mod ssh;
-mod storage;
+pub(crate) mod storage;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, mpsc};

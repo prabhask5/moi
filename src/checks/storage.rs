@@ -59,7 +59,7 @@ fn discover(host: &dyn Host) -> Vec<Disk> {
 }
 
 /// The disks the check looks at: the configured ones, or every physical disk.
-fn disks(host: &dyn Host, settings: &StorageCheck) -> Vec<Disk> {
+pub(crate) fn disks(host: &dyn Host, settings: &StorageCheck) -> Vec<Disk> {
     match &settings.disks {
         AutoOr::List(disks) => disks.clone(),
         AutoOr::Auto => discover(host),
