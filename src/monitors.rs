@@ -10,7 +10,7 @@ pub mod socket;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use absent::Absence;
 pub use inventory::{Inventory, KumaMonitor, Whose};
@@ -457,6 +457,9 @@ pub struct Plan {
     /// What is left alone, and why.
     pub notes: Vec<String>,
     pub warnings: Vec<String>,
+    /// The monitors among the notes and warnings that only the owner can put right, for the screen.
+    #[serde(skip)]
+    pub left: Vec<String>,
 }
 
 /// The monitors that are moi's, by owner key. A key that two monitors carry (Kuma's "Clone" copies
@@ -625,6 +628,7 @@ pub fn plan(
         if let Some(m) = chosen.get(want.owner.as_str()) {
             // a type cannot be changed in place without losing what the monitor is
             if m.kind != want.kind.as_str() {
+                plan.left.push(format!("monitor \"{}\" of another type than moi wants in", m.name));
                 plan.warnings.push(format!(
                     "\"{}\" is moi's ({}) and a {} monitor, where moi wants a {} monitor: the type of a monitor cannot be changed in place, so nothing is changed. Delete it in Uptime Kuma and moi makes it again",
                     m.name, want.owner, m.kind, want.kind.as_str()
@@ -707,6 +711,7 @@ pub fn plan(
         }
     }
     for (copy, original) in copies {
+        plan.left.push(format!("a copy of moi's monitor \"{}\" in", original.name));
         plan.notes.push(format!(
             "\"{}\" (id {}) carries the same owner key as \"{}\" (id {}), as a clone made in Uptime Kuma does: it is left alone. Delete it there, or `moi monitors manual {}` makes it yours",
             copy.name, copy.id, original.name, original.id, copy.id
@@ -852,6 +857,40 @@ impl Plan {
             })
             .collect()
     }
+}
+
+/// A question as the screen's list says it, reading on into `moi monitors sync`.
+fn asks(question: &Question) -> String {
+    format!("a question about monitor \"{}\" in", question.monitor)
+}
+
+/// How the monitors stood when moi last looked at them: what the screen shows without looking itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Standing {
+    pub at: i64,
+    /// Whether Uptime Kuma could be looked at then.
+    pub reached: bool,
+    /// How many changes Kuma refused.
+    pub failed: usize,
+    /// What moi may not decide, one text each that reads on into `moi monitors sync`.
+    pub undecided: Vec<String>,
+}
+
+const STANDING: &str = "monitors.standing";
+
+/// The last look, where there was one.
+pub fn standing(db: &Db) -> Option<Standing> {
+    serde_json::from_str(&db.setting(STANDING)?).ok()
+}
+
+fn stands(db: &Db, standing: &Standing) {
+    db.set_setting(STANDING, &serde_json::to_string(standing).unwrap_or_default());
+}
+
+/// Kuma did not answer: what was undecided before still is.
+fn unreached(db: &Db, now: i64) {
+    stands(db, &Standing { at: now, reached: false, ..standing(db).unwrap_or_default() });
 }
 
 /// The inventory without credentials: from Kuma's own database on this machine.
@@ -1003,13 +1042,17 @@ pub fn sync(
     remember(db, &inventory, &look.wanted, now)?;
     let mut plan = plan_for(config, db, &look, &inventory)?;
     plan.steps.retain(|s| keep(&s.owner));
+    // a sync of a part leaves the questions about the rest as open as they were
+    let mut undecided: Vec<String> = plan.questions.iter().filter(|q| !keep(&q.owner)).map(asks).collect();
     plan.questions.retain(|q| keep(&q.owner));
     plan.answer(ask);
+    undecided.extend(plan.questions.iter().map(asks).chain(plan.left.iter().cloned()));
     if plan.changes() > 0 {
         apply::export_once(host.as_ref(), state, db, kuma).map_err(Error::Monitors)?;
     }
     let report = apply::apply(host, config, &docker, state, db, kuma, &plan, &inventory)?;
     db.set_setting(SYNCED, &now.to_string());
+    stands(db, &Standing { at: now, reached: true, failed: report.failed.len(), undecided });
     Ok(Synced { plan, report })
 }
 
@@ -1134,6 +1177,8 @@ pub fn keep_in_sync(
             remember(db, &local, &look.wanted, now)?;
             let plan = plan_for(config, db, &look, &local)?;
             if plan.changes() == 0 {
+                let undecided = plan.questions.iter().map(asks).chain(plan.left.iter().cloned()).collect();
+                stands(db, &Standing { at: now, reached: true, failed: 0, undecided });
                 let mut waiting = plan.waiting();
                 waiting.extend(plan.notes);
                 return Ok(Kept { waiting, ..Kept::default() });
@@ -1152,11 +1197,17 @@ pub fn keep_in_sync(
     // Kuma down or restarting is nothing to report: the next run does what this one could not
     let mut kuma = match connect(host, config) {
         Ok(kuma) => kuma,
-        Err(e) => return idle(&format!("not now ({e}): the next run does it")),
+        Err(e) => {
+            unreached(db, now);
+            return idle(&format!("not now ({e}): the next run does it"));
+        }
     };
     let synced = match sync(host, config, state, db, &mut kuma, &|_| true, &mut |_| None) {
         Ok(synced) => synced,
-        Err(Error::Monitors(e)) => return idle(&format!("not now ({e}): the next run does it")),
+        Err(Error::Monitors(e)) => {
+            unreached(db, now);
+            return idle(&format!("not now ({e}): the next run does it"));
+        }
         Err(e) => return Err(e),
     };
     let changed = synced.plan.changes() > 0;

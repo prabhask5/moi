@@ -1493,6 +1493,10 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     Some(if matches!(said.trim(), "r" | "R" | "replace") { Answer::Replace } else { Answer::Keep })
                 };
                 let synced = monitors::sync(&host, config, &state, &db, &mut kuma, &|_| true, &mut ask)?;
+                // the screen says so at once, where a daemon keeps one
+                if host.exists(Path::new(crate::screen::FACTS)) {
+                    let _ = crate::screen::write(&host, config, &state, &loaded.masker, false);
+                }
                 if synced.plan.changes() > 0 {
                     let log = Logger::new(Arc::clone(&host), "moi").with_masker(loaded.masker.clone());
                     log.info(&format!("monitors sync: {}", synced.report.summary()), &[("job", "monitors-sync")]);

@@ -893,6 +893,15 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
     assert!(!change(&mut daemon).contains("monitors"));
     assert_eq!(monitors_job(&s, &mut daemon).message, "waiting for the first `moi monitors sync`");
     assert_eq!((kuma.changes(), logins(&kuma)), (Vec::<String>::new(), 0));
+    // the screen says what the daemon last found, and asks nothing itself
+    let screen = || {
+        let facts = cestmoi::screen::read(s.host.as_ref()).unwrap();
+        let line = facts.services.iter().find(|line| line.name == "monitors").expect("a line for the monitors").clone();
+        let waiting: Vec<String> =
+            facts.waiting.into_iter().filter(|w| w.command == "moi monitors sync").map(|w| w.what).collect();
+        (line.state, line.says, waiting)
+    };
+    assert_eq!(screen(), (cestmoi::screen::State::Unknown, "none yet".to_string(), vec![]));
 
     // after a sync by hand without watchtower, watchtower appears: its monitor is created, nothing else
     s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
@@ -910,6 +919,18 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
     let watchtower = kuma.monitor_named("Watchtower").unwrap();
     assert_eq!(watchtower["docker_container"], "watchtower");
     assert_eq!(kuma.changes().len(), before + 2, "one monitor added and tagged: {:?}", &kuma.changes()[before..]);
+    // each monitor that only the owner decides about waits on the screen, with the command that asks
+    let (state, says, waiting) = screen();
+    assert_eq!(state, cestmoi::screen::State::Good, "{says}");
+    assert!(says.ends_with(" kept"), "{says}");
+    assert_eq!(waiting.len(), 8, "{waiting:?}");
+    assert!(waiting.contains(&"a question about monitor \"Dokploy\" in".to_string()), "{waiting:?}");
+    // Kuma gone: not green, and what waited still waits
+    kuma.state().down = true;
+    change(&mut daemon);
+    let (state, says, still) = screen();
+    assert_eq!((state, says.as_str()), (cestmoi::screen::State::Unknown, "Uptime Kuma does not answer"));
+    assert_eq!(still, waiting);
 }
 
 /// A server whose Kuma database holds monitors of moi's, as moi wants them: (id, owner, name, type, interval).
