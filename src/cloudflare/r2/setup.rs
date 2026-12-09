@@ -1,6 +1,6 @@
 //! Setting moi's buckets up: the two questions of `moi init` and `moi cloudflare r2`, the buckets
 //! made with the one token, the S3 keys the owner makes by hand once, their trial, and what is then
-//! written down (ARCHITECTURE.md § Cloudflare (R2)).
+//! written down (ARCHITECTURE.md § Buckets).
 //!
 //! Nothing is written into `moi.toml` before the keys wrote and deleted a file in every bucket of
 //! moi's. A server that backs up to a bucket moi did not make keeps that bucket untouched and
@@ -245,7 +245,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         secret::set(host.as_ref(), paths, KEY_ID, key_id.expose())?;
         secret::set(host.as_ref(), paths, KEY_SECRET, key_secret.expose())?;
         if let (true, Some(made)) = (want_context, &buckets.context) {
-            secret::set(host.as_ref(), paths, ENDPOINT, &super::s3_endpoint(&account))?;
+            secret::set(host.as_ref(), paths, ENDPOINT, &endpoint(host.as_ref(), &account))?;
             after = append(
                 &after,
                 &format!(
@@ -255,7 +255,11 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             );
         }
         if let (true, Some(made)) = (want_backup, &buckets.backup) {
-            secret::set(host.as_ref(), paths, REPOSITORY, &super::repository(&account, &made.name))?;
+            let repository = match host.env("MOI_R2_S3_URL") {
+                Some(url) => format!("s3:{url}/{}", made.name),
+                None => super::repository(&account, &made.name),
+            };
+            secret::set(host.as_ref(), paths, REPOSITORY, &repository)?;
             // the password of a repository is made once: a second one would lock moi out of the first
             if crate::config::secret_named(host.as_ref(), paths, PASSWORD).is_none() {
                 let random =
@@ -305,7 +309,9 @@ fn standing_line(offsite: &Offsite, buckets: &Buckets) -> String {
     let made: Vec<String> = buckets.made().iter().map(|(role, made)| format!("{} ({role})", made.name)).collect();
     let backup = match offsite {
         Offsite::NoBackup => "backups are not switched on, so there is nothing to copy off this server yet",
-        Offsite::Elsewhere => "the copy off this server goes to a repository that is not on R2, which moi leaves as it is",
+        Offsite::Elsewhere => {
+            "the copy off this server goes to a repository that is not on R2, which moi leaves as it is"
+        }
         _ => "nothing is left to set up",
     };
     if made.is_empty() {
@@ -331,7 +337,9 @@ impl Setup<'_> {
                         return Err(usage(format!("{how}\nThen run this again. Nothing was changed.")));
                     }
                 }
-                Err(ApiError::R2NotEnabled) => return Err(usage(format!("{how}\nThen run this again. Nothing was changed."))),
+                Err(ApiError::R2NotEnabled) => {
+                    return Err(usage(format!("{how}\nThen run this again. Nothing was changed.")));
+                }
                 Err(ApiError::Forbidden) => break,
                 Err(e) => return Err(usage(format!("Cloudflare cannot be asked for the account's buckets: {e}"))),
             }
@@ -421,10 +429,8 @@ impl Setup<'_> {
             names.join(" and ")
         );
         if let Some(file) = &self.answers.keys_from {
-            let content = self
-                .host
-                .read_to_string(file)
-                .map_err(|e| Error::host(format!("read {}", file.display()), e))?;
+            let content =
+                self.host.read_to_string(file).map_err(|e| Error::host(format!("read {}", file.display()), e))?;
             let mut lines = content.lines().map(str::trim).filter(|l| !l.is_empty());
             let (Some(id), Some(key)) = (lines.next(), lines.next()) else {
                 return Err(usage(format!(
@@ -468,7 +474,13 @@ impl Setup<'_> {
 
     /// The bucket the backups went to before: a whole backup into moi's own and a read of all of it
     /// first, then the question. It is deleted only when its name is typed at a terminal.
-    fn old_bucket(&mut self, api: &Api, state: &StateDir, loaded: Loaded, buckets: &mut Buckets) -> Result<Loaded, Error> {
+    fn old_bucket(
+        &mut self,
+        api: &Api,
+        state: &StateDir,
+        loaded: Loaded,
+        buckets: &mut Buckets,
+    ) -> Result<Loaded, Error> {
         let Some(mut old) = buckets.old.clone() else { return Ok(loaded) };
         let mine = buckets.backup.as_ref().map(|made| made.name.clone()).unwrap_or_default();
         let config = Arc::new(loaded.config.clone());
@@ -491,8 +503,11 @@ impl Setup<'_> {
                 return Err(not_yet("the backup did not finish"));
             }
             // every pack is read back: the download costs nothing at R2, and one request a pack
-            let task = crate::ui::current().task("Reading the backup back").explain("Every file of it is downloaded and compared");
-            let checked = Restic::new(self.host, &config.backup.offsite)?.run(&["check", "--quiet", "--read-data"], None);
+            let task = crate::ui::current()
+                .task("Reading the backup back")
+                .explain("Every file of it is downloaded and compared");
+            let checked =
+                Restic::new(self.host, &config.backup.offsite)?.run(&["check", "--quiet", "--read-data"], None);
             let ok = checked.as_ref().is_ok_and(|out| out.status == 0);
             task.end(ok, "restic check found something wrong");
             if !ok {
@@ -548,11 +563,16 @@ impl Setup<'_> {
     }
 }
 
+/// Where the account's buckets are reached (`MOI_R2_S3_URL` overrides it; tests use that).
+fn endpoint(host: &dyn Host, account: &str) -> String {
+    host.env("MOI_R2_S3_URL").unwrap_or_else(|| super::s3_endpoint(account))
+}
+
 /// The bucket as `moi context share` talks to one.
-fn s3(account: &str, bucket: &str, id: &Secret, key: &Secret) -> ContextShare {
+fn s3(host: &dyn Host, account: &str, bucket: &str, id: &Secret, key: &Secret) -> ContextShare {
     ContextShare {
         enabled: true,
-        endpoint: Some(Secret::new(super::s3_endpoint(account))),
+        endpoint: Some(Secret::new(endpoint(host, account))),
         bucket: bucket.to_string(),
         region: "auto".to_string(),
         access_key_id: Some(id.clone()),
@@ -565,13 +585,19 @@ fn s3(account: &str, bucket: &str, id: &Secret, key: &Secret) -> ContextShare {
 
 /// Write a file into each bucket and delete it again. `Ok(Some(why))`: the keys are at fault;
 /// `Err`: the bucket's address was not reached at all, which other keys would not change.
-fn try_keys(host: &Arc<dyn Host>, account: &str, names: &[String], id: &Secret, key: &Secret) -> Result<Option<String>, Error> {
+fn try_keys(
+    host: &Arc<dyn Host>,
+    account: &str,
+    names: &[String],
+    id: &Secret,
+    key: &Secret,
+) -> Result<Option<String>, Error> {
     let reason = |e: Error| match e {
         Error::Share(message) => message,
         other => other.to_string(),
     };
     for name in names {
-        let share = s3(account, name, id, key);
+        let share = s3(host.as_ref(), account, name, id, key);
         let bucket = Bucket::new(host, &share)?;
         let random = host.random_bytes(16).map_err(|e| Error::host("cannot get random bytes for the trial", e))?;
         let object = format!("moi-trial-{}", crate::context::share::hex(&random));
@@ -607,9 +633,11 @@ fn delete_old(host: &Arc<dyn Host>, api: &Api, account: &str, config: &Config, n
     let previous = config.backup.offsite.previous.as_ref();
     let key = |var: &str| previous.and_then(|p| p.env.get(var)).cloned();
     let (Some(id), Some(secret)) = (key("AWS_ACCESS_KEY_ID"), key("AWS_SECRET_ACCESS_KEY")) else {
-        return Err(nothing("its keys are not in [backup.offsite.previous], and a bucket is deleted only when it is empty".to_string()));
+        return Err(nothing(
+            "its keys are not in [backup.offsite.previous], and a bucket is deleted only when it is empty".to_string(),
+        ));
     };
-    let share = s3(account, name, &id, &secret);
+    let share = s3(host.as_ref(), account, name, &id, &secret);
     let said = |e: Error| match e {
         Error::Share(message) => message,
         other => other.to_string(),
@@ -718,7 +746,9 @@ fn to_moi_bucket(text: &str) -> Result<String, String> {
     let mut edits = Vec::new();
     for (span, new) in wanted {
         let span = span.ok_or_else(|| {
-            cannot("it does not have all of repository, password and env with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY")
+            cannot(
+                "it does not have all of repository, password and env with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY",
+            )
         })?;
         edits.push((span, new));
     }

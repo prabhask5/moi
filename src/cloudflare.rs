@@ -473,12 +473,7 @@ fn tunnel_pieces(
     let mut pin = String::new();
     if with_access {
         let policy = account.ensure_only_me(&mut pieces, act);
-        note(
-            report,
-            "policy",
-            format!("{} ({})", pieces::ONLY_ME, pieces.email.clone().unwrap_or_default()),
-            policy,
-        );
+        note(report, "policy", format!("{} ({})", pieces::ONLY_ME, pieces.email.clone().unwrap_or_default()), policy);
         match account.ensure_otp(&mut pieces, act) {
             Ok((id, was)) => {
                 pin = id;

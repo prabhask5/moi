@@ -1,5 +1,5 @@
 //! moi's R2 buckets, and the guard that keeps the account inside Cloudflare's free limits
-//! (ARCHITECTURE.md § Cloudflare (R2)).
+//! (ARCHITECTURE.md § Buckets).
 //!
 //! moi makes one bucket for the backups and one for `moi context share`, records each with the
 //! day Cloudflare says it was made, and touches no other bucket: a bucket whose name looks like
@@ -184,10 +184,9 @@ pub fn account(api: &Api, config: &Config, db: &Db) -> Result<String, String> {
     };
     match zone {
         Ok(Some(zone)) if !zone.account.is_empty() => Ok(zone.account),
-        Ok(_) | Err(ApiError::Forbidden) => api
-            .first_account()
-            .map_err(said)?
-            .ok_or_else(|| "the API token sees no Cloudflare account".to_string()),
+        Ok(_) | Err(ApiError::Forbidden) => {
+            api.first_account().map_err(said)?.ok_or_else(|| "the API token sees no Cloudflare account".to_string())
+        }
         Err(e) => Err(said(e)),
     }
 }
@@ -462,7 +461,8 @@ pub fn status(host: &Arc<dyn Host>, config: &Config, db: &Db, api: &Api, token: 
             view.refused = standing(db).and_then(|before| before.refused);
             store(db, &view);
             let over = view.over();
-            let problem = (!over.is_empty()).then(|| format!("at the guard's limit ({}): uploads are refused", over.join(", ")));
+            let problem =
+                (!over.is_empty()).then(|| format!("at the guard's limit ({}): uploads are refused", over.join(", ")));
             piece(report, "free limits", format!("{} (whole account, last 30 days)", view.line()), problem);
         }
         Err(why) => piece(report, "free limits", "the account's usage".to_string(), Some(why)),

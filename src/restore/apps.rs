@@ -80,9 +80,9 @@ pub(super) fn data(run: &mut Run<'_>) {
     }
     let bucket = config.backup.offsite.repository.as_ref().and_then(|r| crate::cloudflare::r2::bucket_of(r.expose()));
     match &bucket {
-        Some(bucket) => run.say(&format!(
-            "  The data comes back from the R2 bucket {bucket} (the bundle holds none of it):"
-        )),
+        Some(bucket) => {
+            run.say(&format!("  The data comes back from the R2 bucket {bucket} (the bundle holds none of it):"))
+        }
         None => run.say("  The data comes back from the backup repository (the bundle holds none of it):"),
     }
     for path in &config.backup.paths {

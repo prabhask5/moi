@@ -279,7 +279,10 @@ impl FakeCloudflare {
                         .iter()
                         .map(|(bucket, bytes)| json!({ "max": { "payloadSize": bytes, "metadataSize": 0 }, "dimensions": { "bucketName": bucket } }))
                         .collect();
-                    respond(200, &json!({ "data": { "viewer": { "accounts": [{ "ops": ops, "sto": sto }] } }, "errors": null }))
+                    respond(
+                        200,
+                        &json!({ "data": { "viewer": { "accounts": [{ "ops": ops, "sto": sto }] } }, "errors": null }),
+                    )
                 }
             }
 
@@ -311,10 +314,12 @@ impl FakeCloudflare {
                 state.buckets.push(made.clone());
                 ok(made)
             }
-            ("GET", ["accounts", _, "r2", "buckets", name]) => match state.buckets.iter().find(|b| b["name"] == *name) {
-                Some(bucket) => ok(bucket.clone()),
-                None => error(404, 10006, "The specified bucket does not exist."),
-            },
+            ("GET", ["accounts", _, "r2", "buckets", name]) => {
+                match state.buckets.iter().find(|b| b["name"] == *name) {
+                    Some(bucket) => ok(bucket.clone()),
+                    None => error(404, 10006, "The specified bucket does not exist."),
+                }
+            }
             ("DELETE", ["accounts", _, "r2", "buckets", name]) => {
                 if state.not_empty.iter().any(|b| b == name) {
                     return error(409, 10008, "The bucket you tried to delete is not empty.");

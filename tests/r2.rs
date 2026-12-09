@@ -1,4 +1,4 @@
-//! moi's R2 buckets with the one Cloudflare token (ARCHITECTURE.md § Cloudflare (R2)): the buckets
+//! moi's R2 buckets with the one Cloudflare token (ARCHITECTURE.md § Buckets): the buckets
 //! moi makes and knows again, an account without R2, a name that is taken, keys that do not work, the
 //! guard at its limit, and the bucket a server backed up to before.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -122,9 +122,10 @@ impl Server {
             Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
         common::with_cloudflare_token(fixture.as_ref());
         let s = Self::with(fixture, "FAKE-cf_api_token-value");
-        let secrets = s
-            .text("/etc/moi/secrets.toml")
-            .replace("FAKE-restic_repository-value", &format!("s3:https://{}/old-backups", S3.trim_end_matches(":443")));
+        let secrets = s.text("/etc/moi/secrets.toml").replace(
+            "FAKE-restic_repository-value",
+            &format!("s3:https://{}/old-backups", S3.trim_end_matches(":443")),
+        );
         s.host.write(Path::new("/etc/moi/secrets.toml"), secrets.as_bytes(), 0o600).unwrap();
         s.api.add_bucket("old-backups", bytes);
         let mut s3 = s.s3.lock().unwrap();
@@ -211,7 +212,7 @@ fn the_context_bucket_is_made_recorded_and_used_only_after_its_keys_worked() {
         "{asked:?}"
     );
     assert_eq!(s.fixture.asked_secret().len(), 2, "both keys are typed unseen");
-    assert_eq!(s.api.buckets(), [name.clone()]);
+    assert_eq!(s.api.buckets(), std::slice::from_ref(&name));
     let record = s.record();
     assert_eq!((record.account.as_str(), record.backup, record.old), (ACCOUNT, None, None));
     assert_eq!(record.context, Some(Made { name: name.clone(), created: "2026-12-09T10:00:00.000Z".to_string() }));
@@ -313,7 +314,7 @@ fn keys_that_do_not_work_are_asked_for_again_and_nothing_is_written_before_they_
     let made = s.record().context.unwrap();
     s.answers(&["FAKEwrong", "x", KEY, SECRET]);
     s.moi(&["cloudflare", "r2", "--context"]).unwrap();
-    assert_eq!(s.api.buckets(), [made.name.clone()]);
+    assert_eq!(s.api.buckets(), std::slice::from_ref(&made.name));
     assert!(s.text(CONFIG).contains("[context.share]") && s.s3.lock().unwrap().held.is_empty());
     // from a file, for a run that asks nothing
     let s = Server::small("r2-keys-file");
@@ -397,8 +398,7 @@ fn the_guard_at_its_limit_refuses_the_upload_and_the_screen_says_so() {
 #[test]
 fn the_guard_fails_closed_without_the_token() {
     let overlay = common::scratch("r2-guard-no-token");
-    let fixture =
-        Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
     let s = Server::with(fixture, "FAKE-cf_api_token-value");
     // the fixture still names the token the guard once had of its own: it loads, and is not used
     let loaded = cestmoi::config::load(s.host.as_ref(), &cli::parse(&["status"]).unwrap().paths()).unwrap();

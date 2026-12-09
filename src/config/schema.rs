@@ -1173,7 +1173,7 @@ impl R2Guard {
 }
 
 /// The repository this server backed up to before moi made its own bucket: read by `moi restore`
-/// for the history in it, never written to (ARCHITECTURE.md § Cloudflare (R2)).
+/// for the history in it, never written to (ARCHITECTURE.md § Buckets).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Previous {
     pub repository: Option<Secret>,

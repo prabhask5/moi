@@ -850,7 +850,14 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             }
             if report.problems.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
         }
-        Command::Cloudflare(CloudflareCommand::R2 { backup, context, backup_bucket, context_bucket, keys_from, yes }) => {
+        Command::Cloudflare(CloudflareCommand::R2 {
+            backup,
+            context,
+            backup_bucket,
+            context_bucket,
+            keys_from,
+            yes,
+        }) => {
             use crate::cloudflare::r2::setup;
             if cli.json {
                 return Err(Error::Usage(
@@ -1758,8 +1765,11 @@ fn init_r2(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) -> Result<(
     use crate::cloudflare::r2::setup;
     let answers = setup::Answers { from_init: true, ..setup::Answers::default() };
     if let Err(e) = setup::group(host, paths, out, &answers) {
-        let _ = writeln!(out, "R2 was not set up: {e}
-`moi cloudflare r2` takes it up again.");
+        let _ = writeln!(
+            out,
+            "R2 was not set up: {e}
+`moi cloudflare r2` takes it up again."
+        );
     }
     Ok(())
 }
