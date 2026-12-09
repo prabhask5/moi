@@ -8,9 +8,9 @@ services:
     depends_on:
       - docker-proxy
     environment:
-      HOMEPAGE_ALLOWED_HOSTS: "localhost:3003"
+      HOMEPAGE_ALLOWED_HOSTS: "localhost:3005"
     ports:
-      - "127.0.0.1:3003:3000"
+      - "127.0.0.1:3005:3000"
     networks:
       - default
       - docker

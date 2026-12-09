@@ -732,8 +732,8 @@ fn first_for_the_test_server() -> First {
         server: "myserver".to_string(),
         model: "Example Model 7".to_string(),
         drives: Vec::new(),
-        hosts: vec!["localhost:3003".to_string()],
-        listen: "127.0.0.1:3003".to_string(),
+        hosts: vec!["localhost:3005".to_string()],
+        listen: "127.0.0.1:3005".to_string(),
         search: "duckduckgo".to_string(),
         swarm: false,
     }
@@ -770,7 +770,7 @@ fn the_first_configuration_holds_nothing_but_what_the_caller_gave() {
     );
     assert!(!compose.contains("latest"));
     assert_eq!(compose.matches("com.centurylinklabs.watchtower.enable: \"false\"").count(), 2);
-    assert!(compose.contains("HOMEPAGE_ALLOWED_HOSTS: \"localhost:3003\""));
+    assert!(compose.contains("HOMEPAGE_ALLOWED_HOSTS: \"localhost:3005\""));
     assert!(compose.contains("POST: 0") && !compose.contains("SERVICES: 1"));
     // Docker's socket goes to the proxy, and to nothing else
     let (homepage_part, proxy_part) = compose.split_once("  docker-proxy:\n").unwrap();
