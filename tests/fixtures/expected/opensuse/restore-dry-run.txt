@@ -51,7 +51,6 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] restore /etc/inputrc (1 files)
     [dry-run] restore /etc/ld.so.conf (1 files)
     [dry-run] restore /etc/libaudit.conf (1 files)
-    [dry-run] restore /etc/mime.types (1 files)
     [dry-run] restore /etc/myapp.conf (1 files)
     [dry-run] restore /etc/permissions.local (1 files)
     [dry-run] restore /etc/products.d (2 files)
@@ -74,7 +73,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] restore /etc/zypp/vendors.d (1 files)
     [dry-run] restore /etc/zypp/zypp.conf.README (1 files)
     [dry-run] restore /etc/zypp/zypper.conf (1 files)
-    43 files under /etc would be put back
+    42 files under /etc would be put back
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload ssh
 

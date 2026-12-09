@@ -78,7 +78,12 @@ fi
 # ---- the files: what the kept packages own in /etc, what the owner left, what says which system this is
 # (not what Docker writes into a container, nor the password files: they say nothing about the system)
 grep -vxE '/etc/(resolv\.conf|hosts|hostname|mtab|shadow|gshadow)' /out/owned > /out/wanted
-while read -r f; do if [ ! -d "$f" ] || [ -L "$f" ]; then copy "$f"; else mkdir -p "/out/root$f"; fi; done < /out/wanted
+# A file over 16 KB (/etc/services, mime.types) is left out, a repository's key excepted: no test reads
+# one, and the fixture stays small.
+while read -r f; do
+  if [ -d "$f" ] && [ ! -L "$f" ]; then mkdir -p "/out/root$f"
+  elif [ -L "$f" ] || [ "${f#/etc/pki/rpm-gpg/}" != "$f" ] || [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -le 16384 ]; then copy "$f"; fi
+done < /out/wanted
 copy /etc/myapp.conf /etc/passwd /etc/group /etc/os-release /usr/lib/os-release /etc/dnf/versionlock.toml /etc/dnf/plugins/versionlock.list \
   /etc/zypp/locks /etc/yum.repos.d /etc/zypp/repos.d /etc/pacman.conf /etc/makepkg.conf /bin /sbin /lib /lib64 /usr/sbin /usr/lib64
 # links to directories are kept as links; the directories themselves are not copied

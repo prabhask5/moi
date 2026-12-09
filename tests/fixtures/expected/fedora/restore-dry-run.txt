@@ -72,7 +72,6 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] restore /etc/rpc (1 files)
     [dry-run] restore /etc/security (1 files)
     [dry-run] restore /etc/selinux (1 files)
-    [dry-run] restore /etc/services (1 files)
     [dry-run] restore /etc/shells (1 files)
     [dry-run] restore /etc/skel (3 files)
     [dry-run] restore /etc/subgid (1 files)
@@ -83,7 +82,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] restore /etc/tpm2-tss (11 files)
     [dry-run] restore /etc/virc (1 files)
     [dry-run] restore /etc/xattr.conf (1 files)
-    89 files under /etc would be put back
+    88 files under /etc would be put back
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload ssh
 

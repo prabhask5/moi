@@ -70,8 +70,10 @@ impl<'a> Header<'a> {
     /// Where a tag's values start in the data, and how many there are.
     fn find(&self, tag: u32) -> Option<(usize, usize)> {
         self.entries
-            .chunks_exact(16)
-            .find(|entry| be32(entry, 0) == Some(tag))
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .find(|entry| be32(&entry[..], 0) == Some(tag))
             .and_then(|entry| Some((usize::try_from(be32(entry, 8)?).ok()?, usize::try_from(be32(entry, 12)?).ok()?)))
     }
 

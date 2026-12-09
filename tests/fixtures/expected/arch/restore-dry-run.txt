@@ -57,14 +57,13 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] restore /etc/protocols (1 files)
     [dry-run] restore /etc/request-key.conf (1 files)
     [dry-run] restore /etc/securetty (1 files)
-    [dry-run] restore /etc/services (1 files)
     [dry-run] restore /etc/shells (1 files)
     [dry-run] restore /etc/skel (3 files)
     [dry-run] restore /etc/ssl (2 files)
     [dry-run] restore /etc/subgid (1 files)
     [dry-run] restore /etc/subuid (1 files)
     [dry-run] restore /etc/xattr.conf (1 files)
-    40 files under /etc would be put back
+    39 files under /etc would be put back
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload ssh
 
