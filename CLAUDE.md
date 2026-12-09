@@ -22,7 +22,8 @@ Product pillars, used to break ties:
 
 | Command | What it does |
 |---|---|
-| `moi init [--dry-run] [--yes]` | Discover the server, write `/etc/moi/moi.toml` + `secrets.toml` (and the firewall rules files, from the live chains), install `moi.service`, take the first snapshot; an existing configuration is never overwritten, only compared; `--dry-run` prints the configuration and writes nothing, `--yes` asks nothing |
+| `moi` | The screen: how the server is, at a glance, for the width of the terminal. Needs no root; the same at login after a yes in `moi init` |
+| `moi init [--dry-run] [--yes]` | Discover the server, write `/etc/moi/moi.toml` + `secrets.toml` (and the firewall rules files, from the live chains), install `moi.service`, take the first snapshot; ask whether moi's screen replaces the system's text at login; an existing configuration is never overwritten, only compared; `--dry-run` prints the configuration and writes nothing, `--yes` asks nothing |
 | `moi snapshot` / `moi log` / `moi diff [rev]` | Capture full server state into the versioned state dir; show history |
 | `moi context` / `moi notes` | Regenerate `CONTEXT.md`; edit the owner's notes merged into it |
 | `moi context share [--ttl 1h]` | Expiring link to CONTEXT.md (private R2 bucket, presigned) for pasting into AI chats; the first one asks for the bucket and its keys, tries them and writes `[context.share]` |
@@ -45,7 +46,7 @@ Product pillars, used to break ties:
 | `moi ssh {up,status,connect,authorize,confirm,down}` | SSH to the server itself from anywhere: a Cloudflare Tunnel connector as a host service, its ingress and DNS, the `ssh` check; prints the one command for a computer (an SSH `Host` block whose `ProxyCommand` is Cloudflare's `cloudflared access ssh`) |
 | `moi uninstall` | Remove moi and nothing more: the service, the context copies; then ask whether the history and archive in the state directory go too (the server's name is typed; without a terminal they are kept) |
 
-Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`), `--json`, `--quiet`. A command that needs root (all but `completions`, `config path` and `man`), run by another user, starts itself again through `sudo` (`src/elevate.rs`; `MOI_NO_SUDO=1` turns it off). Exit codes: `0` ok, `1` the command worked and found problems (check, audit, verify), `2` usage, configuration or runtime error. The clap definitions in `src/cli.rs` are the authority; `tests/cli.rs` holds every command to this table.
+Global flags: `--config` (`MOI_CONFIG`), `--secrets` (`MOI_SECRETS`), `--json`, `--quiet`. A command that needs root (all but `moi` alone, `completions`, `config path` and `man`), run by another user, starts itself again through `sudo` (`src/elevate.rs`; `MOI_NO_SUDO=1` turns it off). Exit codes: `0` ok, `1` the command worked and found problems (check, audit, verify), `2` usage, configuration or runtime error. The clap definitions in `src/cli.rs` are the authority; `tests/cli.rs` holds every command to this table.
 
 ## 3. Architecture
 
@@ -97,6 +98,7 @@ Where things go:
 - **A snapshot collector**: a `Collector` in `src/snapshot/<area>.rs`, registered in `snapshot::collectors()`; output is `stable` (committed) or `volatile` (ignored); external tools through `snapshot::run_tool` (absent tool = nothing recorded). The cestmoi snapshot golden changes: regenerate and review. See ARCHITECTURE.md § Snapshot.
 - **A check**: a `Check` in `src/checks/<name>.rs`, added in `checks::enabled`, its name in `BUILTIN_CHECKS` (`src/config/schema.rs`), a `[checks.<name>]` section, a monitor row in `monitors` if it reports. See ARCHITECTURE.md § Checks.
 - **A restore phase**: an entry in `PHASES` (`src/restore.rs`) and its function; it must be idempotent, honour `--dry-run`, and say what it would do. The dry-run golden changes. See ARCHITECTURE.md § Restore and verify.
+- **A line on the screen**: whatever runs or can fail gets one, in the pull request that adds it: a `Service` in `screen::services`, a `Problem` with the command that helps in `screen::problems`, an `Event` in `screen::lately`; what is not broken but the owner's to do or decide, a `Waiting` in `screen::waiting`. What can hang is asked with a time limit, through `screen::turns::ask` where the call has none. The layout follows by itself. See ARCHITECTURE.md § The screen.
 - **A daemon job**: `src/daemon/jobs.rs`, with a time limit. See ARCHITECTURE.md § Daemon.
 
 ### Tests

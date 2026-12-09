@@ -123,6 +123,9 @@ pub enum Command {
     Devbox(DevboxCommand),
     /// Print a shell completion script (bash, zsh, fish)
     Completions { shell: clap_complete::Shell },
+    /// How the server is, at a glance: what `moi` shows without a command
+    #[command(hide = true)]
+    Screen,
     /// Print the man page (roff)
     #[command(hide = true)]
     Man,
@@ -561,7 +564,7 @@ pub enum ConfigCommand {
 /// A command that needs root, started by another user, is started again through sudo
 /// ([`crate::elevate`]); this process then only waits for it and passes its exit code on.
 pub fn run() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = command_line(std::env::args_os().collect()).unwrap_or_else(|e| e.exit());
     let ui = install_terminal(&cli);
     let stdout = std::io::stdout();
     let mut locked = stdout.lock();
@@ -588,6 +591,19 @@ pub fn run() -> ExitCode {
             ExitCode::from(e.exit_code())
         }
     }
+}
+
+/// The command line; without a command it is the screen.
+fn command_line(mut args: Vec<std::ffi::OsString>) -> Result<Cli, clap::Error> {
+    use clap::error::ErrorKind;
+    Cli::try_parse_from(&args).or_else(|e| {
+        if !matches!(e.kind(), ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand) {
+            return Err(e);
+        }
+        // `moi devbox` lacks one too: there `screen` is none, and the first error stands
+        args.push("screen".into());
+        Cli::try_parse_from(&args).map_err(|_| e)
+    })
 }
 
 /// The terminal this process prints on ([`crate::ui`]): colour on stdout when it is a terminal, the
@@ -677,6 +693,7 @@ impl Command {
             | Command::Status
             | Command::Daemon
             | Command::Completions { .. }
+            | Command::Screen
             | Command::Man => return None,
         })
     }
@@ -691,6 +708,7 @@ impl Command {
                 | Command::RecoveryCard
                 | Command::Config(_)
                 | Command::Completions { .. }
+                | Command::Screen
                 | Command::Man
                 | Command::Daemon
         )
@@ -729,7 +747,8 @@ fn select_host() -> Result<Arc<dyn Host>, Error> {
 
 /// Parse a command line (without the program name). For tests and embedding; `run` is the real entry.
 pub fn parse(args: &[&str]) -> Result<Cli, String> {
-    Cli::try_parse_from(std::iter::once("moi").chain(args.iter().copied())).map_err(|e| e.to_string())
+    command_line(std::iter::once("moi").chain(args.iter().copied()).map(Into::into).collect())
+        .map_err(|e| e.to_string())
 }
 
 /// Run one parsed command against a host, writing its result to `out`.
@@ -786,6 +805,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             let _ = write!(out, "{}", completions(*shell));
             Ok(())
         }
+        Command::Screen => screen(cli, host.as_ref(), out),
         Command::Man => {
             let _ = write!(out, "{}", man_page());
             Ok(())
@@ -810,6 +830,7 @@ impl Command {
             | Command::Pull { .. }
             | Command::Restore(_)
             | Command::Completions { .. }
+            | Command::Screen
             | Command::Man
             | Command::Monitors(MonitorsCommand::Sync { dry_run: true, .. })
             | Command::Ssh(
@@ -1624,6 +1645,39 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
     }
 }
 
+/// `moi` alone. It runs at login, as whoever logs in: problems are on it, not in the exit code.
+fn screen(cli: &Cli, host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::screen;
+    let facts = screen::read(host);
+    if facts.is_none() && !host.exists(&cli.paths().config) {
+        return Err(Error::Usage(
+            "this server is not set up yet: `moi init` does that, `moi --help` lists the commands".into(),
+        ));
+    }
+    if cli.json {
+        let live = screen::live(host, facts.as_ref());
+        print_json(out, &json!({ "ok": true, "live": live, "facts": facts }));
+    } else {
+        let _ = write!(out, "{}", screen::show(host, crate::ui::current().style()));
+    }
+    Ok(())
+}
+
+/// Ask whether moi greets at login, and set it up. Nobody there to answer: everything stays as it is.
+fn init_login(host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::screen::login;
+    let binary = crate::init::binary(host)?;
+    if login::installed(host) {
+        return login::install(host, binary);
+    }
+    let answer = host.ask(&login::question(host), std::time::Duration::from_secs(300)).ok().flatten();
+    if answer.is_some_and(|a| matches!(a.trim().to_lowercase().as_str(), "" | "y" | "yes")) {
+        login::install(host, binary)?;
+        let _ = writeln!(out, "moi greets you at the next login; `moi` shows the same screen at any time");
+    }
+    Ok(())
+}
+
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let asked = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }));
     let Some(status) = asked else {
@@ -1831,6 +1885,9 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                 let _ = writeln!(out, "moi.service installed and started ({binary} daemon)");
             }
         }
+        if !args.yes && !cli.json && init::binary(host.as_ref()).is_ok() {
+            init_login(host.as_ref(), out)?;
+        }
         return Ok(());
     }
     let observed = init::observed::observe(&host, &found);
@@ -1904,6 +1961,9 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     let _ = writeln!(out, "found: {}", seen.join(", "));
     let _ = writeln!(out, "first snapshot: {} files in {}", report.stable_files, state.state().display());
     let _ = writeln!(out, "moi.service installed and started ({binary} daemon)");
+    if !args.yes {
+        init_login(host.as_ref(), out)?;
+    }
     let _ = writeln!(out, "next:");
     let _ = writeln!(out, "  moi audit                      what is not backed up, or would not survive a reboot");
     let _ = writeln!(out, "  less {}", state.context().display());
@@ -2736,6 +2796,11 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
     let items = verify::verify(&host, &config, &state, &db)?;
+    verify::record(host.as_ref(), &db, &items);
+    // the screen says so at once, where a daemon keeps one
+    if host.exists(Path::new(crate::screen::FACTS)) {
+        let _ = crate::screen::write(&host, &config, &state, &loaded.masker, false);
+    }
     let failed = items.iter().filter(|i| !i.ok).count();
     if cli.json {
         print_json(out, &json!({ "ok": true, "failed": failed, "checks": items }));

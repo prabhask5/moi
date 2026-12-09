@@ -159,6 +159,38 @@ pub fn verified(db: &Db) {
     let _ = db.conn().execute("DELETE FROM settings WHERE key = ?1", [PENDING]);
 }
 
+const RESULT: &str = "verify.result";
+
+/// How the last verification went.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Verified {
+    pub at: i64,
+    pub total: usize,
+    /// What was missing.
+    pub failed: Vec<String>,
+}
+
+/// Remember how a verification went, for moi's screen. The login message of an earlier one that failed
+/// goes when this one did not.
+pub fn record(host: &dyn Host, db: &Db, items: &[Item]) {
+    let failed: Vec<String> = items.iter().filter(|i| !i.ok).map(|i| i.what.clone()).collect();
+    let message = Path::new(crate::screen::login::MESSAGE);
+    if failed.is_empty() && host.read_to_string(message).is_ok_and(|text| text.contains("FAILED")) {
+        let _ = host.remove_file(message);
+    }
+    let result = Verified { at: crate::host::unix_seconds(host.now()), total: items.len(), failed };
+    let _ = db.conn().execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (RESULT, serde_json::to_string(&result).unwrap_or_default()),
+    );
+}
+
+/// How the last verification went, if there was one.
+pub fn last(db: &Db) -> Option<Verified> {
+    let text: String = db.conn().query_row("SELECT value FROM settings WHERE key = ?1", [RESULT], |r| r.get(0)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// After a snapshot: what it saw becomes what is expected — unless a boot still has to be verified
 /// against what was there before it (a container that did not come back up must not vanish from the
 /// expectations just because a snapshot ran first).

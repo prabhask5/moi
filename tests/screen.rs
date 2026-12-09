@@ -1,0 +1,464 @@
+//! `moi` without a command, and at login (ARCHITECTURE.md § The screen).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::path::Path;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use cestmoi::cli;
+use cestmoi::config::{self, Paths};
+use cestmoi::daemon::Daemon;
+use cestmoi::daemon::zone::Zone;
+use cestmoi::host::{FixtureHost, Host};
+use cestmoi::screen::{self, Disk, Event, Facts, Live, Problem, Service, State, Waiting, draw, login, turns};
+use cestmoi::state::StateDir;
+use cestmoi::ui::Style;
+
+struct Server {
+    fixture: Arc<FixtureHost>,
+    host: Arc<dyn Host>,
+}
+
+fn server(test: &str) -> Server {
+    let overlay = common::scratch(test);
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    Server { host: fixture.clone(), fixture }
+}
+
+impl Server {
+    fn daemon(&self) -> Daemon {
+        let loaded = config::load(self.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+        Daemon::new(self.host.clone(), loaded).unwrap()
+    }
+
+    fn moi(&self, args: &[&str]) -> (u8, String) {
+        let mut out = Vec::new();
+        match cli::execute(&cli::parse(args).unwrap(), self.host.clone(), &mut out) {
+            Ok(()) => (0, String::from_utf8(out).unwrap()),
+            Err(e) => (e.exit_code(), e.to_string()),
+        }
+    }
+
+    fn put(&self, path: &str, text: &str, mode: u32) {
+        let path = Path::new(path);
+        self.host.create_dir_all(path.parent().unwrap(), 0o755).unwrap();
+        self.host.write(path, text.as_bytes(), mode).unwrap();
+    }
+
+    fn mode(&self, path: &str) -> u32 {
+        self.host.metadata(Path::new(path)).unwrap().mode
+    }
+}
+
+/// 2026-12-08 20:25 UTC.
+const NOW: i64 = 1_796_761_500;
+
+fn at(width: usize) -> Style {
+    Style { width, ..Style::PLAIN }
+}
+
+fn service(name: &str, state: State, says: &str, at: Option<i64>) -> Service {
+    Service { name: name.into(), state, says: says.into(), at }
+}
+
+/// A server with everything on it, and its vitals.
+fn atlas() -> (Facts, Live) {
+    let day = |from: u64| (0..24).map(|h| (h != 5).then_some(from + h)).collect();
+    let facts = Facts {
+        at: NOW - 60,
+        stale_at: NOW + 900,
+        pid: Some(812),
+        server: "atlas".into(),
+        address: Some("192.0.2.10".into()),
+        limits: [("processor", 90), ("memory", 90), ("swap", 50), ("heat", 85)].map(|(n, l)| (n.into(), l)).into(),
+        graphs: [("processor", 1), ("memory", 20), ("swap", 30), ("heat", 50)].map(|(n, v)| (n.into(), day(v))).into(),
+        checks: 4,
+        disks: vec![
+            Disk { mount: "/".into(), used: Some(37), bytes: 231_170_000_000, limit: 85, note: "34C".into() },
+            Disk {
+                mount: "/mnt/storage".into(),
+                used: Some(61),
+                bytes: 4_000_000_000_000,
+                limit: 85,
+                note: "asleep".into(),
+            },
+        ],
+        services: vec![
+            service("containers", State::Good, "41 running", None),
+            service("sites", State::Good, "10 answering", None),
+            service("backup", State::Good, "", Some(NOW - 59_100)),
+            service("drill", State::Good, "restored", Some(NOW - 200_000)),
+            service("last boot", State::Good, "25 of 25 checks", None),
+            service("devbox", State::Resting, "asleep", None),
+            service("ups", State::Unknown, "not checked yet", None),
+        ],
+        lately: vec![
+            Event { at: NOW - 2_700, what: "changed: /etc/hosts".into() },
+            Event { at: NOW - 90_000, what: "healed: proxy network".into() },
+        ],
+        waiting: vec![
+            Waiting { what: "36 updates".into(), command: String::new() },
+            Waiting { what: "1 gap in".into(), command: "moi audit".into() },
+        ],
+        ..Facts::default()
+    };
+    let vitals =
+        [("processor", 24), ("memory", 29), ("swap", 39), ("heat", 65)].map(|(n, v)| (n.to_string(), v)).into();
+    let live =
+        Live { now: NOW, system: "Ubuntu 26.04.1 LTS".into(), uptime: Some(3 * 86_400 + 5), vitals, running: true };
+    (facts, live)
+}
+
+fn golden(name: &str, actual: &str) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/screen");
+    common::assert_golden(&dir.join(name), actual);
+}
+
+#[test]
+fn the_screen_fits_the_terminal_it_is_drawn_on() {
+    let (facts, live) = atlas();
+    golden("well-76.txt", &draw::screen(&facts, &live, &Zone::utc(), at(200)));
+    golden("well-40.txt", &draw::screen(&facts, &live, &Zone::utc(), at(40)));
+    let mut trouble = facts.clone();
+    trouble.server = "a-server-with-a-rather-long-name".into();
+    trouble.problems = vec![Problem {
+        what: "services: jellyfin (exited) public:media.example.com/ (HTTP 502 in 0.1s; retry failed: HTTP 502 in 0.2s; DNS now: 203.0.113.11)".repeat(3),
+        since: Some(NOW - 2_700),
+        command: "moi check services".into(),
+    }];
+    trouble.disks[0].mount = "/srv/a/very/long/mount/point/somewhere".into();
+    for width in 1..=120 {
+        for facts in [&facts, &trouble, &Facts::default()] {
+            for unicode in [true, false] {
+                let drawn = draw::screen(facts, &live, &Zone::utc(), Style { unicode, ..at(width) });
+                for line in drawn.lines() {
+                    assert!(line.chars().count() <= width.clamp(20, 76), "{width}: {line:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn colour_only_ever_adds_to_the_plain_screen() {
+    let (facts, live) = atlas();
+    let plain = draw::screen(&facts, &live, &Zone::utc(), at(76));
+    let coloured = draw::screen(&facts, &live, &Zone::utc(), Style { color: true, ..at(76) });
+    let mut stripped = String::new();
+    let mut rest = coloured.as_str();
+    while let Some((before, after)) = rest.split_once("\x1b[") {
+        stripped.push_str(before);
+        rest = after.split_once('m').unwrap().1;
+    }
+    stripped.push_str(rest);
+    let trimmed = |text: &str| text.lines().map(|l| l.trim_end().to_string()).collect::<Vec<_>>();
+    assert_eq!(trimmed(&stripped), trimmed(&plain));
+    assert!(coloured.len() > plain.len());
+}
+
+#[test]
+fn a_problem_comes_first_with_what_to_do_about_it() {
+    let (mut facts, live) = atlas();
+    facts.problems = vec![Problem {
+        what: "services: jellyfin (exited)\x1b[2J".into(),
+        since: Some(NOW - 2_700),
+        command: "moi check services".into(),
+    }];
+    let drawn = draw::screen(&facts, &live, &Zone::utc(), at(76));
+    golden("problem-76.txt", &drawn);
+    assert!(!drawn.contains('\x1b'), "what a container is called cannot clear the screen");
+    assert!(drawn.find("jellyfin").unwrap() < drawn.find("vitals").unwrap());
+    facts.problems.push(facts.problems[0].clone());
+    assert!(draw::screen(&facts, &live, &Zone::utc(), at(76)).contains("I need you for 2 things."));
+}
+
+#[test]
+fn old_facts_never_look_current() {
+    let (facts, live) = atlas();
+    let say = |facts: &Facts, live: &Live| draw::screen(facts, live, &Zone::utc(), at(76));
+    assert!(say(&facts, &live).contains("All is well. I've been up 3 days."));
+    let stopped = say(&facts, &Live { running: false, ..live.clone() });
+    assert!(stopped.contains("I stopped looking at 20:24.") && stopped.contains("systemctl status moi"), "{stopped}");
+    let stuck = say(&facts, &Live { now: NOW + 3600, ..live.clone() });
+    assert!(stuck.contains("I haven't looked since 20:24.") && !stuck.contains("All is well"), "{stuck}");
+    let starting = say(&Facts { unchecked: 2, ..facts.clone() }, &live);
+    assert!(starting.contains("I'm still looking around.") && !starting.contains("All is well"), "{starting}");
+    let nothing = say(&Facts { server: "atlas".into(), ..Facts::default() }, &live);
+    assert!(nothing.contains("I have nothing to tell yet.") && !nothing.contains("All is well"), "{nothing}");
+}
+
+#[test]
+fn the_daemon_keeps_the_screen_current_and_anyone_can_look() {
+    let s = server("screen-daemon");
+    // without a daemon: what the machine says by itself, and that nobody looks after it
+    let (code, out) = s.moi(&[]);
+    assert_eq!(code, 0);
+    assert!(out.contains("I have nothing to tell yet.") && out.contains("memory"), "{out}");
+
+    s.fixture.set_http(Arc::new(|_, _| b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec()));
+    let mut daemon = s.daemon();
+    daemon.tick().unwrap();
+    assert_eq!(s.mode(screen::FACTS), 0o644, "no root needed to look");
+    let facts = screen::read(s.host.as_ref()).unwrap();
+    assert_eq!(facts.server, "cestmoi");
+    assert_eq!(facts.graphs["memory"].last().unwrap(), &Some(38));
+    assert_eq!(facts.graphs["memory"].iter().flatten().count(), 1, "hours nobody looked in are gaps");
+    assert_eq!(facts.disks.iter().map(|d| d.mount.as_str()).collect::<Vec<_>>(), ["/", "/mnt/storage"]);
+    assert!(facts.services.iter().any(|s| s.name == "containers" && s.says.ends_with(" running")), "{facts:?}");
+
+    // a container stops: on the screen after the next round, with since when
+    let db = StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
+    let before = facts.at;
+    db.conn()
+        .execute("INSERT INTO check_results (check_name, at, status, message) VALUES ('resources', ?1, 'down', 'Problem: swap 90% used (memory pressure) | RAM 38%, swap 90%')", [before + 10])
+        .unwrap();
+    db.conn().execute("INSERT INTO backup_runs (at, status, duration_s) VALUES (?1, 'ok', 360)", [before]).unwrap();
+    let state = StateDir::new("/var/lib/moi");
+    let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    s.fixture.advance(Duration::from_secs(60));
+    let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    let problem = facts.problems.iter().find(|p| p.command == "moi check resources").unwrap();
+    assert_eq!(
+        (problem.what.as_str(), problem.since),
+        ("resources: swap 90% used (memory pressure)", Some(before + 10))
+    );
+    assert!(facts.lately.iter().any(|e| e.what == "backup finished in 6m 00s"), "{:?}", facts.lately);
+
+    // the next recorded run is fine again: the problem is gone, and that it was there is not forgotten
+    s.fixture.advance(Duration::from_secs(240));
+    daemon.tick().unwrap();
+    let facts = screen::read(s.host.as_ref()).unwrap();
+    assert!(!facts.problems.iter().any(|p| p.command == "moi check resources"), "{:?}", facts.problems);
+    assert!(facts.lately.iter().any(|e| e.what == "resources: fine again"), "{:?}", facts.lately);
+
+    let (code, json) = s.moi(&["--json"]);
+    assert_eq!(code, 0);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["facts"]["server"], "cestmoi");
+    assert_eq!(json["live"]["vitals"]["memory"], 38);
+}
+
+#[test]
+fn a_site_that_fails_is_not_a_container_that_fails() {
+    let s = server("screen-sites");
+    s.daemon().tick().unwrap();
+    let state = StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let loaded = config::load(s.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let states = |message: &str| {
+        db.conn()
+            .execute(
+                "INSERT INTO check_results (check_name, at, status, message) VALUES ('services', 1, 'down', ?1)",
+                [message],
+            )
+            .unwrap();
+        let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+        ["containers", "sites", "firewall"].map(|name| facts.services.iter().find(|s| s.name == name).unwrap().state)
+    };
+    use State::{Bad, Good};
+    let site =
+        "public:books.example.com/ (HTTP 521 in 0.4s (Cloudflare couldn't reach the origin); DNS now: 203.0.113.12) ";
+    assert_eq!(states(&format!("Failing: {site}; 1 host paused")), [Good, Bad, Good]);
+    assert_eq!(states("Failing: sonarr (exited) sonarr (no IP) "), [Bad, Good, Good]);
+    assert_eq!(states("Failing: firewall (missing: -A DOCKER-USER -j DROP) "), [Good, Good, Bad]);
+    assert_eq!(states(&format!("Failing: sonarr (exited) {site}")), [Bad, Bad, Good]);
+}
+
+#[test]
+fn what_waits_for_the_owner_is_a_list_with_commands() {
+    let s = server("screen-waiting");
+    s.put("/run/reboot-required", "", 0o644);
+    s.put("/var/lib/update-notifier/updates-available", "\n36 updates can be applied immediately.\n", 0o644);
+    s.put("/var/lib/moi/state/audit.md", "- ✗ one\n- review two\n- ✗ three\n", 0o600);
+    s.daemon().tick().unwrap();
+    let facts = screen::read(s.host.as_ref()).unwrap();
+    let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
+    assert_eq!(waiting, [("a restart", ""), ("36 updates", ""), ("2 gaps in", "moi audit")]);
+    let (_, out) = s.moi(&[]);
+    assert!(out.contains("  waiting for you: a restart, 36 updates, 2 gaps in moi audit\n"), "{out}");
+}
+
+#[test]
+fn one_screen_is_written_and_one_waits_however_many_jobs_end() {
+    let turns = turns::Turns::default();
+    let (began, begun) = mpsc::channel();
+    let (go, gate) = mpsc::channel::<()>();
+    let gate = Arc::new(Mutex::new(gate));
+    let take = |n: u32| {
+        let (began, gate) = (began.clone(), Arc::clone(&gate));
+        turns.take("moi-screen-test", n, move |n| {
+            began.send(n).unwrap();
+            gate.lock().unwrap().recv().unwrap();
+            assert_ne!(n, 1, "a write that crashes is not the last one");
+        });
+    };
+    let wait = Duration::from_secs(10);
+    take(1);
+    assert_eq!(begun.recv_timeout(wait), Ok(1));
+    (2..=50).for_each(&take);
+    assert!(begun.try_recv().is_err(), "the first one hangs, and nothing starts beside it");
+    go.send(()).unwrap();
+    assert_eq!(begun.recv_timeout(wait), Ok(50), "the latest is the one that waited");
+    go.send(()).unwrap();
+    assert!(begun.recv_timeout(Duration::from_millis(100)).is_err(), "the ones between are not made up for");
+    take(51);
+    assert_eq!(begun.recv_timeout(wait), Ok(51));
+    go.send(()).unwrap();
+}
+
+#[test]
+fn a_disk_that_hangs_is_asked_once_until_it_answers() {
+    let disk = Arc::new(());
+    let (answer, hangs) = mpsc::channel::<()>();
+    let short = Duration::from_millis(20);
+    assert_eq!(turns::ask(&disk, "/mnt", short, move |()| hangs.recv().is_ok()), None);
+    for _ in 0..20 {
+        assert_eq!(turns::ask(&disk, "/mnt", short, |()| panic!("asked again")), None::<()>);
+    }
+    let long = Duration::from_secs(10);
+    assert_eq!(turns::ask(&disk, "/", long, |()| 1), Some(1), "the others are still asked");
+    answer.send(()).unwrap();
+    let again = (0..500).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        turns::ask(&disk, "/mnt", long, |()| 2)
+    });
+    assert_eq!(again, Some(2));
+}
+
+#[test]
+fn a_daemon_that_is_gone_is_noticed_where_processes_can_be_seen() {
+    let s = server("screen-gone");
+    let facts = Facts { pid: Some(4242), ..atlas().0 };
+    assert!(screen::live(s.host.as_ref(), Some(&facts)).running, "hidden processes say nothing");
+    s.put("/proc/1/comm", "systemd\n", 0o444);
+    assert!(!screen::live(s.host.as_ref(), Some(&facts)).running);
+    s.put("/proc/4242/comm", "moi\n", 0o444);
+    assert!(screen::live(s.host.as_ref(), Some(&facts)).running);
+}
+
+#[test]
+fn a_server_without_moi_is_told_how_to_begin_and_other_commands_still_need_theirs() {
+    let host = common::minimal();
+    let cli = cli::parse(&["--config", "/nowhere/moi.toml"]).unwrap();
+    let e = cli::execute(&cli, Arc::new(host), &mut Vec::new()).unwrap_err();
+    assert!(e.exit_code() == 2 && e.to_string().contains("moi init"), "{e}");
+    for incomplete in ["devbox", "monitors", "secret"] {
+        assert!(cli::parse(&[incomplete]).is_err(), "{incomplete}");
+    }
+}
+
+#[test]
+fn the_address_is_the_one_the_default_route_leaves_by() {
+    let s = server("screen-address");
+    s.put(
+        "/proc/net/route",
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\neno1\t00000000\t010200C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\ndocker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\neno1\t000200C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n",
+        0o444,
+    );
+    s.put(
+        "/proc/net/fib_trie",
+        "Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 172.17.0.1\n        /32 host LOCAL\n     |-- 192.0.2.0\n        /24 link UNICAST\n     |-- 192.0.2.10\n        /32 host LOCAL\n     |-- 192.0.2.255\n        /32 link BROADCAST\n",
+        0o444,
+    );
+    s.daemon().tick().unwrap();
+    assert_eq!(screen::read(s.host.as_ref()).unwrap().address.as_deref(), Some("192.0.2.10"));
+}
+
+// ------------------------------------------------------------------------------------------------ login
+
+const HEADER: &str = "/etc/update-motd.d/00-header";
+const SYSINFO: &str = "/etc/update-motd.d/50-landscape-sysinfo";
+const RESTART: &str = "/etc/update-motd.d/98-reboot-required";
+const ZPROFILE: &str = "/etc/zsh/zprofile";
+
+fn ubuntu(test: &str) -> Server {
+    let s = server(test);
+    s.put("/usr/local/bin/moi", "#!moi\n", 0o755);
+    s.fixture.add_command("systemctl daemon-reload", 0, "");
+    s.fixture.add_command("systemctl enable --now moi.service", 0, "");
+    s.fixture.add_command("systemctl disable --now moi.service", 0, "");
+    s.put(HEADER, "#!/bin/sh\n", 0o755);
+    s.put(RESTART, "#!/bin/sh\n", 0o755);
+    s.put("/usr/share/landscape/landscape-sysinfo.wrapper", "#!/bin/sh\n", 0o755);
+    s.host.symlink(Path::new("/usr/share/landscape/landscape-sysinfo.wrapper"), Path::new(SYSINFO)).unwrap();
+    s.put(ZPROFILE, "# /etc/zsh/zprofile: like /etc/profile, for zsh\n", 0o644);
+    s
+}
+
+#[test]
+fn the_login_is_changed_only_after_a_yes() {
+    let s = ubuntu("screen-login-no");
+    for args in [&["init"][..], &["init", "--yes"]] {
+        assert_eq!(s.moi(args).0, 0);
+        assert!(!login::installed(s.host.as_ref()) && s.mode(HEADER) == 0o755, "{args:?}: nobody answered");
+    }
+    s.fixture.answer("n");
+    assert_eq!(s.moi(&["init"]).0, 0);
+    assert!(!login::installed(s.host.as_ref()));
+    let asked = s.fixture.asked();
+    let question = asked.last().unwrap();
+    for named in ["00-header", "50-landscape-sysinfo", ZPROFILE, "moi uninstall"] {
+        assert!(question.contains(named), "{named} is not in: {question}");
+    }
+    assert!(!question.contains("98-reboot-required"), "{question}");
+}
+
+#[test]
+fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
+    let s = ubuntu("screen-login-yes");
+    let zprofile = s.host.read_to_string(Path::new(ZPROFILE)).unwrap();
+    s.put(login::MESSAGE, "moi: verify FAILED: 1 of 25 checks\n", 0o644);
+    s.fixture.answer("");
+    let (code, out) = s.moi(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("moi greets you at the next login"), "{out}");
+    assert_eq!((s.mode(HEADER), s.mode(RESTART)), (0o644, 0o755), "a needed restart is still said");
+    assert!(s.host.symlink_metadata(Path::new(SYSINFO)).is_err());
+    assert_eq!(s.mode("/usr/share/landscape/landscape-sysinfo.wrapper"), 0o755, "the package's file is left alone");
+    assert!(!s.host.exists(Path::new(login::MESSAGE)));
+
+    // again, after an update brought one back: the same, without a question, and once only
+    s.host.set_mode(Path::new(HEADER), 0o755).unwrap();
+    let asked = s.fixture.asked().len();
+    assert_eq!(s.moi(&["init"]).0, 0);
+    assert_eq!((s.mode(HEADER), s.fixture.asked().len()), (0o644, asked));
+    let script = s.host.read_to_string(Path::new(login::SCRIPT)).unwrap();
+    assert_eq!(script.matches("# off /etc/update-motd.d/00-header 755\n").count(), 1, "{script}");
+    assert_eq!(s.host.read_to_string(Path::new(ZPROFILE)).unwrap().matches("moi:begin").count(), 1);
+
+    let (code, out) = s.moi(&["uninstall"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("the system's own text is back"), "{out}");
+    assert_eq!(s.mode(HEADER), 0o755);
+    assert_eq!(
+        s.host.read_link(Path::new(SYSINFO)).unwrap(),
+        Path::new("/usr/share/landscape/landscape-sysinfo.wrapper")
+    );
+    assert_eq!(s.host.read_to_string(Path::new(ZPROFILE)).unwrap(), zprofile);
+    assert!(!login::installed(s.host.as_ref()));
+}
+
+#[test]
+fn the_login_script_greets_people_only_and_once() {
+    let s = ubuntu("screen-login-script");
+    let dir = common::scratch("screen-login-shell");
+    let moi = dir.join("moi");
+    std::fs::write(&moi, "#!/bin/sh\necho hello >> \"$HOME/greeted\"\n").unwrap();
+    std::fs::set_permissions(&moi, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    login::install(s.host.as_ref(), moi.to_str().unwrap()).unwrap();
+    let script = dir.join("moi.sh");
+    std::fs::write(&script, s.host.read_to_string(Path::new(login::SCRIPT)).unwrap()).unwrap();
+    // `ssh host command`, scp and rsync: no terminal, not interactive, and not a word
+    let out = std::process::Command::new("sh")
+        .args(["-eu", "-c", ". \"$1\"; echo done", "sh"])
+        .arg(&script)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.stderr.len()), ("done\n", 0));
+    assert!(!dir.join("greeted").exists());
+}

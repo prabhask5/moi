@@ -133,6 +133,17 @@ pub struct Core {
     pub zone: Zone,
 }
 
+impl Core {
+    /// What `moi` shows is as fresh as the last job.
+    fn screen(&self) {
+        if let Err(e) = crate::screen::write(&self.host, &self.config, &self.state, &self.masker, true) {
+            Logger::new(Arc::clone(&self.host), "moi")
+                .with_masker(self.masker.clone())
+                .warn(&format!("screen: {e}"), &[]);
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Daemon {
     core: Arc<Core>,
@@ -144,6 +155,8 @@ pub struct Daemon {
     changes: watch::Debounce,
     /// Running jobs: when each began, and whether it has been said that it is taking too long.
     since: std::collections::BTreeMap<String, (i64, bool)>,
+    /// Writing the screen's facts, beside the loop.
+    screens: crate::screen::turns::Turns<Arc<Core>>,
 }
 
 /// A running job that is past the time it may take.
@@ -206,6 +219,7 @@ impl Daemon {
             started,
             changes: watch::Debounce::default(),
             since: Default::default(),
+            screens: Default::default(),
         };
         daemon.plan()?;
         Ok(daemon)
@@ -479,6 +493,9 @@ impl Daemon {
             self.finish(index, outcome.clone())?;
             ran.push((self.jobs[index].name.clone(), outcome));
         }
+        if !ran.is_empty() {
+            self.core.screen();
+        }
         Ok(ran)
     }
 
@@ -691,6 +708,8 @@ impl Daemon {
                     if let Some(index) = self.jobs.iter().position(|j| j.name == name) {
                         self.finish(index, outcome)?;
                     }
+                    // on a thread of its own: a disk or an Incus that hangs must not stop this loop
+                    self.screens.take("moi-screen", Arc::clone(&self.core), |core| core.screen());
                 }
                 Ok(Event::Docker(event)) => self.docker_event(&event),
                 Ok(Event::DockerBack) => self.docker_back(),

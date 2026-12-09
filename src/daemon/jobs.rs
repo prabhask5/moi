@@ -433,6 +433,7 @@ pub fn start_what_docker_gave_up_on(docker: &crate::docker::Docker, pause: &dyn 
 /// The verification after a boot: the checklist, to the journal, the login message and the monitor.
 fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     use crate::restore::verify;
+    use crate::screen::login;
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
     let items = verify::verify(host, &core.config, &core.state, &db)?;
@@ -447,10 +448,11 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
         format!("verify FAILED: {} of {} checks, first: {}", failed.len(), items.len(), failed[0].what)
     };
     log.info(&summary, &[("job", "verify")]);
-    // whoever logs in next sees how the last boot went
+    verify::record(host.as_ref(), &db, &items);
+    // whoever logs in next sees how the last boot went: on moi's screen, or where that is not shown, here
     let motd = format!("moi: {summary}\n{}", failed.iter().map(|i| format!("  ✗ {}\n", i.what)).collect::<String>());
-    if host.create_dir_all(std::path::Path::new("/run/motd.d"), 0o755).is_ok() {
-        let _ = host.write(std::path::Path::new("/run/motd.d/50-moi"), core.masker.mask(&motd).as_bytes(), 0o644);
+    if !login::installed(host.as_ref()) && host.create_dir_all(std::path::Path::new("/run/motd.d"), 0o755).is_ok() {
+        let _ = host.write(std::path::Path::new(login::MESSAGE), core.masker.mask(&motd).as_bytes(), 0o644);
     }
     let message: String = summary.chars().take(180).collect();
     let _ =
