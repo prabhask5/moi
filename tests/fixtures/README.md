@@ -120,7 +120,7 @@ its hash, so the test needs the real file. `fixtures/expected/ssh/` holds the pl
 
 ## `expected/devbox/`
 
-Golden files of devbox itself, copied from its `crates-v0.4.0` tag (`tests/fixtures/setup/` there): `moi devbox`
+Golden files of devbox itself, copied from its `crates-v0.7.0` tag (`tests/fixtures/setup/` there): `moi devbox`
 must print what `devbox` prints. `expected/devbox/moi/` holds what is moi's own (the plan with moi's firewall step,
 `doctor` with the firewall check that a moi host runs, the snapshot, context and audit pieces). The tests put
 devbox's own fakes (`devbox_core::fake`: programs and an Incus in memory) behind a fixture host with

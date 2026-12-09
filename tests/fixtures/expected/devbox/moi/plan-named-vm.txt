@@ -1,10 +1,12 @@
  1. Preflight
     ok: root, Incus 6.0.5, routes in /etc/dokploy/traefik/dynamic/devbox.yml, firewall: moi
-    Traefik network: dokploy-network (bridge, 172.18.0.1; detected from dokploy-traefik)
+    Traefik network: dokploy-network (172.18.0.1; from the last run)
  2. Snapshots
     + snapshot devbox as devbox-before-up-20260921-141320 before changing it: `incus snapshot restore devbox devbox-before-up-20260921-141320` puts it back. It is deleted when a later devbox up or update succeeds after the VM has woken
  3. Gateway user and keys
     + create the system user devbox-gateway, which the gateway runs as
+    + make the gateway's host key, which your computers pin (/var/lib/devbox/gateway/ssh/host_ed25519_key)
+    + make the gateway's own key, which lets it log in to the VM (/var/lib/devbox/gateway/ssh/upstream_ed25519_key)
  4. Secrets
     + write /etc/devbox/secrets.toml: wake password hash, cookie secret (mode 0600)
  5. Incus instance
@@ -20,13 +22,12 @@
  7. Dotfiles
     none given: pass --dotfiles <git url> to bring your shell, editor and agent setup
  8. Host config
-    + write /etc/devbox/devbox.toml: code.example.com → devbox (10.77.0.10)
+    ~ write the VM's SSH host key into /etc/devbox/devbox.toml
     + write /etc/devbox/gateway.toml: what the gateway reads of it
     + let 1 SSH key(s) of yours in through the gateway (/etc/devbox/authorized_keys)
     + write /etc/devbox/ntfy.toml: pushes to your phone through https://ntfy.sh, on a new unguessable topic (mode 0600)
     + copy them into the VM as ~dev/.config/devbox/ntfy.toml, for agent alerts
  9. Gateway
-    ~ make /var/lib/devbox/gateway the gateway's own
     + write /etc/systemd/system/devbox-gateway.service: the unit as this release has it
     + write /etc/systemd/system/devbox-update.service: the unit as this release has it
     + write /etc/systemd/system/devbox-update.timer: the unit as this release has it
@@ -48,4 +49,4 @@
 14. Verify
     ask https://code.example.com/__devbox/health through the public path, as a browser would
 
-18 changes.
+19 changes.
