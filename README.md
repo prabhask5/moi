@@ -120,14 +120,16 @@ Every key with its default and what it does is in [examples/moi.toml](examples/m
 
 **Which systems?** Linux with systemd, x86_64 and aarch64. The binary is static. `moi doctor` says what moi makes of the machine it is on, and which of its parts work there, before anything is set up.
 
-| System | Versions tested | Packages |
-|---|---|---|
-| Debian | 13 | apt |
-| Ubuntu | 24.04, 26.04 | apt |
-| Fedora | the current release | dnf |
-| Rocky Linux | 10 | dnf (restic and pipx come from EPEL) |
-| Arch Linux | rolling | pacman |
-| openSUSE Leap | the current release | zypper |
+| System | Versions tested | Packages | Proven on a real machine (2026-12-09) |
+|---|---|---|---|
+| Debian | 13 | apt | the whole run, with moi's rules file; and with ufw in charge |
+| Ubuntu | 24.04, 26.04 | apt | the whole run on 24.04, with moi's rules file; and with ufw in charge |
+| Fedora | the current release (44) | dnf | the whole run, with firewalld in charge and SELinux enforcing; and as the new machine of a server that ran Ubuntu |
+| Rocky Linux | 10 | dnf (restic and pipx come from EPEL, Docker from Docker's repository) | the whole run, with firewalld in charge and SELinux enforcing |
+| Arch Linux | rolling | pacman | the whole run, with moi's rules file |
+| openSUSE Leap | the current release (16.0) | zypper | the whole run, with firewalld in charge; SELinux enforcing is not proven there (see below) |
+
+*The whole run* is a virtual machine of that system as it ships, with its firewall and SELinux left on: `moi doctor`, `moi init`, a backup, the rebuild on a second machine, the reboot, `moi verify`, `moi ssh up` against a stand-in for Cloudflare, a port opened and closed again in the firewall that is there, containers that still reach each other and the internet afterwards, and an SSH login that shows moi's screen once while `scp`, `rsync` and `ssh host command` get nothing of it. Ubuntu runs on every pull request, all of them every night, and a red night opens an issue. On openSUSE the test image comes without SELinux, and the run says so in its last line instead of passing silently.
 
 *Tested* means that every night moi runs in a container of that system, installs each package it may ever ask for, and compares what it reads (the packages you chose, the ones you hold, who owns a file) with the package manager's own answer. A system built on one of these (Linux Mint, AlmaLinux, Manjaro, …), or another version of one, is treated exactly the same and called **not tested**: moi works there as on its relative, nobody has checked it, and `moi doctor` and `moi init` say so in one sentence. Not every system has a package for everything: Rocky Linux has no Incus in its repositories and gets Docker from Docker's own repository, ZFS is a package only on Ubuntu and (in `contrib`, which you enable yourself) on Debian, and moi says so instead of guessing. `podman-docker`, which answers to the name `docker` on Red Hat systems, is recognised: moi needs Docker itself and says so. On Arch moi installs with `pacman -S` and never refreshes the package lists by themselves; the upgrade stays yours.
 
