@@ -381,10 +381,10 @@ pub fn repair(host: &dyn Host, file: &Path, keep: &Path) -> Result<bool> {
         }
     }
     for section in SECTIONS {
-        if wanted.get(section).and_then(Value::as_object).is_some_and(Map::is_empty) {
-            if let Some(map) = wanted.as_object_mut() {
-                map.remove(section);
-            }
+        if wanted.get(section).and_then(Value::as_object).is_some_and(Map::is_empty)
+            && let Some(map) = wanted.as_object_mut()
+        {
+            map.remove(section);
         }
     }
     let lines: Vec<&str> = before.lines().collect();
@@ -456,10 +456,12 @@ fn owner(router: &Router, dokploy: bool, containers: &[Value]) -> Owner {
     }
     // a file in Dokploy's directory: `<app>-router-<n>`, `<app>-router-websecure-<n>`, and its own panel
     for marker in ["-router-websecure-", "-router-"] {
-        if let Some((app, n)) = router.name.rsplit_once(marker) {
-            if !app.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) {
-                return Owner::Dokploy(app.to_string());
-            }
+        if let Some((app, n)) = router.name.rsplit_once(marker)
+            && !app.is_empty()
+            && !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Owner::Dokploy(app.to_string());
         }
     }
     if router.name == "dokploy-router" || router.name == "dokploy-router-websecure" {

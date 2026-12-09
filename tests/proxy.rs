@@ -567,7 +567,8 @@ fn played_npm(state: Arc<Mutex<PlayedNpm>>) -> HttpHandler {
                 answer(if id.is_some() { 200 } else { 201 }, &entry.to_string())
             }
             ("DELETE", ["nginx", "proxy-hosts", id]) => {
-                npm.hosts.retain(|h| h["id"].to_string() != *id);
+                let id: u64 = id.parse().unwrap();
+                npm.hosts.retain(|h| h["id"] != id);
                 answer(200, "true")
             }
             other => panic!("the played Nginx Proxy Manager was asked {other:?}"),

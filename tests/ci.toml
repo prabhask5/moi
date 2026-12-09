@@ -30,7 +30,8 @@ name = "unit"
 run = "cargo test --all-features"
 covers = ["tests/*.rs"]
 
-# The #[ignore]d tests, against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server and restic.
+# The #[ignore]d tests, against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server, restic, and
+# Traefik 3 and Nginx Proxy Manager with a web server behind them.
 [[stage]]
 name = "integration"
 timeout = 30

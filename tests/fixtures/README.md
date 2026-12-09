@@ -119,6 +119,12 @@ Access permission an empty list, refuses a write with an empty body as invalid, 
 catch-all. `fail` makes one request fail, `overwrite` plays another writer of a tunnel's rules. Every id and secret
 is made at run time and starts with `FAKE`. `fixtures/expected/ssh/` and `expected/cloudflare/` hold the goldens.
 
+## `expected/proxy/`
+
+What moi writes into a reverse proxy (`tests/proxy.rs`): `moi.yml`, its whole file in Traefik's watched directory for
+four routes of every kind, and `npm-refuse.conf` and `npm-only.conf`, the custom nginx configuration of an entry in
+Nginx Proxy Manager. A real Traefik 3 and a real Nginx Proxy Manager take these shapes in `tests/proxy_it.rs`.
+
 ## `expected/devbox/`
 
 Golden files of devbox itself, copied from its `crates-v0.7.0` tag (`tests/fixtures/setup/` there): `moi devbox`
