@@ -56,8 +56,8 @@ test "$(grep -c 'this screen' /root/login.txt)" = 1
 # a command, a copy, a sync: nothing of it, and they work
 test "$(ssh "${options[@]}" alice@127.0.0.1 echo marker 2>&1)" = marker
 echo "copied" > /root/e2e-file
-scp -q "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-scp > /root/scp.txt 2>&1
-rsync -e "ssh ${options[*]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-rsync > /root/rsync.txt 2>&1
+scp -q "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-scp > /root/scp.txt 2>&1 || { cat /root/scp.txt; scp -v "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-scp 2>&1 | tail -n 30; exit 1; }
+rsync -e "ssh ${options[*]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-rsync > /root/rsync.txt 2>&1 || { cat /root/rsync.txt; exit 1; }
 test ! -s /root/scp.txt
 test ! -s /root/rsync.txt
 test "$(cat /tmp/e2e-scp)" = copied

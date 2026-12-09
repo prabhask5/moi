@@ -67,6 +67,12 @@ case "$ID" in
         not_proven
       else
         for _ in $(seq 60); do [ -e /.autorelabel ] || break; sleep 5; done
+        # an image without the service that labels the disk at boot (openSUSE's): labelled here
+        ls -Z /usr/bin/bash /etc/passwd || true
+        if ls -Z /usr/bin/bash | grep -q unlabeled_t; then
+          restorecon -RF -e /proc -e /sys -e /dev -e /run / > /dev/null 2>&1 || true
+          ls -Z /usr/bin/bash /etc/passwd || true
+        fi
         # what the policy would have refused during this boot, for whoever reads a red night
         (ausearch -m avc -ts boot 2>/dev/null || journalctl -k -b --no-pager | grep -i 'avc:') | tail -n 40 || true
         # The way into this VM is Incus's agent, which the image starts from a disk without labels:

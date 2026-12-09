@@ -177,12 +177,17 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
     let dir = root.join("restore").join(stamp);
     host.create_dir_all(&dir, 0o700).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
     let target = dir.to_string_lossy().into_owned();
-    let restored = run(&["restore", id, "--target", target.as_str()])?;
+    let restored = restic
+        .restore(id, target.as_str(), Some(Duration::from_secs(1800)))
+        .map_err(|e| Error::host("cannot run restic (install it first)", e))?;
     if restored.status != 0 {
-        return Err(Error::Usage(format!(
-            "restic restore failed: {}",
-            restored.stderr_str().lines().last().unwrap_or_default().trim()
-        )));
+        // restic's last line only counts the errors; the first ones say what they are
+        let said = restored.stderr_str();
+        let lines: Vec<&str> = said.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+        let first = lines[..lines.len().saturating_sub(1).min(5)].join("\n  ");
+        let last = lines.last().copied().unwrap_or_default();
+        let between = if first.is_empty() { String::new() } else { format!("\n  {first}") };
+        return Err(Error::Usage(format!("restic restore failed: {last}{between}")));
     }
     Ok(Pulled {
         dir: target,

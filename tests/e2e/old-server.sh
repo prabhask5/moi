@@ -81,6 +81,8 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now hello.service
 useradd -m -u 1500 -s /bin/bash alice
+# openSUSE has the group only once somebody made it or installed `system-group-wheel`
+getent group sudo >/dev/null || getent group wheel >/dev/null || groupadd wheel
 # … who may become root (the group is `sudo` or `wheel`), and has a cron job
 if getent group sudo >/dev/null; then usermod -aG sudo alice; else usermod -aG wheel alice; fi
 echo '17 3 * * * /opt/scripts/hello.sh # moi e2e' | crontab -u alice -

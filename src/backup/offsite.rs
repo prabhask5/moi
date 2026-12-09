@@ -80,10 +80,33 @@ impl Restic {
         for (key, value) in &self.env {
             cmd = cmd.env(key, value);
         }
+        // restic keeps a cache below $XDG_CACHE_HOME or $HOME and stops without both. Not every
+        // systemd gives a service of root a HOME (Arch's does not): then the cache is moi's own.
+        let set = |name: &str| {
+            self.env.iter().any(|(key, _)| key == name) || self.host.env(name).is_some_and(|value| !value.is_empty())
+        };
+        if !set("RESTIC_CACHE_DIR") && !set("XDG_CACHE_HOME") && !set("HOME") {
+            cmd = cmd.env("RESTIC_CACHE_DIR", CACHE);
+        }
         if let Some(timeout) = timeout {
             cmd = cmd.timeout(timeout);
         }
         self.host.run(&cmd)
+    }
+
+    /// `restic restore <snapshot> --target <target>`. restic puts a file's extended attributes
+    /// back as the snapshot has them, SELinux's label among them: one the policy of this machine
+    /// refuses to set, and one it refuses to take away from a file that had none where it was
+    /// backed up (another system), are errors for every such file. Where SELinux is on and restic
+    /// stopped over attributes, it is run once more without the labels; the caller gives the tree
+    /// the labels of this machine's policy afterwards (`selinux::relabel`).
+    pub fn restore(&self, snapshot: &str, target: &str, timeout: Option<Duration>) -> std::io::Result<CmdOutput> {
+        let out = self.run(&["restore", snapshot, "--target", target], timeout)?;
+        if out.status == 0 || crate::selinux::mode(self.host.as_ref()).is_none() || !out.stderr_str().contains("xattr")
+        {
+            return Ok(out);
+        }
+        self.run(&["restore", snapshot, "--target", target, "--exclude-xattr", "security.selinux"], timeout)
     }
 
     pub fn installed(&self) -> bool {
@@ -92,6 +115,9 @@ impl Restic {
             .is_ok_and(|out| out.status == 0)
     }
 }
+
+/// Where restic's cache is when the process has no home to keep it in.
+const CACHE: &str = "/var/cache/moi/restic";
 
 fn setting(db: &Db, key: &str) -> Option<String> {
     db.conn().query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).ok()

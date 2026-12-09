@@ -135,16 +135,23 @@ pub(super) fn data(run: &mut Run<'_>) {
     if run.dry() {
         run.say(&format!("    [dry-run] restic restore {snapshot} --target /"));
     } else {
-        match restic.run(&["restore", &snapshot, "--target", "/"], None) {
+        match restic.restore(&snapshot, "/", None) {
             Ok(out) if out.status == 0 => {
                 run.ok("data restored");
                 relabel(run, &config.backup.paths);
             }
-            Ok(out) => run.warn(&format!(
-                "restic restore ended with status {}: {}",
-                out.status,
-                out.stderr_str().lines().last().unwrap_or_default().trim()
-            )),
+            Ok(out) => {
+                let said = out.stderr_str();
+                let first: Vec<&str> = said.lines().map(str::trim).filter(|line| !line.is_empty()).take(5).collect();
+                run.warn(&format!(
+                    "restic restore ended with status {}: {}\n  {}",
+                    out.status,
+                    said.lines().last().unwrap_or_default().trim(),
+                    first.join("\n  ")
+                ));
+                // what did come back still needs the labels of this machine
+                relabel(run, &config.backup.paths);
+            }
             Err(e) => run.warn(&format!("cannot run restic: {e}")),
         }
     }
