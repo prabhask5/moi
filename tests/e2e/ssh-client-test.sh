@@ -176,7 +176,7 @@ if sudo tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "$(sudo cat /etc/moi/tunnel
 curl -fsS http://127.0.0.1:8787/client/v4/state > "$work/cf.json"
 python3 - "$work/cf.json" "$name" <<'PY'
 import json, sys
-state, name = json.load(open(sys.argv[1])), sys.argv[2]
+state, name = json.load(open(sys.argv[1]))["result"], sys.argv[2]
 assert [a["domain"] for a in state["apps"]] == [name], state["apps"]
 assert [r["name"] for r in state["records"]] == [name], state["records"]
 writes = [r for r in state["requests"] if not r.startswith("GET") and not r.endswith(" {}")]
