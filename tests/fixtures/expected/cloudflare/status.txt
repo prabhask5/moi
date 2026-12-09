@@ -1,0 +1,9 @@
+Cloudflare account FAKEaccount0000000000000000000001
+  ✓ tunnel       moi-myserver
+  ✓ connector    moi-tunnel.service (cloudflared 2026.12.0)
+  ✓ policy       Only me (moi) (owner@example.com)
+  ✓ sign-in      one-time PIN
+  ✓ application  ssh.example.com (moi)
+  ✓ rule         ssh.example.com → ssh://localhost:22
+  ✓ record       CNAME ssh.example.com
+  ✓ the API token may do what moi needs

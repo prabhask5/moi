@@ -1,0 +1,44 @@
+
+  █▀▄▀█ █▀█ █   atlas
+  █ ▀ █ █▄█ █   I need you for 2 things.
+  Ubuntu 26.04.1 LTS · 192.0.2.10 ·
+  20:25
+
+  ✗ ssh: SSH tunnel down: no edge
+    connections
+    moi check ssh  since 20:15
+  ✗ Cloudflare: record CNAME
+    ssh.example.com: gone (and 1 more)
+    moi cloudflare status  since 18:25
+
+  vitals
+  processor  ━━━━────────────  24%
+  memory     ━━━━━───────────  29%
+  swap       ━━━━━━──────────  39%
+  heat       ━━━━━━━━━━──────  65 °C
+
+  disks
+  /            ━━━──────  37% of 231 GB
+  /mnt/storage ━━━━━────  61% of 4 TB
+
+  services
+  ● containers  41 running
+  ● sites       10 answering
+  ● backup      04:00
+  ● drill       Dec 6 12:51, restored
+  ● last boot   25 of 25 checks
+  ○ devbox      asleep
+  ✗ tunnel      failing
+  ? ups         not checked yet
+
+  lately
+  19:40            changed: /etc/hosts
+  yesterday 19:25  healed: proxy network
+
+  waiting for you: 36 updates, 1 gap in
+  moi audit
+
+  moi         this screen
+  moi log     what changed
+  moi --help  everything else
+
