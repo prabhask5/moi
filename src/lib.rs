@@ -26,6 +26,7 @@ pub mod monitors;
 pub mod net;
 pub mod redact;
 pub mod restore;
+pub mod screen;
 pub mod secret;
 pub mod snapshot;
 pub mod ssh;

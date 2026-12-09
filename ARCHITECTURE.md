@@ -62,6 +62,7 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | `daemon` | The service loop (threads and a channel, no async runtime): scheduler, watchers (docker events, inotify), heal triggers, boot tasks, IPC socket `/run/moi.sock`, sd_notify + watchdog |
 | `devbox` | `moi devbox`: the `Host` → `devbox_core::system::System` adapter, `run` (devbox's commands as `moi devbox`), moi's part of `up` (DNS record, "Devbox updates" monitor), moi's firewall manager for devbox's rules, the devbox snapshot collector, context block, monitor rows and restore phase. Every command's flow is devbox's own, `devbox_core::commands` (§ devbox) |
 | `ssh` | `moi ssh`: the `ssh::Provider` trait and its `cloudflare` implementation (tunnel discovery, connector install, ingress/DNS through the Cloudflare API, safety timer), the `ssh` check, collector, context block, monitor row and restore phase (§ SSH) |
+| `screen` | What `moi` alone and the login show: the facts the daemon writes, the live numbers, the drawing, the login hook (§ The screen) |
 | `ui` | devbox's `devbox_core::ui`, re-exported: how a command looks on a terminal: colour, a live region with a spinner, progress bars, the time left and plain-words explanations; never changes plain output (§ The terminal) |
 | `log` | Structured journal entries under systemd (native protocol via `Host`), stderr lines otherwise; masks known secrets |
 | `net` | Outbound HTTP(S): a blocking HTTP/1.1 client over connections from `Host`, TLS by rustls with the system CA bundle; the staged probe (DNS → TCP → TLS → HTTP, each timed) |
@@ -79,6 +80,8 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | `/var/lib/moi/expect.json` | what should be running: what the last snapshot saw, frozen from a boot until that boot is verified |
 | `/var/lib/moi/archive/` | a copy of what moi replaced or removed (firewall rules before an apply, pruned monitors, retired connectors) |
 | `/run/moi.sock` | daemon IPC |
+| `/run/moi/screen.json` | what the daemon knows for the screen (0644, masked; § The screen) |
+| `/etc/profile.d/moi.sh`, `/etc/fish/conf.d/moi.fish` | after a yes in `moi init`: the screen at login, and the record of what that turned off |
 | `/run/moi-backup.lock` | held while a backup runs |
 | `/etc/systemd/system/moi.service` | the only unit moi writes itself |
 | `/etc/systemd/system/cloudflared.service` + `cloudflared.service.d/moi.conf` | with `moi ssh up`: the tunnel connector's unit (written by `cloudflared service install`) and moi's drop-in adding the metrics address (§ SSH) |
@@ -434,7 +437,7 @@ Phases, in the order of `PHASES` in `src/restore.rs` (the authority; twenty):
 - Every snapshot rewrites them, except between a boot and its verification: the daemon notes at its first start after a boot that the boot is unverified, and until then the expectations stay what they were *before* the boot. Otherwise a snapshot two minutes after a reboot would quietly drop the container that did not come back. After verification they are refreshed, so something stopped on purpose is reported once, not forever.
 - Services: every *enabled* service that was running must be running, except one the bus or a socket starts on demand (packagekit, ssh behind `ssh.socket`), which stops when idle; an enabled unit that was not running before is not expected to run; nothing may be in the failed state.
 - Checklist order: containers, swarm services, ports, mounts (each `checks.storage.writable` mount written to), services, timers, failed units, cron, the daemon (answers on its socket), firewall (each family `in sync`, when managed; `checks.edge.firewall_required` texts present; every `br-…` bridge that `iptables-save` names still exists in `ip -o link show`, since a rule for a recreated network's old bridge matches nothing), each `boot.reach` probe (`docker run --rm --network <net> <image> nc -z -w 3 <host> <port>`, 120 s for a first pull of the image: `✓ reach: <name>`), every enabled check (a manual-style run), Kuma accepting each bound check's result (really pushed: the results are true), the watchdog monitor when `expect_watchdog`, backups (`require_mount` mounted, `restic cat config` answers, R2 usage readable).
-- After every boot (not after a service restart) the daemon's `verify` job runs `boot.verify_after` after start: failures as warnings and a summary in the journal (`MOI_JOB=verify`), summary and failed items in `/run/motd.d/50-moi`, `up`/`down` with the summary to `boot.verify_monitor`. "Survives a reboot" is thus proven on every boot, not assumed.
+- After every boot (not after a service restart) the daemon's `verify` job runs `boot.verify_after` after start: failures as warnings and a summary in the journal (`MOI_JOB=verify`), summary and failed items on the screen (§ The screen) and, where that is not shown at login, in `/run/motd.d/50-moi`, `up`/`down` with the summary to `boot.verify_monitor`. "Survives a reboot" is thus proven on every boot, not assumed.
 
 Code: `src/restore.rs` (phases, options, the `Run` helpers), `src/restore/{system,storage,apps,verify}.rs`. Tests: `tests/restore.rs` (dry-run golden, moved disk, FORMAT, database-first import, firewall confirmation), `tests/verify.rs`; the real proof is the VM run in `tests/e2e/` (`run.sh` with `old-server.sh`, `new-server.sh`, `verify-rebuilt.sh`: build, back up, restore on a fresh VM, reboot, `moi verify` all ✓), run by the `restore-e2e` CI stage nightly and on PRs touching `tests/e2e/` or the restore code.
 
@@ -728,6 +731,22 @@ The pieces:
 `moi backup` shows its phases (dumping the databases, archiving the identity, uploading with restic) from the lines of its log, with the last line as the mid-message. `moi devbox …` runs devbox's own commands (§ devbox), so its live steps are devbox's: each step of `up` as a task with `[n/13]`, what it does and about how long it takes; `down`, `update`, `ntfy test` and `ssh keys pair` (waiting for the phone) are tasks.
 
 The live region is redrawn every 80 ms by one ticker thread that exists only while something is shown; its lines are cut to the terminal's width (`tcgetwinsize` on stderr) so they never wrap, which keeps clearing exact. ASCII spinners on the Linux console (`TERM=linux`). No dependency: ANSI escapes and `std`. *Chose devbox's module over a copy of moi's own because two identical files in two repositories drift; moi already depends on `devbox-core`, so this adds nothing.*
+
+### The screen
+
+`moi` without a command, and a login after a yes in `moi init`, show the server on one screen: problems first with since when and the command that helps, then vitals with their last 24 hours, disks, services, what happened lately, and what waits for the owner.
+
+**Two halves.** The daemon writes what only root can know to `/run/moi/screen.json` after every job (`screen::write`, on a thread of its own). `moi` reads that file as any user and adds what changes by the second: CPU (the kernel's counters against those in the file, so the true average since, without waiting for a sample), memory, swap, temperature, uptime. It asks no socket, no disk and no network. *Chose this over a login message (`/run/motd.d`), because PAM prints that before there is a terminal: it cannot know the width, and its numbers are old. Chose a file over the daemon's socket, because the socket is root's and a login must not wait for a daemon that hangs.*
+
+- **No new history.** The graphs are hourly averages of the numbers in the recorded `resources` messages, which are a contract (§ Checks); an hour without a run is a gap. Events come from the recorded checks, heal rules, backups and `volatile/changelog.txt`.
+- **Never green by default.** What moi could not find out is `?`. Facts that are older than three check intervals (at least 15 minutes), or whose daemon is gone (`/proc/<pid>`; not judged where `hidepid` hides processes), turn the first sentence red and say when moi last looked.
+- **Never wakes anything.** devbox's VM is asked about at Incus; a disk's state is what the storage check last said.
+- **Width.** Every line is cut or wrapped to the terminal's width, at most 76 columns; below 72 the services stand in one column, and the graphs and notes go when they do not fit. Text from outside loses its control characters. Colours are the 16 of the terminal's theme and never carry a state alone.
+- **Who can read it.** Everyone with a login on the server: the file holds names of containers, mounts and failing sites, masked like everything moi prints.
+- **The login.** `moi init` asks, on a new server and on one that has moi; `--yes`, `--json` and no terminal change nothing. Login shells run `moi` from `/etc/profile.d/moi.sh` (fish from its own file; zsh on Debian and Ubuntu does not read `/etc/profile`, so `/etc/zsh/zprofile` gets a marked block), once per login, only at a terminal, not through sudo, not with `~/.hushlogin`. The scripts in `/etc/update-motd.d` whose place it takes lose their execute bit; one that is a link into a package is removed as a link. The script in `/etc/profile.d` records each before it is changed, and `moi uninstall` puts them back from there. Scripts moi does not know, the owner's and "restart required" among them, stay.
+- `moi --json` prints `{live, facts}`. The exit code is 0 whatever the screen says: a login is not a check.
+
+Code: `src/screen.rs` (facts, live numbers), `src/screen/draw.rs`, `src/screen/login.rs`. Tests: `tests/screen.rs`, goldens in `tests/fixtures/expected/screen/`.
 
 ## Testing
 

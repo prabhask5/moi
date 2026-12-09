@@ -324,6 +324,7 @@ impl Host for RealHost {
     fn statvfs(&self, path: &Path) -> io::Result<FsUsage> {
         let stat = rustix::fs::statvfs(self.real(path, true)?)?;
         Ok(FsUsage {
+            block_size: stat.f_frsize,
             blocks: stat.f_blocks,
             blocks_free: stat.f_bfree,
             blocks_available: stat.f_bavail,

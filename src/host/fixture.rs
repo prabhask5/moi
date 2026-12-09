@@ -312,6 +312,7 @@ impl FixtureHost {
             match (fields.first(), numbers.as_deref()) {
                 (Some(path), Some([blocks, free, available, inodes, inodes_free])) if path.starts_with('/') => {
                     let usage = FsUsage {
+                        block_size: 4096,
                         blocks: *blocks,
                         blocks_free: *free,
                         blocks_available: *available,
