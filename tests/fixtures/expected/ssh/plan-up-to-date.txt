@@ -1,11 +1,11 @@
-moi ssh up — ssh.example.com (Cloudflare Tunnel)
-  ok      tunnel       FAKEtunn-0000-4000-8000-000000000001 of account FAKEaccount0000000000000000000001, found in [ssh] tunnel_token
-  ok      credentials  the API token may edit the tunnel and the DNS of example.com
-  ok      connector    cloudflared.service runs this tunnel on the host, metrics on 127.0.0.1:20241
-  adopt   ingress      ssh.example.com → ssh://localhost:22 is there already: adopted, unchanged
-  adopt   dns          CNAME ssh.example.com → FAKEtunn-0000-4000-8000-000000000001.cfargotunnel.com is there already: adopted
+moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
+  ok      token        the API token may do what moi needs in example.com
+  ok      tunnel       moi-myserver (FAKEtunn-moi-0007), this server's own
+  ok      connector    moi-tunnel.service runs cloudflared 2026.12.0 on the host, metrics on 127.0.0.1:20241
+  ok      access       Access application "ssh.example.com (moi)": only owner@example.com signs in, by a one-time PIN sent there, for a month; https://ssh.example.com/ opens a terminal in the browser
+  ok      rule         moi-myserver: ssh.example.com → ssh://localhost:22
+  ok      dns          CNAME ssh.example.com → moi-myserver, proxied
   ok      sshd         public keys only, no root login with a password
-  note    browser      Cloudflare lists no Access application in this account: either none guards ssh.example.com, or the API token lacks Account → Access: Apps and Policies → Edit (a token without it is shown an empty list). For a terminal in the browser, add that permission to the token in the Cloudflare dashboard (My Profile → API Tokens → the token → Edit; its value stays the same) or add an Access application for ssh.example.com, then `moi ssh up` again
-  note    verify       afterwards: an SSH handshake through https://ssh.example.com/
+  note    verify       afterwards: the tunnel is asked for https://ssh.example.com/ from outside
   ok      records      [ssh] is in moi.toml, the `ssh` check
 everything already up to date

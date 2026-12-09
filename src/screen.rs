@@ -375,7 +375,8 @@ fn services(host: &Arc<dyn Host>, config: &Config, db: &Db, latest: &BTreeMap<St
         if ["resources", "storage", "services", "edge"].contains(&name.as_str()) {
             continue;
         }
-        let shown = if name == "ssh" { "ssh tunnel" } else { name.as_str() };
+        // one line for the tunnel: SSH comes in through it, and whatever else it carries
+        let shown = if name == "ssh" { "tunnel" } else { name.as_str() };
         match latest.get(&name) {
             Some(run) => add(shown, good(run.up), if run.up { "ok" } else { "failing" }.to_string(), None),
             None => add(shown, State::Unknown, "not checked yet".to_string(), None),
@@ -477,6 +478,21 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>) -> V
                 command: "moi backup".to_string(),
             });
         }
+    }
+    // what the last look at Cloudflare stored (the daemon's daily one, or `moi cloudflare status`): a
+    // piece that is gone or wrong and could not be put right, a permission the token lacks
+    if let Some(found) = crate::cloudflare::standing(db)
+        && let Some(first) = found.problems.first()
+    {
+        let more = match found.problems.len() - 1 {
+            0 => String::new(),
+            n => format!(" (and {n} more)"),
+        };
+        out.push(Problem {
+            what: format!("Cloudflare: {first}{more}"),
+            since: found.since,
+            command: "moi cloudflare status".to_string(),
+        });
     }
     // the other jobs say why in the journal and in `moi status`
     for (name, what) in [

@@ -15,8 +15,13 @@ const GENERATED: [&str; 3] = ["/etc/ld.so.cache", "/etc/adjtime", "/etc/.pwd.loc
 /// (Snapshot)). The `devbox` collector records that the secrets file exists and who may read it;
 /// their content is in the encrypted backup only. And pacman's keyring, which holds a private key made
 /// on this machine: a rebuilt machine makes its own.
-const NEVER: [&str; 4] =
-    ["/etc/devbox/secrets.toml", "/etc/devbox/ntfy.toml", "/etc/devbox/github-token", "/etc/pacman.d/gnupg"];
+const NEVER: [&str; 5] = [
+    "/etc/devbox/secrets.toml",
+    "/etc/devbox/ntfy.toml",
+    "/etc/devbox/github-token",
+    crate::cloudflare::tunnel::TOKEN_FILE,
+    "/etc/pacman.d/gnupg",
+];
 
 impl Collector for Etc {
     fn name(&self) -> &'static str {

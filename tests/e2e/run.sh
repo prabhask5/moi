@@ -58,7 +58,7 @@ sudo incus exec moi-e2e-new -- systemctl is-system-running --wait || true
 # containers start, health checks settle, the daemon's own verification runs (boot.verify_after = 1m)
 sleep 120
 run_in moi-e2e-new verify-rebuilt.sh
-# on the rebuilt machine: `moi ssh up` against the real package repository and the real cloudflared
+# on the rebuilt machine: `moi ssh up` with the real cloudflared release and real systemd
 sudo incus file push "$here/fake-cloudflare.py" moi-e2e-new/root/fake-cloudflare.py --mode 0755
 run_in moi-e2e-new ssh-up-test.sh
 
