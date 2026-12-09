@@ -23,8 +23,9 @@ fn db(server: &Server) -> cestmoi::state::db::Db {
     state.open_db(server.host.as_ref()).unwrap()
 }
 
-fn survey(name: &str) -> (Server, network::Survey) {
-    let server = server::named(name).open(&format!("network-{name}"));
+/// `test` names the scratch directories: two tests that run at once must not share them.
+fn survey(test: &str, name: &str) -> (Server, network::Survey) {
+    let server = server::named(name).open(&format!("network-{test}-{name}"));
     let found = network::survey(&server.host, &Docker::new(Arc::clone(&server.host)));
     (server, found)
 }
@@ -35,7 +36,7 @@ fn names(members: Vec<&network::Member>) -> Vec<String> {
 
 #[test]
 fn the_bridge_the_proxy_and_most_apps_share_is_proposed() {
-    let (_, found) = survey("shared");
+    let (_, found) = survey("1", "shared");
     let Proposal::Use(candidate) = found.proposal() else { panic!("{:?}", found.proposal()) };
     assert_eq!(candidate.name, "web");
     assert!(candidate.proxy);
@@ -48,7 +49,7 @@ fn the_bridge_the_proxy_and_most_apps_share_is_proposed() {
 
 #[test]
 fn two_networks_the_proxy_is_on_are_a_choice_with_their_containers() {
-    let (_, found) = survey("two");
+    let (_, found) = survey("2", "two");
     let Proposal::Choose(candidates) = found.proposal() else { panic!("{:?}", found.proposal()) };
     // the one with more web pages first
     assert_eq!(candidates.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["apps", "web"]);
@@ -58,7 +59,7 @@ fn two_networks_the_proxy_is_on_are_a_choice_with_their_containers() {
 
 #[test]
 fn with_nothing_shared_one_is_made() {
-    let (server, found) = survey("none");
+    let (server, found) = survey("3", "none");
     assert_eq!(found.proposal(), Proposal::Create);
     let db = db(&server);
     network::create(&Docker::new(Arc::clone(&server.host)), &db, network::OWN).unwrap();
@@ -73,7 +74,7 @@ fn with_nothing_shared_one_is_made() {
 
 #[test]
 fn an_overlay_is_not_proposed_however_many_apps_are_on_it() {
-    let (_, found) = survey("overlay");
+    let (_, found) = survey("4", "overlay");
     assert_eq!(found.proposal(), Proposal::Create);
     assert_eq!(found.unfit.len(), 1, "{:?}", found.unfit);
     assert_eq!(found.unfit[0].0, "dokploy-network");
@@ -111,7 +112,7 @@ fn a_database_and_a_private_container_are_never_connected() {
 
 #[test]
 fn a_container_recreated_off_the_network_is_put_back() {
-    let (server, _) = survey("recreated");
+    let (server, _) = survey("5", "recreated");
     let config = config(&server, "[network]\nshared = \"web\"\nconnect = [\"gitea\"]\n");
     let db = db(&server);
     let kept = network::keep(&server.host, &Docker::new(Arc::clone(&server.host)), &config, &db, true).unwrap();
@@ -141,7 +142,7 @@ fn a_proxy_that_lost_the_network_is_put_back() {
 
 #[test]
 fn the_lines_for_a_compose_file_name_the_service_and_the_network_as_external() {
-    let (_, found) = survey("shared");
+    let (_, found) = survey("6", "shared");
     let wiki = found.members.iter().find(|m| m.name == "wiki").unwrap();
     let lines = network::compose_lines(wiki, "web");
     assert!(lines.contains("/opt/wiki/compose.yaml"), "{lines}");

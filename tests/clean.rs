@@ -24,8 +24,9 @@ fn state(server: &Server) -> (StateDir, cestmoi::state::db::Db) {
     (state, db)
 }
 
-fn listed(name: &str) -> (clean::Survey, String) {
-    let server = server::named(name).open(&format!("clean-list-{name}"));
+/// `test` names the scratch directories: two tests that run at once must not share them.
+fn listed(test: &str, name: &str) -> (clean::Survey, String) {
+    let server = server::named(name).open(&format!("clean-{test}-{name}"));
     let config = config(&server, "[server]\nname = \"box\"\n");
     let (state, db) = state(&server);
     let found = clean::survey(&server.host, &config, &state, Some(&db));
@@ -41,7 +42,7 @@ fn listed(name: &str) -> (clean::Survey, String) {
 #[test]
 fn golden_list_of_every_server() {
     for name in server::NAMED {
-        let (_, text) = listed(name);
+        let (_, text) = listed("golden", name);
         let expected = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/expected/clean/{name}.txt"));
         common::assert_golden(&expected, &text);
     }
@@ -75,7 +76,7 @@ fn nothing_of_the_kinds_that_are_never_offered_is_in_any_list() {
         "web",
     ];
     for name in server::NAMED {
-        let (found, _) = listed(name);
+        let (found, _) = listed("never", name);
         for item in &found.items {
             for word in never {
                 let hit = item.what.split([' ', '/', ',']).any(|part| part == word) || item.what == word;
