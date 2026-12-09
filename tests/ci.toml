@@ -66,9 +66,9 @@ run = "scripts/budgets.sh"
 [[stage]]
 name = "restore-e2e"
 on = ["nightly"]
-paths = ["tests/e2e/**", "Cargo.toml", "src/restore.rs", "src/restore/**", "src/cloudflare/**", "src/pinned.rs"]
+paths = ["tests/e2e/**", "Cargo.toml", "src/restore.rs", "src/restore/**", "src/cloudflare/**", "src/pinned.rs", "src/firewall.rs", "src/firewall/**", "src/selinux.rs", "src/host/label.rs"]
 retry = 0
-timeout = 60
+timeout = 75
 setup = ["rust", "zig"]
 tools = ["cargo-zigbuild"]
 before = [
@@ -79,6 +79,27 @@ before = [
 run = [
   "cargo zigbuild --release --target x86_64-unknown-linux-musl",
   "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi",
+]
+
+# The same on every other system moi is tested on, each as its distribution ships it (firewalld and
+# SELinux on where they are on), and once from one family to another: a server that ran Ubuntu is
+# rebuilt on Fedora. ARCHITECTURE.md § Rebuilding on another system.
+[[stage]]
+name = "restore-e2e-systems"
+on = ["nightly"]
+paths = ["tests/e2e/**", "src/restore.rs", "src/restore/**", "src/firewall.rs", "src/firewall/**", "src/selinux.rs", "src/host/label.rs", "src/system.rs", "src/system/**"]
+retry = 0
+timeout = 90
+setup = ["rust", "zig"]
+tools = ["cargo-zigbuild"]
+matrix = { systems = ["debian", "fedora", "rocky", "arch", "opensuse", "ubuntu-to-fedora"] }
+before = [
+  "rustup target add x86_64-unknown-linux-musl",
+  "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm",
+]
+run = [
+  "cargo zigbuild --release --target x86_64-unknown-linux-musl",
+  "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi {matrix.systems}",
 ]
 
 # moi on the real systems it is tested on, each in a container of its image: the names table

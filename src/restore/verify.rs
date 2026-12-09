@@ -127,6 +127,36 @@ impl Expect {
         }
     }
 
+    /// The same, for a machine that runs another system than the one the snapshot was taken on
+    /// (ARCHITECTURE.md § Rebuilding on another system). What the old system itself ran is
+    /// not owed here: its services, its ports and its own mounts belong to its packages, which are
+    /// listed and not installed. What is held to: the containers and swarm services, the ports that
+    /// Docker and sshd listened on, the mounts that are not the system's own, the units and timers
+    /// whose files the owner wrote (and Docker, moi, and cron and sshd under their names here), and
+    /// the cron jobs.
+    #[must_use]
+    pub fn on_another_system(mut self, host: &dyn Host, state: &StateDir, system: &crate::system::System) -> Self {
+        let (snapshot, volatile) = (state.snapshot(), state.volatile());
+        let own = |unit: &str| host.exists(&snapshot.join("files/etc/systemd/system").join(unit));
+        let here = |unit: &String| match crate::system::Service::of(unit) {
+            Some(service) => system.unit(host, service).map(str::to_string),
+            None => (own(unit) || ["docker.service", "moi.service"].contains(&unit.as_str())).then(|| unit.clone()),
+        };
+        self.units = self.units.iter().filter_map(here).collect();
+        self.timers.retain(|timer| own(timer));
+        let kept: BTreeSet<String> = lines(host, volatile.join("listening.txt"))
+            .iter()
+            .filter(|l| ["docker-proxy", "dockerd", "sshd"].iter().any(|process| l.contains(process)))
+            .filter_map(|l| port(l))
+            .collect();
+        self.ports.retain(|port| kept.contains(port));
+        self.mounts.retain(|mount| {
+            mount != "/"
+                && !["/boot", "/efi", "/snap", "/var/lib/snapd"].iter().any(|own| Path::new(mount).starts_with(own))
+        });
+        self
+    }
+
     pub fn load(host: &dyn Host, state: &StateDir) -> Option<Self> {
         serde_json::from_slice(&host.read(&Self::path(state)).ok()?).ok()
     }
@@ -387,7 +417,26 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
         None => items.push(bad("the moi daemon is not running", "systemctl status moi; systemctl start moi")),
     }
     // ---- firewall
-    if config.firewall.manage {
+    let charge = crate::firewall::ports::in_charge(h, Some(config));
+    if charge.theirs() {
+        // a firewall of the system's own: moi's rules are not applied next to it; what moi opened
+        // in it must still be in force
+        let standing = crate::firewall::ports::look(host, config, state);
+        let closed: Vec<String> = crate::firewall::ports::ports(host, config, state, false)
+            .map(|ports| {
+                let gone = |opened: &&crate::firewall::ports::Opened| !ports.in_force(&opened.port).unwrap_or(true);
+                standing.opened.iter().filter(gone).map(|opened| opened.port.what()).collect()
+            })
+            .unwrap_or_default();
+        items.push(match &standing.problem {
+            Some(why) => bad(format!("firewall: {why}"), "moi firewall status"),
+            None if !closed.is_empty() => bad(
+                format!("firewall: {} no longer lets in what moi opened: {}", charge.name(), closed.join(", ")),
+                "moi firewall status; moi firewall open <port>",
+            ),
+            None => good(format!("firewall: {}", standing.phrase())),
+        });
+    } else if config.firewall.manage {
         for family in crate::firewall::Family::ALL {
             let now = crate::firewall::state(h, config, db, family)?;
             let name = family.name();

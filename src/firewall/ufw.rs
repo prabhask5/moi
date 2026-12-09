@@ -1,6 +1,6 @@
 //! Ports in ufw, on a server where ufw is active. A rule of moi's carries a comment that says whose it
 //! is, and devbox's are written exactly as devbox writes its own, so that `devbox doctor` finds them
-//! (ARCHITECTURE.md § Firewalls, SELinux and other systems, ufw).
+//! (ARCHITECTURE.md § Firewalls and SELinux, ufw).
 
 use std::sync::Arc;
 

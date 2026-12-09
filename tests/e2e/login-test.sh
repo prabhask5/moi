@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# moi's screen at a real SSH login (ARCHITECTURE.md § The screen): a person who logs in sees it once;
+# `ssh host command`, `scp` and `rsync` get nothing of it. The screen is asked for the way its owner
+# asks: `moi init` at a terminal, and a yes. Runs as root inside a throwaway VM (tests/e2e/run.sh).
+set -euxo pipefail
+. /root/lib.sh
+
+python3 - <<'PY'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("moi", ["moi", "init"])
+seen, deadline, answered = b"", time.time() + 300, False
+while time.time() < deadline:
+    ready, _, _ = select.select([fd], [], [], 5)
+    if not ready:
+        continue
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    seen += chunk
+    if not answered and b"Show it at login? [Y/n]" in seen:
+        os.write(fd, b"y\n")
+        answered = True
+sys.stdout.write(seen.decode(errors="replace"))
+_, status = os.waitpid(pid, 0)
+assert answered, "moi init did not ask about the screen at login"
+assert os.waitstatus_to_exitcode(status) == 0, status
+PY
+test -s /etc/profile.d/moi.sh
+
+id alice >/dev/null 2>&1 || useradd -m -s /bin/bash alice
+home=$(getent passwd alice | cut -d: -f6)
+rm -f /root/e2e-key /root/e2e-key.pub
+ssh-keygen -q -t ed25519 -N '' -f /root/e2e-key
+install -d -m 700 -o alice -g alice "$home/.ssh"
+install -m 600 -o alice -g alice /root/e2e-key.pub "$home/.ssh/authorized_keys"
+if command -v restorecon >/dev/null 2>&1; then restorecon -R "$home/.ssh"; fi
+options=(-i /root/e2e-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes)
+for _ in $(seq 30); do ssh "${options[@]}" alice@127.0.0.1 true 2>/dev/null && break; sleep 2; done
+
+# a person logs in: the screen, once
+(sleep 15; echo exit; sleep 2) | ssh -tt "${options[@]}" alice@127.0.0.1 > /root/login.txt 2>&1 || true
+cat /root/login.txt
+test "$(grep -c 'this screen' /root/login.txt)" = 1
+# a command, a copy, a sync: nothing of it, and they work
+test "$(ssh "${options[@]}" alice@127.0.0.1 echo marker 2>&1)" = marker
+echo "copied" > /root/e2e-file
+scp -q "${options[@]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-scp > /root/scp.txt 2>&1
+rsync -e "ssh ${options[*]}" /root/e2e-file alice@127.0.0.1:/tmp/e2e-rsync > /root/rsync.txt 2>&1
+test ! -s /root/scp.txt
+test ! -s /root/rsync.txt
+test "$(cat /tmp/e2e-scp)" = copied
+test "$(cat /tmp/e2e-rsync)" = copied
+echo "login: the screen once for a person, nothing for ssh command, scp and rsync"

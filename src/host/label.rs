@@ -1,6 +1,6 @@
 //! SELinux labels for what moi writes: every file, link and directory moi creates outside its own
 //! directories gets the label its place should have, here, in the one place that writes files
-//! (ARCHITECTURE.md § Firewalls, SELinux and other systems, SELinux).
+//! (ARCHITECTURE.md § Firewalls and SELinux, SELinux).
 //!
 //! A file written beside its target and renamed over it has the label of a new file in that
 //! directory, not the one the policy gives that path, and a service that may not read it fails with

@@ -1,7 +1,7 @@
 //! Ports in firewalld, on a server where firewalld runs (Fedora, Rocky Linux, openSUSE as they are
 //! installed). moi changes one zone, the one the packet arrives in, permanently and in force at
 //! once with two commands and never a reload, and writes down what it added, because firewalld has
-//! no place for a mark (ARCHITECTURE.md § Firewalls, SELinux and other systems, firewalld).
+//! no place for a mark (ARCHITECTURE.md § Firewalls and SELinux, firewalld).
 
 use std::sync::Arc;
 

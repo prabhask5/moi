@@ -2,6 +2,9 @@
 # On the old server, after its backup is safe: what only a real systemd and a real kernel can show —
 # the firewall's rollback timer firing by itself. Runs as root inside the throwaway VM (tests/e2e/run.sh).
 set -euxo pipefail
+. /root/lib.sh
+# only where moi's own rules file is the firewall: with firewalld in charge there is nothing to roll back
+if [ "$(firewall_here)" != file ]; then echo "old-server extras: firewalld is in charge, no rules of moi's to roll back"; exit 0; fi
 
 # ------------------------------------------------------------------ the firewall's rollback timer
 # A rule is applied "over SSH" and nobody confirms — worse, the session dies with moi in it. The

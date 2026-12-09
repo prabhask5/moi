@@ -1,5 +1,5 @@
 //! What moi needs of whichever firewall is in charge of the server: let this in, stop letting it in,
-//! is it in force (ARCHITECTURE.md § Firewalls, SELinux and other systems, The firewall that is there).
+//! is it in force (ARCHITECTURE.md § Firewalls and SELinux, The firewall that is there).
 //!
 //! A firewall that already runs is used where it is: with firewalld or ufw active, moi does not take
 //! over and does not switch it off, it asks that firewall. Without one, the ports go into moi's own

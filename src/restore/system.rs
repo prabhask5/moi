@@ -487,6 +487,44 @@ const ELSEWHERE: [&str; 33] = [
     "/etc/mtab",
 ];
 
+/// `/etc` paths that are a system's own machinery whether or not a package owns each file in them:
+/// what its installer and its tools wrote for its boot loader, its sign-in, its libraries, its
+/// certificates and its package manager. Between two families they mean different things (a link in
+/// `/etc/alternatives` leads to a program that is somewhere else here), so they are never copied from
+/// one family to another.
+const OF_THE_SYSTEM: [&str; 30] = [
+    "/etc/alternatives",
+    "/etc/default/grub",
+    "/etc/default/grub.d",
+    "/etc/grub.d",
+    "/etc/grub2.cfg",
+    "/etc/kernel",
+    "/etc/initramfs-tools",
+    "/etc/dracut.conf.d",
+    "/etc/mkinitcpio.conf",
+    "/etc/mkinitcpio.d",
+    "/etc/pam.d",
+    "/etc/nsswitch.conf",
+    "/etc/authselect",
+    "/etc/selinux",
+    "/etc/apparmor",
+    "/etc/apparmor.d",
+    "/etc/ld.so.conf",
+    "/etc/ld.so.conf.d",
+    "/etc/ssl",
+    "/etc/pki",
+    "/etc/ca-certificates",
+    "/etc/ca-certificates.conf",
+    "/etc/dpkg",
+    "/etc/dnf",
+    "/etc/rpm",
+    "/etc/zypp",
+    "/etc/pacman.d",
+    "/etc/init.d",
+    "/etc/update-motd.d",
+    "/etc/cloud",
+];
+
 pub(super) fn config(run: &mut Run<'_>) {
     // Everything under /etc the snapshot kept is there because it is the server's own: files the owner
     // wrote, package configuration they changed, what units and scripts read. All of it comes back,
@@ -505,9 +543,11 @@ pub(super) fn config(run: &mut Run<'_>) {
     });
     let host = Arc::clone(run.host);
     let kept: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+    let other_family = run.crossing == Some(crate::system::Crossing::Family);
     let theirs = |target: &Path| {
         let path = target.to_string_lossy();
-        if owned.as_ref().is_some_and(|owned| owned.owns(host.as_ref(), &path)) {
+        let machinery = other_family && OF_THE_SYSTEM.iter().any(|own| target.starts_with(own));
+        if machinery || owned.as_ref().is_some_and(|owned| owned.owns(host.as_ref(), &path)) {
             kept.borrow_mut().push(path.into_owned());
             return false;
         }
@@ -532,7 +572,7 @@ pub(super) fn config(run: &mut Run<'_>) {
     let kept = kept.into_inner();
     if !kept.is_empty() {
         run.info(&format!(
-            "{} files stay as {} has them, because one of its packages owns them (the old server's are in the bundle under snapshot/files): {}{}",
+            "{} files stay as {} has them, because they belong to one of its packages or to the system itself (the old server's are in the bundle under snapshot/files): {}{}",
             kept.len(),
             run.system.name,
             kept.iter().take(8).cloned().collect::<Vec<_>>().join(" "),

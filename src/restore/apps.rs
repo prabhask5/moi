@@ -206,6 +206,11 @@ fn label_volumes(run: &mut Run<'_>, containers: &[Value]) {
     sources.sort();
     sources.dedup();
     for source in sources {
+        // data that was left out of the backup (a database's files: its dump comes back instead) is
+        // a directory Docker would make when the container starts, with the label of its parent
+        if !run.host.exists(Path::new(&source)) && run.host.create_dir_all(Path::new(&source), 0o755).is_err() {
+            continue;
+        }
         match crate::selinux::label_volume(run.host.as_ref(), Path::new(&source), &made) {
             Ok(true) => run.info(&format!("{source}: labelled for containers (container_file_t)")),
             Ok(false) => {}
@@ -1089,7 +1094,12 @@ pub(super) fn verify(run: &mut Run<'_>) {
     let Ok(db) = state.open_db(run.host.as_ref()) else { return };
     // held to what ran on the old server, not to what happens to run here now
     let bundle = StateDir::new(run.snap.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default());
-    let _ = super::verify::Expect::from_state(run.host.as_ref(), &bundle).save(run.host.as_ref(), &state);
+    let mut expect = super::verify::Expect::from_state(run.host.as_ref(), &bundle);
+    if run.crossing.is_some() {
+        expect = expect.on_another_system(run.host.as_ref(), &bundle, &run.system);
+        run.info("held to on this other system: containers, the ports Docker and sshd listened on, your own units, timers and cron jobs; the old system's own services are not owed here");
+    }
+    let _ = expect.save(run.host.as_ref(), &state);
     match super::verify::verify(run.host, &config, &state, &db) {
         Ok(items) => {
             for line in super::verify::render(&items).lines() {

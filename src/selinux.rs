@@ -1,6 +1,6 @@
 //! SELinux, where it is on (Fedora, Rocky Linux): what state it is in, the labels of what a rebuild
 //! brought back, the label a container's volume needs, and the recent denials that concern moi
-//! (ARCHITECTURE.md § Firewalls, SELinux and other systems, SELinux).
+//! (ARCHITECTURE.md § Firewalls and SELinux, SELinux).
 //!
 //! moi never turns SELinux off and never tells anyone to. The label of a single file moi writes is
 //! set where files are written (`host::label`); what is here works on whole directories, and only on
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::host::{Cmd, FileKind, Host};
+use crate::host::{Cmd, Host};
 
 /// The type a container may read and write, shared between containers (what `:z` on a volume sets).
 pub const CONTAINER_FILE: &str = "container_file_t";
@@ -76,8 +76,8 @@ pub fn label_volume(host: &dyn Host, dir: &Path, made: &[PathBuf]) -> Result<boo
     if !made.iter().any(|made| dir.starts_with(made)) {
         return Err(format!("{} is not a directory moi made: its labels are its owner's", dir.display()));
     }
-    if !host.metadata(dir).is_ok_and(|m| m.kind == FileKind::Dir) {
-        return Err(format!("{} is not a directory", dir.display()));
+    if !host.exists(dir) {
+        return Err(format!("{} is not there", dir.display()));
     }
     if never(host, dir) {
         return Err(format!(

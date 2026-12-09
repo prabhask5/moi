@@ -130,7 +130,7 @@ impl Collector for Firewall {
             managers.push("iptables-services");
         }
         // a firewall of the system's own that is in charge: its zones as they are in force, and what
-        // moi opened in it (ARCHITECTURE.md § Firewalls, SELinux and other systems)
+        // moi opened in it (ARCHITECTURE.md § Firewalls and SELinux)
         let state = crate::state::StateDir::new(std::path::PathBuf::from(&cx.config.state.dir));
         let standing = crate::firewall::ports::look(&cx.host, &cx.config, &state);
         if standing.in_charge.theirs() {
