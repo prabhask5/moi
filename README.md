@@ -91,7 +91,7 @@ sudo moi secret list      # each secret and the settings that use it, or `unused
 
 You never have to enter a secret beforehand: run in a terminal, each command asks for the ones it needs and does not have (without echo), tries those it can try, and stores them the same way. `moi devbox up` and `moi ssh up` ask for the Cloudflare API token and say which permissions it needs, `moi monitors sync` for the Kuma login, and the first `moi context share` for its bucket and keys (it writes `[context.share]` itself). Setting the Kuma login tries it and says `Kuma login ok` or why not.
 
-Every key with its default and what it does is in [examples/moi.toml](examples/moi.toml); a [minimal](examples/minimal.toml) file and [a real homelab](examples/cestmoi.toml) show how the sections go together.
+Every key with its default and what it does is in [examples/moi.toml](examples/moi.toml); a [minimal](examples/minimal.toml) file and [a full homelab](examples/homelab.toml) show how the sections go together.
 
 ## Questions
 
