@@ -523,7 +523,12 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     let mut out = Vec::new();
     let mut add = |what: String, command: &str| out.push(Waiting { what, command: command.to_string() });
     let read = |path: &Path| host.read_to_string(path).unwrap_or_default();
-    if ["/run/reboot-required", "/var/run/reboot-required"].iter().any(|path| host.exists(Path::new(path))) {
+    // Debian and Ubuntu leave the first two, zypper the third; dnf and pacman leave no file, and the
+    // screen runs no command to ask
+    if ["/run/reboot-required", "/var/run/reboot-required", "/run/reboot-needed"]
+        .iter()
+        .any(|path| host.exists(Path::new(path)))
+    {
         add("a restart".to_string(), "");
     }
     // what the system counted by itself (Ubuntu, Debian with update-notifier), or what its package

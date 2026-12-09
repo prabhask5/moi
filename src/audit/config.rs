@@ -12,7 +12,7 @@ use crate::snapshot::{View, Walk, walk_files};
 use crate::system::packages::nobodys;
 
 /// `/etc` paths other restore phases put back (users, cron, units, packages, mounts, network, moi itself).
-pub(crate) const HANDLED: [&str; 22] = [
+pub(crate) const HANDLED: [&str; 28] = [
     "/etc/cron.d",
     "/etc/cron.daily",
     "/etc/cron.hourly",
@@ -34,6 +34,13 @@ pub(crate) const HANDLED: [&str; 22] = [
     "/etc/fstab",
     "/etc/hostname",
     "/etc/netplan",
+    // … and the other places a network is configured: kept for reading on a rebuild, like netplan
+    "/etc/NetworkManager/system-connections",
+    "/etc/systemd/network",
+    "/etc/sysconfig/network-scripts",
+    "/etc/sysconfig/network",
+    "/etc/network/interfaces",
+    "/etc/network/interfaces.d",
     "/etc/moi",
 ];
 
