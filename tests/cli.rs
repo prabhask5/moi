@@ -21,6 +21,7 @@ fn help_lists_every_command() {
         "context",
         "notes",
         "audit",
+        "clean",
         "check",
         "monitors",
         "backup",

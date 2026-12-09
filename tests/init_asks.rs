@@ -55,6 +55,22 @@ fn every_key_of_moi_toml_has_a_place_it_comes_from() {
     assert_eq!(listed.len(), keys::KEYS.len(), "a key is listed twice");
 }
 
+/// The table of keys in ARCHITECTURE.md is the one the code prints; `MOI_UPDATE_GOLDEN=1` writes it there.
+#[test]
+fn the_table_of_keys_in_architecture_md_is_the_one_in_the_code() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("ARCHITECTURE.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let (begin, end) = ("<!-- keys:begin -->\n", "<!-- keys:end -->");
+    let start = text.find(begin).expect("the table's first marker") + begin.len();
+    let stop = text.find(end).expect("the table's last marker");
+    let table = keys::markdown();
+    if std::env::var_os("MOI_UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, format!("{}{table}{}", &text[..start], &text[stop..])).unwrap();
+        return;
+    }
+    assert!(text[start..stop] == table, "ARCHITECTURE.md § Init: the table of keys is not the one `init::keys` prints");
+}
+
 // ------------------------------------------------------------------ the groups, on servers a test makes
 
 use cestmoi::cli;

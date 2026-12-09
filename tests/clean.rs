@@ -197,3 +197,40 @@ fn the_weekly_cleanup_leaves_the_images_an_app_could_go_back_to() {
     assert!(requests.iter().any(|r| r.starts_with("POST /build/prune")), "{requests:?}");
     assert_eq!(clean::tidied(&db).unwrap().removed, tidied.removed);
 }
+
+/// The screen reads what the jobs stored: the daemon's look at the network, the daily look at what is
+/// left over, and what the weekly cleanup freed.
+#[test]
+fn the_screen_says_what_waits_and_what_the_weekly_cleanup_freed() {
+    let mut build = server::named("recreated");
+    build.build_cache(1500, false);
+    let server = build.open("clean-screen");
+    common::write_config(
+        &server.fixture,
+        "[server]\nname = \"box\"\n\n[network]\nshared = \"web\"\n\n[clean]\nweekly = true\n",
+        None,
+    );
+    let loaded = config::load(server.host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let config = Arc::new(loaded.config.clone());
+    let masker = loaded.masker.clone();
+    let (state, db) = state(&server);
+    assert!(clean::look(&server.host, &config, &state, &db).bytes >= clean::WORTH_SAYING);
+    let mut daemon = cestmoi::daemon::Daemon::new(server.host.clone(), loaded).unwrap();
+    // the plan holds the two jobs of this step
+    let status = daemon.status();
+    let names: Vec<String> =
+        status["jobs"].as_array().unwrap().iter().map(|j| j["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.contains(&"network".to_string()) && names.contains(&"clean".to_string()), "{names:?}");
+    daemon.tick().unwrap();
+    let facts = cestmoi::screen::read(server.host.as_ref()).unwrap();
+    let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
+    assert!(waiting.contains(&("1 web page off the shared network, see", "moi init")), "{waiting:?}");
+    assert!(waiting.contains(&("1.5 GB to free with", "moi clean")), "{waiting:?}");
+    // the weekly cleanup ran: the screen says what it freed, and asks Docker nothing for that
+    let engine = cestmoi::docker::Docker::new(Arc::clone(&server.host));
+    clean::tidy(&server.host, &engine, &config, &db);
+    let before = server.fixture.docker_requests().len();
+    let facts = cestmoi::screen::gather(&server.host, &config, &state, &db, &masker);
+    assert!(facts.lately.iter().any(|e| e.what.starts_with("weekly cleanup freed ")), "{:?}", facts.lately);
+    assert_eq!(server.fixture.docker_requests().len(), before, "the screen asked Docker");
+}

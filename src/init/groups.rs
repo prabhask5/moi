@@ -50,6 +50,11 @@ pub enum Stage {
     Running,
 }
 
+/// What a group has and lacks.
+pub type Look = fn(&Session<'_>) -> Standing;
+/// Ask the group's questions and write the answers.
+pub type Ask = fn(&mut Session<'_>) -> Result<(), Error>;
+
 /// One group of questions.
 #[derive(Debug, Clone, Copy)]
 pub struct Group {
@@ -60,8 +65,8 @@ pub struct Group {
     pub needs: &'static str,
     pub stage: Stage,
     /// `None`: the step of 1.0 that brings the group has not landed; its place is kept.
-    pub look: Option<fn(&Session<'_>) -> Standing>,
-    pub ask: Option<fn(&mut Session<'_>) -> Result<(), Error>>,
+    pub look: Option<Look>,
+    pub ask: Option<Ask>,
 }
 
 /// Every group, in the order it is asked: what everything else needs comes first.
@@ -693,10 +698,11 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
         // what the owner sees at every login changes only after their own yes
         None
     } else {
-        match s.host.ask(&login::question(host.as_ref()), WAIT).ok().flatten() {
-            Some(answer) => Some(matches!(answer.trim().to_lowercase().as_str(), "" | "y" | "yes")),
-            None => None,
-        }
+        s.host
+            .ask(&login::question(host.as_ref()), WAIT)
+            .ok()
+            .flatten()
+            .map(|answer| matches!(answer.trim().to_lowercase().as_str(), "" | "y" | "yes"))
     };
     match wanted {
         Some(true) => {

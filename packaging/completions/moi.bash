@@ -25,6 +25,9 @@ _moi() {
             moi,check)
                 cmd="moi__subcmd__check"
                 ;;
+            moi,clean)
+                cmd="moi__subcmd__clean"
+                ;;
             moi,cloudflare)
                 cmd="moi__subcmd__cloudflare"
                 ;;
@@ -340,6 +343,9 @@ _moi() {
             moi__subcmd__help,check)
                 cmd="moi__subcmd__help__subcmd__check"
                 ;;
+            moi__subcmd__help,clean)
+                cmd="moi__subcmd__help__subcmd__clean"
+                ;;
             moi__subcmd__help,cloudflare)
                 cmd="moi__subcmd__help__subcmd__cloudflare"
                 ;;
@@ -632,7 +638,7 @@ _moi() {
 
     case "${cmd}" in
         moi)
-            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare devbox completions screen man help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare devbox completions screen man help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -708,6 +714,28 @@ _moi() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__clean)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2310,7 +2338,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help)
-            opts="init snapshot log diff context notes audit check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare devbox completions screen man help"
+            opts="init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare devbox completions screen man help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2352,6 +2380,20 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__check)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__clean)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -3248,12 +3290,20 @@ _moi() {
             return 0
             ;;
         moi__subcmd__init)
-            opts="-q -h -V --dry-run --yes --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --yes --network --backup-dir --weekly-clean --login-screen --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --network)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --backup-dir)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

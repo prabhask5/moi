@@ -300,6 +300,10 @@ fn placed(
 ) -> Result<(Class, &'static str, &'static str), &'static str> {
     match what {
         Role::System => Err("the system's: it sets up the network, a mount or swap"),
+        // a service that runs all day is somebody's work, whatever it touches: shown, never proposed
+        Role::Firewall if manage && long_running => {
+            Ok((Class::Shown, "services somebody wrote", "it loads firewall rules, which moi applies now"))
+        }
         Role::Firewall if manage => {
             Ok((Class::Marked, "firewall tools moi replaces", "it loads firewall rules, which moi applies now"))
         }
@@ -495,9 +499,19 @@ pub(super) fn survey(
     let name = |path: &str| path.rsplit('/').next().unwrap_or_default().to_string();
     let states = shown(h, &units.iter().map(|u| name(&u.path)).collect::<Vec<_>>());
     let mut taken: BTreeSet<String> = BTreeSet::new();
-    let enabled = |unit: &str| {
-        states.get(unit).and_then(|s| s.get("UnitFileState")).is_some_and(|s| s == "enabled" || s == "static")
+    // what systemd says; where it was not asked or does not know the unit, the links in the targets' directories
+    let linked: BTreeSet<String> = h
+        .read_dir(Path::new(UNITS))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|dir| dir.ends_with(".wants") || dir.ends_with(".requires"))
+        .flat_map(|dir| h.read_dir(&Path::new(UNITS).join(dir)).unwrap_or_default())
+        .collect();
+    let enabled = |unit: &str| match states.get(unit).and_then(|s| s.get("UnitFileState")) {
+        Some(state) => state == "enabled" || state == "static",
+        None => linked.contains(unit),
     };
+    let not_started = if states.is_empty() { "no target's directory links to it" } else { "it is not enabled" };
     for trigger in units.iter().filter(|u| !u.path.ends_with(".service")) {
         let unit = name(&trigger.path);
         let section = if unit.ends_with(".timer") { "Timer" } else { "Path" };
@@ -555,7 +569,7 @@ pub(super) fn survey(
                 item.starts = if enabled(&unit) {
                     format!("systemd starts {service}: {}", schedule.join(", "))
                 } else {
-                    format!("nothing starts it: {unit} is not enabled")
+                    format!("nothing starts it: {not_started}")
                 };
                 item.last_ran = since_boot(h, states.get(&unit).and_then(|s| s.get("LastTriggerUSecMonotonic")))
                     .or_else(|| {
@@ -600,7 +614,7 @@ pub(super) fn survey(
                 item.starts = if enabled(&unit) {
                     "systemd starts it at boot".to_string()
                 } else {
-                    "nothing starts it: it is not enabled".to_string()
+                    format!("nothing starts it: {not_started}")
                 };
                 let started = since_boot(h, state.and_then(|s| s.get("ActiveEnterTimestampMonotonic")));
                 if running && let Some(since) = started {

@@ -543,17 +543,13 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         && !network.off.is_empty()
     {
         add(
-            format!(
-                "{} not on the network {}: {}; connect with",
-                draw::count(network.off.len(), "web page", "web pages"),
-                network.network,
-                network.off.join(", ")
-            ),
+            format!("{} off the shared network, see", draw::count(network.off.len(), "web page", "web pages")),
             "moi init",
         );
     }
+    // from a size worth a line: below it the cleanup is something to do some day, not something that waits
     if let Some(left) = crate::clean::standing(db).filter(|left| left.bytes >= crate::clean::WORTH_SAYING) {
-        add(format!("{} a cleanup would free:", crate::audit::human(left.bytes)), "moi clean");
+        add(format!("{} to free with", crate::audit::human(left.bytes)), "moi clean");
     }
     // the monitors moi may not decide about, as the last look at them found
     if config.monitors.kuma.enabled {
