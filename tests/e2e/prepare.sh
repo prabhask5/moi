@@ -10,13 +10,13 @@ versions
 
 again=0
 case $manager in
-  apt) apt-get update -q ;;
-  zypper) zypper --non-interactive refresh ;;
+  apt) thrice apt-get update -q ;;
+  zypper) thrice zypper --non-interactive refresh ;;
   pacman)
     # a rolling system is brought up to date as a whole before anything is installed (never
     # `pacman -Sy <package>`); a new kernel needs a boot before its modules can be loaded
     if [ ! -e /root/.updated ]; then
-      pacman -Syu --noconfirm
+      thrice pacman -Syu --noconfirm
       touch /root/.updated
       [ -d "/usr/lib/modules/$(uname -r)" ] || again=1
     fi

@@ -14,12 +14,17 @@ case "$ID" in
 esac
 
 # native <package>...: a package under the name it has here (for what the test itself needs)
+# thrice <command>...: a mirror that stalls or is between two states is asked again, twice
+thrice() {
+  "$@" || { sleep 20; "$@"; } || { sleep 60; "$@"; }
+}
+
 native() {
   case $manager in
-    apt) apt-get install -y -q "$@" ;;
-    dnf) dnf install -y -q "$@" ;;
-    pacman) pacman -S --noconfirm --needed "$@" ;;
-    zypper) zypper --non-interactive install "$@" ;;
+    apt) thrice apt-get install -y -q "$@" ;;
+    dnf) thrice dnf install -y -q "$@" ;;
+    pacman) thrice pacman -S --noconfirm --needed "$@" ;;
+    zypper) thrice zypper --non-interactive install "$@" ;;
   esac
 }
 
