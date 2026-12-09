@@ -703,10 +703,11 @@ pub(super) fn devbox(run: &mut Run<'_>) {
     }
 }
 
-/// SSH from anywhere (ARCHITECTURE.md § SSH): the connector as a host service again, from the old server's `[ssh]` and
-/// secrets. The ingress rule and the DNS record are Cloudflare's to remember: they are confirmed, and
-/// only changed if they are not what they were.
+/// SSH from anywhere (ARCHITECTURE.md § SSH): this server's tunnel connected from the new machine, from the old
+/// server's `[ssh]`, `[cloudflare]` and secrets. What Cloudflare holds for the name is found again by
+/// its marks (`moi.db` comes back later, with the `moi` phase) and only put right where it is not.
 pub(super) fn ssh(run: &mut Run<'_>) {
+    use crate::cloudflare::pieces;
     let Some(old) = run.old.clone() else {
         run.info("the bundle holds no moi.toml: `moi ssh up` by hand once moi is configured");
         return;
@@ -715,8 +716,41 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         run.info("the old server had no [ssh]");
         return;
     };
-    let provider = crate::ssh::provider(settings.provider);
-    let plan = provider.plan(run.host, settings);
+    let state = StateDir::new(old.config.state.dir.clone());
+    let opened = state.ensure(run.host.as_ref()).and_then(|()| state.open_db(run.host.as_ref()));
+    let db = match opened {
+        Ok(db) => db,
+        Err(e) => {
+            run.warn(&format!("SSH from anywhere: {e}"));
+            return;
+        }
+    };
+    let cx = crate::ssh::Cx { host: run.host, loaded: &old, state: &state, db: &db };
+    // a rebuild can run while the old server is still on: both would serve the tunnel, and
+    // Cloudflare spreads the visitors over both
+    if let Some(token) = crate::cloudflare::token::stored(run.host.as_ref(), &old) {
+        let api = crate::cloudflare::Api::new(run.host, token);
+        let name = pieces::tunnel_name(&old.config.server.name);
+        let serving = api.zone(&settings.hostname).ok().flatten().and_then(|zone| {
+            let account = pieces::Account { api: &api, id: &zone.account, server: &old.config.server.name };
+            let id = account.find_tunnel(None).ok().flatten()?;
+            api.tunnel_connectors(&zone.account, &id).ok()
+        });
+        for connector in serving.unwrap_or_default() {
+            let from = connector["conns"][0]["origin_ip"].as_str().unwrap_or("an unknown address");
+            run.warn(&format!(
+                "the tunnel {name} is still served from {from} (cloudflared {}): that is the old server. Switch it off, or stop its `moi-tunnel.service`: while both run, Cloudflare sends every other visitor there",
+                connector["version"].as_str().unwrap_or("?")
+            ));
+        }
+    }
+    let plan = match crate::ssh::plan(&cx, Some(&settings.hostname), crate::ssh::Asking::Nobody) {
+        Ok(plan) => plan,
+        Err(e) => {
+            run.warn(&format!("SSH from anywhere: {e}"));
+            return;
+        }
+    };
     for line in crate::ssh::render(&plan).lines().filter(|l| l.starts_with("  ")) {
         run.say(&format!("  {line}"));
     }
@@ -725,22 +759,15 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         return;
     }
     if run.dry() {
-        run.say("    [dry-run] moi ssh up --yes; then the SSH handshake through the public name");
+        run.say("    [dry-run] moi ssh up --yes; then the look from outside through the public name");
         return;
     }
-    let state = StateDir::new(old.config.state.dir.clone());
-    let done = state
-        .ensure(run.host.as_ref())
-        .and_then(|()| state.open_db(run.host.as_ref()))
-        .map_err(|e| e.to_string())
-        .and_then(|db| {
-            let cx = crate::ssh::apply::Cx { host: run.host, loaded: &old, state: &state, db: &db };
-            let archive = crate::ssh::apply::new_archive(run.host.as_ref(), &state);
-            let mut lines = provider.apply(&cx, &plan, &archive)?;
-            lines.extend(crate::ssh::apply::close_passwords(&cx, &plan, &archive)?);
-            lines.extend(crate::ssh::apply::open_browser(&cx, &plan, &archive)?);
-            Ok(lines)
-        });
+    let archive = crate::ssh::new_archive(run.host.as_ref(), &state);
+    let done = crate::ssh::apply_path(&cx, &plan, &archive).and_then(|mut lines| {
+        lines.extend(crate::ssh::close_passwords(&cx, &plan, &archive)?);
+        lines.extend(crate::ssh::trust_access(&cx, &plan)?);
+        Ok(lines)
+    });
     match done {
         Ok(lines) => {
             for line in lines {
@@ -752,21 +779,19 @@ pub(super) fn ssh(run: &mut Run<'_>) {
             return;
         }
     }
-    if plan.tunnel.is_some() {
-        match crate::ssh::apply::handshake(run.host, &plan.settings.hostname) {
-            Ok(ms) => run.ok(&format!(
-                "an SSH server answers at https://{}/ ({ms} ms): `ssh {}` works again",
-                plan.settings.hostname, plan.settings.alias
-            )),
-            Err(e) if e.stage == "access" => run.ok(&format!(
-                "the tunnel answers at https://{}/, behind Cloudflare Access: `ssh {}` works again",
-                plan.settings.hostname, plan.settings.alias
-            )),
-            Err(e) => run.warn(&format!(
-                "the public SSH handshake failed ({}: {}): `moi ssh status` after the restore",
-                e.stage, e.error
-            )),
-        }
+    match crate::ssh::handshake(run.host, &plan.settings.hostname) {
+        Ok(ms) => run.ok(&format!(
+            "an SSH server answers at https://{}/ ({ms} ms): `ssh {}` works again",
+            plan.settings.hostname, plan.settings.alias
+        )),
+        Err(e) if e.stage == "access" => run.ok(&format!(
+            "the tunnel answers at https://{}/, behind Cloudflare Access: `ssh {}` works again",
+            plan.settings.hostname, plan.settings.alias
+        )),
+        Err(e) => run.warn(&format!(
+            "the look from outside failed ({}: {}): `moi ssh status` after the restore",
+            e.stage, e.error
+        )),
     }
 }
 

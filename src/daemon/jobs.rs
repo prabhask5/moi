@@ -36,7 +36,7 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
         Work::SelfTest(kind) => Ok(checks::self_test(core.host.as_ref(), &core.config, kind)),
         Work::DevboxDns(token) => {
             let db = core.state.open_db(core.host.as_ref())?;
-            let api = crate::ssh::cloudflare::Api::new(&core.host, token.clone());
+            let api = crate::cloudflare::Api::new(&core.host, token.clone());
             let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
             Ok(match crate::devbox::dns::keep_current(core.host.as_ref(), &api, &db) {
                 Ok(message) => {
@@ -49,6 +49,31 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
                     log.error(&why, &[("job", "devbox:dns")]);
                     ("failed".to_string(), why)
                 }
+            })
+        }
+        Work::Cloudflare(paths) => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let loaded = crate::config::load(core.host.as_ref(), paths)?;
+            let report = crate::cloudflare::keep(&core.host, &loaded, &db, true);
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            for line in &report.fixed {
+                log.info(&format!("cloudflare: {line}"), &[("job", "cloudflare")]);
+            }
+            for line in &report.problems {
+                log.error(&format!("cloudflare: {line}"), &[("job", "cloudflare")]);
+            }
+            Ok(match report.problems.first() {
+                Some(first) => (
+                    "failed".to_string(),
+                    format!(
+                        "{first}{}",
+                        if report.problems.len() > 1 { " (and more: `moi cloudflare status`)" } else { "" }
+                    ),
+                ),
+                None if report.fixed.is_empty() => {
+                    ("ok".to_string(), format!("{} pieces as they should be", report.pieces.len()))
+                }
+                None => ("ok".to_string(), format!("put right: {}", report.fixed.join("; "))),
             })
         }
         Work::Verify => verify(core),
@@ -339,16 +364,8 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     act: true,
                 };
                 let mut started = 0;
-                // a stack whose only job was the tunnel connector that `moi ssh up` replaced stays down
-                let retired: Vec<String> = core
-                    .state
-                    .open_db(host.as_ref())
-                    .ok()
-                    .and_then(|db| db.setting(crate::ssh::apply::RETIRED_STACKS))
-                    .and_then(|v| serde_json::from_str(&v).ok())
-                    .unwrap_or_default();
                 for dir in stacks.iter().flat_map(|entry| compose_dirs(host.as_ref(), entry)) {
-                    if running.contains(&dir) || retired.contains(&dir) {
+                    if running.contains(&dir) {
                         continue;
                     }
                     match healer.compose_up(&dir) {
@@ -369,10 +386,6 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     // not found", seen on cestmoi 2026-12-07) is left exited for good, with every site behind it
     if wait(&|| docker.ping(), if needs_docker { 0 } else { 30 }) {
         let (started, failed) = start_what_docker_gave_up_on(&docker, &|| host.sleep(Duration::from_secs(30)));
-        let stopped = crate::ssh::apply::stop_retired(host.as_ref(), &core.state, &docker);
-        if !stopped.is_empty() {
-            done.push(format!("stopped the retired tunnel connector again: {}", stopped.join(", ")));
-        }
         if !started.is_empty() {
             done.push(format!("started what Docker gave up on at boot: {}", started.join(", ")));
         }

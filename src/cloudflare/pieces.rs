@@ -1,0 +1,566 @@
+//! The pieces moi keeps at Cloudflare: one tunnel per server, and for every name it serves a rule in
+//! the tunnel, a DNS record to the tunnel and an Access application with a reusable policy
+//! (ARCHITECTURE.md § Cloudflare (Pieces, Knowing its own)).
+//!
+//! Every piece carries a mark (the tunnel's and the application's name, the record's comment, the
+//! policy's name) and its id is written into `moi.db`. A piece is moi's when its id is written down
+//! or it carries the mark exactly; with an empty `moi.db` everything is found again by the mark and
+//! nothing is made twice. Whatever carries no mark is somebody else's and is not touched here.
+//!
+//! Each `ensure_*` looks (`act = false`: what `status` and a plan need) or puts right (`act = true`).
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{Api, ApiError, text};
+use crate::host::Host;
+use crate::state::db::Db;
+
+const KEY: &str = "cloudflare.pieces";
+/// Held while a tunnel's rules are read, changed and written: two runs on this server take turns.
+const LOCK: &str = "/run/moi-cloudflare.lock";
+/// The policy's and the applications' session: one month.
+pub const SESSION: &str = "720h";
+pub const ONLY_ME: &str = "Only me (moi)";
+/// What a tunnel answers for a name it has no rule for.
+const CATCH_ALL: &str = "http_status:404";
+
+/// A change to a tunnel's rules: the new list, and whether it differs.
+type Change<'a> = &'a dyn Fn(&[Value]) -> (Vec<Value>, bool);
+
+/// A name moi serves through the tunnel.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Route {
+    pub hostname: String,
+    /// Where the tunnel sends it, as cloudflared names it (`ssh://localhost:22`).
+    pub service: String,
+    pub zone: String,
+    pub record: Option<String>,
+    pub app: Option<String>,
+    /// The application's type: `ssh` (a terminal in the browser) or `self_hosted`.
+    #[serde(default)]
+    pub app_kind: String,
+}
+
+/// What `moi.db` remembers of the pieces: ids, never a secret.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pieces {
+    pub account: String,
+    pub tunnel: Option<String>,
+    /// The owner's address, which "Only me" lets in.
+    pub email: Option<String>,
+    pub only_me: Option<String>,
+    /// The one-time PIN, when moi switched it on.
+    pub otp: Option<String>,
+    pub routes: Vec<Route>,
+}
+
+impl Pieces {
+    pub fn load(db: &Db) -> Self {
+        db.setting(KEY).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, db: &Db) {
+        if *self == Self::default() {
+            db.unset_setting(KEY);
+        } else {
+            db.set_setting(KEY, &serde_json::to_string(self).unwrap_or_default());
+        }
+    }
+
+    pub fn route(&self, hostname: &str) -> Option<&Route> {
+        self.routes.iter().find(|r| r.hostname == hostname)
+    }
+
+    /// The route of a name, added when it is new.
+    pub fn route_mut(&mut self, hostname: &str) -> &mut Route {
+        let at = self.routes.iter().position(|r| r.hostname == hostname).unwrap_or_else(|| {
+            self.routes.push(Route { hostname: hostname.to_string(), ..Route::default() });
+            self.routes.len() - 1
+        });
+        &mut self.routes[at]
+    }
+}
+
+/// The account, the token and whose server this is.
+#[derive(Debug, Clone, Copy)]
+pub struct Account<'a> {
+    pub api: &'a Api,
+    pub id: &'a str,
+    pub server: &'a str,
+}
+
+/// What an `ensure_*` found, and with `act` did about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Was {
+    Right,
+    /// Not there: made (or to be made).
+    Missing,
+    /// There, and not as it should be: what differs.
+    Wrong(String),
+}
+
+fn said(e: ApiError) -> String {
+    e.to_string()
+}
+
+pub fn tunnel_name(server: &str) -> String {
+    format!("moi-{server}")
+}
+
+pub fn tunnel_target(id: &str) -> String {
+    format!("{id}.cfargotunnel.com")
+}
+
+fn record_comment(server: &str) -> String {
+    format!("moi: to the tunnel {}", tunnel_name(server))
+}
+
+pub fn app_name(domain: &str) -> String {
+    format!("{domain} (moi)")
+}
+
+impl Account<'_> {
+    /// What Access has of a kind. An empty list is never taken on trust: Access answers a token
+    /// without its permission an empty list, so the list counts as empty only when the token may write.
+    fn access(&self, kind: &str) -> Result<Vec<Value>, String> {
+        let list = self.api.access(self.id, kind).map_err(said)?;
+        if list.is_empty() && !self.api.may_write(&format!("/accounts/{}/access/{kind}", self.id)).map_err(said)? {
+            return Err(format!(
+                "Cloudflare shows this token no Access {}, as it does a token that may not see them: nothing is made on that word (`moi cloudflare status` says what the token lacks)",
+                kind.replace('_', " ")
+            ));
+        }
+        Ok(list)
+    }
+
+    // ---------------------------------------------------------------------------------------- the tunnel
+
+    /// moi's tunnel: the one written down, else the one with this server's name whose rules
+    /// Cloudflare keeps. A tunnel of that name configured on some machine is not moi's.
+    pub fn find_tunnel(&self, known: Option<&str>) -> Result<Option<String>, String> {
+        let name = tunnel_name(self.server);
+        if let Some(id) = known {
+            match self.api.tunnel(self.id, id) {
+                Ok(t) if t["deleted_at"].is_null() => return Ok(Some(id.to_string())),
+                Ok(_) | Err(ApiError::NotFound) => {}
+                Err(e) => return Err(said(e)),
+            }
+        }
+        let found = self.api.tunnels(self.id, Some(&name)).map_err(said)?;
+        Ok(found
+            .iter()
+            .find(|t| text(&t["name"]) == name && text(&t["config_src"]) != "local")
+            .map(|t| text(&t["id"]).to_string()))
+    }
+
+    pub fn ensure_tunnel(&self, pieces: &mut Pieces, act: bool) -> Result<Was, String> {
+        if let Some(id) = self.find_tunnel(pieces.tunnel.as_deref())? {
+            pieces.tunnel = Some(id);
+            return Ok(Was::Right);
+        }
+        pieces.tunnel = None;
+        if act {
+            let name = tunnel_name(self.server);
+            let id =
+                self.api.create_tunnel(self.id, &name).map_err(|e| format!("cannot create the tunnel {name}: {e}"))?;
+            pieces.tunnel = Some(id);
+        }
+        Ok(Was::Missing)
+    }
+
+    /// Read the tunnel's rules, change them and write them. Cloudflare replaces the whole list on a
+    /// write, so they are read just before it, everything that was read is sent back, and they are
+    /// read once more afterwards: a rule another writer's list did not have is put again.
+    fn change_rules(&self, host: &dyn Host, tunnel: &str, act: bool, change: Change<'_>) -> Result<bool, String> {
+        let mut guard = None;
+        for _ in 0..30 {
+            guard = host.lock(Path::new(LOCK)).map_err(|e| format!("cannot lock {LOCK}: {e}"))?;
+            if guard.is_some() || !act {
+                break;
+            }
+            host.sleep(Duration::from_secs(1));
+        }
+        if act && guard.is_none() {
+            return Err("another moi is changing the tunnel's rules and did not finish within 30 s".to_string());
+        }
+        let cannot = |e: ApiError| format!("the tunnel's rules cannot be read: {e}");
+        let mut written = false;
+        for _ in 0..3 {
+            let mut config = self.api.configuration(self.id, tunnel).map_err(cannot)?;
+            let rules = config["ingress"].as_array().cloned().unwrap_or_default();
+            let (new, changed) = change(&rules);
+            if !changed || !act {
+                return Ok(changed || written);
+            }
+            if !config.is_object() {
+                config = json!({});
+            }
+            config["ingress"] = Value::Array(new);
+            self.api
+                .put_configuration(self.id, tunnel, &config)
+                .map_err(|e| format!("the tunnel's rules cannot be written: {e}"))?;
+            written = true;
+        }
+        Err("the tunnel's rules keep being replaced by another writer: try again when it is done".to_string())
+    }
+
+    /// The rule `hostname → service` in the tunnel. Whether it had to be put.
+    pub fn put_rule(
+        &self,
+        host: &dyn Host,
+        tunnel: &str,
+        hostname: &str,
+        service: &str,
+        act: bool,
+    ) -> Result<bool, String> {
+        self.change_rules(host, tunnel, act, &|rules| with_rule(rules, hostname, service))
+    }
+
+    /// The rule of `hostname` out of the tunnel. Whether it was there.
+    pub fn remove_rule(&self, host: &dyn Host, tunnel: &str, hostname: &str, act: bool) -> Result<bool, String> {
+        self.change_rules(host, tunnel, act, &|rules| without_rule(rules, hostname))
+    }
+
+    /// A rule as it was, back in a tunnel that no longer has one for its name.
+    pub fn put_back_rule(&self, host: &dyn Host, tunnel: &str, rule: &Value) -> Result<(), String> {
+        let name = text(&rule["hostname"]);
+        self.change_rules(host, tunnel, true, &|rules| {
+            let (mut out, changed) = with_rule(rules, name, text(&rule["service"]));
+            if let Some(put) = out.iter_mut().find(|r| text(&r["hostname"]) == name).filter(|_| changed) {
+                *put = rule.clone();
+            }
+            (out, changed)
+        })
+        .map(|_| ())
+    }
+
+    // ---------------------------------------------------------------------------------------- DNS
+
+    /// The proxied CNAME of `hostname` to the tunnel. The record is moi's by its id or its comment;
+    /// another record on the name is an error here (the caller asks about it first).
+    pub fn ensure_record(&self, route: &mut Route, tunnel: &str, act: bool) -> Result<Was, String> {
+        let records = self.api.dns_records(&route.zone, &route.hostname).map_err(said)?;
+        let comment = record_comment(self.server);
+        let target = tunnel_target(tunnel);
+        let want = json!({ "type": "CNAME", "name": route.hostname, "content": target, "proxied": true, "ttl": 1, "comment": comment });
+        let mine =
+            records.iter().find(|r| Some(text(&r["id"])) == route.record.as_deref() || text(&r["comment"]) == comment);
+        let Some(mine) = mine else {
+            if let Some(other) = records.first() {
+                return Err(format!(
+                    "{} has a record that is not moi's ({} {})",
+                    route.hostname,
+                    text(&other["type"]),
+                    text(&other["content"])
+                ));
+            }
+            route.record = None;
+            if act {
+                let made = self
+                    .api
+                    .create_record(&route.zone, &want)
+                    .map_err(|e| format!("cannot create the DNS record: {e}"))?;
+                route.record = Some(text(&made["id"]).to_string());
+            }
+            return Ok(Was::Missing);
+        };
+        let id = text(&mine["id"]).to_string();
+        route.record = Some(id.clone());
+        let right = text(&mine["type"]) == "CNAME"
+            && text(&mine["content"]).trim_end_matches('.') == target
+            && mine["proxied"] == true
+            && text(&mine["comment"]) == comment;
+        if right {
+            return Ok(Was::Right);
+        }
+        if act {
+            self.api.patch_record(&route.zone, &id, &want).map_err(|e| format!("cannot change the DNS record: {e}"))?;
+        }
+        Ok(Was::Wrong(format!("{} {}", text(&mine["type"]), text(&mine["content"]))))
+    }
+
+    // ---------------------------------------------------------------------------------------- Access
+
+    /// The address "Only me" lets in at Cloudflare, when the policy is there: how an empty `moi.db`
+    /// learns it again.
+    pub fn only_me_email(&self, known: Option<&str>) -> Result<Option<String>, String> {
+        let policies = self.access("policies")?;
+        Ok(policies
+            .iter()
+            .find(|p| Some(text(&p["id"])) == known || text(&p["name"]) == ONLY_ME)
+            .and_then(|p| p["include"][0]["email"]["email"].as_str())
+            .map(str::to_string))
+    }
+
+    /// The reusable policy "Only me": allow the owner's address, for a month.
+    pub fn ensure_only_me(&self, pieces: &mut Pieces, act: bool) -> Result<Was, String> {
+        let email = pieces.email.clone().unwrap_or_default();
+        let want = json!({ "name": ONLY_ME, "decision": "allow", "include": [{ "email": { "email": email } }], "session_duration": SESSION });
+        let policies = self.access("policies")?;
+        let mine =
+            policies.iter().find(|p| Some(text(&p["id"])) == pieces.only_me.as_deref() || text(&p["name"]) == ONLY_ME);
+        let Some(mine) = mine else {
+            pieces.only_me = None;
+            if act {
+                let made = self
+                    .api
+                    .create_access(self.id, "policies", &want)
+                    .map_err(|e| format!("cannot create the policy \"{ONLY_ME}\": {e}"))?;
+                pieces.only_me = Some(text(&made["id"]).to_string());
+            }
+            return Ok(Was::Missing);
+        };
+        let id = text(&mine["id"]).to_string();
+        pieces.only_me = Some(id.clone());
+        if ["name", "decision", "include", "session_duration"].iter().all(|k| mine[*k] == want[*k]) {
+            return Ok(Was::Right);
+        }
+        if act {
+            self.api
+                .put_access(self.id, "policies", &id, &want)
+                .map_err(|e| format!("cannot change the policy \"{ONLY_ME}\": {e}"))?;
+        }
+        Ok(Was::Wrong("it lets in someone else, or for another time".to_string()))
+    }
+
+    /// The account's one-time PIN, the sign-in that needs nothing but the address: its id. Switched
+    /// on when the account has none, and remembered as moi's.
+    pub fn ensure_otp(&self, pieces: &mut Pieces, act: bool) -> Result<(String, Was), String> {
+        let methods = self.access("identity_providers")?;
+        if let Some(pin) = methods.iter().find(|m| text(&m["type"]) == "onetimepin") {
+            return Ok((text(&pin["id"]).to_string(), Was::Right));
+        }
+        pieces.otp = None;
+        if !act {
+            return Ok((String::new(), Was::Missing));
+        }
+        let body = json!({ "name": "One-time PIN", "type": "onetimepin", "config": {} });
+        let made = self
+            .api
+            .create_access(self.id, "identity_providers", &body)
+            .map_err(|e| format!("cannot switch on the one-time PIN: {e}"))?;
+        let id = text(&made["id"]).to_string();
+        pieces.otp = Some(id.clone());
+        Ok((id, Was::Missing))
+    }
+
+    /// The Access application of a name (or of a path of it, `host/path`): policy "Only me",
+    /// sign-in by one-time PIN and straight to it, for a month. Without the policy's or the
+    /// sign-in's id (a look before they exist) only its presence is looked at.
+    pub fn ensure_app(
+        &self,
+        domain: &str,
+        kind: &str,
+        known: &mut Option<String>,
+        policy: &str,
+        otp: &str,
+        act: bool,
+    ) -> Result<Was, String> {
+        let name = app_name(domain);
+        let want = json!({
+            "name": name,
+            "domain": domain,
+            "type": kind,
+            "session_duration": SESSION,
+            "allowed_idps": [otp],
+            "auto_redirect_to_identity": true,
+            "app_launcher_visible": false,
+            "policies": [{ "id": policy, "precedence": 1 }],
+        });
+        let apps = self.access("apps")?;
+        let mine = apps.iter().find(|a| {
+            Some(text(&a["id"])) == known.as_deref() || (text(&a["name"]) == name && text(&a["domain"]) == domain)
+        });
+        let Some(mine) = mine else {
+            *known = None;
+            if act {
+                let made = self
+                    .api
+                    .create_access(self.id, "apps", &want)
+                    .map_err(|e| format!("cannot create the Access application \"{name}\": {e}"))?;
+                *known = Some(text(&made["id"]).to_string());
+            }
+            return Ok(Was::Missing);
+        };
+        let id = text(&mine["id"]).to_string();
+        *known = Some(id.clone());
+        let policies: Vec<&str> = mine["policies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| p["id"].as_str().or(p.as_str()).unwrap_or_default())
+            .collect();
+        let mut wrong = Vec::new();
+        for key in ["name", "domain", "type", "session_duration", "auto_redirect_to_identity"] {
+            if mine[key] != want[key] {
+                wrong.push(key);
+            }
+        }
+        if !policy.is_empty() && policies != [policy] {
+            wrong.push("policies");
+        }
+        if !otp.is_empty() && mine["allowed_idps"] != want["allowed_idps"] {
+            wrong.push("allowed_idps");
+        }
+        if wrong.is_empty() {
+            return Ok(Was::Right);
+        }
+        if act {
+            self.api
+                .put_access(self.id, "apps", &id, &want)
+                .map_err(|e| format!("cannot change the Access application \"{name}\": {e}"))?;
+        }
+        Ok(Was::Wrong(wrong.join(", ")))
+    }
+
+    /// What sits on a name and is not moi's: its DNS records, the Access applications that name it,
+    /// and its rule in another tunnel of the account whose rules Cloudflare keeps.
+    pub fn on_the_name(&self, pieces: &Pieces, zone: &str, hostname: &str) -> Result<Vec<Foreign>, String> {
+        let mut found = Vec::new();
+        let route = pieces.route(hostname);
+        let comment = record_comment(self.server);
+        for record in self.api.dns_records(zone, hostname).map_err(said)? {
+            let mine = Some(text(&record["id"])) == route.and_then(|r| r.record.as_deref())
+                || text(&record["comment"]) == comment;
+            if !mine {
+                found.push(Foreign::Record(record));
+            }
+        }
+        for app in self.access("apps")? {
+            let mine = Some(text(&app["id"])) == route.and_then(|r| r.app.as_deref())
+                || (text(&app["name"]) == app_name(hostname) && text(&app["domain"]) == hostname);
+            if !mine && app_hosts(&app).iter().any(|h| h == hostname) {
+                found.push(Foreign::App(app));
+            }
+        }
+        let own = self.find_tunnel(pieces.tunnel.as_deref())?;
+        for tunnel in self.api.tunnels(self.id, None).map_err(said)? {
+            let id = text(&tunnel["id"]);
+            if Some(id) == own.as_deref() || text(&tunnel["config_src"]) == "local" {
+                continue;
+            }
+            let config = match self.api.configuration(self.id, id) {
+                Ok(config) => config,
+                Err(ApiError::NotFound) => continue,
+                Err(e) => return Err(said(e)),
+            };
+            for rule in config["ingress"].as_array().into_iter().flatten().filter(|r| r["hostname"] == hostname) {
+                found.push(Foreign::Rule {
+                    tunnel: id.to_string(),
+                    name: text(&tunnel["name"]).to_string(),
+                    rule: rule.clone(),
+                });
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// Something on a name that moi did not make.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Foreign {
+    Record(Value),
+    App(Value),
+    Rule { tunnel: String, name: String, rule: Value },
+}
+
+impl Foreign {
+    pub fn describe(&self) -> String {
+        match self {
+            Foreign::Record(r) => format!(
+                "the DNS record {} {} → {}{}",
+                text(&r["type"]),
+                text(&r["name"]),
+                text(&r["content"]),
+                if r["proxied"] == true { " (proxied)" } else { "" }
+            ),
+            Foreign::App(a) => format!("the Access application \"{}\" ({})", text(&a["name"]), text(&a["type"])),
+            Foreign::Rule { name, rule, .. } => {
+                format!("the rule {} → {} in the tunnel {name}", text(&rule["hostname"]), text(&rule["service"]))
+            }
+        }
+    }
+}
+
+/// The host names an Access application covers: its domain and its public destinations, without paths.
+fn app_hosts(app: &Value) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut add = |v: &Value| {
+        let name = text(v).trim().split('/').next().unwrap_or_default().to_lowercase();
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    };
+    add(&app["domain"]);
+    for domain in app["self_hosted_domains"].as_array().into_iter().flatten() {
+        add(domain);
+    }
+    for destination in app["destinations"].as_array().into_iter().flatten() {
+        if destination["type"].as_str().is_none_or(|t| t == "public") {
+            add(&destination["uri"]);
+        }
+    }
+    names
+}
+
+/// An application as it is sent back to Cloudflare: what Cloudflare fills in itself left out, the
+/// policies as links.
+pub fn app_to_send(app: &Value) -> Value {
+    let mut sent = app.clone();
+    if let Some(fields) = sent.as_object_mut() {
+        for key in ["id", "aud", "created_at", "updated_at"] {
+            fields.remove(key);
+        }
+    }
+    let links: Vec<Value> = app["policies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(i, p)| json!({ "id": p["id"].as_str().or(p.as_str()).unwrap_or_default(), "precedence": p["precedence"].as_u64().unwrap_or(i as u64 + 1) }))
+        .collect();
+    sent["policies"] = Value::Array(links);
+    sent
+}
+
+fn kind(rule: &Value) -> u8 {
+    match text(&rule["hostname"]) {
+        "" => 2,
+        name if name.starts_with('*') => 1,
+        _ => 0,
+    }
+}
+
+/// The rules with `hostname → service` among them: exact names before wildcards, the catch-all
+/// last (one is added when the tunnel has none, because Cloudflare refuses a list without it).
+/// Every other rule stays as it is and where it is; a rule of the name keeps all but its service.
+pub fn with_rule(rules: &[Value], hostname: &str, service: &str) -> (Vec<Value>, bool) {
+    let mut out: Vec<Value> = rules.to_vec();
+    let mut changed = false;
+    if out.last().is_none_or(|last| kind(last) != 2) {
+        out.push(json!({ "service": CATCH_ALL }));
+        changed = true;
+    }
+    if let Some(rule) = out.iter_mut().find(|r| text(&r["hostname"]) == hostname) {
+        if text(&rule["service"]) != service {
+            rule["service"] = json!(service);
+            changed = true;
+        }
+        return (out, changed);
+    }
+    let rule = json!({ "hostname": hostname, "service": service });
+    // in front of the first rule that must come after it
+    let at = out.iter().position(|r| kind(r) > kind(&rule)).unwrap_or(out.len());
+    out.insert(at, rule);
+    (out, true)
+}
+
+pub fn without_rule(rules: &[Value], hostname: &str) -> (Vec<Value>, bool) {
+    let out: Vec<Value> = rules.iter().filter(|r| text(&r["hostname"]) != hostname).cloned().collect();
+    let changed = out.len() != rules.len();
+    (out, changed)
+}

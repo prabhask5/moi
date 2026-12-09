@@ -1,0 +1,437 @@
+//! Cloudflare, with one API token: the client every part of moi uses, and under it the token and
+//! what it may do (`token`), the pieces moi keeps there (`pieces`: one tunnel per server, its rules,
+//! DNS records, Access applications and policies) and the tunnel's connector on this machine
+//! (`tunnel`). ARCHITECTURE.md § Cloudflare.
+//!
+//! Nothing here looks for something to reuse: moi makes its own pieces, knows them again by their
+//! mark and by the ids in `moi.db`, and touches nothing else in the account.
+
+pub mod pieces;
+pub mod token;
+pub mod tunnel;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::config::Secret;
+use crate::host::Host;
+use crate::net::Client;
+
+pub const API: &str = "https://api.cloudflare.com/client/v4";
+
+pub(crate) fn text(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+
+/// Why a call to Cloudflare did not give an answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApiError {
+    /// The token may not do this.
+    Forbidden,
+    /// The token itself is not accepted.
+    Unauthorized,
+    NotFound,
+    /// Cloudflare was not reached, or did not answer as an API does.
+    Unreachable(String),
+    /// Cloudflare answered, and refused for a reason of its own.
+    Other(String),
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ApiError::Forbidden => f.write_str("the API token is not allowed to do this"),
+            ApiError::Unauthorized => f.write_str("the API token is not valid"),
+            ApiError::NotFound => f.write_str("not found"),
+            ApiError::Unreachable(why) | ApiError::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+/// A zone of the account: where a host name's records live, and whose account it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Zone {
+    pub id: String,
+    pub name: String,
+    pub account: String,
+}
+
+fn zone_of(v: &Value) -> Zone {
+    Zone {
+        id: text(&v["id"]).to_string(),
+        name: text(&v["name"]).to_string(),
+        account: text(&v["account"]["id"]).to_string(),
+    }
+}
+
+/// Cloudflare's API, with one token.
+#[derive(Debug, Clone)]
+pub struct Api {
+    client: Client,
+    token: Secret,
+    base: String,
+}
+
+impl Api {
+    pub fn new(host: &Arc<dyn Host>, token: Secret) -> Self {
+        let base = host.env("MOI_CF_API_URL").unwrap_or_else(|| API.to_string());
+        Self { client: Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(30)), token, base }
+    }
+
+    pub(crate) fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, ApiError> {
+        let mut headers = vec![("Authorization".to_string(), format!("Bearer {}", self.token.expose()))];
+        let raw = body.map(Value::to_string);
+        if raw.is_some() {
+            headers.push(("Content-Type".to_string(), "application/json".to_string()));
+        }
+        let response = self
+            .client
+            .send(method, &format!("{}{path}", self.base), &headers, raw.as_deref().map(str::as_bytes))
+            .map_err(|e| ApiError::Unreachable(format!("Cloudflare's API cannot be reached: {e}")))?;
+        let answer: Value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
+        let errors = || answer["errors"].as_array().into_iter().flatten();
+        match response.status {
+            200..=299 if answer["success"] != false => Ok(answer["result"].clone()),
+            401 => Err(ApiError::Unauthorized),
+            403 => Err(ApiError::Forbidden),
+            404 => Err(ApiError::NotFound),
+            // 10000 is Cloudflare's "Authentication error": a token without the permission
+            _ if errors().any(|e| e["code"] == 10000) => Err(ApiError::Forbidden),
+            status @ 500..=599 => Err(ApiError::Unreachable(format!("Cloudflare answered {status}"))),
+            status => {
+                let said: Vec<&str> = errors().map(|e| text(&e["message"])).collect();
+                Err(ApiError::Other(format!(
+                    "Cloudflare answered {status}: {}",
+                    if said.is_empty() { "no explanation".to_string() } else { said.join("; ") }
+                )))
+            }
+        }
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<Value>, ApiError> {
+        self.call("GET", path, None).map(|r| r.as_array().cloned().unwrap_or_default())
+    }
+
+    /// Whether the token may create things at `path`. Asked with an empty body, which Cloudflare has
+    /// to refuse whoever sends it: a token that may write is told what the body lacks, one that may
+    /// not is told so. Nothing is made either way. This is how "none" is told from "not allowed to
+    /// see": Access answers a token without its permission an **empty list**, never a refusal.
+    pub fn may_write(&self, path: &str) -> Result<bool, ApiError> {
+        match self.call("POST", path, Some(&json!({}))) {
+            Ok(_) | Err(ApiError::Other(_) | ApiError::NotFound) => Ok(true),
+            Err(ApiError::Forbidden) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    // -------------------------------------------------------------------------------------------- zones and DNS
+
+    /// The zone a hostname is in: the longest suffix that is a zone this token sees.
+    pub fn zone(&self, hostname: &str) -> Result<Option<Zone>, ApiError> {
+        let labels: Vec<&str> = hostname.split('.').collect();
+        for start in 0..labels.len().saturating_sub(1) {
+            let name = labels[start..].join(".");
+            if let Some(zone) = self.list(&format!("/zones?name={}", crate::net::encode(&name)))?.first() {
+                return Ok(Some(zone_of(zone)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Every zone the token sees.
+    pub fn zones(&self) -> Result<Vec<Zone>, ApiError> {
+        Ok(self.list("/zones?per_page=50")?.iter().map(zone_of).collect())
+    }
+
+    /// What is wrong with the token for the DNS of `hostname`: `Ok(None)` when it can read its records,
+    /// `Ok(Some(why))` when the token is at fault, `Err` when Cloudflare could not be asked.
+    pub fn lacks_dns(&self, hostname: &str) -> Result<Option<String>, ApiError> {
+        let read = self.zone(hostname).and_then(|zone| match zone {
+            Some(zone) => self.dns_records(&zone.id, hostname).map(|_| true),
+            None => Ok(false),
+        });
+        match read {
+            Ok(true) => Ok(None),
+            Ok(false) | Err(ApiError::Forbidden) => Ok(Some(format!(
+                "the token cannot see the zone of {hostname}: it needs Zone → DNS → Edit, with that zone among its Zone Resources"
+            ))),
+            Err(ApiError::Unauthorized) => Ok(Some("Cloudflare does not accept the token".to_string())),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn dns_records(&self, zone: &str, hostname: &str) -> Result<Vec<Value>, ApiError> {
+        self.list(&format!("/zones/{zone}/dns_records?name={}", crate::net::encode(hostname)))
+    }
+
+    /// Any record, as Cloudflare takes it (`type`, `name`, `content`, `proxied`, `ttl`, `comment`). Returns it
+    /// as created, its id among it.
+    pub fn create_record(&self, zone: &str, record: &Value) -> Result<Value, ApiError> {
+        self.call("POST", &format!("/zones/{zone}/dns_records"), Some(record))
+    }
+
+    /// Change the fields `change` names of a record; the others stay.
+    pub fn patch_record(&self, zone: &str, id: &str, change: &Value) -> Result<Value, ApiError> {
+        self.call("PATCH", &format!("/zones/{zone}/dns_records/{id}"), Some(change))
+    }
+
+    pub fn delete_record(&self, zone: &str, id: &str) -> Result<(), ApiError> {
+        self.call("DELETE", &format!("/zones/{zone}/dns_records/{id}"), None).map(|_| ())
+    }
+
+    // -------------------------------------------------------------------------------------------- tunnels
+
+    /// The account's tunnels that are not deleted; with a name, those of that name.
+    pub fn tunnels(&self, account: &str, name: Option<&str>) -> Result<Vec<Value>, ApiError> {
+        let name = name.map(|n| format!("&name={}", crate::net::encode(n))).unwrap_or_default();
+        self.list(&format!("/accounts/{account}/cfd_tunnel?is_deleted=false&per_page=1000{name}"))
+    }
+
+    pub fn tunnel(&self, account: &str, id: &str) -> Result<Value, ApiError> {
+        self.call("GET", &format!("/accounts/{account}/cfd_tunnel/{id}"), None)
+    }
+
+    /// A remotely managed tunnel (its rules kept by Cloudflare). Returns its id.
+    pub fn create_tunnel(&self, account: &str, name: &str) -> Result<String, ApiError> {
+        let body = json!({ "name": name, "config_src": "cloudflare" });
+        self.call("POST", &format!("/accounts/{account}/cfd_tunnel"), Some(&body)).map(|t| text(&t["id"]).to_string())
+    }
+
+    /// The token a connector runs the tunnel with.
+    pub fn tunnel_token(&self, account: &str, id: &str) -> Result<Secret, ApiError> {
+        let token = self.call("GET", &format!("/accounts/{account}/cfd_tunnel/{id}/token"), None)?;
+        Ok(Secret::new(text(&token).to_string()))
+    }
+
+    /// The connectors that serve the tunnel right now, as Cloudflare lists them (`id`, `version`,
+    /// `conns` with `origin_ip` and `colo_name`).
+    pub fn tunnel_connectors(&self, account: &str, id: &str) -> Result<Vec<Value>, ApiError> {
+        self.list(&format!("/accounts/{account}/cfd_tunnel/{id}/connections"))
+    }
+
+    /// The whole remote configuration of a tunnel (`ingress` among it).
+    pub fn configuration(&self, account: &str, id: &str) -> Result<Value, ApiError> {
+        self.call("GET", &format!("/accounts/{account}/cfd_tunnel/{id}/configurations"), None)
+            .map(|r| r["config"].clone())
+    }
+
+    /// Replace the tunnel's configuration: a full replace, so `config` is everything that was read
+    /// (keys moi does not know included) with the one change made.
+    pub fn put_configuration(&self, account: &str, id: &str, config: &Value) -> Result<(), ApiError> {
+        let path = format!("/accounts/{account}/cfd_tunnel/{id}/configurations");
+        self.call("PUT", &path, Some(&json!({ "config": config }))).map(|_| ())
+    }
+
+    /// Delete a tunnel: its stale connections first, which Cloudflare requires.
+    pub fn delete_tunnel(&self, account: &str, id: &str) -> Result<(), ApiError> {
+        match self.call("DELETE", &format!("/accounts/{account}/cfd_tunnel/{id}/connections"), None) {
+            Ok(_) | Err(ApiError::NotFound) => {}
+            Err(e) => return Err(e),
+        }
+        self.call("DELETE", &format!("/accounts/{account}/cfd_tunnel/{id}"), None).map(|_| ())
+    }
+
+    // -------------------------------------------------------------------------------------------- Access
+
+    /// The account's Zero Trust organisation (`auth_domain`, `name`). `NotFound`: it has none yet.
+    pub fn organization(&self, account: &str) -> Result<Value, ApiError> {
+        self.call("GET", &format!("/accounts/{account}/access/organizations"), None)
+    }
+
+    /// What Access has of a kind (`apps`, `policies`, `identity_providers`). An empty list is "none,
+    /// or not allowed to see": see [`Api::may_write`].
+    pub fn access(&self, account: &str, kind: &str) -> Result<Vec<Value>, ApiError> {
+        self.list(&format!("/accounts/{account}/access/{kind}?per_page=1000"))
+    }
+
+    pub fn access_one(&self, account: &str, kind: &str, id: &str) -> Result<Value, ApiError> {
+        self.call("GET", &format!("/accounts/{account}/access/{kind}/{id}"), None)
+    }
+
+    /// Returns the piece as created, its id among it.
+    pub fn create_access(&self, account: &str, kind: &str, body: &Value) -> Result<Value, ApiError> {
+        self.call("POST", &format!("/accounts/{account}/access/{kind}"), Some(body))
+    }
+
+    /// Replace a piece: `body` is all of it.
+    pub fn put_access(&self, account: &str, kind: &str, id: &str, body: &Value) -> Result<Value, ApiError> {
+        self.call("PUT", &format!("/accounts/{account}/access/{kind}/{id}"), Some(body))
+    }
+
+    pub fn delete_access(&self, account: &str, kind: &str, id: &str) -> Result<(), ApiError> {
+        self.call("DELETE", &format!("/accounts/{account}/access/{kind}/{id}"), None).map(|_| ())
+    }
+
+    /// The public key of an application's short-lived certificate authority; with `make`, generated
+    /// when it has none.
+    pub fn access_ca(&self, account: &str, app: &str, make: bool) -> Result<Option<String>, ApiError> {
+        let path = format!("/accounts/{account}/access/apps/{app}/ca");
+        let key = |ca: Value| Some(text(&ca["public_key"]).trim().to_string()).filter(|key| !key.is_empty());
+        match self.call("GET", &path, None).map(key) {
+            Ok(Some(found)) => Ok(Some(found)),
+            Ok(None) | Err(ApiError::NotFound) if make => self.call("POST", &path, None).map(key),
+            Ok(None) | Err(ApiError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ looking after it
+
+/// One piece moi has at Cloudflare or for it on this machine, and how it stands.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Piece {
+    pub kind: &'static str,
+    pub name: String,
+    pub ok: bool,
+    /// `ok`, what is wrong with it, or what was done about it.
+    pub state: String,
+}
+
+/// Everything moi has at Cloudflare: `moi cloudflare status`, and what the daemon's daily look found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Report {
+    pub account: String,
+    pub pieces: Vec<Piece>,
+    /// What the token lacks of what moi does today, and of what the backups' bucket will need.
+    pub token_lacks: Vec<&'static str>,
+    pub token_lacks_later: Vec<&'static str>,
+    /// What was put right (the daemon), and what could not be.
+    pub fixed: Vec<String>,
+    pub problems: Vec<String>,
+}
+
+/// Look at every piece (`act = false`) or put moi's own right (`act = true`, the daemon's daily
+/// job): the tunnel, its connector here, and for every name its sign-in, rule and record. A piece
+/// that cannot be put right is a problem, said and never worked around.
+pub fn keep(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state::db::Db, act: bool) -> Report {
+    use pieces::{Account, Pieces, Was};
+    let mut pieces = Pieces::load(db);
+    let mut report = Report { account: pieces.account.clone(), ..Report::default() };
+    let Some(secret) = token::stored(host.as_ref(), loaded) else {
+        if pieces != Pieces::default() {
+            report
+                .problems
+                .push(format!("there is no API token (secret {}) to look at moi's pieces with", token::SECRET));
+        }
+        return report;
+    };
+    let api = Api::new(host, secret.clone());
+    if !act {
+        match token::try_it(host, &api, &secret, loaded.config.cloudflare.domain.as_deref()) {
+            Ok(trial) => (report.token_lacks, report.token_lacks_later) = (trial.lacks, trial.later),
+            Err(e) => report.problems.push(format!("the API token cannot be tried: {e}")),
+        }
+        report.problems.extend(report.token_lacks.iter().map(|p| format!("the API token lacks {p}")));
+    }
+    if pieces.account.is_empty() {
+        return report;
+    }
+    let server = loaded.config.server.name.clone();
+    let account = Account { api: &api, id: &pieces.account.clone(), server: &server };
+    let metrics = &loaded.config.cloudflare.metrics;
+    let note = |report: &mut Report, kind: &'static str, name: String, was: Result<Was, String>| {
+        let (ok, state) = match was {
+            Ok(Was::Right) => (true, "ok".to_string()),
+            Ok(Was::Missing) if act => (true, "was gone: made again".to_string()),
+            Ok(Was::Wrong(how)) if act => (true, format!("was wrong ({how}): put right")),
+            Ok(Was::Missing) => (false, "gone".to_string()),
+            Ok(Was::Wrong(how)) => (false, format!("wrong ({how})")),
+            Err(why) => (false, why),
+        };
+        match (ok, state.as_str()) {
+            (true, "ok") => {}
+            (true, _) => report.fixed.push(format!("{kind} {name} {state}")),
+            (false, _) => report.problems.push(format!("{kind} {name}: {state}")),
+        }
+        report.pieces.push(Piece { kind, name, ok, state });
+    };
+    let tunnel_name = pieces::tunnel_name(&server);
+    let tunnel = account.ensure_tunnel(&mut pieces, act);
+    note(&mut report, "tunnel", tunnel_name, tunnel);
+    pieces.save(db);
+    let Some(id) = pieces.tunnel.clone() else { return report };
+
+    // its connector on this machine: the pinned program, the secret, the service, connected
+    let connector = api
+        .tunnel_token(account.id, &id)
+        .map_err(|e| format!("the tunnel's secret cannot be read: {e}"))
+        .and_then(|secret| {
+            let todo = tunnel::todo(host.as_ref(), metrics, Some(&secret));
+            match (todo.is_empty(), act) {
+                (true, _) => match tunnel::ready(host, metrics) {
+                    Ok(n) if n > 0 => Ok(Was::Right),
+                    Ok(_) => Err("no edge connections".to_string()),
+                    Err(why) => Err(format!("metrics not answering ({why})")),
+                },
+                (false, true) => tunnel::up(host, metrics, &secret).map(|_| Was::Wrong(todo.join("; "))),
+                (false, false) => Ok(Was::Wrong(todo.join("; "))),
+            }
+        });
+    note(&mut report, "connector", format!("{} (cloudflared {})", tunnel::SERVICE, tunnel::PROGRAM.version), connector);
+
+    let with_access = pieces.routes.iter().any(|r| !r.app_kind.is_empty());
+    let mut pin = String::new();
+    if with_access {
+        let policy = account.ensure_only_me(&mut pieces, act);
+        note(
+            &mut report,
+            "policy",
+            format!("{} ({})", pieces::ONLY_ME, pieces.email.clone().unwrap_or_default()),
+            policy,
+        );
+        match account.ensure_otp(&mut pieces, act) {
+            Ok((id, was)) => {
+                pin = id;
+                note(&mut report, "sign-in", "one-time PIN".to_string(), Ok(was));
+            }
+            Err(why) => note(&mut report, "sign-in", "one-time PIN".to_string(), Err(why)),
+        }
+    }
+    let only_me = pieces.only_me.clone().unwrap_or_default();
+    for mut route in pieces.routes.clone() {
+        let name = route.hostname.clone();
+        if !route.app_kind.is_empty() {
+            let kind = route.app_kind.clone();
+            let app = account.ensure_app(&name, &kind, &mut route.app, &only_me, &pin, act);
+            note(&mut report, "application", pieces::app_name(&name), app);
+        }
+        let rule = account
+            .put_rule(host.as_ref(), &id, &name, &route.service, act)
+            .map(|missing| if missing { Was::Missing } else { Was::Right });
+        note(&mut report, "rule", format!("{name} → {}", route.service), rule);
+        let record = account.ensure_record(&mut route, &id, act);
+        note(&mut report, "record", format!("CNAME {name}"), record);
+        *pieces.route_mut(&name) = route;
+    }
+    pieces.save(db);
+    report
+}
+
+pub fn render(report: &Report) -> String {
+    if report.account.is_empty() && report.problems.is_empty() {
+        return "moi has nothing at Cloudflare (`moi ssh up` makes this server's tunnel)\n".to_string();
+    }
+    let mut out = format!("Cloudflare account {}\n", report.account);
+    for piece in &report.pieces {
+        out.push_str(&format!(
+            "  {} {:<12} {}{}\n",
+            if piece.ok { "✓" } else { "✗" },
+            piece.kind,
+            piece.name,
+            if piece.state == "ok" { String::new() } else { format!(": {}", piece.state) }
+        ));
+    }
+    for lack in &report.token_lacks {
+        out.push_str(&format!("  ✗ the API token lacks {lack}\n"));
+    }
+    for lack in &report.token_lacks_later {
+        out.push_str(&format!("  · the API token will need {lack} (the backups' bucket)\n"));
+    }
+    if report.token_lacks.is_empty() && !report.account.is_empty() {
+        out.push_str("  ✓ the API token may do what moi needs\n");
+    }
+    out
+}

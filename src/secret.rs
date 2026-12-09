@@ -318,8 +318,7 @@ pub fn try_kuma_login(host: &Arc<dyn Host>, paths: &Paths, name: &str) -> Result
 pub fn howto(key: &str) -> Option<String> {
     const R2_KEYS: &str = "Cloudflare dashboard → R2 Object Storage → Manage API tokens (API → Manage API tokens) → Create API token, with Permissions: Object Read & Write, Specify bucket(s): only the bucket this is for. It shows the Access Key ID and the Secret Access Key once.";
     let text = match key {
-        "ssh.api_token" => crate::ssh::TOKEN_HOWTO.trim_end().to_string(),
-        "ssh.tunnel_token" => crate::ssh::TUNNEL_HOWTO.to_string(),
+        "cloudflare.api_token" => crate::cloudflare::token::howto("this server").trim_end().to_string(),
         "monitors.kuma.username" | "monitors.kuma.password" => {
             "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.".to_string()
         }
@@ -354,8 +353,8 @@ pub fn question(host: &dyn Host, paths: &Paths, name: &str, line: &str) -> Strin
     let mut keys: Vec<String> = references(host, paths)
         .map(|refs| refs.into_iter().filter(|r| r.name == name).map(|r| r.key).collect())
         .unwrap_or_default();
-    if keys.is_empty() && name == crate::ssh::API_TOKEN_SECRET {
-        keys.push("ssh.api_token".to_string());
+    if keys.is_empty() && name == crate::cloudflare::token::SECRET {
+        keys.push("cloudflare.api_token".to_string());
     }
     let mut said: Vec<String> = Vec::new();
     for text in keys.iter().filter_map(|k| howto(k)) {

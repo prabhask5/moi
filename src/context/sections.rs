@@ -874,31 +874,19 @@ fn ssh_access(doc: &mut Doc<'_>) {
     let (Some(hostname), Some(alias)) = (access["hostname"].as_str(), access["alias"].as_str()) else { return };
     doc.heading(3, "SSH access");
     let user = access["user"].as_str().unwrap_or("root");
-    let via = if access["provider"] == "none" {
-        format!("`{hostname}` (reachable as it is; moi set up nothing in the path)")
-    } else {
-        format!(
-            "`{hostname}`: a Cloudflare Tunnel whose connector runs on the host as `cloudflared.service` and hands connections to sshd on port 22 — independent of Docker and the reverse proxy"
-        )
-    };
+    let tunnel = access["tunnel"]["name"].as_str().unwrap_or("this server's Cloudflare Tunnel");
     doc.line(format!(
-        "- **This server:** `ssh {alias}` (user `{user}`) from a computer set up with `moi ssh connect`, via {via}."
+        "- **This server:** `ssh {alias}` (user `{user}`) from a computer set up with `moi ssh connect`, via `{hostname}`: the Cloudflare Tunnel `{tunnel}`, whose connector runs on the host as `moi-tunnel.service` and hands connections to sshd on port 22 — independent of Docker and the reverse proxy."
     ));
-    if let Some(rules) = access["ingress"].as_array().filter(|r| !r.is_empty()) {
-        let list: Vec<String> = rules
-            .iter()
-            .map(|r| match r["hostname"].as_str() {
-                Some(name) => format!("`{name}` → `{}`", r["service"].as_str().unwrap_or_default()),
-                None => format!("everything else → `{}`", r["service"].as_str().unwrap_or_default()),
-            })
-            .collect();
+    if let Some(service) = access["route"]["service"].as_str() {
+        let access_app = if access["route"]["access_application"].is_string() {
+            ", behind a Cloudflare Access application (one address signs in, by one-time PIN)"
+        } else {
+            ""
+        };
         doc.line(format!(
-            "- **Tunnel ingress** (in this order): {}. moi owns only the rule of `{hostname}`.",
-            list.join("; ")
+            "- **At Cloudflare** (made and kept by moi; `moi cloudflare status`): the tunnel's rule `{hostname}` → `{service}`, a proxied CNAME to the tunnel{access_app}."
         ));
-    }
-    if let Some(dns) = access["dns"].as_str() {
-        doc.line(format!("- **DNS:** {dns}."));
     }
     let sshd = &access["sshd"];
     if sshd.is_object() {
@@ -951,7 +939,7 @@ fn ssh_access(doc: &mut Doc<'_>) {
         };
         doc.line(format!("- **Rescue for the VM `{instance}`** (when it cannot be reached on its own path): `ssh {alias}`, then `sudo incus exec {instance} -- {inside}`."));
     }
-    doc.line("- Changing this path through itself is safe only with `moi ssh up` / `moi ssh down` (they arm a rollback and want `moi ssh confirm` from a new connection). Do not stop `cloudflared.service` or edit the tunnel's rule for this name by hand over SSH.");
+    doc.line("- Changing this path through itself is safe only with `moi ssh up` / `moi ssh down` (they arm a rollback and want `moi ssh confirm` from a new connection). Do not stop `moi-tunnel.service` or edit the tunnel's rule for this name by hand over SSH.");
 }
 
 pub(super) fn backups(doc: &mut Doc<'_>) {

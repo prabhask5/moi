@@ -39,7 +39,7 @@ const NO_TOKEN_YET: &str = "there is no Cloudflare API token yet";
 fn dns_question(why: &str) -> String {
     format!(
         "moi can make the DNS record devbox.example.com and keep it on this server's address, with a Cloudflare API token: {why}.\n{}(Changing the permissions of a token you have works too: then type the same one.)\nCloudflare API token (not shown as you type; Enter to keep the record yourself): ",
-        cestmoi::ssh::TOKEN_HOWTO
+        cestmoi::cloudflare::token::howto("cestmoi")
     )
 }
 
@@ -1576,7 +1576,7 @@ impl Server {
 
     /// One run of the daemon's `devbox:dns` job.
     fn dns_job(&self) -> Result<String, String> {
-        let api = cestmoi::ssh::cloudflare::Api::new(
+        let api = cestmoi::cloudflare::Api::new(
             &self.host,
             cestmoi::config::Secret::new(cloudflare::API_TOKEN.to_string()),
         );

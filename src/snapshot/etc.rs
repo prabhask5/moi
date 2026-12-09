@@ -14,7 +14,12 @@ const GENERATED: [&str; 3] = ["/etc/ld.so.cache", "/etc/adjtime", "/etc/.pwd.loc
 /// a public ntfy server, and the GitHub token `devbox up` asked for (ARCHITECTURE.md § devbox
 /// (Snapshot)). The `devbox` collector records that the secrets file exists and who may read it;
 /// their content is in the encrypted backup only.
-const NEVER: [&str; 3] = ["/etc/devbox/secrets.toml", "/etc/devbox/ntfy.toml", "/etc/devbox/github-token"];
+const NEVER: [&str; 4] = [
+    "/etc/devbox/secrets.toml",
+    "/etc/devbox/ntfy.toml",
+    "/etc/devbox/github-token",
+    crate::cloudflare::tunnel::TOKEN_FILE,
+];
 
 impl Collector for Etc {
     fn name(&self) -> &'static str {

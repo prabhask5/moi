@@ -150,13 +150,6 @@ pub fn gather(host: &dyn Host, config: &Config, docker: &Docker, state: &StateDi
             facts.local_docker_hosts.insert(h.id);
         }
     }
-    // the connector container `moi ssh up` stopped: what replaces it is the ssh check's monitor
-    let replacement = config.ssh.monitor.clone().unwrap_or_else(|| crate::config::SSH_MONITOR.to_string());
-    for (_, record) in crate::ssh::apply::active(host, state) {
-        for retired in &record.retired {
-            facts.retired.insert(retired.name.clone(), replacement.clone());
-        }
-    }
     facts
 }
 

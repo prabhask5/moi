@@ -77,6 +77,8 @@ pub enum Work {
     SelfTest(&'static str),
     /// Keep devbox's SSH host record on the public address, with this Cloudflare API token.
     DevboxDns(crate::config::Secret),
+    /// The daily look at what moi has at Cloudflare; what is moi's own is put right.
+    Cloudflare(Paths),
 }
 
 impl std::fmt::Debug for Work {
@@ -93,6 +95,7 @@ impl std::fmt::Debug for Work {
             Work::Firewall => f.write_str("Firewall"),
             Work::SelfTest(kind) => write!(f, "SelfTest({kind})"),
             Work::DevboxDns(_) => f.write_str("DevboxDns"),
+            Work::Cloudflare(_) => f.write_str("Cloudflare"),
         }
     }
 }
@@ -167,6 +170,7 @@ impl Work {
             // starting a test takes a moment per disk; the disk tests on its own
             Work::SelfTest(_) => minutes(10),
             Work::DevboxDns(_) => minutes(2),
+            Work::Cloudflare(_) => minutes(10),
             Work::Backup | Work::Drill => None,
         }
     }
@@ -290,10 +294,9 @@ impl Daemon {
         // devbox's SSH host record, where moi keeps one (the job finds out quickly when it does not)
         if crate::devbox::enabled(core.host.as_ref(), &core.config)
             && core.config.devbox.dns != crate::config::DevboxDns::Off
-            && let Some(token) =
-                core.config.ssh.api_token.clone().or_else(|| {
-                    crate::config::secret_named(core.host.as_ref(), &self.paths, crate::ssh::API_TOKEN_SECRET)
-                })
+            && let Some(token) = core.config.cloudflare.api_token.clone().or_else(|| {
+                crate::config::secret_named(core.host.as_ref(), &self.paths, crate::cloudflare::token::SECRET)
+            })
         {
             self.jobs.push(Job {
                 name: "devbox:dns".to_string(),
@@ -302,6 +305,18 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::DevboxDns(token),
+            });
+        }
+        // what moi has at Cloudflare, looked at once a day and put right (the job ends at once on a
+        // server that has nothing there)
+        if core.config.ssh.enabled || core.config.cloudflare.api_token.is_some() {
+            self.jobs.push(Job {
+                name: "cloudflare".to_string(),
+                schedule: Schedule::Every(Duration::from_secs(86_400)),
+                next: self.started,
+                running: false,
+                last: None,
+                work: Work::Cloudflare(self.paths.clone()),
             });
         }
         // on demand: the snapshot after a change, and the heal rules that fire on events

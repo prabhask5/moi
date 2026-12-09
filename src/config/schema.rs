@@ -35,6 +35,7 @@ pub struct Config {
     pub firewall: Firewall,
     pub backup: Backup,
     pub restore: Restore,
+    pub cloudflare: Cloudflare,
     pub ssh: Ssh,
     pub devbox: Devbox,
     pub monitors: Monitors,
@@ -57,6 +58,7 @@ impl Config {
             firewall: Firewall::read(root.table(cx, "firewall"), cx),
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
+            cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
             ssh: Ssh::read(root.table(cx, "ssh"), cx, &mut used),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             monitors,
@@ -1236,91 +1238,80 @@ impl Devbox {
     }
 }
 
-/// How the server is reached from outside (ARCHITECTURE.md § SSH).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SshProvider {
-    /// A Cloudflare Tunnel connector on the host.
-    Cloudflare,
-    /// The server is reachable already: only checks, records and the client command.
-    None,
+/// The Cloudflare account this server uses (ARCHITECTURE.md § Cloudflare): written by the first
+/// command that needs the token.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Cloudflare {
+    /// The zone moi's names are in: `ssh.<domain>` is where `moi ssh up` goes without a name.
+    pub domain: Option<String>,
+    pub api_token: Option<Secret>,
+    /// Where the tunnel connector's metrics listen.
+    pub metrics: String,
+}
+
+pub const TUNNEL_METRICS: &str = "127.0.0.1:20241";
+
+fn host_name(s: &str) -> Result<(), String> {
+    let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if s.contains('.') && s.split('.').all(label) {
+        Ok(())
+    } else {
+        Err("must be a name like example.com (no scheme, no path)".to_string())
+    }
+}
+
+impl Cloudflare {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let this = Self {
+            domain: t.checked(cx, "domain", host_name),
+            api_token: t.secret(cx, "api_token", true),
+            metrics: t
+                .checked(cx, "metrics", |s| match s.rsplit_once(':') {
+                    Some((host, port)) if !host.is_empty() && port.parse::<u16>().is_ok() => Ok(()),
+                    _ => Err("must be address:port, like 127.0.0.1:20241".to_string()),
+                })
+                .unwrap_or_else(|| TUNNEL_METRICS.to_string()),
+        };
+        t.finish(cx);
+        this
+    }
 }
 
 /// SSH from anywhere (ARCHITECTURE.md § SSH): on when the section is present; written by `moi ssh up`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Ssh {
     pub enabled: bool,
-    pub provider: SshProvider,
     /// The public name the tunnel answers SSH on.
     pub hostname: Option<String>,
     /// What `ssh <alias>` is on a computer; default `server.name`.
     pub alias: Option<String>,
     /// The login the printed command uses.
     pub user: Option<String>,
-    pub api_token: Option<Secret>,
-    pub tunnel_token: Option<Secret>,
-    /// Where cloudflared's metrics listen (moi's drop-in adds it).
-    pub metrics: String,
     /// Push monitor of the `ssh` check; `None` for none.
     pub monitor: Option<String>,
     /// `moi ssh up` turns sshd's password logins off once a key may log in.
     pub keys_only: bool,
-    /// `moi ssh up` turns on the terminal in a browser where Cloudflare Access is in front of the name.
+    /// The Access application in front of the name opens a terminal in the browser.
     pub browser: bool,
 }
 
-pub const SSH_METRICS: &str = "127.0.0.1:20241";
 pub const SSH_MONITOR: &str = "SSH tunnel";
 
 impl Ssh {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, used: &mut MonitorNames) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
-        let provider = match t.string(cx, "provider") {
-            None => SshProvider::Cloudflare,
-            Some(s) if s.value == "cloudflare" => SshProvider::Cloudflare,
-            Some(s) if s.value == "none" => SshProvider::None,
-            Some(s) => {
-                cx.err(&s.span, &t.key("provider"), "must be \"cloudflare\" or \"none\"");
-                SshProvider::Cloudflare
-            }
-        };
-        let hostname = t.checked(cx, "hostname", |s| {
-            let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-            if s.contains('.') && s.split('.').all(label) {
-                Ok(())
-            } else {
-                Err("must be a host name like ssh.example.com (no scheme, no path)".to_string())
-            }
-        });
+        let hostname = t.checked(cx, "hostname", host_name);
         // a name that is written down is checked like every other monitor; the default is not a claim
         let monitor = if t.has("monitor") {
             used.read(&mut t, cx, "monitor").filter(|m| !m.is_empty())
         } else {
             enabled.then(|| SSH_MONITOR.to_string())
         };
-        // written by `moi ssh up` before 0.2, when the computer's client was devbox's; read so that
-        // such a file still loads
-        if let Some(old) = t.string(cx, "client_release") {
-            cx.warn(
-                &old.span,
-                &t.key("client_release"),
-                "no longer used: computers connect with Cloudflare's cloudflared (`moi ssh connect`); delete this line",
-            );
-        }
         let this = Self {
             enabled,
-            provider,
             hostname,
             alias: t.string_opt(cx, "alias"),
             user: t.string_opt(cx, "user"),
-            api_token: t.secret(cx, "api_token", true),
-            tunnel_token: t.secret(cx, "tunnel_token", true),
-            metrics: t
-                .checked(cx, "metrics", |s| match s.rsplit_once(':') {
-                    Some((host, port)) if !host.is_empty() && port.parse::<u16>().is_ok() => Ok(()),
-                    _ => Err("must be address:port, like 127.0.0.1:20241".to_string()),
-                })
-                .unwrap_or_else(|| SSH_METRICS.to_string()),
             monitor,
             keys_only: t.bool_or(cx, "keys_only", true),
             browser: t.bool_or(cx, "browser", true),

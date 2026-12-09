@@ -219,17 +219,48 @@ impl Client {
         body: Option<&[u8]>,
     ) -> io::Result<Response> {
         let url = Url::parse(url).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-        let mut conn = self.host.connect_tcp(&url.host, url.port, self.timeout)?;
-        conn.set_timeout(Some(self.timeout))?;
-        if url.https {
-            conn = self.secure(conn, &url.host)?;
-        }
         let authority = url.authority();
         let host = site.unwrap_or(&authority);
         let request = http1::Request { method, target: &url.target, host, headers, body, upgrade: false };
-        let response = http1::request(conn, &request)?;
+        let response = http1::request(self.open(&url)?, &request)?;
         let (status, headers) = (response.status, response.headers.clone());
         Ok(Response { status, headers, body: response.bytes()? })
+    }
+
+    fn open(&self, url: &Url) -> io::Result<Box<dyn Conn>> {
+        let mut conn = self.host.connect_tcp(&url.host, url.port, self.timeout)?;
+        conn.set_timeout(Some(self.timeout))?;
+        if url.https { self.secure(conn, &url.host) } else { Ok(conn) }
+    }
+
+    /// GET a file into `sink` as it arrives, never whole in memory, following redirects (a release
+    /// file is served from another host than the one that names it). Returns the status; only the
+    /// body of a 2xx is written.
+    pub fn download(&self, url: &str, sink: &mut dyn Write) -> io::Result<u16> {
+        let mut at = url.to_string();
+        for _ in 0..5 {
+            let url = Url::parse(&at).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+            let authority = url.authority();
+            let request = http1::Request {
+                method: "GET",
+                target: &url.target,
+                host: &authority,
+                headers: &[],
+                body: None,
+                upgrade: false,
+            };
+            let response = http1::request(self.open(&url)?, &request)?;
+            let next = response.headers.iter().find(|(name, _)| name == "location").map(|(_, to)| to.clone());
+            match (response.status, next) {
+                (300..=399, Some(next)) if next.starts_with("https://") => at = next,
+                (status @ 200..=299, _) => {
+                    io::copy(&mut response.into_body(), sink)?;
+                    return Ok(status);
+                }
+                (status, _) => return Ok(status),
+            }
+        }
+        Err(io::Error::other("redirected more than five times"))
     }
 }
 
