@@ -209,7 +209,8 @@ impl FixtureHost {
             own: super::label::Own::default(),
             state: Mutex::new(State {
                 now,
-                env: BTreeMap::new(),
+                // root's, as a shell and most services have it; a test takes it away with `set_env("HOME", "")`
+                env: BTreeMap::from([("HOME".to_string(), "/root".to_string())]),
                 commands: BTreeMap::new(),
                 ran: Vec::new(),
                 journal: Vec::new(),
@@ -355,6 +356,12 @@ impl FixtureHost {
     /// Can a command's output in memory (wins over the fixture's `commands/` directory).
     pub fn add_command(&self, line: &str, status: i32, stdout: &str) {
         let out = CmdOutput { status, stdout: stdout.as_bytes().to_vec(), ..CmdOutput::default() };
+        self.state().commands.insert(line.to_string(), out);
+    }
+
+    /// Can a command that fails, with what it says on stderr.
+    pub fn add_command_failing(&self, line: &str, status: i32, stderr: &str) {
+        let out = CmdOutput { status, stderr: stderr.as_bytes().to_vec(), ..CmdOutput::default() };
         self.state().commands.insert(line.to_string(), out);
     }
 
