@@ -191,6 +191,34 @@ fn a_virtual_machine_that_is_asleep_is_not_a_missing_mount() {
 }
 
 #[test]
+fn a_service_that_only_the_bus_starts_is_not_missing_when_it_is_idle() {
+    let s = Server::healthy("verify-on-demand");
+    s.fixture.add_command(
+        "systemctl list-units --type=service --state=running --no-legend --no-pager --plain",
+        0,
+        "docker.service loaded active running Docker\n",
+    );
+    let show = "systemctl show -p Id -p LoadState -p WantedBy -p RequiredBy chrony.service cron.service traefik-homelab.service";
+    let answer = |cron: &str| {
+        let boot = "LoadState=loaded\nWantedBy=multi-user.target\nRequiredBy=\n";
+        format!("Id=chrony.service\n{boot}\nId=cron.service\n{cron}\nId=traefik-homelab.service\n{boot}")
+    };
+    // boot starts it: it is missing
+    s.fixture.add_command(show, 0, &answer("LoadState=loaded\nWantedBy=multi-user.target\nRequiredBy=\n"));
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✗ services running: cron.service\n"), "{out}");
+    // its package is not there: it is missing
+    s.fixture.add_command(show, 0, &answer("LoadState=not-found\nWantedBy=\nRequiredBy=\n"));
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✗ services running: cron.service\n"), "{out}");
+    // enabled under the name the bus calls it by, and nothing else starts it: idle, not missing
+    s.fixture.add_command(show, 0, &answer("LoadState=loaded\nWantedBy=\nRequiredBy=\n"));
+    let (_, out) = s.moi(&["verify"]);
+    assert!(!out.contains("services running: cron.service"), "{out}");
+    assert!(out.contains("✗ services running: chrony.service\n"), "{out}");
+}
+
+#[test]
 fn each_thing_that_is_missing_is_named_with_what_to_do() {
     let s = Server::healthy("verify-missing");
     s.stop_container("jellyfin");

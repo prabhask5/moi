@@ -275,6 +275,27 @@ fn tool(host: &dyn Host, program: &str, args: &[&str]) -> Option<String> {
         .map(|out| out.stdout_str().into_owned())
 }
 
+/// Which of these units systemd knows and no other unit starts: enabled only under another name, the
+/// one the bus starts it by (NetworkManager-dispatcher), so it runs when called and stops when idle.
+/// A unit that is not there, is masked, or that systemd says nothing about is not among them.
+fn started_on_demand(host: &dyn Host, units: &[String]) -> BTreeSet<String> {
+    if units.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut args = vec!["show", "-p", "Id", "-p", "LoadState", "-p", "WantedBy", "-p", "RequiredBy"];
+    args.extend(units.iter().map(String::as_str));
+    let shown = tool(host, "systemctl", &args).unwrap_or_default();
+    shown
+        .split("\n\n")
+        .filter_map(|block| {
+            let value = |key: &str| block.lines().find_map(|l| l.strip_prefix(key)).map(str::trim);
+            let nothing_starts_it = value("WantedBy=") == Some("") && value("RequiredBy=") == Some("");
+            (value("LoadState=") == Some("loaded") && nothing_starts_it).then(|| value("Id=").map(str::to_string))?
+        })
+        .filter(|id| units.contains(id))
+        .collect()
+}
+
 /// Compare the machine with the expectations and with what the configuration promises.
 pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: &Db) -> Result<Vec<Item>, Error> {
     let h = host.as_ref();
@@ -385,7 +406,9 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
             now.contains(unit)
                 || crate::system::Service::of(unit).is_some_and(|s| s.units().iter().any(|name| now.contains(name)))
         };
-        let missing = expect.units.iter().filter(|u| !runs(u.as_str())).cloned().collect();
+        let mut missing: Vec<String> = expect.units.iter().filter(|u| !runs(u.as_str())).cloned().collect();
+        let on_demand = started_on_demand(h, &missing);
+        missing.retain(|unit| !on_demand.contains(unit));
         items.extend(all_present(
             "services running",
             expect.units.len(),
