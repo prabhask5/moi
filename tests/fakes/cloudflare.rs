@@ -387,7 +387,9 @@ impl FakeCloudflare {
                 if record["type"].is_null() || record["name"].is_null() {
                     return invalid();
                 }
-                if state.records.iter().any(|r| r["name"] == record["name"]) {
+                // text records stand beside each other and beside anything else
+                let text = |r: &Value| r["type"] == "TXT";
+                if !text(&record) && state.records.iter().any(|r| r["name"] == record["name"] && !text(r)) {
                     return error(400, 81053, "An A, AAAA, or CNAME record with that host already exists.");
                 }
                 record["id"] = json!(state.id("record"));

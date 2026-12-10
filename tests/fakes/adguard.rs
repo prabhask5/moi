@@ -40,6 +40,8 @@ pub struct State {
     pub dhcp: Value,
     /// `/control/dhcp/find_active_dhcp`'s `v4.other_server`; `Null` answers 500.
     pub other_dhcp: Value,
+    /// It reaches its own DNS servers: a name without a rewrite gets an address (else NXDOMAIN).
+    pub upstream: bool,
     /// The addresses that asked it something, as `/control/stats` lists them.
     pub clients: Vec<String>,
     /// `METHOD /path`, in order.
@@ -85,6 +87,7 @@ impl FakeAdGuard {
                 "leases": [], "static_leases": [],
             }),
             other_dhcp: json!({ "found": "no" }),
+            upstream: false,
             clients: Vec::new(),
             requests: Vec::new(),
             next_session: 1,
@@ -302,7 +305,12 @@ impl FakeAdGuard {
             record.extend_from_slice(&data);
             records.push(record);
         }
-        let code = if matching.is_empty() { 3 } else { 0 };
+        if matching.is_empty() && state.upstream && kind == 1 {
+            let mut record = vec![0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 10, 0, 4];
+            record.extend_from_slice(&[192, 0, 2, 1]);
+            records.push(record);
+        }
+        let code = if matching.is_empty() && !state.upstream { 3 } else { 0 };
         let mut message = vec![query[0], query[1], 0x81, 0x80 | code, 0, 1];
         message.extend_from_slice(&u16::try_from(records.len()).unwrap().to_be_bytes());
         message.extend_from_slice(&[0, 0, 0, 0]);

@@ -373,12 +373,17 @@ fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: i64) -> Result
     let file = |ending: &str| made.join(format!("{}.{ending}", names[0]));
     let chain = host.read_to_string(&file("crt"));
     let key = host.read_to_string(&file("key"));
-    let (Ok(chain), Ok(key)) = (chain, key) else {
+    let refused = || {
         let said = out.stderr_str().trim().to_string();
         let said = if said.is_empty() { out.stdout_str().trim().to_string() } else { said };
         let last: Vec<&str> = said.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect();
-        return Err(format!("Let's Encrypt gave no certificate for {}: {}", names.join(", "), last.join(" | ")));
+        format!("Let's Encrypt gave no certificate for {}: {}", names.join(", "), last.join(" | "))
     };
+    // a run that failed gave nothing, whatever an earlier one left in its place
+    if out.status != 0 {
+        return Err(refused());
+    }
+    let (Ok(chain), Ok(key)) = (chain, key) else { return Err(refused()) };
     let (_, not_after, covered) =
         read(&chain).ok_or_else(|| format!("{} is not a certificate moi can read", file("crt").display()))?;
     if let Some(missing) = names.iter().find(|name| !covered.contains(name)) {
