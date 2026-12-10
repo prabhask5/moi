@@ -2,7 +2,8 @@
 //! that moi runs as a service, in one version that is written into moi's source together with its
 //! checksum. It lives in moi's own directory, one directory per version, so a new version is
 //! installed beside the old one and the old one is still there to go back to. The program's own
-//! updates are off: a new version comes with a new moi.
+//! updates are off: a new version comes with a new moi. A release that comes as an archive
+//! (Beszel's agent) is checked as the archive it is, and only the program is taken out of it.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,9 @@ pub struct Pinned {
     pub url: &'static str,
     /// For each CPU, as `uname -m` names it: what the release calls it, and the file's SHA-256.
     pub builds: &'static [(&'static str, &'static str, &'static str)],
+    /// `Some`: the release file is a gzipped tar archive, and the program is the member of this
+    /// name. The checksum is the archive's, and nothing else of the archive is kept.
+    pub member: Option<&'static str>,
 }
 
 /// Writes through, and hashes what passes.
@@ -40,6 +44,21 @@ impl<W: Write> Write for Hashing<W> {
     fn flush(&mut self) -> std::io::Result<()> {
         self.0.flush()
     }
+}
+
+/// Write the member `name` of a gzipped tar archive into `out`.
+fn unpack(archive: &[u8], name: &str, out: &mut dyn Write) -> Result<(), String> {
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
+    for entry in tar.entries().map_err(|e| e.to_string())? {
+        let mut entry = entry.map_err(|e| e.to_string())?;
+        let is_it = entry
+            .path()
+            .is_ok_and(|path| path.as_ref() == Path::new(name) || path.as_ref() == Path::new(".").join(name));
+        if is_it && entry.header().entry_type().is_file() {
+            return std::io::copy(&mut entry, out).map(|_| ()).map_err(|e| e.to_string());
+        }
+    }
+    Err("the archive has no such file".to_string())
 }
 
 impl Pinned {
@@ -106,21 +125,45 @@ impl Pinned {
         };
         host.create_dir_all(&self.dir(), 0o755)
             .map_err(|e| fail(format!("cannot create {}: {e}", self.dir().display())))?;
-        let file = host.create(&path, 0o600).map_err(|e| fail(format!("cannot write {}: {e}", path.display())))?;
-        let mut sink = Hashing(file, Sha256::new());
-        let status = Client::new(Arc::clone(host))
-            .with_timeout(Duration::from_secs(60))
-            .download(&url, &mut sink)
-            .and_then(|status| sink.flush().map(|()| status))
-            .map_err(|e| fail(format!("{url} cannot be downloaded: {e}")))?;
-        if !(200..300).contains(&status) {
-            return Err(fail(format!("{url} answered HTTP {status}")));
-        }
-        let have: String = sink.1.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if have != *sum {
-            return Err(fail(format!(
+        let wrong = |have: &str| {
+            format!(
                 "the file at {url} is not the one moi knows (sha256 {have}, expected {sum}); nothing of it was kept"
-            )));
+            )
+        };
+        let client = Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(60));
+        let fetch = |sink: &mut dyn Write| -> Result<(), String> {
+            let status = client
+                .download(&url, sink)
+                .and_then(|status| sink.flush().map(|()| status))
+                .map_err(|e| format!("{url} cannot be downloaded: {e}"))?;
+            if (200..300).contains(&status) { Ok(()) } else { Err(format!("{url} answered HTTP {status}")) }
+        };
+        let hex = |hash: Sha256| -> String { hash.finalize().iter().map(|b| format!("{b:02x}")).collect() };
+        let create = || host.create(&path, 0o600).map_err(|e| fail(format!("cannot write {}: {e}", path.display())));
+        match self.member {
+            None => {
+                let mut sink = Hashing(create()?, Sha256::new());
+                fetch(&mut sink).map_err(&fail)?;
+                let have = hex(sink.1);
+                if have != *sum {
+                    return Err(fail(wrong(&have)));
+                }
+            }
+            // an archive is a few megabytes: it is held in memory until its checksum is known, and
+            // nothing of one that fails it reaches the disk
+            Some(member) => {
+                let mut sink = Hashing(Vec::new(), Sha256::new());
+                fetch(&mut sink).map_err(&fail)?;
+                let Hashing(archive, hash) = sink;
+                let have = hex(hash);
+                if have != *sum {
+                    return Err(fail(wrong(&have)));
+                }
+                let mut file = create()?;
+                unpack(&archive, member, &mut file)
+                    .and_then(|()| file.flush().map_err(|e| e.to_string()))
+                    .map_err(|why| fail(format!("{member} could not be taken out of the archive at {url}: {why}")))?;
+            }
         }
         host.set_mode(&path, 0o755).map_err(|e| fail(format!("cannot make {} runnable: {e}", path.display())))?;
         // a program, not a library, whatever SELinux makes of the directory it is in
