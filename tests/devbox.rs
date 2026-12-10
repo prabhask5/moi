@@ -836,8 +836,13 @@ fn no_metrics_reaches_devbox_and_the_agent_and_its_key_go() {
 
 /// A gateway that listens where `devbox.toml` says and reports `problems` as its health.
 fn gateway_says(s: &Server, problems: &[&str]) {
+    gateway_says_of(s, "running", problems);
+}
+
+/// The same, for a VM that is `running` or `stopped`.
+fn gateway_says_of(s: &Server, vm: &str, problems: &[&str]) {
     let status = if problems.is_empty() { "ok" } else { "problem" };
-    let body = serde_json::json!({ "v": 1, "status": status, "problems": problems, "vm": "running", "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
+    let body = serde_json::json!({ "v": 1, "status": status, "problems": problems, "vm": vm, "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
     s.fixture.set_http_at(
         "172.19.0.1:8080",
         Arc::new(move |_, request| {
@@ -860,7 +865,12 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     let db = state.open_db(s.host.as_ref()).unwrap();
     let loaded =
         cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
-    let look = || screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    // the screen reads the gateway's answer for a minute (ARCHITECTURE.md § The whole): each look here
+    // comes a minute after the last
+    let look = || {
+        s.fixture.advance(std::time::Duration::from_secs(61));
+        screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker)
+    };
     let line = |facts: &screen::Facts| {
         let devbox = facts.services.iter().find(|service| service.name == "devbox").unwrap();
         (devbox.state, devbox.says.clone())
@@ -895,7 +905,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
 
     // asleep it is said too (the gateway looks at the pool without the VM), next to any other problem
     s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
-    gateway_says(&s, &["the VM's sshd does not answer", POOL]);
+    gateway_says_of(&s, "stopped", &["the VM's sshd does not answer", POOL]);
     let facts = look();
     assert_eq!(line(&facts), (State::Bad, "asleep, 2 problems".to_string()));
     assert!(facts.problems.iter().any(|p| p.what == format!("devbox: {POOL}")), "{:?}", facts.problems);

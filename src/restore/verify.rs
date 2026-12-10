@@ -645,12 +645,12 @@ fn pieces(host: &dyn Host) -> Vec<Item> {
         .map(|service| bad(format!("{}: {}", service.name, service.says), "`moi` shows it with the command that helps"))
         .collect();
     // what is wrong at Cloudflare, with the certificate, the router's port or devbox; a check's own
-    // problem is its line above
+    // problem is its line above, and what this system lacks (`moi doctor`) is not the rebuild's
     failing.extend(
         facts
             .problems
             .iter()
-            .filter(|problem| !problem.command.starts_with("moi check"))
+            .filter(|problem| !problem.command.starts_with("moi check") && problem.command != "moi doctor")
             .map(|problem| bad(problem.what.clone(), problem.command.clone())),
     );
     if failing.is_empty() {

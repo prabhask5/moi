@@ -49,17 +49,23 @@ pub fn host_config(host: &dyn Host, config: &Config) -> Option<toml::Table> {
     host.read_to_string(Path::new(CONFIG)).ok()?.parse().ok()
 }
 
-/// Whether devbox's VM is awake, from the gateway's answer kept in `moi.db` ([`health_kept`]): `None`
-/// without devbox, `Some(None)` when the gateway does not say. The screen reads this, so it asks
-/// neither Incus nor the gateway a second time (ARCHITECTURE.md § The whole).
+/// Whether devbox's VM is awake, from the gateway's answer kept in `moi.db` ([`health_kept`]); only
+/// where that answer does not say (no answer, or a gateway that does not tell), Incus is asked, which
+/// never wakes the VM (ARCHITECTURE.md § The whole). `None` without devbox, `Some(None)` when neither says.
 pub fn awake(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<Option<bool>> {
-    host_config(host.as_ref(), config)?;
-    let health = health_kept(host, config, db);
-    Some(health.and_then(|h| match h["vm"].as_str()? {
+    let found = host_config(host.as_ref(), config)?;
+    let said = health_kept(host, config, db).and_then(|h| match h["vm"].as_str()? {
         "running" => Some(true),
         "stopped" => Some(false),
         _ => None,
-    }))
+    });
+    if said.is_some() {
+        return Some(said);
+    }
+    let name = found.get("instance").and_then(toml::Value::as_str).unwrap_or("devbox");
+    let paths = Paths::default();
+    let found = devbox_core::incus::Incus::new(&DevboxHost(host.as_ref()), &paths.incus_socket).instance(name);
+    Some(found.ok().flatten().map(|instance| instance.status == "Running"))
 }
 
 /// Where devbox's gateway says how it is: asleep counts as healthy there.
