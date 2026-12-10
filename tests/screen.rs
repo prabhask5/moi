@@ -343,6 +343,13 @@ fn the_daemon_keeps_the_screen_current_and_anyone_can_look() {
         ("resources: swap 90% used (memory pressure)", Some(before + 10))
     );
     assert!(facts.lately.iter().any(|e| e.what == "backup finished in 6m 00s"), "{:?}", facts.lately);
+    // a job that failed: the command shown runs it again, and so says why
+    db.conn()
+        .execute("INSERT INTO schedule_runs (job, last_run, last_status) VALUES ('snapshot', ?1, 'failed')", [before])
+        .unwrap();
+    let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    let failed = facts.problems.iter().find(|p| p.what == "the last snapshot failed").unwrap();
+    assert_eq!((failed.command.as_str(), failed.since), ("moi snapshot", Some(before)));
 
     // the next recorded run is fine again: the problem is gone, and that it was there is not forgotten
     s.fixture.advance(Duration::from_secs(240));

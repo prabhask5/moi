@@ -618,7 +618,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     // the house: its DNS server, the certificate for the names answered at home, devbox's port
     let house = crate::house::kept(db);
     if let Some(dns) = house.dns.as_ref().filter(|dns| house.in_use && !dns.ok) {
-        out.push(Problem { what: dns.said.clone(), since: Some(dns.since), command: "moi status".to_string() });
+        out.push(Problem { what: dns.said.clone(), since: Some(dns.since), command: "moi init adguard".to_string() });
     }
     let certificate = crate::certificate::kept(db);
     if let Some(days) = certificate.days_left(now).filter(|days| *days <= crate::certificate::PROBLEM_DAYS) {
@@ -640,17 +640,18 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     if let Some((why, since)) = crate::devbox::router::kept(db).problem {
         out.push(Problem { what: why, since: Some(since), command: "moi devbox up".to_string() });
     }
-    // the other jobs say why in the journal and in `moi status`
-    for (name, what) in [
-        ("drill", "the backup could not be restored in the drill"),
-        ("daily", "the daily snapshot failed"),
-        ("snapshot", "the last snapshot failed"),
-        ("boot", "the tasks after the boot failed"),
-        ("devbox:dns", "devbox's DNS record could not be kept current"),
+    // the other jobs: the command that runs the job again, which says why it fails; the boot's
+    // tasks are said in `moi status`
+    for (name, what, command) in [
+        ("drill", "the backup could not be restored in the drill", "moi backup --drill"),
+        ("daily", "the daily snapshot failed", "moi snapshot"),
+        ("snapshot", "the last snapshot failed", "moi snapshot"),
+        ("boot", "the tasks after the boot failed", "moi status"),
+        ("devbox:dns", "devbox's DNS record could not be kept current", "moi devbox up"),
     ] {
         let on = name != "drill" || (config.backup.enabled && config.backup.drill.is_some());
         if let Some((at, _)) = job(db, name).filter(|(_, status)| on && status == "failed") {
-            out.push(Problem { what: what.to_string(), since: Some(at), command: "moi status".to_string() });
+            out.push(Problem { what: what.to_string(), since: Some(at), command: command.to_string() });
         }
     }
     out
