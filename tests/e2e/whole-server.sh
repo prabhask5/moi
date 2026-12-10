@@ -65,7 +65,10 @@ moi init --yes --network web --backup-dir /srv/backups --weekly-clean --login-sc
 echo "moi init took $((SECONDS - started)) s"
 # the public domain: its token as the owner gives it, then the group named again
 printf 'FAKEe2eapitoken' | moi secret set cloudflare_api_token --stdin
-moi init --yes --domain "$zone" 2>&1 | tee /root/init-domain.txt
+# not 0: moi's tunnel finds no Cloudflare behind the stand-in to connect to, and says so; the rest of the
+# group is made all the same
+moi init --yes --domain "$zone" 2>&1 | tee /root/init-domain.txt || true
+grep -q 'has no connection to Cloudflare' /root/init-domain.txt
 # the backups' repository: a local one stands in for R2, which has no fake here
 cat >> /etc/moi/moi.toml <<'TOML'
 

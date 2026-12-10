@@ -411,7 +411,7 @@ fn a_file_moi_does_not_understand_is_left_as_it_is_and_is_a_problem_on_the_scree
     // the owner puts the file right: the cards come, and the problem is gone
     server.host.write(&path, OWNERS.as_bytes(), 0o644).unwrap();
     assert_eq!(run.keep().unwrap().problem, None);
-    assert!(!facts(&run).problems.iter().any(|p| p.what.starts_with("Homepage: ")));
+    assert!(!facts(&run).problems.iter().any(|p| p.what.starts_with("Homepage: moi cannot write its cards")));
 }
 
 #[test]

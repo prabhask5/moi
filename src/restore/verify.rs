@@ -632,6 +632,10 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
 /// looked at them, from what it wrote for the screen: verify asks none of them again (ARCHITECTURE.md
 /// § The whole (Verify and audit)). `/run` is empty after a boot, so what is there was looked at
 /// since this one.
+/// The screen's lines for what moi made; the containers, the backups and the last boot are verify's
+/// own lines above, and asking the screen about them again would only repeat them.
+const MADE: [&str; 8] = ["dns", "sites", "monitors", "alerts", "metrics", "devbox", "firewall", "tunnel"];
+
 fn pieces(host: &dyn Host) -> Vec<Item> {
     let Some(facts) = crate::screen::read(host).filter(|facts| facts.pid.is_some()) else {
         return vec![good(
@@ -641,20 +645,27 @@ fn pieces(host: &dyn Host) -> Vec<Item> {
     let mut failing: Vec<Item> = facts
         .services
         .iter()
-        .filter(|service| service.state == crate::screen::State::Bad)
+        .filter(|service| MADE.contains(&service.name.as_str()) && service.state == crate::screen::State::Bad)
         .map(|service| bad(format!("{}: {}", service.name, service.says), "`moi` shows it with the command that helps"))
         .collect();
     // what is wrong at Cloudflare, with the certificate, the router's port or devbox; a check's own
-    // problem is its line above, and what this system lacks (`moi doctor`) is not the rebuild's
+    // problem is its line above, what this system lacks (`moi doctor`) is not the rebuild's, and the
+    // last boot's verification is this one's own
     failing.extend(
         facts
             .problems
             .iter()
-            .filter(|problem| !problem.command.starts_with("moi check") && problem.command != "moi doctor")
+            .filter(|problem| {
+                !problem.command.starts_with("moi check")
+                    && !["moi doctor", "moi verify"].contains(&problem.command.as_str())
+            })
             .map(|problem| bad(problem.what.clone(), problem.command.clone())),
     );
     if failing.is_empty() {
-        vec![good(format!("moi's own pieces: all {} as they should be", facts.services.len()))]
+        vec![good(format!(
+            "moi's own pieces: all {} as they should be",
+            facts.services.iter().filter(|service| MADE.contains(&service.name.as_str())).count()
+        ))]
     } else {
         failing
     }
