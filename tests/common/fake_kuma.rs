@@ -142,7 +142,8 @@ impl FakeKuma {
 
     /// Events that change something, in order.
     pub fn changes(&self) -> Vec<String> {
-        let reads = ["login", "getTags", "getMonitor", "getMonitorList", "needSetup", "getStatusPage", "testNotification"];
+        let reads =
+            ["login", "getTags", "getMonitor", "getMonitorList", "needSetup", "getStatusPage", "testNotification"];
         self.state().events.iter().filter(|e| !reads.contains(&e.split(' ').next().unwrap())).cloned().collect()
     }
 

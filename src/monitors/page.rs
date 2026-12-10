@@ -16,6 +16,29 @@ pub struct Page {
     pub title: String,
     pub description: String,
     pub footer: String,
+    /// The public name the page is the first page of, when it has one (Kuma's "Domain Names").
+    pub domain: Option<String>,
+}
+
+/// The only paths a public name of the page lets through: the page itself, what it loads and what it
+/// asks. Kuma's sign-in, its dashboard and its socket are not among them.
+pub fn paths() -> Vec<String> {
+    let mut paths: Vec<String> = [
+        "/",
+        "/assets",
+        "/icon.svg",
+        "/favicon.ico",
+        "/apple-touch-icon.png",
+        "/icon-192x192.png",
+        "/icon-512x512.png",
+        "/api/entry-page",
+    ]
+    .iter()
+    .map(ToString::to_string)
+    .collect();
+    paths.push(format!("/api/status-page/{SLUG}"));
+    paths.push(format!("/api/status-page/heartbeat/{SLUG}"));
+    paths
 }
 
 /// The page's look: plain and calm, the fonts of the visitor's own system, light or dark as their
@@ -60,8 +83,20 @@ h1, h2, h3, .title-flex {
   overflow-wrap: anywhere;
 }
 footer {
-  opacity: 0.75;
   font-size: 0.9rem;
+}
+footer, .refresh-info {
+  color: #4b5259;
+  opacity: 1 !important;
+}
+.dark footer, .dark .refresh-info {
+  color: #aab1b9;
+}
+.hp-bar-big .beat.empty {
+  background-color: #c5cad0 !important;
+}
+.dark .hp-bar-big .beat.empty {
+  background-color: #4a5058 !important;
 }
 @media (max-width: 600px) {
   .container {
@@ -115,7 +150,7 @@ fn settings(page: &Page) -> Value {
         "theme": "auto",
         "published": true,
         "showTags": false,
-        "domainNameList": [],
+        "domainNameList": page.domain.iter().collect::<Vec<_>>(),
         "customCSS": CSS,
         "footerText": page.footer,
         "showPoweredBy": false,

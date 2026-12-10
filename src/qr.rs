@@ -8,8 +8,17 @@
 
 /// For each version 1 to 9 at level L: all codewords, the error correction codewords of one block, and
 /// how many blocks.
-const VERSIONS: [(usize, usize, usize); 9] =
-    [(26, 7, 1), (44, 10, 1), (70, 15, 1), (100, 20, 1), (134, 26, 1), (172, 18, 2), (196, 20, 2), (242, 24, 2), (292, 30, 2)];
+const VERSIONS: [(usize, usize, usize); 9] = [
+    (26, 7, 1),
+    (44, 10, 1),
+    (70, 15, 1),
+    (100, 20, 1),
+    (134, 26, 1),
+    (172, 18, 2),
+    (196, 20, 2),
+    (242, 24, 2),
+    (292, 30, 2),
+];
 
 /// Where the alignment patterns' centres are, by version.
 const ALIGNMENT: [&[usize]; 9] =
@@ -92,7 +101,8 @@ fn codewords(text: &[u8], version: usize) -> Vec<u8> {
     while !bits.len().is_multiple_of(8) {
         bits.push(false);
     }
-    let mut data: Vec<u8> = bits.chunks(8).map(|byte| byte.iter().fold(0u8, |acc, bit| acc << 1 | u8::from(*bit))).collect();
+    let mut data: Vec<u8> =
+        bits.chunks(8).map(|byte| byte.iter().fold(0u8, |acc, bit| acc << 1 | u8::from(*bit))).collect();
     for pad in [0xec, 0x11].iter().cycle() {
         if data.len() >= room {
             break;
@@ -100,7 +110,8 @@ fn codewords(text: &[u8], version: usize) -> Vec<u8> {
         data.push(*pad);
     }
     let per_block = room / blocks;
-    let parts: Vec<(&[u8], Vec<u8>)> = data.chunks(per_block).map(|block| (block, correction(block, correcting))).collect();
+    let parts: Vec<(&[u8], Vec<u8>)> =
+        data.chunks(per_block).map(|block| (block, correction(block, correcting))).collect();
     let mut out = Vec::with_capacity(all);
     for i in 0..per_block {
         out.extend(parts.iter().map(|(block, _)| block[i]));

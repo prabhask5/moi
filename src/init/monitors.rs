@@ -82,6 +82,9 @@ pub struct Answers {
     /// The line at the bottom of the status page
     #[arg(long, value_name = "TEXT")]
     pub status_footer: Option<String>,
+    /// Give the status page this public name, open to anyone (a route of moi's; `none`: no public name)
+    #[arg(long, value_name = "NAME")]
+    pub status_name: Option<String>,
 }
 
 /// What the owner decided that no key of `moi.toml` holds (the `settings` table): `declined`, or what
@@ -128,10 +131,8 @@ fn value(s: &mut Session<'_>, flag: Option<&String>, prompt: &str, default: Opti
 /// A secret: from the file a flag names, else typed without echo. Never taken from `--yes`.
 fn secret(s: &mut Session<'_>, file: Option<&PathBuf>, prompt: &str) -> Result<Option<String>, Error> {
     if let Some(file) = file {
-        let text = s
-            .host
-            .read_to_string(file)
-            .map_err(|e| Error::host(format!("cannot read {}", file.display()), e))?;
+        let text =
+            s.host.read_to_string(file).map_err(|e| Error::host(format!("cannot read {}", file.display()), e))?;
         return Ok(Some(text.trim().to_string()).filter(|t| !t.is_empty()));
     }
     Ok(if typing(s) { crate::secret::ask(s.host.as_ref(), prompt) } else { None })
@@ -152,7 +153,8 @@ pub fn look(s: &Session<'_>) -> Standing {
         }
         return standing;
     }
-    let place = kuma.url.clone().unwrap_or_else(|| format!("in the container {}", kuma.container.clone().unwrap_or_default()));
+    let place =
+        kuma.url.clone().unwrap_or_else(|| format!("in the container {}", kuma.container.clone().unwrap_or_default()));
     match &kuma.username {
         Some(user) => standing.set.push(format!("Uptime Kuma at {place}, signed in as {user}")),
         None => {
@@ -201,10 +203,72 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     status_page(s)
 }
 
-/// Sign in with what the configuration holds now.
-fn connect(s: &Session<'_>) -> Result<Kuma, String> {
+/// How long a session with Kuma may sit unused and still be used again. Kuma drops one that was
+/// silent for about 45 seconds; a question to the owner takes longer than this, a `--yes` run less.
+const SESSION_KEEPS: Duration = Duration::from_secs(15);
+
+thread_local! {
+    /// The session the step before left: whose it is (the server, the address, the user), the
+    /// session, and when it was last used.
+    static SESSION: std::cell::RefCell<Option<(String, Kuma, std::time::Instant)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A session with Kuma that goes back to where the next step finds it.
+struct Kept {
+    whose: String,
+    kuma: Option<Kuma>,
+}
+
+impl std::ops::Deref for Kept {
+    type Target = Kuma;
+    fn deref(&self) -> &Kuma {
+        match &self.kuma {
+            Some(kuma) => kuma,
+            None => unreachable!("the session is there until the drop"),
+        }
+    }
+}
+
+impl std::ops::DerefMut for Kept {
+    fn deref_mut(&mut self) -> &mut Kuma {
+        match &mut self.kuma {
+            Some(kuma) => kuma,
+            None => unreachable!("the session is there until the drop"),
+        }
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        if let Some(kuma) = self.kuma.take() {
+            let whose = std::mem::take(&mut self.whose);
+            SESSION.with(|kept| *kept.borrow_mut() = Some((whose, kuma, std::time::Instant::now())));
+        }
+    }
+}
+
+/// Sign in with what the configuration holds now, or go on with the session the step before used:
+/// Kuma lets a user sign in only so often in a minute, and this group has many steps.
+fn connect(s: &Session<'_>) -> Result<Kept, String> {
     let loaded = s.loaded().map_err(|e| e.to_string())?;
-    monitors::connect(s.host, &loaded.config).map_err(|e| e.to_string())
+    let kuma = &loaded.config.monitors.kuma;
+    let whose = format!(
+        "{:p} {} {}",
+        Arc::as_ptr(s.host),
+        monitors::url(s.host, &loaded.config).unwrap_or_default(),
+        kuma.username.as_deref().unwrap_or_default()
+    );
+    let kept = SESSION.with(|kept| kept.borrow_mut().take());
+    if let Some((theirs, mut kuma, used)) = kept
+        && theirs == whose
+        && used.elapsed() < SESSION_KEEPS
+        // one that broke in the step before does not answer this either
+        && kuma.needs_setup().is_ok()
+    {
+        return Ok(Kept { whose, kuma: Some(kuma) });
+    }
+    let kuma = monitors::connect(s.host, &loaded.config).map_err(|e| e.to_string())?;
+    Ok(Kept { whose, kuma: Some(kuma) })
 }
 
 /// Step one: an Uptime Kuma to use. One that is configured or runs here is used where it is; where
@@ -216,6 +280,15 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         return Ok(true);
     }
     let docker = Docker::new(Arc::clone(s.host));
+    let there = if s.found.docker { install::existing(&docker) } else { None };
+    if let Some((container, false)) = &there {
+        // one that is there is used, never installed a second time: stopped, it is the owner's to start
+        s.say(&format!(
+            "An Uptime Kuma is there (the container {container}) and does not run: moi installs no second one."
+        ));
+        s.leave_open(format!("the Uptime Kuma in the container {container} does not run: start it, then `moi init`"));
+        return Ok(false);
+    }
     if let Some(url) = s.found.kuma_url.clone() {
         match s.yes_no(&format!("Uptime Kuma runs here ({url}). May moi make its monitors there?"), true) {
             Some(true) => {
@@ -237,11 +310,11 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         return Ok(false);
     }
     let nobody = format!("no Uptime Kuma: {}", monitors::NOBODY);
-    if let Some((container, running)) = install::existing(&docker) {
-        // one that is there is used, never installed a second time
-        let why = if running { "has no address moi can reach" } else { "does not run" };
-        s.say(&format!("An Uptime Kuma is there (the container {container}) and {why}: moi installs no second one."));
-        s.leave_open(format!("the Uptime Kuma in the container {container} {why}: start it, then `moi init`"));
+    if let Some((container, _)) = there {
+        s.say(&format!("An Uptime Kuma is there (the container {container}) and has no address moi can reach: moi installs no second one."));
+        s.leave_open(format!(
+            "the Uptime Kuma in the container {container} has no address moi can reach: put it on the shared network, then `moi init`"
+        ));
         return Ok(false);
     }
     let Some(network) = loaded.config.network.shared.clone() else {
@@ -337,7 +410,9 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     // a secret has no default: `--yes` and a run without a terminal leave it to `moi monitors sync`
     if !typing(s) {
         s.leave_open(match &refused {
-            Some(why) => format!("Uptime Kuma refuses the login moi has ({why}): `moi monitors sync` asks for the new one"),
+            Some(why) => {
+                format!("Uptime Kuma refuses the login moi has ({why}): `moi monitors sync` asks for the new one")
+            }
             None => "no Uptime Kuma login: `moi monitors sync` asks for it".to_string(),
         });
         return Ok(false);
@@ -578,10 +653,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
                 User::Asked(what) => value(s, flags.email_user.as_ref(), &format!("{what}: "), None),
             };
             let Some(user) = user else { return Ok(None) };
-            let prompt = format!(
-                "The {}, made at {}\n(not shown as you type): ",
-                provider.password, provider.made_at
-            );
+            let prompt = format!("The {}, made at {}\n(not shown as you type): ", provider.password, provider.made_at);
             let Some(password) = secret(s, flags.email_key_file.as_ref(), &prompt)? else { return Ok(None) };
             let Some(to) = value(s, flags.email_to.as_ref(), "Send to (where you read mail): ", None) else {
                 return Ok(None);
@@ -626,7 +698,8 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
         return Ok(None);
     }
     let (_, _, db) = s.state()?;
-    let name = connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, Own::Email, settings)).map_err(Error::Monitors)?;
+    let name =
+        connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, Own::Email, settings)).map_err(Error::Monitors)?;
     Ok(Some(name))
 }
 
@@ -638,7 +711,10 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
     let Some(server) = value(
         s,
         flags.ntfy_server.as_ref(),
-        &format!("The phone, through the ntfy app. Its server (Enter for {}, or the address of your own): ", alerts::NTFY),
+        &format!(
+            "The phone, through the ntfy app. Its server (Enter for {}, or the address of your own): ",
+            alerts::NTFY
+        ),
         Some(alerts::NTFY),
     ) else {
         return Ok(None);
@@ -684,7 +760,8 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
     if !tested(s, &settings, "push", "the phone") {
         return Ok(None);
     }
-    let name = connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, Own::Phone, settings)).map_err(Error::Monitors)?;
+    let name =
+        connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, Own::Phone, settings)).map_err(Error::Monitors)?;
     Ok(Some(name))
 }
 
@@ -702,7 +779,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         return Ok(false);
     }
     // one that is there is the owner's: used as it is
-    let there = connect(s).and_then(|mut kuma| kuma.inventory()).is_ok_and(|inventory| {
+    let there = connect(s).and_then(|mut kuma| kuma.refresh()).is_ok_and(|inventory| {
         inventory.monitors.iter().any(|m| m.is_watchdog() && m.whose() != monitors::Whose::Moi(monitors::WATCHDOG))
     });
     if there && !set {
@@ -748,7 +825,9 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
                     break;
                 }
                 Some(why) => {
-                    prompt = format!("That one does not work: {why}.\nThe ping address (Enter for no watchdog; not shown as you type): ");
+                    prompt = format!(
+                        "That one does not work: {why}.\nThe ping address (Enter for no watchdog; not shown as you type): "
+                    );
                 }
             }
         }
@@ -765,7 +844,8 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
     }
     let host = Arc::clone(s.host);
     super::edit::apply(host.as_ref(), s.paths, |text| {
-        let text = super::edit::set(text, "monitors.healthchecks", "ping_url", &quoted(&format!("secret:{PING_SECRET}")));
+        let text =
+            super::edit::set(text, "monitors.healthchecks", "ping_url", &quoted(&format!("secret:{PING_SECRET}")));
         super::edit::set(&text, "monitors.healthchecks", "expect_watchdog", "true")
     })?;
     decide(s, WATCHDOG, "made");
@@ -842,8 +922,8 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
     };
     if there {
         // whoever made it, it is not written to
+        s.say(&format!("Uptime Kuma has a status page `{}`: it is left as it is.", page::SLUG));
         if decided(s, STATUS_PAGE).is_none() {
-            s.say(&format!("Uptime Kuma has a status page `{}`: it is left as it is.", page::SLUG));
             decide(s, STATUS_PAGE, "there");
         }
         return Ok(());
@@ -878,10 +958,11 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
             .unwrap_or_default(),
         footer: value(s, flags.status_footer.as_ref(), "A line at the bottom (Enter for none): ", Some(""))
             .unwrap_or_default(),
+        domain: public_name(s, &flags),
     };
     let bindings = monitors::bindings(&db)?;
     let result = connect(s).and_then(|mut kuma| {
-        let inventory = kuma.inventory()?;
+        let inventory = kuma.refresh()?;
         let groups = page::groups(&inventory, &monitors::owners(&inventory, &bindings));
         page::make(&mut kuma, &made, &groups)
     });
@@ -893,8 +974,83 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
                 made.title,
                 page::SLUG
             ));
+            if let Some(name) = &made.domain {
+                route(s, name)?;
+            }
         }
         Err(why) => s.leave_open(format!("the status page could not be made ({why}): `moi init`")),
+    }
+    Ok(())
+}
+
+/// Whether the page gets a public name, and which: asked, and the default is no. Only a server with a
+/// public domain and a Kuma in a container moi knows can have one.
+fn public_name(s: &mut Session<'_>, flags: &Answers) -> Option<String> {
+    let loaded = s.loaded().ok()?;
+    let wanted = flags.status_name.as_deref().filter(|name| *name != "none");
+    let (Some(domain), Some(_)) =
+        (loaded.config.cloudflare.domain.clone(), loaded.config.monitors.kuma.container.clone())
+    else {
+        if let Some(name) = wanted {
+            s.say(&format!(
+                "{name} was not made: a public name takes a public domain (`moi init`, the group `domain`) and an Uptime Kuma in a container moi knows."
+            ));
+        }
+        return None;
+    };
+    if let Some(name) = wanted {
+        return Some(name.to_string());
+    }
+    if flags.status_name.is_some() || !typing(s) {
+        return None;
+    }
+    let question = "Give the page a public name, open to anyone? Only the page is reached through it, never Uptime Kuma's sign-in.";
+    if s.yes_no(question, false) != Some(true) {
+        return None;
+    }
+    let proposed = format!("status.{domain}");
+    value(s, None, &format!("The name [{proposed}]: "), Some(&proposed)).filter(|name| !name.is_empty())
+}
+
+/// The page's public name: a route of moi's like any other (ARCHITECTURE.md § Routes), open to
+/// anyone, and only for the paths the page needs. A failure is said with the command that tries again.
+fn route(s: &mut Session<'_>, name: &str) -> Result<(), Error> {
+    use crate::routes::{self, public};
+    let (loaded, state, db) = s.state()?;
+    let Some(container) = loaded.config.monitors.kuma.container.clone() else { return Ok(()) };
+    let only = page::paths().join(" ");
+    let cx = routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
+    let docker = Docker::new(Arc::clone(s.host));
+    let asked = public::Asked {
+        container: Some(container.clone()),
+        name: Some(name.to_string()),
+        port: Some(install::PORT),
+        who: Some(routes::Who::Anyone),
+        health: Some("/api/entry-page".to_string()),
+        only: Some(only.clone()),
+        video: None,
+        domain: name.split_once('.').map(|(_, domain)| domain.to_string()),
+        yes: s.flags.yes || !typing(s),
+        ..public::Asked::default()
+    };
+    let made = match public::plan(&cx, &docker, &asked) {
+        Ok(public::Planned::Go(plan)) => {
+            routes::open(&cx, &docker, typing(s)).and_then(|opened| public::apply(&cx, &opened, &plan)).map(|_| ())
+        }
+        Ok(public::Planned::Stop(why, _)) => Err(why),
+        Err(e) => Err(e.to_string()),
+    };
+    match made {
+        Ok(()) => s.say(&format!(
+            "https://{name} is the status page, for anyone (`moi route test {name}`); nothing else of Uptime Kuma is reached through it."
+        )),
+        Err(why) => {
+            let why = loaded.masker.mask(&why);
+            s.say(&format!("{name} has no route yet: {why}"));
+            s.leave_open(format!(
+                "the status page's public name: `moi route add {container} --name {name} --who anyone --health /api/entry-page --only \"{only}\"`"
+            ));
+        }
     }
     Ok(())
 }

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # The real services the integration tests (`MOI_IT=1 cargo test -- --ignored`) talk to, in Docker:
-# Uptime Kuma 1.23.17 and 2.x, Postgres 16, an S3-compatible server (CloudServer, which checks
+# Uptime Kuma 1.23.17 and 2.5.13 (the release moi installs: `monitors::install::VERSION`, which
+# tests/alerts.rs holds equal to this file), for their notifications a mail server that keeps what it
+# gets (Mailpit) and an ntfy, on one network with both Kumas (moi's own Kuma is started by its
+# test, from moi's compose file, in MOI_IT_KUMA_DIR), Postgres 16, an S3-compatible server (CloudServer, which checks
 # SigV4, so presigned links are really tested), AdGuard Home v0.107.43, the oldest release moi
 # talks to (moi's own AdGuard Home is started by its test, from moi's compose file, in
 # MOI_IT_ADGUARD_DIR); two Homepages: one from the first configuration moi writes, one that has
@@ -20,6 +23,8 @@ adguard_old=adguard/adguardhome:v0.107.43
 adguard_dir=${MOI_IT_ADGUARD_DIR:-${TMPDIR:-/tmp}/moi-it-adguard}
 # Where the Traefiks' watched directories are: each under a root that a test's fixture host writes into.
 proxy_dir=${MOI_IT_DIR:-/tmp/moi-it}/proxy
+kuma_new=louislam/uptime-kuma:2.5.13
+kuma_dir=${MOI_IT_KUMA_DIR:-${TMPDIR:-/tmp}/moi-it-kuma}
 
 traefik() {
   local name=$1 http=$2 https=$3
@@ -49,9 +54,16 @@ proxies() {
 }
 
 up() {
-  docker run -d --name moi-it-kuma -p 3001:3001 louislam/uptime-kuma:1.23.17 >/dev/null
+  # Both Kumas send their test notifications to these two, by name, over this network.
+  docker network create moi-it-alerts >/dev/null
+  # any login is taken, without TLS: what is tested is that Kuma sends what moi told it to
+  docker run -d --name moi-it-mail --network moi-it-alerts -p 127.0.0.1:8025:8025 \
+    -e MP_SMTP_AUTH_ACCEPT_ANY=1 -e MP_SMTP_AUTH_ALLOW_INSECURE=1 axllent/mailpit:v1.21 >/dev/null
+  docker run -d --name moi-it-ntfy --network moi-it-alerts -p 127.0.0.1:8090:80 \
+    -e NTFY_BASE_URL=http://moi-it-ntfy binwiederhier/ntfy:v2.11.0 serve >/dev/null
+  docker run -d --name moi-it-kuma --network moi-it-alerts -p 3001:3001 louislam/uptime-kuma:1.23.17 >/dev/null
   # The 2.x line: other columns, other required fields (SQLite chosen up front, so no setup page for it).
-  docker run -d --name moi-it-kuma2 -p 3002:3001 -e UPTIME_KUMA_DB_TYPE=sqlite louislam/uptime-kuma:2 >/dev/null
+  docker run -d --name moi-it-kuma2 --network moi-it-alerts -p 3002:3001 -e UPTIME_KUMA_DB_TYPE=sqlite "$kuma_new" >/dev/null
   docker run -d --name moi-it-postgres -p 5432:5432 -e POSTGRES_PASSWORD=fake-password postgres:16 >/dev/null
   docker run -d --name moi-it-s3 -p 8000:8000 -e S3BACKEND=mem -e REMOTE_MANAGEMENT_DISABLE=1 \
     -e SCALITY_ACCESS_KEY_ID=fakeaccesskey -e SCALITY_SECRET_ACCESS_KEY=fakesecretkey123 \
@@ -71,6 +83,8 @@ up() {
   docker run -d --name moi-it-adguard-old -p 127.0.0.1:3003:3000 -p 127.0.0.1:5303:53/tcp "$adguard_old" >/dev/null
   wait_for "Uptime Kuma 1.23" curl -fsS -o /dev/null http://localhost:3001
   wait_for "Uptime Kuma 2" curl -fsS -o /dev/null http://localhost:3002
+  wait_for "the mail server" curl -fsS -o /dev/null http://127.0.0.1:8025/api/v1/info
+  wait_for "ntfy" curl -fsS -o /dev/null http://127.0.0.1:8090/v1/health
   wait_for "Postgres" docker exec moi-it-postgres pg_isready -q -U postgres
   wait_for "the S3 server" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://localhost:8000 | grep -qE "^[1-5]"'
   wait_for "Homepage" curl -fsS -o /dev/null http://localhost:3005/api/services
@@ -102,6 +116,11 @@ env_vars() {
 export MOI_IT=1
 export MOI_IT_KUMA_URL=http://localhost:3001
 export MOI_IT_KUMA2_URL=http://localhost:3002
+export MOI_IT_MAIL_SMTP=moi-it-mail:1025
+export MOI_IT_MAIL_URL=http://127.0.0.1:8025
+export MOI_IT_NTFY_SERVER=http://moi-it-ntfy
+export MOI_IT_NTFY_URL=http://127.0.0.1:8090
+export MOI_IT_ALERTS_NETWORK=moi-it-alerts
 export MOI_IT_PG_URL=postgres://postgres:fake-password@localhost:5432/postgres
 export MOI_IT_S3_ENDPOINT=http://localhost:8000
 export MOI_IT_S3_ACCESS_KEY=fakeaccesskey
@@ -116,6 +135,7 @@ VARS
   echo "export MOI_IT_HOMEPAGE_DIR=$homepage/first"
   echo "export MOI_IT_HOMEPAGE_FILE=$homepage/services.yaml"
   echo "export MOI_IT_PROXY_DIR=$proxy_dir"
+  echo "export MOI_IT_KUMA_DIR=$kuma_dir"
   # moi's own runs on the host's network, where port 53 of every address is often the system
   # resolver's: its DNS server gets the address of Docker's bridge, which nothing else listens on
   echo "export MOI_IT_ADGUARD_DIR=$adguard_dir"
@@ -123,6 +143,13 @@ VARS
 }
 
 down() {
+  # moi's own Kuma, and what it wrote as root: a container takes that away
+  if [[ -d $kuma_dir ]]; then
+    docker compose --project-directory "$kuma_dir" down >/dev/null 2>&1 || true
+    docker run --rm --entrypoint rm -v "$kuma_dir:/dir" "$kuma_new" -rf /dir/data >/dev/null 2>&1 || true
+    rm -rf "$kuma_dir"
+  fi
+  docker rm -f moi-it-mail moi-it-ntfy >/dev/null 2>&1 || true
   docker rm -f moi-it-kuma moi-it-kuma2 moi-it-postgres moi-it-s3 moi-it-homepage-file moi-it-adguard-old moi-adguard >/dev/null 2>&1 || true
   if [[ -f $homepage/first/compose.yaml ]]; then
     docker compose -f "$homepage/first/compose.yaml" down >/dev/null 2>&1 || true
@@ -135,7 +162,7 @@ down() {
     rm -rf "$adguard_dir"
   fi
   docker rm -fv moi-it-web moi-it-traefik moi-it-traefik-https moi-it-npm >/dev/null 2>&1 || true
-  docker network rm moi-it-proxy >/dev/null 2>&1 || true
+  docker network rm moi-it-proxy moi-it-alerts >/dev/null 2>&1 || true
   rm -rf "$proxy_dir"
 }
 

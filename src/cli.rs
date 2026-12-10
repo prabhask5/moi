@@ -1751,19 +1751,22 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 for test in &tested {
                     let _ = match &test.error {
                         None => writeln!(out, "sent    {} ({})", test.notification, test.place),
-                        Some(why) => writeln!(
-                            out,
-                            "failed  {} ({}): {}",
-                            test.notification,
-                            test.place,
-                            loaded.masker.mask(why)
-                        ),
+                        Some(why) => {
+                            writeln!(out, "failed  {} ({}): {}", test.notification, test.place, loaded.masker.mask(why))
+                        }
                     };
                 }
                 let _ = if failed == 0 {
-                    writeln!(out, "Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived")
+                    writeln!(
+                        out,
+                        "Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived"
+                    )
                 } else {
-                    writeln!(out, "{failed} of {} could not be sent: `moi init` (group `monitors`) sets them up again", tested.len())
+                    writeln!(
+                        out,
+                        "{failed} of {} could not be sent: `moi init` (group `monitors`) sets them up again",
+                        tested.len()
+                    )
                 };
             }
             if failed > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
@@ -1919,7 +1922,8 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         let told = told(&host, Some(&loaded.config));
         if cli.json {
             let not_working = not_working(host.as_ref(), Some(&loaded.config));
-            let mut status = json!({ "ok": true, "running": false, "jobs": last, "not_working": not_working, "alerts": told });
+            let mut status =
+                json!({ "ok": true, "running": false, "jobs": last, "not_working": not_working, "alerts": told });
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
             }

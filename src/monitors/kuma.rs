@@ -306,8 +306,7 @@ impl Kuma {
 
     /// Make an empty status page.
     pub fn add_status_page(&mut self, title: &str, slug: &str) -> Result<(), String> {
-        ok("cannot make the status page", self.session.emit("addStatusPage", &[json!(title), json!(slug)])?)
-            .map(|_| ())
+        ok("cannot make the status page", self.session.emit("addStatusPage", &[json!(title), json!(slug)])?).map(|_| ())
     }
 
     /// Save a status page as Kuma's editor does: its settings, its icon and its groups of monitors.

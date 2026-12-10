@@ -64,8 +64,11 @@ fn run(server: &Server, answers: Answers, yes: bool, change: bool) -> (String, V
         out: &mut out,
         open: Vec::new(),
     };
-    group::ask(&mut session).unwrap();
+    let result = group::ask(&mut session);
     let open = session.open.clone();
+    if let Err(e) = result {
+        panic!("{e}\n{}", String::from_utf8_lossy(&out));
+    }
     (String::from_utf8(out).unwrap(), open)
 }
 
@@ -181,7 +184,10 @@ fn kuma_is_installed_where_none_runs_and_gets_its_first_user() {
     assert!(kuma.monitor_named("Server Resources").is_some(), "{out}");
     assert!(kuma.state().pages.contains_key("moi"), "{out}");
     // who is told has no default: it stays open, and is said
-    assert!(open.iter().any(|line| line.starts_with("nobody is told when something breaks: `moi init --alerts")), "{open:?}");
+    assert!(
+        open.iter().any(|line| line.starts_with("nobody is told when something breaks: `moi init --alerts")),
+        "{open:?}"
+    );
     // a second run installs nothing and makes no second user
     let before = server.fixture.commands_run().iter().filter(|c| *c == UP).count();
     run(&server, Answers::default(), true, false);
@@ -217,7 +223,8 @@ fn a_kuma_that_is_there_is_used_and_never_installed_again() {
     let kuma = FakeKuma::new("1.23.17", "ada", "FAKE-kuma-pw");
     kuma.serve(&server.fixture);
     answers(&server, &["y", "ada", "FAKE-kuma-pw", "4", ""]);
-    let (out, _) = run(&server, Answers { no_watchdog: true, no_status_page: true, ..Answers::default() }, false, false);
+    let (out, _) =
+        run(&server, Answers { no_watchdog: true, no_status_page: true, ..Answers::default() }, false, false);
     assert!(server.fixture.asked()[0].starts_with("Uptime Kuma runs here ("), "{:?}", server.fixture.asked());
     let config = config(&server);
     assert_eq!(config.monitors.kuma.container.as_deref(), Some("kuma"));
@@ -271,6 +278,7 @@ fn the_release_moi_installs_is_the_one_the_integration_stage_runs() {
 // ------------------------------------------------------------------------------------------- alerts
 
 fn mail_flags(server: &Server) -> Answers {
+    server.host.create_dir_all(Path::new("/root"), 0o700).unwrap();
     server.host.write(Path::new("/root/key"), b"FAKE-re_key\n", 0o600).unwrap();
     Answers {
         alerts: Some("email".to_string()),
@@ -352,7 +360,10 @@ fn every_listed_mail_service_fills_in_its_server_and_says_where_its_key_is_made(
     flags.email_user = Some("ada".to_string());
     run(&server, flags, true, false);
     let sent = kuma.state().tests[0].clone();
-    assert_eq!((&sent["smtpHost"], &sent["smtpPort"], &sent["smtpSecure"]), (&json!("mail.example.com"), &json!(587), &json!(false)));
+    assert_eq!(
+        (&sent["smtpHost"], &sent["smtpPort"], &sent["smtpSecure"]),
+        (&json!("mail.example.com"), &json!(587), &json!(false))
+    );
 }
 
 #[test]
@@ -374,7 +385,9 @@ fn the_question_names_the_ways_and_not_now_says_that_nobody_is_told() {
     assert!(look(&server).missing.contains(&"nobody is told when something breaks".to_string()));
     let (_, status) = moi(&server, &["status"]);
     assert!(
-        status.contains("alerts: nobody is told when something breaks (`moi init` asks how this server should tell you)\n"),
+        status.contains(
+            "alerts: nobody is told when something breaks (`moi init` asks how this server should tell you)\n"
+        ),
         "{status}"
     );
 }
@@ -383,8 +396,8 @@ fn the_question_names_the_ways_and_not_now_says_that_nobody_is_told() {
 fn the_phone_gets_a_topic_of_its_own_with_its_address_and_a_qr_code() {
     let (server, kuma) = with_kuma("alerts-phone");
     // phone; ntfy's own server; subscribed; it arrived; not the default for new monitors
-    answers(&server, &["2", "", "", "y", "n", "sentinel"]);
-    let flags = Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
+    answers(&server, &["2", "", "", "y", "n", "n"]);
+    let flags = Answers { no_watchdog: true, ..Answers::default() };
     let (out, _) = run(&server, flags.clone(), false, false);
     let saved = settings_of(&kuma, "Phone (moi)").unwrap();
     let topic = saved["ntfytopic"].as_str().unwrap().to_string();
@@ -401,7 +414,7 @@ fn the_phone_gets_a_topic_of_its_own_with_its_address_and_a_qr_code() {
     assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
     assert_eq!(monitors::who_is_told(&config(&server), &db(&server)).places, ["phone"]);
     // changed later, the topic stays: the phone that subscribed goes on hearing
-    answers(&server, &["2", "", "", "y", "n", "sentinel"]);
+    answers(&server, &["2", "", "", "y", "n", "n"]);
     run(&server, flags, false, true);
     assert_eq!(settings_of(&kuma, "Phone (moi)").unwrap()["ntfytopic"], topic.as_str());
     assert_eq!(kuma.state().notifications.len(), 1, "changed in place, not made a second time");
@@ -410,6 +423,7 @@ fn the_phone_gets_a_topic_of_its_own_with_its_address_and_a_qr_code() {
 #[test]
 fn the_owners_own_ntfy_server_is_used_with_its_token() {
     let (server, kuma) = with_kuma("alerts-own-ntfy");
+    server.host.create_dir_all(Path::new("/root"), 0o700).unwrap();
     server.host.write(Path::new("/root/token"), b"tk_FAKEtoken\n", 0o600).unwrap();
     let flags = Answers {
         alerts: Some("phone".to_string()),
@@ -422,7 +436,10 @@ fn the_owners_own_ntfy_server_is_used_with_its_token() {
     let (out, _) = run(&server, flags, true, false);
     let saved = settings_of(&kuma, "Phone (moi)").unwrap();
     assert_eq!(saved["ntfyserverurl"], "https://ntfy.example.com");
-    assert_eq!((&saved["ntfyAuthenticationMethod"], &saved["ntfyaccesstoken"]), (&json!("accessToken"), &json!("tk_FAKEtoken")));
+    assert_eq!(
+        (&saved["ntfyAuthenticationMethod"], &saved["ntfyaccesstoken"]),
+        (&json!("accessToken"), &json!("tk_FAKEtoken"))
+    );
     assert!(out.contains("  server https://ntfy.example.com (tick \"Use another server\")\n"), "{out}");
     assert!(!out.contains("tk_FAKEtoken"), "{out}");
 }
@@ -431,7 +448,7 @@ fn the_owners_own_ntfy_server_is_used_with_its_token() {
 fn a_test_that_did_not_arrive_or_could_not_be_sent_goes_back_to_the_question() {
     let (server, kuma) = with_kuma("alerts-back");
     // phone, default server, subscribed, it did NOT arrive; asked again: not now
-    answers(&server, &["2", "", "", "n", "4", "sentinel"]);
+    answers(&server, &["2", "", "", "n", "4"]);
     let flags = Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
     let (out, _) = run(&server, flags.clone(), false, false);
     assert_eq!(out.matches("How should this server tell you when something is wrong?").count(), 2, "{out}");
@@ -440,9 +457,12 @@ fn a_test_that_did_not_arrive_or_could_not_be_sent_goes_back_to_the_question() {
     assert!(out.contains("Not now: nobody is told when something breaks."), "{out}");
     // Kuma could not send it: said with the service's own words, and asked again
     kuma.state().refuse_test = Some("Invalid login: 535 Authentication failed".to_string());
-    answers(&server, &["1", "1", "alerts@example.com", "FAKE-wrong-key", "ada@example.com", "4", "sentinel"]);
+    answers(&server, &["1", "1", "alerts@example.com", "FAKE-wrong-key", "ada@example.com", "4"]);
     let (out, _) = run(&server, flags, false, false);
-    assert!(out.contains("Uptime Kuma could not send the test email: Invalid login: 535 Authentication failed\n"), "{out}");
+    assert!(
+        out.contains("Uptime Kuma could not send the test email: Invalid login: 535 Authentication failed\n"),
+        "{out}"
+    );
     assert_eq!(out.matches("How should this server tell you when something is wrong?").count(), 2, "{out}");
     assert_eq!(events(&kuma, "addNotification"), 0);
     assert!(!out.contains("FAKE-wrong-key"), "{out}");
@@ -461,11 +481,14 @@ fn notifications_that_are_in_kuma_are_listed_used_and_never_changed() {
     let (server, kuma) = with_kuma("alerts-existing-notification");
     seeded(&kuma, 7, "Team chat", &json!({ "type": "slack", "slackwebhookURL": "https://hooks.example.com/FAKE" }));
     let before = kuma.state().notifications.clone();
-    answers(&server, &["5", "sentinel"]);
-    let flags = Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
+    // the one that is there; no status page
+    answers(&server, &["5", "n"]);
+    let flags = Answers { no_watchdog: true, ..Answers::default() };
     let (out, _) = run(&server, flags, false, false);
     assert!(
-        out.contains("Uptime Kuma already has these, which moi can use as they are and never changes:\n  5  Team chat (slack)\n"),
+        out.contains(
+            "Uptime Kuma already has these, which moi can use as they are and never changes:\n  5  Team chat (slack)\n"
+        ),
         "{out}"
     );
     assert_eq!(config(&server).monitors.kuma.notifications, ["Team chat"]);
@@ -498,13 +521,7 @@ fn the_default_for_new_monitors_is_asked_and_never_answered_by_yes() {
     run(&server, mail_flags(&server), true, false);
     assert_eq!(kuma.state().notifications[0]["isDefault"], false);
     assert_eq!(server.fixture.asked(), Vec::<String>::new());
-    // asked at a terminal, with no as the default
-    let (server, kuma) = with_kuma("alerts-default-asked");
-    answers(&server, &["y", "y", "sentinel"]);
-    let (out, _) = run(&server, Answers { alerts: None, ..mail_flags(&server) }, false, false);
-    drop(out);
-    let (server2, kuma2) = (server, kuma);
-    drop((server2, kuma2));
+    // said with the flag
     let (server, kuma) = with_kuma("alerts-default-said");
     let mut flags = mail_flags(&server);
     flags.default_notifications = true;
@@ -520,7 +537,7 @@ fn the_question_about_the_default_says_what_it_changes() {
     let (server, kuma) = with_kuma("alerts-default-question");
     let flags = mail_flags(&server);
     // the test arrived; the default: Enter, which is no
-    answers(&server, &["y", "", "sentinel"]);
+    answers(&server, &["y", ""]);
     run(&server, flags, false, false);
     let asked = server.fixture.asked();
     let question = asked.iter().find(|q| q.contains("Default enabled")).unwrap_or_else(|| panic!("{asked:?}"));
@@ -540,7 +557,8 @@ fn monitors_test_sends_through_every_place_alerts_go() {
     run(&server, mail_flags(&server), true, false);
     seeded(&kuma, 9, "Team chat", &json!({ "type": "slack" }));
     let text = server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
-    let text = text.replace("notifications = [\"Email (moi)\"]", "notifications = [\"Email (moi)\", \"Team chat\", \"Gone\"]");
+    let text =
+        text.replace("notifications = [\"Email (moi)\"]", "notifications = [\"Email (moi)\", \"Team chat\", \"Gone\"]");
     server.host.write(Path::new("/etc/moi/moi.toml"), text.as_bytes(), 0o644).unwrap();
     kuma.state().tests.clear();
     let (code, out) = moi(&server, &["monitors", "test"]);
@@ -570,9 +588,8 @@ fn monitors_test_sends_through_every_place_alerts_go() {
 const PING: &str = "https://hc-ping.com/FAKE0000-1111-2222-3333-444444444444";
 
 fn healthchecks(server: &Server, status: &'static str) {
-    let handler: cestmoi::host::HttpHandler = Arc::new(move |_, _| {
-        format!("HTTP/1.1 {status}\r\nContent-Length: 2\r\n\r\nOK").into_bytes()
-    });
+    let handler: cestmoi::host::HttpHandler =
+        Arc::new(move |_, _| format!("HTTP/1.1 {status}\r\nContent-Length: 2\r\n\r\nOK").into_bytes());
     server.fixture.set_http_at("hc-ping.com:443", handler);
 }
 
@@ -581,7 +598,7 @@ fn the_watchdog_is_offered_with_its_reason_tried_and_made_as_a_monitor_of_mois()
     let (server, kuma) = with_kuma("alerts-watchdog");
     healthchecks(&server, "200 OK");
     // not now; the ping address; then the questions of the status page go unanswered
-    answers(&server, &["4", PING, "n", "sentinel"]);
+    answers(&server, &["4", PING, "n"]);
     let (out, _) = run(&server, Answers::default(), false, false);
     for line in [
         "A watchdog. When this server or Uptime Kuma itself is down, Uptime Kuma tells nobody.\n",
@@ -617,7 +634,7 @@ fn the_watchdog_is_offered_with_its_reason_tried_and_made_as_a_monitor_of_mois()
 fn a_ping_address_that_does_not_answer_is_not_kept_and_enter_means_no_watchdog() {
     let (server, kuma) = with_kuma("alerts-watchdog-bad");
     healthchecks(&server, "404 Not Found");
-    answers(&server, &["4", PING, "", "n", "sentinel"]);
+    answers(&server, &["4", PING, "", "n"]);
     let (out, _) = run(&server, Answers::default(), false, false);
     let asked = server.fixture.asked_secret();
     assert!(asked[1].starts_with("That one does not work: it answers HTTP 404.\n"), "{asked:?}");
@@ -628,9 +645,13 @@ fn a_ping_address_that_does_not_answer_is_not_kept_and_enter_means_no_watchdog()
     // `--yes` has no address to give: left open, with the flag that takes one
     let (server, _) = with_kuma("alerts-watchdog-yes");
     let (_, open) = run(&server, Answers { no_status_page: true, ..Answers::default() }, true, false);
-    assert!(open.contains(&"no watchdog: `moi init --watchdog-url-file <file>`, or `moi init` at a terminal".to_string()), "{open:?}");
+    assert!(
+        open.contains(&"no watchdog: `moi init --watchdog-url-file <file>`, or `moi init` at a terminal".to_string()),
+        "{open:?}"
+    );
     // the flag
     healthchecks(&server, "200 OK");
+    server.host.create_dir_all(Path::new("/root"), 0o700).unwrap();
     server.host.write(Path::new("/root/ping"), format!("{PING}\n").as_bytes(), 0o600).unwrap();
     let flags = Answers { watchdog_url_file: Some("/root/ping".into()), no_status_page: true, ..Answers::default() };
     run(&server, flags, true, false);
@@ -659,7 +680,7 @@ fn a_watchdog_that_is_there_is_left_as_it_is() {
 fn the_status_page_is_made_once_with_what_was_asked_and_never_touched_again() {
     let (server, kuma) = with_kuma("alerts-page");
     // not now; no watchdog; a page: yes, its title, its description, its footer
-    answers(&server, &["4", "", "y", "Ada's server", "How it is, right now.", "Run by Ada.", "sentinel"]);
+    answers(&server, &["4", "", "y", "Ada's server", "How it is, right now.", "Run by Ada."]);
     let (out, _) = run(&server, Answers::default(), false, false);
     let asked = server.fixture.asked();
     assert!(asked.iter().any(|q| q == "Its title [Myserver status]: "), "{asked:?}");
@@ -669,16 +690,20 @@ fn the_status_page_is_made_once_with_what_was_asked_and_never_touched_again() {
     assert_eq!(settings["title"], "Ada's server");
     assert_eq!(settings["description"], "How it is, right now.");
     assert_eq!(settings["footerText"], "Run by Ada.");
-    assert_eq!((&settings["slug"], &settings["theme"], &settings["published"]), (&json!("moi"), &json!("auto"), &json!(true)));
+    assert_eq!(
+        (&settings["slug"], &settings["theme"], &settings["published"]),
+        (&json!("moi"), &json!("auto"), &json!(true))
+    );
     assert_eq!(settings["customCSS"], page::CSS);
     assert_eq!((&settings["showPoweredBy"], &settings["domainNameList"]), (&json!(false), &json!([])));
     // moi's monitors of that moment are on it
-    let resources = kuma.monitor_named("Server Resources").unwrap()["id"].clone();
-    assert_eq!(saved["groups"], json!([{ "name": "Server", "monitorList": [{ "id": resources }] }]));
+    let id = |name: &str| kuma.monitor_named(name).unwrap()["id"].clone();
+    let both = json!([{ "id": id("Server Resources") }, { "id": id("Server Snapshot") }]);
+    assert_eq!(saved["groups"], json!([{ "name": "Server", "monitorList": both }]));
     // a later run, even one that changes the group, writes nothing to it
     let saves = (events(&kuma, "addStatusPage"), events(&kuma, "saveStatusPage"));
     assert_eq!(saves, (1, 1));
-    answers(&server, &["4", "", "sentinel"]);
+    answers(&server, &["4", ""]);
     run(&server, Answers::default(), false, true);
     assert_eq!((events(&kuma, "addStatusPage"), events(&kuma, "saveStatusPage")), saves);
     assert_eq!(kuma.state().pages["moi"], saved);
@@ -688,9 +713,11 @@ fn the_status_page_is_made_once_with_what_was_asked_and_never_touched_again() {
 #[test]
 fn a_page_with_the_slug_that_moi_did_not_make_is_left_alone() {
     let (server, kuma) = with_kuma("alerts-page-theirs");
-    let theirs = json!({ "config": { "slug": "moi", "title": "Mine", "customCSS": "body { color: red }" }, "groups": [] });
+    let theirs =
+        json!({ "config": { "slug": "moi", "title": "Mine", "customCSS": "body { color: red }" }, "groups": [] });
     kuma.state().pages.insert("moi".to_string(), theirs.clone());
-    let flags = Answers { status_page: true, status_title: Some("Other".to_string()), no_watchdog: true, ..Answers::default() };
+    let flags =
+        Answers { status_page: true, status_title: Some("Other".to_string()), no_watchdog: true, ..Answers::default() };
     let (out, _) = run(&server, flags, true, false);
     assert!(out.contains("Uptime Kuma has a status page `moi`: it is left as it is.\n"), "{out}");
     assert_eq!(kuma.state().pages["moi"], theirs);
@@ -708,7 +735,7 @@ fn the_pages_design_loads_nothing_and_follows_the_visitors_device() {
     assert!(page::CSS.contains(".dark"));
     // a no is kept and not asked again
     let (server, kuma) = with_kuma("alerts-page-no");
-    answers(&server, &["4", "", "n", "sentinel"]);
+    answers(&server, &["4", "", "n"]);
     run(&server, Answers::default(), false, false);
     assert!(kuma.state().pages.is_empty());
     assert!(look(&server).set.contains(&"no status page, as you chose".to_string()));
@@ -716,4 +743,64 @@ fn the_pages_design_loads_nothing_and_follows_the_visitors_device() {
     run(&server, Answers { no_watchdog: true, ..Answers::default() }, true, false);
     assert_eq!(server.fixture.asked().len(), before);
     assert!(kuma.state().pages.is_empty());
+}
+
+#[test]
+fn the_pages_public_name_is_asked_with_no_as_the_default_and_is_a_route_of_mois() {
+    // no public domain: nothing is asked about a name
+    let (server, kuma) = with_kuma("alerts-page-name-none");
+    answers(&server, &["4", "", "y", "", "", ""]);
+    run(&server, Answers::default(), false, false);
+    assert!(!server.fixture.asked().iter().any(|q| q.contains("public name")), "{:?}", server.fixture.asked());
+    assert_eq!(kuma.state().pages["moi"]["config"]["domainNameList"], json!([]));
+
+    // a domain, and a Kuma in a container: asked after the page's words, and Enter is no
+    let with_domain = |test: &str| {
+        let mut build = server::named("shared");
+        build.container(made_container());
+        let server = build.open(test);
+        let text = format!(
+            "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n\n[cloudflare]\ndomain = \"example.com\"\n\n[monitors.kuma]\ncontainer = \"uptime-kuma\"\ncontainers = false\n{LOGIN}"
+        );
+        common::write_config(&server.fixture, &text, Some(SECRETS));
+        let kuma = FakeKuma::new("2.5.13", "admin", "FAKE-kuma-pw");
+        kuma.serve(&server.fixture);
+        (server, kuma)
+    };
+    let (server, kuma) = with_domain("alerts-page-name-no");
+    answers(&server, &["4", "", "y", "", "", "", ""]);
+    run(&server, Answers::default(), false, false);
+    let asked = server.fixture.asked();
+    assert_eq!(
+        asked.last().unwrap(),
+        "Give the page a public name, open to anyone? Only the page is reached through it, never Uptime Kuma's sign-in. [y/N] "
+    );
+    assert_eq!(kuma.state().pages["moi"]["config"]["domainNameList"], json!([]));
+
+    // yes: the name is proposed, the page is told its name, and the route is step 6's to make. Here no
+    // proxy takes routes, so it says why and leaves the command that tries again
+    let (server, kuma) = with_domain("alerts-page-name-yes");
+    answers(&server, &["4", "", "y", "", "", "", "y", ""]);
+    let (out, open) = run(&server, Answers::default(), false, false);
+    assert!(server.fixture.asked().iter().any(|q| q == "The name [status.example.com]: "));
+    assert_eq!(kuma.state().pages["moi"]["config"]["domainNameList"], json!(["status.example.com"]));
+    assert!(
+        out.contains("status.example.com has no route yet: Traefik (traefik): traefik has no file provider"),
+        "{out}"
+    );
+    assert_eq!(
+        open,
+        [format!(
+            "the status page's public name: `moi route add uptime-kuma --name status.example.com --who anyone --health /api/entry-page --only \"{}\"`",
+            page::paths().join(" ")
+        )]
+    );
+    // `--yes` gives no public name; the flag does
+    let (server, kuma) = with_domain("alerts-page-name-flag");
+    let flags = Answers { no_watchdog: true, status_name: Some("up.example.com".to_string()), ..Answers::default() };
+    run(&server, flags, true, false);
+    assert_eq!(kuma.state().pages["moi"]["config"]["domainNameList"], json!(["up.example.com"]));
+    let (server, kuma) = with_domain("alerts-page-name-yes-flag");
+    run(&server, Answers { no_watchdog: true, ..Answers::default() }, true, false);
+    assert_eq!(kuma.state().pages["moi"]["config"]["domainNameList"], json!([]));
 }

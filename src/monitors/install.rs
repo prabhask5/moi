@@ -107,7 +107,8 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str) -> Result<S
         ));
     }
     host.create_dir_all(dir, 0o755).map_err(|e| format!("cannot create {DIR}: {e}"))?;
-    host.write(&file, compose(network).as_bytes(), 0o644).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    host.write(&file, compose(network).as_bytes(), 0o644)
+        .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
     let up = Cmd::new("docker")
         .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
         .timeout(UP_TIMEOUT);
