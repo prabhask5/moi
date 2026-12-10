@@ -8,11 +8,15 @@
 # talks to (moi's own AdGuard Home is started by its test, from moi's compose file, in
 # MOI_IT_ADGUARD_DIR); two Homepages: one from the first configuration moi writes, one that has
 # only its services.yaml mounted; and for the proxy routes a small web server behind Traefik 3 (once
-# as it comes, once redirecting all plain HTTP to HTTPS) and Nginx Proxy Manager. Prints the MOI_IT_*
-# variables the tests read.
+# as it comes, once redirecting all plain HTTP to HTTPS) and Nginx Proxy Manager; and two of Beszel's
+# hubs, each sharing a folder with this machine: the release moi installs (BESZEL_VERSION, which
+# tests/beszel.rs holds equal to `beszel::install::VERSION`) and an older one, for an agent that is
+# newer than its hub (the agents are started by their tests, with the key the hub then has). Prints
+# the MOI_IT_* variables the tests read.
 #
 #   scripts/it-services.sh up      start them and wait until each answers
 #   scripts/it-services.sh proxies start only the proxies and their web server
+#   scripts/it-services.sh beszel  start only Beszel's two hubs
 #   scripts/it-services.sh env     print the variables (eval "$(scripts/it-services.sh env)")
 #   scripts/it-services.sh down    remove them
 set -euo pipefail
@@ -27,6 +31,9 @@ adguard_dir=${MOI_IT_ADGUARD_DIR:-${TMPDIR:-/tmp}/moi-it-adguard}
 proxy_dir=${MOI_IT_DIR:-${TMPDIR:-/tmp}/moi-it}/proxy
 kuma_new=louislam/uptime-kuma:2.5.13
 kuma_dir=${MOI_IT_KUMA_DIR:-${TMPDIR:-/tmp}/moi-it-kuma}
+BESZEL_VERSION=0.21.2
+beszel_older=0.20.0
+beszel_dir=${MOI_IT_BESZEL_DIR:-${TMPDIR:-/tmp}/moi-it-beszel}
 
 traefik() {
   local name=$1 http=$2 https=$3
@@ -53,6 +60,22 @@ proxies() {
   wait_for "the Traefik that redirects" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8481 | grep -q 30'
   # its nginx answers 502 until the application behind it has made its first user
   wait_for "Nginx Proxy Manager" bash -c 'curl -fsS http://127.0.0.1:8581/api/ | grep -q "\"setup\":true"'
+}
+
+# Beszel's hubs. Neither has a user: making the first one is what the tests do. The folder each
+# shares with this machine is where an agent's socket and the relay's are put, in `moi/`, which
+# anybody may write to: the agent's container is root, the relay runs as whoever runs the tests.
+beszel() {
+  rm -rf "$beszel_dir" 2>/dev/null || true
+  mkdir -p "$beszel_dir/pinned/moi" "$beszel_dir/older/moi"
+  chmod 777 "$beszel_dir/pinned/moi" "$beszel_dir/older/moi"
+  docker run -d --name moi-it-beszel -p 127.0.0.1:8190:8090 -v "$beszel_dir/pinned:/beszel_socket" \
+    "henrygd/beszel:$BESZEL_VERSION" >/dev/null
+  docker run -d --name moi-it-beszel-older -p 127.0.0.1:8191:8090 -v "$beszel_dir/older:/beszel_socket" \
+    "henrygd/beszel:$beszel_older" >/dev/null
+  docker pull -q "henrygd/beszel-agent:$BESZEL_VERSION" >/dev/null
+  wait_for "Beszel's hub $BESZEL_VERSION" curl -fsS -o /dev/null http://127.0.0.1:8190/api/health
+  wait_for "Beszel's hub $beszel_older" curl -fsS -o /dev/null http://127.0.0.1:8191/api/health
 }
 
 up() {
@@ -101,6 +124,7 @@ up() {
   curl -fsS -o /dev/null -X POST -H 'Content-Type: application/json' http://127.0.0.1:3003/control/install/configure \
     -d '{"web":{"ip":"0.0.0.0","port":3000},"dns":{"ip":"0.0.0.0","port":53},"username":"moi","password":"fake-password"}'
   proxies
+  beszel
 }
 
 wait_for() {
@@ -145,6 +169,10 @@ VARS
   echo "export MOI_IT_HOMEPAGE_FILE=$homepage/services.yaml"
   echo "export MOI_IT_PROXY_DIR=$proxy_dir"
   echo "export MOI_IT_KUMA_DIR=$kuma_dir"
+  echo "export MOI_IT_BESZEL_URL=http://127.0.0.1:8190"
+  echo "export MOI_IT_BESZEL_OLDER_URL=http://127.0.0.1:8191"
+  echo "export MOI_IT_BESZEL_DIR=$beszel_dir"
+  echo "export MOI_IT_BESZEL_AGENT=henrygd/beszel-agent:$BESZEL_VERSION"
   # moi's own runs on the host's network, where port 53 of every address is often the system
   # resolver's: its DNS server gets the address of Docker's bridge, which nothing else listens on
   echo "export MOI_IT_ADGUARD_DIR=$adguard_dir"
@@ -171,6 +199,9 @@ down() {
     rm -rf "$adguard_dir"
   fi
   docker rm -fv moi-it-web moi-it-traefik moi-it-traefik-https moi-it-npm >/dev/null 2>&1 || true
+  docker rm -fv moi-it-beszel moi-it-beszel-older moi-it-beszel-agent moi-it-beszel-agent-older moi-it-beszel-vm >/dev/null 2>&1 || true
+  # the sockets in it are root's, in directories anybody may write to
+  rm -rf "$beszel_dir" 2>/dev/null || true
   docker network rm moi-it-proxy moi-it-alerts >/dev/null 2>&1 || true
   rm -rf "$proxy_dir"
 }
@@ -178,7 +209,8 @@ down() {
 case "${1:-}" in
   up) up ;;
   proxies) proxies ;;
+  beszel) beszel ;;
   env) env_vars ;;
   down) down ;;
-  *) echo "usage: scripts/it-services.sh up|proxies|env|down" >&2; exit 2 ;;
+  *) echo "usage: scripts/it-services.sh up|proxies|beszel|env|down" >&2; exit 2 ;;
 esac
