@@ -400,6 +400,31 @@ pub fn code_put(cx: &Cx<'_>, docker: &Docker, public: &str) -> Result<Option<Str
     Ok(applied.changed.then(|| format!("{name} leads to https://{public}")))
 }
 
+/// `moi uninstall`: the rewrites moi made go from the AdGuard Home that runs, and nothing else of it.
+///
+/// # Errors
+/// AdGuard Home could not be signed in to; nothing was changed then.
+pub fn rewrites_remove(cx: &Cx<'_>, docker: &Docker) -> Result<Vec<String>, String> {
+    let (_, client) = session(cx, docker)?;
+    let mut record = kept(cx.db);
+    let mut done = Vec::new();
+    for (name, address) in std::mem::take(&mut record.rewrites) {
+        let removed = address
+            .parse()
+            .map_err(|_| "not an address".to_string())
+            .and_then(|address| client.remove_rewrite(&name, address).map_err(|e| e.to_string()));
+        match removed {
+            Ok(_) => done.push(format!("{name} taken out of AdGuard Home")),
+            Err(why) => {
+                record.rewrites.push((name.clone(), address.clone()));
+                done.push(format!("{name}: NOT taken out of AdGuard Home ({why})"));
+            }
+        }
+    }
+    keep(cx.db, &record);
+    Ok(done)
+}
+
 /// `moi devbox down`: the editor's name in the house goes.
 pub fn code_remove(cx: &Cx<'_>, docker: &Docker) -> Vec<String> {
     let Some(name) = kept(cx.db).code else { return Vec::new() };

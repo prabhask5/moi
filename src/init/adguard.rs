@@ -41,6 +41,11 @@ pub struct Answers {
 
 /// The first line of moi's compose file: how a file that is there is known as moi's.
 const BY_MOI: &str = "# AdGuard Home, made by moi.";
+
+/// Whether the compose project in [`DIR`] is the one moi wrote: by its first line.
+pub fn installed(host: &dyn crate::host::Host) -> bool {
+    host.read_to_string(&Path::new(DIR).join("compose.yaml")).is_ok_and(|text| text.starts_with(BY_MOI))
+}
 const UP_TIMEOUT: Duration = Duration::from_secs(900);
 const READY: Duration = Duration::from_secs(120);
 const DAY: Duration = Duration::from_secs(86_400);

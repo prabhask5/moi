@@ -13,6 +13,12 @@ const WIDEST: usize = 76;
 const TWO_COLUMNS: usize = 72;
 /// The label column of the vitals and of what happened.
 const LABEL: usize = 11;
+/// About one terminal's height: a screen longer than this at two columns folds the healthy services of
+/// lesser weight into one line (ARCHITECTURE.md § The whole, proven).
+const LONGEST: usize = 35;
+/// The services that are never folded, healthy or not: the house depends on `dns`, and the others are
+/// what the server is for.
+const NEVER_FOLDED: [&str; 5] = ["dns", "containers", "sites", "tunnel", "backup"];
 
 /// Pieces of one line, each in its colour.
 #[derive(Default)]
@@ -303,15 +309,38 @@ fn disks(facts: &Facts, style: Style, width: usize) -> Vec<Line> {
     lines
 }
 
-fn services(facts: &Facts, live: &Live, zone: &Zone, style: Style, width: usize) -> Vec<Line> {
+/// The services as they are shown: with `fold`, the healthy ones of lesser weight become one line at the
+/// end, "6 more are fine". A line that is not good is always shown.
+fn shown(facts: &Facts, fold: bool) -> Vec<super::Service> {
+    if !fold {
+        return facts.services.clone();
+    }
+    let lesser = |s: &super::Service| {
+        matches!(s.state, State::Good | State::Resting) && !NEVER_FOLDED.contains(&s.name.as_str())
+    };
+    let folded = facts.services.iter().filter(|s| lesser(s)).count();
+    if folded < 2 {
+        return facts.services.clone();
+    }
+    let mut kept: Vec<super::Service> = facts.services.iter().filter(|s| !lesser(s)).cloned().collect();
+    kept.push(super::Service {
+        name: String::new(),
+        state: State::Good,
+        says: format!("{folded} more are fine"),
+        at: None,
+    });
+    kept
+}
+
+fn services(facts: &Facts, live: &Live, zone: &Zone, style: Style, width: usize, fold: bool) -> Vec<Line> {
     if facts.services.is_empty() {
         return Vec::new();
     }
-    let names = facts.services.iter().map(|s| length(&s.name) + 1).max().unwrap_or(0).clamp(12, 16);
+    let all = shown(facts, fold);
+    let names = all.iter().map(|s| length(&s.name) + 1).max().unwrap_or(0).clamp(12, 16);
     let columns = if width >= TWO_COLUMNS { 2 } else { 1 };
     let cell = (width - 2) / columns;
-    let cells: Vec<Line> = facts
-        .services
+    let cells: Vec<Line> = all
         .iter()
         .map(|s| {
             let (tone, dot) = match (s.state, style.unicode) {
@@ -325,6 +354,9 @@ fn services(facts: &Facts, live: &Live, zone: &Zone, style: Style, width: usize)
             };
             let at = s.at.map(|at| when(at, live.now, zone)).unwrap_or_default();
             let says = [at, s.says.clone()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
+            if s.name.is_empty() {
+                return Line::of(tone, dot).plain(" ").plain(cut(&s.says, cell.saturating_sub(3)));
+            }
             let name = cut(&s.name, names - 1);
             Line::of(tone, dot)
                 .plain(" ")
@@ -389,24 +421,29 @@ fn commands(width: usize) -> Vec<Line> {
 /// The whole screen.
 pub fn screen(facts: &Facts, live: &Live, zone: &Zone, style: Style) -> String {
     let width = style.width.clamp(20, WIDEST);
-    let mut out = String::from("\n");
-    for block in [
-        header(facts, live, zone, style, width),
-        problems(facts, live, zone, style, width),
-        vitals(facts, live, style, width),
-        disks(facts, style, width),
-        services(facts, live, zone, style, width),
-        lately(facts, live, zone, width),
-        waiting(facts, width),
-        commands(width),
-    ] {
-        if block.is_empty() {
-            continue;
+    let drawn = |fold: bool| {
+        let mut out = String::from("\n");
+        for block in [
+            header(facts, live, zone, style, width),
+            problems(facts, live, zone, style, width),
+            vitals(facts, live, style, width),
+            disks(facts, style, width),
+            services(facts, live, zone, style, width, fold),
+            lately(facts, live, zone, width),
+            waiting(facts, width),
+            commands(width),
+        ] {
+            if block.is_empty() {
+                continue;
+            }
+            for line in &block {
+                line.print(style, width, &mut out);
+            }
+            out.push('\n');
         }
-        for line in &block {
-            line.print(style, width, &mut out);
-        }
-        out.push('\n');
-    }
-    out
+        out
+    };
+    let whole = drawn(false);
+    // at one column every line is its own anyway, and a phone scrolls
+    if width >= TWO_COLUMNS && whole.lines().count() > LONGEST { drawn(true) } else { whole }
 }

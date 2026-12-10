@@ -661,7 +661,47 @@ fn delete_old(host: &Arc<dyn Host>, api: &Api, account: &str, config: &Config, n
             "its keys are not in [backup.offsite.previous], and a bucket is deleted only when it is empty".to_string(),
         ));
     };
-    let share = s3(host.as_ref(), account, name, &id, &secret);
+    empty_and_delete(host, api, account, name, &id, &secret)
+}
+
+/// `moi uninstall`: one of moi's own buckets, emptied with moi's keys and deleted; its record goes.
+/// Returns how many objects went.
+///
+/// # Errors
+/// No token or keys, or Cloudflare refused; what was deleted until then is gone.
+pub fn delete_made(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db, name: &str) -> Result<usize, String> {
+    let config = &loaded.config;
+    let nothing = |why: String| format!("{name} was not deleted: {why}");
+    let token =
+        config.cloudflare.api_token.clone().ok_or_else(|| nothing("there is no Cloudflare API token".to_string()))?;
+    let api = Api::new(host, token);
+    let mut buckets = Buckets::load(db);
+    let account = if buckets.account.is_empty() { super::account(&api, config, db)? } else { buckets.account.clone() };
+    let named = |key| crate::config::secret_named(host.as_ref(), &loaded.paths, key);
+    let (Some(id), Some(secret)) = (named(KEY_ID), named(KEY_SECRET)) else {
+        return Err(nothing(format!("its keys ({KEY_ID}, {KEY_SECRET}) are not in secrets.toml")));
+    };
+    let objects = empty_and_delete(host, &api, &account, name, &id, &secret)?;
+    for made in [&mut buckets.backup, &mut buckets.context] {
+        if made.as_ref().is_some_and(|m| m.name == name) {
+            *made = None;
+        }
+    }
+    buckets.save(db);
+    Ok(objects)
+}
+
+/// Empty a bucket with these keys, then delete it through the API.
+fn empty_and_delete(
+    host: &Arc<dyn Host>,
+    api: &Api,
+    account: &str,
+    name: &str,
+    id: &Secret,
+    secret: &Secret,
+) -> Result<usize, String> {
+    let nothing = |why: String| format!("{name} was not deleted: {why}");
+    let share = s3(host.as_ref(), account, name, id, secret);
     let said = |e: Error| match e {
         Error::Share(message) => message,
         other => other.to_string(),

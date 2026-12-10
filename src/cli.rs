@@ -2672,6 +2672,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
     let loaded = crate::config::load(host.as_ref(), &cli.paths()).ok();
     let config = loaded.as_ref().map(|l| &l.config);
     let state = StateDir::new(config.map_or_else(|| PathBuf::from("/var/lib/moi"), |c| PathBuf::from(&c.state.dir)));
+    // the service goes first: the daemon makes nothing again while what moi made outside goes
     let mut done = crate::init::uninstall(host.as_ref(), config);
     // systemd-resolved as it was before moi made room for AdGuard Home
     if host.exists(state.root())
@@ -2679,8 +2680,15 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
     {
         done.extend(crate::house::resolved_back(host.as_ref(), &db));
     }
+    let outside = if cli.json {
+        crate::uninstall::Outside::default()
+    } else {
+        crate::uninstall::outside(&host, loaded.as_ref(), &state)
+    };
+    done.extend(outside.removed);
     let config_dir = cli.paths().config.parent().map(|p| p.display().to_string()).unwrap_or_default();
     let mut kept = vec![format!("{config_dir} (your configuration and secrets)")];
+    kept.extend(outside.kept);
     if host.exists(state.root()) {
         // history, archive and bindings cannot be brought back: the one who answers must mean this
         // server, and without a terminal nobody answers
@@ -2710,10 +2718,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
         for line in &kept {
             let _ = writeln!(out, "kept: {line}");
         }
-        let _ = writeln!(
-            out,
-            "Monitors in Uptime Kuma, firewall rules in the kernel and backups in their repository are untouched."
-        );
+        let _ = writeln!(out, "Nothing moi did not make was touched.");
     }
     Ok(())
 }

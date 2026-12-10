@@ -254,6 +254,17 @@ impl Kuma {
         ok("cannot delete the monitor", self.session.emit("deleteMonitor", &[json!(id)])?).map(|_| ())
     }
 
+    /// Delete a notification; its monitors lose it, nothing else changes.
+    pub fn delete_notification(&mut self, id: i64) -> Result<(), String> {
+        self.session.forget("notificationList");
+        ok("cannot delete the notification", self.session.emit("deleteNotification", &[json!(id)])?).map(|_| ())
+    }
+
+    /// Delete a status page with its groups; the monitors on it stay.
+    pub fn delete_status_page(&mut self, slug: &str) -> Result<(), String> {
+        ok("cannot delete the status page", self.session.emit("deleteStatusPage", &[json!(slug)])?).map(|_| ())
+    }
+
     /// Every notification Kuma has, as it describes them itself (the list it sends after a login and
     /// after every change of one).
     pub fn notifications(&mut self) -> Result<Vec<Notification>, String> {

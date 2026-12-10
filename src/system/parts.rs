@@ -80,7 +80,7 @@ struct Part {
 }
 
 /// What each part of moi needs. The order is the order of `moi doctor`.
-const PARTS: [Part; 10] = [
+const PARTS: [Part; 15] = [
     Part { key: "record", title: "Record, checks, context", needs: &[], used: Use::Always },
     Part { key: "service", title: "The service", needs: &[Need::Systemd], used: Use::Always },
     Part { key: "software", title: "Installed software", needs: &[Need::Packages], used: Use::Shown },
@@ -109,11 +109,36 @@ const PARTS: [Part; 10] = [
         used: Use::Config { on: |_, config| config.backup.enabled && config.backup.offsite.enabled, before: true },
     },
     Part { key: "docker", title: "Docker", needs: &[Need::Program(Tool::Docker)], used: Use::Docker },
+    Part { key: "names", title: "Names of the apps", needs: &[Need::Program(Tool::Docker)], used: Use::Docker },
+    Part {
+        key: "adguard",
+        title: "AdGuard Home",
+        needs: &[Need::Program(Tool::Docker)],
+        used: Use::Config { on: |_, config| config.adguard.username.is_some(), before: false },
+    },
+    Part {
+        key: "homepage",
+        title: "Homepage",
+        needs: &[Need::Program(Tool::Docker)],
+        used: Use::Config { on: |_, config| config.homepage.enabled, before: false },
+    },
+    Part {
+        key: "beszel",
+        title: "Beszel",
+        needs: &[Need::Systemd, Need::Program(Tool::Docker)],
+        used: Use::Config { on: |_, config| config.beszel.enabled, before: false },
+    },
     Part {
         key: "firewall",
         title: "Firewall",
         needs: &[Need::Program(Tool::Iptables)],
         used: Use::Config { on: |_, config| config.firewall.manage, before: false },
+    },
+    Part {
+        key: "tunnel",
+        title: "Cloudflare Tunnel",
+        needs: &[Need::Systemd],
+        used: Use::Config { on: |_, config| config.ssh.enabled || config.cloudflare.domain.is_some(), before: false },
     },
     Part { key: "devbox", title: "devbox", needs: &[Need::Virtualization], used: Use::Devbox },
     Part {

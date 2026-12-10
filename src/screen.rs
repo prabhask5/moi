@@ -407,7 +407,7 @@ fn services(
         let missing = run.message.contains("firewall (missing");
         add("firewall", good(!missing), if missing { "rules missing" } else { "in place" }.to_string(), None);
     }
-    if let Some(running) = crate::devbox::running(host.as_ref(), config) {
+    if let Some(running) = crate::devbox::awake(host, config, db) {
         // what its gateway says is wrong counts awake and asleep: each problem is among the problems
         let how = match running {
             Some(true) => "awake",
@@ -750,7 +750,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
     let often = enabled.iter().map(|c| c.interval(config).as_secs()).min().unwrap_or(3600);
     let limits = &config.checks.resources;
     // asked once, with a time limit: the line among the services and the problems say the same
-    let devbox = crate::devbox::problems(host, config).unwrap_or_default();
+    let devbox = crate::devbox::problems_kept(host, config, db).unwrap_or_default();
     let mut facts = Facts {
         at: now,
         stale_at: now + i64::try_from(often * 3).unwrap_or(i64::MAX / 2).max(900),

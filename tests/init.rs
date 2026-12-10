@@ -527,9 +527,7 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
         out.contains("kept: /etc/moi (your configuration and secrets)\nkept: /var/lib/moi (history and archive)\n"),
         "{out}"
     );
-    assert!(out.ends_with(
-        "Monitors in Uptime Kuma, firewall rules in the kernel and backups in their repository are untouched.\n"
-    ));
+    assert!(out.ends_with("Nothing moi did not make was touched.\n"), "{out}");
     assert_eq!(s.systemctl(), ["systemctl disable --now moi.service", "systemctl daemon-reload"]);
     assert!(!s.host.exists(Path::new(init::UNIT_PATH)) && !s.host.exists(Path::new("/home/alex/SERVER_CONTEXT.md")));
     assert!(

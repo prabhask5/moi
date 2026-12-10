@@ -319,7 +319,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
 /// wakes no VM.
 fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, system: &hub::System, kept: &mut Kept) {
     let ours = db.setting(PAUSED).as_deref() == Some(system.id.as_str());
-    let Some((vm, phase)) = crate::devbox::vm(host, config) else {
+    let Some((vm, phase)) = crate::devbox::vm_kept(host, config, db) else {
         kept.standing.asleep = ours && system.status == "paused";
         return;
     };

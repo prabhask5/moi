@@ -972,8 +972,12 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
         page::make(&mut kuma, &made, &groups)
     });
     match result {
-        Ok(_) => {
+        Ok(made_now) => {
             decide(s, STATUS_PAGE, "made");
+            if made_now {
+                // the page is the owner's to change, and moi's to take away again at `moi uninstall`
+                decide(s, page::MADE, page::SLUG);
+            }
             s.say(&format!(
                 "made the status page \"{}\" (/status/{} in Uptime Kuma). It is yours from here: moi never changes it.",
                 made.title,

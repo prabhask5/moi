@@ -17,6 +17,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::firewall::file::DEVBOX;
 use crate::firewall::ports::{Port, Ports, Proto};
+use crate::state::db::Db;
 use devbox_core::commands::{self, Failed, Front, Shown, UpExtras, UpFlags};
 pub use devbox_core::commands::{Done, Keys, Ntfy};
 use devbox_core::firewall::{self as dfw, Change, Manager, Rule};
@@ -48,14 +49,17 @@ pub fn host_config(host: &dyn Host, config: &Config) -> Option<toml::Table> {
     host.read_to_string(Path::new(CONFIG)).ok()?.parse().ok()
 }
 
-/// Whether devbox's VM is awake, as Incus says (asking it never wakes the VM): `None` without devbox,
-/// `Some(None)` when Incus does not say.
-pub fn running(host: &dyn Host, config: &Config) -> Option<Option<bool>> {
-    let found = host_config(host, config)?;
-    let name = found.get("instance").and_then(toml::Value::as_str).unwrap_or("devbox");
-    let paths = Paths::default();
-    let found = devbox_core::incus::Incus::new(&DevboxHost(host), &paths.incus_socket).instance(name);
-    Some(found.ok().flatten().map(|instance| instance.status == "Running"))
+/// Whether devbox's VM is awake, from the gateway's answer kept in `moi.db` ([`health_kept`]): `None`
+/// without devbox, `Some(None)` when the gateway does not say. The screen reads this, so it asks
+/// neither Incus nor the gateway a second time (ARCHITECTURE.md § The whole, proven).
+pub fn awake(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<Option<bool>> {
+    host_config(host.as_ref(), config)?;
+    let health = health_kept(host, config, db);
+    Some(health.and_then(|h| match h["vm"].as_str()? {
+        "running" => Some(true),
+        "stopped" => Some(false),
+        _ => None,
+    }))
 }
 
 /// Where devbox's gateway says how it is: asleep counts as healthy there.
@@ -76,6 +80,41 @@ pub fn problems(host: &Arc<dyn Host>, config: &Config) -> Option<Vec<String>> {
     Some(health["problems"].as_array()?.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
 }
 
+/// The setting in `moi.db` that holds the gateway's last answer and when it was asked.
+const HEALTH_KEPT: &str = "devbox.health";
+/// How long the gateway's answer stands for the daemon's jobs and the screen: the job `metrics` and every
+/// write of the screen share one request a minute.
+const HEALTH_FOR: i64 = 60;
+
+/// What the gateway said of itself, asked at most once a minute by the daemon's jobs and the screen
+/// together: an answer (or no answer) younger than [`HEALTH_FOR`] is read from `moi.db`.
+pub fn health_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<serde_json::Value> {
+    let now = crate::host::unix_seconds(host.now());
+    if let Some(kept) = db.setting(HEALTH_KEPT)
+        && let Ok(kept) = serde_json::from_str::<serde_json::Value>(&kept)
+        && let Some(at) = kept["at"].as_i64()
+        && (0..HEALTH_FOR).contains(&(now - at))
+    {
+        return Some(kept["answer"].clone()).filter(|answer| !answer.is_null());
+    }
+    let answer = health(host, config);
+    let stored = serde_json::json!({ "at": now, "answer": answer });
+    db.set_setting(HEALTH_KEPT, &stored.to_string());
+    answer
+}
+
+/// [`problems`] from the answer [`health_kept`] gives.
+pub fn problems_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<Vec<String>> {
+    let health = health_kept(host, config, db)?;
+    Some(health["problems"].as_array()?.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
+}
+
+/// [`vm`] from the answer [`health_kept`] gives.
+pub fn vm_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<(String, String)> {
+    let health = health_kept(host, config, db)?;
+    Some((health["vm"].as_str()?.to_string(), health["phase"].as_str().unwrap_or("idle").to_string()))
+}
+
 /// What the gateway says of itself, asked where it listens on this host; it answers from what it
 /// knows and wakes no VM.
 fn health(host: &Arc<dyn Host>, config: &Config) -> Option<serde_json::Value> {
@@ -86,14 +125,6 @@ fn health(host: &Arc<dyn Host>, config: &Config) -> Option<serde_json::Value> {
     // unhealthy may come with another status than 200: the body says what is wrong either way
     let answer = crate::net::Client::new(Arc::clone(host)).with_timeout(HEALTH_TIMEOUT).send("GET", &url, &[], None);
     serde_json::from_str(&answer.ok()?.text()).ok()
-}
-
-/// What the gateway knows of the VM (`running`, `stopped`, `unknown`, `error`) and what it is doing
-/// to it (`idle`, `waking`, `maintaining`, `stopping`). `None` without devbox and when the gateway
-/// gives no answer.
-pub fn vm(host: &Arc<dyn Host>, config: &Config) -> Option<(String, String)> {
-    let health = health(host, config)?;
-    Some((health["vm"].as_str()?.to_string(), health["phase"].as_str().unwrap_or("idle").to_string()))
 }
 
 // ------------------------------------------------------------------------------------------------ the adapter

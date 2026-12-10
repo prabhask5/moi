@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 /// The slug of moi's page: `/status/moi` in Kuma.
 pub const SLUG: &str = "moi";
+/// The setting in `moi.db` that says moi made the page with [`SLUG`]: how `moi uninstall` knows its own.
+pub const MADE: &str = "monitors.page";
 
 /// What the owner said the page should say.
 #[derive(Debug, Clone, PartialEq, Eq)]
