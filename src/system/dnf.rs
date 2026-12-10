@@ -113,6 +113,22 @@ impl PackageManager for Dnf {
         Repositories { replace: &[], add: &["/etc/yum.repos.d", "/etc/pki/rpm-gpg"], same_release: &[] }
     }
 
+    /// `-C`: from what dnf has, never fetching. One name on each line (dnf 4 ends a line by itself, so
+    /// the lines in between are empty there).
+    fn unneeded(&self, host: &dyn Host) -> Option<Vec<String>> {
+        let ask = Cmd::new("dnf").args(["-C", "-q", "repoquery", "--unneeded", "--qf", "%{name}\n"]);
+        let out = answer(host, ask).filter(crate::host::CmdOutput::success)?;
+        let mut names: Vec<String> =
+            out.stdout_str().lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect();
+        names.sort();
+        names.dedup();
+        Some(names)
+    }
+
+    fn remove_unneeded(&self, _packages: &[String]) -> Option<Cmd> {
+        Some(Cmd::new("dnf").args(["-y", "autoremove"]))
+    }
+
     /// `-C`: from the lists dnf has, never fetching. It ends with 100 when there are updates and prints
     /// one line `name.arch  version  repository` for each, then the packages that replace others.
     fn updates_asked(&self, host: &dyn Host) -> Option<usize> {

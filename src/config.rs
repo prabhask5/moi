@@ -79,6 +79,8 @@ pub fn load(host: &dyn Host, paths: &Paths) -> Result<Loaded, Error> {
         secrets: &store,
         resolved: BTreeMap::new(),
         confidential: BTreeSet::new(),
+        keys: BTreeSet::new(),
+        lists: BTreeSet::new(),
     };
     for e in &syntax {
         cx.err(&e.span().unwrap_or(0..0), "", e.message());
@@ -117,6 +119,29 @@ pub fn load(host: &dyn Host, paths: &Paths) -> Result<Loaded, Error> {
         }
         _ => Err(Error::ConfigInvalid(config_errors)),
     }
+}
+
+/// Every key `moi.toml` can hold, as the schema asks for them while it reads `text`, and those of
+/// them that are lists of tables (whose own keys show only where `text` has an entry). This is what
+/// the table of where each key comes from is held to (`init::keys`).
+pub fn keys(host: &dyn Host, text: &str) -> (BTreeSet<String>, BTreeSet<String>) {
+    let store = SecretStore { file: BTreeMap::new(), path: PathBuf::new(), host };
+    let (doc, _) = DeTable::parse_recoverable(text);
+    let mut cx = Ctx {
+        file: PathBuf::new(),
+        src: text,
+        errors: Vec::new(),
+        warnings: Vec::new(),
+        secrets: &store,
+        resolved: BTreeMap::new(),
+        confidential: BTreeSet::new(),
+        keys: BTreeSet::new(),
+        lists: BTreeSet::new(),
+    };
+    let mut root = Tbl::root(doc.get_ref());
+    Config::read(&mut root, &mut cx, host);
+    root.finish(&mut cx);
+    (cx.keys, cx.lists)
 }
 
 /// One secret by name, from `secrets.toml` or `MOI_SECRET_<NAME>`: for a command that has to work

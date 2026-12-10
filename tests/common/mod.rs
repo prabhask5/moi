@@ -2,6 +2,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 pub mod fake_kuma;
+pub mod server;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -75,4 +76,10 @@ pub fn with_cloudflare_token(host: &dyn Host) {
     let db = state.open_db(host).unwrap();
     cestmoi::cloudflare::r2::Buckets { account: "FAKEaccount0000000000000000000001".to_string(), ..Default::default() }
         .save(&db);
+}
+
+/// The names of the entries of a gzipped tar archive.
+pub fn tar_names(gz: &[u8]) -> Vec<String> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(gz));
+    archive.entries().unwrap().map(|e| e.unwrap().path().unwrap().display().to_string()).collect()
 }

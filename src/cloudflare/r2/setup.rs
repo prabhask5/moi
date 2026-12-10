@@ -119,6 +119,30 @@ impl Setup<'_> {
     }
 }
 
+/// What `moi init` shows of this group, and what makes it ask again on a later run: backups that
+/// have no copy off the server, or one in a bucket moi did not make and never asked about. Looks
+/// only: nothing is made, and Cloudflare is not asked.
+pub fn standing(host: &dyn Host, paths: &Paths) -> (Vec<String>, Vec<String>) {
+    let (mut set, mut missing) = (Vec::new(), Vec::new());
+    let Ok(loaded) = crate::config::load(host, paths) else { return (set, missing) };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    let buckets = match host.exists(&state.db()).then(|| state.open_db(host)) {
+        Some(Ok(db)) => Buckets::load(&db),
+        _ => Buckets::default(),
+    };
+    for (role, made) in buckets.made() {
+        set.push(format!("{role} in moi's R2 bucket {}", made.name));
+    }
+    match offsite_now(&loaded.config, &buckets) {
+        Offsite::None => missing.push("the backups have no copy off this server".to_string()),
+        Offsite::OldBucket(old) if buckets.old.is_none() => {
+            missing.push(format!("the backups go to the R2 bucket {old}, which moi did not make"));
+        }
+        _ => {}
+    }
+    (set, missing)
+}
+
 /// The two questions, and everything a yes to one of them takes. Returns the configuration as it
 /// is afterwards.
 pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: &Answers) -> Result<Loaded, Error> {

@@ -89,6 +89,26 @@ impl PackageManager for Zypper {
         Repositories { replace: &[], add: &["/etc/zypp/repos.d"], same_release: &[] }
     }
 
+    /// A table row `i | repository | name | version | architecture` for each.
+    fn unneeded(&self, host: &dyn Host) -> Option<Vec<String>> {
+        let ask = Cmd::new("zypper").args(["--non-interactive", "--no-refresh", "--quiet", "packages", "--unneeded"]);
+        let out = answer(host, ask).filter(crate::host::CmdOutput::success)?;
+        Some(
+            out.stdout_str()
+                .lines()
+                .filter(|l| l.starts_with('i'))
+                .filter_map(|l| l.split('|').nth(2))
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty() && name != "Name")
+                .collect(),
+        )
+    }
+
+    fn remove_unneeded(&self, packages: &[String]) -> Option<Cmd> {
+        (!packages.is_empty())
+            .then(|| Cmd::new("zypper").args(["--non-interactive", "remove"]).args(packages.iter().cloned()))
+    }
+
     /// `--no-refresh`: from the lists zypper has. A table row starting with `v` for each update.
     fn updates_asked(&self, host: &dyn Host) -> Option<usize> {
         let ask = Cmd::new("zypper").args(["--non-interactive", "--no-refresh", "--quiet", "list-updates"]);

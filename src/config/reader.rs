@@ -96,6 +96,32 @@ pub(crate) struct Ctx<'s> {
     pub resolved: BTreeMap<String, String>,
     /// The names of those that a setting other than the Kuma username refers to.
     pub confidential: BTreeSet<String>,
+    /// Every key a getter asked for, with its tables (`checks.services.http[].name`): what `moi.toml`
+    /// can hold (`config::keys`).
+    pub keys: BTreeSet<String>,
+    /// The keys that are lists of tables: their own keys are asked for only where a list has an entry.
+    pub lists: BTreeSet<String>,
+}
+
+/// A key without the place of its table in a list: `heal[0].name` is `heal[].name`.
+fn unnumbered(key: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for c in key.chars() {
+        match c {
+            '[' => {
+                inside = true;
+                out.push(c);
+            }
+            ']' => {
+                inside = false;
+                out.push(c);
+            }
+            _ if inside => {}
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// The one setting whose value is not masked when it is kept as a secret.
@@ -490,6 +516,7 @@ impl<'a, 'i> Tbl<'a, 'i> {
 
     /// A list of tables (`[[x]]` or `x = [{…}, {…}]`).
     pub fn tables(&mut self, cx: &mut Ctx<'_>, key: &'static str) -> Vec<Tbl<'a, 'i>> {
+        cx.lists.insert(unnumbered(&self.key(key)));
         let Some(v) = self.get(key) else { return Vec::new() };
         let path = self.key(key);
         let DeValue::Array(items) = v.get_ref() else {
@@ -532,6 +559,9 @@ impl<'a, 'i> Tbl<'a, 'i> {
 
     /// Like [`Tbl::finish`], with a hint appended when there is no near-miss to suggest.
     pub fn finish_with(self, cx: &mut Ctx<'_>, hint: &str) {
+        for key in &self.known {
+            cx.keys.insert(unnumbered(&self.key(key)));
+        }
         let Some(table) = self.table else { return };
         for (k, _) in table.iter() {
             let name = k.get_ref().as_ref();

@@ -42,6 +42,8 @@ const DAILY_AT: &str = "05:00";
 const CATCH_UP: i64 = 300;
 /// Longest the loop sleeps, so a clock set from outside is noticed.
 const MAX_SLEEP: Duration = Duration::from_secs(60);
+/// How long after a container started the shared network is looked at.
+const NETWORK_SETTLE: i64 = 5;
 /// How long a network card that a heal rule watches may send nothing before the rule has a look.
 const SILENCE: i64 = 30;
 
@@ -84,6 +86,10 @@ pub enum Work {
     Cloudflare(Paths),
     /// Keep moi's monitors in Uptime Kuma as moi wants them.
     Monitors,
+    /// Keep the proxy and the containers the owner named on the shared network.
+    Network,
+    /// The weekly cleanup of what Docker leaves behind.
+    Tidy,
 }
 
 impl std::fmt::Debug for Work {
@@ -102,6 +108,8 @@ impl std::fmt::Debug for Work {
             Work::DevboxDns(_) => f.write_str("DevboxDns"),
             Work::Cloudflare(_) => f.write_str("Cloudflare"),
             Work::Monitors => f.write_str("Monitors"),
+            Work::Network => f.write_str("Network"),
+            Work::Tidy => f.write_str("Tidy"),
         }
     }
 }
@@ -193,6 +201,8 @@ impl Work {
             Work::DevboxDns(_) => minutes(2),
             Work::Cloudflare(_) => minutes(10),
             Work::Monitors => minutes(10),
+            Work::Network => minutes(5),
+            Work::Tidy => minutes(30),
             Work::Backup | Work::Drill => None,
         }
     }
@@ -320,6 +330,10 @@ impl Daemon {
                 }
             }
         }
+        // what Docker leaves behind, cleared every week after the owner's yes
+        if core.config.clean.weekly {
+            calendar("clean", &core.config.clean.schedule, Work::Tidy)?;
+        }
         // devbox's SSH host record, where moi keeps one (the job finds out quickly when it does not)
         if crate::devbox::enabled(core.host.as_ref(), &core.config)
             && core.config.devbox.dns != crate::config::DevboxDns::Off
@@ -357,6 +371,17 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::Monitors,
+            });
+        }
+        // the shared network: looked at when the daemon starts, every hour, and whenever a container starts
+        if core.config.network.shared.is_some() {
+            self.jobs.push(Job {
+                name: "network".to_string(),
+                schedule: Schedule::Every(crate::network::EVERY),
+                next: self.started,
+                running: false,
+                last: None,
+                work: Work::Network,
             });
         }
         // on demand: the snapshot after a change, and the heal rules that fire on events
@@ -421,6 +446,14 @@ impl Daemon {
             self.changed();
         }
         let now = self.now();
+        // a container that started may be one that was recreated off the shared network: a moment
+        // later, so that a stack coming up is looked at once
+        if event.kind == "container"
+            && event.action == "start"
+            && let Some(job) = self.jobs.iter_mut().find(|j| j.name == "network" && !j.running)
+        {
+            job.next = job.next.min(now + NETWORK_SETTLE);
+        }
         for job in &mut self.jobs {
             if let Work::Heal(rule, why) = &mut job.work
                 && let When::DockerEvent { container, action } = &rule.when
