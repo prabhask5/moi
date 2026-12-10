@@ -503,6 +503,11 @@ fn without_homepage(test: &str) -> Server {
     server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
     server.fixture.set_http(Arc::new(|_, raw| {
         let text = String::from_utf8_lossy(raw);
+        // like Homepage: its health address under the container's address is refused, as
+        // `localhost:<port>` it is answered (the install waits on it, so it must ask that way)
+        if text.contains("/api/healthcheck") && !text.contains("\r\nHost: localhost:3000\r\n") {
+            return b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+        }
         let body = if text.contains("/api/healthcheck") { "up" } else { "" };
         format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes()
     }));
@@ -584,6 +589,11 @@ fn where_none_runs_moi_s_own_is_installed_pinned_on_the_shared_network_with_weat
     assert!(out.contains("installed Homepage in /opt/services/homepage, on the network web"), "{out}");
     assert_eq!(enabled(&server), Some(true));
     assert!(homepage::install::installed(server.host.as_ref()));
+    // it answers to its name at home and to no other: no "*", which would turn off Homepage's guard
+    // against DNS rebinding; the header says which line moi goes on keeping
+    assert!(compose.contains("      HOMEPAGE_ALLOWED_HOSTS: \"homepage.home\"\n"), "{compose}");
+    assert!(!compose.contains('*'), "{compose}");
+    assert!(compose.starts_with("# Written by moi for a new Homepage. From here on it is yours to edit, but for one line:\n# moi keeps HOMEPAGE_ALLOWED_HOSTS to the names it gives this Homepage"), "{compose}");
 
     // a second run installs nothing again
     let before = server.fixture.commands_run().iter().filter(|c| *c == UP).count();
@@ -700,4 +710,60 @@ fn a_homepage_moi_installed_is_removed_only_after_a_yes_and_its_files_are_kept()
             .unwrap()
             .starts_with("# Written by moi")
     );
+}
+
+#[test]
+fn moi_keeps_the_names_its_own_homepage_answers_to_and_never_touches_another_s() {
+    const RESTART: &str = "docker compose --project-directory /opt/services/homepage up -d homepage";
+    let server = without_homepage("cards-allowed-hosts");
+    init(&server, Answers { homepage: true, ..Answers::default() }, true, false);
+    server.fixture.add_command(RESTART, 0, "");
+    let compose = || server.host.read_to_string(Path::new("/opt/services/homepage/compose.yaml")).unwrap();
+    let before = compose();
+    let restarts = || server.fixture.commands_run().iter().filter(|c| *c == RESTART).count();
+    let run = Run::new(&server);
+    // its name at home, and a public name that `moi route add` made: the one at home comes first
+    let public = Entry { public: true, ..entry(homepage::CONTAINER, "dash.example.com", "Homepage", 3000) };
+    let home = entry(homepage::CONTAINER, "homepage.home", "Homepage", 3000);
+    run.names(vec![public.clone(), home.clone(), entry("sonarr", "sonarr.home", "Sonarr", 8989)]);
+    let names = homepage::install::names(&Book::load(&run.db));
+    assert_eq!(names, ["homepage.home", "dash.example.com"]);
+    assert_eq!(
+        homepage::install::allow(server.host.as_ref(), &names).unwrap().as_deref(),
+        Some("Homepage answers to homepage.home, dash.example.com now, and to no other name")
+    );
+    // that one line, and nothing else of the file; and Homepage is made again with it
+    let after = compose();
+    assert_eq!(
+        after,
+        before.replace(
+            "HOMEPAGE_ALLOWED_HOSTS: \"homepage.home\"",
+            "HOMEPAGE_ALLOWED_HOSTS: \"homepage.home,dash.example.com\""
+        )
+    );
+    assert_eq!(restarts(), 1);
+    // the same names again: nothing written, nothing restarted
+    assert_eq!(homepage::install::allow(server.host.as_ref(), &names).unwrap(), None);
+    assert_eq!(restarts(), 1);
+    // the public name taken away: the line follows
+    run.names(vec![home]);
+    let names = homepage::install::names(&Book::load(&run.db));
+    homepage::install::allow(server.host.as_ref(), &names).unwrap();
+    assert_eq!(compose(), before);
+    assert_eq!(restarts(), 2);
+    // a line the owner took out stays out
+    let without: String =
+        before.lines().filter(|l| !l.contains("HOMEPAGE_ALLOWED_HOSTS")).map(|l| format!("{l}\n")).collect();
+    server.host.write(Path::new("/opt/services/homepage/compose.yaml"), without.as_bytes(), 0o644).unwrap();
+    assert_eq!(homepage::install::allow(server.host.as_ref(), &["other.home".to_string()]).unwrap(), None);
+    assert_eq!(compose(), without);
+
+    // a Homepage moi did not install keeps its own setting: nothing is read, written or restarted
+    let theirs = open("cards-allowed-hosts-theirs", true, Some(true));
+    theirs.host.create_dir_all(Path::new("/opt/services/homepage"), 0o755).unwrap();
+    let own = "services:\n  homepage:\n    environment:\n      HOMEPAGE_ALLOWED_HOSTS: \"*\"\n";
+    theirs.host.write(Path::new("/opt/services/homepage/compose.yaml"), own.as_bytes(), 0o644).unwrap();
+    assert_eq!(homepage::install::allow(theirs.host.as_ref(), &["homepage.home".to_string()]).unwrap(), None);
+    assert_eq!(theirs.host.read_to_string(Path::new("/opt/services/homepage/compose.yaml")).unwrap(), own);
+    assert!(theirs.fixture.commands_run().iter().all(|c| !c.starts_with("docker compose")));
 }

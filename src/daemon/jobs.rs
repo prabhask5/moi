@@ -103,6 +103,9 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             for line in &kept.problems {
                 log.error(&format!("routes: {line}"), &job);
             }
+            if let Some(line) = &kept.homepage {
+                log.info(&format!("routes: {line}"), &job);
+            }
             // the cards in Homepage follow the names this look left
             let cards = crate::homepage::cards::keep(&cx, &docker);
             let said = cards.as_ref().and_then(crate::homepage::cards::Synced::summary);

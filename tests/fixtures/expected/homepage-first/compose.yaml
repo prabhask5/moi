@@ -1,4 +1,6 @@
-# Written by moi for a new Homepage. From here on it is yours to edit.
+# Written by moi for a new Homepage. From here on it is yours to edit, but for one line:
+# moi keeps HOMEPAGE_ALLOWED_HOSTS to the names it gives this Homepage (homepage.<ending> at home,
+# and a public name that `moi route add` made) and restarts Homepage when they change.
 name: homepage
 services:
   homepage:
@@ -8,7 +10,7 @@ services:
     depends_on:
       - docker-proxy
     environment:
-      HOMEPAGE_ALLOWED_HOSTS: "localhost:3005"
+      HOMEPAGE_ALLOWED_HOSTS: "homepage.home,localhost:3005"
     ports:
       - "127.0.0.1:3005:3000"
     networks:

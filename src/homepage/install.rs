@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::first::{BY_MOI, CONTAINER, DIR, First, first};
+use super::first::{CONTAINER, DIR, First, MADE, first};
 use crate::docker::Docker;
 use crate::host::{Cmd, FileKind, Host};
 use crate::net::Client;
@@ -28,7 +28,7 @@ fn compose_file() -> PathBuf {
 /// Whether the compose project in [`DIR`] is the one moi wrote: by the first line of its compose
 /// file, which is moi's mark on it.
 pub fn installed(host: &dyn Host) -> bool {
-    host.read_to_string(&compose_file()).is_ok_and(|text| text.starts_with(BY_MOI.trim_end()))
+    host.read_to_string(&compose_file()).is_ok_and(|text| text.starts_with(MADE))
 }
 
 fn compose(host: &dyn Host, args: &[&str]) -> Result<(), String> {
@@ -39,6 +39,64 @@ fn compose(host: &dyn Host, args: &[&str]) -> Result<(), String> {
         return Err(format!("docker compose {} in {DIR} failed: {}", args.join(" "), out.stderr_str().trim()));
     }
     Ok(())
+}
+
+/// The variable of moi's compose file that moi keeps: the names Homepage answers to.
+const ALLOWED: &str = "HOMEPAGE_ALLOWED_HOSTS:";
+
+/// The names moi gives its own Homepage, from the book of names: the one at home first (it is the
+/// name the look at the names asks Homepage under), then the public ones.
+pub fn names(book: &crate::routes::Book) -> Vec<String> {
+    let mut found: Vec<(bool, String)> =
+        book.names.iter().filter(|e| e.container == CONTAINER).map(|e| (e.public, e.name.clone())).collect();
+    found.sort();
+    found.dedup();
+    found.into_iter().map(|(_, name)| name).collect()
+}
+
+/// Keep the one line of moi's compose file that moi goes on keeping: `HOMEPAGE_ALLOWED_HOSTS`, the
+/// names moi gives this Homepage, and nothing else. Homepage refuses a request under any other name
+/// (its guard against DNS rebinding), so the line follows the names: changed, the file is written
+/// and Homepage made again with it. Returns what changed, in words, or `None` when nothing did.
+///
+/// A Homepage moi did not install keeps its own setting: nothing is read or written there. A
+/// compose file of moi's whose owner took the line out is left as it is.
+///
+/// # Errors
+/// The file that cannot be written, or Compose failing; the file then holds the new names, and the
+/// next look starts Homepage with them.
+pub fn allow(host: &dyn Host, names: &[String]) -> Result<Option<String>, String> {
+    if !installed(host) {
+        return Ok(None);
+    }
+    let path = compose_file();
+    let text = host.read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let value = super::first::quoted(&names.join(","));
+    let mut changed = false;
+    let lines: Vec<String> = text
+        .split_inclusive('\n')
+        .map(|line| {
+            let body = line.trim_start();
+            if !body.starts_with(ALLOWED) {
+                return line.to_string();
+            }
+            let indent = &line[..line.len() - body.len()];
+            let end = if line.ends_with('\n') { "\n" } else { "" };
+            let new = format!("{indent}{ALLOWED} {value}{end}");
+            changed |= new != line;
+            new
+        })
+        .collect();
+    if !changed {
+        return Ok(None);
+    }
+    host.write(&path, lines.concat().as_bytes(), 0o644).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    compose(host, &["up", "-d", CONTAINER])?;
+    Ok(Some(if names.is_empty() {
+        "Homepage answers to no name now, only to localhost: it has no name moi gave it".to_string()
+    } else {
+        format!("Homepage answers to {} now, and to no other name", names.join(", "))
+    }))
 }
 
 /// Where the container answers, on the shared network.
@@ -81,7 +139,10 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, from: &First) -> Result<()
     let client = Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(5));
     while host.monotonic().saturating_sub(started) < READY {
         if let Some(url) = address(docker, from.network.as_deref()) {
-            match client.send("GET", &format!("{url}/api/healthcheck"), &[], None) {
+            // Homepage answers any name only as `localhost:<its port>`; under the container's
+            // address it refuses with 400
+            let local = format!("localhost:{PORT}");
+            match client.send_as("GET", &format!("{url}/api/healthcheck"), Some(&local), &[], None) {
                 Ok(answer) if (200..300).contains(&answer.status) => return Ok(()),
                 Ok(answer) => last = format!("it answers {}", answer.status),
                 Err(e) => last = e.to_string(),

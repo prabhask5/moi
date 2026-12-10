@@ -179,9 +179,9 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
         server: loaded.config.server.name.clone(),
         model: model(host),
         drives,
-        // no port is published, and the proxy passes on only the names it has a route for: the
-        // proxy is what says which names reach the page (§ Homepage cards, Installing it)
-        hosts: vec!["*".to_string()],
+        // the name at home it is about to get; the look at the names keeps the line in step with the
+        // names it really has (§ Homepage cards)
+        hosts: vec![format!("{}.{}", homepage::CONTAINER, loaded.config.routes.ending)],
         listen: None,
         network: Some(network.clone()),
         search: "duckduckgo".to_string(),
@@ -300,7 +300,9 @@ fn place(host: &Arc<dyn crate::host::Host>, typed: &str) -> Result<Weather, Stri
 fn sync(s: &mut Session<'_>, docker: &Docker) -> Result<(), Error> {
     let (loaded, state, db) = s.state()?;
     let cx = routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
-    routes::lan::keep(&cx, docker, false);
+    if let Some(line) = routes::lan::keep(&cx, docker, false).homepage {
+        s.say(&line);
+    }
     let Some(synced) = cards::keep(&cx, docker) else { return Ok(()) };
     match (&synced.problem, &synced.homepage) {
         (Some(why), _) => {

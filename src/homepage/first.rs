@@ -63,7 +63,13 @@ pub const DIR: &str = "/opt/services/homepage";
 /// The container of the Homepage moi installs.
 pub const CONTAINER: &str = "homepage";
 
+/// The first words of every file moi writes for a new Homepage: what makes the install moi's.
+pub(super) const MADE: &str = "# Written by moi for a new Homepage.";
 pub(super) const BY_MOI: &str = "# Written by moi for a new Homepage. From here on it is yours to edit.\n";
+/// The compose file's header: the one line moi goes on keeping in it is named.
+const COMPOSE_BY_MOI: &str = "# Written by moi for a new Homepage. From here on it is yours to edit, but for one line:\n\
+# moi keeps HOMEPAGE_ALLOWED_HOSTS to the names it gives this Homepage (homepage.<ending> at home,\n\
+# and a public name that `moi route add` made) and restarts Homepage when they change.\n";
 
 /// The files, by their path under the directory of the install: `compose.yaml`, `config/…` (what the
 /// container has as `/app/config`), and the pictures the configuration uses.
@@ -81,7 +87,7 @@ pub fn first(from: &First) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     scalar(text, Some('"'))
 }
 
@@ -92,7 +98,7 @@ fn compose(from: &First) -> String {
     let keep = |what: &str| {
         format!("    labels:\n      {mark}: \"{what}\"\n      com.centurylinklabs.watchtower.enable: \"false\"\n")
     };
-    let mut out = String::from(BY_MOI);
+    let mut out = String::from(COMPOSE_BY_MOI);
     let _ = write!(
         out,
         "name: homepage\n\

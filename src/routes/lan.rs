@@ -406,6 +406,8 @@ pub struct Kept {
     pub names: usize,
     /// Why nothing could be done at all.
     pub stopped: Option<String>,
+    /// The names moi's own Homepage answers to, when this look changed them (§ Homepage cards).
+    pub homepage: Option<String>,
 }
 
 impl Kept {
@@ -613,6 +615,11 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     }
     book.looked = now;
     book.save(cx.db);
+    // moi's own Homepage answers to the names it has now, and to no other
+    match crate::homepage::install::allow(host.as_ref(), &crate::homepage::install::names(&book)) {
+        Ok(said) => kept.homepage = said,
+        Err(why) => kept.problems.push(format!("Homepage: {why}")),
+    }
     kept
 }
 

@@ -3497,6 +3497,15 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
     let say = |out: &mut dyn Write, line: &str| {
         let _ = writeln!(out, "{}", loaded.masker.mask(line));
     };
+    // moi's own Homepage answers to the names it has, and to no other (§ Homepage cards)
+    let homepage_names = |out: &mut dyn Write| {
+        let names = crate::homepage::install::names(&routes::Book::load(&db));
+        match crate::homepage::install::allow(host.as_ref(), &names) {
+            Ok(Some(line)) => say(out, &format!("moi: {line}")),
+            Ok(None) => {}
+            Err(why) => say(out, &format!("moi: Homepage does not answer to its new names yet: {why}")),
+        }
+    };
     let asked = |settings: &RouteSettings| public::Asked {
         name: settings.name.clone(),
         port: settings.port,
@@ -3566,6 +3575,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                 crate::cloudflare::token::write_section(host.as_ref(), &loaded.paths, &zone).map_err(Error::Usage)?;
             }
             monitor(out, &name);
+            homepage_names(out);
             say(out, &format!("next: `moi route test {name}` follows the name from outside to the container"));
             Ok(())
         }
@@ -3653,6 +3663,9 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                 }
             }
             let kept = lan::keep(&cx, &docker, true);
+            if let Some(line) = &kept.homepage {
+                say(out, &format!("moi: {line}"));
+            }
             if let Some(summary) = crate::homepage::cards::keep(&cx, &docker).and_then(|synced| synced.summary()) {
                 say(out, &summary);
             }
@@ -3682,6 +3695,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                 say(out, &format!("  done   {line}"));
             }
             monitor(out, name);
+            homepage_names(out);
             Ok(())
         }
         RouteCommand::Test { name } => {

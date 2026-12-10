@@ -25,6 +25,31 @@ fn get(base: &str, path: &str) -> (u16, String) {
     (head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0), body.to_string())
 }
 
+/// `GET` from a service of the integration job under another name in `Host`: the status.
+fn status_as(base: &str, path: &str, name: &str) -> u16 {
+    let authority = base.trim_start_matches("http://").trim_end_matches('/');
+    let mut stream = std::net::TcpStream::connect(authority).unwrap();
+    write!(stream, "GET {path} HTTP/1.0\r\nHost: {name}\r\n\r\n").unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+#[test]
+#[ignore = "needs MOI_IT services (a Homepage from the first configuration at MOI_IT_HOMEPAGE_URL)"]
+fn the_homepage_moi_installs_answers_to_its_names_and_refuses_any_other() {
+    let url = std::env::var("MOI_IT_HOMEPAGE_URL").expect("MOI_IT_HOMEPAGE_URL");
+    // the compose file names homepage.home and the published port, as moi writes it: no "*"
+    for path in ["/", "/api/services", "/api/healthcheck"] {
+        assert_eq!(status_as(&url, path, "homepage.home"), 200, "{path} as homepage.home");
+        // a name somebody else's DNS points at this machine (DNS rebinding) is refused
+        assert_eq!(status_as(&url, path, "other.example.com"), 400, "{path} as other.example.com");
+        assert_eq!(status_as(&url, path, "homepage.home.example.com"), 400, "{path}");
+    }
+    // the one name it always answers to, which moi's install waits on
+    assert_eq!(status_as(&url, "/api/healthcheck", "localhost:3000"), 200);
+}
+
 fn shown(base: &str) -> Value {
     let (status, body) = get(base, "/api/services");
     assert_eq!(status, 200, "{body}");

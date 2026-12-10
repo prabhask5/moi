@@ -756,7 +756,8 @@ fn first_for_the_test_server() -> First {
         server: "myserver".to_string(),
         model: "Example Model 7".to_string(),
         drives: Vec::new(),
-        hosts: vec!["localhost:3005".to_string()],
+        // its name at home, and the published port the integration stage asks it on
+        hosts: vec!["homepage.home".to_string(), "localhost:3005".to_string()],
         listen: Some("127.0.0.1:3005".to_string()),
         network: None,
         search: "duckduckgo".to_string(),
@@ -796,7 +797,7 @@ fn the_first_configuration_holds_nothing_but_what_the_caller_gave() {
     );
     assert!(!compose.contains("latest"));
     assert_eq!(compose.matches("com.centurylinklabs.watchtower.enable: \"false\"").count(), 2);
-    assert!(compose.contains("HOMEPAGE_ALLOWED_HOSTS: \"localhost:3005\""));
+    assert!(compose.contains("HOMEPAGE_ALLOWED_HOSTS: \"homepage.home,localhost:3005\""));
     assert!(compose.contains("POST: 0") && !compose.contains("SERVICES: 1"));
     // Docker's socket goes to the proxy, and to nothing else
     let (homepage_part, proxy_part) = compose.split_once("  docker-proxy:\n").unwrap();
@@ -852,7 +853,7 @@ fn the_first_configuration_with_drives_a_swarm_and_names_that_need_quotes() {
 #[test]
 fn the_first_configuration_moi_installs_is_on_the_shared_network_with_no_port_and_weather_only_for_a_place() {
     let from = First {
-        hosts: vec!["*".to_string()],
+        hosts: vec!["homepage.home".to_string()],
         listen: None,
         network: Some("web".to_string()),
         weather: Some(Weather {
