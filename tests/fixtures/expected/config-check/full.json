@@ -76,6 +76,9 @@
       "special_users": {},
       "volumes": "auto"
     },
+    "beszel": {
+      "enabled": false
+    },
     "boot": {
       "compose_up": [],
       "reach": [],
