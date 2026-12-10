@@ -2674,18 +2674,19 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
     let state = StateDir::new(config.map_or_else(|| PathBuf::from("/var/lib/moi"), |c| PathBuf::from(&c.state.dir)));
     // the service goes first: the daemon makes nothing again while what moi made outside goes
     let mut done = crate::init::uninstall(host.as_ref(), config);
-    // systemd-resolved as it was before moi made room for AdGuard Home
-    if host.exists(state.root())
-        && let Ok(db) = state.open_db(host.as_ref())
-    {
-        done.extend(crate::house::resolved_back(host.as_ref(), &db));
-    }
     let outside = if cli.json {
         crate::uninstall::Outside::default()
     } else {
         crate::uninstall::outside(&host, loaded.as_ref(), &state)
     };
     done.extend(outside.removed);
+    // systemd-resolved as it was before moi made room for AdGuard Home: after the questions, so that
+    // its listener comes back once moi's AdGuard Home has let port 53 go
+    if host.exists(state.root())
+        && let Ok(db) = state.open_db(host.as_ref())
+    {
+        done.extend(crate::house::resolved_back(host.as_ref(), &db));
+    }
     let config_dir = cli.paths().config.parent().map(|p| p.display().to_string()).unwrap_or_default();
     let mut kept = vec![format!("{config_dir} (your configuration and secrets)")];
     kept.extend(outside.kept);
