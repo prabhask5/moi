@@ -176,8 +176,12 @@ pub enum DevboxCommand {
     },
     /// Show the VM, gateway, release, routing and health on one screen
     Status,
-    /// Run every check and print the fix for each failure
-    Doctor,
+    /// Run every check and print the fix for each failure; `--fix` fixes what devbox can
+    Doctor {
+        /// Fix what loses nothing at once, and ask before the rest; then check again
+        #[arg(long)]
+        fix: bool,
+    },
     /// SSH to the devbox VM: the keys that may log in, a computer's setup, and how it stands (this server itself: `moi ssh`)
     #[command(subcommand)]
     Ssh(DevboxSshCommand),
@@ -920,7 +924,7 @@ impl Command {
             Command::Devbox(DevboxCommand::Down { .. }) => ("Taking devbox down", None),
             Command::Devbox(DevboxCommand::Update { .. }) => ("Updating devbox", None),
             Command::Devbox(DevboxCommand::Status) => ("Asking the gateway and Incus how things are", None),
-            Command::Devbox(DevboxCommand::Doctor) => (
+            Command::Devbox(DevboxCommand::Doctor { .. }) => (
                 "Checking everything devbox depends on",
                 Some("Incus, the VM, the gateway, routing, the firewall and the SSH port, one by one"),
             ),
@@ -3531,7 +3535,8 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             devbox::run(host.as_ref(), |front| commands::update(front, &options, (*yes, json), out))?
         }
         DevboxCommand::Status => devbox::run(host.as_ref(), |front| commands::status(front, json, out))?,
-        DevboxCommand::Doctor => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
+        DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
+        DevboxCommand::Doctor { fix: true } => devbox::run(host.as_ref(), |front| commands::doctor_fix(front, out))?,
         DevboxCommand::Ssh(DevboxSshCommand::Status) => {
             devbox::run(host.as_ref(), |front| commands::ssh_status(front, json, out))?
         }

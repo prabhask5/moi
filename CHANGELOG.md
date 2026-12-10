@@ -51,7 +51,9 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 - **`moi init <group>`** asks one group again by its name (`moi init beszel`), as typing it at the
   prompt does; **`moi doctor --fix`** does at once what loses nothing and needs no decision (what a
   part in use lacks, `moi.service`, `secrets.toml`'s mode, SELinux labels) and asks before the rest.
-- **devbox 0.9.9** (its crates): `moi devbox up --cleanup on|off` sets devbox's cleanup after
+- **devbox 0.9.10** (its crates): `moi devbox doctor --fix` runs devbox's own fixes (what loses
+  nothing at once, the rest after a question), and devbox's doctor checks that `~/dotfiles` in the VM
+  is its repository's default branch as on GitHub. As before: `moi devbox up --cleanup on|off` sets devbox's cleanup after
   closed terminals, and `--host-shell` / `--no-host-shell` (with `--host-shell-key` and
   `--host-user`) the server's own shell through the gateway, which the Rex app reaches as
   `ssh host@<SSH host>`; without a flag each stays as it is. `moi` and `moi status` say when it is

@@ -1470,6 +1470,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--fix[Fix what loses nothing at once, and ask before the rest; then check again]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -2715,7 +2716,7 @@ _moi__subcmd__devbox_commands() {
 'down:Remove what \`up\` made on this server; asks whether the VM goes too' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
-'doctor:Run every check and print the fix for each failure' \
+'doctor:Run every check and print the fix for each failure; \`--fix\` fixes what devbox can' \
 'ssh:SSH to the devbox VM\: the keys that may log in, a computer'\''s setup, and how it stands (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'password:Rotate the password that wakes the VM' \
@@ -2740,7 +2741,7 @@ _moi__subcmd__devbox__subcmd__help_commands() {
 'down:Remove what \`up\` made on this server; asks whether the VM goes too' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
-'doctor:Run every check and print the fix for each failure' \
+'doctor:Run every check and print the fix for each failure; \`--fix\` fixes what devbox can' \
 'ssh:SSH to the devbox VM\: the keys that may log in, a computer'\''s setup, and how it stands (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'password:Rotate the password that wakes the VM' \
@@ -3285,7 +3286,7 @@ _moi__subcmd__help__subcmd__devbox_commands() {
 'down:Remove what \`up\` made on this server; asks whether the VM goes too' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, release, routing and health on one screen' \
-'doctor:Run every check and print the fix for each failure' \
+'doctor:Run every check and print the fix for each failure; \`--fix\` fixes what devbox can' \
 'ssh:SSH to the devbox VM\: the keys that may log in, a computer'\''s setup, and how it stands (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
 'password:Rotate the password that wakes the VM' \

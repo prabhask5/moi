@@ -418,7 +418,15 @@ pub struct UpArgs {
 
 /// devbox's own words for the port it leaves to the owner; moi's UPnP step stands in their place
 /// where the router offers that.
-const LEFT_TO_YOU_ROUTER: &str = "left to you: on your router, forward TCP port 22 to this host's port ";
+/// The line goes on with this server's address or a word on where to find it, and names the
+/// gateway's port last: `… to 192.168.1.20 port 2222 (…)`.
+const LEFT_TO_YOU_ROUTER: &str = "left to you: on your router's port forwarding page, forward TCP port 22 ";
+
+/// The gateway's port in devbox's router line: the number after its last " port ".
+fn router_line_port(line: &str) -> Option<u16> {
+    let (_, after) = line.rsplit_once(" port ")?;
+    after.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
 
 /// What moi does about the router's port, as the plan shows it.
 #[derive(Debug)]
@@ -429,10 +437,10 @@ struct RouterPlan {
 }
 
 /// devbox's own words for the record it leaves to the owner; moi's DNS step stands in their place.
-const LEFT_TO_YOU_DNS: &str = "left to you: a DNS record ";
+const LEFT_TO_YOU_DNS: &str = "left to you: at your DNS provider: an A record ";
 
-/// devbox's plan text with moi's steps in place of its "left to you: a DNS record …" and "left to
-/// you: on your router …", and the count of changes with moi's added.
+/// devbox's plan text with moi's steps in place of its "left to you: at your DNS provider: …" and
+/// "left to you: on your router's port forwarding page …", and the count of changes with moi's added.
 fn with_moi(text: &str, devbox_changes: usize, dns: Option<&dns::Plan>, router: Option<&RouterPlan>) -> String {
     let mut out = String::new();
     for line in text.lines() {
@@ -578,7 +586,7 @@ impl Cx<'_> {
         use router::Standing;
         let text = render::human(planned);
         let left = text.lines().map(str::trim_start).find(|l| l.starts_with(LEFT_TO_YOU_ROUTER))?;
-        let port: u16 = left[LEFT_TO_YOU_ROUTER.len()..].trim().parse().ok()?;
+        let port = router_line_port(left)?;
         let agreed = args.router_port.or(router::kept(db).agreed);
         if agreed == Some(false) {
             return None;

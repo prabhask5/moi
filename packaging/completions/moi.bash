@@ -1454,7 +1454,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__doctor)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --fix --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
