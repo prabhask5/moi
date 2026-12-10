@@ -40,6 +40,8 @@ pub struct Flags {
     pub domain: Option<String>,
     /// The answers of the group "notifications and Uptime Kuma".
     pub alerts_flags: super::monitors::Answers,
+    /// The answers of the group "Beszel".
+    pub beszel_flags: super::beszel::Answers,
 }
 
 /// What a group has, and what it lacks.
@@ -162,8 +164,8 @@ pub const GROUPS: &[Group] = &[
         title: "Beszel",
         needs: "the shared network, a name and a card",
         stage: Stage::Configuration,
-        look: None,
-        ask: None,
+        look: Some(super::beszel::look),
+        ask: Some(super::beszel::ask),
     },
     Group {
         key: "login",

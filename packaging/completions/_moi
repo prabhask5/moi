@@ -56,6 +56,10 @@ _arguments "${_arguments_options[@]}" : \
 '--status-description=[The line under the status page'\''s title]:TEXT:_default' \
 '--status-footer=[The line at the bottom of the status page]:TEXT:_default' \
 '--status-name=[Give the status page this public name, open to anyone (a route of moi'\''s; \`none\`\: no public name)]:NAME:_default' \
+'--beszel-email=[The email address of moi'\''s login in Beszel'\''s hub (a new hub gets it as its first user)]:ADDRESS:_default' \
+'--beszel-password-file=[A file that holds the password of that login in a hub that has users already, and nothing else]:FILE:_files' \
+'--beszel-name=[Reach Beszel from outside under this public name, for you alone (a route of moi'\''s; \`none\`\: only at home)]:NAME:_default' \
+'--beszel-remove=[When turning Beszel off\: \`systems\` removes this server and the devbox from the hub with their history, \`all\` the hub moi installed too]:WHAT:(systems all)' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print what was found and the configuration; write nothing]' \
@@ -67,6 +71,9 @@ _arguments "${_arguments_options[@]}" : \
 '--no-watchdog[No watchdog]' \
 '(--no-status-page)--status-page[Make the status page without asking]' \
 '--no-status-page[No status page]' \
+'(--no-beszel)--beszel[Beszel\: this server'\''s processor, memory, disks and containers over time (a hub that runs is used, else one is installed)]' \
+'--no-beszel[No Beszel; where moi set it up, turn it off again]' \
+'--beszel-own-hub[Install a hub of moi'\''s own where the one that runs shares no folder with this server]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \

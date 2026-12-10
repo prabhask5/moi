@@ -414,6 +414,17 @@ fn services(
             None => add("devbox", State::Unknown, how.to_string(), None),
         }
     }
+    // Beszel, as the daemon's last look found it: the hub, the agent and the relay in one line; a
+    // devbox that sleeps is paused there, which is not a problem
+    if config.beszel.enabled {
+        match crate::beszel::standing(db) {
+            Some(standing) => match standing.problem() {
+                Some(problem) => add("metrics", State::Bad, problem, None),
+                None => add("metrics", State::Good, standing.parts(), None),
+            },
+            None => add("metrics", State::Unknown, "not looked at yet".to_string(), None),
+        }
+    }
     // the tunnel and the owner's own checks; the built-in ones are the lines above, the vitals and the disks
     for check in checks::enabled(config) {
         let name = check.name();
@@ -645,6 +656,12 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     if config.monitors.kuma.enabled {
         for case in crate::monitors::standing(db).map(|last| last.undecided).unwrap_or_default() {
             add(case, "moi monitors sync");
+        }
+    }
+    // Beszel: the devbox's agent that needs `moi devbox up`, a login the hub no longer takes
+    if config.beszel.enabled {
+        for (what, command) in crate::beszel::standing(db).map(|last| last.waiting).unwrap_or_default() {
+            add(what, &command);
         }
     }
     // Cloudflare's free limits, as the daily look and the last backup found them: never asked here

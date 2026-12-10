@@ -554,6 +554,8 @@ pub struct InitArgs {
     pub domain: Option<String>,
     #[command(flatten)]
     pub alerts: crate::init::monitors::Answers,
+    #[command(flatten)]
+    pub beszel: crate::init::beszel::Answers,
 }
 
 #[derive(Debug, Args)]
@@ -929,6 +931,33 @@ pub fn parse(args: &[&str]) -> Result<Cli, String> {
 /// Run one parsed command against a host, writing its result to `out`.
 pub fn execute(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     dispatch(cli, host, out)
+}
+
+/// `moi devbox up` as another command runs it as one of its steps (`moi init`, turning Beszel on):
+/// the same command the owner would type, with the same questions.
+///
+/// # Errors
+/// As `moi devbox up`.
+pub fn devbox_up(
+    host: &Arc<dyn Host>,
+    paths: &crate::config::Paths,
+    yes: bool,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    let mut args = vec![
+        "moi".to_string(),
+        "--config".to_string(),
+        paths.config.display().to_string(),
+        "--secrets".to_string(),
+        paths.secrets.display().to_string(),
+        "devbox".to_string(),
+        "up".to_string(),
+    ];
+    if yes {
+        args.push("--yes".to_string());
+    }
+    let cli = Cli::try_parse_from(args).map_err(|e| Error::Usage(e.to_string()))?;
+    dispatch(&cli, Arc::clone(host), out)
 }
 
 fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -2096,11 +2125,20 @@ fn alerts_line(told: &crate::monitors::Told) -> String {
 fn not_working(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<String> {
     let Some(config) = config else { return Vec::new() };
     let system = crate::system::detect(host);
-    crate::system::parts::survey(host, &system, Some(config))
+    let mut lines: Vec<String> = crate::system::parts::survey(host, &system, Some(config))
         .iter()
         .filter(|finding| finding.broken())
         .map(crate::system::parts::Finding::line)
-        .collect()
+        .collect();
+    // Beszel, as the daemon's last look found it (ARCHITECTURE.md § Beszel): nothing is asked here
+    if config.beszel.enabled
+        && let Ok(db) = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host)
+        && let Some(standing) = crate::beszel::standing(&db)
+    {
+        lines.extend(standing.problem().map(|problem| format!("metrics: {problem}")));
+        lines.extend(standing.waiting.iter().map(|(what, command)| format!("metrics: {what} `{command}`")));
+    }
+    lines
 }
 
 /// `moi doctor`: what this system is, and for each part of moi whether it works here. It needs no
@@ -2355,6 +2393,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         ending: args.ending.clone(),
         domain: args.domain.clone(),
         alerts_flags: args.alerts.clone(),
+        beszel_flags: args.beszel.clone(),
     };
     let mut unanswered: Vec<String> = Vec::new();
     if first {
@@ -3071,9 +3110,22 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 release: args.release.clone(),
                 no_install: args.no_install,
                 // neither flag: as it is, so that an `up` for something else keeps the agent that is there
+                // with Beszel on, the VM's agent lets in the hub moi keeps the devbox in
                 metrics: match (&args.metrics_key, args.no_metrics) {
                     (Some(key), _) => Setting::On(key.clone()),
                     (None, true) => Setting::Off,
+                    (None, false) if loaded.config.beszel.enabled => {
+                        match crate::beszel::hub_key(&host, &loaded.config) {
+                            Ok(key) => Setting::On(key),
+                            Err(why) => {
+                                let _ = writeln!(
+                                    out,
+                                    "moi: Beszel's hub could not be asked for its key ({why}): the VM's metrics agent stays as it is"
+                                );
+                                Setting::Keep
+                            }
+                        }
+                    }
                     (None, false) => Setting::Keep,
                 },
                 ssh_port: args.ssh_port,
@@ -3159,6 +3211,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         && done.code == 0
     {
         devbox_route(&host, &cli.paths(), &state, args.yes, out);
+        // Beszel: the relay to the VM's agent and the devbox's system, now and not a minute later
+        if loaded.config.beszel.enabled
+            && let Ok(db) = state.open_db(host.as_ref())
+        {
+            let kept = crate::beszel::keep(&host, &on, &db);
+            for line in kept.done.iter().chain(kept.standing.problem().iter()) {
+                let _ = writeln!(out, "moi: Beszel: {line}");
+            }
+        }
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file

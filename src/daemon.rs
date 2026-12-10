@@ -90,6 +90,8 @@ pub enum Work {
     Routes(Paths),
     /// Keep the proxy and the containers the owner named on the shared network.
     Network,
+    /// Keep what moi has for Beszel: the agent, the relay, the two systems, the devbox's paused while it sleeps.
+    Metrics,
     /// The weekly cleanup of what Docker leaves behind.
     Tidy,
 }
@@ -112,6 +114,7 @@ impl std::fmt::Debug for Work {
             Work::Monitors => f.write_str("Monitors"),
             Work::Routes(_) => f.write_str("Routes"),
             Work::Network => f.write_str("Network"),
+            Work::Metrics => f.write_str("Metrics"),
             Work::Tidy => f.write_str("Tidy"),
         }
     }
@@ -206,6 +209,8 @@ impl Work {
             Work::Monitors => minutes(10),
             Work::Routes(_) => minutes(10),
             Work::Network => minutes(5),
+            // the hub is asked a handful of times, each with ten seconds to answer
+            Work::Metrics => minutes(3),
             Work::Tidy => minutes(30),
             Work::Backup | Work::Drill => None,
         }
@@ -398,6 +403,17 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::Network,
+            });
+        }
+        // Beszel: looked at every minute, and half a minute after the start, when Docker answers
+        if core.config.beszel.enabled {
+            self.jobs.push(Job {
+                name: "metrics".to_string(),
+                schedule: Schedule::Every(crate::beszel::EVERY),
+                next: self.started + 30,
+                running: false,
+                last: None,
+                work: Work::Metrics,
             });
         }
         // on demand: the snapshot after a change, and the heal rules that fire on events

@@ -23,7 +23,7 @@ use crate::system::System;
 use crate::system::names::{self, Tool};
 
 /// The phases, in order, with what each does.
-pub const PHASES: [(&str, &str); 20] = [
+pub const PHASES: [(&str, &str); 21] = [
     ("preflight", "compare the old machine with this one; install base tools"),
     ("packages", "the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm"),
     ("users", "groups and users with the same ids, password hashes, group memberships"),
@@ -41,6 +41,7 @@ pub const PHASES: [(&str, &str); 20] = [
     ("systemd", "remaining custom units; units that were enabled"),
     ("cron", "crontabs and /etc/cron.*"),
     ("devbox", "the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along"),
+    ("metrics", "Beszel: the agent on this server, the relay to the devbox, and whether the hub's key came back"),
     ("firewall", "the managed firewall chains, with the way back arranged first"),
     ("monitors", "Uptime Kuma: every monitor must be found again, none created"),
     ("verify", "check everything against the old server; the reboot that proves it"),
@@ -497,6 +498,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
             "systemd" => system::systemd(&mut run),
             "cron" => system::cron(&mut run),
             "devbox" => apps::devbox(&mut run),
+            "metrics" => apps::metrics(&mut run),
             "firewall" => apps::firewall(&mut run),
             "monitors" => apps::monitors(&mut run),
             "verify" => apps::verify(&mut run),

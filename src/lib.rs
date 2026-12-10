@@ -9,6 +9,7 @@ pub mod adguard;
 pub mod apps;
 pub mod audit;
 pub mod backup;
+pub mod beszel;
 pub mod bundle;
 pub mod checks;
 pub mod clean;

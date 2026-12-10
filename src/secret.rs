@@ -322,6 +322,9 @@ pub fn howto(key: &str) -> Option<String> {
         "monitors.healthchecks.ping_url" => {
             "healthchecks.io → your project's dashboard → the check for this server → its ping address (https://hc-ping.com/…). Uptime Kuma asks it every minute; whoever knows it can keep the watchdog quiet, so it is kept as a secret.".to_string()
         }
+        "beszel.password" => {
+            "The password of your login on Beszel's web page (the address is `email` under [beszel]). For a hub moi installed, moi made it and showed it once; for one that was there, it is your own. moi signs in unattended, so the login must not need a one-time code.".to_string()
+        }
         "monitors.kuma.username" | "monitors.kuma.password" => {
             "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.".to_string()
         }

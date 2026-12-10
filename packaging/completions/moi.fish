@@ -90,6 +90,11 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l status-title -d 'The st
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-description -d 'The line under the status page\'s title' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-footer -d 'The line at the bottom of the status page' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-name -d 'Give the status page this public name, open to anyone (a route of moi\'s; `none`: no public name)' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-email -d 'The email address of moi\'s login in Beszel\'s hub (a new hub gets it as its first user)' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-password-file -d 'A file that holds the password of that login in a hub that has users already, and nothing else' -r -F
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-name -d 'Reach Beszel from outside under this public name, for you alone (a route of moi\'s; `none`: only at home)' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-remove -d 'When turning Beszel off: `systems` removes this server and the devbox from the hub with their history, `all` the hub moi installed too' -r -f -a "systems\t''
+all\t''"
 complete -c moi -n "__fish_moi_using_subcommand init" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l dry-run -d 'Print what was found and the configuration; write nothing'
@@ -101,6 +106,9 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l default-notifications -
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-watchdog -d 'No watchdog'
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-page -d 'Make the status page without asking'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-status-page -d 'No status page'
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel -d 'Beszel: this server\'s processor, memory, disks and containers over time (a hub that runs is used, else one is installed)'
+complete -c moi -n "__fish_moi_using_subcommand init" -l no-beszel -d 'No Beszel; where moi set it up, turn it off again'
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-own-hub -d 'Install a hub of moi\'s own where the one that runs shares no folder with this server'
 complete -c moi -n "__fish_moi_using_subcommand init" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand init" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand init" -s h -l help -d 'Print help'

@@ -1002,6 +1002,45 @@ fn restored_config(run: &Run<'_>) -> Option<crate::config::Loaded> {
     crate::config::load(run.host.as_ref(), &crate::config::Paths::new("/etc/moi/moi.toml".into(), None)).ok()
 }
 
+/// Beszel (ARCHITECTURE.md § Beszel (A hub that lost its key)): the hub came back with the docker
+/// phase; the agent and the relay are host services and are made again here. The hub's key file is
+/// in its data directory: a backup that lost it leaves a hub that makes a new key, which every agent
+/// refuses, and this is where that is noticed.
+pub(super) fn metrics(run: &mut Run<'_>) {
+    let Some(loaded) = restored_config(run) else {
+        run.warn("moi's configuration is not in place (run the moi phase first)");
+        return;
+    };
+    if !loaded.config.beszel.enabled {
+        run.info("Beszel is not in use");
+        return;
+    }
+    if run.dry() {
+        run.say("    [dry-run] Beszel's agent as moi-metrics-agent.service with the hub's key, the relay to the devbox's agent, and a look whether the hub still has the key it had");
+        return;
+    }
+    let state = StateDir::new(loaded.config.state.dir.clone());
+    let Ok(db) = state.open_db(run.host.as_ref()) else {
+        run.warn("moi's history is not in place (run the moi phase first): `moi init beszel` afterwards");
+        return;
+    };
+    let kept = crate::beszel::keep(run.host, &loaded.config, &db);
+    for line in &kept.done {
+        run.say(&format!("    {line}"));
+    }
+    if kept.new_key {
+        run.warn("Beszel's hub did not get its key back (id_ed25519 in its data directory was not in the backup) and made a new one. The agent on this server has the new key now; the devbox's agent gets it with `moi devbox up`");
+    }
+    match kept.standing.problem() {
+        Some(problem) => run.warn(&format!("Beszel: {problem}: `moi init beszel` goes on from here")),
+        None if kept.new_key => {}
+        None => run.ok(&format!("Beszel: {}; the hub has the key it had", kept.standing.parts())),
+    }
+    for (what, command) in &kept.standing.waiting {
+        run.warn(&format!("{what} `{command}`"));
+    }
+}
+
 pub(super) fn firewall(run: &mut Run<'_>) {
     let old: Vec<String> = run
         .snapshot_lines("network/links.txt")

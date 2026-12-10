@@ -1,0 +1,209 @@
+//! Beszel's hub on this server: moi's own, a compose project of one pinned release, or one that runs
+//! already, used where it is (ARCHITECTURE.md § Beszel (The hub)).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::hub;
+use crate::docker::Docker;
+use crate::host::{Cmd, Host};
+
+pub const IMAGE: &str = "henrygd/beszel";
+/// The release moi installs: the one the integration stage runs this module against
+/// (`scripts/it-services.sh`; `tests/beszel.rs` holds the two equal). The agent on the server is the
+/// same release ([`super::agent::PROGRAM`]).
+pub const VERSION: &str = "0.21.2";
+/// The compose project's directory: the hub's data in `beszel_data/`, the folder it shares with the
+/// server in `beszel_socket/`, as in Beszel's own example.
+pub const DIR: &str = "/opt/services/beszel";
+pub const CONTAINER: &str = "beszel";
+/// The name moi's hub takes when another container already has [`CONTAINER`].
+pub const SECOND: &str = "moi-beszel";
+/// The port the hub listens on inside its container.
+pub const PORT: u16 = 8090;
+/// Where a hub sees the folder it shares with its server.
+pub const SOCKETS: &str = "/beszel_socket";
+/// Where a hub keeps its data.
+pub const DATA: &str = "/beszel_data";
+
+/// The first line of moi's compose file: how a file that is there is known as moi's.
+const BY_MOI: &str = "# Beszel's hub, made by moi. The release is pinned: moi moves it on, nothing else does.";
+
+const UP_TIMEOUT: Duration = Duration::from_secs(900);
+/// How long the hub may take to answer after its container started.
+const READY: Duration = Duration::from_secs(120);
+
+/// The compose file of moi's own hub, on the shared network.
+///
+/// No port is published: moi reaches the hub at its container's address, people through its name on
+/// the proxy. No `USER_EMAIL` and no `USER_PASSWORD`: the first user is made through the hub's own
+/// call, so no password stands in this file.
+pub fn compose(network: &str, container: &str) -> String {
+    let mark = crate::network::MARK;
+    format!(
+        r#"{BY_MOI}
+name: {container}
+services:
+  beszel:
+    image: {IMAGE}:{VERSION}
+    container_name: {container}
+    restart: unless-stopped
+    volumes:
+      - ./beszel_data:{DATA}
+      - ./beszel_socket:{SOCKETS}
+    networks:
+      - shared
+    labels:
+      {mark}: "beszel"
+      com.centurylinklabs.watchtower.enable: "false"
+networks:
+  shared:
+    name: {network}
+    external: true
+"#
+    )
+}
+
+/// Whether an image is the hub's, whatever registry and tag it comes with (`henrygd/beszel-agent` is not).
+fn is_hub(image: &str) -> bool {
+    let name = image.split('@').next().unwrap_or_default();
+    let name = name.rsplit_once(':').filter(|(_, tag)| !tag.contains('/')).map_or(name, |(name, _)| name);
+    name == IMAGE || name.ends_with(&format!("/{IMAGE}"))
+}
+
+/// A hub as Docker shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub container: String,
+    pub running: bool,
+    /// moi's label is on it: moi installed it.
+    pub ours: bool,
+    /// The directory of this server the hub sees as [`SOCKETS`], when it shares one (a bind mount, or a
+    /// named volume, whose directory is Docker's on this server).
+    pub sockets: Option<PathBuf>,
+    /// The directory of this server the hub keeps its data in, when it is one.
+    pub data: Option<PathBuf>,
+    /// Where it answers: its address on the shared network, else the first it has.
+    pub url: Option<String>,
+}
+
+fn found(container: &Value, network: Option<&str>) -> Found {
+    let bind = |at: &str| {
+        container["Mounts"].as_array().into_iter().flatten().find_map(|mount| {
+            // a named volume is a directory of this server too, under Docker's own
+            (matches!(mount["Type"].as_str(), Some("bind" | "volume"))
+                && mount["Destination"].as_str().map(|d| d.trim_end_matches('/')) == Some(at))
+            .then(|| mount["Source"].as_str().map(PathBuf::from))
+            .flatten()
+        })
+    };
+    let networks = container["NetworkSettings"]["Networks"].as_object();
+    let ip = |net: &Value| net["IPAddress"].as_str().filter(|ip| !ip.is_empty()).map(str::to_string);
+    let address = networks.and_then(|networks| {
+        network.and_then(|name| networks.get(name)).and_then(ip).or_else(|| networks.values().find_map(ip))
+    });
+    Found {
+        container: container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string(),
+        running: container["State"]["Running"] == true,
+        ours: container["Config"]["Labels"][crate::network::MARK] == "beszel",
+        sockets: bind(SOCKETS),
+        data: bind(DATA),
+        url: address.map(|ip| format!("http://{ip}:{PORT}")),
+    }
+}
+
+/// Every container of a hub image that is there, running or not; moi's own first.
+pub fn existing(docker: &Docker, network: Option<&str>) -> Vec<Found> {
+    let mut all: Vec<Found> = docker
+        .containers_inspect()
+        .unwrap_or_default()
+        .iter()
+        .filter(|c| c["Config"]["Image"].as_str().is_some_and(is_hub))
+        .map(|c| found(c, network))
+        .collect();
+    all.sort_by_key(|hub| !hub.ours);
+    all
+}
+
+/// The hub in the container the configuration names.
+pub fn named(docker: &Docker, container: &str, network: Option<&str>) -> Option<Found> {
+    docker.container(container).ok().map(|c| found(&c, network))
+}
+
+/// The name moi's own hub takes: [`CONTAINER`], unless a container that is not moi's has it.
+pub fn free_name(docker: &Docker) -> &'static str {
+    match docker.container(CONTAINER) {
+        Ok(there) if there["Config"]["Labels"][crate::network::MARK] != "beszel" => SECOND,
+        _ => CONTAINER,
+    }
+}
+
+/// Whether moi's compose file is in [`DIR`].
+pub fn installed(host: &dyn Host) -> bool {
+    host.read_to_string(&Path::new(DIR).join("compose.yaml")).is_ok_and(|text| text.starts_with(BY_MOI))
+}
+
+/// Install moi's own hub on `network` and wait until it answers. Returns its address.
+///
+/// # Errors
+/// What stands in the way, in words for the owner: a directory that holds something moi did not
+/// write, Compose failing, or a hub that does not answer in time. Nothing that was there is changed.
+pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str, container: &str) -> Result<String, String> {
+    let h = host.as_ref();
+    let dir = Path::new(DIR);
+    let file = dir.join("compose.yaml");
+    let theirs = match h.read_to_string(&file) {
+        Ok(text) => !text.starts_with(BY_MOI),
+        Err(_) => !h.read_dir(dir).unwrap_or_default().is_empty(),
+    };
+    if theirs {
+        return Err(format!(
+            "{DIR} is there and holds something moi did not write: moi installs nothing over it. Start the hub that belongs to it, or move the directory away, and run `moi init beszel` again"
+        ));
+    }
+    for sub in ["beszel_data", "beszel_socket"] {
+        h.create_dir_all(&dir.join(sub), 0o755).map_err(|e| format!("cannot create {DIR}/{sub}: {e}"))?;
+    }
+    h.write(&file, compose(network, container).as_bytes(), 0o644)
+        .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    // where Docker runs with SELinux the hub must be allowed into its own two directories
+    let _ = crate::selinux::label_volume(h, dir, &[dir.to_path_buf()]);
+    let up = Cmd::new("docker")
+        .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
+        .timeout(UP_TIMEOUT);
+    let out = h.run(&up).map_err(|e| format!("cannot run docker compose: {e}"))?;
+    if out.status != 0 {
+        return Err(format!("docker compose up in {DIR} failed: {}", out.stderr_str().trim()));
+    }
+    let started = h.monotonic();
+    let mut last = String::from("its container has no address yet");
+    while h.monotonic().saturating_sub(started) < READY {
+        if let Some(url) = named(docker, container, Some(network)).and_then(|hub| hub.url) {
+            match hub::healthy(host, &url) {
+                Ok(()) => return Ok(url),
+                Err(e) => last = e,
+            }
+        }
+        h.sleep(Duration::from_secs(2));
+    }
+    Err(format!("the hub was started and is not ready yet ({last}): `moi init beszel` goes on from here once it is"))
+}
+
+/// Take moi's own hub away: the container, then the directory with everything the hub recorded.
+///
+/// # Errors
+/// Compose failing, or a file that cannot be removed. A directory that is not moi's is not touched.
+pub fn remove(host: &dyn Host) -> Result<(), String> {
+    if !installed(host) {
+        return Err(format!("{DIR} holds no hub moi installed: nothing was removed"));
+    }
+    let down = Cmd::new("docker").args(["compose", "--project-directory", DIR, "down"]).timeout(UP_TIMEOUT);
+    let out = host.run(&down).map_err(|e| format!("cannot run docker compose: {e}"))?;
+    if out.status != 0 {
+        return Err(format!("docker compose down in {DIR} failed: {}", out.stderr_str().trim()));
+    }
+    crate::init::remove_tree(host, Path::new(DIR)).map_err(|e| format!("cannot remove {DIR}: {e}"))
+}

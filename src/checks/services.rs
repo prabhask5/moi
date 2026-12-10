@@ -219,6 +219,26 @@ impl Services {
                 bad.entry(&check.name, "not accepting connections");
             }
         }
+        // 3b. Beszel: the agent on the server, the hub, and the relay to the devbox's agent
+        if cx.config.beszel.enabled {
+            let host = cx.host.as_ref();
+            if !crate::beszel::agent::running(host) {
+                bad.entry(crate::beszel::agent::SERVICE, "not running");
+            }
+            let container = cx.config.beszel.container.as_deref().unwrap_or_default();
+            // a container that does not run is named above already
+            let answers = match crate::beszel::place(&cx.host, &cx.config) {
+                Ok(found) => crate::beszel::hub::healthy(&cx.host, found.url.as_deref().unwrap_or_default()),
+                Err(_) if bad.0.iter().any(|(name, _)| name == container) => Ok(()),
+                Err(why) => Err(why),
+            };
+            if answers.is_err() {
+                bad.entry(container, "Beszel's hub does not answer");
+            }
+            if crate::beszel::relay::there(host) && !crate::beszel::relay::listening(host) {
+                bad.entry(crate::beszel::relay::SOCKET_UNIT, "not listening");
+            }
+        }
         // 4a. containers that must be on a network (a proxy that lost it answers 502 for everything)
         for rule in &cx.config.heal {
             if let Some(HealCheck::ContainerOnNetwork(want)) = &rule.check

@@ -114,6 +114,18 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             let db = core.state.open_db(core.host.as_ref())?;
             Ok(("ok".to_string(), keep_monitors(core, &db, false).0))
         }
+        Work::Metrics => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            let kept = crate::beszel::keep(&core.host, &core.config, &db);
+            for line in &kept.done {
+                log.info(&format!("metrics: {line}"), &[("job", "metrics")]);
+            }
+            Ok(match kept.standing.problem() {
+                Some(problem) => ("failed".to_string(), problem),
+                None => ("ok".to_string(), kept.standing.parts()),
+            })
+        }
         Work::Network => {
             let db = core.state.open_db(core.host.as_ref())?;
             let docker = crate::docker::Docker::new(Arc::clone(&core.host));
