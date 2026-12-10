@@ -237,6 +237,9 @@
       "rules_v6": "/etc/moi/firewall/rules6.txt"
     },
     "heal": [],
+    "homepage": {
+      "enabled": false
+    },
     "monitors": {
       "healthchecks": {
         "expect_watchdog": false

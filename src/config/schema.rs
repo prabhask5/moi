@@ -1416,20 +1416,20 @@ impl Routes {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Homepage {
     /// The owner's answer: `true`, moi keeps a card for every name on the LAN in the Homepage that
-    /// runs here; `false`, moi reads and touches none. Absent: not asked yet, which is a no until then.
-    pub enabled: Option<bool>,
+    /// runs here; `false` (also before the question was asked), moi reads and touches none.
+    pub enabled: bool,
 }
 
 impl Homepage {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
-        let this = Self { enabled: t.has("enabled").then(|| t.bool_or(cx, "enabled", false)) };
+        let this = Self { enabled: t.bool_or(cx, "enabled", false) };
         t.finish(cx);
         this
     }
 
     /// Whether moi keeps cards.
     pub fn on(&self) -> bool {
-        self.enabled == Some(true)
+        self.enabled
     }
 }
 

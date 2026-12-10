@@ -1346,6 +1346,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `heal[]` | `cooldown`, `name` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
 | `heal[].when` | `docker_event`, `path_changed` | nothing by default; no question yet | a rule of another kind |
 | `heal[].when` | `failing`, `network_hang` | found on the machine (server) | the rules init writes: a stack in a container's network, a network card that hangs |
+| `homepage` | `enabled` | asked (homepage) | whether moi keeps a card in Homepage for every name at home |
 | `monitors.healthchecks` | `expect_watchdog` | asked (monitors) | on with a watchdog, moi's or one that is there |
 | `monitors.healthchecks` | `ping_url` | asked (monitors) | hidden, tried, kept as a secret; Enter: no watchdog |
 | `monitors.kuma` | `container` | found on the machine (monitors) | the Kuma container, asked for its address each time; moi's own when it installed one |

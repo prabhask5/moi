@@ -3647,7 +3647,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__init)
-            opts="-q -h -V --dry-run --yes --network --backup-dir --weekly-clean --login-screen --ending --domain --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --ntfy-server --ntfy-token-file --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --yes --network --backup-dir --weekly-clean --login-screen --ending --domain --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --ntfy-server --ntfy-token-file --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3735,6 +3735,18 @@ _moi() {
                     ;;
                 --status-name)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --homepage-weather)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --homepage-cards)
+                    COMPREPLY=($(compgen -W "remove keep" -- "${cur}"))
+                    return 0
+                    ;;
+                --homepage-install)
+                    COMPREPLY=($(compgen -W "remove keep" -- "${cur}"))
                     return 0
                     ;;
                 --config)
@@ -4253,7 +4265,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__route__subcmd__edit)
-            opts="-q -h -V --name --port --who --email --health --public --block --only --keyword --yes --on --off --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --name --port --who --email --health --public --block --only --keyword --yes --on --off --homepage --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4293,6 +4305,10 @@ _moi() {
                     ;;
                 --keyword)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --homepage)
+                    COMPREPLY=($(compgen -W "yes no" -- "${cur}"))
                     return 0
                     ;;
                 --config)

@@ -478,8 +478,10 @@ fn standing(server: &Server, answers: Answers) -> cestmoi::init::groups::Standin
     group::look(&session)
 }
 
+/// The owner's answer so far.
 fn enabled(server: &Server) -> Option<bool> {
-    config::load(server.host.as_ref(), &paths()).unwrap().config.homepage.enabled
+    let run = Run::new(server);
+    group::answer(&run.loaded.config, &run.db)
 }
 
 const UP: &str = "docker compose --project-directory /opt/services/homepage up -d --quiet-pull";

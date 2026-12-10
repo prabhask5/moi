@@ -16,6 +16,7 @@ use crate::routes;
 
 /// What the command line says about Homepage.
 #[derive(Debug, Clone, Default, clap::Args)]
+#[group(id = "homepage_answers")]
 pub struct Answers {
     /// Keep a card in Homepage for every app with a name at home; installs Homepage where none runs
     #[arg(long, conflicts_with = "no_homepage")]
@@ -34,6 +35,14 @@ pub struct Answers {
     pub homepage_install: Option<String>,
 }
 
+/// The setting of `moi.db` that says the question was answered: a no is not asked again.
+pub const ASKED: &str = "homepage.asked";
+
+/// The owner's answer so far: `None` before the question was ever answered.
+pub fn answer(config: &crate::config::Config, db: &crate::state::db::Db) -> Option<bool> {
+    if config.homepage.on() { Some(true) } else { db.setting(ASKED).map(|_| false) }
+}
+
 const QUESTION: &str = "Would you like Homepage, a page that shows your apps?";
 const HOW: &str = "`moi init --homepage` says yes, `--no-homepage` no";
 
@@ -41,8 +50,7 @@ pub fn look(s: &Session<'_>) -> Standing {
     let mut standing = Standing::default();
     let Ok((loaded, _, db)) = s.state() else { return standing };
     let flags = &s.flags.homepage_flags;
-    let enabled = loaded.config.homepage.enabled;
-    match enabled {
+    match answer(&loaded.config, &db) {
         Some(true) => {
             let record = cards::Record::load(&db);
             match (&record.homepage, &record.problem) {
@@ -78,7 +86,8 @@ fn count(n: usize, what: &str) -> String {
 }
 
 pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
-    let was = s.loaded()?.config.homepage.enabled;
+    let (loaded, _, db) = s.state()?;
+    let was = answer(&loaded.config, &db);
     let flags = s.flags.homepage_flags.clone();
     let wanted = if flags.homepage {
         Some(true)
@@ -133,6 +142,9 @@ fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
         }
     }
     s.set("homepage", "enabled", "true")?;
+    if let Ok((_, _, db)) = s.state() {
+        db.set_setting(ASKED, "yes");
+    }
     sync(s, &docker)
 }
 
@@ -363,7 +375,12 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
         }
     }
     if was != Some(false) {
-        s.set("homepage", "enabled", "false")?;
+        if was == Some(true) {
+            s.set("homepage", "enabled", "false")?;
+        }
+        if let Ok((_, _, db)) = s.state() {
+            db.set_setting(ASKED, "no");
+        }
         s.say(
             "no Homepage: moi installs none, adds no card and touches none that is there. Names at home work the same.",
         );

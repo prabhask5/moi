@@ -19,6 +19,7 @@ services:
       - ./images:/app/public/images:ro
       - ./icons:/app/public/icons:ro
     labels:
+      moi.made: "homepage"
       com.centurylinklabs.watchtower.enable: "false"
   docker-proxy:
     image: ghcr.io/tecnativa/docker-socket-proxy:v0.4.2
@@ -32,6 +33,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     labels:
+      moi.made: "homepage-docker-proxy"
       com.centurylinklabs.watchtower.enable: "false"
 networks:
   docker:
