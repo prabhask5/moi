@@ -1,0 +1,82 @@
+# shellcheck shell=bash
+# What the scripts of the whole run share (tests/e2e/whole.sh pushes it next to them): the services
+# moi talks to outside the server, faked on the machine itself, and the owner's own apps.
+#
+#   fake Cloudflare  127.0.0.1:8787 (tests/e2e/fake-cloudflare.py): one zone, moi-e2e.test
+#   Mailpit          on the shared network as `mailpit`, its API on 127.0.0.1:8025
+#   ntfy             on the shared network as `ntfy`, on 127.0.0.1:8090
+#
+# Each fake is started with `--restart unless-stopped`, outside any Compose project: it ran on the old
+# server, so `moi verify` holds the rebuilt one to it, and the rebuilt one starts its own.
+
+account=FAKEaccount0000000000000000000001
+zone=moi-e2e.test
+owner_email=owner@moi-e2e.test
+export MOI_CF_API_URL=http://127.0.0.1:8787/client/v4
+
+# the daemon talks to the same fakes as the commands
+fakes_for_the_daemon() {
+  mkdir -p /etc/systemd/system/moi.service.d
+  printf '[Service]\nEnvironment=MOI_CF_API_URL=%s\n' "$MOI_CF_API_URL" > /etc/systemd/system/moi.service.d/e2e.conf
+  systemctl daemon-reload
+}
+
+# start_cloudflare [state file]
+start_cloudflare() {
+  nohup python3 /root/fake-cloudflare.py 8787 "$account" "$zone" "$owner_email" "${1:-}" > /root/fake-cloudflare.log 2>&1 &
+  for _ in $(seq 20); do curl -fsS "$MOI_CF_API_URL/state" > /dev/null && return; sleep 1; done
+  cat /root/fake-cloudflare.log
+  return 1
+}
+
+cloudflare_state() {
+  curl -fsS "$MOI_CF_API_URL/state"
+}
+
+# the shared network, and the mail server and ntfy on it
+start_fakes() {
+  docker network inspect web > /dev/null 2>&1 || docker network create web
+  docker run -d --name mailpit --restart unless-stopped --network web -p 127.0.0.1:8025:8025 \
+    -e MP_SMTP_AUTH_ACCEPT_ANY=1 -e MP_SMTP_AUTH_ALLOW_INSECURE=1 axllent/mailpit:v1.21
+  docker run -d --name ntfy --restart unless-stopped --network web -p 127.0.0.1:8090:80 \
+    -e NTFY_BASE_URL=http://ntfy binwiederhier/ntfy:v2.11.0 serve
+  for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8090/v1/health && curl -fsS -o /dev/null http://127.0.0.1:8025/api/v1/messages && return; sleep 2; done
+  return 1
+}
+
+# A DNS question to a server, by UDP, without a resolver package (its name differs on every system).
+ask_dns() {
+  python3 - "$1" "$2" <<'PY'
+import socket, struct, sys
+name, server = sys.argv[1], sys.argv[2]
+query = struct.pack(">HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0)
+query += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0" + struct.pack(">HH", 1, 1)
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.settimeout(5)
+sock.sendto(query, (server, 53))
+answer = sock.recv(512)
+count = struct.unpack(">H", answer[6:8])[0]
+if count == 0:
+    sys.exit(f"{server} has no address for {name}")
+print(".".join(str(b) for b in answer[-4:]))
+PY
+}
+
+# What the screen looks like on a terminal of this width, as an owner sees it at login.
+screen_at() {
+  script -qec "stty cols $1 rows 60; moi" /dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -d '\r'
+}
+
+# The owner's own record at Cloudflare, made before moi came.
+owners_record() {
+  curl -fsS -X POST -H 'Authorization: Bearer FAKEowner' -H 'Content-Type: application/json' \
+    -d '{"type": "A", "name": "www.moi-e2e.test", "content": "192.0.2.80", "proxied": false, "ttl": 1}' \
+    "$MOI_CF_API_URL/zones/zone1/dns_records" > /dev/null
+}
+
+# What the owner's apps are, to compare before and after moi goes.
+owners() {
+  docker ps --format '{{.Names}} {{.Image}}' | grep -E '^(traefik|notes|mailpit|ntfy) ' | sort
+  sha256sum /opt/services/owner/compose.yaml
+  cloudflare_state | python3 -c 'import json, sys; print(sorted((r["name"], r["content"]) for r in json.load(sys.stdin)["result"]["records"] if r["name"] == "www.moi-e2e.test"))'
+}

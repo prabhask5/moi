@@ -4,10 +4,12 @@ records, tunnels with their rules, and Access (an organisation, the one-time PIN
 reusable policies). A write with an empty body is refused as invalid, as the real API refuses it.
 State is kept in memory and printed on request (GET /state), so the test can see what moi sent.
 
-    fake-cloudflare.py PORT ACCOUNT ZONE_NAME OWNER_EMAIL
+    fake-cloudflare.py PORT ACCOUNT ZONE_NAME OWNER_EMAIL [STATE_FILE [CHALLTESTSRV_URL]]
 
 The account starts with moi's policy "Only me (moi)" for OWNER_EMAIL: a run without a terminal has
-nobody to ask for the address and reads it from there.
+nobody to ask for the address and reads it from there. With STATE_FILE it starts from what an earlier
+run printed (GET /state): a rebuilt server meets the account its old one left. With CHALLTESTSRV_URL
+every TXT record is also what Pebble's DNS server answers for its name (the certificate's proof).
 """
 import base64
 import json
@@ -25,6 +27,22 @@ state = {
     "requests": [],
 }
 count = [1]
+if len(sys.argv) > 5 and sys.argv[5]:
+    with open(sys.argv[5]) as saved:
+        state.update(json.load(saved)["result"])
+    count[0] = 1000
+CHALLTESTSRV = sys.argv[6] if len(sys.argv) > 6 else ""
+
+
+def challenge(path, name, value=None):
+    """Tell Pebble's DNS server about a TXT record: set or cleared."""
+    if not CHALLTESTSRV:
+        return
+    import urllib.request
+    body = {"host": name + "."}
+    if value is not None:
+        body["value"] = value.strip('"')
+    urllib.request.urlopen(urllib.request.Request(CHALLTESTSRV + path, data=json.dumps(body).encode(), method="POST"), timeout=5)
 
 
 def new_id(kind):
@@ -64,6 +82,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, {"status": "active"})
         if path == "/graphql":
             return self.answer(200, {})
+        if parts == ["accounts"]:
+            return self.answer(200, [{"id": ACCOUNT, "name": "e2e"}])
         if parts == ["zones"]:
             return self.answer(200, [zone] if name in ("", ZONE) else [])
         if parts[:3] == ["zones", "zone1", "dns_records"]:
@@ -79,8 +99,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "POST":
                 record = dict(body, id=new_id("record"))
                 state["records"].append(record)
+                if record.get("type") == "TXT":
+                    challenge("/set-txt", record["name"], record.get("content", ""))
                 return self.answer(200, record)
-            return self.answer(200, [r for r in state["records"] if r["name"] == name])
+            return self.answer(200, [r for r in state["records"] if not name or r["name"] == name])
         found = [r for r in state["records"] if r["id"] == rest[0]]
         if not found:
             return self.answer(404, error="no such record")
@@ -88,6 +110,8 @@ class Handler(BaseHTTPRequestHandler):
             found[0].update(body)
         if self.command == "DELETE":
             state["records"].remove(found[0])
+            if found[0].get("type") == "TXT":
+                challenge("/clear-txt", found[0]["name"])
         self.answer(200, found[0])
 
     def tunnels(self, rest, name, body):

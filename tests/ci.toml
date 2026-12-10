@@ -73,20 +73,9 @@ on = ["main", "nightly"]
 paths = [
   "tests/e2e/**",
   "Cargo.toml",
-  "src/restore.rs",
-  "src/restore/**",
-  "src/cloudflare/**",
-  "src/pinned.rs",
-  "src/init.rs",
-  "src/init/**",
-  "src/checks.rs",
-  "src/checks/**",
-  "src/config.rs",
-  "src/config/**",
-  "src/firewall.rs",
-  "src/firewall/**",
-  "src/selinux.rs",
-  "src/host/label.rs",
+  "Cargo.lock",
+  # every part of moi can change what a rebuild brings back: the whole source, not a list that falls behind
+  "src/**",
 ]
 retry = 0
 timeout = 75
@@ -108,7 +97,7 @@ run = [
 [[stage]]
 name = "restore-e2e-systems"
 on = ["nightly"]
-paths = ["tests/e2e/**", "src/restore.rs", "src/restore/**", "src/firewall.rs", "src/firewall/**", "src/selinux.rs", "src/host/label.rs", "src/system.rs", "src/system/**"]
+paths = ["tests/e2e/**", "Cargo.toml", "Cargo.lock", "src/**"]
 retry = 0
 timeout = 90
 setup = ["rust", "zig"]
@@ -122,6 +111,28 @@ run = [
   "cargo zigbuild --release --target x86_64-unknown-linux-musl",
   "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi {matrix.systems}",
 ]
+
+# The whole of moi on a fresh server: `moi init` with every group yes against fakes of the services
+# outside, every piece looked at, a backup, the rebuild on a second machine, the reboot, `moi verify`,
+# and `moi uninstall` with every question answered "remove". ARCHITECTURE.md § The whole, proven.
+[[stage]]
+name = "whole-e2e"
+on = ["nightly"]
+paths = ["tests/e2e/**", "Cargo.toml", "Cargo.lock", "src/**"]
+retry = 0
+timeout = 90
+setup = ["rust", "zig"]
+tools = ["cargo-zigbuild"]
+matrix = { system = ["ubuntu", "fedora"] }
+before = [
+  "rustup target add x86_64-unknown-linux-musl",
+  "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm",
+]
+run = [
+  "cargo zigbuild --release --target x86_64-unknown-linux-musl",
+  "tests/e2e/whole.sh target/x86_64-unknown-linux-musl/release/moi {matrix.system}",
+]
+covers = ["tests/e2e/whole.sh", "tests/e2e/whole-server.sh", "tests/e2e/whole-rebuild.sh", "tests/e2e/whole-after.sh"]
 
 # moi on the real systems it is tested on, each in a container of its image: the names table
 # installs, and moi's answers are the package manager's own. ARCHITECTURE.md § The system.
