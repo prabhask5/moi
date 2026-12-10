@@ -466,6 +466,26 @@ pub(super) fn database_dirs(run: &Run<'_>) -> Vec<String> {
         .collect()
 }
 
+/// moi's own AdGuard Home listens for DNS on the old server's address; on other hardware that
+/// address is not this machine's, and AdGuard Home would not start (ARCHITECTURE.md § The house).
+fn listen_here(run: &mut Run<'_>, workdir: &str) {
+    if !crate::adguard::made_in(run.host.as_ref(), std::path::Path::new(workdir)) {
+        return;
+    }
+    let Some(lan) = crate::lan::look(run.host.as_ref()) else { return };
+    let address = std::net::IpAddr::V4(lan.address);
+    match crate::adguard::listen_here(run.host.as_ref(), std::path::Path::new(workdir), address, run.dry()) {
+        Ok(old) if old.is_empty() => {}
+        Ok(old) if run.dry() => {
+            run.say(&format!("    [dry-run] AdGuard Home listens for DNS on {address} instead of {}", old.join(", ")));
+        }
+        Ok(old) => run.info(&format!("AdGuard Home listens for DNS on {address} now, not on {}", old.join(", "))),
+        Err(e) => run.warn(&format!(
+            "AdGuard Home's configuration in {workdir} could not be changed to this machine's address {address}: {e}"
+        )),
+    }
+}
+
 pub(super) fn docker(run: &mut Run<'_>) {
     let docker = Docker::new(Arc::clone(run.host));
     if !run.dry() && !docker.ping() {
@@ -547,6 +567,7 @@ pub(super) fn docker(run: &mut Run<'_>) {
         // the stack's files: what the data phase did not bring back comes from the bundle
         if !workdir.is_empty() {
             run.restore_path(&workdir, true);
+            listen_here(run, &workdir);
         }
         for file in list("config_files")
             .iter()

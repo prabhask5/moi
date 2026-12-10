@@ -45,6 +45,8 @@ pub struct Asked {
     pub only: Option<String>,
     pub keyword: Option<String>,
     pub video: Option<Video>,
+    /// Whether AdGuard Home answers the name with this server's own address at home.
+    pub at_home: Option<bool>,
     pub domain: Option<String>,
     pub yes: bool,
     /// For what runs on the server itself and not in a container (devbox's gateway): its port here
@@ -465,6 +467,26 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
     }
 
+    // at home: AdGuard Home can answer the name with this server, so that nothing goes through
+    // Cloudflare there. Offered for what serves video; a flag says it for any name
+    let in_use = crate::house::kept(cx.db).in_use;
+    let home = match (asked.at_home, editing.and_then(|e| e.home)) {
+        (Some(said), _) => Some(said),
+        (None, Some(was)) => Some(was),
+        (None, None) if table.is_some_and(|app| app.large) && in_use => {
+            let question = format!(
+                "At home, shall AdGuard Home answer {name} with this server's own address, so that watching at home does not go through Cloudflare?\nThe name gets a certificate from Let's Encrypt for that. For a TV that does not accept it: `moi route edit {name} --at-home cloudflare`"
+            );
+            Some(!ask(host.as_ref(), asked, &question, "yes").to_lowercase().starts_with('n'))
+        }
+        (None, None) => None,
+    };
+    if home == Some(true) && !in_use {
+        return stop(format!(
+            "{name} can stay in the house on the way only where AdGuard Home answers for the house: `moi init` sets it up (name the group `adguard`)"
+        ));
+    }
+
     let mut entry = Entry {
         name: name.clone(),
         public: true,
@@ -479,6 +501,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         keyword,
         over: editing.is_some_and(|e| e.over),
         problem: None,
+        home,
     };
     if let Err(e) = entry.route().check() {
         return stop(e.to_string());
@@ -597,6 +620,9 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             "a monitor in Uptime Kuma on https://{name}{}",
             if entry.health.is_empty() { "/" } else { &entry.health }
         ));
+    }
+    if entry.home == Some(true) {
+        lines.push("at home AdGuard Home answers it with this server's own address, with a certificate from Let's Encrypt: nothing goes through Cloudflare there".to_string());
     }
     for f in &foreign {
         lines.push(format!("replaced: {}", f.describe()));

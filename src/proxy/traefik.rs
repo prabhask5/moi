@@ -589,7 +589,69 @@ impl Traefik {
     }
 }
 
+/// moi's file for its certificate, beside the one for its routes, and the two files it names.
+pub const CERTIFICATE_FILE: &str = "moi-certificate.yml";
+const CERTIFICATE_MARK: &str = "# Written by moi: the certificate for the names answered inside the house. Do not edit; `moi certificate` shows it.";
+
+impl Traefik {
+    /// The certificate as Traefik's file provider reads it: two files of text beside a file that
+    /// names them. Traefik takes a certificate from a file for every name in it, and leaves the default
+    /// certificate and everybody else's files as they are.
+    fn certificate_files(&self) -> (PathBuf, PathBuf, PathBuf) {
+        let file = self.directory.join(CERTIFICATE_FILE);
+        (file.clone(), file.with_extension("crt"), file.with_extension("key"))
+    }
+
+    fn theirs(&self, file: &Path) -> Result<()> {
+        match self.host.read_to_string(file) {
+            Ok(text) if text.lines().next() != Some(CERTIFICATE_MARK) => {
+                Err(Error::NotOurs(format!("{} is there and is not moi's", file.display())))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn put_certificate(&self, certificate: &crate::certificate::Certificate) -> Result<String> {
+        let (file, chain, key) = self.certificate_files();
+        self.theirs(&file)?;
+        let inside = self
+            .running
+            .setting("providers.file.directory")
+            .and_then(Value::as_str)
+            .map(|dir| dir.trim_end_matches('/').to_string())
+            .ok_or_else(|| Error::Missing("Traefik's file provider has no directory".into()))?;
+        self.host.write(&key, certificate.key.as_bytes(), 0o600)?;
+        self.host.write(&chain, certificate.chain.as_bytes(), 0o644)?;
+        // the day it runs out is in the text, so a renewed certificate is a changed file and is read again
+        let text = format!(
+            "{CERTIFICATE_MARK}\n# for {}, until {}\ntls:\n  certificates:\n    - certFile: {inside}/{}\n      keyFile: {inside}/{}\n",
+            certificate.names.join(" "),
+            crate::certificate::date(certificate.not_after),
+            chain.file_name().unwrap_or_default().to_string_lossy(),
+            key.file_name().unwrap_or_default().to_string_lossy(),
+        );
+        self.host.write(&file, text.as_bytes(), 0o644)?;
+        Ok(file.to_string_lossy().into_owned())
+    }
+}
+
 impl super::Proxy for Traefik {
+    fn certificate_put(&self, certificate: &crate::certificate::Certificate) -> Result<String> {
+        self.put_certificate(certificate)
+    }
+
+    fn certificate_remove(&self, _place: &str) -> Result<()> {
+        let (file, chain, key) = self.certificate_files();
+        self.theirs(&file)?;
+        // the file that names them first, so Traefik never reads a name without its file
+        if self.host.exists(&file) {
+            self.host.remove_file(&file)?;
+            let _ = self.host.remove_file(&chain);
+            let _ = self.host.remove_file(&key);
+        }
+        Ok(())
+    }
+
     fn list(&self) -> Result<Vec<Name>> {
         let (_, mine) = self.mine()?;
         let source = self.path().display().to_string();
