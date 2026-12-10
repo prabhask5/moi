@@ -1,0 +1,187 @@
+//! `moi route test <name>`: follow a name from outside to its container and say where it stops. A
+//! public name is asked as a visitor asks it (DNS, Cloudflare, the tunnel, Access), then the proxy
+//! on this machine, then the container itself; a name on the LAN from the proxy on
+//! (ARCHITECTURE.md § Routes, Seeing it).
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use super::{Cx, Entry, Opened, Who};
+use crate::docker::Docker;
+use crate::net::{Client, Response};
+use crate::proxy::To;
+
+/// One station on the way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Stage {
+    pub name: &'static str,
+    /// `None`: not reached, because an earlier one stopped.
+    pub ok: Option<bool>,
+    pub said: String,
+}
+
+/// The way of a name, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Way {
+    pub name: String,
+    pub stages: Vec<Stage>,
+}
+
+impl Way {
+    pub fn ok(&self) -> bool {
+        self.stages.iter().all(|s| s.ok == Some(true))
+    }
+
+    pub fn render(&self) -> String {
+        let mut out = String::new();
+        for stage in &self.stages {
+            let mark = match stage.ok {
+                Some(true) => "✓",
+                Some(false) => "✗",
+                None => "·",
+            };
+            let _ = writeln!(out, "  {mark} {:<10} {}", stage.name, stage.said);
+        }
+        match self.stages.iter().find(|s| s.ok == Some(false)) {
+            Some(stage) => {
+                let _ = writeln!(out, "{} stops at: {}", self.name, stage.name);
+            }
+            None => {
+                let _ = writeln!(out, "{} works all the way", self.name);
+            }
+        }
+        out
+    }
+}
+
+fn from_cloudflare(answer: &Response) -> bool {
+    answer.header("cf-ray").is_some() || answer.header("server").is_some_and(|s| s.eq_ignore_ascii_case("cloudflare"))
+}
+
+fn to_access(answer: &Response) -> bool {
+    (300..400).contains(&answer.status) && answer.header("location").is_some_and(|l| l.contains("cloudflareaccess.com"))
+}
+
+/// Follow `entry`'s name. Every stage after the first that fails is left unasked.
+pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, entry: &Entry) -> Way {
+    let host = cx.host;
+    let name = entry.name.as_str();
+    let mut stages: Vec<Stage> = Vec::new();
+    let order: &[&'static str] = if entry.public {
+        &["DNS", "Cloudflare", "tunnel", "Access", "proxy", "container"]
+    } else {
+        &["proxy", "container"]
+    };
+    let health = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
+    let client = Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(15));
+    let mut run = |stage: &'static str, check: &mut dyn FnMut() -> Result<String, String>| {
+        if stages.iter().any(|s| s.ok == Some(false)) {
+            return;
+        }
+        let (ok, said) = match check() {
+            Ok(said) => (true, said),
+            Err(said) => (false, said),
+        };
+        stages.push(Stage { name: stage, ok: Some(ok), said });
+    };
+    if entry.public {
+        run("DNS", &mut || match host.resolve(name, Duration::from_secs(5)) {
+            Ok(found) if !found.is_empty() => {
+                Ok(format!("{name} is {}", found.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")))
+            }
+            Ok(_) => Err(format!(
+                "no address answers for {name}: its record is missing, or DNS has not caught up yet (`moi cloudflare status`)"
+            )),
+            Err(e) => Err(format!("{name} cannot be looked up: {e}")),
+        });
+        // one question as a visitor asks it, read three times
+        let mut outside: Option<Result<Response, String>> = None;
+        let mut asked = || -> Result<Response, String> {
+            let fresh = || client.send("GET", &format!("https://{name}/"), &[], None).map_err(|e| e.to_string());
+            outside.get_or_insert_with(fresh).clone()
+        };
+        run("Cloudflare", &mut || match asked() {
+            Ok(answer) if from_cloudflare(&answer) => Ok("Cloudflare answers for the name".to_string()),
+            Ok(answer) => Err(format!(
+                "what answers at {name} is not Cloudflare (HTTP {}, server {}): the record does not lead to the tunnel",
+                answer.status,
+                answer.header("server").unwrap_or("unnamed")
+            )),
+            Err(e) => Err(format!("https://{name}/ does not answer: {e}")),
+        });
+        run("tunnel", &mut || {
+            let answer = asked()?;
+            let text = answer.text();
+            match answer.status {
+                530 | 1033 => Err("Cloudflare has no connection to the tunnel (error 1033): is moi-tunnel.service running? `moi cloudflare status`".to_string()),
+                502..=504 if !to_access(&answer) && (text.contains("cloudflared") || text.contains("Bad gateway") || text.contains("error code: 502")) => {
+                    Err(format!("the tunnel's connector does not reach the proxy (HTTP {}): is the proxy's HTTPS port up?", answer.status))
+                }
+                _ => Ok("the tunnel carries the request".to_string()),
+            }
+        });
+        run("Access", &mut || {
+            let answer = asked()?;
+            match (entry.who, to_access(&answer)) {
+                (Who::Me, true) => Ok("Access asks for the sign-in before anything else".to_string()),
+                (Who::Me, false) => Err(format!(
+                    "{name} answers without a sign-in (HTTP {}): its Access application is missing or not in force (`moi cloudflare status`)",
+                    answer.status
+                )),
+                (Who::Anyone, false) => Ok("no sign-in, as asked: anyone opens it".to_string()),
+                (Who::Anyone, true) => {
+                    Err("Access asks for a sign-in although anyone should open the name: another application covers it"
+                        .to_string())
+                }
+            }
+        });
+    }
+    run("proxy", &mut || {
+        let opened = opened.map_err(Clone::clone)?;
+        match opened.proxy.put(&entry.route()) {
+            Ok(applied) if applied.in_force => Ok(format!("{} answers for the name", opened.found.container)),
+            Ok(applied) => Err(applied.why_not.unwrap_or_else(|| "the proxy does not answer for the name".to_string())),
+            Err(e) => Err(e.to_string()),
+        }
+    });
+    run("container", &mut || {
+        let (at, port, what) = match &entry.to {
+            To::Container { name, port } => {
+                let at = crate::heal::on_network(docker, name, None)
+                    .ok_or_else(|| format!("{name} has no address: is it running?"))?;
+                (at, *port, name.clone())
+            }
+            To::Host { port } => ("127.0.0.1".to_string(), *port, "this server".to_string()),
+            To::Redirect(_) => return Ok("a redirect: nothing behind it".to_string()),
+        };
+        let local = Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(5));
+        match local.send_as("GET", &format!("http://{at}:{port}{health}"), Some(name), &[], None) {
+            Ok(answer) if answer.status < 500 => {
+                Ok(format!("{what} answers on port {port} (HTTP {} at {health})", answer.status))
+            }
+            Ok(answer) => Err(format!("{what} answers HTTP {} at {health} on port {port}", answer.status)),
+            Err(e) => Err(format!("{what} does not answer on port {port}: {e}")),
+        }
+    });
+    // the health path from outside, as the monitor asks it
+    if entry.public && !entry.health.is_empty() {
+        run("health", &mut || match client.send("GET", &format!("https://{name}{health}"), &[], None) {
+            Ok(answer) if answer.is_success() => {
+                Ok(format!("https://{name}{health} answers HTTP {} without a sign-in", answer.status))
+            }
+            Ok(answer) if to_access(&answer) => Err(format!(
+                "https://{name}{health} asks for the sign-in: the monitor cannot reach it (its bypass application is missing)"
+            )),
+            Ok(answer) => Err(format!("https://{name}{health} answers HTTP {}", answer.status)),
+            Err(e) => Err(format!("https://{name}{health} does not answer: {e}")),
+        });
+    }
+    let reached: Vec<&'static str> = stages.iter().map(|s| s.name).collect();
+    for stage in order.iter().filter(|s| !reached.contains(s)) {
+        stages.push(Stage { name: stage, ok: None, said: "not asked".to_string() });
+    }
+    Way { name: name.to_string(), stages }
+}

@@ -4,7 +4,7 @@ The instance **devbox** is a devbox: the owner's development machine (VS Code in
 - **Sleep:** after 15m idle, stateful (its memory is saved to disk when it sleeps and restored when it wakes).
 - **Now:** VM running (gateway phase idle); last put to sleep 2026-09-21 11:26 (idle, took 4.2 s).
 - **Health:** ok
-- **Deployed:** release `v2.0.0`, gateway `3f9c2d1`, listening on `172.18.0.1:8080` for Traefik. `moi devbox update` installs a newer release (and goes back if it fails); devbox's daily timer does the same.
+- **Deployed:** release `v2.0.0`, gateway `3f9c2d1`, listening on `172.19.0.1:8080` for Traefik. `moi devbox update` installs a newer release (and goes back if it fails); devbox's daily timer does the same.
 - **The owner's developer context:** no dotfiles repository is configured (`moi devbox up --dotfiles <git url>`).
 - **Rebuild:** the VM's disk is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `moi`.
 - **Commands:** `moi devbox status`, `moi devbox doctor`, `moi devbox ssh keys|connect|status`, `moi devbox ntfy show|test|rotate`, `moi devbox update`; change it with `moi devbox up` (never by editing `/etc/devbox` by hand).

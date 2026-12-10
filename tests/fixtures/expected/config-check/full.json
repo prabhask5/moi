@@ -261,6 +261,9 @@
       "etc_paths": [],
       "restore_modified_conffiles": true
     },
+    "routes": {
+      "ending": "home"
+    },
     "server": {
       "name": "full",
       "timezone": "Etc/UTC"

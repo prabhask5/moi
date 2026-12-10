@@ -49,15 +49,15 @@
       "title": "Its snapshots"
     },
     {
-      "detail": "moi: allow tcp 2222 from anywhere, tcp 172.18.0.1:8080 from 172.18.0.0/16 in /etc/moi/firewall/rules4.txt, applied with `moi firewall apply`",
+      "detail": "moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt, applied with `moi firewall apply`",
       "id": "firewall",
       "result": "ok",
       "title": "The firewall lets in the gateway's SSH port, and Traefik to the gateway"
     },
     {
-      "detail": "/etc/dokploy/traefik/dynamic/devbox.yml",
+      "detail": "routing is left to you",
       "id": "routing",
-      "result": "ok",
+      "result": "skipped",
       "title": "The editor's host is routed to the gateway"
     },
     {
