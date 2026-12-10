@@ -262,6 +262,18 @@ pub fn report(host: &dyn Host) -> String {
     for denial in denials.iter().rev().take(10).rev() {
         text.push_str(&format!("  {}\n", denial.line()));
     }
-    text.push_str("A file with the wrong label is put right with `restorecon -v <path>`; SELinux stays on.\n");
+    let paths: Vec<&str> = denials
+        .iter()
+        .map(|denial| denial.on.as_str())
+        .filter(|on| on.starts_with('/') && host.exists(Path::new(on)))
+        .collect();
+    if paths.is_empty() {
+        text.push_str("None names a file of this server, so there is no label to put right; SELinux stays on.\n");
+    } else {
+        text.push_str(&format!(
+            "On this server, sudo moi doctor --fix gives {} the label the policy has for it (restorecon); SELinux stays on.\n",
+            paths.join(", ")
+        ));
+    }
     text
 }
