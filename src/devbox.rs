@@ -705,7 +705,7 @@ impl UpExtras for MoiUp<'_, '_> {
                 Err(why) => {
                     let _ = writeln!(
                         out,
-                        "Router: {why}. Forward TCP port {} to {}:{port} (this server) yourself, {}. The daemon checks it every 10 minutes",
+                        "Router: {why}. Forward TCP port {} to {}:{port} (this server) yourself, {}",
                         router::EXTERNAL,
                         looked.client,
                         crate::lan::router_page(self.cx.host.as_ref())
