@@ -56,6 +56,7 @@ impl Server {
     /// Kuma answering.
     fn healthy(test: &str) -> Self {
         let s = server(test);
+        common::with_cloudflare_token(s.host.as_ref());
         assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
         assert_eq!(s.moi(&["firewall", "apply"]).0, 0);
         for (owner, token) in [

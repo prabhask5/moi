@@ -940,6 +940,25 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(r2)
+_arguments "${_arguments_options[@]}" : \
+'--backup-bucket=[The name of the backups'\'' bucket (default\: moi-<server>-backup)]:NAME:_default' \
+'--context-bucket=[The name of the bucket for context shares (default\: moi-<server>-context)]:NAME:_default' \
+'--keys-from=[A file with the buckets'\'' Access Key ID on its first line and the Secret Access Key on its second]:FILE:_files' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--backup[Back up off this server to R2 (without it, asked at a terminal)]' \
+'--context[Share context through R2 (without it, asked at a terminal)]' \
+'--yes[Ask nothing\: what has no flag is a no, and a bucket moi did not make is kept]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_moi__subcmd__cloudflare__subcmd__help_commands" \
@@ -953,6 +972,10 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:moi-cloudflare-help-command-$line[1]:"
         case $line[1] in
             (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(r2)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2011,6 +2034,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(r2)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -2257,6 +2284,7 @@ _moi__subcmd__clean_commands() {
 _moi__subcmd__cloudflare_commands() {
     local commands; commands=(
 'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
+'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi cloudflare commands' commands "$@"
@@ -2265,6 +2293,7 @@ _moi__subcmd__cloudflare_commands() {
 _moi__subcmd__cloudflare__subcmd__help_commands() {
     local commands; commands=(
 'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
+'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi cloudflare help commands' commands "$@"
@@ -2274,10 +2303,20 @@ _moi__subcmd__cloudflare__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'moi cloudflare help help commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__cloudflare__subcmd__help__subcmd__r2_commands] )) ||
+_moi__subcmd__cloudflare__subcmd__help__subcmd__r2_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi cloudflare help r2 commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__cloudflare__subcmd__help__subcmd__status_commands] )) ||
 _moi__subcmd__cloudflare__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi cloudflare help status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__cloudflare__subcmd__r2_commands] )) ||
+_moi__subcmd__cloudflare__subcmd__r2_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi cloudflare r2 commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__cloudflare__subcmd__status_commands] )) ||
 _moi__subcmd__cloudflare__subcmd__status_commands() {
@@ -2835,8 +2874,14 @@ _moi__subcmd__help__subcmd__clean_commands() {
 _moi__subcmd__help__subcmd__cloudflare_commands() {
     local commands; commands=(
 'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
+'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
     )
     _describe -t commands 'moi help cloudflare commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__cloudflare__subcmd__r2_commands] )) ||
+_moi__subcmd__help__subcmd__cloudflare__subcmd__r2_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help cloudflare r2 commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__cloudflare__subcmd__status_commands] )) ||
 _moi__subcmd__help__subcmd__cloudflare__subcmd__status_commands() {

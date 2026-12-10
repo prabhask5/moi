@@ -1141,6 +1141,8 @@ pub struct Offsite {
     /// Repository size above this = failed run.
     pub max_repo: Size,
     pub r2_guard: R2Guard,
+    /// Where the backups went before moi's own bucket, while that bucket is still there.
+    pub previous: Option<Previous>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1187,18 +1189,18 @@ impl Offsite {
             check_subset: t.checked(cx, "check_subset", subset).unwrap_or_else(|| "2%".to_string()),
             max_repo: t.size_or(cx, "max_repo", Size::from_bytes(8 * GB)),
             r2_guard: R2Guard::read(t.table(cx, "r2_guard"), cx),
+            previous: Previous::read(t.table(cx, "previous"), cx),
         };
         t.finish(cx);
         this
     }
 }
 
-/// Refuses to upload past half the Cloudflare R2 free tier; fails closed.
+/// Refuses to upload near the Cloudflare R2 free limits; fails closed. It asks with the one
+/// Cloudflare token (`[cloudflare] api_token`): the section holds only its limits.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct R2Guard {
     pub enabled: bool,
-    pub account_id: Option<Secret>,
-    pub api_token: Option<Secret>,
     pub max_class_a: u64,
     pub max_class_b: u64,
     pub max_storage: Size,
@@ -1207,23 +1209,54 @@ pub struct R2Guard {
 impl R2Guard {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
-        if enabled {
-            for key in ["account_id", "api_token"] {
-                if !t.has(key) {
-                    t.missing(cx, key);
-                }
+        // the guard had a token of its own once: a file that still names it loads, and is told
+        for key in ["account_id", "api_token"] {
+            if t.has(key) {
+                cx.warn(
+                    &t.span_of(key),
+                    &t.key(key),
+                    "is not used any more: the guard asks with [cloudflare] api_token (`moi cloudflare r2` takes this line out)",
+                );
             }
         }
         let this = Self {
             enabled,
-            account_id: t.secret(cx, "account_id", false),
-            api_token: t.secret(cx, "api_token", true),
             max_class_a: t.int_or(cx, "max_class_a", 500_000, 0, u64::MAX),
             max_class_b: t.int_or(cx, "max_class_b", 5_000_000, 0, u64::MAX),
             max_storage: t.size_or(cx, "max_storage", Size::from_bytes(8 * GB)),
         };
         t.finish(cx);
         this
+    }
+}
+
+/// The repository this server backed up to before moi made its own bucket: read by `moi restore`
+/// for the history in it, never written to (ARCHITECTURE.md § Buckets).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Previous {
+    pub repository: Option<Secret>,
+    pub password: Option<Secret>,
+    pub env: BTreeMap<String, Secret>,
+}
+
+impl Previous {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Option<Self> {
+        if !t.present() {
+            return None;
+        }
+        for key in ["repository", "password"] {
+            if !t.has(key) {
+                t.missing(cx, key);
+            }
+        }
+        let env = t.string_map(cx, "env").into_iter().map(|(name, value, _)| (name.value, Secret::new(value.value)));
+        let this = Self {
+            env: env.collect(),
+            repository: t.secret(cx, "repository", false),
+            password: t.secret(cx, "password", true),
+        };
+        t.finish(cx);
+        Some(this)
     }
 }
 

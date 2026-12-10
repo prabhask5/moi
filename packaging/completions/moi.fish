@@ -408,21 +408,35 @@ complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "confirm" -d 'Keep a change made over the tunnel'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
 complete -c moi -n "__fish_moi_using_subcommand ssh; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status help" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
-complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and not __fish_seen_subcommand_from status r2 help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from status" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l backup-bucket -d 'The name of the backups\' bucket (default: moi-<server>-backup)' -r
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l context-bucket -d 'The name of the bucket for context shares (default: moi-<server>-context)' -r
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l keys-from -d 'A file with the buckets\' Access Key ID on its first line and the Secret Access Key on its second' -r -F
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l backup -d 'Back up off this server to R2 (without it, asked at a terminal)'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l context -d 'Share context through R2 (without it, asked at a terminal)'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l yes -d 'Ask nothing: what has no flag is a no, and a bucket moi did not make is kept'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from r2" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from help" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
+complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from help" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
 complete -c moi -n "__fish_moi_using_subcommand cloudflare; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -686,6 +700,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "confirm" -d 'Keep a change made over the tunnel'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from cloudflare" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from cloudflare" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "add" -d 'Give an app a public name: the route, what it needs at Cloudflare, and its monitor'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "list" -d 'Every name, on the LAN and public, and why a container has none'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "edit" -d 'Change a name: its name, port, protection or health path; switch a LAN name off or on'
