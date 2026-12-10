@@ -88,7 +88,18 @@ owners() {
 verify_but_the_edge() {
   if moi verify | tee /root/verify.txt; then return 0; fi
   moi cloudflare status || true
-  if grep '^✗' /root/verify.txt | grep -qv '^✗ Cloudflare: connector moi-tunnel.service (.*): no edge connections'; then
+  # what a service that does not run says of itself
+  sed -n 's/^✗ services running: //p' /root/verify.txt | tr ' ' '\n' | while read -r unit; do
+    [ -n "$unit" ] || continue
+    systemctl status "$unit" --no-pager 2>&1 | head -n 15 || true
+    journalctl -u "$unit" -b --no-pager 2>&1 | tail -n 30 || true
+  done
+  # with no Cloudflare behind the stand-in the connector finds no edge, exits and is started again
+  # five seconds later: its unit and its metrics port may be caught in between
+  if grep '^✗' /root/verify.txt \
+    | grep -v '^✗ Cloudflare: connector moi-tunnel.service (.*): no edge connections' \
+    | grep -v '^✗ services running: moi-tunnel.service$' \
+    | grep -qv '^✗ listening ports: tcp 20241$'; then
     echo "moi verify failed on more than the tunnel's connector" >&2
     return 1
   fi

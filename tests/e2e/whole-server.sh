@@ -12,6 +12,10 @@ set -euxo pipefail
 through_moi docker restic curl cron
 systemctl enable --now docker
 for unit in cron crond cronie; do systemctl enable --now "$unit" 2>/dev/null && break; done
+# Ubuntu's news at login fetches from the internet and fails where the runner's network hiccups:
+# a failed unit the old server has nobody would keep
+systemctl disable --now motd-news.timer 2>/dev/null || true
+systemctl reset-failed motd-news.service 2>/dev/null || true
 # `script` gives the screen a terminal of a chosen width (Fedora ships it apart)
 command -v script > /dev/null || native util-linux-script || native util-linux
 versions
