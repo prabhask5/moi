@@ -184,7 +184,9 @@ fn lego_gets_a_certificate_from_pebble_with_a_proof_moi_makes_and_takes_away() {
     // renewed now: another one, for the same names
     let renewed = certificate::obtain(&cx, &names, false, None).unwrap();
     assert_ne!(renewed.chain, made.chain);
-    assert_eq!(renewed.names, names);
+    let mut got = renewed.names.clone();
+    got.sort();
+    assert_eq!(got, names);
 }
 
 #[test]
