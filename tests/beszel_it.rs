@@ -263,18 +263,18 @@ fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_whi
     assert!(again.done.is_empty(), "{again:?}");
     assert_eq!(open.hub.systems().unwrap().len(), 2);
 
-    // asleep is not down: the VM's agent is gone, and the system stays paused past the hub's next asking
+    // asleep is not down: the VM's agent answers nothing (its container frozen, as a VM that sleeps
+    // keeps its address), and the system stays paused past the hub's next asking
     *vm.lock().unwrap() = "stopped";
     let asleep = beszel::keep(&server.host, &loaded.config, &db);
     assert!(asleep.standing.asleep && asleep.standing.problem().is_none(), "{asleep:?}");
-    docker(&["stop", "moi-it-beszel-vm"]);
+    docker(&["pause", "moi-it-beszel-vm"]);
     std::thread::sleep(Duration::from_secs(75));
     let now = open.hub.systems().unwrap();
     assert_eq!(now.iter().find(|s| s.host == DEVBOX_SOCKET).unwrap().status, "paused");
     assert_eq!(now.iter().find(|s| s.host == SERVER_SOCKET).unwrap().status, "up");
     // awake again: `pending` is how the hub dials again
-    docker(&["start", "moi-it-beszel-vm"]);
-    assert_eq!(address(), vm_address, "the stand-in came back at another address");
+    docker(&["unpause", "moi-it-beszel-vm"]);
     *vm.lock().unwrap() = "running";
     let awake = beszel::keep(&server.host, &loaded.config, &db);
     assert_eq!(awake.done, ["the devbox is awake: its system devbox resumed in the hub"]);
