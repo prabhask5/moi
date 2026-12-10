@@ -569,10 +569,10 @@ fn asking_its_dns_server_says_what_came_back() {
 fn range() -> DhcpRange {
     DhcpRange {
         interface: "enp3s0".to_string(),
-        gateway: Ipv4Addr::new(192, 168, 1, 1),
+        gateway: Ipv4Addr::new(192, 168, 7, 1),
         subnet_mask: Ipv4Addr::new(255, 255, 255, 0),
-        first: Ipv4Addr::new(192, 168, 1, 100),
-        last: Ipv4Addr::new(192, 168, 1, 200),
+        first: Ipv4Addr::new(192, 168, 7, 100),
+        last: Ipv4Addr::new(192, 168, 7, 200),
         lease: Duration::from_secs(24 * 3600),
     }
 }
@@ -595,7 +595,7 @@ fn dhcp_is_read_and_switched_on_with_the_range_given() {
         Dhcp {
             on: true,
             interface: Some("enp3s0".to_string()),
-            range: Some((Ipv4Addr::new(192, 168, 1, 100), Ipv4Addr::new(192, 168, 1, 200))),
+            range: Some((Ipv4Addr::new(192, 168, 7, 100), Ipv4Addr::new(192, 168, 7, 200))),
         }
     );
 }
