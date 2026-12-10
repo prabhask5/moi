@@ -6,7 +6,7 @@
 # test, from moi's compose file, in MOI_IT_KUMA_DIR), Postgres 16, an S3-compatible server (CloudServer, which checks
 # SigV4, so presigned links are really tested), AdGuard Home v0.107.43, the oldest release moi
 # talks to (moi's own AdGuard Home is started by its test, from moi's compose file, in
-# MOI_IT_ADGUARD_DIR); two Homepages: one from the first configuration moi writes, one that has
+# MOI_IT_ADGUARD_DIR); three Homepages: one from the first configuration moi writes, one that has
 # only its services.yaml mounted; and for the proxy routes a small web server behind Traefik 3 (once
 # as it comes, once redirecting all plain HTTP to HTTPS) and Nginx Proxy Manager. Prints the MOI_IT_*
 # variables the tests read.
@@ -83,6 +83,14 @@ up() {
   docker run -d --name moi-it-homepage-file -p 3004:3000 -e HOMEPAGE_ALLOWED_HOSTS=localhost:3004 \
     -v "$homepage/services.yaml:/app/config/services.yaml" \
     "$(sed -n 's/^ *image: \(.*\/homepage:.*\)$/\1/p' "$homepage/first/compose.yaml")" >/dev/null
+  # A Homepage of an owner's that was there before moi: its own cards, its own name for Docker in
+  # docker.yaml, and the socket itself. moi's cards go into it, and nothing else of it may change.
+  mkdir -p "$homepage/owner"
+  cp "$root/tests/fixtures/homepage/docs-groups.yaml" "$homepage/owner/services.yaml"
+  printf 'my-docker:\n  socket: /var/run/docker.sock\n' >"$homepage/owner/docker.yaml"
+  docker run -d --name moi-it-homepage-owner -p 3006:3000 -e HOMEPAGE_ALLOWED_HOSTS=localhost:3006 \
+    -v "$homepage/owner:/app/config" -v /var/run/docker.sock:/var/run/docker.sock:ro \
+    "$(sed -n 's/^ *image: \(.*\/homepage:.*\)$/\1/p' "$homepage/first/compose.yaml")" >/dev/null
   # Behind published ports, the other way people run it. Its DNS port is published on TCP only:
   # that is what moi asks on, and no test may depend on what else holds port 53 here.
   docker run -d --name moi-it-adguard-old -p 127.0.0.1:3003:3000 -p 127.0.0.1:5303:53/tcp "$adguard_old" >/dev/null
@@ -96,6 +104,7 @@ up() {
   wait_for "the S3 server" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://localhost:8000 | grep -qE "^[1-5]"'
   wait_for "Homepage" curl -fsS -o /dev/null http://localhost:3005/api/services
   wait_for "Homepage with one file" curl -fsS -o /dev/null http://localhost:3004/api/services
+  wait_for "Homepage of an owner's" curl -fsS -o /dev/null http://localhost:3006/api/services
   wait_for "AdGuard Home $adguard_old" curl -fsS -o /dev/null http://127.0.0.1:3003/control/install/get_addresses
   # its first-time setup, as its own page does it
   curl -fsS -o /dev/null -X POST -H 'Content-Type: application/json' http://127.0.0.1:3003/control/install/configure \
@@ -136,6 +145,7 @@ export MOI_IT_S3_ACCESS_KEY=fakeaccesskey
 export MOI_IT_S3_SECRET_KEY=fakesecretkey123
 export MOI_IT_HOMEPAGE_URL=http://localhost:3005
 export MOI_IT_HOMEPAGE_FILE_URL=http://localhost:3004
+export MOI_IT_HOMEPAGE_OWNER_URL=http://localhost:3006
 export MOI_IT_ADGUARD_OLD_URL=http://127.0.0.1:3003
 export MOI_IT_ADGUARD_OLD_DNS=127.0.0.1:5303
 export MOI_IT_NPM_EMAIL=moi-it@example.com
@@ -143,6 +153,7 @@ export MOI_IT_NPM_PASSWORD=FAKE-npm-passw0rd-for-CI
 VARS
   echo "export MOI_IT_HOMEPAGE_DIR=$homepage/first"
   echo "export MOI_IT_HOMEPAGE_FILE=$homepage/services.yaml"
+  echo "export MOI_IT_HOMEPAGE_OWNER_DIR=$homepage/owner"
   echo "export MOI_IT_PROXY_DIR=$proxy_dir"
   echo "export MOI_IT_KUMA_DIR=$kuma_dir"
   # moi's own runs on the host's network, where port 53 of every address is often the system
@@ -159,7 +170,7 @@ down() {
     rm -rf "$kuma_dir"
   fi
   docker rm -fv moi-it-mail moi-it-ntfy moi-it-alerts-kuma moi-it-alerts-kuma2 >/dev/null 2>&1 || true
-  docker rm -f moi-it-kuma moi-it-kuma2 moi-it-postgres moi-it-s3 moi-it-homepage-file moi-it-adguard-old moi-adguard >/dev/null 2>&1 || true
+  docker rm -f moi-it-kuma moi-it-kuma2 moi-it-postgres moi-it-s3 moi-it-homepage-file moi-it-homepage-owner moi-it-adguard-old moi-adguard >/dev/null 2>&1 || true
   if [[ -f $homepage/first/compose.yaml ]]; then
     docker compose -f "$homepage/first/compose.yaml" down >/dev/null 2>&1 || true
   fi

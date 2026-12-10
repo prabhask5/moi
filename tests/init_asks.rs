@@ -210,7 +210,7 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
     let asked = server.fixture.asked();
     assert!(
         asked.iter().any(|q| q.starts_with(
-            "Change a group as well? Its name (server, network, domain, r2, backup, monitors, login, cleanup)"
+            "Change a group as well? Its name (server, network, domain, r2, backup, monitors, homepage, login, cleanup)"
         )),
         "{asked:#?}"
     );

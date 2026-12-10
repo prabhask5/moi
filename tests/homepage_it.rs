@@ -1,6 +1,7 @@
 //! Homepage's cards against the real things (ARCHITECTURE.md § Homepage): a Homepage that runs from the
-//! first configuration, one that has only its `services.yaml` mounted, and a full YAML reader as the
-//! judge of what a change means. `scripts/it-services.sh` starts the two and names them in `MOI_IT_*`.
+//! first configuration, one that has only its `services.yaml` mounted, one of an owner's that was there
+//! before moi and gets moi's cards (§ Homepage cards), and a full YAML reader as the judge of what a
+//! change means. `scripts/it-services.sh` starts the three and names them in `MOI_IT_*`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -149,6 +150,103 @@ fn a_real_homepage_with_only_its_services_file_mounted_sees_what_is_written_in_p
     homepage.remove(&host, &card).unwrap();
     assert_eq!(host.read_to_string(&name).unwrap(), before);
     assert_eq!(names(&shown(&url)), at_first);
+}
+
+/// Every file of a directory but the cards and Homepage's own log, with its bytes.
+fn others(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(next) = todo.pop() {
+        for entry in std::fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "logs") {
+                    todo.push(path);
+                }
+            } else if path.file_name().is_some_and(|name| name != "services.yaml") {
+                found.push((path.clone(), std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+#[ignore = "needs MOI_IT services (a Homepage of an owner's at MOI_IT_HOMEPAGE_OWNER_URL, its directory in MOI_IT_HOMEPAGE_OWNER_DIR)"]
+fn in_a_homepage_that_was_there_before_moi_nothing_changes_but_moi_s_cards() {
+    use cestmoi::homepage::cards::{self, Want};
+    let url = std::env::var("MOI_IT_HOMEPAGE_OWNER_URL").expect("MOI_IT_HOMEPAGE_OWNER_URL");
+    let dir = PathBuf::from(std::env::var("MOI_IT_HOMEPAGE_OWNER_DIR").expect("MOI_IT_HOMEPAGE_OWNER_DIR"));
+    let host = RealHost::with_root(&dir);
+    let homepage = Homepage { container: "moi-it-homepage-owner".into(), config: Config::Directory("/".into()) };
+    let first = homepage.text(&host).unwrap();
+    let before = shown(&url);
+    let theirs = before.as_array().unwrap().len();
+    let files = others(&dir);
+    assert!(files.iter().any(|(path, _)| path.ends_with("settings.yaml")), "Homepage wrote its own files: {files:?}");
+    // the Docker server is called what this Homepage calls it
+    assert_eq!(homepage.docker_server(&host).as_deref(), Some("my-docker"));
+
+    // the look, for a container with a name at home and for what is not a container
+    let wants = [
+        Want {
+            container: "moi-it-homepage-owner".into(),
+            name: "homepage.home".into(),
+            title: "Homepage".into(),
+            icon: Some("homepage.png".into()),
+            monitor: None,
+        },
+        Want {
+            container: String::new(),
+            name: "code.home".into(),
+            title: "devbox".into(),
+            icon: Some("vscode.png".into()),
+            // what answers on this network without waking anything: Homepage's own health address
+            monitor: Some("http://localhost:3000/api/healthcheck".into()),
+        },
+    ];
+    let plan = cards::plan(&first, &wants, &[], homepage.docker_server(&host).as_deref()).unwrap();
+    homepage.replace(&host, &first, &plan.text).unwrap();
+    let now = shown(&url);
+    let groups = now.as_array().unwrap();
+    // every group and card of the owner's is what it was, in its place; moi's group stands behind them
+    assert_eq!(groups[..theirs], before.as_array().unwrap()[..], "{now}");
+    assert_eq!((groups.len(), &groups[theirs]["name"]), (theirs + 1, &json!(homepage::GROUP)), "{now}");
+    let mine = groups[theirs]["services"].as_array().unwrap();
+    assert_eq!(
+        (&mine[0]["name"], &mine[0]["href"], &mine[0]["container"], &mine[0]["server"], &mine[0]["icon"]),
+        (
+            &json!("Homepage"),
+            &json!("http://homepage.home"),
+            &json!("moi-it-homepage-owner"),
+            &json!("my-docker"),
+            &json!("homepage.png")
+        )
+    );
+    assert_eq!(
+        (&mine[1]["name"], &mine[1]["href"], &mine[1]["siteMonitor"]),
+        (&json!("devbox"), &json!("http://code.home"), &json!("http://localhost:3000/api/healthcheck"))
+    );
+    // the dot of a container's card is Docker's word, that of the other card the site's answer
+    let (status, statuses) = get(&url, "/api/docker/statuses?server=my-docker");
+    let statuses: Value = serde_json::from_str(&statuses).unwrap();
+    assert_eq!(status, 200, "{statuses}");
+    assert_eq!(statuses["statuses"]["moi-it-homepage-owner"]["status"], "running", "{statuses}");
+    let (status, monitor) = get(&url, "/api/siteMonitor?groupName=Services&serviceName=devbox");
+    assert_eq!(status, 200, "{monitor}");
+    assert!(monitor.contains("\"status\":200"), "{monitor}");
+    // the next look finds its cards and writes nothing
+    let again = cards::plan(&plan.text, &wants, &plan.kept, Some("my-docker")).unwrap();
+    assert_eq!(again.text, plan.text);
+
+    // both names go: the file is the owner's again byte for byte, and so is the page
+    let gone = cards::plan(&plan.text, &[], &plan.kept, Some("my-docker")).unwrap();
+    homepage.replace(&host, &plan.text, &gone.text).unwrap();
+    assert_eq!(homepage.text(&host).unwrap(), first);
+    assert_eq!(shown(&url), before);
+    // and no other file of this Homepage was touched at any point
+    assert_eq!(others(&dir), files);
 }
 
 /// What a full YAML reader makes of each text: PyYAML, after Homepage's own substitution of
