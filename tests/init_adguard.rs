@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use cestmoi::adguard;
 use cestmoi::config::{self, Paths};
+use cestmoi::host::Host;
 use cestmoi::house;
 use cestmoi::init::adguard::{self as group, Answers};
 use cestmoi::init::groups::{Flags, Session, Standing};
@@ -179,6 +180,24 @@ fn adguard_home_is_installed_where_none_runs_with_its_user_its_defaults_and_the_
     let (out, open) = run(&server, Answers::default(), true, &[]);
     assert_eq!((out.as_str(), open), ("", Vec::new()));
     assert_eq!(server.fixture.commands_run().iter().filter(|c| c.as_str() == UP).count(), 1);
+}
+
+#[test]
+fn where_selinux_is_on_the_volumes_of_moi_s_own_are_made_and_labelled_for_containers() {
+    let (server, _fake) = without("init-adguard-selinux");
+    server.fixture.create_dir_all(Path::new("/sys/fs/selinux"), 0o755).unwrap();
+    server.fixture.write(Path::new("/sys/fs/selinux/enforce"), b"1\n", 0o644).unwrap();
+    server.fixture.add_command("restorecon...", 0, "");
+    server.fixture.add_command("chcon...", 0, "");
+    let (out, open) = run(&server, Answers::default(), true, &[]);
+    assert_eq!(open, Vec::<String>::new(), "{out}");
+    for volume in ["/opt/services/adguard/conf", "/opt/services/adguard/work"] {
+        assert!(server.fixture.exists(Path::new(volume)), "{volume}");
+    }
+    let ran = server.fixture.commands_run();
+    let label = ran.iter().position(|c| c == "chcon -R -t container_file_t /opt/services/adguard");
+    let up = ran.iter().position(|c| c == UP);
+    assert!(label.is_some() && label < up, "labelled before it starts: {ran:#?}");
 }
 
 #[test]

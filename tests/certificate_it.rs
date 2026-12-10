@@ -139,7 +139,10 @@ fn lego_gets_a_certificate_from_pebble_with_a_proof_moi_makes_and_takes_away() {
     let names: Vec<String> = NAMES.iter().map(|n| (*n).to_string()).collect();
 
     let made = certificate::obtain(&cx, &names, true, None).unwrap();
-    assert_eq!(made.names, names);
+    // in the order the CA wrote them: moi compares names as a set
+    let mut got = made.names.clone();
+    got.sort();
+    assert_eq!(got, names);
     let (from, until, _) = certificate::read(&made.chain).unwrap();
     assert!(until > from, "{from} {until}");
     // it is Pebble's: its chain leads to the root Pebble made when it started

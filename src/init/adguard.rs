@@ -282,6 +282,13 @@ fn start(s: &Session<'_>, docker: &Docker) -> Result<Found, String> {
     host.create_dir_all(dir, 0o755).map_err(|e| format!("cannot create {DIR}: {e}"))?;
     host.write(&file, adguard::compose().as_bytes(), 0o644)
         .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    // its volumes made here, not by Docker, and labelled for containers where SELinux is on: without
+    // the label AdGuard Home may not write its configuration and restarts for ever
+    for volume in ["conf", "work"] {
+        host.create_dir_all(&dir.join(volume), 0o700).map_err(|e| format!("cannot create {DIR}/{volume}: {e}"))?;
+    }
+    crate::selinux::label_volume(host.as_ref(), dir, &[dir.to_path_buf()])
+        .map_err(|e| format!("cannot label {DIR} for containers: {e}"))?;
     let up = Cmd::new("docker")
         .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
         .timeout(UP_TIMEOUT);
