@@ -403,6 +403,11 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     }
     let kuma = &config.monitors.kuma;
     let has = kuma.username.is_some() && kuma.password.is_some();
+    // a Kuma that does not answer has refused nothing: the login moi has is not asked for again
+    if let (true, Err(why)) = (has, &fresh) {
+        s.leave_open(format!("Uptime Kuma does not answer ({why}): `moi init` once it does"));
+        return Ok(false);
+    }
     let refused = if has { monitors::connect(s.host, config).err() } else { None };
     if has && refused.is_none() {
         return Ok(true);

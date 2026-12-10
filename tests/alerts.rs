@@ -804,3 +804,19 @@ fn the_pages_public_name_is_asked_with_no_as_the_default_and_is_a_route_of_mois(
     run(&server, Answers { no_watchdog: true, ..Answers::default() }, true, false);
     assert_eq!(kuma.state().pages["moi"]["config"]["domainNameList"], json!([]));
 }
+
+#[test]
+fn a_kuma_that_does_not_answer_has_refused_nothing_and_no_new_login_is_asked_for() {
+    let server = server::named("shared").open("alerts-silent");
+    let text = format!(
+        "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[monitors.kuma]\nurl = \"http://kuma.test:3001\"\n{LOGIN}"
+    );
+    common::write_config(&server.fixture, &text, Some(SECRETS));
+    // somebody is at the terminal, and nothing answers at Kuma's address
+    answers(&server, &["never asked for"]);
+    let (_, open) = run(&server, Answers::default(), false, false);
+    assert_eq!(server.fixture.asked(), Vec::<String>::new());
+    assert!(open.len() == 1 && open[0].starts_with("Uptime Kuma does not answer ("), "{open:?}");
+    let secrets = server.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
+    assert!(secrets.contains("FAKE-kuma-pw"), "the login moi has is kept");
+}
