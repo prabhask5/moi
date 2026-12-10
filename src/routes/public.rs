@@ -501,6 +501,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         keyword,
         over: editing.is_some_and(|e| e.over),
         problem: None,
+        task: false,
         home,
     };
     if let Err(e) = entry.route().check() {

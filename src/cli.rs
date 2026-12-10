@@ -450,6 +450,9 @@ pub struct RouteEditArgs {
     /// Take a container's name on the LAN away
     #[arg(long)]
     pub off: bool,
+    /// Show on Homepage: whether moi keeps a card for this name at home (`no`: its card goes and none comes back)
+    #[arg(long, value_name = "yes|no", value_parser = ["yes", "no"])]
+    pub homepage: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -585,6 +588,8 @@ pub struct InitArgs {
     pub domain: Option<String>,
     #[command(flatten)]
     pub alerts: crate::init::monitors::Answers,
+    #[command(flatten)]
+    pub homepage: crate::init::homepage::Answers,
     #[command(flatten)]
     pub beszel: crate::init::beszel::Answers,
     #[command(flatten)]
@@ -2434,6 +2439,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         domain: args.domain.clone(),
         alerts_flags: args.alerts.clone(),
         beszel_flags: args.beszel.clone(),
+        homepage_flags: args.homepage.clone(),
         adguard: args.adguard.clone(),
     };
     let mut unanswered: Vec<String> = Vec::new();
@@ -3197,6 +3203,19 @@ fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool,
     }
 }
 
+/// The editor at home, and then its card in Homepage, which opens `code.<ending>` while that name is
+/// there (ARCHITECTURE.md § Homepage cards, devbox's editor).
+fn devbox_at_home(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, out: &mut dyn Write) {
+    devbox_house(host, paths, state, up, out);
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let cx = crate::routes::Cx { host, loaded: &loaded, state, db: &db };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    if let Some(summary) = crate::homepage::cards::keep(&cx, &docker).and_then(|synced| synced.summary()) {
+        let _ = writeln!(out, "moi: {}", loaded.masker.mask(&summary));
+    }
+}
+
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
     use devbox_core::commands;
@@ -3376,12 +3395,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 let _ = writeln!(out, "moi: Beszel: {line}");
             }
         }
-        devbox_house(&host, &cli.paths(), &state, true, out);
+        devbox_at_home(&host, &cli.paths(), &state, true, out);
     }
     if let DevboxCommand::Down { dry_run: false, .. } = command
         && done.changed
     {
-        devbox_house(&host, &cli.paths(), &state, false, out);
+        devbox_at_home(&host, &cli.paths(), &state, false, out);
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file
@@ -3660,6 +3679,15 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
     let say = |out: &mut dyn Write, line: &str| {
         let _ = writeln!(out, "{}", loaded.masker.mask(line));
     };
+    // moi's own Homepage answers to the names it has, and to no other (§ Homepage cards)
+    let homepage_names = |out: &mut dyn Write| {
+        let names = crate::homepage::install::names(&routes::Book::load(&db));
+        match crate::homepage::install::allow(host.as_ref(), &names) {
+            Ok(Some(line)) => say(out, &format!("moi: {line}")),
+            Ok(None) => {}
+            Err(why) => say(out, &format!("moi: Homepage does not answer to its new names yet: {why}")),
+        }
+    };
     let asked = |settings: &RouteSettings| public::Asked {
         name: settings.name.clone(),
         port: settings.port,
@@ -3741,6 +3769,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             }
             house(out);
             monitor(out, &name);
+            homepage_names(out);
             say(out, &format!("next: `moi route test {name}` follows the name from outside to the container"));
             Ok(())
         }
@@ -3752,6 +3781,12 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                     return Err(Error::Usage(format!(
                         "{} is a public name: `moi route remove {}` takes it away",
                         entry.name, entry.name
+                    )));
+                }
+                if args.homepage.is_some() {
+                    return Err(Error::Usage(format!(
+                        "{} is a public name, and a card in Homepage belongs to an app's name at home: `moi route list` shows those",
+                        entry.name
                     )));
                 }
                 let asked = public::Asked { editing: Some(entry.clone()), ..asked(settings) };
@@ -3777,7 +3812,9 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                 let answer = host.ask(question, std::time::Duration::from_secs(600)).ok().flatten()?;
                 Some(answer.trim().to_string()).filter(|a| !a.is_empty())
             };
-            let nothing_said = settings.name.is_none() && settings.port.is_none() && !args.on && !args.off;
+            let mut card = args.homepage.as_deref().map(|word| word == "yes");
+            let nothing_said =
+                settings.name.is_none() && settings.port.is_none() && !args.on && !args.off && card.is_none();
             let mut change = lan::Change {
                 label: settings.name.clone(),
                 port: settings.port,
@@ -3797,17 +3834,36 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                     Some("off") => Some(false),
                     _ => None,
                 };
+                if loaded.config.homepage.on() {
+                    card = match typed("Show it on Homepage? yes/no (Enter keeps it): ").as_deref() {
+                        Some("yes") => Some(true),
+                        Some("no") => Some(false),
+                        _ => None,
+                    };
+                }
             }
-            if change == lan::Change::default() {
+            if change == lan::Change::default() && card.is_none() {
                 return Err(Error::Usage(
-                    "nothing to change: `--name`, `--port`, `--on` or `--off` (a name on the LAN has no protection or health path of its own)".to_string(),
+                    "nothing to change: `--name`, `--port`, `--on`, `--off` or `--homepage yes|no` (a name on the LAN has no protection or health path of its own)".to_string(),
                 ));
             }
-            let (_, said) = lan::change(&cx, &docker, &args.route, &change).map_err(Error::Usage)?;
-            for line in said {
-                say(out, &line);
+            // the card first: it is found by the name the owner typed, which a change may replace
+            if let Some(show) = card {
+                say(out, &lan::card(&cx, &args.route, show).map_err(Error::Usage)?);
+            }
+            if change != lan::Change::default() {
+                let (_, said) = lan::change(&cx, &docker, &args.route, &change).map_err(Error::Usage)?;
+                for line in said {
+                    say(out, &line);
+                }
             }
             let kept = lan::keep(&cx, &docker, true);
+            if let Some(line) = &kept.homepage {
+                say(out, &format!("moi: {line}"));
+            }
+            if let Some(summary) = crate::homepage::cards::keep(&cx, &docker).and_then(|synced| synced.summary()) {
+                say(out, &summary);
+            }
             // a container put on the shared network stays the daemon's to put back there after it
             // is made again: it joins the ones the owner named (§ The shared network)
             let network = &loaded.config.network;
@@ -3835,6 +3891,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             }
             house(out);
             monitor(out, name);
+            homepage_names(out);
             Ok(())
         }
         RouteCommand::Test { name } => {

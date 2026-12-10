@@ -91,6 +91,11 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l status-title -d 'The st
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-description -d 'The line under the status page\'s title' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-footer -d 'The line at the bottom of the status page' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-name -d 'Give the status page this public name, open to anyone (a route of moi\'s; `none`: no public name)' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l homepage-weather -d 'The place for the weather on a new Homepage: a town\'s name, or `name,latitude,longitude`; `none`: no weather' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l homepage-cards -d 'With --no-homepage: what becomes of the cards moi wrote [default: remove]' -r -f -a "remove\t''
+keep\t''"
+complete -c moi -n "__fish_moi_using_subcommand init" -l homepage-install -d 'With --no-homepage: what becomes of a Homepage moi installed [default: keep]' -r -f -a "remove\t''
+keep\t''"
 complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-email -d 'The email address of moi\'s login in Beszel\'s hub (a new hub gets it as its first user)' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-password-file -d 'A file that holds the password of that login in a hub that has users already, and nothing else' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-name -d 'Reach Beszel from outside under this public name, for you alone (a route of moi\'s; `none`: only at home)' -r
@@ -112,6 +117,8 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l default-notifications -
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-watchdog -d 'No watchdog'
 complete -c moi -n "__fish_moi_using_subcommand init" -l status-page -d 'Make the status page without asking'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-status-page -d 'No status page'
+complete -c moi -n "__fish_moi_using_subcommand init" -l homepage -d 'Keep a card in Homepage for every app with a name at home; installs Homepage where none runs'
+complete -c moi -n "__fish_moi_using_subcommand init" -l no-homepage -d 'No Homepage: moi installs none, adds no card and touches none that is there'
 complete -c moi -n "__fish_moi_using_subcommand init" -l beszel -d 'Beszel: this server\'s processor, memory, disks and containers over time (a hub that runs is used, else one is installed)'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-beszel -d 'No Beszel; where moi set it up, turn it off again'
 complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-own-hub -d 'Install a hub of moi\'s own where the one that runs shares no folder with this server'
@@ -563,6 +570,8 @@ complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcomman
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l keyword -d 'A word the answer at the health path must hold' -r
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l at-home -d 'How a public name is reached at home: direct (AdGuard Home answers it with this server\'s own address, with a certificate from Let\'s Encrypt) or through cloudflare like from anywhere else' -r -f -a "direct\t''
 cloudflare\t''"
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l homepage -d 'Show on Homepage: whether moi keeps a card for this name at home (`no`: its card goes and none comes back)' -r -f -a "yes\t''
+no\t''"
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l yes -d 'Ask nothing: what no flag says is the default. Never answers whether something of another\'s is replaced'

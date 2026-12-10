@@ -87,6 +87,10 @@ pub struct Entry {
     /// Why it does not work, as the last look found it.
     #[serde(default)]
     pub problem: Option<String>,
+    /// Its container is a swarm service's task, whose name changes with every update: nothing may
+    /// be told apart by that name (a card in Homepage is known by its address instead).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub task: bool,
     /// Whether AdGuard Home answers the name with this server's own address, so that at home nothing
     /// goes through Cloudflare (ARCHITECTURE.md § The house). `None`: never asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -190,6 +194,10 @@ pub struct Book {
     pub missing: BTreeMap<String, Missing>,
     #[serde(default)]
     pub lately: Vec<Event>,
+    /// The containers (and `devbox`, for its editor) the owner wants no card in Homepage for
+    /// (ARCHITECTURE.md § Homepage cards).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_card: Vec<String>,
     /// Why no name can be written at all (no proxy, a proxy moi cannot write to), as last seen.
     #[serde(default)]
     pub stopped: Option<String>,

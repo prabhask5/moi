@@ -34,8 +34,8 @@ run = "cargo test --all-features"
 covers = ["tests/*.rs"]
 
 # The #[ignore]d tests, against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server, restic,
-# Traefik 3 and Nginx Proxy Manager with a web server behind them, two Homepages, two of Beszel's hubs
-# with its agent, systemd's socket proxy (`systemd-socket-activate`) and a full YAML reader (PyYAML).
+# Traefik 3 and Nginx Proxy Manager with a web server behind them, three Homepages, two of Beszel's
+# hubs with its agent, systemd's socket proxy (`systemd-socket-activate`) and a full YAML reader (PyYAML).
 [[stage]]
 name = "integration"
 timeout = 30

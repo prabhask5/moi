@@ -18,11 +18,22 @@ pub const DOCKER_SERVER: &str = "docker";
 const HOMEPAGE_IMAGE: &str = "ghcr.io/gethomepage/homepage:v2.9.1";
 const PROXY_IMAGE: &str = "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2";
 
-/// An external drive: what to call it and where it is mounted.
+/// An external drive: what to call it, where it is mounted, and how large the disk says it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drive {
     pub name: String,
     pub mount: PathBuf,
+    /// Its size as the caller read it off the disk (`3.6 TB`); empty: not known, and not shown.
+    pub size: String,
+}
+
+/// A place the owner named for the weather on the page. Homepage asks Open-Meteo for it, with these
+/// coordinates and no key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Weather {
+    pub place: String,
+    pub latitude: String,
+    pub longitude: String,
 }
 
 /// What the first configuration is made from.
@@ -35,15 +46,30 @@ pub struct First {
     pub drives: Vec<Drive>,
     /// The names (with the port where there is one) the page is opened under: Homepage answers no other.
     pub hosts: Vec<String>,
-    /// Where it listens on the host: `3000`, `127.0.0.1:3000`.
-    pub listen: String,
+    /// Where it listens on the host: `3000`, `127.0.0.1:3000`. `None`: no port is published.
+    pub listen: Option<String>,
+    /// The shared network it joins, where the proxy reaches it by name (§ The shared network).
+    pub network: Option<String>,
     /// The search engine of the search field, one of Homepage's: `duckduckgo`, `google`, `brave`, …
     pub search: String,
     /// Docker runs as a swarm: the containers of services are asked for as tasks.
     pub swarm: bool,
+    /// `None`: no weather on the page, and nothing asks a weather service.
+    pub weather: Option<Weather>,
 }
 
-const BY_MOI: &str = "# Written by moi for a new Homepage. From here on it is yours to edit.\n";
+/// The directory of the compose project moi installs.
+pub const DIR: &str = "/opt/services/homepage";
+/// The container of the Homepage moi installs.
+pub const CONTAINER: &str = "homepage";
+
+/// The first words of every file moi writes for a new Homepage: what makes the install moi's.
+pub(super) const MADE: &str = "# Written by moi for a new Homepage.";
+pub(super) const BY_MOI: &str = "# Written by moi for a new Homepage. From here on it is yours to edit.\n";
+/// The compose file's header: the one line moi goes on keeping in it is named.
+const COMPOSE_BY_MOI: &str = "# Written by moi for a new Homepage. From here on it is yours to edit, but for one line:\n\
+# moi keeps HOMEPAGE_ALLOWED_HOSTS to the names it gives this Homepage (homepage.<ending> at home,\n\
+# and a public name that `moi route add` made) and restarts Homepage when they change.\n";
 
 /// The files, by their path under the directory of the install: `compose.yaml`, `config/…` (what the
 /// container has as `/app/config`), and the pictures the configuration uses.
@@ -61,14 +87,18 @@ pub fn first(from: &First) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     scalar(text, Some('"'))
 }
 
 fn compose(from: &First) -> String {
-    // the label keeps Watchtower from replacing a pinned image
-    const KEEP: &str = "    labels:\n      com.centurylinklabs.watchtower.enable: \"false\"\n";
-    let mut out = String::from(BY_MOI);
+    // the first label says whose the container is; the second keeps Watchtower from replacing a
+    // pinned image
+    let mark = crate::network::MARK;
+    let keep = |what: &str| {
+        format!("    labels:\n      {mark}: \"{what}\"\n      com.centurylinklabs.watchtower.enable: \"false\"\n")
+    };
+    let mut out = String::from(COMPOSE_BY_MOI);
     let _ = write!(
         out,
         "name: homepage\n\
@@ -80,24 +110,28 @@ fn compose(from: &First) -> String {
              depends_on:\n      \
                - docker-proxy\n    \
              environment:\n      \
-               HOMEPAGE_ALLOWED_HOSTS: {}\n    \
-             ports:\n      \
-               - {}\n    \
-             networks:\n      \
-               - default\n      \
+               HOMEPAGE_ALLOWED_HOSTS: {}\n",
+        quoted(&from.hosts.join(",")),
+    );
+    if let Some(listen) = &from.listen {
+        let _ = writeln!(out, "    ports:\n      - {}", quoted(&format!("{listen}:3000")));
+    }
+    let _ = write!(
+        out,
+        "    networks:\n      \
+               - {}\n      \
                - docker\n    \
              volumes:\n      \
                - ./config:/app/config\n      \
                - ./images:/app/public/images:ro\n      \
                - ./icons:/app/public/icons:ro\n",
-        quoted(&from.hosts.join(",")),
-        quoted(&format!("{}:3000", from.listen)),
+        if from.network.is_some() { "shared" } else { "default" },
     );
     for drive in &from.drives {
         let mount = drive.mount.display();
         let _ = writeln!(out, "      - {}", quoted(&format!("{mount}:{mount}:ro")));
     }
-    out.push_str(KEEP);
+    out.push_str(&keep(CONTAINER));
     // Docker is asked through a proxy that passes on reading and nothing else, on a network that
     // leads nowhere: Homepage never holds Docker's socket
     let _ = write!(
@@ -119,8 +153,11 @@ fn compose(from: &First) -> String {
              volumes:\n      \
                - /var/run/docker.sock:/var/run/docker.sock:ro\n",
     );
-    out.push_str(KEEP);
+    out.push_str(&keep("homepage-docker-proxy"));
     out.push_str("networks:\n  docker:\n    internal: true\n");
+    if let Some(network) = &from.network {
+        let _ = write!(out, "  shared:\n    name: {}\n    external: true\n", quoted(network));
+    }
     out
 }
 
@@ -176,6 +213,20 @@ fn widgets(from: &First) -> String {
     for drive in &from.drives {
         let _ = writeln!(out, "      - {}", quoted(&drive.mount.display().to_string()));
     }
+    if let Some(weather) = &from.weather {
+        let _ = write!(
+            out,
+            "- openmeteo:\n    \
+                 label: {}\n    \
+                 latitude: {}\n    \
+                 longitude: {}\n    \
+                 units: metric\n    \
+                 cache: 15\n",
+            quoted(&weather.place),
+            weather.latitude,
+            weather.longitude,
+        );
+    }
     out
 }
 
@@ -199,7 +250,11 @@ fn services(from: &First) -> String {
                  icon: /icons/drive.svg\n        \
                  description: {}\n",
             scalar(&drive.name, None),
-            quoted(&drive.mount.display().to_string()),
+            quoted(&if drive.size.is_empty() {
+                drive.mount.display().to_string()
+            } else {
+                format!("{}, {}", drive.size, drive.mount.display())
+            }),
         );
     }
     out

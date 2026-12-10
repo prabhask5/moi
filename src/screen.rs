@@ -587,6 +587,16 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
             command: "moi cloudflare status".to_string(),
         });
     }
+    // the cards in Homepage, where the last look could not write them (§ Homepage cards): Homepage
+    // itself is a container, and has no line of its own
+    let cards = crate::homepage::cards::Record::load(db);
+    if let (true, Some(why)) = (config.homepage.on(), &cards.problem) {
+        out.push(Problem {
+            what: format!("Homepage: moi cannot write its cards: {why}"),
+            since: (cards.since > 0).then_some(cards.since),
+            command: "moi init".to_string(),
+        });
+    }
     // a name of moi's that does not work, as the daemon's last look at the names found
     let book = crate::routes::Book::load(db);
     if let Some(why) = &book.stopped {
