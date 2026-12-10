@@ -8,6 +8,7 @@
 pub mod edit;
 pub mod groups;
 pub mod keys;
+pub mod monitors;
 pub mod observed;
 
 use std::collections::{BTreeMap, BTreeSet};

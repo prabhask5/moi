@@ -38,6 +38,12 @@ pub struct State {
     pub down: bool,
     pub pings_sent: usize,
     pub pongs: usize,
+    /// The settings of every test notification sent.
+    pub tests: Vec<Value>,
+    /// What the mail server or push service answers a test with, when it refuses it.
+    pub refuse_test: Option<String>,
+    /// The status pages by slug: `{config, groups}` as they were saved.
+    pub pages: BTreeMap<String, Value>,
 }
 
 #[derive(Clone)]
@@ -85,7 +91,11 @@ impl FakeKuma {
     pub fn seed(&self, inventory: &Inventory) {
         let mut state = self.0.lock().unwrap();
         for (id, name) in &inventory.notifications {
-            state.notifications.push(json!({ "id": id, "name": name, "active": true, "isDefault": false }));
+            let kind = inventory.kinds.get(name).map_or("webhook", String::as_str);
+            let config = json!({ "name": name, "type": kind }).to_string();
+            state
+                .notifications
+                .push(json!({ "id": id, "name": name, "active": true, "isDefault": false, "config": config }));
         }
         for (id, name) in &inventory.tags {
             state.tags.push(json!({ "id": id, "name": name, "color": "#000000" }));
@@ -132,7 +142,7 @@ impl FakeKuma {
 
     /// Events that change something, in order.
     pub fn changes(&self) -> Vec<String> {
-        let reads = ["login", "getTags", "getMonitor", "getMonitorList", "needSetup"];
+        let reads = ["login", "getTags", "getMonitor", "getMonitorList", "needSetup", "getStatusPage", "testNotification"];
         self.state().events.iter().filter(|e| !reads.contains(&e.split(' ').next().unwrap())).cloned().collect()
     }
 
@@ -322,6 +332,67 @@ impl State {
                 let (tag, monitor) = (args[0].as_i64().unwrap(), args[1].as_i64().unwrap());
                 self.monitor_tags.retain(|pair| *pair != (tag, monitor));
                 json!({ "ok": true, "msg": "Deleted Successfully." })
+            }
+            "addNotification" => {
+                let mut settings = args[0].clone();
+                // applied once by the real server, never stored
+                settings["applyExisting"] = json!(false);
+                let id = match args[1].as_i64() {
+                    Some(id) if self.notifications.iter().any(|n| n["id"] == id) => id,
+                    Some(_) => return (json!({ "ok": false, "msg": "notification not found" }), Vec::new()),
+                    None => self.next(),
+                };
+                let saved = json!({
+                    "id": id, "name": settings["name"], "active": true, "userId": 1,
+                    "isDefault": settings["isDefault"].as_bool().unwrap_or(false), "config": settings.to_string(),
+                });
+                self.notifications.retain(|n| n["id"] != id);
+                self.notifications.push(saved);
+                self.notifications.sort_by_key(|n| n["id"].as_i64());
+                return (
+                    json!({ "ok": true, "msg": "Saved.", "id": id }),
+                    vec![emit("notificationList", json!(self.notifications))],
+                );
+            }
+            "testNotification" => {
+                self.tests.push(args[0].clone());
+                match &self.refuse_test {
+                    Some(why) => json!({ "ok": false, "msg": why }),
+                    None => json!({ "ok": true, "msg": "Sent Successfully." }),
+                }
+            }
+            "getStatusPage" => match self.pages.get(args[0].as_str().unwrap_or_default()) {
+                Some(page) => json!({ "ok": true, "config": page["config"] }),
+                None => json!({ "ok": false, "msg": "No slug?" }),
+            },
+            "addStatusPage" => {
+                let (title, slug) = (args[0].as_str().unwrap_or_default(), args[1].as_str().unwrap_or_default());
+                if title.is_empty() || slug.is_empty() {
+                    json!({ "ok": false, "msg": "Please input all fields" })
+                } else if self.pages.contains_key(slug) {
+                    json!({ "ok": false, "msg": "SQLITE_CONSTRAINT: UNIQUE constraint failed: status_page.slug" })
+                } else {
+                    self.pages.insert(
+                        slug.to_string(),
+                        json!({ "config": { "slug": slug, "title": title, "theme": "auto" }, "groups": [] }),
+                    );
+                    json!({ "ok": true, "msg": "successAdded", "slug": slug })
+                }
+            }
+            "saveStatusPage" => {
+                let slug = args[0].as_str().unwrap_or_default().to_string();
+                let two = self.version.starts_with('2');
+                // 2.x refuses a page whose analytics type is anything but null or one it knows
+                if !self.pages.contains_key(&slug) {
+                    json!({ "ok": false, "msg": "No slug?" })
+                } else if two && !args[1].get("analyticsType").is_some_and(Value::is_null) {
+                    json!({ "ok": false, "msg": "Invalid analytics type" })
+                } else if !args[1]["domainNameList"].is_array() {
+                    json!({ "ok": false, "msg": "Invalid array" })
+                } else {
+                    self.pages.insert(slug, json!({ "config": args[1], "icon": args[2], "groups": args[3] }));
+                    json!({ "ok": true, "publicGroupList": args[3] })
+                }
             }
             "getMonitorList" => return (json!({ "ok": true }), vec![emit("monitorList", self.monitor_list())]),
             "addDockerHost" => {

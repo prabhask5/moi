@@ -187,12 +187,18 @@ impl Session {
 
     /// Emit an event and wait for its acknowledgement; returns the acknowledgement's first argument.
     pub fn emit(&mut self, event: &str, args: &[Value]) -> Result<Value, String> {
+        self.emit_within(event, args, MAX_POLLS)
+    }
+
+    /// Like [`Session::emit`], for an answer the server takes its time with: given up on after this
+    /// many silent polls.
+    pub fn emit_within(&mut self, event: &str, args: &[Value], polls: usize) -> Result<Value, String> {
         let id = self.next_ack;
         self.next_ack += 1;
         let mut items = vec![Value::String(event.to_string())];
         items.extend_from_slice(args);
         self.post(&format!("42{id}{}", Value::Array(items)))?;
-        let mut waiting = Waiting::new(&self.host, MAX_POLLS);
+        let mut waiting = Waiting::new(&self.host, polls);
         loop {
             if let Some(ack) = self.acks.remove(&id) {
                 return Ok(ack.get(0).cloned().unwrap_or(Value::Null));

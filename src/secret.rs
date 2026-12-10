@@ -449,7 +449,11 @@ pub fn kuma_login(
         Some(loaded) => monitors::connect(host, &loaded.config),
         None => monitors::connect(host, config),
     };
-    let (Some(url), true, true) = (&settings.url, settings.enabled, may_ask) else { return connected };
+    let effective = now.as_ref().map_or(config, |l| &l.config);
+    let (Some(url), true, true) = (monitors::url(host, effective), settings.enabled, may_ask) else {
+        return connected;
+    };
+    let url = &url;
     let has_login = settings.username.is_some() && settings.password.is_some();
     let error = match connected {
         Ok(kuma) => return Ok(kuma),

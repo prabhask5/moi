@@ -449,6 +449,8 @@ pub struct InitArgs {
     /// Show moi's screen at login, in place of the system's text
     #[arg(long)]
     pub login_screen: bool,
+    #[command(flatten)]
+    pub alerts: crate::init::monitors::Answers,
 }
 
 #[derive(Debug, Args)]
@@ -501,6 +503,8 @@ pub enum MonitorsCommand {
     },
     /// List monitors and whose each is
     List,
+    /// Send a test through every place moi's alerts go
+    Test,
     /// Take over a monitor of moi's: moi stops changing it
     Manual {
         /// The monitor's name in Uptime Kuma, or its id
@@ -1637,6 +1641,40 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             }
             if done.is_some_and(|(report, _)| !report.failed.is_empty()) { Err(Error::ProblemsFound) } else { Ok(()) }
         }
+        MonitorsCommand::Test => {
+            let names = &config.monitors.kuma.notifications;
+            if names.is_empty() {
+                return Err(Error::Usage(format!(
+                    "{}: no notification is chosen for moi's monitors. `moi init` asks how this server should tell you",
+                    monitors::NOBODY
+                )));
+            }
+            let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
+            let tested = monitors::alerts::test(&mut kuma, names).map_err(Error::Monitors)?;
+            let failed = tested.iter().filter(|t| !t.ok).count();
+            if cli.json {
+                print_json(out, &json!({ "ok": failed == 0, "tested": tested }));
+            } else {
+                for test in &tested {
+                    let _ = match &test.error {
+                        None => writeln!(out, "sent    {} ({})", test.notification, test.place),
+                        Some(why) => writeln!(
+                            out,
+                            "failed  {} ({}): {}",
+                            test.notification,
+                            test.place,
+                            loaded.masker.mask(why)
+                        ),
+                    };
+                }
+                let _ = if failed == 0 {
+                    writeln!(out, "Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived")
+                } else {
+                    writeln!(out, "{failed} of {} could not be sent: `moi init` (group `monitors`) sets them up again", tested.len())
+                };
+            }
+            if failed > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
+        }
         MonitorsCommand::List => {
             let inventory = monitors::local_inventory(host.as_ref(), config, &docker)?;
             let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
@@ -1785,15 +1823,19 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
         }
         let devbox = crate::devbox::problems(&host, &loaded.config);
+        let told = told(&host, Some(&loaded.config));
         if cli.json {
             let not_working = not_working(host.as_ref(), Some(&loaded.config));
-            let mut status = json!({ "ok": true, "running": false, "jobs": last, "not_working": not_working });
+            let mut status = json!({ "ok": true, "running": false, "jobs": last, "not_working": not_working, "alerts": told });
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
             }
             print_json(out, &status);
         } else {
             let _ = writeln!(out, "daemon: not running (systemctl status moi)");
+            if let Some(told) = &told {
+                let _ = writeln!(out, "{}", alerts_line(told));
+            }
             for line in not_working(host.as_ref(), Some(&loaded.config)) {
                 let _ = writeln!(out, "{line}");
             }
@@ -1816,10 +1858,12 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     let not_working = not_working(host.as_ref(), config.as_ref());
     // what devbox's gateway says is wrong (§ devbox, Health): only where devbox is and the gateway answers
     let devbox = config.as_ref().and_then(|config| crate::devbox::problems(&host, config));
+    let told = told(&host, config.as_ref());
     if cli.json {
         let mut status = status;
         status["ok"] = json!(true);
         status["not_working"] = json!(not_working);
+        status["alerts"] = json!(told);
         if let Some(problems) = &devbox {
             status["devbox_problems"] = json!(problems);
         }
@@ -1850,6 +1894,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             let _ = writeln!(out, "  {:<18} next {} UTC", "", when(&job["next"]));
         }
     }
+    if let Some(told) = &told {
+        let _ = writeln!(out, "{}", alerts_line(told));
+    }
     for line in &not_working {
         let _ = writeln!(out, "{line}");
     }
@@ -1857,6 +1904,26 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         let _ = writeln!(out, "devbox: {problem}");
     }
     if down > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// Who is told when something breaks, as the last look at Uptime Kuma stored it. `None` where there is
+/// no configuration or no state yet, and where no look has stored it.
+fn told(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Option<crate::monitors::Told> {
+    let config = config?;
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    if !host.exists(&state.db()) {
+        return None;
+    }
+    let db = state.open_db(host.as_ref()).ok()?;
+    Some(crate::monitors::who_is_told(config, &db)).filter(|told| !told.unknown)
+}
+
+/// The line of `moi status` that says where alerts go, or that they go nowhere.
+fn alerts_line(told: &crate::monitors::Told) -> String {
+    match told.nobody() {
+        Some(nobody) => format!("alerts: {nobody} (`moi init` asks how this server should tell you)"),
+        None => format!("alerts: {}", told.sentence()),
+    }
 }
 
 /// One line for each part in use that does not work on this system (`moi doctor` has the rest). Without
@@ -2045,6 +2112,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         backup_dir: args.backup_dir.clone(),
         weekly_clean: args.weekly_clean,
         login_screen: args.login_screen,
+        alerts_flags: args.alerts.clone(),
     };
     let mut unanswered: Vec<String> = Vec::new();
     if first {
@@ -2628,7 +2696,7 @@ fn devbox_updates_url(
         return None;
     }
     let db = state.open_db(host.as_ref()).ok()?;
-    if let Some(url) = monitors::bound_push_url(config, &db, DEVBOX_UPDATES) {
+    if let Some(url) = monitors::bound_push_url(host, config, &db, DEVBOX_UPDATES) {
         return Some(url);
     }
     let docker = crate::docker::Docker::new(Arc::clone(host));
@@ -2636,13 +2704,13 @@ fn devbox_updates_url(
         inventory.monitors.iter().find(|m| m.whose() == Whose::Moi(DEVBOX_UPDATES)).and_then(|m| m.push_token.clone())
     });
     if let Some(token) = found {
-        return monitors::push_url(config, &token);
+        return monitors::push_url(host, config, &token);
     }
     if !create {
         return None;
     }
     devbox_monitors(host, config, state, (paths, may_ask), &|owner| owner == DEVBOX_UPDATES, out);
-    monitors::bound_push_url(config, &db, DEVBOX_UPDATES)
+    monitors::bound_push_url(host, config, &db, DEVBOX_UPDATES)
 }
 
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {

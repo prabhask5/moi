@@ -2,9 +2,12 @@
 //! the ones it did not make (ARCHITECTURE.md § Monitors).
 
 pub mod absent;
+pub mod alerts;
 pub mod apply;
+pub mod install;
 pub mod inventory;
 pub mod kuma;
+pub mod page;
 pub mod socket;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +35,8 @@ pub const DEVBOX_UPDATES: &str = "devbox:updates";
 /// The owner of the push monitor the daemon's `devbox:dns` job reports to.
 pub const DEVBOX_DNS: &str = "devbox:dns";
 const ADGUARD: &str = "adguard:dns";
+/// The owner of the monitor that pings healthchecks.io: the watchdog moi makes (ARCHITECTURE.md § Alerts).
+pub const WATCHDOG: &str = "watchdog";
 /// The swarm services whose monitor follows the running task (ARCHITECTURE.md § Monitors, "Dokploy").
 const SERVICES: [&str; 2] = ["dokploy", "dokploy-postgres"];
 
@@ -58,7 +63,7 @@ pub fn check_monitors(config: &Config) -> Vec<(String, Option<String>)> {
 }
 
 /// The names moi gives: fixed, and not the owner's to set.
-const NAMES: [(&str, &str); 13] = [
+const NAMES: [(&str, &str); 14] = [
     ("check:resources", "Server Resources"),
     ("check:storage", "Server Storage"),
     ("check:services", "Server Internal Services"),
@@ -70,6 +75,7 @@ const NAMES: [(&str, &str); 13] = [
     (DEVBOX_UPDATES, "Devbox Updates"),
     (DEVBOX_DNS, "Cloudflare DDNS"),
     (ADGUARD, "AdGuard DNS"),
+    (WATCHDOG, "Server Watchdog: Healthchecks.io"),
     ("service:dokploy", "Dokploy"),
     ("service:dokploy-postgres", "Dokploy Postgres"),
 ];
@@ -276,6 +282,13 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
                 None => {}
             }
         }
+    }
+    if let Some(ping) = &config.monitors.healthchecks.ping_url {
+        // Kuma pings every minute; when the pings stop, healthchecks.io tells the owner
+        out.push(Desired {
+            url: Some(ping.expose().to_string()),
+            ..Desired::new(WATCHDOG, "Server Watchdog: Healthchecks.io", Kind::Http, 60, 2)
+        });
     }
     let containers = match docker.containers_inspect() {
         Ok(containers) => containers,
@@ -529,6 +542,9 @@ fn in_the_way(m: &KumaMonitor, want: &Desired, local: &BTreeSet<i64>) -> Option<
             && m.docker_container == want.container
             && m.docker_host.is_none_or(|id| local.contains(&id)))
         .then(|| format!("checks the container {}, as moi's would", want.container.as_deref().unwrap_or_default())),
+        // whoever has a watchdog's address can keep it quiet: it is never printed
+        Kind::Http if want.owner == WATCHDOG => (want.url.is_some() && m.url == want.url)
+            .then(|| "pings the watchdog's address, as moi's would".to_string()),
         Kind::Http => (want.url.is_some() && m.url == want.url)
             .then(|| format!("asks {}, as moi's would", want.url.as_deref().unwrap_or_default())),
         Kind::Dns => (m.kind == "dns" && want.dns_server.is_some() && m.dns_server == want.dns_server)
@@ -562,7 +578,15 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     };
     text("name", &Some(m.name.clone()), &Some(want.name.clone()));
     text("container", &m.docker_container, &want.container);
-    text("url", &m.url, &want.url);
+    if want.owner == WATCHDOG {
+        // whoever has a watchdog's address can keep it quiet: it is never printed
+        let shown = |url: &Option<String>| url.as_ref().map(|_| "the address it pings (not shown)".to_string());
+        if m.url != want.url {
+            text("url", &shown(&m.url), &shown(&want.url).map(|s| s.replace("it pings", "moi was given")));
+        }
+    } else {
+        text("url", &m.url, &want.url);
+    }
     text("asks for", &m.hostname, &want.hostname);
     text("dns server", &m.dns_server, &want.dns_server);
     if want.kind == Kind::Dns {
@@ -603,6 +627,7 @@ fn creation(config: &Config, want: &Desired) -> String {
             want.container.as_deref().unwrap_or_default(),
             config.monitors.kuma.docker_host
         ),
+        Kind::Http if want.owner == WATCHDOG => format!("pings healthchecks.io every {}s", want.interval),
         Kind::Http => format!("{} every {}s", want.url.as_deref().unwrap_or_default(), want.interval),
         Kind::Dns => format!(
             "{} asked of {}:53 every {}s",
@@ -887,6 +912,92 @@ pub struct Standing {
     pub failed: usize,
     /// What moi may not decide, one text each that reads on into `moi monitors sync`.
     pub undecided: Vec<String>,
+    /// Where the alerts of moi's monitors go (`email`, `phone`, or a notification's name); empty:
+    /// nobody is told. `None` in what a moi before this wrote: not looked at yet.
+    pub alerts: Option<Vec<String>>,
+    /// An active watchdog monitor is there.
+    pub watchdog: bool,
+}
+
+/// Where alerts go, as Kuma has it: the configured notifications that exist there, by the kind of
+/// place each is; with none configured, what moi's monitors carry (set by hand, as before this was
+/// asked).
+fn told(config: &Config, inventory: &Inventory, bindings: &[Binding]) -> Vec<String> {
+    let configured = &config.monitors.kuma.notifications;
+    let names: BTreeSet<&String> = if configured.is_empty() {
+        mine(inventory, bindings).0.values().flat_map(|m| m.notifications.iter()).collect()
+    } else {
+        configured.iter().filter(|name| inventory.notifications.iter().any(|(_, have)| have == *name)).collect()
+    };
+    let mut places: Vec<String> = Vec::new();
+    for name in names {
+        let kind = inventory.kinds.get(name).map(String::as_str).unwrap_or_default();
+        let place = alerts::place(kind, name);
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    // mail first, then the phone, then the rest by name
+    places.sort_by_key(|place| (place != "email", place != "phone", place.clone()));
+    places
+}
+
+/// The standing of a look that reached Kuma.
+fn reached(
+    config: &Config,
+    db: &Db,
+    inventory: &Inventory,
+    now: i64,
+    failed: usize,
+    undecided: Vec<String>,
+) -> Result<Standing, Error> {
+    Ok(Standing {
+        at: now,
+        reached: true,
+        failed,
+        undecided,
+        alerts: Some(told(config, inventory, &bindings(db)?)),
+        watchdog: inventory.monitors.iter().any(|m| m.is_watchdog() && m.active),
+    })
+}
+
+/// Who is told when something breaks, for `moi status`, `moi audit` and the screen: read from what the
+/// last look stored, never asked of Kuma.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Told {
+    /// `email`, `phone`, a notification's name. Empty: nobody.
+    pub places: Vec<String>,
+    pub watchdog: bool,
+    /// Nothing is known yet: Kuma is set up and no look at it has stored where alerts go.
+    pub unknown: bool,
+}
+
+impl Told {
+    /// `email and phone, and a watchdog`; `nobody`.
+    pub fn sentence(&self) -> String {
+        let places = if self.places.is_empty() { "nobody".to_string() } else { alerts::sentence(&self.places) };
+        if self.watchdog { format!("{places}, watchdog at healthchecks.io") } else { places }
+    }
+
+    /// The one sentence that says nobody is told, where that is so.
+    pub fn nobody(&self) -> Option<&'static str> {
+        (self.places.is_empty() && !self.unknown).then_some(NOBODY)
+    }
+}
+
+/// Said by `moi init`, `moi status`, `moi audit` and the screen as long as it is true.
+pub const NOBODY: &str = "nobody is told when something breaks";
+
+pub fn who_is_told(config: &Config, db: &Db) -> Told {
+    if !config.monitors.kuma.enabled {
+        return Told::default();
+    }
+    match standing(db) {
+        Some(Standing { alerts: Some(places), watchdog, .. }) => Told { places, watchdog, unknown: false },
+        // monitors that are not made yet tell nobody
+        _ if bindings(db).unwrap_or_default().is_empty() => Told::default(),
+        _ => Told { unknown: true, ..Told::default() },
+    }
 }
 
 const STANDING: &str = "monitors.standing";
@@ -926,20 +1037,41 @@ pub fn local_inventory(host: &dyn Host, config: &Config, docker: &Docker) -> Res
 /// Log in to Kuma's socket API with the configured user.
 pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma::Kuma, Error> {
     let settings = &config.monitors.kuma;
-    let (Some(url), true) = (&settings.url, settings.enabled) else {
+    if !settings.enabled {
         return Err(Error::Usage(
-            "monitors are not configured: add a [monitors.kuma] section with the url of your Uptime Kuma to moi.toml"
-                .to_string(),
+            "monitors are not configured: `moi init` sets Uptime Kuma up (its group is `monitors`)".to_string(),
         ));
-    };
+    }
+    let url = url(host, config).ok_or_else(|| {
+        Error::Monitors(format!(
+            "cannot find where Uptime Kuma answers: its container {} has no address now",
+            settings.container.as_deref().unwrap_or_default()
+        ))
+    })?;
     let (Some(username), Some(password)) = (&settings.username, &settings.password) else {
         return Err(Error::Usage(
             "changing monitors needs a Uptime Kuma login: set username and password in [monitors.kuma] (the password as a secret:… reference) — `moi monitors sync --dry-run` works without".to_string(),
         ));
     };
-    let mut kuma = kuma::Kuma::connect(host, url).map_err(Error::Monitors)?;
+    let mut kuma = kuma::Kuma::connect(host, &url).map_err(Error::Monitors)?;
     kuma.login(username, password.expose()).map_err(Error::Monitors)?;
     Ok(kuma)
+}
+
+/// Where Uptime Kuma answers now. With `monitors.kuma.container`, Docker is asked for that
+/// container's address on the shared network each time: Docker may give it another one whenever the
+/// container is made again, and the server does not resolve the names of its own apps. Otherwise, and
+/// when Docker does not say, `monitors.kuma.url`.
+pub fn url(host: &std::sync::Arc<dyn Host>, config: &Config) -> Option<String> {
+    let settings = &config.monitors.kuma;
+    settings
+        .container
+        .as_ref()
+        .and_then(|container| {
+            let docker = Docker::new(std::sync::Arc::clone(host));
+            install::address(&docker, container, config.network.shared.as_deref())
+        })
+        .or_else(|| settings.url.clone())
 }
 
 /// This boot's id, as the kernel gives it; empty where it cannot be read.
@@ -1064,7 +1196,12 @@ pub fn sync(
     }
     let report = apply::apply(host, config, &docker, state, db, kuma, &plan, &inventory)?;
     db.set_setting(SYNCED, &now.to_string());
-    stands(db, &Standing { at: now, reached: true, failed: report.failed.len(), undecided });
+    // what Kuma has after the changes: a notification made in this run is on the monitors now
+    let after = kuma.refresh().map(|mut after| {
+        after.db = inventory.db.clone();
+        after
+    });
+    stands(db, &reached(config, db, after.as_ref().unwrap_or(&inventory), now, report.failed.len(), undecided)?);
     Ok(Synced { plan, report })
 }
 
@@ -1072,19 +1209,19 @@ pub fn sync(
 const SYNCED: &str = "monitors.synced";
 
 /// Where pushes go: `monitors.kuma.push_base`, else the Kuma URL.
-fn push_base(config: &Config) -> Option<String> {
+fn push_base(host: &std::sync::Arc<dyn Host>, config: &Config) -> Option<String> {
     let kuma = &config.monitors.kuma;
-    let base = if kuma.push_base.is_empty() { kuma.url.clone().unwrap_or_default() } else { kuma.push_base.clone() };
+    let base = if kuma.push_base.is_empty() { url(host, config).unwrap_or_default() } else { kuma.push_base.clone() };
     (!base.is_empty()).then(|| base.trim_end_matches('/').to_string())
 }
 
 /// The push URL of a token, without a query.
-pub fn push_url(config: &Config, token: &str) -> Option<String> {
-    Some(format!("{}/api/push/{}", push_base(config)?, crate::net::encode(token)))
+pub fn push_url(host: &std::sync::Arc<dyn Host>, config: &Config, token: &str) -> Option<String> {
+    Some(format!("{}/api/push/{}", push_base(host, config)?, crate::net::encode(token)))
 }
 
 /// The push URL of the monitor bound to `owner`, without a query.
-pub fn bound_push_url(config: &Config, db: &Db, owner: &str) -> Option<String> {
+pub fn bound_push_url(host: &std::sync::Arc<dyn Host>, config: &Config, db: &Db, owner: &str) -> Option<String> {
     let token: String = db
         .conn()
         .query_row(
@@ -1093,7 +1230,7 @@ pub fn bound_push_url(config: &Config, db: &Db, owner: &str) -> Option<String> {
             |r| r.get(0),
         )
         .ok()?;
-    push_url(config, &token)
+    push_url(host, config, &token)
 }
 
 /// Push one status and one message to the push monitor bound to `owner`. `Ok` when Kuma took it;
@@ -1107,10 +1244,10 @@ pub fn push(
     message: &str,
 ) -> Result<(), String> {
     let kuma = &config.monitors.kuma;
-    if !kuma.enabled || push_base(config).is_none() {
+    if !kuma.enabled || push_base(host, config).is_none() {
         return Err("not pushed: no [monitors.kuma] url".to_string());
     }
-    let Some(base) = bound_push_url(config, db, owner) else {
+    let Some(base) = bound_push_url(host, config, db, owner) else {
         return Err(format!("not pushed: no monitor for {owner} yet (`moi monitors sync` makes it)"));
     };
     let url = format!("{base}?status={status}&msg={}&ping=", crate::net::encode(message));
@@ -1190,7 +1327,7 @@ pub fn keep_in_sync(
             let plan = plan_for(config, db, &look, &local)?;
             if plan.changes() == 0 {
                 let undecided = plan.questions.iter().map(asks).chain(plan.left.iter().cloned()).collect();
-                stands(db, &Standing { at: now, reached: true, failed: 0, undecided });
+                stands(db, &reached(config, db, &local, now, 0, undecided)?);
                 let mut waiting = plan.waiting();
                 waiting.extend(plan.notes);
                 return Ok(Kept { waiting, ..Kept::default() });

@@ -1369,7 +1369,10 @@ impl Monitors {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let kuma = Kuma::read(t.table(cx, "kuma"), cx);
         let mut hc = t.table(cx, "healthchecks");
-        let healthchecks = Healthchecks { expect_watchdog: hc.bool_or(cx, "expect_watchdog", false) };
+        let healthchecks = Healthchecks {
+            expect_watchdog: hc.bool_or(cx, "expect_watchdog", false),
+            ping_url: hc.secret(cx, "ping_url", true),
+        };
         hc.finish(cx);
         t.finish(cx);
         Self { kuma, healthchecks }
@@ -1379,8 +1382,11 @@ impl Monitors {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Kuma {
     pub enabled: bool,
-    /// Required when enabled.
+    /// Where Kuma answers. Required when enabled, unless `container` says where to look.
     pub url: Option<String>,
+    /// The Kuma container: moi asks Docker for its address on the shared network each time, because
+    /// Docker may give it another one whenever the container is made again.
+    pub container: Option<String>,
     /// Not a secret: it is often the owner's name, which is in paths and domains too.
     pub username: Option<String>,
     pub password: Option<Secret>,
@@ -1401,12 +1407,13 @@ pub struct Kuma {
 impl Kuma {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
-        if enabled && !t.has("url") {
+        if enabled && !t.has("url") && !t.has("container") {
             t.missing(cx, "url");
         }
         let this = Self {
             enabled,
             url: t.checked(cx, "url", http_url),
+            container: t.string_opt(cx, "container"),
             username: t.string_opt(cx, "username"),
             password: t.secret(cx, "password", true),
             notifications: t.strings_or(cx, "notifications", &[]),
@@ -1423,10 +1430,13 @@ impl Kuma {
     }
 }
 
-/// Informational: moi detects and preserves a Kuma → healthchecks.io watchdog; it never edits it.
+/// The watchdog: a Kuma monitor that pings healthchecks.io, which alerts when the pings stop. One
+/// that is there is detected and never edited; with `ping_url` moi makes its own.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Healthchecks {
     pub expect_watchdog: bool,
+    /// The address Kuma pings every minute. Whoever has it can keep the watchdog quiet: a secret.
+    pub ping_url: Option<Secret>,
 }
 
 // -------------------------------------------------------------------------------------------- value checks
