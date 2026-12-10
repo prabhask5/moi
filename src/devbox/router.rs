@@ -1,5 +1,5 @@
-//! The router's port for devbox's SSH, opened through UPnP and kept open (ARCHITECTURE.md § The
-//! house (The router port)). What moi opened is written down in `moi.db`; a mapping that is not the
+//! The router's port for devbox's SSH, opened through UPnP and kept open
+//! (ARCHITECTURE.md § The house (The router port)). What moi opened is written down in `moi.db`; a mapping that is not the
 //! one written down is somebody else's and is never changed.
 
 use std::sync::Arc;

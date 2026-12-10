@@ -1,5 +1,5 @@
-//! The certificate for the names that are answered inside the house (ARCHITECTURE.md § The house (The
-//! certificate)): one certificate from Let's Encrypt for all of them, proven through a DNS record at
+//! The certificate for the names that are answered inside the house
+//! (ARCHITECTURE.md § The house (The certificate)): one certificate from Let's Encrypt for all of them, proven through a DNS record at
 //! Cloudflare, made by a pinned `lego` on the host and given to the proxy.
 //!
 //! The Cloudflare token never reaches `lego`: for the proof `lego` calls a small script that runs
