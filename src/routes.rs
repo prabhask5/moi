@@ -544,13 +544,23 @@ impl Listing {
 
 /// Lists of paths as a flag gives them: commas or spaces between, `none` or `-` for none.
 pub fn paths_of(text: &str) -> Result<Vec<String>, String> {
+    list_of(text, false)
+}
+
+/// The same for the only paths a name lets through, where `/` alone is the first page and nothing
+/// below it (a status page's name: the page, and not the application behind it).
+pub fn only_paths_of(text: &str) -> Result<Vec<String>, String> {
+    list_of(text, true)
+}
+
+fn list_of(text: &str, first_page: bool) -> Result<Vec<String>, String> {
     let text = text.trim();
     if text.is_empty() || text == "none" || text == "-" {
         return Ok(Vec::new());
     }
     let mut paths = Vec::new();
     for path in text.split([',', ' ']).map(str::trim).filter(|p| !p.is_empty()) {
-        if !path.starts_with('/') || path == "/" {
+        if !path.starts_with('/') || (path == "/" && !first_page) {
             return Err(format!("`{path}` is not a path below the name: write it like /api/"));
         }
         if !paths.iter().any(|p| p == path) {

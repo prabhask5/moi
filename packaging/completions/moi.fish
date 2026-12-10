@@ -65,12 +65,42 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l network -d 'The Docker 
 complete -c moi -n "__fish_moi_using_subcommand init" -l backup-dir -d 'Switch backups on, with the nightly archive in this directory' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l ending -d 'What names on the home network end in (`home`, `lan`, `internal`, …); asked when left out' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l domain -d 'Your domain at Cloudflare for public names (`none`: no public names); asked when left out' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l kuma-user -d 'The user moi makes in a new Uptime Kuma [default: admin]' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l alerts -d 'How this server tells you when something is wrong: email, phone, both or none' -r -f -a "email\t''
+phone\t''
+both\t''
+none\t''"
+complete -c moi -n "__fish_moi_using_subcommand init" -l notification -d 'A notification that is in Uptime Kuma already, to use as it is (may be given more than once)' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l email-provider -d 'The mail service: resend, brevo, smtp2go, mailjet, gmail, or other with --smtp-host' -r -f -a "resend\t''
+brevo\t''
+smtp2go\t''
+mailjet\t''
+gmail\t''
+other\t''"
+complete -c moi -n "__fish_moi_using_subcommand init" -l email-key-file -d 'A file that holds the mail service\'s key or password and nothing else' -r -F
+complete -c moi -n "__fish_moi_using_subcommand init" -l email-user -d 'The SMTP login, where the mail service gives each account its own' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l email-from -d 'The address alerts are sent from' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l email-to -d 'The address alerts are sent to' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l smtp-host -d 'Another mail server\'s name' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l smtp-port -d 'Another mail server\'s port [default: 465]' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l ntfy-server -d 'Your own ntfy server, in place of https://ntfy.sh' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l ntfy-token-file -d 'A file that holds the access token of your own ntfy server and nothing else' -r -F
+complete -c moi -n "__fish_moi_using_subcommand init" -l watchdog-url-file -d 'A file that holds the ping address of a Healthchecks.io check and nothing else: the watchdog' -r -F
+complete -c moi -n "__fish_moi_using_subcommand init" -l status-title -d 'The status page\'s title [default: the server\'s name and "status"]' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l status-description -d 'The line under the status page\'s title' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l status-footer -d 'The line at the bottom of the status page' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l status-name -d 'Give the status page this public name, open to anyone (a route of moi\'s; `none`: no public name)' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l dry-run -d 'Print what was found and the configuration; write nothing'
 complete -c moi -n "__fish_moi_using_subcommand init" -l yes -d 'Ask nothing: every question takes its default, and what has none is left open'
 complete -c moi -n "__fish_moi_using_subcommand init" -l weekly-clean -d 'Let the daemon clear Docker\'s build cache, untagged images and finished task containers every week'
 complete -c moi -n "__fish_moi_using_subcommand init" -l login-screen -d 'Show moi\'s screen at login, in place of the system\'s text'
+complete -c moi -n "__fish_moi_using_subcommand init" -l no-kuma -d 'Do not install Uptime Kuma where none runs'
+complete -c moi -n "__fish_moi_using_subcommand init" -l default-notifications -d 'Give moi\'s notifications to every monitor made in Uptime Kuma from now on, also by other tools'
+complete -c moi -n "__fish_moi_using_subcommand init" -l no-watchdog -d 'No watchdog'
+complete -c moi -n "__fish_moi_using_subcommand init" -l status-page -d 'Make the status page without asking'
+complete -c moi -n "__fish_moi_using_subcommand init" -l no-status-page -d 'No status page'
 complete -c moi -n "__fish_moi_using_subcommand init" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand init" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand init" -s h -l help -d 'Print help'
@@ -142,17 +172,18 @@ complete -c moi -n "__fish_moi_using_subcommand check" -l json -d 'Machine-reada
 complete -c moi -n "__fish_moi_using_subcommand check" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand check" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand check" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -f -a "list" -d 'List monitors and whose each is'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list manual managed help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "list" -d 'List monitors and whose each is'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l dry-run -d 'Print what a sync would do and ask, without logging in (reads kuma.db)'
@@ -166,6 +197,12 @@ complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from list" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from list" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from test" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from test" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from test" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from test" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from test" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from test" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from manual" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from manual" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from manual" -l json -d 'Machine-readable JSON output where supported'
@@ -180,6 +217,7 @@ complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from managed" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "list" -d 'List monitors and whose each is'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -683,6 +721,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from context" -f -a "share" -d 'Upload CONTEXT.md to the private share bucket and print an expiring link (the first time, asks for the bucket and sets it up)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "list" -d 'List monitors and whose each is'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'

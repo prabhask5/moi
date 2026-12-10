@@ -346,7 +346,10 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
     let live = gather(host, &view, state);
     let identity = Identity::compute(config, &view);
     // the record of devbox's SSH host, when moi keeps it
-    let kept_dns = state.open_db(host.as_ref()).ok().and_then(|db| crate::devbox::dns::kept(&db));
+    let db = state.open_db(host.as_ref()).ok();
+    let kept_dns = db.as_ref().and_then(crate::devbox::dns::kept);
+    // who is told when something breaks, as the last look at Uptime Kuma stored it
+    let told = db.as_ref().map(|db| crate::monitors::who_is_told(config, db));
     let audit = Audit {
         hostname: view.hostname(),
         generated: host::format_rfc3339(host.now()),
@@ -359,7 +362,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
             placement::section(&view, config, &live),
             misc::secrets(&view),
             misc::listeners(&view),
-            misc::monitoring(&view, config),
+            misc::monitoring(&view, config, told.as_ref()),
         ]
         .into_iter()
         .chain(misc::system(host.as_ref(), config))

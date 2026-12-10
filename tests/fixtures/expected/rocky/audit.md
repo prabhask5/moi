@@ -33,4 +33,4 @@ _Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide,
 - ✓ only the usual (sshd, docker-proxy, systemd)
 
 ## Monitoring integrity
-- ✓ nothing found
+- review nobody is told when something breaks: `moi init` asks how this server should tell you

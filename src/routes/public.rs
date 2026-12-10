@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{Book, Cx, Entry, Opened, Who, below, paths_of, unix};
+use super::{Book, Cx, Entry, Opened, Who, below, only_paths_of, paths_of, unix};
 use crate::cloudflare::pieces::{self, Account, Domain, Foreign, Open, Pieces, Was};
 use crate::cloudflare::{Api, ApiError, Zone, token, tunnel};
 use crate::config::Secret;
@@ -392,11 +392,17 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         Ok(blocked) => blocked,
         Err(why) => return stop(why),
     };
-    let only = match list(
-        &asked.only,
-        "Only these paths and nothing else (`none`: every path)",
-        &defaults(|e| &e.only, Vec::new()),
-    ) {
+    let only_default = defaults(|e| &e.only, Vec::new()).join(" ");
+    let only = match &asked.only {
+        Some(text) => only_paths_of(text),
+        None => only_paths_of(&ask(
+            host.as_ref(),
+            asked,
+            "Only these paths and nothing else (`none`: every path; `/` alone is the first page)",
+            &only_default,
+        )),
+    };
+    let only = match only {
         Ok(only) => only,
         Err(why) => return stop(why),
     };
@@ -406,7 +412,8 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         );
     }
     if !only.is_empty() {
-        let outside = |path: &String| !only.iter().any(|o| below(path, o));
+        // `/` in the list is the first page and nothing below it
+        let outside = |path: &String| !only.iter().any(|o| if o == "/" { path == "/" } else { below(path, o) });
         if !health.is_empty() && outside(&health) {
             return stop(format!(
                 "the health path {health} is not among the only paths let through ({}): the monitor could not reach it",

@@ -319,6 +319,9 @@ pub fn howto(key: &str) -> Option<String> {
     const R2_KEYS: &str = "Cloudflare dashboard → R2 Object Storage → Manage API tokens (API → Manage API tokens) → Create API token, with Permissions: Object Read & Write, Specify bucket(s): only the bucket this is for. It shows the Access Key ID and the Secret Access Key once.";
     let text = match key {
         "cloudflare.api_token" => crate::cloudflare::token::howto("this server").trim_end().to_string(),
+        "monitors.healthchecks.ping_url" => {
+            "healthchecks.io → your project's dashboard → the check for this server → its ping address (https://hc-ping.com/…). Uptime Kuma asks it every minute; whoever knows it can keep the watchdog quiet, so it is kept as a secret.".to_string()
+        }
         "monitors.kuma.username" | "monitors.kuma.password" => {
             "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.".to_string()
         }
@@ -449,7 +452,11 @@ pub fn kuma_login(
         Some(loaded) => monitors::connect(host, &loaded.config),
         None => monitors::connect(host, config),
     };
-    let (Some(url), true, true) = (&settings.url, settings.enabled, may_ask) else { return connected };
+    let effective = now.as_ref().map_or(config, |l| &l.config);
+    let (Some(url), true, true) = (monitors::url(host, effective), settings.enabled, may_ask) else {
+        return connected;
+    };
+    let url = &url;
     let has_login = settings.username.is_some() && settings.password.is_some();
     let error = match connected {
         Ok(kuma) => return Ok(kuma),

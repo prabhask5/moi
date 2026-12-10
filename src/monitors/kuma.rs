@@ -10,6 +10,23 @@ use super::inventory::{DockerHost, Inventory, KumaMonitor};
 use super::socket::Session;
 use crate::host::Host;
 
+/// A test message goes out to a mail server or a push service before Kuma answers: longer than its
+/// other answers take.
+const TEST_POLLS: usize = 8;
+
+/// A notification as Kuma keeps it: where alerts go.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notification {
+    pub id: i64,
+    pub name: String,
+    /// Kuma's name for the kind: `smtp`, `ntfy`, `telegram`, …
+    pub kind: String,
+    /// Kuma's own form ticks it on every new monitor.
+    pub is_default: bool,
+    /// Everything Kuma keeps about it, secrets included: never printed.
+    pub config: Value,
+}
+
 #[derive(Debug)]
 pub struct Kuma {
     session: Session,
@@ -66,13 +83,21 @@ impl Kuma {
     /// What Kuma has, as it says itself (the same shape the read-only inventory has).
     pub fn inventory(&mut self) -> Result<Inventory, String> {
         let list = self.session.event("monitorList")?;
-        let notifications: Vec<(i64, String)> = self
-            .session
-            .event("notificationList")?
+        let listed = self.session.event("notificationList")?;
+        let notifications: Vec<(i64, String)> = listed
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|n| Some((n["id"].as_i64()?, n["name"].as_str()?.to_string())))
+            .collect();
+        let kinds = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|n| {
+                let config: Value = serde_json::from_str(n["config"].as_str()?).ok()?;
+                Some((n["name"].as_str()?.to_string(), config["type"].as_str()?.to_string()))
+            })
             .collect();
         let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
         let mut monitors: Vec<KumaMonitor> = list
@@ -129,7 +154,7 @@ impl Kuma {
             })
             .collect();
         let tags = self.tags()?;
-        Ok(Inventory { db: String::new(), monitors, notifications, tags, docker_hosts })
+        Ok(Inventory { db: String::new(), monitors, notifications, kinds, tags, docker_hosts })
     }
 
     /// Every monitor as Kuma itself describes it (the `monitorList` it sent after the login).
@@ -227,5 +252,70 @@ impl Kuma {
 
     pub fn delete(&mut self, id: i64) -> Result<(), String> {
         ok("cannot delete the monitor", self.session.emit("deleteMonitor", &[json!(id)])?).map(|_| ())
+    }
+
+    /// Every notification Kuma has, as it describes them itself (the list it sends after a login and
+    /// after every change of one).
+    pub fn notifications(&mut self) -> Result<Vec<Notification>, String> {
+        Ok(self
+            .session
+            .event("notificationList")?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|n| {
+                // the settings are a JSON text inside the list
+                let config: Value = n["config"].as_str().and_then(|text| serde_json::from_str(text).ok())?;
+                Some(Notification {
+                    id: n["id"].as_i64()?,
+                    name: n["name"].as_str()?.to_string(),
+                    kind: config["type"].as_str().unwrap_or_default().to_string(),
+                    is_default: n["isDefault"].as_bool().unwrap_or_else(|| n["isDefault"].as_i64() == Some(1)),
+                    config,
+                })
+            })
+            .collect())
+    }
+
+    /// Save a notification: a new one, or with `id` the one that is there. Returns its id.
+    pub fn save_notification(&mut self, settings: &Value, id: Option<i64>) -> Result<i64, String> {
+        self.session.forget("notificationList");
+        let answer = ok(
+            "cannot save the notification",
+            self.session.emit("addNotification", &[settings.clone(), id.map_or(Value::Null, |id| json!(id))])?,
+        )?;
+        answer["id"].as_i64().ok_or_else(|| "Kuma saved the notification without telling its id".to_string())
+    }
+
+    /// Have Kuma send its test message through a notification with these settings (saved or not).
+    /// `Err` is what the mail server or the push service answered.
+    pub fn test_notification(&mut self, settings: &Value) -> Result<(), String> {
+        let answer = self.session.emit_within("testNotification", std::slice::from_ref(settings), TEST_POLLS)?;
+        if answer["ok"].as_bool() == Some(true) {
+            Ok(())
+        } else {
+            Err(answer["msg"].as_str().map_or_else(|| answer.to_string(), str::to_string))
+        }
+    }
+
+    /// The status page with this slug, as Kuma's own editor gets it; `None` when there is none.
+    pub fn status_page(&mut self, slug: &str) -> Result<Option<Value>, String> {
+        let answer = self.session.emit("getStatusPage", &[json!(slug)])?;
+        Ok((answer["ok"].as_bool() == Some(true)).then(|| answer["config"].clone()))
+    }
+
+    /// Make an empty status page.
+    pub fn add_status_page(&mut self, title: &str, slug: &str) -> Result<(), String> {
+        ok("cannot make the status page", self.session.emit("addStatusPage", &[json!(title), json!(slug)])?).map(|_| ())
+    }
+
+    /// Save a status page as Kuma's editor does: its settings, its icon and its groups of monitors.
+    pub fn save_status_page(&mut self, slug: &str, settings: &Value, groups: &Value) -> Result<(), String> {
+        let icon = settings["icon"].as_str().unwrap_or("/icon.svg");
+        ok(
+            "cannot save the status page",
+            self.session.emit("saveStatusPage", &[json!(slug), settings.clone(), json!(icon), groups.clone()])?,
+        )
+        .map(|_| ())
     }
 }

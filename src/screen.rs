@@ -373,6 +373,13 @@ fn services(
             Some(_) => add("monitors", State::Good, kept, None),
         }
     }
+    // where alerts go, as the last look at Uptime Kuma stored it; without Kuma nobody is told at all
+    let told = crate::monitors::who_is_told(config, db);
+    if !told.unknown {
+        let state = if told.places.is_empty() { State::Unknown } else { State::Good };
+        let says = if told.places.is_empty() { format!("{} is told", told.sentence()) } else { told.sentence() };
+        add("alerts", state, says, None);
+    }
     if let Some(boot) = verify::last(db) {
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
         add("last boot", good(boot.failed.is_empty()), says, None);
@@ -617,6 +624,9 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     // from a size worth a line: below it the cleanup is something to do some day, not something that waits
     if let Some(left) = crate::clean::standing(db).filter(|left| left.bytes >= crate::clean::WORTH_SAYING) {
         add(format!("{} to free with", crate::audit::human(left.bytes)), "moi clean");
+    }
+    if crate::monitors::who_is_told(config, db).nobody().is_some() {
+        add(format!("{}: say who with", crate::monitors::NOBODY), "moi init");
     }
     // the monitors moi may not decide about, as the last look at them found
     if config.monitors.kuma.enabled {

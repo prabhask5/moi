@@ -39,12 +39,34 @@ _arguments "${_arguments_options[@]}" : \
 '--backup-dir=[Switch backups on, with the nightly archive in this directory]:DIR:_default' \
 '--ending=[What names on the home network end in (\`home\`, \`lan\`, \`internal\`, …); asked when left out]:WORD:_default' \
 '--domain=[Your domain at Cloudflare for public names (\`none\`\: no public names); asked when left out]:DOMAIN:_default' \
+'--kuma-user=[The user moi makes in a new Uptime Kuma \[default\: admin\]]:NAME:_default' \
+'--alerts=[How this server tells you when something is wrong\: email, phone, both or none]:HOW:(email phone both none)' \
+'*--notification=[A notification that is in Uptime Kuma already, to use as it is (may be given more than once)]:NAME:_default' \
+'--email-provider=[The mail service\: resend, brevo, smtp2go, mailjet, gmail, or other with --smtp-host]:SERVICE:(resend brevo smtp2go mailjet gmail other)' \
+'--email-key-file=[A file that holds the mail service'\''s key or password and nothing else]:FILE:_files' \
+'--email-user=[The SMTP login, where the mail service gives each account its own]:LOGIN:_default' \
+'--email-from=[The address alerts are sent from]:ADDRESS:_default' \
+'--email-to=[The address alerts are sent to]:ADDRESS:_default' \
+'--smtp-host=[Another mail server'\''s name]:HOST:_default' \
+'--smtp-port=[Another mail server'\''s port \[default\: 465\]]:PORT:_default' \
+'--ntfy-server=[Your own ntfy server, in place of https\://ntfy.sh]:URL:_default' \
+'--ntfy-token-file=[A file that holds the access token of your own ntfy server and nothing else]:FILE:_files' \
+'(--no-watchdog)--watchdog-url-file=[A file that holds the ping address of a Healthchecks.io check and nothing else\: the watchdog]:FILE:_files' \
+'--status-title=[The status page'\''s title \[default\: the server'\''s name and "status"\]]:TEXT:_default' \
+'--status-description=[The line under the status page'\''s title]:TEXT:_default' \
+'--status-footer=[The line at the bottom of the status page]:TEXT:_default' \
+'--status-name=[Give the status page this public name, open to anyone (a route of moi'\''s; \`none\`\: no public name)]:NAME:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print what was found and the configuration; write nothing]' \
 '--yes[Ask nothing\: every question takes its default, and what has none is left open]' \
 '--weekly-clean[Let the daemon clear Docker'\''s build cache, untagged images and finished task containers every week]' \
 '--login-screen[Show moi'\''s screen at login, in place of the system'\''s text]' \
+'--no-kuma[Do not install Uptime Kuma where none runs]' \
+'--default-notifications[Give moi'\''s notifications to every monitor made in Uptime Kuma from now on, also by other tools]' \
+'--no-watchdog[No watchdog]' \
+'(--no-status-page)--status-page[Make the status page without asking]' \
+'--no-status-page[No status page]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -266,6 +288,19 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (manual)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -311,6 +346,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1846,6 +1885,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (manual)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -3098,6 +3141,7 @@ _moi__subcmd__help__subcmd__monitors_commands() {
     local commands; commands=(
 'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
 'list:List monitors and whose each is' \
+'test:Send a test through every place moi'\''s alerts go' \
 'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
 'managed:Give a monitor you took over, or kept, back to moi' \
     )
@@ -3122,6 +3166,11 @@ _moi__subcmd__help__subcmd__monitors__subcmd__manual_commands() {
 _moi__subcmd__help__subcmd__monitors__subcmd__sync_commands() {
     local commands; commands=()
     _describe -t commands 'moi help monitors sync commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__test_commands] )) ||
+_moi__subcmd__help__subcmd__monitors__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help monitors test commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__notes_commands] )) ||
 _moi__subcmd__help__subcmd__notes_commands() {
@@ -3295,6 +3344,7 @@ _moi__subcmd__monitors_commands() {
     local commands; commands=(
 'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
 'list:List monitors and whose each is' \
+'test:Send a test through every place moi'\''s alerts go' \
 'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
 'managed:Give a monitor you took over, or kept, back to moi' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -3306,6 +3356,7 @@ _moi__subcmd__monitors__subcmd__help_commands() {
     local commands; commands=(
 'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
 'list:List monitors and whose each is' \
+'test:Send a test through every place moi'\''s alerts go' \
 'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
 'managed:Give a monitor you took over, or kept, back to moi' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -3337,6 +3388,11 @@ _moi__subcmd__monitors__subcmd__help__subcmd__sync_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors help sync commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__test_commands] )) ||
+_moi__subcmd__monitors__subcmd__help__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors help test commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__monitors__subcmd__list_commands] )) ||
 _moi__subcmd__monitors__subcmd__list_commands() {
     local commands; commands=()
@@ -3356,6 +3412,11 @@ _moi__subcmd__monitors__subcmd__manual_commands() {
 _moi__subcmd__monitors__subcmd__sync_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors sync commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__monitors__subcmd__test_commands] )) ||
+_moi__subcmd__monitors__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors test commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__notes_commands] )) ||
 _moi__subcmd__notes_commands() {

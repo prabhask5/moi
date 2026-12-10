@@ -32,6 +32,7 @@ pub mod net;
 pub mod network;
 pub mod pinned;
 pub mod proxy;
+pub mod qr;
 pub mod redact;
 pub mod restore;
 pub mod routes;

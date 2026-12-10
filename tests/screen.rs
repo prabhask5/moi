@@ -297,9 +297,11 @@ fn what_waits_for_the_owner_is_a_list_with_commands() {
     s.daemon().tick().unwrap();
     let facts = screen::read(s.host.as_ref()).unwrap();
     let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
-    assert_eq!(waiting, [("a restart", ""), ("36 updates", ""), ("2 gaps in", "moi audit")]);
+    // no Uptime Kuma is set up here, so nobody is told: that waits too, with the command that asks
+    let nobody = ("nobody is told when something breaks: say who with", "moi init");
+    assert_eq!(waiting, [("a restart", ""), ("36 updates", ""), ("2 gaps in", "moi audit"), nobody]);
     let (_, out) = s.moi(&[]);
-    assert!(out.contains("  waiting for you: a restart, 36 updates, 2 gaps in moi audit\n"), "{out}");
+    assert!(out.contains("  waiting for you: a restart, 36 updates, 2 gaps in moi audit, nobody"), "{out}");
 }
 
 #[test]

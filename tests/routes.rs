@@ -1007,6 +1007,32 @@ fn an_app_that_serves_video_gets_a_public_name_only_after_cloudflares_terms_were
     assert!(s.file().contains("Host(`books.example.com`)"), "{out}");
 }
 
+/// The status page's public name (ARCHITECTURE.md § Alerts): the route `moi init` makes, and the
+/// command it names when that failed.
+#[test]
+fn the_status_pages_name_lets_the_page_through_and_nothing_else_of_kuma() {
+    let s = Server::open("routes-public-status");
+    s.public();
+    s.gone("/etc/dokploy/traefik/dynamic/uptime-kuma.yml");
+    let only = cestmoi::monitors::page::paths().join(" ");
+    assert!(
+        only.starts_with("/ /assets ") && only.ends_with(" /api/status-page/moi /api/status-page/heartbeat/moi"),
+        "{only}"
+    );
+    let add = ["route", "add", "uptime-kuma", "--name", "status", "--who", "anyone", "--health", "/api/entry-page"];
+    let (code, out) = s.moi(&[&add[..], &["--only", &only, "--yes"]].concat());
+    assert_eq!(code, 0, "{out}");
+    let file = s.file();
+    // the first page is the empty alternative: `/` and nothing below it but what is named
+    let rule = "Host(`status.example.com`) && PathRegexp(`^/+(|assets|icon\\.svg|favicon\\.ico|apple-touch-icon\\.png|icon-192x192\\.png|icon-512x512\\.png|api/entry-page|api/status-page/moi|api/status-page/heartbeat/moi)(/|$)`)";
+    assert!(file.contains(rule), "{file}");
+    let entry = s.book().entry("status.example.com").cloned().unwrap();
+    assert_eq!((entry.who, entry.only.join(" ")), (routes::Who::Anyone, only));
+    // a list of paths that are refused cannot name the first page: that would refuse everything
+    let (code, out) = s.moi(&["route", "edit", "status.example.com", "--only", "none", "--block", "/", "--yes"]);
+    assert_ne!(code, 0, "{out}");
+}
+
 #[test]
 fn a_public_name_is_edited_and_renamed() {
     let s = Server::open("routes-public-edit");

@@ -109,6 +109,7 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)
 
 ## Monitoring integrity
+- review nobody is told when something breaks: `moi init` asks how this server should tell you
 - review `/opt/scripts/backup.sh.bak` is a stale copy holding a token no monitor has (…pTok): delete it
 - review monitor **Server Backup** last received a malformed message (`[object Object]`): whatever feeds it sends an object, not text
 - review check **resources** reports to monitor "Server Resources", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
