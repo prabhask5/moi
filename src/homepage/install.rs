@@ -2,7 +2,7 @@
 //! shared network, from the first configuration ([`super::first`]). A Homepage that is there is used
 //! where it is and never comes through here.
 //!
-//! Spec: ARCHITECTURE.md § Homepage cards (Which Homepage, Turning it off).
+//! Spec: ARCHITECTURE.md § Homepage cards.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
