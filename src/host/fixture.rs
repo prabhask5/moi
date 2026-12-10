@@ -1046,6 +1046,16 @@ impl Host for FixtureHost {
         ))
     }
 
+    /// The handler set for `<broadcast>:67` answers; without one, no DHCP server answers.
+    fn dhcp_discover(
+        &self,
+        broadcast: std::net::Ipv4Addr,
+        payload: &[u8],
+        wait: Duration,
+    ) -> io::Result<Vec<(String, Vec<u8>)>> {
+        self.udp_ask(&broadcast.to_string(), 67, payload, wait)
+    }
+
     fn resolve(&self, name: &str, timeout: Duration) -> io::Result<Vec<std::net::IpAddr>> {
         self.net.resolve(name, timeout)
     }

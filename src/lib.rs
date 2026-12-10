@@ -19,6 +19,7 @@ pub mod config;
 pub mod context;
 pub mod daemon;
 pub mod devbox;
+pub mod dhcp;
 pub mod docker;
 pub mod elevate;
 pub mod error;

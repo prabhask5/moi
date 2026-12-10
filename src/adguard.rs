@@ -457,6 +457,64 @@ services:
     )
 }
 
+/// Whether `dir` holds moi's own AdGuard Home: its `compose.yaml` carries [`MARK`].
+pub fn made_in(host: &dyn Host, dir: &Path) -> bool {
+    host.read_to_string(&dir.join("compose.yaml")).is_ok_and(|compose| compose.contains(&format!("{MARK}: \"true\"")))
+}
+
+/// moi's own AdGuard Home in `dir` (its `compose.yaml` carries [`MARK`]) made to listen for DNS on
+/// `address`, where its configuration names addresses that are not it: a rebuild on other hardware
+/// brings the old server's address back with the file, and AdGuard Home does not start on an address
+/// the machine does not have. Loopback and "every address" entries stay; the file is changed in
+/// place, before the stack starts. Returns the addresses it named before; empty when nothing was to
+/// change, also for a directory that is not moi's own (ARCHITECTURE.md § The house).
+///
+/// # Errors
+/// The configuration could not be read or written.
+pub fn listen_here(host: &dyn Host, dir: &Path, address: IpAddr, dry: bool) -> std::io::Result<Vec<String>> {
+    if !made_in(host, dir) {
+        return Ok(Vec::new());
+    }
+    let file = dir.join("conf/AdGuardHome.yaml");
+    let text = match host.read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let kept = |entry: &str| entry.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+    let mut out = Vec::new();
+    let mut old = Vec::new();
+    let (mut in_dns, mut in_hosts, mut placed) = (false, false, false);
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim_end();
+        if !bare.starts_with(' ') && !bare.is_empty() {
+            in_dns = bare == "dns:";
+            in_hosts = false;
+        } else if in_dns && bare.trim_start().starts_with("bind_hosts:") {
+            in_hosts = true;
+        } else if in_hosts && bare.trim_start().starts_with("- ") {
+            let entry = bare.trim_start().trim_start_matches("- ").trim().trim_matches('"');
+            if !kept(entry) && entry.parse::<IpAddr>().ok() != Some(address) {
+                old.push(entry.to_string());
+                if !placed {
+                    placed = true;
+                    let indent = &bare[..bare.len() - bare.trim_start().len()];
+                    out.push(format!("{indent}- {address}\n"));
+                }
+                continue;
+            }
+            placed |= entry.parse::<IpAddr>().ok() == Some(address);
+        } else if in_hosts {
+            in_hosts = false;
+        }
+        out.push(line.to_string());
+    }
+    if !old.is_empty() && !dry {
+        host.overwrite(&file, out.concat().as_bytes())?;
+    }
+    Ok(old)
+}
+
 /// Set moi's own AdGuard Home up for the first time: the login, where it listens, then moi's
 /// defaults. The login is used once, here.
 ///
@@ -828,19 +886,19 @@ impl Client {
         })
     }
 
-    /// Have AdGuard Home ask the network whether another DHCP server answers (it waits some seconds
-    /// for one). A question that fails is an answer too: [`OtherDhcp::Unknown`]. "None" is believed
-    /// only when a second question, asked at once, says it too: dnsmasq (which many routers run)
-    /// pings an address before it offers it, and its offer comes after AdGuard Home stopped
-    /// listening; it remembers the ping, so the second question is answered in time (measured).
+    /// Whether another DHCP server answers on `interface`: moi asks the network itself
+    /// ([`crate::dhcp`]), then AdGuard Home does (it waits some seconds for one). Either finding one
+    /// is [`OtherDhcp::Answers`]; a question of moi's that fails is [`OtherDhcp::Unknown`], and so is
+    /// one of AdGuard Home's. *Why both:* AdGuard Home's misses a DHCP server on Linux (§ The house).
     pub fn other_dhcp(&self, interface: &str) -> OtherDhcp {
-        match self.other_dhcp_once(interface) {
-            OtherDhcp::None => self.other_dhcp_once(interface),
-            answer => answer,
+        match crate::dhcp::servers(self.host.as_ref(), interface) {
+            Ok(found) if !found.is_empty() => OtherDhcp::Answers,
+            Ok(_) => self.adguard_other_dhcp(interface),
+            Err(reason) => OtherDhcp::Unknown(reason),
         }
     }
 
-    fn other_dhcp_once(&self, interface: &str) -> OtherDhcp {
+    fn adguard_other_dhcp(&self, interface: &str) -> OtherDhcp {
         let asked = self.call(
             "look for DHCP servers",
             "POST",

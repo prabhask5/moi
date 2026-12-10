@@ -226,6 +226,9 @@ fn moi_s_own_adguard_home_is_installed_set_up_and_answers_through_a_restart() {
     // another DHCP server answers on the bridge of scripts/it-services.sh: AdGuard Home finds it, and
     // its own is not switched on beside it
     let interface = std::env::var("MOI_IT_DHCP_INTERFACE").expect("MOI_IT_DHCP_INTERFACE");
+    // moi's own question hears dnsmasq (AdGuard Home's own does not: its discover from 0.0.0.0 to
+    // the network's broadcast address is dropped by Linux)
+    assert_eq!(cestmoi::dhcp::servers(host.as_ref(), &interface), Ok(vec!["10.231.0.2".parse().unwrap()]));
     assert_eq!(client.other_dhcp(&interface), OtherDhcp::Answers);
     let range = DhcpRange {
         interface: interface.clone(),

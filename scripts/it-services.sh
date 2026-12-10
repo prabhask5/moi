@@ -22,6 +22,8 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 homepage=${TMPDIR:-/tmp}/moi-it-homepage
+# the limit of privileged ports as it was before `up` lowered it, for `down` to put back
+port_start=${TMPDIR:-/tmp}/moi-it-unprivileged-port-start
 
 adguard_old=adguard/adguardhome:v0.107.43
 adguard_dir=${MOI_IT_ADGUARD_DIR:-${TMPDIR:-/tmp}/moi-it-adguard}
@@ -92,6 +94,14 @@ house() {
   wait_for "Pebble's DNS server" curl -fsS -o /dev/null -X POST -d '{"host":"probe.example.com."}' http://127.0.0.1:8055/clear-txt
   wait_for "the UPnP gateway" docker exec moi-it-igd python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:5000/rootDesc.xml")'
   wait_for "the DHCP server" docker exec moi-it-dhcp pgrep dnsmasq
+  # moi asks the bridge itself whether a DHCP server answers, from port 68, as the tests' user: while
+  # these services run, ports from 67 up are not privileged; `down` puts the limit back
+  local start
+  start=$(sysctl -n net.ipv4.ip_unprivileged_port_start)
+  if ((start > 67)) && [[ $(id -u) != 0 ]]; then
+    [[ -f $port_start ]] || echo "$start" >"$port_start"
+    sudo -n sysctl -qw net.ipv4.ip_unprivileged_port_start=67
+  fi
   # the root Pebble's own web server is signed with, for lego
   docker cp moi-it-pebble:/test/certs/pebble.minica.pem "$acme_dir/pebble.minica.pem" >/dev/null
 }
@@ -230,6 +240,10 @@ down() {
   docker network rm moi-it-proxy moi-it-alerts moi-it-dhcp moi-it-acme moi-it-upnp >/dev/null 2>&1 || true
   rm -rf "$acme_dir"
   rm -rf "$proxy_dir"
+  if [[ -f $port_start ]]; then
+    sudo -n sysctl -qw net.ipv4.ip_unprivileged_port_start="$(cat "$port_start")" || true
+    rm -f "$port_start"
+  fi
 }
 
 case "${1:-}" in

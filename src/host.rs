@@ -312,6 +312,16 @@ pub trait Host: fmt::Debug + Send + Sync {
     /// with the address it came from (finding the router's UPnP service; nothing else speaks UDP).
     fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>>;
 
+    /// Send a DHCP discover to `broadcast:67`, the broadcast address of one network, from port 68,
+    /// and collect what comes back within `wait`, each with the address it came from: whether another
+    /// DHCP server answers there, before AdGuard Home's is switched on (`crate::dhcp`).
+    fn dhcp_discover(
+        &self,
+        broadcast: std::net::Ipv4Addr,
+        payload: &[u8],
+        wait: Duration,
+    ) -> io::Result<Vec<(String, Vec<u8>)>>;
+
     /// Addresses of a host name from the system resolver, waiting at most `timeout`. An address literal
     /// is returned as it is.
     fn resolve(&self, name: &str, timeout: Duration) -> io::Result<Vec<std::net::IpAddr>>;

@@ -383,6 +383,7 @@ fn the_router_way_shows_the_exact_value_and_is_tested_by_a_device_that_asks() {
 fn adguard_hands_out_addresses_only_when_no_other_dhcp_server_answers() {
     let (server, fake, mut flags) = used("init-adguard-dhcp");
     flags.adguard_devices = Some("dhcp".to_string());
+    fake::network(&server.fixture, "eth0", "192.168.1.10/24", &[]);
     fake.state().other_dhcp = json!({ "found": "yes" });
     let (out, open) = run(&server, flags.clone(), true, &[]);
     assert!(out.contains("Another DHCP server answers on eth0, so AdGuard Home's was not switched on. Switch DHCP off on the router first.\n"), "{out}");

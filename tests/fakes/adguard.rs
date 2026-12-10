@@ -40,9 +40,6 @@ pub struct State {
     pub dhcp: Value,
     /// `/control/dhcp/find_active_dhcp`'s `v4.other_server`; `Null` answers 500.
     pub other_dhcp: Value,
-    /// A DHCP server that answers the first question too late, as dnsmasq does with its ping check:
-    /// the first `find_active_dhcp` says "no", the ones after it `other_dhcp`.
-    pub other_dhcp_late: bool,
     /// It reaches its own DNS servers: a name without a rewrite gets an address (else NXDOMAIN).
     pub upstream: bool,
     /// The addresses that asked it something, as `/control/stats` lists them.
@@ -90,7 +87,6 @@ impl FakeAdGuard {
                 "leases": [], "static_leases": [],
             }),
             other_dhcp: json!({ "found": "no" }),
-            other_dhcp_late: false,
             upstream: false,
             clients: Vec::new(),
             requests: Vec::new(),
@@ -257,12 +253,6 @@ impl FakeAdGuard {
                 ok(&json!({ "top_clients": top, "num_dns_queries": top.len() }))
             }
             ("GET", "/control/dhcp/status") => ok(&state.dhcp),
-            ("POST", "/control/dhcp/find_active_dhcp") if state.other_dhcp_late => {
-                state.other_dhcp_late = false;
-                ok(
-                    &json!({ "v4": { "other_server": { "found": "no" } }, "v6": { "other_server": { "found": "error", "error": "no ipv6" } } }),
-                )
-            }
             ("POST", "/control/dhcp/find_active_dhcp") => match &state.other_dhcp {
                 Value::Null => respond(500, "", "finding active dhcp: boom\n"),
                 other => ok(
@@ -330,4 +320,40 @@ impl FakeAdGuard {
         framed.extend(message);
         framed
     }
+}
+
+/// A home network on `interface` as moi's own DHCP question (`cestmoi::dhcp`) reads it: the card's
+/// IPv4 network (`192.168.7.10/24`) and hardware address, and the DHCP servers that offer an address
+/// to a discover on it (none: nobody answers).
+pub fn network(fixture: &FixtureHost, interface: &str, cidr: &str, servers: &[std::net::Ipv4Addr]) {
+    use cestmoi::host::Host;
+    let (address, bits) = cidr.split_once('/').unwrap();
+    let address: std::net::Ipv4Addr = address.parse().unwrap();
+    let bits: u32 = bits.parse().unwrap();
+    let broadcast = std::net::Ipv4Addr::from(u32::from(address) | (u32::MAX >> bits));
+    fixture.add_command(
+        &format!("ip -4 -o addr show dev {interface}"),
+        0,
+        &format!("2: {interface}    inet {cidr} brd {broadcast} scope global {interface}\n"),
+    );
+    let sys = std::path::PathBuf::from(format!("/sys/class/net/{interface}"));
+    fixture.create_dir_all(&sys, 0o755).unwrap();
+    fixture.write(&sys.join("address"), b"02:00:00:00:00:0a\n", 0o644).unwrap();
+    let servers = servers.to_vec();
+    fixture.set_udp_at(
+        &format!("{broadcast}:67"),
+        Arc::new(move |discover: &[u8]| {
+            servers
+                .iter()
+                .map(|server| {
+                    let mut offer = discover[..240].to_vec();
+                    offer[0] = 2;
+                    offer.extend_from_slice(&[53, 1, 2, 54, 4]);
+                    offer.extend_from_slice(&server.octets());
+                    offer.push(255);
+                    (server.to_string(), offer)
+                })
+                .collect()
+        }),
+    );
 }

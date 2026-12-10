@@ -391,23 +391,30 @@ impl Host for RealHost {
         }
         let socket = std::net::UdpSocket::bind(("0.0.0.0", 0))?;
         socket.send_to(payload, (address, port))?;
-        let until = Instant::now() + wait;
-        let mut answers = Vec::new();
-        let mut buffer = vec![0_u8; 8192];
-        loop {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Ok(answers);
-            }
-            socket.set_read_timeout(Some(left))?;
-            match socket.recv_from(&mut buffer) {
-                Ok((n, from)) => answers.push((from.ip().to_string(), buffer[..n].to_vec())),
-                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
-                    return Ok(answers);
-                }
-                Err(e) => return Err(e),
-            }
+        answers(&socket, wait)
+    }
+
+    fn dhcp_discover(
+        &self,
+        broadcast: std::net::Ipv4Addr,
+        payload: &[u8],
+        wait: Duration,
+    ) -> io::Result<Vec<(String, Vec<u8>)>> {
+        use rustix::net::{AddressFamily, SocketType, ipproto, sockopt};
+        if !self.is_system() {
+            return Err(self.refuse(&format!("send a DHCP discover to {broadcast}")));
         }
+        // port 68 on every address, beside the system's own DHCP client: a server answers a discover
+        // there, to the broadcast address while the client has none. Sent to the network's own
+        // broadcast address, the discover leaves by that network's card with the card's address as
+        // its sender; one from 0.0.0.0 to such an address is dropped by Linux as a martian.
+        let fd = rustix::net::socket(AddressFamily::INET, SocketType::DGRAM, Some(ipproto::UDP))?;
+        sockopt::set_socket_reuseaddr(&fd, true)?;
+        sockopt::set_socket_broadcast(&fd, true)?;
+        rustix::net::bind(&fd, &std::net::SocketAddrV4::new(std::net::Ipv4Addr::UNSPECIFIED, 68))?;
+        let socket = std::net::UdpSocket::from(fd);
+        socket.send_to(payload, (broadcast, 67))?;
+        answers(&socket, wait)
     }
 
     fn resolve(&self, name: &str, timeout: Duration) -> io::Result<Vec<std::net::IpAddr>> {
@@ -603,5 +610,26 @@ mod inotify {
 
     pub(super) fn watch(_root: PathBuf, _dirs: &[PathBuf]) -> io::Result<Box<dyn crate::host::Watch>> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "watching files needs inotify (Linux)"))
+    }
+}
+
+/// What comes back to `socket` within `wait`: each datagram with the address it came from.
+fn answers(socket: &std::net::UdpSocket, wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
+    let until = Instant::now() + wait;
+    let mut answers = Vec::new();
+    let mut buffer = vec![0_u8; 8192];
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(answers);
+        }
+        socket.set_read_timeout(Some(left))?;
+        match socket.recv_from(&mut buffer) {
+            Ok((n, from)) => answers.push((from.ip().to_string(), buffer[..n].to_vec())),
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                return Ok(answers);
+            }
+            Err(e) => return Err(e),
+        }
     }
 }
