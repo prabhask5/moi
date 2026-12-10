@@ -196,6 +196,102 @@ fn what_is_wrong_at_cloudflare_is_a_problem_that_reads_on_into_its_status() {
     golden("cloudflare-40.txt", &draw::screen(&facts, &live, &Zone::utc(), at(40)));
 }
 
+/// Every feature on: AdGuard Home, the names, Uptime Kuma with alerts, the firewall, devbox, Beszel,
+/// the tunnel, the owner's own checks, three disks and a full list of what waits.
+fn everything() -> (Facts, Live) {
+    let (mut facts, live) = atlas();
+    facts.services = vec![
+        service("containers", State::Good, "44 running", None),
+        service("dns", State::Good, "AdGuard answers", None),
+        service("sites", State::Good, "12 at home, 3 public", None),
+        service("backup", State::Good, "", Some(NOW - 59_100)),
+        service("drill", State::Good, "restored", Some(NOW - 200_000)),
+        service("monitors", State::Good, "31 kept", None),
+        service("alerts", State::Good, "email and phone", None),
+        service("last boot", State::Good, "25 of 25 checks", None),
+        service("firewall", State::Good, "firewalld: 4 opened", None),
+        service("devbox", State::Resting, "asleep", None),
+        service("metrics", State::Good, "hub, agent, relay", None),
+        service("tunnel", State::Good, "ok", None),
+        service("ups", State::Good, "ok", None),
+        service("certs", State::Good, "ok", None),
+    ];
+    facts.disks.push(Disk {
+        mount: "/mnt/media".into(),
+        used: Some(72),
+        bytes: 8_000_000_000_000,
+        limit: 90,
+        note: "31C".into(),
+    });
+    facts.lately = vec![
+        Event { at: NOW - 2_700, what: "changed: /etc/hosts".into() },
+        Event { at: NOW - 9_000, what: "named: photos.home".into() },
+        Event { at: NOW - 40_000, what: "updated: Uptime Kuma 2.0.2".into() },
+        Event { at: NOW - 90_000, what: "healed: proxy network".into() },
+        Event { at: NOW - 120_000, what: "certificate renewed".into() },
+    ];
+    facts.waiting = vec![
+        Waiting { what: "36 updates".into(), command: String::new() },
+        Waiting { what: "1 gap in".into(), command: "moi audit".into() },
+        Waiting { what: "2 left over in".into(), command: "moi clean".into() },
+    ];
+    (facts, live)
+}
+
+#[test]
+fn with_everything_on_the_screen_stays_one_screen_and_folds_only_what_is_fine() {
+    let (facts, live) = everything();
+    let wide = draw::screen(&facts, &live, &Zone::utc(), at(76));
+    golden("everything-76.txt", &wide);
+    golden("everything-40.txt", &draw::screen(&facts, &live, &Zone::utc(), at(40)));
+    assert!(wide.lines().count() <= 35, "{} lines:\n{wide}", wide.lines().count());
+    assert!(!wide.contains("more are fine"), "what fits is not folded:\n{wide}");
+    // four more checks of the owner's: past 35 lines, healthy lesser lines become one
+    let (mut more, _) = everything();
+    for name in ["nas", "printer", "solar", "router"] {
+        more.services.push(service(name, State::Good, "ok", None));
+    }
+    let wide = draw::screen(&more, &live, &Zone::utc(), at(76));
+    assert!(wide.lines().count() <= 35, "{} lines:\n{wide}", wide.lines().count());
+    assert!(wide.contains("more are fine"), "{wide}");
+    for always in ["dns", "containers", "sites", "tunnel", "backup"] {
+        assert!(wide.lines().any(|l| l.split_whitespace().any(|w| w == always)), "{always} is folded away:\n{wide}");
+    }
+
+    // several problems: each failing line is shown, whatever its weight
+    let (mut facts, live) = everything();
+    for (name, says) in
+        [("metrics", "the agent does not answer"), ("alerts", "email refused"), ("dns", "AdGuard does not answer")]
+    {
+        let line = facts.services.iter_mut().find(|s| s.name == name).unwrap();
+        line.state = State::Bad;
+        line.says = says.into();
+    }
+    facts.problems = vec![
+        Problem {
+            what: "dns: AdGuard Home does not answer on 192.0.2.10:53".into(),
+            since: Some(NOW - 600),
+            command: "moi doctor".into(),
+        },
+        Problem {
+            what: "metrics: the agent on atlas does not answer the hub".into(),
+            since: Some(NOW - 1_800),
+            command: "moi status".into(),
+        },
+        Problem {
+            what: "alerts: the mail server refused the login".into(),
+            since: Some(NOW - 7_200),
+            command: "moi monitors test".into(),
+        },
+    ];
+    let wide = draw::screen(&facts, &live, &Zone::utc(), at(76));
+    golden("everything-problems-76.txt", &wide);
+    golden("everything-problems-40.txt", &draw::screen(&facts, &live, &Zone::utc(), at(40)));
+    for failing in ["✗ metrics", "✗ alerts", "✗ dns"] {
+        assert!(wide.contains(failing), "{failing}:\n{wide}");
+    }
+}
+
 #[test]
 fn old_facts_never_look_current() {
     let (facts, live) = atlas();

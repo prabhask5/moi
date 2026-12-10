@@ -1,0 +1,39 @@
+
+  █▀▄▀█ █▀█ █   atlas · Ubuntu 26.04.1 LTS · 192.0.2.10 · 20:25
+  █ ▀ █ █▄█ █   I need you for 3 things.
+
+  ✗ dns: AdGuard Home does not answer on 192.0.2.10:53
+    moi doctor  since 20:15
+  ✗ metrics: the agent on atlas does not answer the hub
+    moi status  since 19:55
+  ✗ alerts: the mail server refused the login
+    moi monitors test  since 18:25
+
+  vitals                               last 24 hours
+  processor  ━━━━────────────  24%     ▁▁▁▁▁ ▁▁▁▁▁▁▁▁▂▂▂▂▂▂▂▂▂▂
+  memory     ━━━━━───────────  29%     ▂▂▂▂▂ ▂▂▂▃▃▃▃▃▃▃▃▃▃▃▃▃▃▄
+  swap       ━━━━━━──────────  39%     ▃▃▃▃▃ ▃▃▃▃▃▃▃▄▄▄▄▄▄▄▄▄▄▄
+  heat       ━━━━━━━━━━──────  65 °C   ▄▄▄▄▄ ▄▄▅▅▅▅▅▅▅▅▅▅▅▅▅▅▆▆
+
+  disks
+  /             ━━━━━━──────────  37% of 231 GB  34 °C
+  /mnt/storage  ━━━━━━━━━━──────  61% of 4 TB    asleep
+  /mnt/media    ━━━━━━━━━━━━────  72% of 8 TB    31 °C
+
+  services
+  ● containers  44 running             ✗ dns         AdGuard does not answ…
+  ● sites       12 at home, 3 public   ● backup      04:00
+  ✗ alerts      email refused          ✗ metrics     the agent does not an…
+  ● tunnel      ok                     ● 7 more are fine
+
+  lately
+  19:40            changed: /etc/hosts
+  17:55            named: photos.home
+  09:18            updated: Uptime Kuma 2.0.2
+  yesterday 19:25  healed: proxy network
+  yesterday 11:05  certificate renewed
+
+  waiting for you: 36 updates, 1 gap in moi audit, 2 left over in moi clean
+
+  moi this screen   moi log what changed   moi --help everything else
+
