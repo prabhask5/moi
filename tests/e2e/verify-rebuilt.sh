@@ -6,7 +6,11 @@ set -euxo pipefail
 crossing=${1:-same}
 versions
 
-moi verify
+# when it fails over the kernel's log, the log's own lines say what the machine met
+moi verify || {
+  journalctl -k -b --no-pager | grep -iE 'i/o error|ext4-fs error|buffer i/o|blk_update_request|medium error|uas_eh|reset superspeed|device offline|xfs ' | tail -n 40 || true
+  exit 1
+}
 
 # the row came back through the dump
 test "$(docker exec app-db psql -At -U postgres -c 'SELECT v FROM e2e')" = "survives"
