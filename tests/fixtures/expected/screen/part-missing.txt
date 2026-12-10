@@ -3,7 +3,7 @@
   █ ▀ █ █▄█ █   I need you for one thing.
 
   ✗ Disk health: smartctl is not installed (package smartmontools)
-    moi doctor
+    moi doctor --fix
 
   vitals
   memory     ━━━━━━──────────  38%

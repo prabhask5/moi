@@ -785,7 +785,8 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
                     all.push(Problem {
                         what: format!("{}: {why}", part.title),
                         since: None,
-                        command: "moi doctor".into(),
+                        // what moi can install, `--fix` installs; what cannot be here, doctor says why
+                        command: if part.install.is_empty() { "moi doctor" } else { "moi doctor --fix" }.into(),
                     });
                 }
             }

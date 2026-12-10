@@ -657,7 +657,8 @@ fn pieces(host: &dyn Host) -> Vec<Item> {
             .iter()
             .filter(|problem| {
                 !problem.command.starts_with("moi check")
-                    && !["moi doctor", "moi verify"].contains(&problem.command.as_str())
+                    && !problem.command.starts_with("moi doctor")
+                    && problem.command != "moi verify"
             })
             .map(|problem| bad(problem.what.clone(), problem.command.clone())),
     );

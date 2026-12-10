@@ -408,6 +408,7 @@ complete -c moi -n "__fish_moi_using_subcommand status" -s h -l help -d 'Print h
 complete -c moi -n "__fish_moi_using_subcommand status" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand doctor" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand doctor" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand doctor" -l fix -d 'Fix what loses nothing and needs no decision at once (what a part in use lacks, moi\'s service, SELinux labels on moi\'s files), and ask before the rest'
 complete -c moi -n "__fish_moi_using_subcommand doctor" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand doctor" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand doctor" -s h -l help -d 'Print help'

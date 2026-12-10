@@ -173,9 +173,14 @@ impl Finding {
     /// The one line `moi status` and `moi audit` have for a part in use that does not work.
     pub fn line(&self) -> String {
         format!(
-            "{} does not work here: {} (`moi doctor` says what to do)",
+            "{} does not work here: {} ({})",
             self.title,
-            self.why.as_deref().unwrap_or("")
+            self.why.as_deref().unwrap_or(""),
+            if self.install.is_empty() {
+                "`moi doctor` says why"
+            } else {
+                "`sudo moi doctor --fix` on this server installs it"
+            }
         )
     }
 }
@@ -392,11 +397,26 @@ pub fn json(host: &dyn Host, system: &System, findings: &[Finding]) -> serde_jso
 /// At a terminal, offer to install what the parts in use are missing (before there is a configuration:
 /// the parts the owner is about to decide on). The exact commands are shown first. Without a terminal,
 /// or with nothing to install, nothing is asked. Returns whether something was installed.
-pub fn offer(host: &dyn Host, system: &System, findings: &[Finding], decided: bool, out: &mut dyn Write) -> bool {
+///
+/// With `fix` (`moi doctor --fix`), what a part in use lacks is installed without a question, at a
+/// terminal or not: it loses nothing and decides nothing the owner has not decided by using the part.
+pub fn offer(
+    host: &dyn Host,
+    system: &System,
+    findings: &[Finding],
+    decided: bool,
+    fix: bool,
+    out: &mut dyn Write,
+) -> bool {
     let wanted: Vec<Tool> = findings.iter().filter(|f| f.in_use || !decided).flat_map(|f| f.install.clone()).collect();
     let commands = install_commands(host, system, &wanted);
     if commands.is_empty() {
         return false;
+    }
+    let in_use: Vec<Tool> = findings.iter().filter(|f| f.in_use && decided).flat_map(|f| f.install.clone()).collect();
+    if fix && !in_use.is_empty() && in_use.len() == wanted.len() {
+        let _ = writeln!(out, "\nmoi runs, for the parts in use:");
+        return install(host, system, &in_use, commands, out);
     }
     let names: Vec<&str> = wanted
         .iter()
@@ -404,7 +424,10 @@ pub fn offer(host: &dyn Host, system: &System, findings: &[Finding], decided: bo
         .flat_map(|cell| cell.packages.iter().copied())
         .collect();
     if !host.at_terminal() {
-        let _ = writeln!(out, "\nTo install what is missing, run `moi doctor` at a terminal, or these yourself:");
+        let _ = writeln!(
+            out,
+            "\nTo install what is missing, run this on this server: sudo moi doctor --fix\n(it runs, as root:)"
+        );
         for command in &commands {
             let _ = writeln!(out, "  {}", command.line());
         }
@@ -419,6 +442,19 @@ pub fn offer(host: &dyn Host, system: &System, findings: &[Finding], decided: bo
     if !(answer.trim().is_empty() || answer.trim().starts_with(['y', 'Y'])) {
         return false;
     }
+    install(host, system, &wanted, commands, out)
+}
+
+/// Run the package manager's commands for `wanted`, saying each; whether all of them worked.
+fn install(host: &dyn Host, system: &System, wanted: &[Tool], commands: Vec<Cmd>, out: &mut dyn Write) -> bool {
+    for command in &commands {
+        let _ = writeln!(out, "  {}", command.line());
+    }
+    let names: Vec<&str> = wanted
+        .iter()
+        .filter_map(|tool| names::cell(system, *tool))
+        .flat_map(|cell| cell.packages.iter().copied())
+        .collect();
     let task = crate::ui::current()
         .task(&format!("Installing {}", names.join(", ")))
         .explain("the package manager downloads the packages and what they depend on");

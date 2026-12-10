@@ -114,7 +114,12 @@ pub enum Command {
     /// Daemon status, last results and next scheduled jobs
     Status,
     /// What this system is, and which parts of moi work on it; offers to install what is missing
-    Doctor,
+    Doctor {
+        /// Fix what loses nothing and needs no decision at once (what a part in use lacks, moi's
+        /// service, SELinux labels on moi's files), and ask before the rest
+        #[arg(long)]
+        fix: bool,
+    },
     /// Run the daemon (used by moi.service)
     Daemon,
     /// Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too
@@ -926,7 +931,7 @@ impl Command {
             | Command::Config(_)
             | Command::Secret(_)
             | Command::Status
-            | Command::Doctor
+            | Command::Doctor { .. }
             | Command::Clean
             | Command::Daemon
             | Command::Completions { .. }
@@ -1045,7 +1050,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             crate::daemon::Daemon::new(host, loaded)?.run()
         }
         Command::Status => status(cli, host, out),
-        Command::Doctor => doctor(cli, host, out),
+        Command::Doctor { fix } => doctor(cli, *fix, host, out),
         Command::Firewall(command) => firewall(cli, command, host, out),
         Command::Init(args) => init(cli, args, host, out),
         Command::Uninstall => uninstall(cli, host, out),
@@ -1131,7 +1136,7 @@ impl Command {
             Command::Config(_)
             | Command::Secret(_)
             | Command::Daemon
-            | Command::Doctor
+            | Command::Doctor { .. }
             | Command::Init(_)
             | Command::Uninstall
             | Command::Certificate(CertificateCommand::Dns { .. })
@@ -2223,7 +2228,7 @@ fn not_working(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<S
 
 /// `moi doctor`: what this system is, and for each part of moi whether it works here. It needs no
 /// configuration (it can be run before `moi init`), and changes nothing but what the owner says yes to.
-fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::system::parts;
     let system = crate::system::detect(host.as_ref());
     let paths = cli.paths();
@@ -2264,12 +2269,58 @@ fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
         }
         let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
-        if parts::offer(host.as_ref(), &system, &findings, config.is_some(), out) {
+        let fixed = fix && fix_what_loses_nothing(host.as_ref(), &findings, config.is_some(), out);
+        if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
         }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi doctor --fix`, before the packages: what loses nothing and needs no decision. moi's service
+/// where there is a configuration and it does not run, and the label the policy has for each file
+/// SELinux refused moi (or cloudflared, or devbox's gateway) lately. Whether anything changed.
+fn fix_what_loses_nothing(
+    host: &dyn Host,
+    findings: &[crate::system::parts::Finding],
+    configured: bool,
+    out: &mut dyn Write,
+) -> bool {
+    let mut changed = false;
+    let service_runs = host
+        .run(&crate::host::Cmd::new("systemctl").args(["is-active", "--quiet", "moi.service"]))
+        .is_ok_and(|done| done.success());
+    let systemd = findings.iter().any(|f| f.key == "service" && f.state == crate::system::parts::State::Works);
+    if configured && systemd && !service_runs {
+        match crate::init::install_service(host) {
+            Ok(_) => {
+                let _ = writeln!(out, "\nmoi.service was not running: it is enabled and started now.");
+                changed = true;
+            }
+            Err(why) => {
+                let _ = writeln!(out, "\nmoi.service could not be started: {why}");
+            }
+        }
+    }
+    let mut labelled: Vec<String> = Vec::new();
+    for denial in crate::selinux::denials(host) {
+        let path = Path::new(&denial.on);
+        if !path.is_absolute() || !host.exists(path) || labelled.contains(&denial.on) {
+            continue;
+        }
+        match crate::selinux::relabel(host, path) {
+            Ok(()) => {
+                let _ = writeln!(out, "\n{}: given the label SELinux's policy has for it.", denial.on);
+                changed = true;
+            }
+            Err(why) => {
+                let _ = writeln!(out, "\n{}: its label could not be put right: {why}", denial.on);
+            }
+        }
+        labelled.push(denial.on);
+    }
+    changed
 }
 
 /// The owner's own ports, opened with `moi firewall open`.
@@ -2437,7 +2488,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         let server = crate::host::short_hostname(host.as_ref());
         let _ = writeln!(out, "{}", parts::overview(&server, &system, &findings));
         // the same installation `moi doctor` offers; a dry run and `--yes` ask nothing
-        if !args.dry_run && !args.yes && parts::offer(host.as_ref(), &system, &findings, config.is_some(), out) {
+        if !args.dry_run && !args.yes && parts::offer(host.as_ref(), &system, &findings, config.is_some(), false, out) {
             let _ = writeln!(out);
         }
     }
