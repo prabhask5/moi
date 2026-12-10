@@ -182,7 +182,9 @@ fn rfc3339_round_trips_and_handles_offsets() {
 fn env_is_isolated_from_the_process_environment() {
     let h = common::minimal();
     assert_eq!(h.env("PATH"), None);
-    assert_eq!(h.env("HOME"), None);
+    assert_eq!(h.env("USER"), None);
+    // the one variable a fixture server starts with, and it is its own, not this process's
+    assert_eq!(h.env("HOME").as_deref(), Some("/root"));
     h.set_env("MOI_SECRET_X", "FAKEvalue");
     assert_eq!(h.env("MOI_SECRET_X").as_deref(), Some("FAKEvalue"));
 }

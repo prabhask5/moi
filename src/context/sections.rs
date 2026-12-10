@@ -534,6 +534,21 @@ pub(super) fn firewall(doc: &mut Doc<'_>) {
             managers.join(", ")
         }
     ));
+    let in_charge = v.text("firewall/in-charge.txt");
+    if !in_charge.trim().is_empty() {
+        doc.line(format!(
+            "**In charge: {}.** moi applies no rules of its own on this server and closes nothing there; what it needs it opens in that firewall (`moi firewall status`, `moi firewall open <port>`, `moi firewall close <port>`).",
+            in_charge.trim()
+        ));
+        for port in v.lines("firewall/opened-by-moi.txt") {
+            doc.line(format!("- opened by moi: {port}"));
+        }
+    }
+    let zones = v.text("firewall/firewalld-zones.txt");
+    if !zones.trim().is_empty() {
+        doc.heading(3, "firewalld (the zones in use)");
+        doc.code(&zones, 80);
+    }
     let ufw = v.text("firewall/ufw-status.txt");
     if !ufw.trim().is_empty() {
         doc.heading(3, "ufw");

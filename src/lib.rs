@@ -38,6 +38,7 @@ pub mod restore;
 pub mod routes;
 pub mod screen;
 pub mod secret;
+pub mod selinux;
 pub mod snapshot;
 pub mod ssh;
 pub mod state;

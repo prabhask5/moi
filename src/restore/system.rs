@@ -8,7 +8,9 @@ use super::Run;
 use crate::host::Cmd;
 use crate::system::names::{self, Tool};
 use crate::system::packages::PackageManager;
-use crate::system::{Family, parts};
+use std::sync::Arc;
+
+use crate::system::{Family, Service, parts};
 
 /// `KEY="value"` from an os-release file.
 fn os_field(text: &str, key: &str) -> String {
@@ -179,6 +181,12 @@ fn from_the_list(run: &mut Run<'_>, manager: &dyn PackageManager) {
 pub(super) fn packages(run: &mut Run<'_>) {
     let old = Family::from_word(run.snapshot_file("packages/family").trim());
     match (old, run.system.installer(run.host.as_ref())) {
+        (Some(old), Ok(manager)) if manager.family() == old && run.crossing.is_some() => run.warn(&format!(
+            "the old server ran {} and this machine runs {}: package names and versions differ between them, so none is installed from the old list, and this machine keeps its own repositories. The list is in the bundle under snapshot/packages/{}-manual.txt",
+            run.old_system.name,
+            run.system.name,
+            old.manager()
+        )),
         (Some(old), Ok(manager)) if manager.family() == old => from_the_list(run, manager.as_ref()),
         (Some(old), Ok(manager)) => run.warn(&format!(
             "the old server used {} and this machine has {}: packages have other names there, so none is installed from the old list. It is in the bundle under snapshot/packages/{}-manual.txt",
@@ -334,9 +342,19 @@ pub(super) fn users(run: &mut Run<'_>) {
     }
     // memberships. A system group whose package comes later (docker, incus-admin) is created now: the
     // package adopts a group that exists
+    let admin = run.system.admin_group();
     for group in &old_groups {
-        let name = field(group, 0);
+        let mut name = field(group, 0);
         let members = field(group, 3);
+        // the group that may become root has another name here: its members go into this system's
+        if crate::system::ADMIN_GROUPS.contains(&name.as_str())
+            && name != admin
+            && run.old_system.family != run.system.family
+            && !members.is_empty()
+        {
+            run.info(&format!("members of {name} (may become root there) go into {admin}, its name here"));
+            name = admin.to_string();
+        }
         if !groups.iter().any(|g| field(g, 0) == name) {
             if !members.split(',').any(|m| users.iter().any(|u| field(u, 0) == m))
                 || !run.act(&["groupadd", "-r", &name])
@@ -433,7 +451,7 @@ pub(super) fn dirs(run: &mut Run<'_>) {
 }
 
 /// `/etc` paths other phases put back (or that must never be copied between machines).
-const ELSEWHERE: [&str; 27] = [
+const ELSEWHERE: [&str; 33] = [
     "/etc/os-release",
     "/etc/localtime",
     "/etc/timezone",
@@ -445,6 +463,12 @@ const ELSEWHERE: [&str; 27] = [
     "/etc/hostname",
     "/etc/machine-id",
     "/etc/netplan",
+    "/etc/NetworkManager/system-connections",
+    "/etc/systemd/network",
+    "/etc/sysconfig/network-scripts",
+    "/etc/sysconfig/network",
+    "/etc/network/interfaces",
+    "/etc/network/interfaces.d",
     "/etc/apt",
     "/etc/yum.repos.d",
     "/etc/pki/rpm-gpg",
@@ -463,6 +487,44 @@ const ELSEWHERE: [&str; 27] = [
     "/etc/mtab",
 ];
 
+/// `/etc` paths that are a system's own machinery whether or not a package owns each file in them:
+/// what its installer and its tools wrote for its boot loader, its sign-in, its libraries, its
+/// certificates and its package manager. Between two families they mean different things (a link in
+/// `/etc/alternatives` leads to a program that is somewhere else here), so they are never copied from
+/// one family to another.
+const OF_THE_SYSTEM: [&str; 30] = [
+    "/etc/alternatives",
+    "/etc/default/grub",
+    "/etc/default/grub.d",
+    "/etc/grub.d",
+    "/etc/grub2.cfg",
+    "/etc/kernel",
+    "/etc/initramfs-tools",
+    "/etc/dracut.conf.d",
+    "/etc/mkinitcpio.conf",
+    "/etc/mkinitcpio.d",
+    "/etc/pam.d",
+    "/etc/nsswitch.conf",
+    "/etc/authselect",
+    "/etc/selinux",
+    "/etc/apparmor",
+    "/etc/apparmor.d",
+    "/etc/ld.so.conf",
+    "/etc/ld.so.conf.d",
+    "/etc/ssl",
+    "/etc/pki",
+    "/etc/ca-certificates",
+    "/etc/ca-certificates.conf",
+    "/etc/dpkg",
+    "/etc/dnf",
+    "/etc/rpm",
+    "/etc/zypp",
+    "/etc/pacman.d",
+    "/etc/init.d",
+    "/etc/update-motd.d",
+    "/etc/cloud",
+];
+
 pub(super) fn config(run: &mut Run<'_>) {
     // Everything under /etc the snapshot kept is there because it is the server's own: files the owner
     // wrote, package configuration they changed, what units and scripts read. All of it comes back,
@@ -472,6 +534,25 @@ pub(super) fn config(run: &mut Run<'_>) {
     names.sort();
     let paths: Vec<String> = names.into_iter().map(|n| format!("/etc/{n}")).collect();
     let mut restored = 0;
+    // on another system than the old server's, a file that one of this system's packages owns stays
+    // as the package has it: the old one was written for other programs in other places
+    let owned = run.crossing.and_then(|_| {
+        let read = crate::system::packages::Read { host: run.host.as_ref(), scratch: None };
+        let aliases = crate::system::packages::Aliases::read(run.host.as_ref());
+        run.system.manager()?.owned(&read, aliases, &|path| path.starts_with("/etc/"))
+    });
+    let host = Arc::clone(run.host);
+    let kept: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+    let other_family = run.crossing == Some(crate::system::Crossing::Family);
+    let theirs = |target: &Path| {
+        let path = target.to_string_lossy();
+        let machinery = other_family && OF_THE_SYSTEM.iter().any(|own| target.starts_with(own));
+        if machinery || owned.as_ref().is_some_and(|owned| owned.owns(host.as_ref(), &path)) {
+            kept.borrow_mut().push(path.into_owned());
+            return false;
+        }
+        true
+    };
     for path in paths {
         if ELSEWHERE.contains(&path.as_str()) {
             continue;
@@ -481,12 +562,22 @@ pub(super) fn config(run: &mut Run<'_>) {
             for child in run.host.read_dir(&run.files.join(path.trim_start_matches('/'))).unwrap_or_default() {
                 let child = format!("{path}/{child}");
                 if !ELSEWHERE.contains(&child.as_str()) {
-                    restored += run.restore_path(&child, false);
+                    restored += run.restore_path_where(&child, false, &theirs);
                 }
             }
             continue;
         }
-        restored += run.restore_path(&path, false);
+        restored += run.restore_path_where(&path, false, &theirs);
+    }
+    let kept = kept.into_inner();
+    if !kept.is_empty() {
+        run.info(&format!(
+            "{} files stay as {} has them, because they belong to one of its packages or to the system itself (the old server's are in the bundle under snapshot/files): {}{}",
+            kept.len(),
+            run.system.name,
+            kept.iter().take(8).cloned().collect::<Vec<_>>().join(" "),
+            if kept.len() > 8 { " …" } else { "" }
+        ));
     }
     run.info(&format!(
         "{restored} files under /etc{}",
@@ -514,27 +605,49 @@ pub(super) fn config(run: &mut Run<'_>) {
     // sshd: only a configuration that parses is loaded, and only when asked
     if run.have("sshd") && !run.dry() {
         if run.look(&["sshd", "-t"]).is_some_and(|o| o.status == 0) {
-            if run.ask("Reload sshd with the restored configuration? (your key must be in ~/.ssh/authorized_keys — the home phase put it back)", true) && !run.act(&["systemctl", "reload", "ssh"]) {
-                run.act(&["systemctl", "reload", "sshd"]);
+            // the unit is `ssh` on Debian and Ubuntu and `sshd` everywhere else
+            let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Ssh);
+            if run.ask("Reload sshd with the restored configuration? (your key must be in ~/.ssh/authorized_keys — the home phase put it back)", true) {
+                run.act(&["systemctl", "reload", unit]);
             }
         } else {
             run.warn("the restored sshd configuration does not pass `sshd -t`: not reloaded. The previous files are *.pre-moi");
         }
     } else if run.dry() {
-        run.say("    [dry-run] sshd -t, then (after asking) systemctl reload ssh");
+        let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Ssh);
+        run.say(&format!(
+            "    [dry-run] sshd -t, then (after asking) systemctl reload {}",
+            unit.trim_end_matches(".service")
+        ));
     }
     // the network is shown, never applied: interface names differ between machines
-    if run.captured("/etc/netplan") {
-        let kept = "/var/lib/moi/restore/netplan-old";
-        if !run.dry() {
-            let source = run.files.join("etc/netplan");
-            let _ = run.host.create_dir_all(Path::new(kept), 0o700);
-            for name in run.host.read_dir(&source).unwrap_or_default() {
-                if let Ok(content) = run.host.read(&source.join(&name)) {
-                    let _ = run.host.write(&Path::new(kept).join(&name), &content, 0o600);
-                }
+    let kept = "/var/lib/moi/restore/network-old";
+    let mut found: Vec<(&str, &str)> = Vec::new();
+    for (path, what, then) in NETWORK {
+        if !run.captured(path) {
+            continue;
+        }
+        found.push((what, then));
+        if run.dry() {
+            continue;
+        }
+        let source = run.files.join(path.trim_start_matches('/'));
+        let target = Path::new(kept).join(path.trim_start_matches("/etc/"));
+        let files: Vec<(std::path::PathBuf, std::path::PathBuf)> =
+            if run.host.metadata(&source).is_ok_and(|m| m.kind == crate::host::FileKind::Dir) {
+                let names = run.host.read_dir(&source).unwrap_or_default();
+                names.into_iter().map(|name| (source.join(&name), target.join(&name))).collect()
+            } else {
+                vec![(source, target)]
+            };
+        for (from, to) in files {
+            if let (Ok(content), Some(dir)) = (run.host.read(&from), to.parent()) {
+                let _ = run.host.create_dir_all(dir, 0o700);
+                let _ = run.host.write(&to, &content, 0o600);
             }
         }
+    }
+    if !found.is_empty() {
         let old: Vec<String> = run
             .snapshot_lines("network/links.txt")
             .iter()
@@ -542,9 +655,27 @@ pub(super) fn config(run: &mut Run<'_>) {
             .collect();
         run.warn("the network configuration is NOT applied (interface names differ between machines)");
         run.info(&format!("old interfaces: {}", old.join(" ")));
-        run.info(&format!("the old netplan files are in {kept}: adapt them (static address, …), then `netplan try`"));
+        for (what, then) in found {
+            run.info(&format!("the old {what} files are in {kept}: adapt them (static address, …), then {then}"));
+        }
     }
 }
+
+/// Where systems keep their network configuration: the path, what it is called, and how its owner
+/// puts a changed file in force. None of it is ever copied back; all of it is kept for reading.
+const NETWORK: [(&str, &str, &str); 7] = [
+    ("/etc/netplan", "netplan", "`netplan try`"),
+    (
+        "/etc/NetworkManager/system-connections",
+        "NetworkManager",
+        "`nmcli connection reload` (passwords in them were masked in the snapshot)",
+    ),
+    ("/etc/systemd/network", "systemd-networkd", "`networkctl reload`"),
+    ("/etc/sysconfig/network-scripts", "ifcfg", "`nmcli connection reload`"),
+    ("/etc/sysconfig/network", "ifcfg (wicked)", "`wicked ifreload all`"),
+    ("/etc/network/interfaces", "ifupdown", "`ifreload -a` or a reboot"),
+    ("/etc/network/interfaces.d", "ifupdown", "`ifreload -a` or a reboot"),
+];
 
 pub(super) fn scripts(run: &mut Run<'_>) {
     let mut paths: Vec<String> = run.old.as_ref().map(|l| l.config.capture.script_dirs.clone()).unwrap_or_default();
@@ -584,6 +715,9 @@ pub(super) fn systemd(run: &mut Run<'_>) {
         {
             continue;
         }
+        // a service whose unit has another name here (ssh and sshd, cron and crond) is enabled under it
+        let here = Service::of(unit).map(|service| run.system.unit_or_usual(run.host.as_ref(), service));
+        let unit = &here.map_or_else(|| unit.clone(), str::to_string);
         // only units that exist here (their package may not be installed) and are not enabled yet
         if !run.dry() {
             let known = run
@@ -641,6 +775,11 @@ pub(super) fn cron(run: &mut Run<'_>) {
         if !run.ask("Go on restoring cron?", true) {
             return;
         }
+    }
+    // a system that came without cron (Arch, a minimal Fedora) gets it, or the jobs would never run
+    if !jobs.trim().is_empty() && !run.have("crontab") && run.install_tool(Tool::Cron, "cron") {
+        let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Cron);
+        run.act(&["systemctl", "enable", "--now", unit]);
     }
     let users = run.ids("/etc/passwd");
     for name in run.host.read_dir(&run.snap.join("cron")).unwrap_or_default() {

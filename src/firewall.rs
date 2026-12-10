@@ -4,6 +4,14 @@
 //! A chain is replaced in one `iptables-restore --noflush` transaction: the generated input flushes
 //! the owned chains and adds their rules, so there is no moment with half a rule set, and Docker's own
 //! chains and every other table stay as they are.
+//!
+//! Where firewalld or ufw runs, that firewall is in charge and moi applies none of this: [`ports`] is
+//! what moi asks of whichever firewall there is.
+
+pub mod file;
+mod firewalld;
+pub mod ports;
+pub mod ufw;
 
 use std::path::Path;
 use std::time::Duration;
@@ -278,6 +286,11 @@ pub fn apply_guarded(
     state: &StateDir,
     db: &Db,
 ) -> Result<Guarded, Error> {
+    // a firewall of the system's own that runs is used where it is: moi's chains stay out of its way
+    let charge = ports::in_charge(host.as_ref(), Some(config));
+    if charge.theirs() {
+        return Err(Error::Usage(ports::left_alone(charge)));
+    }
     // read both files first: a typo in one must not leave the other family applied alone
     for family in Family::ALL {
         rules(host.as_ref(), config, family)?;

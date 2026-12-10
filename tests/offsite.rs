@@ -587,3 +587,54 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
             .contains("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n")
     );
 }
+
+#[test]
+fn restic_gets_a_cache_of_mois_where_the_service_has_no_home() {
+    // a shell, and a service on most systems: restic keeps its cache below $HOME
+    let s = server("restic-cache-home");
+    s.fixture.add_command("restic snapshots --tag moi-bundle --json", 0, SNAPSHOTS);
+    s.fixture.add_command("restic restore...", 0, "");
+    s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
+    assert_eq!(s.moi(&["pull", "--repository", "/srv/repo"]).0, 0);
+    let named =
+        |s: &Server| s.fixture.environment_of("restic snapshots").iter().any(|(key, _)| key == "RESTIC_CACHE_DIR");
+    assert!(!named(&s));
+    // Arch's systemd gives a service of root no HOME, and restic stops without a place for its cache
+    let s = server("restic-cache-none");
+    s.fixture.add_command("restic snapshots --tag moi-bundle --json", 0, SNAPSHOTS);
+    s.fixture.add_command("restic restore...", 0, "");
+    s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
+    s.fixture.set_env("HOME", "");
+    assert_eq!(s.moi(&["pull", "--repository", "/srv/repo"]).0, 0);
+    let env = s.fixture.environment_of("restic snapshots");
+    assert!(env.contains(&("RESTIC_CACHE_DIR".to_string(), "/var/cache/moi/restic".to_string())), "{env:?}");
+}
+
+#[test]
+fn where_selinux_is_on_a_restore_that_stops_over_labels_is_run_again_without_them() {
+    let id = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222";
+    let dir = "/var/lib/moi/restore/2026-11-26T170000Z";
+    let refused = "ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\nignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied\nFatal: There were 2 errors\n";
+    let with = |test: &str, selinux: bool| {
+        let s = server(test);
+        s.fixture.add_command("restic snapshots --tag moi-bundle --json", 0, SNAPSHOTS);
+        s.fixture.add_command_failing(&format!("restic restore {id} --target {dir}"), 1, refused);
+        s.fixture.add_command(&format!("restic restore {id} --target {dir} --exclude-xattr security.selinux"), 0, "");
+        s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
+        if selinux {
+            s.host.create_dir_all(Path::new("/sys/fs/selinux"), 0o755).unwrap();
+            s.host.write(Path::new("/sys/fs/selinux/enforce"), b"1", 0o644).unwrap();
+        }
+        let done = s.moi(&["pull", "--repository", "/srv/repo"]);
+        (done, s.restic().iter().filter(|line| line.starts_with("restic restore")).count())
+    };
+    let ((code, out), restores) = with("restore-labels-selinux", true);
+    assert_eq!((code, restores), (0, 2), "{out}");
+    // without SELinux nothing is tried again, and what restic said first is shown, not only its count
+    let ((code, out), restores) = with("restore-labels-none", false);
+    assert_eq!((code, restores), (2, 1), "{out}");
+    assert_eq!(
+        out,
+        "restic restore failed: Fatal: There were 2 errors\n  ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\n  ignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied"
+    );
+}

@@ -224,6 +224,8 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
                 Err(e) => log.warn(&format!("history: could not fold old snapshots: {e}"), &[("job", "daily")]),
             }
         }
+        // which firewall is in charge and what moi opened in it, for the screen, which asks nothing itself
+        crate::firewall::ports::record(host, &core.config, &core.state);
         // the updates that wait, for the screen: from the package lists as they are, never fetched for this
         if let Some(manager) = crate::system::detect(host.as_ref()).manager() {
             match manager.updates_asked(host.as_ref()) {
@@ -327,6 +329,11 @@ pub(crate) fn boot_id(host: &dyn crate::host::Host) -> Option<String> {
 /// Replace these managed chains, for both address families.
 fn firewall(core: &Arc<Core>, chains: &[String]) -> Result<String, Error> {
     use crate::firewall::{self, Family};
+    // a firewall of the system's own that runs is in charge: moi's chains are not put next to it
+    let charge = firewall::ports::in_charge(core.host.as_ref(), Some(&core.config));
+    if charge.theirs() {
+        return Ok(format!("firewall: {} is in charge, moi's own rules are not applied", charge.name()));
+    }
     let db = core.state.open_db(core.host.as_ref())?;
     let mut rules = 0;
     for family in Family::ALL {
@@ -377,6 +384,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     let config = &core.config;
     let log = Logger::new(Arc::clone(host), "moi").with_masker(core.masker.clone());
     let (mut done, mut problems): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    crate::firewall::ports::record(host, config, &core.state);
     let wait = |ready: &dyn Fn() -> bool, limit: u64| -> bool {
         let mut waited = 0;
         while !ready() && waited < limit {

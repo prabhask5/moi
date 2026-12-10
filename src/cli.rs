@@ -664,8 +664,24 @@ pub enum FirewallCommand {
     Apply,
     /// Show the difference between live and configured rules
     Diff,
-    /// Show which chains moi manages and their state
+    /// Show which firewall is in charge, what moi opened in it, and the state of moi's own chains
     Status,
+    /// Let a port in, in the firewall that is in charge (firewalld, ufw or moi's rules file)
+    Open {
+        /// The port, with its protocol when it is not TCP: 8080, 8080/tcp, 53/udp
+        port: String,
+        /// Only from this network (CIDR), instead of from anywhere
+        #[arg(long, value_name = "NETWORK")]
+        from: Option<String>,
+    },
+    /// Stop letting in a port that `moi firewall open` opened; no other port is ever closed
+    Close {
+        /// The port, as it was opened
+        port: String,
+        /// The network it was opened for
+        #[arg(long, value_name = "NETWORK")]
+        from: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -2099,6 +2115,14 @@ fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     if cli.json {
         let mut doc = parts::json(host.as_ref(), &system, &findings);
         doc["ok"] = json!(true);
+        doc["selinux"] =
+            json!({ "mode": crate::selinux::mode(host.as_ref()), "denials": crate::selinux::denials(host.as_ref()) });
+        doc["firewall"] = match &config {
+            Some(config) => {
+                json!(crate::firewall::ports::look(&host, config, &StateDir::new(PathBuf::from(&config.state.dir))))
+            }
+            None => json!({ "in_charge": crate::firewall::ports::in_charge(host.as_ref(), None) }),
+        };
         print_json(out, &doc);
     } else {
         let server = crate::host::short_hostname(host.as_ref());
@@ -2110,6 +2134,18 @@ fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 paths.config.display()
             );
         }
+        // which ports moi opened in the firewall in charge, and what SELinux refused lately
+        if let Some(config) = &config {
+            let state = StateDir::new(PathBuf::from(&config.state.dir));
+            let standing = crate::firewall::ports::look(&host, config, &state);
+            if standing.in_charge != crate::firewall::ports::Charge::Nobody {
+                let _ = writeln!(out, "\nFirewall: {}.", standing.phrase());
+                for line in standing.ports() {
+                    let _ = writeln!(out, "  {line}");
+                }
+            }
+        }
+        let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), out) {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
@@ -2118,24 +2154,75 @@ fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
-/// How long someone applying rules over SSH has to say they can still get in.
+/// The owner's own ports, opened with `moi firewall open`.
+const BY_HAND: &str = "owner";
+
 fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::firewall::ports::{self, Charge, Port};
     use crate::firewall::{self, Family, State};
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let config = &loaded.config;
     let state = StateDir::new(PathBuf::from(&config.state.dir));
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;
-    if !config.firewall.manage {
+    // a port, in whichever firewall is in charge
+    if let FirewallCommand::Open { port, from } | FirewallCommand::Close { port, from } = command {
+        let mut wanted = Port::parse(port)
+            .ok_or_else(|| Error::Usage(format!("`{port}` is not a port: write 8080, 8080/tcp or 53/udp")))?;
+        wanted.from.clone_from(from);
+        let door = ports::ports(&host, config, &state, true)?;
+        let change = if matches!(command, FirewallCommand::Open { .. }) {
+            door.allow(BY_HAND, &wanted)?
+        } else {
+            door.stop(BY_HAND, &wanted)?
+        };
+        let in_force = door.in_force(&wanted)?;
+        ports::record(&host, config, &state);
         if cli.json {
-            print_json(out, &json!({ "ok": true, "managed": false }));
+            print_json(
+                out,
+                &json!({ "ok": true, "in_charge": door.name(), "changed": change.changed, "in_force": in_force, "what": change.summary }),
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "{}: {}{}",
+                door.name(),
+                change.summary,
+                if change.changed { "" } else { " (nothing changed)" }
+            );
+            let _ = writeln!(out, "{} is {}", wanted.what(), if in_force { "let in" } else { "not let in" });
+        }
+        return Ok(());
+    }
+    // the firewall of the system's own that runs is in charge: moi's chains are not applied next to it
+    let standing = ports::record(&host, config, &state);
+    if standing.in_charge.theirs() || standing.in_charge == Charge::Nobody {
+        let theirs = standing.in_charge.theirs();
+        if cli.json {
+            print_json(
+                out,
+                &json!({ "ok": true, "managed": false, "in_charge": standing.in_charge, "zone": standing.zone, "opened": standing.opened }),
+            );
+        } else if theirs {
+            let _ = writeln!(out, "in charge: {}", standing.phrase());
+            for line in standing.ports() {
+                let _ = writeln!(out, "  {line}");
+            }
+            if config.firewall.manage {
+                let _ = writeln!(
+                    out,
+                    "firewall.manage is on in moi.toml, but moi's own rules are not applied next to {}: set it to false",
+                    standing.in_charge.name()
+                );
+            }
         } else {
             let _ = writeln!(out, "the firewall is not managed by moi (firewall.manage = false in moi.toml)");
         }
-        return if matches!(command, FirewallCommand::Status) {
-            Ok(())
-        } else {
-            Err(Error::Usage("set firewall.manage = true and the rules files in moi.toml first".to_string()))
+        return match command {
+            FirewallCommand::Status => Ok(()),
+            _ if theirs => Err(Error::Usage(ports::left_alone(standing.in_charge))),
+            _ => Err(Error::Usage("set firewall.manage = true and the rules files in moi.toml first".to_string())),
         };
     }
     match command {
@@ -2148,12 +2235,15 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
                 let families: Vec<_> = states.iter().map(|(f, s)| json!({ "family": f, "state": s })).collect();
                 print_json(
                     out,
-                    &json!({ "ok": true, "managed": true, "chains": config.firewall.chains, "families": families }),
+                    &json!({ "ok": true, "managed": true, "in_charge": standing.in_charge, "chains": config.firewall.chains, "families": families, "opened": standing.opened }),
                 );
             } else {
                 let _ = writeln!(out, "managed chains: {}", config.firewall.chains.join(", "));
                 for (family, state) in &states {
                     let _ = writeln!(out, "{}: {}", family.name(), state.describe());
+                }
+                for line in standing.ports() {
+                    let _ = writeln!(out, "opened by moi: {line}");
                 }
             }
             if states.iter().all(|(_, s)| matches!(s, State::InSync | State::Unavailable)) {
@@ -2207,6 +2297,7 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             }
             Ok(())
         }
+        FirewallCommand::Open { .. } | FirewallCommand::Close { .. } => Ok(()),
     }
 }
 

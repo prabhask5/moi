@@ -204,16 +204,29 @@ fn a_tool_has_the_name_its_package_has_on_this_system() {
     assert_eq!(packages(&leap, Tool::Pipx).unwrap(), "python313-pipx");
     assert_eq!(packages(&ubuntu, Tool::Zfs).unwrap(), "zfsutils-linux");
     // an empty cell: this system's repositories do not have it
-    for (system, tool) in [
-        (&rocky, Tool::Incus),
-        (&rocky, Tool::Docker),
-        (&debian, Tool::Zfs),
-        (&fedora, Tool::Zfs),
-        (&arch, Tool::Zfs),
-        (&leap, Tool::Incus),
-    ] {
+    for (system, tool) in
+        [(&rocky, Tool::Incus), (&debian, Tool::Zfs), (&fedora, Tool::Zfs), (&arch, Tool::Zfs), (&leap, Tool::Incus)]
+    {
         assert!(names::cell(system, tool).is_none(), "{} has no {tool:?}", system.name);
     }
+    // Docker is the distribution's package where it has one, else Docker's own repository
+    let docker = names::cell(&rocky, Tool::Docker).unwrap();
+    assert_eq!(docker.packages.join(" "), "docker-ce docker-ce-cli containerd.io docker-compose-plugin");
+    assert_eq!(docker.repo.unwrap().url, "https://download.docker.com/linux/rhel/docker-ce.repo");
+    assert!(names::cell(&fedora, Tool::Docker).unwrap().repo.is_none());
+    assert_eq!(
+        names::not_installed(&rocky, Tool::Docker),
+        "docker is not installed (package docker-ce and docker-ce-cli and containerd.io and docker-compose-plugin, from https://download.docker.com/linux/rhel/docker-ce.repo)"
+    );
+    // cron is `cron` or `cronie`, and Arch has none until it is installed
+    assert_eq!(packages(&debian, Tool::Cron).unwrap(), "cron");
+    assert_eq!(packages(&arch, Tool::Cron).unwrap(), "cronie");
+    assert_eq!(packages(&fedora, Tool::Cron).unwrap(), "cronie");
+    // ZFS on Debian: the package is there, in a section that is off, and moi does not turn it on
+    let zfs = names::not_installed(&debian, Tool::Zfs);
+    assert!(zfs.contains("zfsutils-linux is in Debian's `contrib` section, which is off"), "{zfs}");
+    assert!(zfs.contains("Enable contrib in the apt sources, then install zfsutils-linux"), "{zfs}");
+    assert!(!names::not_installed(&fedora, Tool::Zfs).contains("contrib"));
     // restic on Rocky is in EPEL, which comes first
     assert_eq!(names::cell(&rocky, Tool::Restic).unwrap().first, ["epel-release"]);
     assert_eq!(
@@ -468,4 +481,64 @@ fn a_dependency_without_an_architecture_of_its_own_was_not_chosen_by_the_owner()
     let installed = manager.installed(&Read { host: h, scratch: None }).expect("dpkg's status is there");
     let chosen: Vec<&str> = installed.iter().filter(|p| p.chosen).map(|p| p.name.as_str()).collect();
     assert_eq!(chosen, ["git", "tree"]);
+}
+
+#[test]
+fn names_that_differ_between_systems_are_asked_here() {
+    use cestmoi::system::{Crossing, Service, release_of};
+    let debian = machine("system-differ-debian", DEBIAN);
+    let fedora = machine("system-differ-fedora", FEDORA);
+    let (on_debian, on_fedora) = (system::detect(debian.as_ref()), system::detect(fedora.as_ref()));
+    // ssh and sshd, cron and crond: the unit that is there, and one service whatever its name
+    write(&debian, "/usr/lib/systemd/system/ssh.service", "");
+    write(&fedora, "/usr/lib/systemd/system/sshd.service", "");
+    write(&fedora, "/usr/lib/systemd/system/crond.service", "");
+    assert_eq!(on_debian.unit(debian.as_ref(), Service::Ssh), Some("ssh.service"));
+    assert_eq!(on_fedora.unit(fedora.as_ref(), Service::Ssh), Some("sshd.service"));
+    assert_eq!(on_fedora.unit(fedora.as_ref(), Service::Cron), Some("crond.service"));
+    assert_eq!(on_debian.unit(debian.as_ref(), Service::Cron), None, "not installed");
+    assert_eq!(on_debian.unit_or_usual(debian.as_ref(), Service::Cron), "cron.service");
+    assert_eq!(Service::of("cronie.service"), Some(Service::Cron));
+    assert_eq!(Service::of("ssh.service"), Service::of("sshd.service"));
+    assert_eq!(Service::of("nginx.service"), None);
+    // the group that may become root
+    assert_eq!((on_debian.admin_group(), on_fedora.admin_group()), ("sudo", "wheel"));
+    // another family, another major version, and the same system
+    let old = |text: &str| release_of(text);
+    assert_eq!(on_fedora.crossing(&old(DEBIAN)), Some(Crossing::Family));
+    assert_eq!(on_debian.crossing(&old("ID=debian\nVERSION_ID=\"12\"\n")), Some(Crossing::Version));
+    assert_eq!(on_debian.crossing(&old(DEBIAN)), None);
+    let rocky = system::detect(machine("system-differ-rocky", ROCKY).as_ref());
+    assert_eq!(
+        rocky.crossing(&old("ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"10.1\"\n")),
+        None,
+        "a point release"
+    );
+    assert_eq!(rocky.crossing(&old("ID=rocky\nVERSION_ID=\"9.6\"\n")), Some(Crossing::Version));
+    assert_eq!(
+        rocky.crossing(&old("ID=almalinux\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"10.1\"\n")),
+        Some(Crossing::Version),
+        "another distribution"
+    );
+    // a bundle that does not say what it ran is not called another system
+    assert_eq!(on_debian.crossing(&old("")), None);
+}
+
+#[test]
+fn podman_answering_to_the_name_docker_is_recognised() {
+    let host = machine("system-podman-docker", ROCKY);
+    assert!(!system::docker_is_podman(host.as_ref()), "no docker at all");
+    write(
+        &host,
+        "/usr/bin/docker",
+        "#!/usr/bin/sh\n[ -e /etc/containers/nodocker ] || echo \"Emulate Docker CLI using podman.\" >&2\nexec /usr/bin/podman \"$@\"\n",
+    );
+    assert!(system::docker_is_podman(host.as_ref()));
+    common::write_config(&host, "[server]\nname = \"box\"\n\n[checks.services]\n", None);
+    let (_, doctor) = moi(&host, &["doctor"]);
+    assert!(doctor.contains("podman") && doctor.contains("moi needs Docker itself"), "{doctor}");
+    // Docker's own program is not taken for it
+    let real = machine("system-real-docker", FEDORA);
+    write(&real, "/usr/bin/docker", &"\u{7f}ELF".repeat(10_000));
+    assert!(!system::docker_is_podman(real.as_ref()));
 }

@@ -44,19 +44,29 @@ fn put_bundle(test: &str, machine: &dyn Host) {
 
 /// A freshly installed machine (the `minimal` fixture, plus what an installer leaves) with the bundle on it.
 fn new_machine(test: &str) -> Arc<FixtureHost> {
+    // the system the old server ran: the same release of the same distribution
+    machine_running(
+        test,
+        "PRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\nID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"26.04\"\nVERSION_CODENAME=resolute\n",
+        "sudo:x:27:ubuntu",
+        &["apt-get", "snap", "systemctl"],
+    )
+}
+
+const FEDORA: &str = "PRETTY_NAME=\"Fedora Linux 45 (Server Edition)\"\nID=fedora\nVERSION_ID=45\n";
+
+/// The same, running another system than the old server did (ARCHITECTURE.md § Rebuilding on another system).
+fn machine_running(test: &str, os_release: &str, admins: &str, tools: &[&str]) -> Arc<FixtureHost> {
     let fixture = common::minimal_rw(test);
     let write = |path: &str, text: &str| {
         fixture.create_dir_all(Path::new(path).parent().unwrap(), 0o755).unwrap();
         fixture.write(Path::new(path), text.as_bytes(), 0o644).unwrap();
     };
-    write(
-        "/etc/os-release",
-        "PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\nVERSION_ID=\"24.04\"\nVERSION_CODENAME=noble\n",
-    );
+    write("/etc/os-release", os_release);
     write("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nubuntu:x:1001:1001:Ubuntu:/home/ubuntu:/bin/bash\n");
-    write("/etc/group", "root:x:0:\nsudo:x:27:ubuntu\nubuntu:x:1001:\n");
+    write("/etc/group", &format!("root:x:0:\n{admins}\nubuntu:x:1001:\n"));
     write("/etc/fstab", "/dev/vda2 / ext4 defaults 0 1\n");
-    for tool in ["apt-get", "snap", "systemctl"] {
+    for tool in tools {
         write(&format!("/usr/bin/{tool}"), "");
     }
     fixture.add_command("uname -m", 0, "x86_64\n");
@@ -576,4 +586,88 @@ fn the_directory_tree_stops_at_a_database_data_directory() {
     let (_, out) = run(&host, &only(&["dirs"]));
     assert!(host.exists(Path::new("/opt/services/outline/pgdata")), "{out}");
     assert!(!host.exists(Path::new("/opt/services/outline/pgdata/base")), "{out}");
+}
+
+#[test]
+fn a_rebuild_on_another_family_says_what_that_means_first_and_asks() {
+    let host = machine_running("restore-other-family", FEDORA, "wheel:x:10:ubuntu", &["dnf", "rpm", "systemctl"]);
+    let before = fstab(&host);
+    let (_, out) = run(&host, &Options { dry_run: true, ..Options::default() });
+    common::assert_golden(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/cestmoi/restore-dry-run-fedora.txt"),
+        &out,
+    );
+    // a no: nothing is changed
+    host.answer("n");
+    let (_, out) = run(&host, &Options::default());
+    assert!(out.contains("another family of systems (dnf here, apt there)"), "{out}");
+    assert!(out.ends_with("stopped: nothing was changed\n"), "{out}");
+    assert!(!out.contains("==> phase"), "{out}");
+    assert_eq!(fstab(&host), before);
+    assert!(!host.exists(Path::new(restore::LOG).parent().unwrap().join("network-old").as_path()));
+    assert_eq!(host.asked().last().map(String::as_str), Some("  Rebuild the old server on this other system? [Y/n] "));
+}
+
+#[test]
+fn on_another_family_packages_are_listed_the_systems_own_files_stay_and_the_network_is_kept_for_reading() {
+    let host =
+        machine_running("restore-other-family-phases", FEDORA, "wheel:x:10:ubuntu", &["dnf", "rpm", "systemctl"]);
+    for line in
+        ["groupadd...", "useradd...", "usermod...", "chpasswd...", "hostnamectl...", "timedatectl...", "sysctl..."]
+    {
+        host.add_command(line, 0, "");
+    }
+    host.write(Path::new("/etc/nsswitch.conf"), b"passwd: files sss systemd\n", 0o644).unwrap();
+    let bundle_etc = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc");
+    let old = |path: &str, text: &str| {
+        let file = bundle_etc.join(path);
+        host.create_dir_all(file.parent().unwrap(), 0o755).unwrap();
+        host.write(&file, text.as_bytes(), 0o644).unwrap();
+    };
+    old("nsswitch.conf", "passwd: files systemd\n");
+    old("alternatives/editor", "/usr/bin/vim.basic\n");
+    old("NetworkManager/system-connections/home.nmconnection", "[wifi-security]\npsk=<masked by moi>\n");
+    old("netplan/50-cloud-init.yaml", "network:\n  version: 2\n");
+
+    let (_, out) = run(&host, &only(&["packages", "users", "config"]));
+    let ran = host.commands_run();
+    // listed, not installed: no package of the old list, no repository of the old system
+    assert!(out.contains("none is installed from the old list"), "{out}");
+    assert!(!ran.iter().any(|c| c.starts_with("dnf install") && c.contains("smartmontools")), "{ran:?}");
+    assert!(!host.exists(Path::new("/etc/apt")));
+    // the group that may become root is `wheel` here
+    assert!(out.contains("members of sudo (may become root there) go into wheel, its name here"), "{out}");
+    assert!(ran.contains(&"usermod -aG wheel prabhas".to_string()), "{ran:?}");
+    assert!(!ran.iter().any(|c| c.contains("-aG sudo")), "{ran:?}");
+    // the owner's own files are back; what is this system's machinery stays as it is here
+    assert!(host.exists(Path::new("/etc/host-firewall")));
+    assert_eq!(host.read_to_string(Path::new("/etc/nsswitch.conf")).unwrap(), "passwd: files sss systemd\n");
+    assert!(!host.exists(Path::new("/etc/alternatives/editor")));
+    assert!(out.contains("files stay as Fedora Linux 45 (Server Edition) has them"), "{out}");
+    // no network configuration of the old machine is in force here: all of it is kept for reading
+    assert!(!host.exists(Path::new("/etc/NetworkManager/system-connections/home.nmconnection")));
+    assert!(!host.exists(Path::new("/etc/netplan")));
+    let kept = Path::new("/var/lib/moi/restore/network-old");
+    assert!(host.exists(&kept.join("NetworkManager/system-connections/home.nmconnection")));
+    assert!(host.exists(&kept.join("netplan/50-cloud-init.yaml")));
+    assert!(out.contains("the network configuration is NOT applied"), "{out}");
+    assert!(out.contains("the old NetworkManager files are in /var/lib/moi/restore/network-old"), "{out}");
+}
+
+#[test]
+fn another_release_of_the_same_distribution_is_another_system_and_the_same_one_is_not() {
+    let noble = "PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"24.04\"\n";
+    let host = machine_running("restore-other-version", noble, "sudo:x:27:ubuntu", &["apt-get", "systemctl"]);
+    let (_, out) = run(&host, &Options { dry_run: true, only: vec!["packages".into()], ..Options::default() });
+    assert!(out.contains("This machine runs Ubuntu 24.04.3 LTS; the old server ran Ubuntu 26.04.1 LTS: another version of the system."), "{out}");
+    assert!(out.contains("none is installed from the old list"), "{out}");
+    assert!(!out.contains("apt-get install -y -q smartmontools") && !out.contains("/etc/apt"), "{out}");
+    // the same release: as before, with repositories, packages and held versions
+    let host = new_machine("restore-same-version");
+    let (_, out) = run(&host, &Options { dry_run: true, only: vec!["packages".into()], ..Options::default() });
+    assert!(!out.contains("the old server ran"), "{out}");
+    assert!(
+        out.contains("apt-get install -y -q bash chrony docker-compose-v2 docker.io incus restic smartmontools"),
+        "{out}"
+    );
 }

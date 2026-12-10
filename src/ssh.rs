@@ -1405,10 +1405,15 @@ pub fn close_passwords(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Optio
         .and_then(|()| cx.run("sshd", &["-t"]))
         .and_then(|()| match Sshd::ask(host) {
             Some(sshd) if !sshd.takes_passwords() => Ok(()),
-            _ => Err(
-                "another setting of sshd's wins (does /etc/ssh/sshd_config include sshd_config.d/*.conf at its top?)"
-                    .to_string(),
-            ),
+            // `sshd -T` is the truth; the file it starts from is the system's own where the owner
+            // wrote none (openSUSE ships it under /usr/etc)
+            _ => Err(format!(
+                "another setting of sshd's wins (does {} include /etc/ssh/sshd_config.d/*.conf at its top?)",
+                ["/etc/ssh/sshd_config", "/usr/etc/ssh/sshd_config"]
+                    .into_iter()
+                    .find(|file| host.exists(Path::new(file)))
+                    .unwrap_or("/etc/ssh/sshd_config")
+            )),
         })
         .and_then(|()| reload_sshd(cx));
     if let Err(why) = done {

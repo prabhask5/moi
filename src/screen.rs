@@ -384,7 +384,15 @@ fn services(
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
         add("last boot", good(boot.failed.is_empty()), says, None);
     }
-    if !config.checks.edge.firewall_required.is_empty()
+    // a firewall of the system's own: what the last look at it stored (the daily job, the boot, and
+    // every port moi opens or closes); the screen asks no firewall itself
+    let theirs = crate::firewall::ports::standing(db).filter(|standing| standing.in_charge.theirs());
+    if let Some(standing) = theirs {
+        match &standing.problem {
+            Some(_) => add("firewall", State::Unknown, format!("{} does not answer", standing.in_charge.name()), None),
+            None => add("firewall", State::Good, standing.phrase(), None),
+        }
+    } else if !config.checks.edge.firewall_required.is_empty()
         && let Some(run) = latest.get("edge").or_else(|| latest.get("services"))
     {
         let missing = run.message.contains("firewall (missing");
@@ -594,7 +602,12 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     let mut out = Vec::new();
     let mut add = |what: String, command: &str| out.push(Waiting { what, command: command.to_string() });
     let read = |path: &Path| host.read_to_string(path).unwrap_or_default();
-    if ["/run/reboot-required", "/var/run/reboot-required"].iter().any(|path| host.exists(Path::new(path))) {
+    // Debian and Ubuntu leave the first two, zypper the third; dnf and pacman leave no file, and the
+    // screen runs no command to ask
+    if ["/run/reboot-required", "/var/run/reboot-required", "/run/reboot-needed"]
+        .iter()
+        .any(|path| host.exists(Path::new(path)))
+    {
         add("a restart".to_string(), "");
     }
     // what the system counted by itself (Ubuntu, Debian with update-notifier), or what its package
@@ -685,7 +698,9 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
             let mut all = problems(config, db, &checked);
             // a part in use that cannot work on this system (§ The system, Parts)
             let system = crate::system::detect(host.as_ref());
-            for part in crate::system::parts::survey(host.as_ref(), &system, Some(config)) {
+            // who is in charge of the firewall is what the daemon's last look stored
+            let charge = crate::firewall::ports::standing(db).map(|standing| standing.in_charge);
+            for part in crate::system::parts::survey_knowing(host.as_ref(), &system, Some(config), charge) {
                 if part.broken() {
                     let why = part.why.as_deref().unwrap_or("it does not work here");
                     all.push(Problem {

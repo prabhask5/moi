@@ -12,7 +12,7 @@ use crate::snapshot::{View, Walk, walk_files};
 use crate::system::packages::nobodys;
 
 /// `/etc` paths other restore phases put back (users, cron, units, packages, mounts, network, moi itself).
-pub(crate) const HANDLED: [&str; 22] = [
+pub(crate) const HANDLED: [&str; 28] = [
     "/etc/cron.d",
     "/etc/cron.daily",
     "/etc/cron.hourly",
@@ -34,6 +34,13 @@ pub(crate) const HANDLED: [&str; 22] = [
     "/etc/fstab",
     "/etc/hostname",
     "/etc/netplan",
+    // … and the other places a network is configured: kept for reading on a rebuild, like netplan
+    "/etc/NetworkManager/system-connections",
+    "/etc/systemd/network",
+    "/etc/sysconfig/network-scripts",
+    "/etc/sysconfig/network",
+    "/etc/network/interfaces",
+    "/etc/network/interfaces.d",
     "/etc/moi",
 ];
 
@@ -104,7 +111,20 @@ fn generated_by_packages(path: &str) -> bool {
             "default/locale",
         ]
         .contains(&rest)
-        || [".ucf-dist", ".ucf-old", ".ucf-new", ".dpkg-old", ".dpkg-dist"].iter().any(|s| path.ends_with(s))
+        || [
+            ".ucf-dist",
+            ".ucf-old",
+            ".ucf-new",
+            ".dpkg-old",
+            ".dpkg-dist",
+            ".rpmnew",
+            ".rpmsave",
+            ".rpmorig",
+            ".pacnew",
+            ".pacsave",
+        ]
+        .iter()
+        .any(|s| path.ends_with(s))
 }
 
 fn stale_copy(path: &str) -> bool {
@@ -134,8 +154,8 @@ pub(crate) fn referenced_etc(view: &View<'_>) -> Vec<String> {
                     continue;
                 }
                 let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
-                let own_dir =
-                    dir.matches('/').count() >= 2 && !["/etc/default", "/etc/systemd", "/etc/security"].contains(&dir);
+                let own_dir = dir.matches('/').count() >= 2
+                    && !["/etc/default", "/etc/sysconfig", "/etc/systemd", "/etc/security"].contains(&dir);
                 out.insert(if own_dir { dir.to_string() } else { path.to_string() });
             }
         }

@@ -49,7 +49,20 @@ pub fn noise(path: &Path) -> bool {
                 || name.ends_with(".swx")
                 || name.ends_with(".lock")
                 || name.contains(".moi-tmp."))
-        || [".dpkg-new", ".dpkg-tmp", ".dpkg-old", ".tmp", ".bak"].iter().any(|suffix| name.ends_with(suffix))
+        || [
+            ".dpkg-new",
+            ".dpkg-tmp",
+            ".dpkg-old",
+            ".rpmnew",
+            ".rpmsave",
+            ".rpmorig",
+            ".pacnew",
+            ".pacsave",
+            ".tmp",
+            ".bak",
+        ]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
         || name == "4913"
         || ["/etc/mtab", "/etc/adjtime", "/etc/ld.so.cache", "/etc/resolv.conf", "/etc/.pwd.lock"]
             .iter()
@@ -89,7 +102,7 @@ pub fn dirs(host: &dyn Host, config: &Config, docker: &Docker) -> Vec<PathBuf> {
         }
         out.push(dir);
     }
-    out.extend(["/var/spool/cron", "/var/spool/cron/crontabs"].map(PathBuf::from));
+    out.extend(["/var/spool/cron", "/var/spool/cron/crontabs", "/var/spool/cron/tabs"].map(PathBuf::from));
     out.extend(config.capture.script_dirs.iter().map(PathBuf::from));
     for container in docker.containers(true).unwrap_or_default() {
         if let Some(dir) = container["Labels"]["com.docker.compose.project.working_dir"].as_str() {

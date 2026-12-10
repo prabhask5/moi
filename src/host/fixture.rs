@@ -55,6 +55,8 @@ pub struct FixtureHost {
     absent: Vec<PathBuf>,
     /// Paths below which nothing can be written (`unwritable` file).
     unwritable: Vec<PathBuf>,
+    /// Directories a test's code called moi's own (`Host::own`).
+    own: super::label::Own,
     state: Mutex<State>,
     docker: Arc<Mutex<DockerState>>,
     http: Mutex<Option<HttpHandler>>,
@@ -204,9 +206,11 @@ impl FixtureHost {
             usage_errors: Vec::new(),
             absent: Vec::new(),
             unwritable: Vec::new(),
+            own: super::label::Own::default(),
             state: Mutex::new(State {
                 now,
-                env: BTreeMap::new(),
+                // root's, as a shell and most services have it; a test takes it away with `set_env("HOME", "")`
+                env: BTreeMap::from([("HOME".to_string(), "/root".to_string())]),
                 commands: BTreeMap::new(),
                 ran: Vec::new(),
                 journal: Vec::new(),
@@ -352,6 +356,12 @@ impl FixtureHost {
     /// Can a command's output in memory (wins over the fixture's `commands/` directory).
     pub fn add_command(&self, line: &str, status: i32, stdout: &str) {
         let out = CmdOutput { status, stdout: stdout.as_bytes().to_vec(), ..CmdOutput::default() };
+        self.state().commands.insert(line.to_string(), out);
+    }
+
+    /// Can a command that fails, with what it says on stderr.
+    pub fn add_command_failing(&self, line: &str, status: i32, stderr: &str) {
+        let out = CmdOutput { status, stderr: stderr.as_bytes().to_vec(), ..CmdOutput::default() };
         self.state().commands.insert(line.to_string(), out);
     }
 
@@ -587,6 +597,13 @@ impl FixtureHost {
 
     /// Where a write to `path` lands in the overlay. Its parent directory must exist in some layer; it is
     /// mirrored into the overlay if it only exists in the fixture.
+    /// As the real host does: a label for what was written, where the fixture says SELinux is on.
+    fn label(&self, path: &Path) {
+        if super::label::wanted(self, &self.own, path) {
+            super::label::put(self, path, false);
+        }
+    }
+
     fn writable(&self, path: &Path) -> io::Result<PathBuf> {
         let overlay = self.overlay.as_deref().ok_or_else(|| self.read_only(path))?;
         // something absent in this case can be created again
@@ -641,9 +658,10 @@ impl Host for FixtureHost {
 
     fn create(&self, path: &Path, mode: u32) -> io::Result<Box<dyn io::Write + Send>> {
         use std::os::unix::fs::OpenOptionsExt;
-        Ok(Box::new(
-            fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(self.writable(path)?)?,
-        ))
+        let file =
+            fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(self.writable(path)?)?;
+        self.label(path);
+        Ok(Box::new(file))
     }
 
     fn append(&self, path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
@@ -706,7 +724,13 @@ impl Host for FixtureHost {
     }
 
     fn write(&self, path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
-        rooted::write_atomic(&self.writable(path)?, data, mode)
+        rooted::write_atomic(&self.writable(path)?, data, mode)?;
+        self.label(path);
+        Ok(())
+    }
+
+    fn own(&self, dir: &Path) {
+        self.own.add(dir);
     }
 
     fn overwrite(&self, path: &Path, data: &[u8]) -> io::Result<()> {
@@ -727,8 +751,14 @@ impl Host for FixtureHost {
         while !existing.as_os_str().is_empty() && !roots.iter().any(|root| root.join(existing).is_dir()) {
             existing = existing.parent().unwrap_or(Path::new(""));
         }
+        let made =
+            if super::label::wanted(self, &self.own, path) { super::label::first_missing(self, path) } else { None };
         fs::create_dir_all(overlay.join(existing))?;
-        rooted::create_dir_all(&overlay.join(relative), mode)
+        rooted::create_dir_all(&overlay.join(relative), mode)?;
+        if let Some(made) = made {
+            super::label::put(self, &made, true);
+        }
+        Ok(())
     }
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
@@ -749,7 +779,9 @@ impl Host for FixtureHost {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("not a file path: {}", path.display())));
         };
         let placeholder = self.writable(&parent.join(".moi-link"))?;
-        rooted::symlink(target, &placeholder.with_file_name(name))
+        rooted::symlink(target, &placeholder.with_file_name(name))?;
+        self.label(path);
+        Ok(())
     }
 
     fn set_mode(&self, path: &Path, mode: u32) -> io::Result<()> {

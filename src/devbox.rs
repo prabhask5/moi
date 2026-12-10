@@ -14,11 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use crate::firewall::file::DEVBOX;
+use crate::firewall::ports::{Port, Ports, Proto};
 use devbox_core::commands::{self, Failed, Front, Shown, UpExtras, UpFlags};
 pub use devbox_core::commands::{Done, Keys, Ntfy};
 use devbox_core::firewall::{self as dfw, Change, Manager, Rule};
 use devbox_core::render;
-use devbox_core::setup::{self, DownOptions, Paths, StatusOptions, UpOptions, Yes, files};
+use devbox_core::setup::{self, DownOptions, Paths, StatusOptions, UpOptions, Yes};
 use devbox_core::system::{self as dsys, System};
 
 use crate::config::Config;
@@ -246,111 +248,61 @@ impl System for DevboxHost<'_> {
 
 // ------------------------------------------------------------------------------------------------ the firewall
 
-/// The line in front of devbox's rules in moi's rules file. There is no end marker: devbox's own
-/// `moi` manager (which `devbox doctor` uses, and a standalone `devbox` on this host) puts the rules
-/// directly in front of the first `INPUT` rule, and the file must be what it would write.
-const MARKER: &str = "# devbox: the gateway's ports, kept by `moi devbox up`";
+/// devbox's ports as moi's.
+fn ports_of(rule: &Rule) -> Vec<Port> {
+    rule.allow
+        .iter()
+        .map(|allow| Port {
+            port: allow.port,
+            proto: Proto::Tcp,
+            from: allow.source.clone(),
+            to: allow.address.clone(),
+        })
+        .collect()
+}
 
-/// A rules file with devbox's rules in it (`Some`, with something to let in) or without them: the
-/// marker line and one `-A INPUT` line per port, exactly as devbox writes them itself, in front of
-/// the first `INPUT` rule, where they are reached before whatever ends the chain (else at the end).
-/// Every rule of devbox's that is there goes, by devbox's own comment: moi's earlier ones, and rules a
-/// standalone `devbox` put there.
+/// A rules file with devbox's rules in it (`Some`, with something to let in) or without them, exactly
+/// as devbox writes them itself (`firewall::file::with_ports` for the owner `devbox`).
 pub fn rules_with(existing: &str, rule: Option<&Rule>) -> String {
-    let kept: Vec<&str> = existing.lines().filter(|line| line.trim() != MARKER && !files::is_ours(line)).collect();
-    let Some(rule) = rule.filter(|rule| !rule.allow.is_empty()) else {
-        return if kept.is_empty() { String::new() } else { kept.join("\n") + "\n" };
-    };
-    let at = kept.iter().position(|l| l.starts_with("-A INPUT ")).unwrap_or(kept.len());
-    let mut out: Vec<String> = kept[..at].iter().map(ToString::to_string).collect();
-    out.push(MARKER.to_string());
-    out.extend(rule.allow.iter().map(files::iptables_line));
-    out.extend(kept[at..].iter().map(ToString::to_string));
-    out.join("\n") + "\n"
+    crate::firewall::file::with_ports(existing, DEVBOX, &rule.map(ports_of).unwrap_or_default())
 }
 
-/// moi's firewall manager for devbox: the rules live in moi's own rules file, marked, and
-/// are applied the way `moi firewall apply` applies everything — saved rules first, and over SSH the
-/// rollback timer and the typed confirmation.
+/// moi's firewall manager for devbox: the gateway's ports are let in by whichever firewall is in
+/// charge of the server (`firewall::ports`) — moi's rules file, applied the way `moi firewall apply`
+/// applies everything, or the firewalld or ufw that runs there.
+#[derive(Debug)]
 pub struct MoiFirewall {
-    pub host: Arc<dyn Host>,
-    pub config: Config,
-    pub state: StateDir,
-    /// False during a rebuild: the block is put into the rules file, and the firewall phase that
-    /// follows applies the whole file once.
-    pub apply: bool,
-}
-
-impl std::fmt::Debug for MoiFirewall {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "MoiFirewall({})", self.config.firewall.rules_v4)
-    }
+    pub ports: Box<dyn Ports>,
 }
 
 impl MoiFirewall {
-    fn put(&self, rule: Option<&Rule>, summary: String, apply: bool) -> Result<Change, dfw::Error> {
-        let file = PathBuf::from(&self.config.firewall.rules_v4);
-        let io = |source: io::Error| dfw::Error::Io { path: file.clone(), source };
-        let existing = self.host.read_to_string(&file).unwrap_or_default();
-        let wanted = rules_with(&existing, rule);
-        let in_force = || {
-            self.state
-                .open_db(self.host.as_ref())
-                .and_then(|db| {
-                    crate::firewall::state(self.host.as_ref(), &self.config, &db, crate::firewall::Family::V4)
-                })
-                .is_ok_and(|state| state == crate::firewall::State::InSync)
-        };
-        if existing == wanted && (!self.apply || in_force()) {
-            return Ok(Change { changed: false, summary });
+    fn put(&self, wanted: &[Port], apply: bool) -> Result<Change, dfw::Error> {
+        match self.ports.set(DEVBOX, wanted, apply) {
+            Ok(change) => Ok(Change { changed: change.changed, summary: change.summary }),
+            Err(crate::firewall::ports::Error::Io { path, source }) => Err(dfw::Error::Io { path, source }),
+            Err(crate::firewall::ports::Error::Command { line, why }) => Err(dfw::Error::Command { line, why }),
         }
-        if apply && !self.apply {
-            if let Some(dir) = file.parent() {
-                self.host.create_dir_all(dir, 0o755).map_err(io)?;
-            }
-            self.host.write(&file, wanted.as_bytes(), 0o644).map_err(io)?;
-        } else if apply {
-            if existing != wanted {
-                if let Some(dir) = file.parent() {
-                    self.host.create_dir_all(dir, 0o755).map_err(io)?;
-                }
-                self.host.write(&file, wanted.as_bytes(), 0o644).map_err(io)?;
-            }
-            let failed = |why: String| dfw::Error::Command { line: "moi firewall apply".to_string(), why };
-            let db = self.state.open_db(self.host.as_ref()).map_err(|e| failed(e.to_string()))?;
-            if let Err(e) = crate::firewall::apply_guarded(&self.host, &self.config, &self.state, &db) {
-                // not in force: the file goes back to what it was, so that the two agree again
-                let _ = self.host.write(&file, existing.as_bytes(), 0o644);
-                return Err(failed(e.to_string()));
-            }
-        }
-        Ok(Change { changed: true, summary })
-    }
-
-    fn summary(&self, rule: &Rule) -> String {
-        format!(
-            "allow {} in {} (moi's rules file, applied by moi with its rollback)",
-            rule.what(),
-            self.config.firewall.rules_v4
-        )
     }
 }
 
 impl Manager for MoiFirewall {
+    /// What devbox writes into `devbox.toml` as its firewall manager, and asks again in `doctor`:
+    /// `moi` and `ufw` are managers devbox has itself and checks the same rules with; `firewalld` it
+    /// does not know, and says so instead of checking.
     fn describe(&self) -> &str {
-        "moi"
+        self.ports.name()
     }
 
     fn check(&self, _system: &dyn System, rule: &Rule) -> Result<Change, dfw::Error> {
-        self.put(Some(rule), self.summary(rule), false)
+        self.put(&ports_of(rule), false)
     }
 
     fn ensure(&self, _system: &dyn System, rule: &Rule) -> Result<Change, dfw::Error> {
-        self.put(Some(rule), self.summary(rule), true)
+        self.put(&ports_of(rule), true)
     }
 
     fn remove(&self, _system: &dyn System, _rule: &Rule) -> Result<Change, dfw::Error> {
-        self.put(None, format!("no rules of devbox's in {}", self.config.firewall.rules_v4), true)
+        self.put(&[], true)
     }
 }
 
@@ -517,23 +469,22 @@ impl Cx<'_> {
     }
 
     fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
-        if !self.config.firewall.manage {
-            return Err(Error::Usage(
-                "moi does not manage this server's firewall (firewall.manage is off), so it cannot place devbox's rules.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <ufw|nftables|none>`".to_string(),
-            ));
+        use crate::firewall::ports::{self, Charge};
+        match ports::in_charge(self.host.as_ref(), Some(self.config)) {
+            Charge::Nobody => {
+                return Err(Error::Usage(
+                    "moi does not manage this server's firewall (firewall.manage is off), and neither firewalld nor ufw runs, so it cannot place devbox's rules.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <ufw|nftables|none>`".to_string(),
+                ));
+            }
+            Charge::Moi if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") => {
+                return Err(Error::Usage(format!(
+                    "devbox's rules go into the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, or let devbox use another firewall: `devbox up --firewall <ufw|nftables|none>`",
+                    self.config.firewall.chains, self.config.firewall.rules_v4
+                )));
+            }
+            _ => {}
         }
-        if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") {
-            return Err(Error::Usage(format!(
-                "devbox's rules go into the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, or let devbox use another firewall: `devbox up --firewall <ufw|nftables|none>`",
-                self.config.firewall.chains, self.config.firewall.rules_v4
-            )));
-        }
-        Ok(Arc::new(MoiFirewall {
-            host: Arc::clone(self.host),
-            config: self.config.clone(),
-            state: self.state.clone(),
-            apply: true,
-        }))
+        Ok(Arc::new(MoiFirewall { ports: ports::ports(self.host, self.config, self.state, true)? }))
     }
 }
 
@@ -684,10 +635,11 @@ pub fn rebuild(
     dry_run: bool,
 ) -> Result<(String, Option<String>), String> {
     let system = DevboxHost(host.as_ref());
-    let manager: Option<Arc<dyn Manager>> = config.firewall.manage.then(|| {
-        Arc::new(MoiFirewall { host: Arc::clone(host), config: config.clone(), state: state.clone(), apply: false })
-            as Arc<dyn Manager>
-    });
+    // moi's rules file is only written here (the firewall phase applies it once); a firewalld or ufw
+    // that runs on the new machine is asked at once, as on any other day
+    let manager: Option<Arc<dyn Manager>> = crate::firewall::ports::ports(host, config, state, false)
+        .ok()
+        .map(|ports| Arc::new(MoiFirewall { ports }) as Arc<dyn Manager>);
     let options =
         UpOptions { paths: Paths::from_env(&system), firewall_manager: manager, dry_run, ..UpOptions::default() };
     let report = setup::up(&system, &options, &mut Yes).map_err(|e| e.to_string())?;

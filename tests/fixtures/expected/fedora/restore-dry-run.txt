@@ -84,7 +84,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] restore /etc/xattr.conf (1 files)
     88 files under /etc would be put back
     [dry-run] sysctl --system
-    [dry-run] sshd -t, then (after asking) systemctl reload ssh
+    [dry-run] sshd -t, then (after asking) systemctl reload sshd
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]
@@ -111,7 +111,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
 
 ==> phase: firewall — the managed firewall chains, with the way back arranged first
     rules may name the old machine's interfaces: 
-    the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (ufw, nftables, iptables-persistent) by hand after checking the interface names
+    the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (firewalld, ufw, nftables, iptables-persistent) by hand after checking the interface names
 
 ==> phase: monitors — Uptime Kuma: every monitor must be found again, none created
     no Uptime Kuma is configured

@@ -20,10 +20,11 @@ pub enum Tool {
     Zfs,
     Incus,
     Docker,
+    Cron,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 10] = [
+    pub const ALL: [Tool; 11] = [
         Tool::Restic,
         Tool::Smartctl,
         Tool::Iptables,
@@ -34,6 +35,7 @@ impl Tool {
         Tool::Zfs,
         Tool::Incus,
         Tool::Docker,
+        Tool::Cron,
     ];
 
     /// The program whose presence says the tool is installed.
@@ -49,6 +51,7 @@ impl Tool {
             Tool::Zfs => "zpool",
             Tool::Incus => "incus",
             Tool::Docker => "docker",
+            Tool::Cron => "crontab",
         }
     }
 
@@ -56,6 +59,7 @@ impl Tool {
     pub fn key(self) -> &'static str {
         match self {
             Tool::Zfs => "zfs",
+            Tool::Cron => "cron",
             tool => tool.program(),
         }
     }
@@ -67,15 +71,36 @@ impl Tool {
 pub struct Cell {
     pub packages: &'static [&'static str],
     pub first: &'static [&'static str],
+    /// A repository of the tool's own makers, where the system's repositories have no package: its
+    /// file is fetched before the packages are installed.
+    pub repo: Option<Repo>,
 }
 
+/// A repository file and where it comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Repo {
+    pub file: &'static str,
+    pub url: &'static str,
+}
+
+impl Repo {
+    /// The command that puts the repository's file in place.
+    pub fn fetch(&self) -> crate::host::Cmd {
+        crate::host::Cmd::new("curl").args(["-fsSL", "-o", self.file, self.url])
+    }
+}
+
+/// Docker's own repository for RHEL and its rebuilds, which have no Docker package of their own.
+const DOCKER_RHEL: Repo =
+    Repo { file: "/etc/yum.repos.d/docker-ce.repo", url: "https://download.docker.com/linux/rhel/docker-ce.repo" };
+
 const fn just(packages: &'static [&'static str]) -> Option<Cell> {
-    Some(Cell { packages, first: &[] })
+    Some(Cell { packages, first: &[], repo: None })
 }
 
 /// From EPEL (Extra Packages for Enterprise Linux), which `epel-release` adds.
 const fn epel(packages: &'static [&'static str]) -> Option<Cell> {
-    Some(Cell { packages, first: &["epel-release"] })
+    Some(Cell { packages, first: &["epel-release"], repo: None })
 }
 
 /// The systems whose names differ.
@@ -103,7 +128,7 @@ fn column(system: &System) -> Option<Column> {
 }
 
 /// What a tool's package is called on this system. `None`: its repositories have none (Rocky has no
-/// Incus and no Docker; ZFS is only in Ubuntu's).
+/// Incus; ZFS is only in Ubuntu's).
 pub fn cell(system: &System, tool: Tool) -> Option<Cell> {
     use Column::{Arch, Debian, Fedora, Rocky, Suse, Ubuntu};
     let column = column(system)?;
@@ -128,8 +153,15 @@ pub fn cell(system: &System, tool: Tool) -> Option<Cell> {
         (Tool::Docker, Debian) => just(&["docker.io", "docker-compose"]),
         (Tool::Docker, Ubuntu) => just(&["docker.io", "docker-compose-v2"]),
         (Tool::Docker, Fedora) => just(&["moby-engine", "docker-compose"]),
-        (Tool::Docker, Rocky) => None,
+        // the distribution's package where there is one, else Docker's own repository
+        (Tool::Docker, Rocky) => Some(Cell {
+            packages: &["docker-ce", "docker-ce-cli", "containerd.io", "docker-compose-plugin"],
+            first: &[],
+            repo: Some(DOCKER_RHEL),
+        }),
         (Tool::Docker, Arch | Suse) => just(&["docker", "docker-compose"]),
+        (Tool::Cron, Debian | Ubuntu | Suse) => just(&["cron"]),
+        (Tool::Cron, Fedora | Rocky | Arch) => just(&["cronie"]),
     }
 }
 
@@ -138,12 +170,20 @@ pub fn cell(system: &System, tool: Tool) -> Option<Cell> {
 pub fn not_installed(system: &System, tool: Tool) -> String {
     let program = tool.program();
     match cell(system, tool) {
-        Some(Cell { packages, first: [] }) => {
+        Some(Cell { packages, repo: Some(repo), .. }) => {
+            format!("{program} is not installed (package {}, from {})", packages.join(" and "), repo.url)
+        }
+        Some(Cell { packages, first: [], .. }) => {
             format!("{program} is not installed (package {})", packages.join(" and "))
         }
-        Some(Cell { packages, first }) => {
+        Some(Cell { packages, first, .. }) => {
             format!("{program} is not installed (package {}, after {})", packages.join(" and "), first.join(" and "))
         }
+        // Debian has ZFS, in a part of its repositories that it ships switched off; moi does not
+        // switch it on
+        None if tool == Tool::Zfs && column(system) == Some(Column::Debian) => format!(
+            "{program} is not installed: its package zfsutils-linux is in Debian's `contrib` section, which is off. Enable contrib in the apt sources, then install zfsutils-linux"
+        ),
         None if system.family.is_some() => {
             format!("{program} is not installed, and the repositories of {} have no package for it", system.name)
         }
