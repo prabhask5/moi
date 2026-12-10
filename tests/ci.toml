@@ -185,7 +185,7 @@ download = ["dist-x86_64-unknown-linux-musl", "dist-aarch64-unknown-linux-musl"]
 env = { RUSTFLAGS = "" }
 run = [
   # the downloads land in the checkout; cargo package wants it clean
-  'mkdir -p "$RUNNER_TEMP/dist" && for f in moi-*.tar.gz moi_*.deb moi-*.rpm; do if [ -e "$f" ]; then mv "$f" "$RUNNER_TEMP/dist/"; fi; done',
+  'mkdir "$RUNNER_TEMP/dist" && mv moi-*.tar.gz moi_*.deb moi-*.rpm "$RUNNER_TEMP/dist/"',
   'scripts/verify-release.sh "$RUNNER_TEMP/dist"',
 ]
 covers = ["tests/e2e/install-test.sh", "tests/e2e/package-test.sh"]

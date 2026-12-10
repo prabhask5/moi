@@ -19,7 +19,9 @@ homepage=${TMPDIR:-/tmp}/moi-it-homepage
 adguard_old=adguard/adguardhome:v0.107.43
 adguard_dir=${MOI_IT_ADGUARD_DIR:-${TMPDIR:-/tmp}/moi-it-adguard}
 # Where the Traefiks' watched directories are: each under a root that a test's fixture host writes into.
-proxy_dir=${MOI_IT_DIR:-/tmp/moi-it}/proxy
+# Under TMPDIR like the rest, so that what one CI attempt wrote is not there for the next (the
+# pipeline gives each attempt a TMPDIR of its own).
+proxy_dir=${MOI_IT_DIR:-${TMPDIR:-/tmp}/moi-it}/proxy
 
 traefik() {
   local name=$1 http=$2 https=$3
