@@ -162,6 +162,12 @@ impl FakeCloudflare {
         fixture.set_http_at("api.cloudflare.com:443", handler);
     }
 
+    /// The API as a handler, for a test that serves it somewhere else than on a fixture host.
+    pub fn handler(&self) -> HttpHandler {
+        let fake = self.clone();
+        Arc::new(move |_authority, raw| fake.answer(raw))
+    }
+
     pub fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.0.lock().unwrap()
     }

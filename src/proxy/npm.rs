@@ -160,25 +160,13 @@ impl Npm {
     /// The certificate Nginx Proxy Manager has for a name: moi's newest that names it, else one that
     /// names it or a wildcard over it.
     fn certificate_for(&self, name: &str) -> Result<u64> {
-        let covers = |pattern: &str| {
-            let pattern = pattern.to_ascii_lowercase();
-            pattern == name
-                || pattern
-                    .strip_prefix("*.")
-                    .is_some_and(|zone| name.split_once('.').is_some_and(|(_, rest)| rest == zone))
-        };
         let rows = self.rows("/nginx/certificates")?;
         let mine = rows
             .iter()
             .filter(|c| moi_names(c).is_some_and(|names| names.iter().any(|n| n == name)))
             .filter_map(|c| c["id"].as_u64())
             .max();
-        mine.or_else(|| {
-            rows.iter()
-                .find(|c| c["domain_names"].as_array().is_some_and(|d| d.iter().filter_map(Value::as_str).any(covers)))
-                .and_then(|c| c["id"].as_u64())
-        })
-        .ok_or_else(|| {
+        mine.or_else(|| rows.iter().find(|c| names(c, name)).and_then(|c| c["id"].as_u64())).ok_or_else(|| {
             Error::Missing(format!(
                 "Nginx Proxy Manager has no certificate for {name}: make one there (Certificates), then moi uses it"
             ))
@@ -225,6 +213,16 @@ impl Npm {
 /// What a certificate of moi's is called in Nginx Proxy Manager: the mark, then its names. The API
 /// keeps the name of a certificate that is uploaded, and lists of such a one only its first name.
 const CERTIFICATE_MARK: &str = "moi: ";
+
+/// Whether a certificate is for a name: it lists the name, or a wildcard over it.
+fn names(certificate: &Value, name: &str) -> bool {
+    let covers = |pattern: &str| {
+        let pattern = pattern.to_ascii_lowercase();
+        pattern == name
+            || pattern.strip_prefix("*.").is_some_and(|zone| name.split_once('.').is_some_and(|(_, rest)| rest == zone))
+    };
+    certificate["domain_names"].as_array().is_some_and(|d| d.iter().filter_map(Value::as_str).any(covers))
+}
 
 /// The names of a certificate moi uploaded; `None` for anybody else's.
 fn moi_names(certificate: &Value) -> Option<Vec<String>> {
@@ -296,12 +294,23 @@ impl super::Proxy for Npm {
         else {
             return Ok(());
         };
-        let used: Vec<String> = self
-            .rows("/nginx/proxy-hosts")?
-            .iter()
-            .filter(|h| h["certificate_id"] == mine["id"])
-            .flat_map(domains)
-            .collect();
+        // what it is served with moves to a certificate of the owner's for the same name, where there
+        // is one; a name that has no other keeps this one, and is said
+        let mut used: Vec<String> = Vec::new();
+        for entry in self.rows("/nginx/proxy-hosts")?.iter().filter(|h| h["certificate_id"] == mine["id"]) {
+            let served = domains(entry);
+            let other = rows
+                .iter()
+                .filter(|c| c["id"] != mine["id"] && moi_names(c).is_none())
+                .find(|c| served.iter().all(|name| names(c, name)));
+            match other.and_then(|c| c["id"].as_u64()) {
+                Some(id) => {
+                    let moved = json!({ "certificate_id": id });
+                    self.api("PUT", &format!("/nginx/proxy-hosts/{}", entry["id"]), Some(&moved))?;
+                }
+                None => used.extend(served),
+            }
+        }
         if !used.is_empty() {
             return Err(Error::Refused(format!(
                 "the certificate is still what {} is served with in Nginx Proxy Manager",

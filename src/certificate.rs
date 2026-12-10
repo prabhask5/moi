@@ -323,8 +323,12 @@ fn exe(host: &dyn Host) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/usr/local/bin/moi"))
 }
 
-/// Have `lego` make or renew the certificate for `names` and read what it wrote.
-fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: i64) -> Result<Certificate, String> {
+/// Have `lego` make or renew the certificate for `names` and read what it wrote. `fresh`: nothing
+/// it made before is kept. `renew_days`: how long before its end the one there is due; `None`: now.
+///
+/// # Errors
+/// `lego` could not be installed or run, or Let's Encrypt gave nothing: in its last words.
+pub fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: Option<i64>) -> Result<Certificate, String> {
     let host = cx.host;
     let dir = dir(cx.loaded);
     let lego = dir.join("lego");
@@ -336,7 +340,14 @@ fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: i64) -> Result
             let _ = host.remove_file(&made.join(file));
         }
     }
-    LEGO.install(host)?;
+    // the tests' own copy of the same release; a server has the pinned one
+    let program = match host.env("MOI_LEGO") {
+        Some(program) => PathBuf::from(program),
+        None => {
+            LEGO.install(host)?;
+            LEGO.path()
+        }
+    };
     let hook = dir.join("dns-proof");
     let paths = &cx.loaded.paths;
     let script = format!(
@@ -347,15 +358,18 @@ fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: i64) -> Result
     );
     host.write(&hook, script.as_bytes(), 0o700).map_err(|e| format!("cannot write {}: {e}", hook.display()))?;
     let server = host.env("MOI_ACME_SERVER").unwrap_or_else(|| SERVER.to_string());
-    let mut run = Cmd::new(LEGO.path().to_string_lossy())
+    let mut run = Cmd::new(program.to_string_lossy())
         .args(["run", "--accept-tos", "--no-random-sleep", "--key-type", "EC256", "--dns", "exec"])
         .args(["--server", &server, "--path", &lego.to_string_lossy()])
-        .args(["--renew-days", &renew_days.to_string()])
         .env("EXEC_PATH", hook.to_string_lossy())
         .env("EXEC_PROPAGATION_TIMEOUT", "300")
         .env("EXEC_POLLING_INTERVAL", "5")
         .env("MOI_NO_SUDO", "1")
         .timeout(LEGO_TIMEOUT);
+    run = match renew_days {
+        Some(days) => run.args(["--renew-days", &days.to_string()]),
+        None => run.arg("--renew-force"),
+    };
     if let Some(email) = account_email(cx) {
         run = run.args(["--email", &email]);
     }
@@ -366,10 +380,13 @@ fn obtain(cx: &Cx<'_>, names: &[String], fresh: bool, renew_days: i64) -> Result
     if let Some(wait) = host.env("MOI_ACME_WAIT") {
         run = run.args(["--dns.propagation.wait", &wait]);
     }
+    if let Some(resolver) = host.env("MOI_ACME_RESOLVERS") {
+        run = run.args(["--dns.resolvers", &resolver]);
+    }
     for name in names {
         run = run.args(["--domains", name]);
     }
-    let out = host.run(&run).map_err(|e| format!("cannot run {}: {e}", LEGO.path().display()))?;
+    let out = host.run(&run).map_err(|e| format!("cannot run {}: {e}", program.display()))?;
     let file = |ending: &str| made.join(format!("{}.{ending}", names[0]));
     let chain = host.read_to_string(&file("crt"));
     let key = host.read_to_string(&file("key"));
@@ -432,8 +449,11 @@ pub fn ensure(cx: &Cx<'_>, docker: &Docker, wanted: &[String], force: bool) -> R
     }
     let fresh = !record.covers(&wanted);
     let due = fresh || now >= record.renew_at();
-    let failed_lately = record.wanted == wanted && record.problem.is_some() && now - record.tried < TRY_AGAIN;
-    if !force && (!due || failed_lately) {
+    // after a try, the next one is half a day later: one that failed (Let's Encrypt counts those),
+    // and one that was due and left the certificate as it is (Let's Encrypt may say "not yet")
+    let tried_lately =
+        record.wanted == wanted && now - record.tried < TRY_AGAIN && (record.problem.is_some() || !fresh);
+    if !force && (!due || tried_lately) {
         return match (&record.problem, fresh) {
             (Some(why), true) => Err(why.clone()),
             _ => Ok(Outcome::Stands),
@@ -441,7 +461,7 @@ pub fn ensure(cx: &Cx<'_>, docker: &Docker, wanted: &[String], force: bool) -> R
     }
     record.wanted.clone_from(&wanted);
     record.tried = now;
-    let made = make(cx, docker, &wanted, fresh, &record);
+    let made = make(cx, docker, &wanted, (fresh, force), &record);
     match made {
         Ok((certificate, place, lines)) => {
             let (not_before, not_after, _) =
@@ -471,7 +491,7 @@ fn make(
     cx: &Cx<'_>,
     docker: &Docker,
     wanted: &[String],
-    fresh: bool,
+    (fresh, force): (bool, bool),
     record: &Kept,
 ) -> Result<(Certificate, String, Vec<String>), String> {
     let host = cx.host;
@@ -494,7 +514,7 @@ fn make(
         .task("getting the certificate from Let's Encrypt")
         .explain("a record at Cloudflare proves the names are yours; Let's Encrypt waits until its servers see it")
         .expect(Duration::from_secs(60));
-    let renew_days = ((record.not_after - record.renew_at()) / DAY).max(1);
+    let renew_days = (!force).then(|| ((record.not_after - record.renew_at()) / DAY).max(1));
     let obtained = obtain(cx, wanted, fresh, renew_days);
     task.end(obtained.is_ok(), obtained.as_ref().err().map(String::as_str).unwrap_or_default());
     let certificate = obtained?;

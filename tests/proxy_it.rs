@@ -280,7 +280,7 @@ const TRAEFIK: Doors = Doors { http: 8480, https: 8443 };
 /// Two tests write into the first Traefik's directory: one at a time.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 const TRAEFIK_HTTPS: Doors = Doors { http: 8481, https: 8444 };
-const NPM: Doors = Doors { http: 8580, https: 0 };
+const NPM: Doors = Doors { http: 8580, https: 8543 };
 
 /// A router a person wrote into a file of their own.
 fn hand_made(dynamic: &Path, name: &str) {
@@ -555,4 +555,116 @@ fn moi_s_route_replaces_another_s_entry_in_a_real_nginx_proxy_manager_and_keeps_
     let now = npm_api(&token, "GET", "/nginx/proxy-hosts", None);
     assert!(now.as_array().unwrap().iter().all(|e| e["id"] != theirs["id"]), "{now}");
     assert_eq!(npm.remove("over.test").unwrap(), DONE);
+}
+
+// ---- the certificate for the names answered inside the house (ARCHITECTURE.md § The house): what a
+// proxy shows for a name once moi put one in, asked with a client that trusts nothing else
+
+/// A certificate for `name` that only this test trusts, made by openssl: where it is, and its parts.
+fn made_certificate(dir: &Path, name: &str) -> (PathBuf, cestmoi::certificate::Certificate) {
+    std::fs::create_dir_all(dir).unwrap();
+    let (key, file) = (dir.join("key.pem"), dir.join("certificate.pem"));
+    let made = Command::new("openssl")
+        .args(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2"])
+        .args(["-subj", &format!("/CN={name}"), "-addext", &format!("subjectAltName=DNS:{name}")])
+        .arg("-keyout")
+        .arg(&key)
+        .arg("-out")
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "openssl: {}", String::from_utf8_lossy(&made.stderr));
+    let chain = std::fs::read_to_string(&file).unwrap();
+    let (_, not_after, names) = cestmoi::certificate::read(&chain).expect("openssl made a certificate");
+    assert_eq!(names, [name]);
+    let certificate =
+        cestmoi::certificate::Certificate { names, chain, key: std::fs::read_to_string(&key).unwrap(), not_after };
+    (file, certificate)
+}
+
+/// Whether the proxy shows, for the name, a certificate that a client trusting only `root` accepts.
+fn trusted(doors: Doors, name: &str, root: &Path) -> bool {
+    let port = doors.https;
+    Command::new("curl")
+        .args(["-s", "-o", "/dev/null", "--max-time", "10", "--cacert"])
+        .arg(root)
+        .args(["--resolve", &format!("{name}:{port}:127.0.0.1"), &format!("https://{name}:{port}/")])
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[test]
+#[ignore = "needs MOI_IT services (Traefik 3 on ports 8480 and 8443 with its directory under MOI_IT_PROXY_DIR, openssl)"]
+fn a_real_traefik_shows_moi_s_certificate_for_its_name_and_no_longer_once_it_is_removed() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let (host, docker, dynamic) = traefik_at("traefik", TRAEFIK);
+    // a file about TLS that somebody else wrote
+    let theirs = "tls:\n  options:\n    default:\n      minVersion: VersionTLS12\n";
+    std::fs::write(dynamic.join("tls.yml"), theirs).unwrap();
+    let traefik = proxy::open(&host, &docker, Kind::Traefik, None).unwrap();
+    let name = "video.example.com";
+    let (root, certificate) = made_certificate(&common::scratch("proxy-it-traefik-certificate"), name);
+    let route = Route { paths: Paths::All, ..public_name(name) };
+    assert_eq!(traefik.put(&route).unwrap(), DONE);
+    assert!(!trusted(TRAEFIK, name, &root), "Traefik's own certificate is one nobody trusts");
+    let place = traefik.certificate_put(&certificate).unwrap();
+    until("Traefik shows moi's certificate", || trusted(TRAEFIK, name, &root));
+    // the key is for root only, and a renewal goes into the same place
+    let key = host.metadata(&Path::new(DYNAMIC).join("moi-certificate.key")).unwrap();
+    assert_eq!(key.mode & 0o777, 0o600);
+    assert_eq!(traefik.certificate_put(&certificate).unwrap(), place);
+    assert!(trusted(TRAEFIK, name, &root));
+    traefik.certificate_remove(&place).unwrap();
+    until("Traefik shows its own certificate again", || !trusted(TRAEFIK, name, &root));
+    let left: Vec<String> =
+        std::fs::read_dir(&dynamic).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(!left.iter().any(|file| file.starts_with("moi-certificate")), "{left:?}");
+    assert_eq!(std::fs::read_to_string(dynamic.join("tls.yml")).unwrap(), theirs);
+    assert_eq!(traefik.remove(name).unwrap(), DONE);
+}
+
+#[test]
+#[ignore = "needs MOI_IT services (Nginx Proxy Manager 2 on ports 8543 and 8581, MOI_IT_NPM_EMAIL and MOI_IT_NPM_PASSWORD, openssl)"]
+fn a_real_nginx_proxy_manager_shows_moi_s_certificate_and_a_renewed_one_takes_its_place() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let login = Login {
+        email: std::env::var("MOI_IT_NPM_EMAIL").expect("MOI_IT_NPM_EMAIL"),
+        password: std::env::var("MOI_IT_NPM_PASSWORD").expect("MOI_IT_NPM_PASSWORD"),
+    };
+    let root = common::scratch("proxy-it-npm-certificate");
+    let (_, host, docker) = host_with(&root, &["moi-it-npm", WEB], vec![NPM.https]);
+    let npm = proxy::open(&host, &docker, Kind::NginxProxyManager, Some(&login)).unwrap();
+    let token = npm_api("", "POST", "/tokens", Some(&json!({ "identity": login.email, "secret": login.password })));
+    let token = token["token"].as_str().unwrap().to_string();
+    let mine = |token: &str| -> Vec<u64> {
+        let all = npm_api(token, "GET", "/nginx/certificates", None);
+        let moi = |c: &&Value| c["nice_name"].as_str().is_some_and(|name| name.starts_with("moi: "));
+        all.as_array().unwrap().iter().filter(moi).filter_map(|c| c["id"].as_u64()).collect()
+    };
+    let name = "video.example.com";
+    let (trust, certificate) = made_certificate(&root.join("made"), name);
+    let route = Route { paths: Paths::All, ..public_name(name) };
+    // without a certificate for the name there is nothing to serve it with over HTTPS
+    assert!(matches!(npm.put(&route), Err(Error::Missing(_))));
+    let first = npm.certificate_put(&certificate).unwrap();
+    assert_eq!(mine(&token), [first.parse::<u64>().unwrap()]);
+    assert_eq!(npm.put(&route).unwrap(), DONE);
+    until("nginx shows moi's certificate", || trusted(NPM, name, &trust));
+    // a renewed one is a new entry; the route moves to it, and the old one goes
+    let second = npm.certificate_put(&certificate).unwrap();
+    assert_ne!(second, first);
+    assert_eq!(npm.put(&route).unwrap(), DONE);
+    npm.certificate_remove(&first).unwrap();
+    assert_eq!(mine(&token), [second.parse::<u64>().unwrap()]);
+    assert!(trusted(NPM, name, &trust));
+    // while the name is served with it and has no other, it stays, and that is said
+    let refused = npm.certificate_remove(&second).unwrap_err();
+    assert!(refused.to_string().contains(name), "{refused}");
+    assert_eq!(mine(&token).len(), 1);
+    assert_eq!(npm.remove(name).unwrap(), DONE);
+    npm.certificate_remove(&second).unwrap();
+    assert_eq!(mine(&token), Vec::<u64>::new());
+    // one that is not there, and one that is not moi's, are no error and are not touched
+    npm.certificate_remove(&second).unwrap();
 }

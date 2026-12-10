@@ -19,6 +19,7 @@ use crate::routes::Cx;
 
 /// The answers of this group, as flags.
 #[derive(Debug, Clone, Default, clap::Args)]
+#[group(id = "adguard_answers")]
 pub struct Answers {
     /// Do not install AdGuard Home where none runs
     #[arg(long)]

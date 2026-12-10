@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use cestmoi::adguard::{self, Added, Client, Dhcp, Error, Found, Login, Rewrite, Setup, State};
+use cestmoi::adguard::{self, Added, Client, Dhcp, DhcpRange, Error, Found, Login, OtherDhcp, Rewrite, Setup, State};
 use cestmoi::docker::Docker;
 use cestmoi::host::{Host, RealHost};
 use serde_json::Value;
@@ -83,6 +83,37 @@ fn rewrites_answer(client: &Client) {
     assert_eq!(client.ask("nas.home").unwrap().addresses, vec![ip("192.168.7.20")]);
 }
 
+/// One question to a DNS server over TCP, of any type: the answer's code and how many records it holds.
+fn records(server: IpAddr, name: &str, kind: u16) -> (u8, u16) {
+    use std::io::{Read, Write};
+    let mut query = vec![0x4d, 0x4f, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in name.split('.') {
+        query.push(u8::try_from(label.len()).unwrap());
+        query.extend_from_slice(label.as_bytes());
+    }
+    query.extend_from_slice(&[0]);
+    query.extend_from_slice(&kind.to_be_bytes());
+    query.extend_from_slice(&[0, 1]);
+    let mut stream = std::net::TcpStream::connect((server, 53)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut framed = u16::try_from(query.len()).unwrap().to_be_bytes().to_vec();
+    framed.extend(query);
+    stream.write_all(&framed).unwrap();
+    let mut length = [0_u8; 2];
+    stream.read_exact(&mut length).unwrap();
+    let mut answer = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+    stream.read_exact(&mut answer).unwrap();
+    (answer[3] & 0x0f, u16::from_be_bytes([answer[6], answer[7]]))
+}
+
+/// A name the house answers with a rewrite has an address of the house and nothing else: no IPv6
+/// address and no HTTPS record (type 65) from outside that would send a browser or a TV elsewhere.
+fn the_houses_answer_wins(server: IpAddr) {
+    assert_eq!(records(server, "tv.anything.home", 1), (0, 1));
+    assert_eq!(records(server, "tv.anything.home", 28), (0, 0));
+    assert_eq!(records(server, "tv.anything.home", 65), (0, 0));
+}
+
 fn rewrites_go(client: &Client) {
     assert!(client.remove_rewrite("nas.home", ip("192.168.7.20")).unwrap());
     assert!(!client.remove_rewrite("nas.home", ip("192.168.7.20")).unwrap());
@@ -91,6 +122,35 @@ fn rewrites_go(client: &Client) {
     assert!(client.remove_rewrite("*.home", ip("192.168.7.10")).unwrap());
     assert_eq!(client.rewrites().unwrap(), []);
     assert_eq!(client.ask("nas.home").unwrap().addresses, Vec::<IpAddr>::new());
+}
+
+/// The house's look at moi's own AdGuard Home with a login it refuses.
+fn the_wrong_login_is_sent_once(host: &Arc<dyn Host>) {
+    let dir = PathBuf::from(std::env::var("MOI_IT_ADGUARD_DIR").unwrap()).with_extension("moi");
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = format!(
+        "[server]\nname = \"moi-it\"\n\n[state]\ndir = \"{}\"\n\n[adguard]\nusername = \"moi\"\npassword = \"secret:adguard_password\"\n",
+        dir.join("state").display()
+    );
+    std::fs::write(dir.join("moi.toml"), config).unwrap();
+    std::fs::write(dir.join("secrets.toml"), "[secrets]\nadguard_password = \"fake-wrong\"\n").unwrap();
+    std::fs::set_permissions(dir.join("secrets.toml"), std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let paths = cestmoi::config::Paths::new(dir.join("moi.toml"), Some(dir.join("secrets.toml")));
+    let loaded = cestmoi::config::load(host.as_ref(), &paths).unwrap();
+    let state = cestmoi::state::StateDir::new(dir.join("state"));
+    state.ensure(host.as_ref()).unwrap();
+    let db = state.open_db(host.as_ref()).unwrap();
+    let cx = cestmoi::routes::Cx { host, loaded: &loaded, state: &state, db: &db };
+    let docker = Docker::new(host.clone());
+    let mut said = Vec::new();
+    for _ in 0..6 {
+        said.push(cestmoi::house::session(&cx, &docker).map(|_| ()).unwrap_err());
+    }
+    assert!(said[0].contains("moi"), "{said:?}");
+    assert!(said[1..].iter().all(|why| why.starts_with("AdGuard Home refused the login moi has")), "{said:?}");
+    let found = wait_for(host, adguard::CONTAINER, |f| f.state == State::NeedsLogin);
+    Client::sign_in(host, &found, Some(&login())).expect("the address is not locked out");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -160,7 +220,28 @@ fn moi_s_own_adguard_home_is_installed_set_up_and_answers_through_a_restart() {
     assert!(matches!(failed, Error::NeedsLogin { .. }), "{failed}");
 
     rewrites_answer(&client);
+    the_houses_answer_wins(dns_address);
     assert_eq!(client.dhcp().unwrap(), Dhcp { on: false, interface: None, range: None });
+
+    // another DHCP server answers on the bridge of scripts/it-services.sh: AdGuard Home finds it, and
+    // its own is not switched on beside it
+    let interface = std::env::var("MOI_IT_DHCP_INTERFACE").expect("MOI_IT_DHCP_INTERFACE");
+    assert_eq!(client.other_dhcp(&interface), OtherDhcp::Answers);
+    let range = DhcpRange {
+        interface: interface.clone(),
+        gateway: "10.231.0.1".parse().unwrap(),
+        subnet_mask: "255.255.255.0".parse().unwrap(),
+        first: "10.231.0.50".parse().unwrap(),
+        last: "10.231.0.90".parse().unwrap(),
+        lease: Duration::from_secs(3600),
+    };
+    let refused = client.dhcp_on(&range).unwrap_err();
+    assert!(matches!(&refused, Error::OtherDhcpServer { interface: i } if *i == interface), "{refused}");
+    assert_eq!(client.dhcp().unwrap(), Dhcp { on: false, interface: None, range: None });
+
+    // a login that is wrong is sent once and never again by the daemon's looks: six of them, and the
+    // right one still gets in (five wrong ones lock an address out)
+    the_wrong_login_is_sent_once(&host);
 
     // a restart: the rewrites are still there, still answered, and the session still holds
     docker(&["restart", adguard::CONTAINER]);

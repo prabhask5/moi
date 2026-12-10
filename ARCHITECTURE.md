@@ -1268,6 +1268,8 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 <!-- keys:begin -->
 | Table | Keys | Where from | |
 |---|---|---|---|
+| `adguard` | `password` | asked (adguard) | made by moi for one it installs; of one that was there, asked for once, tried and kept as a secret |
+| `adguard` | `username` | asked (adguard) | tried with the password |
 | `audit.placement` | `bulk` | default | names that mean bulk data |
 | `audit.placement` | `hot` | default | names that mean data in constant use |
 | `backup` | `databases` | default | `auto`: every database container |
