@@ -34,7 +34,7 @@ run = "cargo test --all-features"
 covers = ["tests/*.rs"]
 
 # The #[ignore]d tests, against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server, restic,
-# Traefik 3 and Nginx Proxy Manager with a web server behind them, two Homepages and a full YAML
+# Traefik 3 and Nginx Proxy Manager with a web server behind them, three Homepages and a full YAML
 # reader (PyYAML).
 [[stage]]
 name = "integration"

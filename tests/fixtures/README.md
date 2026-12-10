@@ -166,5 +166,6 @@ another address and a card less, and is compared byte for byte.
   without an end, long comments and two cards and groups of one name, cards with only a name beside quoted
   names, a block of text, an empty list and groups three deep.
 
-`expected/homepage-first/` and `expected/homepage-first-drives/` are the first configuration for two servers;
+`expected/homepage-first/` and `expected/homepage-first-drives/` are the first configuration for two servers,
+`expected/homepage-first-shared/` the one moi installs (no port, the shared network, weather for a place);
 `scripts/it-services.sh` starts a real Homepage from the first of them.
