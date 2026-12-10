@@ -59,7 +59,7 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
     let offsite = &config.backup.offsite;
     if !offsite.enabled {
         return Err(Error::Usage(
-            "there is no off-site repository to push the state bundle to: add [backup.offsite] (repository, password) to moi.toml. Until then the state directory itself is the only copy".to_string(),
+            "there is no off-site repository to push the state bundle to: on this server, sudo moi cloudflare r2 --backup makes one in Cloudflare R2 (free up to 10 GB) and sets it up. Until then the state directory itself is the only copy".to_string(),
         ));
     }
     let now = fingerprint(host.as_ref(), state);

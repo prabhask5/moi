@@ -2428,7 +2428,7 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             if config.firewall.manage {
                 let _ = writeln!(
                     out,
-                    "firewall.manage is on in moi.toml, but moi's own rules are not applied next to {}: set it to false",
+                    "firewall.manage is on in moi.toml, but moi's own rules are not applied next to {}: on this server, sudo moi doctor --fix sets it to false",
                     standing.in_charge.name()
                 );
             }
