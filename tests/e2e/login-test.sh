@@ -9,7 +9,8 @@ python3 - <<'PY'
 import os, pty, re, select, signal, sys, time
 pid, fd = pty.fork()
 if pid == 0:
-    os.execvp("moi", ["moi", "init"])
+    # no Uptime Kuma here, as on the old server (tests/e2e/old-server.sh says why)
+    os.execvp("moi", ["moi", "init", "--no-kuma"])
 # `moi init` asks in groups. The screen at login gets a yes, an offer to install something a no, and
 # every other question the answer it proposes.
 seen, handled, deadline, answered, over = b"", 0, time.time() + 300, False, False

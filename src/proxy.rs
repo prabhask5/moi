@@ -295,6 +295,10 @@ impl Route {
             return invalid(format!("{}: an empty list of paths", self.host));
         }
         for path in paths {
+            // the first page alone, which only a list of the paths let through can name
+            if path == "/" && matches!(self.paths, Paths::Only(_)) {
+                continue;
+            }
             let plain = path.bytes().all(|b| b.is_ascii_alphanumeric() || b"/-._~".contains(&b));
             let body = path.strip_prefix('/').map(|p| p.strip_suffix('/').unwrap_or(p));
             let whole =
@@ -309,7 +313,8 @@ impl Route {
     }
 
     /// The paths as alternatives of a regular expression, without their leading and trailing slash
-    /// (`pg|auth/v1|admin\.php`): both proxies match `^/+(…)(/|$)`.
+    /// (`pg|auth/v1|admin\.php`): both proxies match `^/+(…)(/|$)`. `/` itself is the empty
+    /// alternative, which that expression matches for the first page and nothing below it.
     fn alternatives(&self) -> String {
         let (Paths::Refuse(paths) | Paths::Only(paths)) = &self.paths else { return String::new() };
         paths.iter().map(|p| p.trim_matches('/').replace('.', "\\.")).collect::<Vec<_>>().join("|")

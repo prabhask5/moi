@@ -81,7 +81,8 @@ impl KumaMonitor {
             .and_then(|u| u.split("://").nth(1))
             .and_then(|rest| rest.split('/').next())
             .unwrap_or_default();
-        host == "hc-ping.com" || host.contains("healthchecks")
+        // moi's own may ping a Healthchecks the owner hosts under any name
+        host == "hc-ping.com" || host.contains("healthchecks") || self.whose() == Whose::Moi(super::WATCHDOG)
     }
 }
 
@@ -100,6 +101,9 @@ pub struct Inventory {
     pub db: String,
     pub monitors: Vec<KumaMonitor>,
     pub notifications: Vec<(i64, String)>,
+    /// Kuma's type of each notification, by its name (`smtp`, `ntfy`, …), where it could be read.
+    #[serde(skip)]
+    pub kinds: std::collections::BTreeMap<String, String>,
     pub tags: Vec<(i64, String)>,
     pub docker_hosts: Vec<DockerHost>,
 }
@@ -248,9 +252,18 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
             .map(|rows| rows.flatten().collect())
         })
         .unwrap_or_default();
+    // a notification's settings are one JSON text; only its type is read here, never a secret in it
+    let kinds = pairs("SELECT id, config FROM notification ORDER BY id")
+        .into_iter()
+        .filter_map(|(_, config)| {
+            let config: serde_json::Value = serde_json::from_str(&config).ok()?;
+            Some((config["name"].as_str()?.to_string(), config["type"].as_str()?.to_string()))
+        })
+        .collect();
     Some(Inventory {
         db: db.to_string(),
         monitors,
+        kinds,
         notifications: pairs("SELECT id, name FROM notification ORDER BY id"),
         tags: pairs("SELECT id, name FROM tag ORDER BY id"),
         docker_hosts,

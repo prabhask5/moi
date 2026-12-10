@@ -46,6 +46,7 @@ sudo moi init
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
 | `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
+| `moi monitors test` | send a test alert through every place moi's alerts go (the email, the phone), and say which arrived at Uptime Kuma's end and which did not |
 | `moi monitors sync [--dry-run]` | Uptime Kuma: make moi's monitors, put them right in place, pause and delete those whose target is gone; ask about a monitor of yours that is in the way (replace it, with a copy kept, or keep it as yours) |
 | `moi monitors list` / `manual <name>` / `managed <name>` | every monitor and whose it is; take one of moi's over as yours (tag `manual`), or give one back |
 | `moi backup [--dry-run]` · `moi push` · `moi pull` | backups and the state bundle |
@@ -82,6 +83,8 @@ sudo moi status            # what the daemon runs and when
 ```
 
 `moi init` is how moi is set up and how anything is changed later: you never have to edit a file. Run again, it shows what is set, asks only for what is missing, and changes a group of settings only when you name it. It never overwrites a configuration that exists. What it writes is read off the machine: the disks and mounts to check, the apps it knows (Jellyfin, Immich, Nextcloud and some thirty more) at their own port and health address (one that does not answer during `init` is written as a comment that says why), the other containers Traefik routes to and the databases as probes, Traefik's routers as the public sites, the compose projects running now as what starts at boot, a rule that restarts containers sharing another container's network after it, a rule that resets the network card when it hangs, and the firewall chains that hold rules of yours, with the live rules as moi's rules files, rule for rule, so that nothing changes when moi first applies them. Backups are a commented proposal. `moi init --dry-run` prints the file and writes nothing.
+
+**Being told.** `moi init` installs Uptime Kuma where none runs (one that runs is used as it is) and asks how the server should tell you when something is wrong: by email (Resend, Brevo, SMTP2GO, Mailjet, Gmail or any mail server: it fills in the server and says where the key is made), on your phone (a push through [ntfy](https://ntfy.sh), with a QR code to subscribe), both, or not now. Each is tested at once, and it asks whether the test arrived. "Not now" means nobody is told, and `moi`, `moi status` and `moi audit` keep saying so. It then offers a watchdog at [healthchecks.io](https://healthchecks.io) for the day the server or Uptime Kuma itself is down, and a plain status page, with a public name if you want one. `moi monitors test` sends a test again whenever you like.
 
 To rebuild a server elsewhere: `moi pull --repository <URL>` on the new machine, `moi restore --bundle <DIR> --dry-run` to see every step, then without `--dry-run`. It asks before each phase, formats a disk only after you type `FORMAT` and its name, and ends with `moi verify` and the reboot that proves the result.
 

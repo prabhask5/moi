@@ -38,6 +38,8 @@ pub struct Flags {
     pub ending: Option<String>,
     /// The public domain; `none` for no public names.
     pub domain: Option<String>,
+    /// The answers of the group "notifications and Uptime Kuma".
+    pub alerts_flags: super::monitors::Answers,
 }
 
 /// What a group has, and what it lacks.
@@ -136,8 +138,8 @@ pub const GROUPS: &[Group] = &[
         title: "notifications and Uptime Kuma",
         needs: "the checks and backups that get monitors",
         stage: Stage::Configuration,
-        look: Some(monitors_look),
-        ask: Some(monitors_ask),
+        look: Some(super::monitors::look),
+        ask: Some(super::monitors::ask),
     },
     Group {
         key: "adguard",
@@ -283,7 +285,7 @@ impl Session<'_> {
         self.host.read_to_string(&self.paths.config).unwrap_or_default()
     }
 
-    fn state(&self) -> Result<(Loaded, StateDir, crate::state::db::Db), Error> {
+    pub(super) fn state(&self) -> Result<(Loaded, StateDir, crate::state::db::Db), Error> {
         let loaded = self.loaded()?;
         let state = StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir));
         state.ensure(self.host.as_ref())?;
@@ -781,65 +783,6 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         text
     })?;
     s.say(&format!("backups are on: every night to {dir}"));
-    Ok(())
-}
-
-// ----------------------------------------------------------------------------------------- monitors
-
-fn monitors_look(s: &Session<'_>) -> Standing {
-    let mut standing = Standing::default();
-    let Ok(loaded) = s.loaded() else { return standing };
-    let kuma = &loaded.config.monitors.kuma;
-    match (&kuma.url, kuma.enabled) {
-        (Some(url), true) => {
-            match &kuma.username {
-                Some(user) => standing.set.push(format!("Uptime Kuma at {url}, signed in as {user}")),
-                None => {
-                    standing.set.push(format!("Uptime Kuma at {url}"));
-                    standing.missing.push("no Uptime Kuma login: moi cannot make its monitors".to_string());
-                }
-            };
-        }
-        _ if s.found.kuma_url.is_some() => standing.missing.push("Uptime Kuma runs here and is not set up".to_string()),
-        _ => {}
-    }
-    standing
-}
-
-fn monitors_ask(s: &mut Session<'_>) -> Result<(), Error> {
-    let loaded = s.loaded()?;
-    let kuma = &loaded.config.monitors.kuma;
-    let url = match (&kuma.url, &s.found.kuma_url) {
-        (Some(url), _) if kuma.enabled => url.clone(),
-        (_, Some(url)) => {
-            let url = url.clone();
-            match s.yes_no(&format!("Uptime Kuma runs here ({url}). May moi make its monitors there?"), true) {
-                Some(true) => s.set("monitors.kuma", "url", &quoted(&url))?,
-                Some(false) => return Ok(()),
-                None => {
-                    s.leave_open("Uptime Kuma runs here and is not set up: `moi init` at a terminal asks");
-                    return Ok(());
-                }
-            }
-            url
-        }
-        _ => return Ok(()),
-    };
-    if kuma.username.is_some() && kuma.password.is_some() && !s.change {
-        return Ok(());
-    }
-    // a secret has no default: `--yes` and a run without a terminal leave it to `moi monitors sync`
-    if s.flags.yes || s.flags.json {
-        s.leave_open("no Uptime Kuma login: `moi monitors sync` asks for it");
-        return Ok(());
-    }
-    match super::ask_kuma_login(s.host, &url) {
-        Some((username, password)) => {
-            crate::secret::keep_kuma_login(s.host.as_ref(), s.paths, &username, &password)?;
-            s.say("Uptime Kuma login kept: the username in moi.toml, the password in secrets.toml");
-        }
-        None => s.leave_open("no Uptime Kuma login: `moi monitors sync` asks for it"),
-    }
     Ok(())
 }
 

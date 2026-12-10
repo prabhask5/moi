@@ -160,8 +160,12 @@ pub(super) fn listeners(view: &View<'_>) -> Section {
     s.or_nothing("only the usual (sshd, docker-proxy, systemd)")
 }
 
-pub(super) fn monitoring(view: &View<'_>, config: &Config) -> Section {
+pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::monitors::Told>) -> Section {
     let mut s = Section::new("monitoring", "Monitoring integrity");
+    // not a gap in what is kept, and still the first thing to know: a check that fails in silence
+    if let Some(nobody) = told.and_then(crate::monitors::Told::nobody) {
+        s.review(format!("{nobody}: `moi init` asks how this server should tell you"));
+    }
     let kuma = view.json("monitoring/kuma-monitors.json");
     let monitors: Vec<&Value> = kuma["monitors"].as_array().into_iter().flatten().collect();
     let integrations = view.list("monitoring/integrations.json");

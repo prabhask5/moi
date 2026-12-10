@@ -454,8 +454,14 @@ fn a_route_is_held_to_what_can_be_written() {
         "/pg\\x", "/pg$",
     ] {
         bad(&|r| r.paths = Paths::Refuse(vec![path.into()]));
-        bad(&|r| r.paths = Paths::Only(vec!["/ok".into(), path.into()]));
+        // among the only paths let through, `/` is the first page and nothing below it (a status page)
+        if path != "/" {
+            bad(&|r| r.paths = Paths::Only(vec!["/ok".into(), path.into()]));
+        }
     }
+    let mut first_page = good.clone();
+    first_page.paths = Paths::Only(vec!["/".into(), "/assets".into()]);
+    first_page.check().unwrap();
     bad(&|r| r.paths = Paths::Only(Vec::new()));
     for to in [container("", 80), container("-x", 80), container("a b", 80), container("x", 0), To::Host { port: 0 }] {
         bad(&|r| r.to = to.clone());

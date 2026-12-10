@@ -8,6 +8,7 @@
 pub mod edit;
 pub mod groups;
 pub mod keys;
+pub mod monitors;
 pub mod observed;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,6 +77,8 @@ pub struct Found {
     pub kuma_url: Option<String>,
     /// Docker keeps that address (a published port, or one fixed on its network).
     pub kuma_url_stays: bool,
+    /// The container Kuma runs in: where its address does not stay, moi asks Docker for it each time.
+    pub kuma_container: Option<String>,
     pub backup_paths: Vec<String>,
     /// devbox is set up here (`/etc/devbox/devbox.toml`).
     pub devbox: bool,
@@ -282,6 +285,7 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                 container["NetworkSettings"]["Ports"]["3001/tcp"][0]["HostPort"].as_str().filter(|p| !p.is_empty());
             let fixed = address("IPAMConfig", Some("IPv4Address"));
             found.kuma_url_stays = published.is_some() || fixed.is_some();
+            found.kuma_container = Some(name.clone());
             found.kuma_url = published
                 .map(|port| format!("http://127.0.0.1:{port}"))
                 .or_else(|| fixed.or_else(|| address("IPAddress", None)).map(|ip| format!("http://{ip}:3001")));
@@ -481,12 +485,10 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
     }
     if let Some(url) = &found.kuma_url {
         out.push_str("\n# ------------------------------------------------------------------ monitors\n# `moi monitors sync --dry-run` shows the monitors moi would make and the questions it would ask;\n# nothing changes until you sync.\n[monitors.kuma]\n");
-        if found.kuma_url_stays {
-            out.push_str(&format!("url = {url:?}\n"));
-        } else {
-            out.push_str(&format!(
-                "url = {url:?}        # the container's address now: Docker may give it another one\n"
-            ));
+        match found.kuma_container.as_ref().filter(|_| !found.kuma_url_stays) {
+            // an address Docker may change is asked of Docker each time
+            Some(container) => out.push_str(&format!("container = {container:?}        # at {url} now\n")),
+            None => out.push_str(&format!("url = {url:?}\n")),
         }
         if let Some(username) = kuma_login {
             out.push_str(&format!(
