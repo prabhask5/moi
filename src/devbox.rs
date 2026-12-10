@@ -97,6 +97,14 @@ pub fn health_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<ser
     {
         return Some(kept["answer"].clone()).filter(|answer| !answer.is_null());
     }
+    health_asked(host, config, db)
+}
+
+/// The gateway asked now, and its answer kept for [`health_kept`]: the `metrics` job, which must see
+/// the VM fall asleep when it does, asks this way every minute, and the screen written after it reads
+/// what it kept.
+pub fn health_asked(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<serde_json::Value> {
+    let now = crate::host::unix_seconds(host.now());
     let answer = health(host, config);
     let stored = serde_json::json!({ "at": now, "answer": answer });
     db.set_setting(HEALTH_KEPT, &stored.to_string());
@@ -109,9 +117,9 @@ pub fn problems_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<V
     Some(health["problems"].as_array()?.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
 }
 
-/// [`vm`] from the answer [`health_kept`] gives.
-pub fn vm_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<(String, String)> {
-    let health = health_kept(host, config, db)?;
+/// How the VM is (`running` or `stopped`, and its phase), from the gateway asked now ([`health_asked`]).
+pub fn vm_now(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<(String, String)> {
+    let health = health_asked(host, config, db)?;
     Some((health["vm"].as_str()?.to_string(), health["phase"].as_str().unwrap_or("idle").to_string()))
 }
 
