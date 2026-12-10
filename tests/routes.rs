@@ -1212,6 +1212,18 @@ fn route_test_follows_a_name_from_outside_to_its_container_and_says_where_it_sto
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("  ✗ Access     notes.example.com answers without a sign-in (HTTP 200)"), "{out}");
     assert!(out.ends_with("notes.example.com stops at: Access\n"), "{out}");
+    // Cloudflare has no connection to the tunnel: moi looks whether its connector runs, and says what to do
+    let no_tunnel: HttpHandler = Arc::new(|_, _| {
+        b"HTTP/1.1 530 X\r\nCF-RAY: FAKEray-AMS\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+    });
+    s.fixture.set_http_at("notes.example.com:443", no_tunnel);
+    s.fixture.add_command("systemctl is-active --quiet moi-tunnel.service", 3, "");
+    let (code, out) = s.moi(&["route", "test", "notes.example.com"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("moi-tunnel.service does not run. On this server, sudo systemctl start moi-tunnel starts it"),
+        "{out}"
+    );
     // a name on the LAN has two stages
     let (code, out) = s.moi(&["route", "test", "bazarr.home"]);
     assert_eq!(code, 0, "{out}");

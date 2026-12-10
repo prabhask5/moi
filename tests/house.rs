@@ -408,7 +408,7 @@ fn caa_records_that_shut_lets_encrypt_out_are_said_before_it_is_asked() {
     let (code, out) = s.add();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("example.com's CAA records let only ca.example.net make certificates, and not Let's Encrypt. At Cloudflare, under DNS → Records, add: example.com  CAA  0 issue \"letsencrypt.org\""),
+        out.contains("example.com's CAA records let only ca.example.net make certificates, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name example.com, Flags 0, Tag \"Only allow specific hostnames\", CA domain name letsencrypt.org, then Save."),
         "{out}"
     );
     assert_eq!(s.lego_runs(), Vec::<String>::new());

@@ -116,9 +116,26 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
             let answer = asked()?;
             let text = answer.text();
             match answer.status {
-                530 | 1033 => Err("Cloudflare has no connection to the tunnel (error 1033): is moi-tunnel.service running? `moi cloudflare status`".to_string()),
-                502..=504 if !to_access(&answer) && (text.contains("cloudflared") || text.contains("Bad gateway") || text.contains("error code: 502")) => {
-                    Err(format!("the tunnel's connector does not reach the proxy (HTTP {}): is the proxy's HTTPS port up?", answer.status))
+                530 | 1033 => {
+                    let runs = host
+                        .run(&crate::host::Cmd::new("systemctl").args(["is-active", "--quiet", "moi-tunnel.service"]))
+                        .is_ok_and(|done| done.success());
+                    Err(if runs {
+                        "Cloudflare has no connection to the tunnel (error 1033), though moi-tunnel.service runs: on this server, sudo moi cloudflare status says what is wrong at Cloudflare".to_string()
+                    } else {
+                        "Cloudflare has no connection to the tunnel (error 1033): moi-tunnel.service does not run. On this server, sudo systemctl start moi-tunnel starts it; sudo journalctl -u moi-tunnel -b says why it stopped".to_string()
+                    })
+                }
+                502..=504
+                    if !to_access(&answer)
+                        && (text.contains("cloudflared")
+                            || text.contains("Bad gateway")
+                            || text.contains("error code: 502")) =>
+                {
+                    Err(format!(
+                        "the tunnel's connector does not reach the proxy (HTTP {}): is the proxy's HTTPS port up?",
+                        answer.status
+                    ))
                 }
                 _ => Ok("the tunnel carries the request".to_string()),
             }
