@@ -174,6 +174,7 @@ pub(super) fn data(run: &mut Run<'_>) {
         match restic.restore(&snapshot, "/", None) {
             Ok(out) if out.status == 0 => {
                 run.ok("data restored");
+                databases_back(run, &config.state.dir, &config.backup.paths);
                 relabel(run, &config.backup.paths);
             }
             Ok(out) => {
@@ -185,7 +186,8 @@ pub(super) fn data(run: &mut Run<'_>) {
                     said.lines().last().unwrap_or_default().trim(),
                     first.join("\n  ")
                 ));
-                // what did come back still needs the labels of this machine
+                // what did come back still needs its databases and the labels of this machine
+                databases_back(run, &config.state.dir, &config.backup.paths);
                 relabel(run, &config.backup.paths);
             }
             Err(e) => run.warn(&format!("cannot run restic: {e}")),
@@ -197,6 +199,70 @@ pub(super) fn data(run: &mut Run<'_>) {
             run.act(&["mkdir", "-p", path]);
         }
     }
+}
+
+/// A live SQLite database is not uploaded as it lies but as its consistent copy, which the backup
+/// stages under `<state>/staging/sqlite/<its path>` with the owner and mode of the original
+/// (`backup::archive`). The repository brings the copies back there; each goes to its own path, in
+/// place of whatever lies there with its write-ahead files, before any application starts. Only a path
+/// inside the data that came back is written.
+fn databases_back(run: &mut Run<'_>, state: &str, roots: &[String]) {
+    let staged = Path::new(state).join("staging/sqlite");
+    let mut found = Vec::new();
+    collect_files(run.host.as_ref(), &staged, &mut found);
+    let mut back = 0;
+    for copy in &found {
+        let Ok(relative) = copy.strip_prefix(&staged) else { continue };
+        let target = Path::new("/").join(relative);
+        let inside = roots.iter().any(|root| target.starts_with(Path::new(root)));
+        if !inside {
+            continue;
+        }
+        match database_back(run.host.as_ref(), copy, &target) {
+            Ok(()) => back += 1,
+            Err(e) => run.warn(&format!(
+                "{}: its consistent copy from the backup could not be put in place ({e}); it is still in {}",
+                target.display(),
+                copy.display()
+            )),
+        }
+    }
+    if back > 0 {
+        run.ok(&format!(
+            "{back} SQLite database{} put in place from the consistent copies the backup took",
+            if back == 1 { "" } else { "s" }
+        ));
+        let _ = crate::init::remove_tree(run.host.as_ref(), &staged);
+    }
+}
+
+fn collect_files(host: &dyn crate::host::Host, dir: &Path, found: &mut Vec<PathBuf>) {
+    for name in host.read_dir(dir).unwrap_or_default() {
+        let path = dir.join(name);
+        match host.symlink_metadata(&path).map(|m| m.kind) {
+            Ok(crate::host::FileKind::Dir) => collect_files(host, &path, found),
+            Ok(crate::host::FileKind::File) => found.push(path),
+            _ => {}
+        }
+    }
+}
+
+fn database_back(host: &dyn crate::host::Host, copy: &Path, target: &Path) -> std::io::Result<()> {
+    let meta = host.metadata(copy)?;
+    if let Some(parent) = target.parent() {
+        host.create_dir_all(parent, 0o755)?;
+    }
+    // what lies there now, with its write-ahead files, belongs to no backup
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let _ = host.remove_file(Path::new(&format!("{}{suffix}", target.display())));
+    }
+    let mut from = host.open(copy)?;
+    let mut to = host.create(target, meta.mode)?;
+    std::io::copy(&mut from, &mut to)?;
+    drop(to);
+    host.set_mode(target, meta.mode)?;
+    host.set_owner(target, meta.uid, meta.gid)?;
+    host.remove_file(copy)
 }
 
 /// SELinux: restic puts a file's label back as the old server had it, which is right between two

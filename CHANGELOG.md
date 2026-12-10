@@ -86,6 +86,9 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 
 ### Better
 
+- `moi restore` puts every SQLite database back in its place (Uptime Kuma's, Beszel's, any app's that
+  keeps one): the off-site backup held each as its consistent copy beside moi's state, which no
+  restore took back, so a rebuilt server's apps started without their data.
 - `moi restore` sets the screen at login up for the new machine and says again what only the owner
   can do at the router; `moi verify` holds moi's own pieces to what the daemon saw since the boot.
 - The screen folds healthy lines of lesser weight past 35 lines; devbox's gateway is asked once a

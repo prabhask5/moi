@@ -762,3 +762,48 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     let toml = host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(toml.contains("manage = false") && !toml.contains("manage = true"), "{toml}");
 }
+
+/// A live SQLite database goes off-site as its consistent copy, staged with the original's owner and
+/// mode under `/var/lib/moi/staging/sqlite/<its path>`. The restore puts each copy in its original's
+/// place, where stale write-ahead files would spoil it, and keeps nothing outside the data that came back.
+#[test]
+fn sqlite_databases_come_back_to_their_place_from_their_consistent_copies() {
+    let host = new_machine("restore-sqlite");
+    host.add_command(
+        "restic snapshots --tag nightly --json",
+        0,
+        r#"[{"time":"2026-11-25T03:31:00Z","id":"2222bbbb","short_id":"2222"}]"#,
+    );
+    host.add_command("restic restore 2222bbbb --target /", 0, "");
+    host.add_command("mkdir -p /mnt/storage/media", 0, "");
+    host.add_command("mkdir -p /var/lib/incus", 0, "");
+    let staged = "/var/lib/moi/staging/sqlite";
+    let restored = host.clone();
+    host.on_command(
+        "restic restore 2222bbbb --target /",
+        Arc::new(move || {
+            let h: &dyn Host = restored.as_ref();
+            h.create_dir_all(Path::new(&format!("{staged}/opt/services/kuma/data")), 0o700).unwrap();
+            h.write(
+                Path::new(&format!("{staged}/opt/services/kuma/data/kuma.db")),
+                b"SQLite format 3\0monitors",
+                0o640,
+            )
+            .unwrap();
+            h.create_dir_all(Path::new(&format!("{staged}/srv/elsewhere")), 0o700).unwrap();
+            h.write(Path::new(&format!("{staged}/srv/elsewhere/other.db")), b"SQLite format 3\0", 0o600).unwrap();
+        }),
+    );
+    let h: &dyn Host = host.as_ref();
+    h.create_dir_all(Path::new("/opt/services/kuma/data"), 0o755).unwrap();
+    h.write(Path::new("/opt/services/kuma/data/kuma.db-wal"), b"stale", 0o644).unwrap();
+    let (warnings, out) = run(&host, &only(&["data"]));
+    assert_eq!(warnings, 0, "{out}");
+    assert!(out.contains("✓ 1 SQLite database put in place from the consistent copies the backup took"), "{out}");
+    assert_eq!(h.read(Path::new("/opt/services/kuma/data/kuma.db")).unwrap(), b"SQLite format 3\0monitors");
+    assert_eq!(h.metadata(Path::new("/opt/services/kuma/data/kuma.db")).unwrap().mode, 0o640);
+    assert!(!h.exists(Path::new("/opt/services/kuma/data/kuma.db-wal")), "a stale write-ahead file stays");
+    // outside the data that came back nothing is written, and the staging goes
+    assert!(!h.exists(Path::new("/srv/elsewhere/other.db")));
+    assert!(!h.exists(Path::new(staged)));
+}

@@ -147,6 +147,10 @@ pub fn write(
                         .and_then(|()| host.metadata(&staged).map_err(|e| e.to_string()))
                     {
                         Ok(copy) => {
+                            // the off-site copy is this one: it carries the original's owner and mode
+                            // to the restore, which puts it in the original's place
+                            let _ = host.set_owner(&staged, meta.uid, meta.gid);
+                            let _ = host.set_mode(&staged, meta.mode);
                             (source, size) = (staged, copy.size);
                             done.databases.push(path.to_string_lossy().into_owned());
                         }
