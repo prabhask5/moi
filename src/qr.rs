@@ -1,4 +1,4 @@
-//! A QR code for a terminal (ARCHITECTURE.md § Alerts (The phone)): an address to scan with a phone
+//! A QR code for a terminal (ARCHITECTURE.md § Alerts): an address to scan with a phone
 //! instead of typing it.
 //!
 //! Only what moi shows is here: bytes, error correction level L, versions 1 to 9 (up to 230 bytes,

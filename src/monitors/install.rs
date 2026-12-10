@@ -1,5 +1,5 @@
 //! moi's own Uptime Kuma: installed where none runs, as a compose project of one pinned release
-//! (ARCHITECTURE.md § Alerts (Uptime Kuma installed)). A Kuma that is there is used where it is and
+//! (ARCHITECTURE.md § Alerts (Installing Kuma)). A Kuma that is there is used where it is and
 //! never comes through here.
 
 use std::path::Path;

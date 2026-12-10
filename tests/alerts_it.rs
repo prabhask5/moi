@@ -93,11 +93,10 @@ fn against_a_real_kuma(test: &str, url: &str) {
         host.write(&Path::new("/root").join(file), value.as_bytes(), 0o600).unwrap();
     }
 
-    // a fresh Kuma has no user yet (the other integration tests make the same one)
+    // a fresh Kuma has no user yet
     let mut kuma = Kuma::connect(&host, url).unwrap();
-    if kuma.needs_setup().unwrap() {
-        kuma.setup(USER, PASSWORD).unwrap();
-    }
+    assert!(kuma.needs_setup().unwrap(), "a fresh Kuma asks for its first user");
+    kuma.setup(USER, PASSWORD).unwrap();
     drop(kuma);
     // Kuma sends its list of notifications at login, and afterwards only to the session that changed it
     let login = || {
@@ -108,21 +107,14 @@ fn against_a_real_kuma(test: &str, url: &str) {
     let mut kuma = login();
     eprintln!("Uptime Kuma {}", kuma.version);
     // what somebody set up before moi: a notification and a status page
-    if !kuma.notifications().unwrap().iter().any(|n| n.name == "Theirs") {
-        let theirs = json!({ "name": "Theirs", "type": "webhook", "webhookURL": "http://moi-it-mail:8025/", "webhookContentType": "json", "isDefault": false, "applyExisting": false });
-        kuma.save_notification(&theirs, None).unwrap();
-    }
-    if kuma.status_page("theirs").unwrap().is_none() {
-        kuma.add_status_page("Theirs", "theirs").unwrap();
-    }
+    let theirs = json!({ "name": "Theirs", "type": "webhook", "webhookURL": "http://moi-it-mail:8025/", "webhookContentType": "json", "isDefault": false, "applyExisting": false });
+    kuma.save_notification(&theirs, None).unwrap();
+    kuma.add_status_page("Theirs", "theirs").unwrap();
     let theirs = |kuma: &mut Kuma| {
         let notification = kuma.notifications().unwrap().into_iter().find(|n| n.name == "Theirs").unwrap();
         (notification.id, notification.config.clone(), notification.is_default, kuma.status_page("theirs").unwrap())
     };
     let before = theirs(&mut kuma);
-    // a second run of this test on the same Kuma (the stage is tried again after a failure) finds the
-    // first one's page and notifications, which are then somebody's: moi's own get another name
-    let first_time = kuma.status_page(page::SLUG).unwrap().is_none();
     let others = kuma.notifications().unwrap().len();
 
     // ---- email and phone, through the mail server and the ntfy the job started
@@ -149,10 +141,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!(open, Vec::<String>::new(), "{out}");
     let loaded = config::load(host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let chosen = loaded.config.monitors.kuma.notifications.clone();
-    assert!(chosen.len() == 2 && chosen[0].starts_with(alerts::EMAIL) && chosen[1].starts_with(alerts::PHONE), "{out}");
-    if first_time {
-        assert_eq!(chosen, [alerts::EMAIL, alerts::PHONE]);
-    }
+    assert_eq!(chosen, [alerts::EMAIL, alerts::PHONE], "{out}");
 
     // the test email is in the mail server, from and to whom moi said
     let mail = read(&real, &format!("{}/api/v1/search?query=to:{recipient}", var("MOI_IT_MAIL_URL")));
@@ -196,15 +185,13 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!(public["config"]["footerText"], "Run by nobody real.");
     assert_eq!(public["config"]["customCSS"], page::CSS);
     assert_eq!(public["config"]["theme"], "auto");
-    if first_time {
-        let shown: Vec<i64> = public["publicGroupList"][0]["monitorList"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|m| m["id"].as_i64())
-            .collect();
-        assert!(!shown.is_empty() && shown.iter().all(|id| mine.contains(id)), "{public}");
-    }
+    let shown: Vec<i64> = public["publicGroupList"][0]["monitorList"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["id"].as_i64())
+        .collect();
+    assert!(!shown.is_empty() && shown.iter().all(|id| mine.contains(id)), "{public}");
 
     // ---- again, with other words: nothing is made twice, the page is not written to
     let again = Answers { status_title: Some("Another title".to_string()), ..flags };
@@ -218,23 +205,18 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!(alerts::made(&db), made);
     // what was there before moi is exactly as it was
     assert_eq!(theirs(&mut kuma), before);
-
-    // the monitors go again: the other tests of this Kuma start from one without moi's
-    for id in mine {
-        kuma.delete(id).unwrap();
-    }
 }
 
 #[test]
-#[ignore = "needs MOI_IT services (Uptime Kuma 1.23.17 at MOI_IT_KUMA_URL, a mail server and an ntfy on its network)"]
+#[ignore = "needs MOI_IT services (Uptime Kuma 1.23.17 at MOI_IT_ALERTS_KUMA_URL, a mail server and an ntfy on its network)"]
 fn alerts_and_the_status_page_on_a_real_kuma_1() {
-    against_a_real_kuma("alerts-real-kuma1", &var("MOI_IT_KUMA_URL"));
+    against_a_real_kuma("alerts-real-kuma1", &var("MOI_IT_ALERTS_KUMA_URL"));
 }
 
 #[test]
-#[ignore = "needs MOI_IT services (Uptime Kuma 2 at MOI_IT_KUMA2_URL, a mail server and an ntfy on its network)"]
+#[ignore = "needs MOI_IT services (Uptime Kuma 2 at MOI_IT_ALERTS_KUMA2_URL, a mail server and an ntfy on its network)"]
 fn alerts_and_the_status_page_on_a_real_kuma_2() {
-    against_a_real_kuma("alerts-real-kuma2", &var("MOI_IT_KUMA2_URL"));
+    against_a_real_kuma("alerts-real-kuma2", &var("MOI_IT_ALERTS_KUMA2_URL"));
 }
 
 fn docker(args: &[&str]) {
@@ -254,7 +236,7 @@ fn moi_s_own_kuma_is_installed_from_its_compose_file_and_gets_its_first_user() {
     docker(&["compose", "--project-directory", dir.to_str().unwrap(), "up", "-d", "--quiet-pull"]);
     let engine = Docker::new(Arc::clone(&host));
     // found again as the Kuma that is there, and reached by its container's address on the network
-    // (the job's other two are Kumas as well: which one is named first is Docker's to say)
+    // (the job's other four are Kumas as well: which one is named first is Docker's to say)
     assert!(install::existing(&engine).is_some_and(|(_, running)| running));
     let url = install::address(&engine, install::CONTAINER, Some(&network)).expect("an address on the network");
     let inspected = engine.container(install::CONTAINER).unwrap();
