@@ -204,6 +204,9 @@ pub fn find(docker: &Docker) -> Result<Option<Homepage>, String> {
 /// The cards the names of the book want, in name order. `homepage`: the container the cards go
 /// into, which gets no card of itself.
 pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<Want> {
+    // where the proxy reaches the server itself, asked once: what is not a container is asked there
+    let mut server: Option<Option<String>> = None;
+    let mut at_server = || server.get_or_insert_with(|| server_address(cx, docker)).clone();
     let mut wants = Vec::new();
     for entry in book.names.iter().filter(|e| !e.public) {
         if book.no_card.contains(&entry.container) || entry.container == homepage {
@@ -216,10 +219,17 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
             name: entry.name.clone(),
             title: entry.app.clone(),
             icon: app.map(|app| format!("{}.png", app.icon)),
-            monitor: None,
+            // the task is reached on the server's port, and asked there
+            monitor: match &entry.to {
+                proxy::To::Host { port } if entry.task => {
+                    let health = if entry.health.is_empty() { "/" } else { &entry.health };
+                    at_server().map(|address| format!("http://{address}:{port}{health}"))
+                }
+                _ => None,
+            },
         });
     }
-    if let Some(want) = editor(cx, docker, book) {
+    if let Some(want) = editor(cx, book, at_server) {
         wants.push(want);
     }
     wants
@@ -228,7 +238,7 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
 /// The card of devbox's editor: it opens `code.<ending>` while `moi devbox up` keeps that name
 /// (ARCHITECTURE.md § The house), and asks the gateway's own health address, on the network where
 /// the proxy reaches this server: not through Cloudflare, and it never wakes the VM.
-fn editor(cx: &Cx<'_>, docker: &Docker, book: &Book) -> Option<Want> {
+fn editor(cx: &Cx<'_>, book: &Book, at_server: impl FnOnce() -> Option<String>) -> Option<Want> {
     let app = crate::devbox::APP;
     let name = crate::house::kept(cx.db).code?;
     if book.no_card.iter().any(|subject| subject == app) {
@@ -242,13 +252,15 @@ fn editor(cx: &Cx<'_>, docker: &Docker, book: &Book) -> Option<Want> {
             .and_then(port_of)
             .or_else(|| text("routing", "service_url").as_deref().and_then(port_of))
     });
-    let at_server = || {
-        let found = proxy::find(cx.host, docker).into_iter().next()?;
-        let container = docker.container(&found.container).ok()?;
-        proxy::host_network(docker, &container).ok().flatten().map(|(_, address)| address)
-    };
     let monitor = port.and_then(|port| at_server().map(|address| format!("http://{address}:{port}/__devbox/health")));
     Some(Want { container: String::new(), name, title: app.to_string(), icon: Some("vscode.png".to_string()), monitor })
+}
+
+/// The server's address on the network where the proxy reaches it.
+fn server_address(cx: &Cx<'_>, docker: &Docker) -> Option<String> {
+    let found = proxy::find(cx.host, docker).into_iter().next()?;
+    let container = docker.container(&found.container).ok()?;
+    proxy::host_network(docker, &container).ok().flatten().map(|(_, address)| address)
 }
 
 /// What a look at the cards did.

@@ -350,18 +350,19 @@ fn a_swarm_task_and_what_runs_on_the_server_get_a_card_that_asks_the_server_wher
         task: true,
         ..entry("dokploy.1.95aca2b6ec54770bef3e7fc04", "dokploy.home", "Dokploy", 3000)
     };
-    let editor = Entry {
-        to: To::Host { port: 8080 },
-        health: "/__devbox/health".into(),
-        ..entry("", "code.home", cestmoi::devbox::APP, 8080)
-    };
-    run.names(vec![editor, task]);
+    // devbox's editor: the house's name for it, and its gateway on port 8080 of the server
+    let mut house = cestmoi::house::kept(&run.db);
+    house.code = Some("code.home".into());
+    cestmoi::house::keep(&run.db, &house);
+    server.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
+    server.host.write(Path::new("/etc/devbox/devbox.toml"), b"[gateway]\nlisten = \"0.0.0.0:8080\"\n", 0o644).unwrap();
+    run.names(vec![task]);
     let synced = run.keep().unwrap();
     assert_eq!((synced.problem, synced.added.len()), (None, 2));
     let text = file(&server);
     assert!(
         text.ends_with(&format!(
-            "- Services: # {MARK}\n    - devbox:\n        icon: vscode.png\n        href: http://code.home\n        siteMonitor: http://172.20.0.1:8080/__devbox/health\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        siteMonitor: http://172.20.0.1:3000/api/trpc/settings.health\n"
+            "- Services: # {MARK}\n    - Dokploy:\n        icon: dokploy.png\n        href: http://dokploy.home\n        siteMonitor: http://172.20.0.1:3000/api/trpc/settings.health\n    - devbox:\n        icon: vscode.png\n        href: http://code.home\n        siteMonitor: http://172.20.0.1:8080/__devbox/health\n"
         )),
         "{text}"
     );
