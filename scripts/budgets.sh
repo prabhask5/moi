@@ -43,7 +43,37 @@ print(min(run() for _ in range(3)))' "$bin" "$@"
   }
   resources=$(time_check resources); storage=$(time_check storage); checks=$((resources + storage))
   services=$(time_check services)
-  # the daemon, idle: started on the fixture, left alone, then asked what it cost (Linux: /proc)
+  # the daemon, idle: started on the fixture with every feature on (AdGuard Home, Beszel, Homepage, the
+  # tunnel and SSH beside what atlas has), so that every daemon job runs; left alone, then asked what
+  # it cost (Linux: /proc)
+  mkdir -p "$overlay/etc/moi"
+  cp tests/fixtures/hosts/atlas/root/etc/moi/moi.toml tests/fixtures/hosts/atlas/root/etc/moi/secrets.toml "$overlay/etc/moi/"
+  cat >>"$overlay/etc/moi/moi.toml" <<'TOML'
+
+[adguard]
+username = "admin"
+password = "secret:adguard_password"
+
+[beszel]
+enabled = true
+container = "beszel"
+email = "alex@example.com"
+password = "secret:beszel_password"
+
+[homepage]
+enabled = true
+
+[cloudflare]
+domain = "example.com"
+api_token = "secret:cloudflare_api_token"
+
+[ssh]
+enabled = true
+hostname = "ssh.example.com"
+TOML
+  printf 'adguard_password = "FAKE-adguard-password"\nbeszel_password = "FAKE-beszel-password"\ncloudflare_api_token = "FAKE-cloudflare-token"\n' >>"$overlay/etc/moi/secrets.toml"
+  chmod 600 "$overlay/etc/moi/secrets.toml"
+  MOI_ROOT=tests/fixtures/hosts/atlas MOI_ROOT_OVERLAY="$overlay" "$bin" config check >/dev/null
   daemon_rss=— daemon_cpu=—
   if [[ -d /proc/self && -r /proc/self/status ]]; then
     seconds=${MOI_BUDGET_DAEMON_SECONDS:-60}
