@@ -29,14 +29,16 @@ services:
     restart: unless-stopped
     ports: ["80:80", "443:443"]
     networks: [web]
-    volumes: ["./dynamic:/etc/traefik/dynamic"]
+    # :z as an owner on a system with SELinux has it, or Traefik could not read its own files
+    volumes: ["./dynamic:/etc/traefik/dynamic:z"]
     command:
       - --entrypoints.web.address=:80
       - --entrypoints.websecure.address=:443
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
   notes:
-    image: traefik/whoami:v1.10
+    # a page in HTML: moi names a container whose port answers a browser
+    image: nginx:1.27-alpine
     container_name: notes
     restart: unless-stopped
     networks: [web]
@@ -103,7 +105,8 @@ for _ in $(seq 60); do
   sleep 5
 done
 test "$(ask_dns notes.home "$address")" = "$address"
-curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep -q Hostname
+ls -lZ /opt/services/owner/dynamic
+curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep -q 'Welcome to nginx'
 # the server itself still asks public DNS servers, and port 53 is AdGuard Home's
 grep -q 'DNS=9.9.9.9 1.1.1.1' /etc/systemd/resolved.conf.d/moi.conf
 # Uptime Kuma: moi's monitors, both alerts sent through, the status page

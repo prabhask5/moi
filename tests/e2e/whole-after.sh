@@ -23,7 +23,7 @@ for _ in $(seq 60); do
   sleep 5
 done
 test "$(ask_dns notes.home "$address")" = "$address"
-curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep -q Hostname
+curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep -q 'Welcome to nginx'
 # Cloudflare: what the old server made is used again, never made a second time
 python3 - /root/cf-state-old.json <<'PY'
 import json, sys, urllib.request

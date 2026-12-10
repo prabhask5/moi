@@ -53,7 +53,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     [dry-run] restore /etc/nsswitch.conf (1 files)
     [dry-run] restore /etc/pam.d (6 files)
     [dry-run] restore /etc/profile (1 files)
-    [dry-run] restore /etc/profile.d (1 files)
+    [dry-run] restore /etc/profile.d/locale.sh (1 files)
     [dry-run] restore /etc/protocols (1 files)
     [dry-run] restore /etc/request-key.conf (1 files)
     [dry-run] restore /etc/securetty (1 files)
