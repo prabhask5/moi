@@ -517,7 +517,7 @@ pub(super) fn moi(doc: &mut Doc<'_>) {
         doc.line(format!("- **Firewall**: moi owns the chains {} (rules in `{}` and `{}`) and applies them at boot; Docker owns the rest.", c.firewall.chains.join(", "), c.firewall.rules_v4, c.firewall.rules_v6));
     }
     if c.monitors.kuma.enabled {
-        doc.line(format!("- **Monitors**: Uptime Kuma at {}. moi adopts existing monitors by name and push token and never recreates them.", c.monitors.kuma.url.clone().unwrap_or_default()));
+        doc.line(format!("- **Monitors**: Uptime Kuma at {}. moi adopts existing monitors by name and push token and never recreates them.", c.monitors.kuma.place()));
     }
 }
 

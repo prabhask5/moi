@@ -234,7 +234,7 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
     if config.monitors.kuma.enabled {
         out.push_str(&format!(
             "[ ] Uptime Kuma login          {} (Kuma's own data comes back with the backup)\n",
-            config.monitors.kuma.url.clone().unwrap_or_default()
+            config.monitors.kuma.place()
         ));
     }
     for path in &config.data.fungible {

@@ -384,7 +384,8 @@ impl State {
                 let slug = args[0].as_str().unwrap_or_default().to_string();
                 let two = self.version.starts_with('2');
                 // 2.x refuses a page whose analytics type is anything but null or one it knows
-                if !self.pages.contains_key(&slug) {
+                let known = self.pages.contains_key(&slug);
+                if !known {
                     json!({ "ok": false, "msg": "No slug?" })
                 } else if two && !args[1].get("analyticsType").is_some_and(Value::is_null) {
                     json!({ "ok": false, "msg": "Invalid analytics type" })

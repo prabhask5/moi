@@ -293,8 +293,8 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         match s.yes_no(&format!("Uptime Kuma runs here ({url}). May moi make its monitors there?"), true) {
             Some(true) => {
                 // an address Docker does not keep is looked up each time, by the container
-                match install::existing(&docker).filter(|_| !s.found.kuma_url_stays) {
-                    Some((container, _)) => s.set("monitors.kuma", "container", &quoted(&container))?,
+                match s.found.kuma_container.clone().filter(|_| !s.found.kuma_url_stays) {
+                    Some(container) => s.set("monitors.kuma", "container", &quoted(&container))?,
                     None => s.set("monitors.kuma", "url", &quoted(&url))?,
                 }
                 return Ok(true);

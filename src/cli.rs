@@ -770,6 +770,10 @@ impl Command {
             }
             Command::Context { action: Some(_) } => ("Working on the share link", None),
             Command::Check(_) => ("Running health checks", None),
+            Command::Monitors(MonitorsCommand::Test) => (
+                "Sending a test alert",
+                Some("Uptime Kuma sends one through every place moi's alerts go, and waits for each to be taken"),
+            ),
             Command::Monitors(_) => (
                 "Syncing Uptime Kuma monitors",
                 Some("Talking to Uptime Kuma: adopting the monitors that exist and creating the ones that are missing"),

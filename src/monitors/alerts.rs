@@ -87,7 +87,7 @@ pub const PROVIDERS: [Provider; 5] = [
         port: 465,
         user: User::Asked("API key (the first of the two)"),
         password: "secret key",
-        made_at: "https://app.mailjet.com/account/apikeys",
+        made_at: "https://app.mailjet.com/account/relay (SMTP and SEND API settings)",
         first: "validate the sender's address or domain under Sender domains & addresses",
         plans: "https://www.mailjet.com/pricing/",
     },

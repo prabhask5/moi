@@ -1456,6 +1456,15 @@ pub struct Kuma {
 }
 
 impl Kuma {
+    /// Where Kuma is, in words: its address, or the container it is asked in.
+    pub fn place(&self) -> String {
+        match (&self.url, &self.container) {
+            (Some(url), _) => url.clone(),
+            (None, Some(container)) => format!("the container {container}"),
+            (None, None) => String::new(),
+        }
+    }
+
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
         if enabled && !t.has("url") && !t.has("container") {
