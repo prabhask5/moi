@@ -1314,3 +1314,122 @@ fn nginx_proxy_manager_s_login_is_asked_once_tried_and_stored_as_a_secret() {
     assert_eq!(s.fixture.asked().len(), asked);
     assert!(logins.lock().unwrap().iter().all(|user| user == "moi@example.com"));
 }
+
+// ------------------------------------------------------------------------------------------------ Homepage's cards
+
+const SERVICES: &str = "/opt/services/homepage/config/services.yaml";
+
+impl Server {
+    /// The owner said yes to Homepage.
+    fn with_homepage(&self) {
+        let config = self.read("/etc/moi/moi.toml");
+        self.write("/etc/moi/moi.toml", &format!("{config}\n[homepage]\nenabled = true\n"), 0o644);
+    }
+
+    /// The daemon's look at the cards, which follows its look at the names.
+    fn cards(&self) -> cestmoi::homepage::cards::Synced {
+        let loaded = self.loaded();
+        let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+        let db = self.db();
+        let cx = routes::Cx { host: &self.host, loaded: &loaded, state: &state, db: &db };
+        cestmoi::homepage::cards::keep(&cx, &Docker::new(self.host.clone())).expect("Homepage is on")
+    }
+}
+
+#[test]
+fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
+    let s = Server::open("routes-homepage-cards");
+    s.with_homepage();
+    let owners = s.read(SERVICES);
+    let kept = s.keep();
+    let synced = s.cards();
+    assert_eq!(synced.problem, None);
+    // one for every name moi keeps, but not for Homepage itself; what the owner wrote stands as it stood
+    let home = s.book().names.iter().filter(|e| !e.public).count();
+    assert_eq!((synced.cards, synced.added.len(), kept.names), (home - 1, home - 1, home), "{synced:?}");
+    let text = s.read(SERVICES);
+    assert!(text.starts_with(&owners), "{text}");
+    assert!(
+        text.contains(
+            "    - Sonarr:\n        icon: sonarr.png\n        href: http://sonarr.home\n        container: sonarr\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("container: homepage\n"), "{text}");
+    // Supabase's gateway carries Supabase's name, and its card
+    assert!(text.contains("    - Supabase:\n        icon: supabase.png\n        href: http://supabase.home\n        container: supabase-envoy\n"), "{text}");
+
+    // show on Homepage: no
+    let (code, out) = s.moi(&["route", "edit", "sonarr", "--homepage", "no"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("sonarr.home is not shown on Homepage: moi keeps no card for it\n"), "{out}");
+    assert!(out.contains("Homepage cards: removed sonarr.home\n"), "{out}");
+    assert!(!s.read(SERVICES).contains("sonarr"));
+    // the name itself stays, and the card does not come back
+    assert!(s.file().contains("Host(`sonarr.home`)"));
+    s.keep();
+    assert_eq!(s.cards().summary(), None);
+    // and yes again
+    let (_, out) = s.moi(&["route", "edit", "sonarr.home", "--homepage", "yes"]);
+    assert!(out.contains("Homepage cards: added sonarr.home\n"), "{out}");
+    assert!(s.read(SERVICES).contains("container: sonarr\n"));
+
+    // a name that is switched off loses its card with it, at once
+    let (_, out) = s.moi(&["route", "edit", "radarr", "--off"]);
+    assert!(out.contains("Homepage cards: removed radarr.home\n"), "{out}");
+    // a renamed one keeps its card, where it is, with the new address
+    let (_, out) = s.moi(&["route", "edit", "bazarr", "--name", "subtitles"]);
+    assert!(out.contains("Homepage cards: gave its name's address to subtitles.home\n"), "{out}");
+    assert!(s.read(SERVICES).contains(
+        "    - Bazarr:\n        icon: bazarr.png\n        href: http://subtitles.home\n        container: bazarr\n"
+    ));
+}
+
+#[test]
+fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_the_name() {
+    let s = Server::open("routes-homepage-devbox");
+    s.with_homepage();
+    s.keep();
+    s.cards();
+    let before = s.read(SERVICES);
+    // devbox is set up here, its gateway on port 8080 of the server
+    s.write("/etc/devbox/devbox.toml", "[gateway]\nlisten = \"0.0.0.0:8080\"\n", 0o644);
+    let with = |s: &Server, f: &dyn Fn(&routes::Cx<'_>, &Docker)| {
+        let loaded = s.loaded();
+        let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+        let db = s.db();
+        let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
+        f(&cx, &Docker::new(s.host.clone()));
+    };
+    // what `moi devbox up` does: the house's name for the editor, then the look at the cards
+    with(&s, &|cx, docker| {
+        cestmoi::house::code_put(cx, docker, "code.example.com").unwrap();
+    });
+    assert_eq!(s.cards().added, ["code.home"]);
+    let text = s.read(SERVICES);
+    let card = text.split("    - devbox:\n").nth(1).expect("the editor's card");
+    let lines: Vec<&str> = card.lines().map(str::trim).collect();
+    assert_eq!(lines[..2], ["icon: vscode.png", "href: http://code.home"], "{card}");
+    // asked where the gateway listens on this server: not through Cloudflare, and never the VM
+    let monitor = lines[2].strip_prefix("siteMonitor: http://").expect("a site to ask");
+    assert!(monitor.ends_with(":8080/__devbox/health") && !monitor.contains("example.com"), "{monitor}");
+    assert!(!card.contains("container:"), "{card}");
+    // the daemon's looks keep it, and write nothing more
+    s.keep();
+    assert_eq!(s.cards().summary(), None);
+
+    // show on Homepage: no, for the editor too, by its name or its first part
+    let (_, out) = s.moi(&["route", "edit", "code.home", "--homepage", "no"]);
+    assert!(out.contains("Homepage cards: removed code.home\n"), "{out}");
+    s.keep();
+    assert_eq!(s.cards().summary(), None, "and it does not come back");
+    let (_, out) = s.moi(&["route", "edit", "code", "--homepage", "yes"]);
+    assert!(out.contains("Homepage cards: added code.home\n"), "{out}");
+
+    // what `moi devbox down` does: the name goes, and the card with it; nothing else changed
+    with(&s, &|cx, docker| {
+        cestmoi::house::code_remove(cx, docker);
+    });
+    assert_eq!(s.cards().removed, ["code.home"]);
+    assert_eq!(s.read(SERVICES), before);
+}

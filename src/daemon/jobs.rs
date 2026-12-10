@@ -103,11 +103,30 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             for line in &kept.problems {
                 log.error(&format!("routes: {line}"), &job);
             }
-            Ok(match (&kept.stopped, kept.problems.is_empty()) {
+            if let Some(line) = &kept.homepage {
+                log.info(&format!("routes: {line}"), &job);
+            }
+            // the cards in Homepage follow the names this look left
+            let cards = crate::homepage::cards::keep(&cx, &docker);
+            let said = cards.as_ref().and_then(crate::homepage::cards::Synced::summary);
+            let cards_failed = cards.as_ref().is_some_and(|synced| synced.problem.is_some());
+            if let Some(line) = &said {
+                if cards_failed {
+                    log.error(&format!("routes: {line}"), &job);
+                } else {
+                    log.info(&format!("routes: {line}"), &job);
+                }
+            }
+            let with_cards = |summary: String| match &said {
+                Some(line) => format!("{summary}; {line}"),
+                None => summary,
+            };
+            Ok(match (&kept.stopped, kept.problems.is_empty() && !cards_failed) {
                 // a server without a proxy has no names, and that is no failure
-                (Some(why), _) => ("ok".to_string(), format!("no names: {why}")),
-                (None, true) => ("ok".to_string(), kept.summary()),
-                (None, false) => ("failed".to_string(), kept.summary()),
+                (Some(why), true) => ("ok".to_string(), with_cards(format!("no names: {why}"))),
+                (Some(why), false) => ("failed".to_string(), with_cards(format!("no names: {why}"))),
+                (None, true) => ("ok".to_string(), with_cards(kept.summary())),
+                (None, false) => ("failed".to_string(), with_cards(kept.summary())),
             })
         }
         Work::House(paths) => {

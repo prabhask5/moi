@@ -39,6 +39,8 @@ pub struct Seen {
     pub connect: Option<String>,
     /// The path that says whether what answers is well, where the table knows one.
     pub health: Option<&'static str>,
+    /// A swarm service's task: its name changes with every update.
+    pub task: bool,
 }
 
 fn name_of(container: &Value) -> String {
@@ -182,6 +184,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             quiet: false,
             connect: None,
             health: None,
+            task: !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty(),
         };
         let no = |mut one: Seen, quiet: bool, why: String| {
             one.quiet = quiet;
@@ -260,7 +263,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         }
         // nothing published and on a network of its own only: its author hid it
         let shared = proxy.and_then(|p| docker.shared_network(p, home).ok().flatten());
-        let swarm = !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty();
+        let swarm = one.task;
         let hidden = proxy.is_some() && shared.is_none() && !publishes_anything(home) && !swarm;
         if hidden && !book.on.contains(&container) {
             let known = one.app.is_some();
@@ -403,6 +406,8 @@ pub struct Kept {
     pub names: usize,
     /// Why nothing could be done at all.
     pub stopped: Option<String>,
+    /// The names moi's own Homepage answers to, when this look changed them (§ Homepage cards).
+    pub homepage: Option<String>,
 }
 
 impl Kept {
@@ -489,6 +494,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             keyword: None,
             over: false,
             problem: None,
+            task: one.task,
             home: None,
         };
         wanted.push(name.clone());
@@ -581,6 +587,11 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     }
     book.looked = now;
     book.save(cx.db);
+    // moi's own Homepage answers to the names it has now, and to no other
+    match crate::homepage::install::allow(host.as_ref(), &crate::homepage::install::names(&book)) {
+        Ok(said) => kept.homepage = said,
+        Err(why) => kept.problems.push(format!("Homepage: {why}")),
+    }
     kept
 }
 
@@ -643,4 +654,31 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
     }
     book.save(cx.db);
     Ok((container, said))
+}
+
+/// The owner's word about a name's card in Homepage (ARCHITECTURE.md § Homepage cards): `show`
+/// false, the card goes at the next look at the cards and none comes back; true, moi keeps one
+/// again. `name` is the name, its first part or the container; devbox's editor is `code.<ending>`.
+pub fn card(cx: &Cx<'_>, name: &str, show: bool) -> Result<String, String> {
+    let mut book = Book::load(cx.db);
+    let first = |full: &str| full == name || full.split('.').next() == Some(name);
+    let (subject, name) = match book.names.iter().filter(|e| !e.public).find(|e| first(&e.name) || e.container == name)
+    {
+        Some(entry) => (entry.container.clone(), entry.name.clone()),
+        None => match crate::house::kept(cx.db).code.filter(|code| first(code) || name == crate::devbox::APP) {
+            Some(code) => (crate::devbox::APP.to_string(), code),
+            None => return Err(format!("no app has the name {name} at home (`moi route list` shows them)")),
+        },
+    };
+    book.no_card.retain(|s| *s != subject);
+    if !show {
+        book.no_card.push(subject);
+        book.no_card.sort();
+    }
+    book.save(cx.db);
+    Ok(if show {
+        format!("{name} is shown on Homepage: moi keeps a card for it")
+    } else {
+        format!("{name} is not shown on Homepage: moi keeps no card for it")
+    })
 }

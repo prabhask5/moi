@@ -1,11 +1,13 @@
 //! Homepage (gethomepage.dev), the dashboard: finding one that runs, reading the cards of its
 //! `services.yaml`, adding one, removing one, giving one another address, and the files of a new install.
 //!
-//! Spec: ARCHITECTURE.md § Homepage. A building block: no command, configuration key or daemon job
-//! uses it yet. Whose card it is, and whether to ask the owner, is the caller's; this module reports
-//! what stands in the file and changes the lines of one card.
+//! Spec: ARCHITECTURE.md § Homepage. This file and [`services`] are the building block: they report
+//! what stands in the file and change the lines of one card. Whose card it is, is [`cards`]'s
+//! (§ Homepage cards): the daemon's look that keeps moi's cards, and `moi init`'s group.
 
+pub mod cards;
 pub mod first;
+pub mod install;
 pub mod services;
 
 use std::io;
@@ -15,7 +17,7 @@ use serde_json::Value;
 
 use crate::docker::{Docker, DockerError};
 use crate::host::Host;
-pub use first::{DOCKER_SERVER, Drive, First, GROUP, first};
+pub use first::{CONTAINER, DIR, DOCKER_SERVER, Drive, First, GROUP, Weather, first};
 pub use services::{Card, Group, MARK, Refused, Services};
 
 /// The file of the cards, in Homepage's configuration directory.
@@ -50,6 +52,8 @@ pub enum Error {
     Moved { path: PathBuf, name: String, line: usize },
     #[error("the configuration of the Homepage in container {0} is not in a directory of this server")]
     NotOnHost(String),
+    #[error("{} was changed while moi looked at it: nothing was written, and the next look reads it again", path.display())]
+    Changed { path: PathBuf },
     #[error("{}: {source}", path.display())]
     Io { path: PathBuf, source: io::Error },
 }
@@ -72,6 +76,15 @@ pub fn find(docker: &Docker) -> Result<Vec<Homepage>, DockerError> {
         found.push(Homepage { container: name, config: config_of(&container) });
     }
     Ok(found)
+}
+
+/// A container of a Homepage image that is there and does not run: its name. One that is there is
+/// used where it is, also when it is stopped, and never installed a second time.
+pub fn existing(docker: &Docker) -> Option<String> {
+    docker.containers_inspect().ok()?.into_iter().find_map(|c| {
+        (is_homepage(&c) && c["State"]["Running"] != true)
+            .then(|| c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string())
+    })
 }
 
 fn is_homepage(container: &Value) -> bool {
@@ -128,6 +141,42 @@ impl Homepage {
         let path = self.path()?;
         let text = host.read_to_string(&path).map_err(|source| Error::Io { path: path.clone(), source })?;
         services::parse(&text).map_err(|reason| Error::Refused { path, reason })
+    }
+
+    /// The text of `services.yaml` as it stands.
+    pub fn text(&self, host: &dyn Host) -> Result<String, Error> {
+        let path = self.path()?;
+        host.read_to_string(&path).map_err(|source| Error::Io { path, source })
+    }
+
+    /// Put `new` in the place of `old`, in the way of writing that this container sees: several
+    /// changes worked out on the text in one write. Refused when the file no longer holds `old`,
+    /// because the owner may edit it at any moment.
+    pub fn replace(&self, host: &dyn Host, old: &str, new: &str) -> Result<(), Error> {
+        self.change(host, |services, path| {
+            if services.text() != old {
+                return Err(Error::Changed { path: path.to_path_buf() });
+            }
+            // what moi writes must read as well as what it found
+            services::parse(new).map_err(|reason| Error::Refused { path: path.to_path_buf(), reason })?;
+            Ok(new.to_string())
+        })
+    }
+
+    /// The name of the Docker server in this Homepage's `docker.yaml` that a card with a
+    /// `container` names: the one that is this machine's socket (directly or through a proxy), which
+    /// is the only one where there is one. `None`: no `docker.yaml` moi can read, or no server in it.
+    pub fn docker_server(&self, host: &dyn Host) -> Option<String> {
+        let Config::Directory(dir) = &self.config else { return None };
+        let text = host.read_to_string(&dir.join("docker.yaml")).ok()?;
+        let servers = crate::yaml::parse(&text);
+        let servers = servers.as_object()?;
+        // a server with a socket is this machine's; else the first, which is the only one for most
+        servers
+            .iter()
+            .find(|(_, server)| server["socket"].as_str().is_some())
+            .or_else(|| servers.iter().next())
+            .map(|(name, _)| name.clone())
     }
 
     /// Read, change, write: the way of writing that this container sees (see [`Config`]).

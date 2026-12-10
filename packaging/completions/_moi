@@ -56,6 +56,9 @@ _arguments "${_arguments_options[@]}" : \
 '--status-description=[The line under the status page'\''s title]:TEXT:_default' \
 '--status-footer=[The line at the bottom of the status page]:TEXT:_default' \
 '--status-name=[Give the status page this public name, open to anyone (a route of moi'\''s; \`none\`\: no public name)]:NAME:_default' \
+'--homepage-weather=[The place for the weather on a new Homepage\: a town'\''s name, or \`name,latitude,longitude\`; \`none\`\: no weather]:PLACE:_default' \
+'--homepage-cards=[With --no-homepage\: what becomes of the cards moi wrote \[default\: remove\]]:WHAT:(remove keep)' \
+'--homepage-install=[With --no-homepage\: what becomes of a Homepage moi installed \[default\: keep\]]:WHAT:(remove keep)' \
 '--adguard-user=[The user moi makes in a new AdGuard Home, or signs in as at one that is there \[default\: admin\]]:NAME:_default' \
 '--adguard-password-file=[A file that holds the password of an AdGuard Home that is there and nothing else]:FILE:_files' \
 '--adguard-devices=[How the devices in the house come to use AdGuard Home\: the router hands out this server as DNS server, AdGuard Home hands out addresses itself (dhcp), or not now (none)]:HOW:(router dhcp none)' \
@@ -70,6 +73,8 @@ _arguments "${_arguments_options[@]}" : \
 '--no-watchdog[No watchdog]' \
 '(--no-status-page)--status-page[Make the status page without asking]' \
 '--no-status-page[No status page]' \
+'(--no-homepage)--homepage[Keep a card in Homepage for every app with a name at home; installs Homepage where none runs]' \
+'--no-homepage[No Homepage\: moi installs none, adds no card and touches none that is there]' \
 '--no-adguard[Do not install AdGuard Home where none runs]' \
 '--free-port-53[Let moi switch off systemd-resolved'\''s listener on port 53 when AdGuard Home cannot have the port]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -1150,6 +1155,7 @@ anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
 '--only=[The only paths this name lets through]:PATHS:_default' \
 '--keyword=[A word the answer at the health path must hold]:WORD:_default' \
 '--at-home=[How a public name is reached at home\: direct (AdGuard Home answers it with this server'\''s own address, with a certificate from Let'\''s Encrypt) or through cloudflare like from anywhere else]:HOW:(direct cloudflare)' \
+'--homepage=[Show on Homepage\: whether moi keeps a card for this name at home (\`no\`\: its card goes and none comes back)]:yes|no:(yes no)' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--yes[Ask nothing\: what no flag says is the default. Never answers whether something of another'\''s is replaced]' \

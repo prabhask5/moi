@@ -1,0 +1,21 @@
+# Written by moi for a new Homepage. From here on it is yours to edit.
+- datetime:
+    text_size: xl
+    format:
+      timeStyle: short
+- search:
+    provider: duckduckgo
+    target: _blank
+- resources:
+    cpu: true
+    memory: true
+    uptime: true
+- resources:
+    disk:
+      - /
+- openmeteo:
+    label: "Springfield"
+    latitude: 39.80
+    longitude: -89.64
+    units: metric
+    cache: 15

@@ -5,9 +5,9 @@
     - ACME "Mini" 5:
         icon: /icons/server.svg
         description: Server
-    - Backup 4 TB:
+    - Backup:
         icon: /icons/drive.svg
-        description: "/mnt/backup"
+        description: "3.6 TB, /mnt/backup"
     - "media: films":
         icon: /icons/drive.svg
         description: "/mnt/with space"

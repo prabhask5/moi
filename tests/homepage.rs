@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cestmoi::docker::Docker;
-use cestmoi::homepage::{self, Card, Config, Drive, Error, First, Group, Homepage, MARK, Refused, services};
+use cestmoi::homepage::{self, Card, Config, Drive, Error, First, Group, Homepage, MARK, Refused, Weather, services};
 use cestmoi::host::{FixtureHost, Host, RealHost};
 use serde_json::json;
 
@@ -661,6 +661,7 @@ const SMALL: &str = "- Apps:\n    - Wiki:\n        href: http://wiki.example.com
 
 #[test]
 fn in_a_mounted_directory_the_file_is_replaced_whole_and_a_mounted_file_stays_the_same_file() {
+    use std::io::{Read, Seek, SeekFrom};
     let root = common::scratch("homepage-write");
     std::fs::create_dir_all(root.join("dir")).unwrap();
     for file in ["dir/services.yaml", "single.yaml"] {
@@ -668,30 +669,53 @@ fn in_a_mounted_directory_the_file_is_replaced_whole_and_a_mounted_file_stays_th
         std::fs::set_permissions(root.join(file), std::os::unix::fs::PermissionsExt::from_mode(0o640)).unwrap();
     }
     let host = RealHost::with_root(&root);
-    let inode = |file: &str| host.metadata(Path::new(file)).unwrap().inode;
-    let (dir_before, single_before) = (inode("/dir/services.yaml"), inode("/single.yaml"));
+    // What a container that was given the file holds: the file itself, not its name. Opened before the
+    // change and read after it, it says whether the change went into that file or into a new one of
+    // the same name. (Inode numbers do not say it: one that was set free is given out again.)
+    let held = |file: &str| std::fs::File::open(root.join(file)).unwrap();
+    let reads = |file: &mut std::fs::File| {
+        let mut text = String::new();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_string(&mut text).unwrap();
+        text
+    };
 
     let directory = Homepage { container: "a".into(), config: Config::Directory("/dir".into()) };
     let single = Homepage { container: "b".into(), config: Config::File("/single.yaml".into()) };
-    for (homepage, file) in [(&directory, "/dir/services.yaml"), (&single, "/single.yaml")] {
+    for (homepage, file, replaced) in [(&directory, "dir/services.yaml", true), (&single, "single.yaml", false)] {
+        let path = Path::new("/").join(file);
+        let mut before = held(file);
         let new = Card { name: "Grafana".into(), site_monitor: Some("http://grafana:3000/".into()), ..Card::default() };
         homepage.add(&host, "Apps", &new).unwrap();
-        let grown = host.read_to_string(Path::new(file)).unwrap();
+        let grown = host.read_to_string(&path).unwrap();
         assert_eq!(grown, format!("{SMALL}    - Grafana:\n        siteMonitor: http://grafana:3000/\n"));
+        if replaced {
+            assert_eq!(
+                reads(&mut before),
+                SMALL,
+                "{file}: the old file is whole and as it was; a new one has its name"
+            );
+        } else {
+            assert_eq!(reads(&mut before), grown, "{file}: the file the container holds is the one that changed");
+        }
         let read = homepage.read(&host).unwrap();
         let there = &read.groups()[0].cards[1];
         assert_eq!((there.name.as_str(), there.line), ("Grafana", 7));
+        let mut grown_file = held(file);
         homepage.set_address(&host, there, "https://grafana.example.com/").unwrap();
         let read = homepage.read(&host).unwrap();
         assert_eq!(read.groups()[0].cards[1].address.as_deref(), Some("https://grafana.example.com/"));
         // shorter again: nothing of the longer text is left behind it
         homepage.remove(&host, &read.groups()[0].cards[1]).unwrap();
-        assert_eq!(host.read_to_string(Path::new(file)).unwrap(), SMALL);
-        assert_eq!(host.metadata(Path::new(file)).unwrap().mode, 0o640, "{file}: its mode");
+        assert_eq!(host.read_to_string(&path).unwrap(), SMALL);
+        if replaced {
+            assert_eq!(reads(&mut grown_file), grown, "{file}: every change is a new file");
+        } else {
+            assert_eq!(reads(&mut before), SMALL, "{file}: still the file the container holds");
+        }
+        assert_eq!(host.metadata(&path).unwrap().mode, 0o640, "{file}: its mode");
         assert_eq!(std::fs::read_dir(root.join("dir")).unwrap().count(), 1, "nothing is left beside the file");
     }
-    assert_ne!(inode("/dir/services.yaml"), dir_before, "a new file took the place of the old one");
-    assert_eq!(inode("/single.yaml"), single_before, "the file the container holds");
 }
 
 #[test]
@@ -732,10 +756,13 @@ fn first_for_the_test_server() -> First {
         server: "myserver".to_string(),
         model: "Example Model 7".to_string(),
         drives: Vec::new(),
-        hosts: vec!["localhost:3005".to_string()],
-        listen: "127.0.0.1:3005".to_string(),
+        // its name at home, and the published port the integration stage asks it on
+        hosts: vec!["homepage.home".to_string(), "localhost:3005".to_string()],
+        listen: Some("127.0.0.1:3005".to_string()),
+        network: None,
         search: "duckduckgo".to_string(),
         swarm: false,
+        weather: None,
     }
 }
 
@@ -770,7 +797,7 @@ fn the_first_configuration_holds_nothing_but_what_the_caller_gave() {
     );
     assert!(!compose.contains("latest"));
     assert_eq!(compose.matches("com.centurylinklabs.watchtower.enable: \"false\"").count(), 2);
-    assert!(compose.contains("HOMEPAGE_ALLOWED_HOSTS: \"localhost:3005\""));
+    assert!(compose.contains("HOMEPAGE_ALLOWED_HOSTS: \"homepage.home,localhost:3005\""));
     assert!(compose.contains("POST: 0") && !compose.contains("SERVICES: 1"));
     // Docker's socket goes to the proxy, and to nothing else
     let (homepage_part, proxy_part) = compose.split_once("  docker-proxy:\n").unwrap();
@@ -795,13 +822,15 @@ fn the_first_configuration_with_drives_a_swarm_and_names_that_need_quotes() {
         server: "box: the #1".to_string(),
         model: "ACME \"Mini\" 5".to_string(),
         drives: vec![
-            Drive { name: "Backup 4 TB".to_string(), mount: "/mnt/backup".into() },
-            Drive { name: "media: films".to_string(), mount: "/mnt/with space".into() },
+            Drive { name: "Backup".to_string(), mount: "/mnt/backup".into(), size: "3.6 TB".to_string() },
+            Drive { name: "media: films".to_string(), mount: "/mnt/with space".into(), size: String::new() },
         ],
         hosts: vec!["home.example.com".to_string(), "192.0.2.7:8080".to_string()],
-        listen: "8080".to_string(),
+        listen: Some("8080".to_string()),
+        network: None,
         search: "brave".to_string(),
         swarm: true,
+        weather: None,
     };
     let files = assert_first("homepage-first-drives", &from);
     let file = |name: &str| files.iter().find(|(path, _)| *path == name).unwrap().1.clone();
@@ -809,9 +838,45 @@ fn the_first_configuration_with_drives_a_swarm_and_names_that_need_quotes() {
     let server = &services.groups()[1];
     assert_eq!(server.name, "box: the #1");
     let names: Vec<&str> = server.cards.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, ["ACME \"Mini\" 5", "Backup 4 TB", "media: films"]);
+    assert_eq!(names, ["ACME \"Mini\" 5", "Backup", "media: films"]);
+    // a drive's size is what the caller read off the disk, and is left out where it is not known
+    let text = file("config/services.yaml");
+    assert!(
+        text.contains("description: \"3.6 TB, /mnt/backup\"\n") && text.contains("description: \"/mnt/with space\"\n")
+    );
     assert!(file("compose.yaml").contains("      - \"/mnt/with space:/mnt/with space:ro\"\n"));
     assert!(file("compose.yaml").contains("      SERVICES: 1\n      TASKS: 1\n      POST: 0\n"));
     assert!(file("config/docker.yaml").ends_with("docker:\n  host: docker-proxy\n  port: 2375\n  swarm: true\n"));
     assert!(file("config/widgets.yaml").ends_with("      - /\n      - \"/mnt/backup\"\n      - \"/mnt/with space\"\n"));
+}
+
+#[test]
+fn the_first_configuration_moi_installs_is_on_the_shared_network_with_no_port_and_weather_only_for_a_place() {
+    let from = First {
+        hosts: vec!["homepage.home".to_string()],
+        listen: None,
+        network: Some("web".to_string()),
+        weather: Some(Weather {
+            place: "Springfield".to_string(),
+            latitude: "39.80".to_string(),
+            longitude: "-89.64".to_string(),
+        }),
+        ..first_for_the_test_server()
+    };
+    let files = assert_first("homepage-first-shared", &from);
+    let file = |name: &str| files.iter().find(|(path, _)| *path == name).unwrap().1.clone();
+    let compose = file("compose.yaml");
+    assert!(!compose.contains("ports:"), "nothing is published: the proxy reaches it by name");
+    assert!(compose.contains("      - shared\n      - docker\n") && !compose.contains("- default"));
+    assert!(
+        compose
+            .ends_with("networks:\n  docker:\n    internal: true\n  shared:\n    name: \"web\"\n    external: true\n")
+    );
+    assert!(compose.contains("moi.made: \"homepage\"") && compose.contains("moi.made: \"homepage-docker-proxy\""));
+    assert!(file("config/widgets.yaml").ends_with(
+        "- openmeteo:\n    label: \"Springfield\"\n    latitude: 39.80\n    longitude: -89.64\n    units: metric\n    cache: 15\n"
+    ));
+    // without a place there is no weather, and the page asks no weather service
+    let without = homepage::first(&First { weather: None, ..from });
+    assert!(without.iter().all(|(_, text)| !text.contains("openmeteo") && !text.contains("latitude")));
 }

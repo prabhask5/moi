@@ -1,4 +1,6 @@
-# Written by moi for a new Homepage. From here on it is yours to edit.
+# Written by moi for a new Homepage. From here on it is yours to edit, but for one line:
+# moi keeps HOMEPAGE_ALLOWED_HOSTS to the names it gives this Homepage (homepage.<ending> at home,
+# and a public name that `moi route add` made) and restarts Homepage when they change.
 name: homepage
 services:
   homepage:
@@ -21,6 +23,7 @@ services:
       - "/mnt/backup:/mnt/backup:ro"
       - "/mnt/with space:/mnt/with space:ro"
     labels:
+      moi.made: "homepage"
       com.centurylinklabs.watchtower.enable: "false"
   docker-proxy:
     image: ghcr.io/tecnativa/docker-socket-proxy:v0.4.2
@@ -36,6 +39,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     labels:
+      moi.made: "homepage-docker-proxy"
       com.centurylinklabs.watchtower.enable: "false"
 networks:
   docker:

@@ -1,0 +1,4 @@
+# Written by moi for a new Homepage. From here on it is yours to edit.
+docker:
+  host: docker-proxy
+  port: 2375
