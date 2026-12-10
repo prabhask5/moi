@@ -412,3 +412,31 @@ fn on_another_system_the_machine_is_held_to_what_came_back_and_not_to_the_old_sy
     assert!(here.units.iter().any(|unit| unit == "traefik-homelab.service"), "{:?}", here.units);
     assert!(here.timers.len() < all.timers.len(), "{:?}", here.timers);
 }
+
+#[test]
+fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
+    let s = Server::healthy("verify-pieces");
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✓ moi's own pieces: not looked at yet since this boot"), "{out}");
+    let service = |name: &str, state, says: &str| cestmoi::screen::Service {
+        name: name.into(),
+        state,
+        says: says.into(),
+        at: None,
+    };
+    let facts = cestmoi::screen::Facts {
+        pid: Some(4242),
+        services: vec![
+            service("dns", cestmoi::screen::State::Good, "AdGuard Home answers"),
+            service("tunnel", cestmoi::screen::State::Bad, "the connector is not connected"),
+        ],
+        ..Default::default()
+    };
+    s.host.create_dir_all(Path::new("/run/moi"), 0o755).unwrap();
+    let text = serde_json::to_string(&facts).unwrap();
+    s.host.write(Path::new(cestmoi::screen::FACTS), text.as_bytes(), 0o644).unwrap();
+    let (code, out) = s.moi(&["verify"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("✗ tunnel: the connector is not connected\n"), "{out}");
+    assert!(!out.contains("dns: AdGuard Home answers"), "a piece that works is counted, not listed: {out}");
+}

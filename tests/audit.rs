@@ -578,3 +578,18 @@ fn moi_s_own_monitors_are_not_said_to_have_no_pusher() {
         );
     }
 }
+
+#[test]
+fn an_app_moi_installed_is_backed_up_as_its_compose_stack_even_outside_backup_paths() {
+    let s = server("audit-pieces");
+    let file = Path::new(cestmoi::house::DIR).join("compose.yaml");
+    s.host.create_dir_all(file.parent().unwrap(), 0o755).unwrap();
+    s.host.write(&file, cestmoi::adguard::compose().as_bytes(), 0o644).unwrap();
+    s.config(|text| text.replace("paths = [\"/opt/services\", ", "paths = ["));
+    let a = s.audit();
+    assert!(
+        has(&a, "pieces", Level::Ok, "AdGuard Home: `/opt/services/adguard` is in the backup (compose stack adguard)"),
+        "{:#?}",
+        texts(&a, "pieces", Level::Gap)
+    );
+}

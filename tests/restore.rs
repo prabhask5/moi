@@ -672,3 +672,38 @@ fn another_release_of_the_same_distribution_is_another_system_and_the_same_one_i
         "{out}"
     );
 }
+
+#[test]
+fn the_screen_at_login_comes_back_set_up_for_this_machine() {
+    let host = new_machine("restore-login");
+    let files = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files");
+    let put = |path: &Path, text: &str, mode: u32| {
+        host.create_dir_all(path.parent().unwrap(), 0o755).unwrap();
+        host.write(path, text.as_bytes(), mode).unwrap();
+    };
+    // the old server showed it, and wrote down a file of its own system that this one does not have
+    put(
+        &files.join("etc/profile.d/moi.sh"),
+        "# Written by `moi init`, removed by `moi uninstall`: moi's screen at login.\n# off /etc/update-motd.d/10-help-text 755\n",
+        0o644,
+    );
+    put(Path::new("/usr/local/bin/moi"), "#!moi\n", 0o755);
+    put(Path::new("/etc/update-motd.d/00-header"), "#!/bin/sh\n", 0o755);
+    for command in ["systemctl daemon-reload", "systemctl enable --now moi.service"] {
+        host.add_command(command, 0, "");
+    }
+    let (_, out) = run(&host, &only(&["config", "moi"]));
+    assert!(out.contains("moi's screen shows at login, as on the old server"), "{out}");
+    let script = host.read_to_string(Path::new("/etc/profile.d/moi.sh")).unwrap();
+    assert!(script.contains("# off /etc/update-motd.d/00-header 755\n"), "{script}");
+    assert!(!script.contains("10-help-text"), "the old server's record is not this machine's: {script}");
+    assert_eq!(host.metadata(Path::new("/etc/update-motd.d/00-header")).unwrap().mode, 0o644);
+
+    // a server that did not show it: nothing at login changes
+    let host = new_machine("restore-no-login");
+    host.add_command("systemctl daemon-reload", 0, "");
+    host.add_command("systemctl enable --now moi.service", 0, "");
+    let (_, out) = run(&host, &only(&["config", "moi"]));
+    assert!(!out.contains("at login"), "{out}");
+    assert!(!host.exists(Path::new("/etc/profile.d/moi.sh")));
+}

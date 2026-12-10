@@ -624,7 +624,31 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
             }
         }
     }
+    items.extend(pieces(h));
     Ok(items)
+}
+
+/// moi's own pieces (the names, AdGuard Home's DNS, the tunnel, Beszel, devbox, …) as the daemon last
+/// looked at them, from what it wrote for the screen: verify asks none of them again (ARCHITECTURE.md
+/// § The whole, proven (Verify and audit)). `/run` is empty after a boot, so what is there was looked at
+/// since this one.
+fn pieces(host: &dyn Host) -> Vec<Item> {
+    let Some(facts) = crate::screen::read(host).filter(|facts| facts.pid.is_some()) else {
+        return vec![good(
+            "moi's own pieces: not looked at yet since this boot (the daemon looks within minutes of starting; the verification after the reboot holds them)",
+        )];
+    };
+    let failing: Vec<Item> = facts
+        .services
+        .iter()
+        .filter(|service| service.state == crate::screen::State::Bad)
+        .map(|service| bad(format!("{}: {}", service.name, service.says), "`moi` shows it with the command that helps"))
+        .collect();
+    if failing.is_empty() {
+        vec![good(format!("moi's own pieces: all {} as they should be", facts.services.len()))]
+    } else {
+        failing
+    }
 }
 
 /// The checklist as text.

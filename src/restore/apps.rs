@@ -1012,6 +1012,50 @@ pub(super) fn moi(run: &mut Run<'_>) {
             Err(e) => run.warn(&format!("the service was not installed: {e}")),
         }
     }
+    login(run);
+}
+
+/// The screen at login, where the old server showed it: set up for this machine, which turns off this
+/// system's own text and writes down what it turned off, so that `moi uninstall` puts back this
+/// machine's (the old server's record named the old system's files).
+fn login(run: &mut Run<'_>) {
+    if !run.host.exists(&run.files.join("etc/profile.d/moi.sh")) {
+        return;
+    }
+    if run.dry() {
+        run.say("    [dry-run] show moi's screen at login, as the old server did, in place of this system's own text");
+        return;
+    }
+    let done = crate::init::binary(run.host.as_ref())
+        .and_then(|binary| crate::screen::login::install(run.host.as_ref(), binary));
+    match done {
+        Ok(()) => run.ok("moi's screen shows at login, as on the old server"),
+        Err(e) => run.warn(&format!("moi's screen at login was not set up: {e} (`moi init` asks again)")),
+    }
+}
+
+/// What only the owner can do, at the router, for this machine (ARCHITECTURE.md § The whole, proven
+/// (Restore)): said again at every rebuild, because the router still knows the old server's address.
+fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
+    let Some(address) = crate::lan::look(run.host.as_ref()).map(|lan| lan.address) else { return };
+    match crate::house::kept(db).devices.as_deref() {
+        Some("router") => run.say(&format!(
+            "  On your router: the DNS server it hands out must now be {address}, this machine, and no second one (devices take it when they next join the network)."
+        )),
+        Some("dhcp") => run.say(&format!(
+            "  AdGuard Home hands out the addresses in the house again, with its settings from the old server: check on its page (http://{address}) that its gateway and range fit this network; the router's own DHCP stays off."
+        )),
+        _ => {}
+    }
+    let router = crate::devbox::router::kept(db);
+    if router.made.is_some() {
+        run.info("the router's port for devbox is mapped again over UPnP by the daemon, to this machine");
+    } else if router.agreed == Some(false) {
+        run.say(&format!(
+            "  On your router: the forwarding of TCP port {} for devbox must now lead to {address}, this machine (the devbox phase said which port).",
+            crate::devbox::router::EXTERNAL
+        ));
+    }
 }
 
 /// The restored configuration of this machine, once the moi phase has put it in place.
@@ -1203,6 +1247,7 @@ pub(super) fn verify(run: &mut Run<'_>) {
         run.info("held to on this other system: containers, the ports Docker and sshd listened on, your own units, timers and cron jobs; the old system's own services are not owed here");
     }
     let _ = expect.save(run.host.as_ref(), &state);
+    router_steps(run, &db);
     match super::verify::verify(run.host, &config, &state, &db) {
         Ok(items) => {
             for line in super::verify::render(&items).lines() {
