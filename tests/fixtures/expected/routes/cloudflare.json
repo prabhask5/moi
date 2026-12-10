@@ -231,6 +231,7 @@
       "type": "self_hosted"
     }
   ],
+  "buckets": [],
   "policies": [
     {
       "decision": "allow",
