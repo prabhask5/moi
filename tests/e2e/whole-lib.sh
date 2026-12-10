@@ -80,3 +80,14 @@ owners() {
   sha256sum /opt/services/owner/compose.yaml
   cloudflare_state | python3 -c 'import json, sys; print(sorted((r["name"], r["content"]) for r in json.load(sys.stdin)["result"]["records"] if r["name"] == "www.moi-e2e.test"))'
 }
+
+# `moi verify`, where one line can only fail: the fake Cloudflare has no edge, so moi's tunnel connector
+# never connects (ARCHITECTURE.md § The whole, not verified). Every other line must pass.
+verify_but_the_edge() {
+  if moi verify | tee /root/verify.txt; then return 0; fi
+  moi cloudflare status || true
+  if grep '^✗' /root/verify.txt | grep -qv '^✗ Cloudflare: connector moi-tunnel.service (.*): no edge connections'; then
+    echo "moi verify failed on more than the tunnel's connector" >&2
+    return 1
+  fi
+}

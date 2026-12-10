@@ -80,7 +80,8 @@ for again in 1 2; do
   init_everything "$latest"
   cat "$latest" >> /root/init.txt
 done
-if grep -q 'does not answer yet' "$latest"; then
+# an app that was slow to answer says why in its log, even where a later run went on
+if grep -q 'does not answer yet' /root/init.txt; then
   for container in uptime-kuma moi-adguard homepage beszel; do
     echo "== docker logs $container"; docker logs --tail 40 "$container" 2>&1 || true
   done
@@ -167,4 +168,4 @@ moi snapshot
 moi backup
 moi push
 sleep 20
-moi verify
+verify_but_the_edge

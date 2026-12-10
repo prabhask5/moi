@@ -822,3 +822,25 @@ fn a_kuma_that_does_not_answer_has_refused_nothing_and_no_new_login_is_asked_for
     let secrets = server.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
     assert!(secrets.contains("FAKE-kuma-pw"), "the login moi has is kept");
 }
+
+/// moi's own Kuma that did not answer in time (a slow first start): the next `moi init` starts it again
+/// and waits for it, and never takes it for somebody else's.
+#[test]
+fn moi_s_own_kuma_that_was_slow_to_start_is_waited_for_again_by_the_next_init() {
+    let (server, kuma) = without_kuma("alerts-install-slow");
+    let busy: cestmoi::host::HttpHandler =
+        Arc::new(|_, _| b"HTTP/1.1 502 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec());
+    server.fixture.set_http(busy);
+    let (_, open) = run(&server, Answers::default(), true, false);
+    assert!(open.iter().any(|line| line.contains("Uptime Kuma was started and does not answer yet")), "{open:?}");
+    assert_eq!(config(&server).monitors.kuma.container, None);
+    // it answers now
+    kuma.serve(&server.fixture);
+    let (out, open) = run(&server, Answers::default(), true, false);
+    assert!(out.contains("moi's Uptime Kuma in /opt/services/uptime-kuma did not answer the last time"), "{out}");
+    assert!(!out.contains("moi installs no second one"), "{out}");
+    assert!(!open.iter().any(|line| line.contains("Uptime Kuma")), "{open:?}");
+    assert_eq!(config(&server).monitors.kuma.container.as_deref(), Some("uptime-kuma"));
+    assert_eq!(server.fixture.commands_run().iter().filter(|c| *c == UP).count(), 2);
+    assert_eq!(kuma.state().users.len(), 1);
+}
