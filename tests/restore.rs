@@ -466,7 +466,7 @@ fn the_firewall_is_never_applied_on_yes_alone() {
     // `--yes` is on; nobody types the confirmation
     let host = over_ssh("restore-firewall-unasked");
     let (_, out) = run(&host, &only(&["firewall"]));
-    assert!(out.contains("not applied: `moi firewall apply` when you are ready"), "{out}");
+    assert!(out.contains("not applied: on this server, sudo moi firewall apply when you are ready"), "{out}");
     assert!(firewall_commands(&host).is_empty(), "{:?}", firewall_commands(&host));
     assert_eq!(host.asked().len(), 1);
 }
@@ -725,4 +725,40 @@ fn without_a_bundle_named_restore_takes_the_newest_one_pulled() {
     let _ = cli::execute(&cli::parse(&["restore", "--dry-run", "--only", "preflight"]).unwrap(), dynamic, &mut out);
     let out = String::from_utf8(out).unwrap();
     assert!(out.starts_with("the newest bundle on this machine: /var/lib/moi/restore/20261202T080000Z\n"), "{out}");
+}
+
+/// Where firewalld is in charge on the new machine, the ports the old server's rules let in are
+/// opened in it after a typed yes (never on `--yes` alone), and moi.toml says moi manages no rules.
+#[test]
+fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
+    let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cases/firewalld");
+    let added = |host: &FixtureHost| {
+        host.commands_run().into_iter().filter(|c| c.starts_with("firewall-cmd") && c.contains("--add-port")).count()
+    };
+    // nobody types yes: nothing opened, each command written out
+    let host = same_machine("restore-firewall-theirs-unasked", Some(&case));
+    let (_, out) = run(&host, &only(&["firewall"]));
+    assert!(out.contains("not opened. To open one later, on this server: sudo moi firewall open 22/tcp"), "{out}");
+    assert_eq!(added(&host), 0);
+
+    let host = same_machine("restore-firewall-theirs", Some(&case));
+    for change in ["--permanent --zone=public --add-", "--zone=public --add-"] {
+        host.add_command(&format!("firewall-cmd {change}..."), 0, "success\n");
+    }
+    // not let in yet, for good or at once
+    host.add_command("firewall-cmd --permanent --zone=public --query-port=22/tcp", 1, "");
+    host.add_command("firewall-cmd --zone=public --query-port=22/tcp", 1, "");
+    host.answer("yes");
+    let (_, out) = run(&host, &only(&["firewall"]));
+    assert_eq!(
+        host.asked(),
+        [
+            "  The old server let these ports in: 22/tcp. firewalld is in charge here. Open them in it now? Type  yes  to open them: "
+        ]
+    );
+    assert!(added(&host) == 2, "for good and at once: {:?}", host.commands_run());
+    assert!(out.contains("✓ firewalld: "), "{out}");
+    assert!(out.contains("firewall.manage = false in /etc/moi/moi.toml"), "{out}");
+    let toml = host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(toml.contains("manage = false") && !toml.contains("manage = true"), "{toml}");
 }

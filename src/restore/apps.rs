@@ -1068,6 +1068,72 @@ fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
 }
 
 /// The restored configuration of this machine, once the moi phase has put it in place.
+/// The ports the old server's own rules let in, opened in the firewall in charge here once the owner
+/// says so (never by `--yes`: no port is opened that nobody asked for), as `moi firewall open` would;
+/// without an answer each one's command, written out.
+fn open_in_charge(
+    run: &mut Run<'_>,
+    loaded: &crate::config::Loaded,
+    charge: crate::firewall::ports::Charge,
+    let_in: &[String],
+) {
+    use crate::firewall::ports::Port;
+    if let_in.is_empty() {
+        return;
+    }
+    let commands = || let_in.iter().map(|port| format!("sudo moi firewall open {port}")).collect::<Vec<_>>().join("; ");
+    if run.dry() {
+        run.say(&format!(
+            "    [dry-run] asks whether to open in {} the ports the old server let in: {}",
+            charge.name(),
+            let_in.join(", ")
+        ));
+        return;
+    }
+    let answer = run.prompt(&format!(
+        "The old server let these ports in: {}. {} is in charge here. Open them in it now? Type  yes  to open them:",
+        let_in.join(", "),
+        charge.name()
+    ));
+    if answer != "yes" {
+        run.warn(&format!("not opened. To open one later, on this server: {}", commands()));
+        return;
+    }
+    let state = StateDir::new(loaded.config.state.dir.clone());
+    let door = match crate::firewall::ports::ports(run.host, &loaded.config, &state, true) {
+        Ok(door) => door,
+        Err(e) => {
+            run.warn(&format!("{e}: nothing was opened"));
+            return;
+        }
+    };
+    for text in let_in {
+        let (port, from) = text.split_once(" --from ").map_or((text.as_str(), None), |(p, f)| (p, Some(f.to_string())));
+        let Some(mut wanted) = Port::parse(port) else { continue };
+        wanted.from = from;
+        match door.allow("owner", &wanted) {
+            Ok(change) => run.ok(&format!("{}: {}", door.name(), change.summary)),
+            Err(e) => run.warn(&format!("{text} was not opened ({e}): on this server, sudo moi firewall open {text}")),
+        }
+    }
+    crate::firewall::ports::record(run.host, &loaded.config, &state);
+}
+
+/// `manage = false` in `[firewall]` of the restored moi.toml: another firewall is in charge here,
+/// and moi's own rules are not applied next to it. moi's own setting, so moi writes it.
+fn manage_off(run: &mut Run<'_>) {
+    let path = Path::new("/etc/moi/moi.toml");
+    if run.dry() {
+        run.say("    [dry-run] sets firewall.manage = false in /etc/moi/moi.toml");
+        return;
+    }
+    match crate::firewall::ports::manage_off(run.host.as_ref(), path) {
+        Ok(true) => run.ok("firewall.manage = false in /etc/moi/moi.toml: the firewall in charge keeps the rules"),
+        Ok(false) => {}
+        Err(e) => run.warn(&e),
+    }
+}
+
 fn restored_config(run: &Run<'_>) -> Option<crate::config::Loaded> {
     // a dry run has put nothing in place: it reads what would be
     if run.dry() {
@@ -1147,13 +1213,8 @@ pub(super) fn firewall(run: &mut Run<'_>) {
                 }
             }
             let_in.dedup();
-            if !let_in.is_empty() {
-                run.warn(&format!(
-                    "the old server's rules let these ports in, and {} decides here: open the ones this server still needs with `moi firewall open <port>` ({}). Then set firewall.manage = false in moi.toml",
-                    charge.name(),
-                    let_in.join(", ")
-                ));
-            }
+            open_in_charge(run, &loaded, charge, &let_in);
+            manage_off(run);
         }
         return;
     }
@@ -1168,7 +1229,7 @@ pub(super) fn firewall(run: &mut Run<'_>) {
     }
     // never taken by --yes: a wrong rule on a machine reached over the network locks its owner out
     if run.prompt("Type  yes  to apply the firewall now (the rules in place are saved first; over SSH they come back unless you confirm):") != "yes" {
-        run.info("not applied: `moi firewall apply` when you are ready");
+        run.info("not applied: on this server, sudo moi firewall apply when you are ready");
         return;
     }
     let state = StateDir::new(loaded.config.state.dir.clone());

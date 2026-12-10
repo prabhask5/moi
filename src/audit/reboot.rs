@@ -211,7 +211,7 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
         }
         if config.firewall.manage {
             s.gap(format!(
-                "firewall.manage is on in moi.toml, but {} is in charge here and moi's own rules are not applied next to it: set it to false (and open what this server needs with `moi firewall open <port>`)",
+                "firewall.manage is on in moi.toml, but {} is in charge here and moi's own rules are not applied next to it: on this server, sudo moi doctor --fix sets it to false (and sudo moi firewall status shows what moi opened in that firewall)",
                 in_charge.split([' ', ',']).next().unwrap_or_default()
             ));
         }

@@ -341,3 +341,35 @@ pub fn record(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Standi
 pub fn standing(db: &crate::state::db::Db) -> Option<Standing> {
     serde_json::from_str(&db.setting(STANDING)?).ok()
 }
+
+/// `manage = false` in `[firewall]` of `path`, the rest of the file as it was: for a server where
+/// another firewall is in charge and moi's own rules are not applied (a rebuild, `moi doctor --fix`).
+/// `Ok(false)` when it was not on.
+pub fn manage_off(host: &dyn Host, path: &std::path::Path) -> Result<bool, String> {
+    let text = host.read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut section = String::new();
+    let mut changed = false;
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                section = trimmed.to_string();
+            } else if section == "[firewall]"
+                && trimmed.split('=').next().is_some_and(|k| k.trim() == "manage")
+                && trimmed.split('=').nth(1).is_some_and(|v| v.split('#').next().unwrap_or_default().trim() == "true")
+            {
+                changed = true;
+                return "manage = false".to_string();
+            }
+            line.to_string()
+        })
+        .collect();
+    if !changed {
+        return Ok(false);
+    }
+    let mode = host.metadata(path).map_or(0o644, |m| m.mode & 0o777);
+    host.write(path, (lines.join("\n") + "\n").as_bytes(), mode)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(true)
+}

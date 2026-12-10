@@ -398,3 +398,20 @@ fn the_record_the_context_file_the_audit_and_the_screen_say_which_firewall_is_in
     let asked = host.commands_run()[before..].iter().any(|c| c.starts_with("firewall-cmd"));
     assert!(!asked, "the screen asked firewalld: {:?}", &host.commands_run()[before..]);
 }
+
+/// Where another firewall is in charge, `manage` in moi.toml only misleads: `moi doctor --fix` turns it
+/// off and changes nothing else in the file, and the audit no longer says it.
+#[test]
+fn doctor_fix_turns_manage_off_where_another_firewall_is_in_charge() {
+    let host = machine_of("ports-doctor-manage-off", "atlas", &["firewalld"], false);
+    let before = host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(before.contains("manage = true"), "{before}");
+    let (_, said) = moi(&host, &["doctor", "--fix"]);
+    assert!(said.contains("firewall.manage = false in /etc/moi/moi.toml: firewalld is in charge here"), "{said}");
+    let after = host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert_eq!(after, before.replacen("manage = true", "manage = false", 1));
+    let (_, audit) = moi(&host, &["audit"]);
+    assert!(!audit.contains("firewall.manage is on in moi.toml"), "{audit}");
+    // run again, nothing more to do
+    assert!(!moi(&host, &["doctor", "--fix"]).1.contains("firewall.manage = false"));
+}

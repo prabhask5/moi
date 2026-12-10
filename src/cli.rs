@@ -2273,7 +2273,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
-        let fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths.secrets, &findings, config.is_some(), out);
+        let fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
@@ -2287,12 +2287,40 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
 /// SELinux refused moi (or cloudflared, or devbox's gateway) lately. Whether anything changed.
 fn fix_what_loses_nothing(
     host: &dyn Host,
-    secrets: &Path,
+    paths: &crate::config::Paths,
     findings: &[crate::system::parts::Finding],
-    configured: bool,
+    config: Option<&crate::config::Config>,
     out: &mut dyn Write,
 ) -> bool {
+    let secrets = paths.secrets.as_path();
+    let configured = config.is_some();
     let mut changed = false;
+    // moi's own rules are not applied where another firewall is in charge: the setting that says
+    // otherwise only misleads, and turning it off loses nothing
+    if let Some(config) = config.filter(|c| c.firewall.manage)
+        && crate::firewall::ports::in_charge(host, Some(config)).theirs()
+    {
+        match crate::firewall::ports::manage_off(host, &paths.config) {
+            Ok(true) => {
+                let _ = writeln!(
+                    out,
+                    "
+firewall.manage = false in {}: {} is in charge here and keeps the rules.",
+                    paths.config.display(),
+                    crate::firewall::ports::in_charge(host, Some(config)).name()
+                );
+                changed = true;
+            }
+            Ok(false) => {}
+            Err(why) => {
+                let _ = writeln!(
+                    out,
+                    "
+{why}"
+                );
+            }
+        }
+    }
     // secrets other users may read: closed to root alone
     if let Ok(meta) = host.metadata(secrets)
         && meta.mode & 0o077 != 0
