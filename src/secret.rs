@@ -486,7 +486,7 @@ pub fn kuma_login(
     Err(error)
 }
 
-fn keep_kuma_login(host: &dyn Host, paths: &Paths, username: &str, password: &str) -> Result<(), Error> {
+pub(crate) fn keep_kuma_login(host: &dyn Host, paths: &Paths, username: &str, password: &str) -> Result<(), Error> {
     let refs = references(host, paths)?;
     let name_of = |key: &str| refs.iter().find(|r| r.key == key).map(|r| r.name.as_str());
     let kept_password = name_of("monitors.kuma.password");

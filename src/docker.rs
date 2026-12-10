@@ -41,6 +41,11 @@ pub enum DockerError {
 
 impl DockerError {
     /// True for "no such container/network/…" answers.
+    /// True if the engine refused because the object is in use (409).
+    pub fn is_conflict(&self) -> bool {
+        matches!(self, DockerError::Api { status: 409, .. })
+    }
+
     pub fn is_not_found(&self) -> bool {
         matches!(self, DockerError::Api { status: 404, .. })
     }
@@ -587,6 +592,44 @@ impl Docker {
         let keep = said.len().saturating_sub(4096);
         let state = self.get(&format!("/exec/{id}/json"))?;
         Ok((state["ExitCode"].as_i64().unwrap_or(-1), said[keep..].to_vec()))
+    }
+
+    /// What Docker's data takes: images with what they share, containers with what they wrote, volumes
+    /// and the build cache (`/system/df`). The engine walks its data for this: it can take seconds.
+    pub fn df(&self) -> Result<Value> {
+        self.get("/system/df")
+    }
+
+    /// Full description of one image, by id or name.
+    pub fn image(&self, id: &str) -> Result<Value> {
+        self.get(&format!("/images/{}/json", http::encode(id)))
+    }
+
+    /// Full description of one network, by id or name.
+    pub fn network(&self, id: &str) -> Result<Value> {
+        self.get(&format!("/networks/{}", http::encode(id)))
+    }
+
+    /// Remove an image nothing uses. Docker refuses one a container was made from, or another image
+    /// is built on (never forced).
+    pub fn remove_image(&self, id: &str) -> Result<()> {
+        self.send("DELETE", &format!("/images/{}", http::encode(id)), None, false).map(|_| ())
+    }
+
+    /// Remove a network no container is on (Docker refuses another).
+    pub fn remove_network(&self, id: &str) -> Result<()> {
+        self.send("DELETE", &format!("/networks/{}", http::encode(id)), None, false).map(|_| ())
+    }
+
+    /// Remove a volume no container mounts (Docker refuses another; never forced).
+    pub fn remove_volume(&self, name: &str) -> Result<()> {
+        self.send("DELETE", &format!("/volumes/{}", http::encode(name)), None, false).map(|_| ())
+    }
+
+    /// Clear the build cache that no build is using. The bytes it freed, where the engine says.
+    pub fn build_prune(&self) -> Result<u64> {
+        let raw = self.send("POST", "/build/prune", None, false)?.bytes().unwrap_or_default();
+        Ok(serde_json::from_slice::<Value>(&raw).ok().and_then(|v| v["SpaceReclaimed"].as_u64()).unwrap_or(0))
     }
 
     /// Create a network from an Engine API description.

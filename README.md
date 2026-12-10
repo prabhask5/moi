@@ -40,7 +40,8 @@ sudo moi init
 | | |
 |---|---|
 | `moi` | how the server is, at a glance: problems first, then vitals with their last 24 hours, disks, services, what happened lately and what waits for you. Fits the terminal, a phone's too |
-| `moi init [--dry-run] [--yes]` | discover the server, write `/etc/moi/moi.toml`, install the service; asks what names on your home network end in (`--ending`, default `home`) and whether you have a public domain (`--domain`); `--dry-run` prints the file and writes nothing, `--yes` asks nothing |
+| `moi init [--dry-run] [--yes]` | discover the server, write `/etc/moi/moi.toml`, ask what it cannot read off the machine (the shared Docker network, backups, Uptime Kuma, what names on your home network end in, whether you have a public domain (then it makes the wildcard record `*.<domain>` to moi's tunnel, and never over a record of somebody else's without asking), the screen at login), install the service, and end with the cleanup; run it again to change anything. `--dry-run` prints the file and writes nothing; `--yes` asks nothing, takes the defaults and the flags (`--network`, `--backup-dir`, `--weekly-clean`, `--login-screen`, `--ending`, `--domain`) and removes nothing |
+| `moi clean` | what is left over and nobody's (old cron jobs and units, unused images, build cache, stopped containers), with what each costs; removes what you say after a backup, and keeps a copy first |
 | `moi doctor` | what this system is and which parts of moi work on it; offers to install what is missing |
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
@@ -79,13 +80,13 @@ moi                        # how the server is, at a glance
 sudo moi status            # what the daemon runs and when
 ```
 
-`moi init` never overwrites a configuration that exists. What it writes is read off the machine: the disks and mounts to check, the apps it knows (Jellyfin, Immich, Nextcloud and some thirty more) at their own port and health address (one that does not answer during `init` is written as a comment that says why), the other containers Traefik routes to and the databases as probes, Traefik's routers as the public sites, the compose projects running now as what starts at boot, a rule that restarts containers sharing another container's network after it, a rule that resets the network card when it hangs, and the firewall chains that hold rules of yours, with the live rules as moi's rules files, rule for rule, so that nothing changes when moi first applies them. Backups are a commented proposal. `moi init --dry-run` prints the file and writes nothing.
+`moi init` is how moi is set up and how anything is changed later: you never have to edit a file. Run again, it shows what is set, asks only for what is missing, and changes a group of settings only when you name it. It never overwrites a configuration that exists. What it writes is read off the machine: the disks and mounts to check, the apps it knows (Jellyfin, Immich, Nextcloud and some thirty more) at their own port and health address (one that does not answer during `init` is written as a comment that says why), the other containers Traefik routes to and the databases as probes, Traefik's routers as the public sites, the compose projects running now as what starts at boot, a rule that restarts containers sharing another container's network after it, a rule that resets the network card when it hangs, and the firewall chains that hold rules of yours, with the live rules as moi's rules files, rule for rule, so that nothing changes when moi first applies them. Backups are a commented proposal. `moi init --dry-run` prints the file and writes nothing.
 
 To rebuild a server elsewhere: `moi pull --repository <URL>` on the new machine, `moi restore --bundle <DIR> --dry-run` to see every step, then without `--dry-run`. It asks before each phase, formats a disk only after you type `FORMAT` and its name, and ends with `moi verify` and the reboot that proves the result.
 
 ## Configuration
 
-One file, `/etc/moi/moi.toml`; an empty file is valid and gives snapshots, context and audits only. A feature is switched on by adding its section. Secrets never go in it: write `"secret:NAME"` and put the value under `[secrets]` in `/etc/moi/secrets.toml` (mode 0600) or in the environment as `MOI_SECRET_NAME`.
+One file, `/etc/moi/moi.toml`, which `moi init` and the commands write for you; an empty file is valid and gives snapshots, context and audits only. A feature is switched on by its section. Secrets never go in it: write `"secret:NAME"` and put the value under `[secrets]` in `/etc/moi/secrets.toml` (mode 0600) or in the environment as `MOI_SECRET_NAME`.
 
 ```bash
 moi config check          # every problem at once, as file:line:col; then the effective config, secrets masked

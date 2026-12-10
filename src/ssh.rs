@@ -1151,7 +1151,7 @@ fn remove_route(
 }
 
 /// With the tunnel's last name the tunnel goes, and with it its connector, the secret, the program
-/// and the policies. Nothing happens while a name is left.
+/// and the policies. Nothing happens while a name is left, or a wildcard record of moi's leads to it.
 pub(crate) fn leave_tunnel(
     cx: &Cx<'_>,
     account: &Account<'_>,
@@ -1161,10 +1161,10 @@ pub(crate) fn leave_tunnel(
     let host = cx.host.as_ref();
     let api = account.api;
     let dry_run = say.dry_run;
-    if !pieces.routes.is_empty() {
+    if pieces.uses_tunnel() {
         return Ok(());
     }
-    // the last rule went: the tunnel goes
+    // the last rule went, and no wildcard record leads here: the tunnel goes
     if tunnel::there(host) {
         say.act(
             format!(

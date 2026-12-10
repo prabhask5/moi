@@ -201,6 +201,10 @@
         "writable": []
       }
     },
+    "clean": {
+      "schedule": "Sun 04:30",
+      "weekly": false
+    },
     "cloudflare": {
       "metrics": "127.0.0.1:20241"
     },
@@ -249,6 +253,9 @@
         "url": "http://kuma.lan:3001",
         "username": "admin"
       }
+    },
+    "network": {
+      "connect": []
     },
     "restore": {
       "etc_paths": [],

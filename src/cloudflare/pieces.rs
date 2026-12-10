@@ -74,6 +74,19 @@ pub struct Domain {
     pub service: String,
 }
 
+/// The record `*.<domain>` of a public domain, which `moi init` makes: the way to every name the
+/// proxy answers for that has no record of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wildcard {
+    pub domain: String,
+    pub zone: String,
+    /// moi's record.
+    pub record: Option<String>,
+    /// A wildcard record somebody else made stands there, and the owner did not have it replaced.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub theirs: bool,
+}
+
 /// What `moi.db` remembers of the pieces: ids, never a secret.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pieces {
@@ -89,6 +102,8 @@ pub struct Pieces {
     pub public_api: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub domains: Vec<Domain>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wildcards: Vec<Wildcard>,
 }
 
 impl Pieces {
@@ -106,6 +121,21 @@ impl Pieces {
 
     pub fn route(&self, hostname: &str) -> Option<&Route> {
         self.routes.iter().find(|r| r.hostname == hostname)
+    }
+
+    /// Whether something of moi's still goes through the two rules of `domain`: a public name in
+    /// it, or its wildcard record.
+    pub fn uses_domain(&self, domain: &str) -> bool {
+        self.wildcards.iter().any(|w| w.domain == domain && !w.theirs)
+            || self
+                .routes
+                .iter()
+                .any(|r| r.through_proxy && (r.hostname == domain || r.hostname.ends_with(&format!(".{domain}"))))
+    }
+
+    /// Whether the tunnel has a use: a name, or a wildcard record that leads to it.
+    pub fn uses_tunnel(&self) -> bool {
+        !self.routes.is_empty() || self.wildcards.iter().any(|w| !w.theirs)
     }
 
     /// The route of a name, added when it is new.
@@ -148,7 +178,7 @@ pub fn tunnel_target(id: &str) -> String {
     format!("{id}.cfargotunnel.com")
 }
 
-fn record_comment(server: &str) -> String {
+pub fn record_comment(server: &str) -> String {
     format!("moi: to the tunnel {}", tunnel_name(server))
 }
 

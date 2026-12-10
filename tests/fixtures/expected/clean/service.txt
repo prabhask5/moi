@@ -1,0 +1,19 @@
+Left over on box: what is not moi's, not the system's and not a running app's.
+
+Marked for removal (276 B)
+  timers and units
+    1 [x] timer prune-tmp.timer  238 B
+          systemd starts prune-tmp.service: OnCalendar=daily; last ran 2026-03-01 00:00
+          with /usr/local/sbin/prune-tmp  38 B
+
+Shown, not marked (156 B)
+  services somebody wrote
+    2 [ ] service doorbell.service  129 B
+          systemd starts it at boot; running since 2026-02-19 12:00, 18.0 MB of memory, 0.5 % of a processor
+          with /opt/doorbell/listen  27 B
+
+never offered:
+  /etc/cron.daily/logrotate: the system's: a package owns it
+  /opt/doorbell: in use: a container, a job, a mount, a user or moi's configuration names it
+  /var/lib/dpkg: in use: something in it changed in the last 90 days
+  /var/lib/moi: in use: a container, a job, a mount, a user or moi's configuration names it

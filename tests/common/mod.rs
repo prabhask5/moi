@@ -2,6 +2,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 pub mod fake_kuma;
+pub mod server;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -61,4 +62,10 @@ pub fn assert_golden(path: &Path, actual: &str) {
         "output differs from golden file {}\n--- expected\n{expected}\n--- actual\n{actual}\n(MOI_UPDATE_GOLDEN=1 cargo test regenerates it; review the diff)",
         path.display()
     );
+}
+
+/// The names of the entries of a gzipped tar archive.
+pub fn tar_names(gz: &[u8]) -> Vec<String> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(gz));
+    archive.entries().unwrap().map(|e| e.unwrap().path().unwrap().display().to_string()).collect()
 }

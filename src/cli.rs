@@ -75,6 +75,8 @@ pub enum Command {
     Notes,
     /// Find what is not backed up, not restorable, lost on reboot, or on the wrong disk
     Audit,
+    /// Show what is left over that is nobody's, and remove what you say
+    Clean,
     /// Run health checks
     Check(CheckArgs),
     /// Uptime Kuma monitors
@@ -508,13 +510,25 @@ pub struct InitArgs {
     /// Print what was found and the configuration; write nothing
     #[arg(long)]
     pub dry_run: bool,
-    /// Ask nothing
+    /// Ask nothing: every question takes its default, and what has none is left open
     #[arg(long)]
     pub yes: bool,
+    /// The Docker network the proxy and the containers with a web page share (made if it is not there)
+    #[arg(long, value_name = "NAME")]
+    pub network: Option<String>,
+    /// Switch backups on, with the nightly archive in this directory
+    #[arg(long, value_name = "DIR")]
+    pub backup_dir: Option<String>,
+    /// Let the daemon clear Docker's build cache, untagged images and finished task containers every week
+    #[arg(long)]
+    pub weekly_clean: bool,
+    /// Show moi's screen at login, in place of the system's text
+    #[arg(long)]
+    pub login_screen: bool,
     /// What names on the home network end in (`home`, `lan`, `internal`, …); asked when left out
     #[arg(long, value_name = "WORD")]
     pub ending: Option<String>,
-    /// Your domain at Cloudflare for public names; asked when left out
+    /// Your domain at Cloudflare for public names (`none`: no public names); asked when left out
     #[arg(long, value_name = "DOMAIN")]
     pub domain: Option<String>,
 }
@@ -805,6 +819,7 @@ impl Command {
             | Command::Secret(_)
             | Command::Status
             | Command::Doctor
+            | Command::Clean
             | Command::Daemon
             | Command::Completions { .. }
             | Command::Screen
@@ -883,6 +898,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
         Command::Notes => notes(cli, host, out),
         Command::Audit => audit(cli, host, out),
+        Command::Clean => clean(cli, host, out),
         Command::Context { action: None } => context(cli, host, out),
         Command::Context { action: Some(ContextCommand::Share { ttl, revoke, list }) } => {
             context_share(cli, *ttl, *revoke, *list, host, out)
@@ -1329,6 +1345,48 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         let _ = writeln!(out, "{gaps} gap(s), {reviews} to review — full report: {}", state.audit().display());
     }
     if gaps > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi clean`: what is left over, and at a terminal the same step `moi init` ends with.
+fn clean(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host.as_ref())?;
+    let db = state.open_db(host.as_ref())?;
+    let config = Arc::new(loaded.config);
+    if cli.json {
+        let found = crate::clean::survey(&host, &config, &state, Some(&db));
+        print_json(out, &json!({ "ok": true, "would_free": found.marked_bytes(), "leftovers": found }));
+        return Ok(());
+    }
+    // a full backup in this run comes first: without one nothing that holds data is offered
+    let mut backed_up = false;
+    if host.at_terminal() {
+        if config.backup.enabled {
+            let _ = writeln!(out, "A full backup first: only what is backed up is offered for removal.");
+            let mut phases = BackupPhases::default();
+            let report =
+                crate::backup::run::run(&host, &config, &state, &db, &loaded.masker, &mut |line| phases.see(line));
+            backed_up = report.as_ref().is_ok_and(|report| report.ok);
+            phases.end(backed_up);
+            if !backed_up {
+                let why = match report {
+                    Ok(report) => report.error.unwrap_or_default(),
+                    Err(e) => e.to_string(),
+                };
+                let _ = writeln!(out, "The backup did not succeed ({why}), so nothing that holds data is offered.");
+            }
+        } else {
+            let _ = writeln!(out, "Backups are not switched on, so nothing that holds data is offered (`moi init`).");
+        }
+    }
+    let (_, done) = crate::clean::run(&host, &config, &state, &db, backed_up, out);
+    if !host.at_terminal() {
+        let _ = writeln!(out, "\nNothing is removed without a terminal: `moi clean` at one asks.");
+    }
+    // the screen's line follows what is left now
+    crate::clean::look(&host, &config, &state, &db);
+    if done.failed.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
 }
 
 fn context(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -1796,21 +1854,6 @@ fn screen(cli: &Cli, host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> 
     Ok(())
 }
 
-/// Ask whether moi greets at login, and set it up. Nobody there to answer: everything stays as it is.
-fn init_login(host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::screen::login;
-    let binary = crate::init::binary(host)?;
-    if login::installed(host) {
-        return login::install(host, binary);
-    }
-    let answer = host.ask(&login::question(host), std::time::Duration::from_secs(300)).ok().flatten();
-    if answer.is_some_and(|a| matches!(a.trim().to_lowercase().as_str(), "" | "y" | "yes")) {
-        login::install(host, binary)?;
-        let _ = writeln!(out, "moi greets you at the next login; `moi` shows the same screen at any time");
-    }
-    Ok(())
-}
-
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let asked = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }));
     let Some(status) = asked else {
@@ -2045,7 +2088,7 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
 }
 
 fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    use crate::init;
+    use crate::init::{self, groups};
     let paths = cli.paths();
     // what this system is and which parts of moi work on it, before anything else
     let system = crate::system::detect(host.as_ref());
@@ -2067,58 +2110,16 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         }
     }
     let found = init::discover(&host);
-    // an existing configuration is the owner's: never overwritten, only compared
-    if host.exists(&paths.config) && !args.dry_run {
-        if !args.yes {
-            crate::secret::ask_for_missing(host.as_ref(), &paths)?;
-        }
-        let loaded = crate::config::load(host.as_ref(), &paths)?;
-        let suggestions = init::suggestions(&found, &loaded.config);
-        if cli.json {
-            print_json(
-                out,
-                &json!({ "ok": true, "written": false, "config": paths.config, "suggestions": suggestions }),
-            );
-        } else {
-            let _ = writeln!(out, "{} exists and was not changed.", paths.config.display());
-            if suggestions.is_empty() {
-                let _ = writeln!(out, "It covers everything `moi init` would propose for this server.");
-            } else {
-                let _ = writeln!(out, "What `moi init` would propose that it does not have:");
-                for suggestion in &suggestions {
-                    let _ = writeln!(out, "  {suggestion}");
-                }
-            }
-        }
-        // a configuration that was written by hand, or came back with a restore, still wants its
-        // service: installed here when there is none yet
-        // (only where the binary is installed where a service can start it)
-        if !host.exists(Path::new(init::UNIT_PATH)) && init::binary(host.as_ref()).is_ok() {
-            let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-            state.ensure(host.as_ref())?;
-            let db = state.open_db(host.as_ref())?;
-            if !host.exists(&state.snapshot()) {
-                crate::snapshot::capture(&host, &Arc::new(loaded.config.clone()), &state, &db, &loaded.masker)?;
-            }
-            crate::daemon::record_boot(host.as_ref(), &db)?;
-            let binary = init::install_service(host.as_ref())?;
-            if !cli.json {
-                let _ = writeln!(out, "moi.service installed and started ({binary} daemon)");
-            }
-        }
-        if !args.yes && !cli.json && init::binary(host.as_ref()).is_ok() {
-            init_login(host.as_ref(), out)?;
-        }
-        return Ok(());
-    }
-    let observed = init::observed::observe(&host, &found, !args.yes && !args.dry_run);
+    let first = !host.exists(&paths.config);
     if args.dry_run {
+        let observed = init::observed::observe(&host, &found, false);
         let text = init::config_text(&found, &observed, None);
         let files: Vec<&PathBuf> = observed.files.iter().map(|(path, _, _)| path).collect();
+        let asked: Vec<&str> = groups::askable();
         if cli.json {
             print_json(
                 out,
-                &json!({ "ok": true, "written": false, "found": found, "config": text, "files": files, "unanswered": observed.unanswered }),
+                &json!({ "ok": true, "written": false, "found": found, "config": text, "files": files, "unanswered": observed.unanswered, "asks": asked }),
             );
         } else {
             let _ = writeln!(out, "{} would be:\n", paths.config.display());
@@ -2126,86 +2127,189 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             for path in files {
                 let _ = writeln!(out, "\nand {} would be written", path.display());
             }
+            let _ = writeln!(out, "\nand `moi init` would then ask about: {}", asked.join(", "));
         }
         return Ok(());
     }
-    // nothing is written if the service could not be installed afterwards
-    init::binary(host.as_ref())?;
-    // the Kuma login, asked for once: refused or not answered, `moi monitors sync` asks again
-    let login = match (&found.kuma_url, args.yes) {
-        (Some(url), false) => init::ask_kuma_login(&host, url),
-        _ => None,
+    let flags = groups::Flags {
+        yes: args.yes,
+        json: cli.json,
+        network: args.network.clone(),
+        backup_dir: args.backup_dir.clone(),
+        weekly_clean: args.weekly_clean,
+        login_screen: args.login_screen,
+        ending: args.ending.clone(),
+        domain: args.domain.clone(),
     };
-    let text = init::config_text(&found, &observed, login.as_ref().map(|(username, _)| username.as_str()));
-    let dir = paths.config.parent().unwrap_or(Path::new("/etc/moi"));
-    host.create_dir_all(dir, 0o755).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
-    host.write(&paths.config, text.as_bytes(), 0o644)
-        .map_err(|e| Error::host(format!("cannot write {}", paths.config.display()), e))?;
-    for (path, content, mode) in &observed.files {
-        if let Some(parent) = path.parent() {
-            host.create_dir_all(parent, 0o755)
-                .map_err(|e| Error::host(format!("cannot create {}", parent.display()), e))?;
+    let mut unanswered: Vec<String> = Vec::new();
+    if first {
+        // the first configuration: what the machine shows, written before the first question
+        let observed = init::observed::observe(&host, &found, !args.yes);
+        // nothing is written if the service could not be installed afterwards
+        init::binary(host.as_ref())?;
+        let text = init::config_text(&found, &observed, None);
+        let dir = paths.config.parent().unwrap_or(Path::new("/etc/moi"));
+        host.create_dir_all(dir, 0o755).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
+        host.write(&paths.config, text.as_bytes(), 0o644)
+            .map_err(|e| Error::host(format!("cannot write {}", paths.config.display()), e))?;
+        for (path, content, mode) in &observed.files {
+            if let Some(parent) = path.parent() {
+                host.create_dir_all(parent, 0o755)
+                    .map_err(|e| Error::host(format!("cannot create {}", parent.display()), e))?;
+            }
+            host.write(path, content, *mode).map_err(|e| Error::host(format!("cannot write {}", path.display()), e))?;
         }
-        host.write(path, content, *mode).map_err(|e| Error::host(format!("cannot write {}", path.display()), e))?;
+        if !host.exists(&paths.secrets) {
+            let note = "# secrets.toml — the values behind the `secret:NAME` references in moi.toml, as NAME = \"value\".\n# Only root can read this file; moi never prints what is in it.\n";
+            host.write(&paths.secrets, note.as_bytes(), 0o600)
+                .map_err(|e| Error::host(format!("cannot write {}", paths.secrets.display()), e))?;
+        }
+        unanswered = observed.unanswered;
+    } else if !args.yes {
+        crate::secret::ask_for_missing(host.as_ref(), &paths)?;
     }
-    if !host.exists(&paths.secrets) {
-        let note = "# secrets.toml — the values behind the `secret:NAME` references in moi.toml, as NAME = \"value\".\n# Only root can read this file; moi never prints what is in it.\n";
-        host.write(&paths.secrets, note.as_bytes(), 0o600)
-            .map_err(|e| Error::host(format!("cannot write {}", paths.secrets.display()), e))?;
+    // what is there must be a configuration moi accepts
+    let before = crate::config::load(host.as_ref(), &paths)?;
+    let suggestions = if first { Vec::new() } else { init::suggestions(&found, &before.config) };
+    let mut session = groups::Session {
+        host: &host,
+        paths: &paths,
+        flags: &flags,
+        found: &found,
+        change: false,
+        first,
+        out,
+        open: Vec::new(),
+    };
+    // a later run: what is set, what is missing, and the groups the owner wants to change
+    let mut chosen: Vec<String> = Vec::new();
+    if !first && !cli.json {
+        session.say(&format!("{} is there. What it holds:", paths.config.display()));
+        let standings = groups::standings(&session);
+        for (group, standing) in &standings {
+            for line in &standing.set {
+                session.say(&format!("  {}: {line}", group.title));
+            }
+        }
+        let missing: Vec<String> = standings
+            .iter()
+            .flat_map(|(group, standing)| standing.missing.iter().map(move |m| format!("  {}: {m}", group.title)))
+            .collect();
+        if missing.is_empty() {
+            session.say("Nothing is missing.");
+        } else {
+            session.say("Missing:");
+            for line in &missing {
+                session.say(line);
+            }
+        }
+        if !args.yes && host.at_terminal() {
+            let prompt =
+                format!("Change a group as well? Its name ({}), or Enter to go on: ", groups::askable().join(", "));
+            if let groups::Reply::Said(answer) = session.ask(&prompt) {
+                chosen =
+                    answer.split([' ', ',']).filter(|w| groups::askable().contains(w)).map(str::to_string).collect();
+            }
+        }
     }
-    if let Some((_, password)) = &login {
-        crate::secret::set(host.as_ref(), &paths, "kuma_password", password)?;
+    let run = |session: &mut groups::Session<'_>, stage: groups::Stage| -> Result<(), Error> {
+        for group in groups::GROUPS.iter().filter(|g| g.stage == stage) {
+            let (Some(look), Some(ask)) = (group.look, group.ask) else { continue };
+            session.change = chosen.iter().any(|c| c == group.key);
+            if first || session.change || !look(session).missing.is_empty() {
+                ask(session)?;
+            }
+        }
+        Ok(())
+    };
+    // what was written and found, before the first question about it
+    if first && !cli.json {
+        session.say(&format!("wrote {} and {}", paths.config.display(), paths.secrets.display()));
+        let mut seen = vec![format!("{} disks", found.disks.len()), format!("{} data roots", found.data_roots.len())];
+        if found.docker {
+            seen.push("Docker".to_string());
+        }
+        if let Some(url) = &found.kuma_url {
+            seen.push(format!("Uptime Kuma at {url}"));
+        }
+        session.say(&format!("found: {}", seen.join(", ")));
     }
-    // what was written must be a configuration moi accepts
+    run(&mut session, groups::Stage::Configuration)?;
+    // the snapshot and the service, with the configuration as the groups left it: on the first run,
+    // and for a configuration that was written by hand or came back with a restore and has no service
     let loaded = crate::config::load(host.as_ref(), &paths)?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    state.ensure(host.as_ref())?;
-    let db = state.open_db(host.as_ref())?;
-    let config = Arc::new(loaded.config);
-    let (report, _) = crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
-    // the service last: its first act is a check cycle, and it should find the snapshot there; this
-    // boot is on record first, so that the service's first start is not taken for one
-    crate::daemon::record_boot(host.as_ref(), &db)?;
-    let binary = init::install_service(host.as_ref())?;
-    if cli.json {
-        print_json(
-            out,
-            &json!({ "ok": true, "written": true, "config": paths.config, "secrets": paths.secrets, "found": found, "unanswered": observed.unanswered, "snapshot_files": report.stable_files, "service": binary }),
-        );
-        return Ok(());
+    let mut service: Option<String> = None;
+    let mut snapshot_files: Option<usize> = None;
+    if first || (!host.exists(Path::new(init::UNIT_PATH)) && init::binary(host.as_ref()).is_ok()) {
+        state.ensure(host.as_ref())?;
+        let db = state.open_db(host.as_ref())?;
+        if first || !host.exists(&state.snapshot()) {
+            let (report, _) =
+                crate::snapshot::capture(&host, &Arc::new(loaded.config.clone()), &state, &db, &loaded.masker)?;
+            snapshot_files = Some(report.stable_files);
+        }
+        // the service last: its first act is a check cycle, and it should find the snapshot there; this
+        // boot is on record first, so that the service's first start is not taken for one
+        crate::daemon::record_boot(host.as_ref(), &db)?;
+        service = Some(init::install_service(host.as_ref())?);
     }
-    let _ = writeln!(out, "wrote {} and {}", paths.config.display(), paths.secrets.display());
-    let mut seen = vec![format!("{} disks", found.disks.len()), format!("{} data roots", found.data_roots.len())];
-    if found.docker {
-        seen.push("Docker".to_string());
-    }
-    if let Some(url) = &found.kuma_url {
-        seen.push(format!("Uptime Kuma at {url}"));
-    }
-    let _ = writeln!(out, "found: {}", seen.join(", "));
-    let _ = writeln!(out, "first snapshot: {} files in {}", report.stable_files, state.state().display());
-    let _ = writeln!(out, "moi.service installed and started ({binary} daemon)");
-    if !observed.unanswered.is_empty() {
-        let _ =
-            writeln!(out, "not checked, because they did not answer (their probes are comments in [checks.services]):");
-        for app in &observed.unanswered {
-            let _ = writeln!(out, "  {app}");
+    if !cli.json {
+        if let Some(files) = snapshot_files {
+            session.say(&format!("first snapshot: {files} files in {}", state.state().display()));
+        }
+        if let Some(binary) = &service {
+            session.say(&format!("moi.service installed and started ({binary} daemon)"));
+        }
+        if !unanswered.is_empty() {
+            session.say("not checked, because they did not answer (their probes are comments in [checks.services]):");
+            for app in &unanswered {
+                session.say(&format!("  {app}"));
+            }
         }
     }
-    if !args.yes {
-        init_login(host.as_ref(), out)?;
+    // what needs the service: the screen at login, and at the very end the cleanup
+    if let Ok(binary) = init::binary(host.as_ref()) {
+        // a screen at login that is there is kept as it is, with this binary, without a question: an
+        // update of the system may have brought its own text back
+        if crate::screen::login::installed(host.as_ref()) {
+            crate::screen::login::install(host.as_ref(), binary)?;
+        }
+        run(&mut session, groups::Stage::Running)?;
     }
-    // the names: what they end in at home, and whether there is a public domain (each asked once)
-    let names =
-        crate::routes::init_questions(host.as_ref(), &paths, args.ending.as_deref(), args.domain.as_deref(), !args.yes);
-    for line in names.map_err(Error::Usage)? {
-        let _ = writeln!(out, "{line}");
+    let open = std::mem::take(&mut session.open);
+    if cli.json {
+        let standings: serde_json::Map<String, serde_json::Value> = groups::standings(&session)
+            .into_iter()
+            .map(|(group, standing)| (group.key.to_string(), json!(standing)))
+            .collect();
+        let mut document =
+            json!({ "ok": true, "written": first, "config": paths.config, "groups": standings, "open": open });
+        if first {
+            document["secrets"] = json!(paths.secrets);
+            document["found"] = json!(found);
+            document["unanswered"] = json!(unanswered);
+            document["snapshot_files"] = json!(snapshot_files);
+            document["service"] = json!(service);
+        } else {
+            document["suggestions"] = json!(suggestions);
+        }
+        print_json(session.out, &document);
+        return Ok(());
     }
-    let _ = writeln!(out, "next:");
-    let _ = writeln!(out, "  moi audit                      what is not backed up, or would not survive a reboot");
-    let _ = writeln!(out, "  less {}", state.context().display());
-    if found.kuma_url.is_some() {
-        let _ = writeln!(out, "  moi monitors sync --dry-run    what Uptime Kuma would be given");
+    if !open.is_empty() {
+        session.say("left open:");
+        for line in &open {
+            session.say(&format!("  {line}"));
+        }
+    }
+    if first {
+        session.say("next:");
+        session.say("  moi audit                      what is not backed up, or would not survive a reboot");
+        session.say(&format!("  less {}", state.context().display()));
+        if found.kuma_url.is_some() {
+            session.say("  moi monitors sync --dry-run    what Uptime Kuma would be given");
+        }
     }
     Ok(())
 }
@@ -3248,6 +3352,17 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                 say(out, &line);
             }
             let kept = lan::keep(&cx, &docker, true);
+            // a container put on the shared network stays the daemon's to put back there after it
+            // is made again: it joins the ones the owner named (§ The shared network)
+            let network = &loaded.config.network;
+            for (container, on) in &kept.connected {
+                if network.shared.as_ref() == Some(on) && !network.connect.contains(container) {
+                    crate::init::edit::apply(host.as_ref(), &cli.paths(), |text| {
+                        crate::init::edit::append(text, "network", "connect", &crate::secret::quote(container))
+                    })?;
+                    say(out, &format!("{container} is on {on} from now on ([network] connect)"));
+                }
+            }
             say(out, &kept.summary());
             if kept.problems.is_empty() && kept.stopped.is_none() { Ok(()) } else { Err(Error::ProblemsFound) }
         }

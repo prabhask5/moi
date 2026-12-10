@@ -115,3 +115,45 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 - review check **storage** reports to monitor "Server Storage", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
 - review check **services** reports to monitor "Server Internal Services", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
 - review check **backup** reports to monitor "Server Backup", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
+
+## What a cleanup would offer
+- review 11 left over that are nobody's; removing the 6 marked would free 21.2 KB: `moi clean`
+```
+
+Marked for removal (21.2 KB)
+  cron jobs
+    1 [x] cron job /etc/cron.d/resource-check  119 B
+          cron runs it: */5 * * * *
+          with /opt/scripts/resource-check.sh  3.8 KB
+    2 [x] cron job /etc/cron.d/storage-check  116 B
+          cron runs it: */5 * * * *
+          with /opt/scripts/storage-check.sh  4.3 KB
+  timers and units
+    3 [x] path unit traefik-config-guard.path  315 B
+          nothing starts it: no target's directory links to it
+          with /opt/scripts/traefik-config-guard.py  1.4 KB
+  firewall tools moi replaces
+    4 [x] cron job /etc/cron.d/service-check  116 B
+          cron runs it: */5 * * * *; it loads firewall rules, which moi applies now
+          with /opt/scripts/service-check.sh  9.7 KB
+    5 [x] timer serverstate-snapshot.timer  264 B
+          nothing starts it: no target's directory links to it; it loads firewall rules, which moi applies now
+    6 [x] unit host-firewall.service  305 B
+          systemd starts it at boot; it loads firewall rules, which moi applies now
+          with /usr/local/sbin/host-firewall  718 B
+
+Shown, not marked (6.7 KB)
+  services somebody wrote
+    7 [ ] service homelab-services.service  525 B
+          nothing starts it: no target's directory links to it; it starts containers or virtual machines
+    8 [ ] service serverstate-watch.service  180 B
+          nothing starts it: no target's directory links to it; it loads firewall rules, which moi applies now
+    9 [ ] service traefik-homelab.service  236 B
+          nothing starts it: no target's directory links to it; it starts containers or virtual machines
+          with /opt/scripts/traefik-homelab.sh  570 B
+   10 [ ] service yams.service  324 B
+          nothing starts it: no target's directory links to it; it starts containers or virtual machines
+   11 [ ] timer server-backup.timer  635 B
+          nothing starts it: no target's directory links to it; it starts containers or virtual machines
+          with /opt/scripts/backup.sh  4.3 KB
+```

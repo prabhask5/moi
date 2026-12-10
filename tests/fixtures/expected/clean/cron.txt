@@ -1,0 +1,17 @@
+Left over on box: what is not moi's, not the system's and not a running app's.
+
+Marked for removal (236 B)
+  cron jobs
+    1 [x] cron job /etc/cron.d/report  47 B
+          cron runs it: 0 6 * * 1
+    2 [x] cron job /etc/cron.d/rotate  47 B
+          cron runs it: 0 7 * * 1
+    3 [x] cron job /etc/cron.d/sync-photos  93 B
+          cron runs it: 15 3 * * *; last ran 2026-03-01 03:15
+          with /usr/local/bin/sync-photos.sh  49 B
+
+never offered:
+  /etc/cron.d/sysstat: the system's: a package owns it
+  /etc/cron.daily/logrotate: the system's: a package owns it
+  /var/lib/dpkg: in use: something in it changed in the last 90 days
+  /var/lib/moi: in use: a container, a job, a mount, a user or moi's configuration names it

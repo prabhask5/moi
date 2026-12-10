@@ -12,9 +12,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cestmoi::cli;
+use cestmoi::cloudflare::pieces::Pieces;
 use cestmoi::cloudflare::tunnel;
 use cestmoi::docker::Docker;
 use cestmoi::host::{FixtureHost, Host, HttpHandler};
+use cestmoi::init::groups;
 use cestmoi::routes::{self, Book, lan};
 use cloudflare::FakeCloudflare;
 use serde_json::{Value, json};
@@ -268,9 +270,14 @@ fn a_container_its_author_hid_gets_a_name_only_after_the_owners_word() {
     let s = Server::open("routes-lan-hidden");
     s.keep();
     assert!(!s.file().contains("supabase-rest"));
+    // the shared network `moi init` chose is the one it joins, as one of the containers the owner named
+    let config = s.read("/etc/moi/moi.toml");
+    s.write("/etc/moi/moi.toml", &format!("{config}\n[network]\nshared = \"homelab\"\n"), 0o644);
     let (code, out) = s.moi(&["route", "edit", "supabase-rest", "--on", "--port", "3000"]);
     // connected to the proxy's network (the played engine connects nothing, so the proxy says so)
     assert_eq!(code, 1, "{out}");
+    assert!(out.contains("supabase-rest is on homelab from now on ([network] connect)\n"), "{out}");
+    assert_eq!(s.loaded().config.network.connect, ["supabase-rest"]);
     let connected: Vec<String> =
         s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST /networks/")).collect();
     assert_eq!(connected, ["POST /networks/homelab/connect"], "{out}");
@@ -323,28 +330,263 @@ fn a_name_goes_ten_minutes_after_its_container_and_the_wait_starts_again_after_a
     assert!(s.keep().removed.is_empty());
 }
 
+impl Server {
+    /// The group of `moi init` that asks for the ending and the public domain, by itself: what it
+    /// said, what it left open, and how it ended.
+    fn domain_group(
+        &self,
+        flags: &groups::Flags,
+        first: bool,
+        change: bool,
+    ) -> (Result<(), String>, String, Vec<String>) {
+        let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
+        let found = cestmoi::init::Found::default();
+        let mut out = Vec::new();
+        let mut session = groups::Session {
+            host: &self.host,
+            paths: &paths,
+            flags,
+            found: &found,
+            change,
+            first,
+            out: &mut out,
+            open: Vec::new(),
+        };
+        let group = groups::GROUPS.iter().find(|g| g.key == "domain").unwrap();
+        let ended = (group.ask.unwrap())(&mut session).map_err(|e| e.to_string());
+        let open = session.open.clone();
+        (ended, String::from_utf8(out).unwrap(), open)
+    }
+
+    fn domain_standing(&self, flags: &groups::Flags) -> groups::Standing {
+        let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
+        let found = cestmoi::init::Found::default();
+        let mut out = Vec::new();
+        let session = groups::Session {
+            host: &self.host,
+            paths: &paths,
+            flags,
+            found: &found,
+            change: false,
+            first: false,
+            out: &mut out,
+            open: Vec::new(),
+        };
+        (groups::GROUPS.iter().find(|g| g.key == "domain").unwrap().look.unwrap())(&session)
+    }
+}
+
+fn flags(ending: Option<&str>, domain: Option<&str>, yes: bool) -> groups::Flags {
+    groups::Flags {
+        yes,
+        ending: ending.map(str::to_string),
+        domain: domain.map(str::to_string),
+        ..groups::Flags::default()
+    }
+}
+
 #[test]
 fn the_ending_is_the_one_the_owner_chose() {
     let s = Server::open("routes-lan-ending");
-    let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
-    let said = routes::init_questions(s.host.as_ref(), &paths, Some(".lan"), Some("example.org"), false).unwrap();
-    assert_eq!(said.len(), 2, "{said:?}");
+    // what the flags say and the file does not is the group's to do, also in a later run
+    let told = flags(Some(".lan"), Some("example.org"), true);
+    assert_eq!(s.domain_standing(&told).missing.len(), 2);
+    let (ended, said, open) = s.domain_group(&told, false, false);
+    assert_eq!(ended, Ok(()), "{said}");
+    assert!(
+        said.contains("names at home end in .lan\n") && said.contains("public names are made in example.org"),
+        "{said}"
+    );
     assert_eq!(s.loaded().config.routes.ending, "lan");
     assert_eq!(s.loaded().config.cloudflare.domain.as_deref(), Some("example.org"));
+    // there is no token, and `--yes` asks for none: the wildcard record is left open, and said
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert!(
+        open[0].starts_with("*.example.org has no record yet (the record *.example.org needs a Cloudflare API token)"),
+        "{open:?}"
+    );
+    assert!(s.fixture.asked().is_empty() && s.api.changes().is_empty());
     let kept = s.keep();
     assert!(kept.added.iter().all(|n| n.ends_with(".lan")), "{kept:?}");
     assert!(s.file().contains("Host(`adguard.lan`)"));
-    // asked once each at a terminal, the default written nowhere
+    // asked once each at a terminal the first time, the default written nowhere
     let s = Server::open("routes-lan-ending-asked");
     s.fixture.answer("");
     s.fixture.answer("");
-    assert_eq!(routes::init_questions(s.host.as_ref(), &paths, None, None, true).unwrap(), Vec::<String>::new());
+    let (ended, said, open) = s.domain_group(&flags(None, None, false), true, false);
+    assert_eq!((ended, said.as_str(), open.len()), (Ok(()), "", 0));
     assert_eq!(s.fixture.asked().len(), 2);
-    assert!(!s.read("/etc/moi/moi.toml").contains("[routes]"));
-    // and nothing at all with `--yes`
-    assert_eq!(routes::init_questions(s.host.as_ref(), &paths, None, None, false).unwrap(), Vec::<String>::new());
+    let config = s.read("/etc/moi/moi.toml");
+    assert!(!config.contains("[routes]") && !config.contains("[cloudflare]"), "{config}");
+    // nothing in a later run, and nothing at all with `--yes`
+    s.fixture.answer("never read");
+    assert_eq!(s.domain_group(&flags(None, None, false), false, false).0, Ok(()));
+    assert_eq!(s.domain_group(&flags(None, None, true), true, false).0, Ok(()));
     assert_eq!(s.fixture.asked().len(), 2);
-    assert!(routes::init_questions(s.host.as_ref(), &paths, Some("my home"), None, false).is_err());
+    assert!(s.domain_group(&flags(Some("my home"), None, true), false, false).0.is_err());
+    assert!(s.domain_group(&flags(None, Some("nodots"), true), false, false).0.is_err());
+}
+
+const WILDCARD: &str = "*.example.com";
+
+#[test]
+fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected() {
+    let s = Server::open("routes-wildcard");
+    s.public();
+    // names with records of their own, for other things: SSH to a VM, a Worker
+    let own = [
+        json!({ "type": "A", "name": "devbox.example.com", "content": "203.0.113.7", "proxied": false, "ttl": 1 }),
+        json!({ "type": "AAAA", "name": "worker.example.com", "content": "100::", "proxied": true, "ttl": 1 }),
+    ];
+    for record in &own {
+        s.api.add(record.clone());
+    }
+    let before: Vec<Value> = own.iter().flat_map(|r| s.api.records_of(r["name"].as_str().unwrap())).collect();
+    assert_eq!(
+        s.domain_standing(&flags(None, None, true)).missing,
+        [format!("{WILDCARD} has no record that leads to this server")]
+    );
+    let (ended, said, open) = s.domain_group(&flags(None, None, true), false, false);
+    assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
+    assert!(said.contains("tunnel moi-cestmoi created\n"), "{said}");
+    assert!(
+        said.contains(
+            "rules example.com and *.example.com → https://127.0.0.1:443 (the visitor's name in the handshake)\n"
+        ),
+        "{said}"
+    );
+    assert!(said.ends_with("DNS record *.example.com → the tunnel (proxied)\n"), "{said}");
+    // a proxied CNAME to moi's tunnel, marked as moi's and on record
+    let tunnel = s.api.tunnel("moi-cestmoi").unwrap();
+    let record = &s.api.records_of(WILDCARD)[0];
+    assert_eq!(
+        (&record["type"], &record["content"], &record["proxied"], &record["comment"]),
+        (
+            &json!("CNAME"),
+            &json!(format!("{}.cfargotunnel.com", tunnel.id)),
+            &json!(true),
+            &json!("moi: to the tunnel moi-cestmoi")
+        )
+    );
+    let pieces = Pieces::load(&s.db());
+    assert_eq!(pieces.wildcards.len(), 1);
+    assert_eq!(
+        (pieces.wildcards[0].domain.as_str(), pieces.wildcards[0].record.as_deref(), pieces.wildcards[0].theirs),
+        (DOMAIN, record["id"].as_str(), false)
+    );
+    // the rule comes before the record: a name leads somewhere the moment it resolves
+    let changes = s.api.changes();
+    assert!(position_of(&changes, "/configurations") < position_of(&changes, "/dns_records"), "{changes:?}");
+    // the names with a record of their own: the same records, to the same places, and no other
+    let after: Vec<Value> = own.iter().flat_map(|r| s.api.records_of(r["name"].as_str().unwrap())).collect();
+    assert_eq!(after, before);
+    assert_eq!(s.api.state().records.len(), 3);
+    assert_eq!(
+        s.domain_standing(&flags(None, None, true)),
+        groups::Standing {
+            set: vec![
+                "names at home end in .home".into(),
+                "public names are made in example.com".into(),
+                format!("{WILDCARD} leads to this server")
+            ],
+            missing: vec![],
+        }
+    );
+    // again: nothing to do, nothing changed
+    let changed = s.api.changes().len();
+    let (ended, said, _) = s.domain_group(&flags(None, None, true), false, true);
+    assert_eq!((ended, said.as_str()), (Ok(()), ""));
+    assert_eq!(s.api.changes().len(), changed);
+    // `moi cloudflare status` shows it with the rest
+    let (code, status) = s.moi(&["cloudflare", "status"]);
+    assert!(code == 0 && status.contains("CNAME *.example.com"), "{status}");
+
+    // a public name comes and goes: the wildcard record keeps the tunnel and the domain's rules
+    assert_eq!(s.add().0, 0);
+    let (code, out) = s.moi(&["route", "remove", NAME]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("delete the tunnel") && !out.contains("rules for example.com"), "{out}");
+    assert!(!s.api.tunnel("moi-cestmoi").unwrap().deleted);
+    assert!(s.api.rules("moi-cestmoi").iter().any(|r| r["hostname"] == WILDCARD));
+    assert_eq!(s.api.records_of(WILDCARD).len(), 1);
+
+    // the domain goes: the record, the rules and the tunnel with it, and the other records stay
+    let (ended, said, _) = s.domain_group(&flags(None, Some("none"), true), false, false);
+    assert_eq!(ended, Ok(()), "{said}");
+    assert!(
+        said.contains("DNS record *.example.com deleted\n") && said.contains("delete the tunnel moi-cestmoi\n"),
+        "{said}"
+    );
+    assert!(s.api.records_of(WILDCARD).is_empty() && s.api.tunnel("moi-cestmoi").is_none_or(|t| t.deleted));
+    let after: Vec<Value> = own.iter().flat_map(|r| s.api.records_of(r["name"].as_str().unwrap())).collect();
+    assert_eq!(after, before);
+    assert_eq!(s.loaded().config.cloudflare.domain, None);
+    assert_eq!(Pieces::load(&s.db()), Pieces::default());
+}
+
+fn position_of(changes: &[String], what: &str) -> usize {
+    changes
+        .iter()
+        .position(|c| c.contains(what) && !c.ends_with(" {}"))
+        .unwrap_or_else(|| panic!("no {what} in {changes:?}"))
+}
+
+#[test]
+fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal() {
+    let s = Server::open("routes-wildcard-theirs");
+    s.public();
+    let theirs = s.api.add(
+        json!({ "type": "CNAME", "name": WILDCARD, "content": "elsewhere.example.net", "proxied": true, "ttl": 1 }),
+    );
+    // `--yes` keeps it and says so: nothing is made for a record that does not lead here
+    let (ended, said, open) = s.domain_group(&flags(None, None, true), false, false);
+    assert_eq!(ended, Ok(()), "{said}");
+    assert_eq!(
+        said,
+        "kept: *.example.com has a record that is not moi's (CNAME *.example.com → elsewhere.example.net (proxied)). Names in example.com without a record of their own go where it says, not to this server\n"
+    );
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert!(s.api.changes().is_empty(), "{:?}", s.api.changes());
+    assert_eq!(s.api.records_of(WILDCARD)[0]["content"], "elsewhere.example.net");
+    assert!(s.fixture.asked().is_empty());
+    // kept knowingly: it is not asked about in every later run
+    let standing = s.domain_standing(&flags(None, None, false));
+    assert!(
+        standing.missing.is_empty()
+            && standing.set.contains(&format!("{WILDCARD} is a record of somebody else's, kept")),
+        "{standing:?}"
+    );
+    // at a terminal, with the group named: a no keeps it
+    for answer in ["", "", "n"] {
+        s.fixture.answer(answer);
+    }
+    let (ended, said, open) = s.domain_group(&flags(None, None, false), false, true);
+    assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
+    assert!(s.fixture.asked()[2].starts_with("*.example.com has a record already, and not moi's: CNAME *.example.com → elsewhere.example.net (proxied).\n"), "{:?}", s.fixture.asked());
+    assert_eq!(s.api.records_of(WILDCARD)[0]["content"], "elsewhere.example.net");
+    // a yes: a copy first, then the same record leads to moi's tunnel, so no name stops resolving
+    for answer in ["", "", "y"] {
+        s.fixture.answer(answer);
+    }
+    let (ended, said, _) = s.domain_group(&flags(None, None, false), false, true);
+    assert_eq!(ended, Ok(()), "{said}");
+    let tunnel = s.api.tunnel("moi-cestmoi").unwrap();
+    let records = s.api.records_of(WILDCARD);
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        (records[0]["id"].as_str(), &records[0]["content"], &records[0]["comment"]),
+        (
+            Some(theirs.as_str()),
+            &json!(format!("{}.cfargotunnel.com", tunnel.id)),
+            &json!("moi: to the tunnel moi-cestmoi")
+        )
+    );
+    assert!(s.api.changes().iter().all(|c| !c.starts_with("DELETE ")), "{:?}", s.api.changes());
+    let kept = s.host.read_dir(Path::new("/var/lib/moi/archive/routes")).unwrap();
+    let dir = kept.iter().find(|d| d.ends_with("-wildcard")).unwrap_or_else(|| panic!("{kept:?}"));
+    let copy: Value =
+        serde_json::from_str(&s.read(&format!("/var/lib/moi/archive/routes/{dir}/record-0.json"))).unwrap();
+    assert_eq!(copy["content"], "elsewhere.example.net");
 }
 
 #[test]

@@ -5,6 +5,9 @@
 //! the sections of [`observed`]; checks that need judgement (which URL means an app is healthy) are
 //! written as commented examples.
 
+pub mod edit;
+pub mod groups;
+pub mod keys;
 pub mod observed;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +23,7 @@ use crate::host::{self, Cmd, FileKind, Host};
 pub const UNIT_PATH: &str = "/etc/systemd/system/moi.service";
 /// Where the .deb and .rpm packages put the unit (disabled until `moi init`).
 pub const PACKAGED_UNIT: &str = "/usr/lib/systemd/system/moi.service";
-const BINARIES: [&str; 2] = ["/usr/bin/moi", "/usr/local/bin/moi"];
+pub(crate) const BINARIES: [&str; 2] = ["/usr/bin/moi", "/usr/local/bin/moi"];
 /// Names that mean a directory holds replaceable bulk data.
 const FUNGIBLE: [&str; 9] =
     ["media", "movies", "tv", "music", "downloads", "download", "torrents", "usenet", "transcodes"];
@@ -326,6 +329,74 @@ fn commented_examples(key: &str, examples: &[String]) -> String {
     out
 }
 
+/// Where the nightly archive is proposed to go: a removable disk, else a data disk, else `/var/backups/moi`.
+pub fn backup_dir(found: &Found) -> String {
+    let local = found
+        .writable
+        .first()
+        .or_else(|| found.data_roots.iter().find(|root| !["/opt", "/srv", "/home"].contains(&root.as_str())));
+    local.map_or_else(|| "/var/backups/moi".to_string(), |root| format!("{root}/backups"))
+}
+
+pub(crate) fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// One thing the machine shows and `moi.toml` lacks, as a change to the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// A section that switches a feature on.
+    Section(&'static str),
+    /// One more entry in a list.
+    Append(&'static str, &'static str, String),
+}
+
+impl Change {
+    pub fn apply(&self, text: &str) -> String {
+        match self {
+            Change::Section(section) => edit::section(text, section),
+            Change::Append(section, key, item) => edit::append(text, section, key, item),
+        }
+    }
+}
+
+/// What the existing configuration lacks of what the machine shows, where moi can add it without
+/// deciding anything for the owner: checks that are off, disks and mounts that are not checked.
+/// Backups and Uptime Kuma have groups of their own.
+pub fn additions(found: &Found, existing: &crate::config::Config) -> Vec<(String, Change)> {
+    let mut out = Vec::new();
+    let checks = &existing.checks;
+    if !checks.resources.common.enabled {
+        out.push(("[checks.resources] is not enabled".to_string(), Change::Section("checks.resources")));
+    }
+    if !checks.storage.common.enabled {
+        out.push(("[checks.storage] is not enabled".to_string(), Change::Section("checks.storage")));
+    } else {
+        if let crate::config::AutoOr::List(disks) = &checks.storage.disks {
+            for (device, kind) in found.disks.iter().filter(|(device, _)| !disks.iter().any(|d| d.device == *device)) {
+                let item = format!("{{ device = {device:?}, type = {kind:?} }}");
+                out.push((
+                    format!("checks.storage.disks: {item} is not checked"),
+                    Change::Append("checks.storage", "disks", item),
+                ));
+            }
+        }
+        for mount in found.mounts.iter().filter(|m| !checks.storage.mounts.contains(m)) {
+            out.push((
+                format!("checks.storage.mounts: {mount:?} is not checked"),
+                Change::Append("checks.storage", "mounts", format!("{mount:?}")),
+            ));
+        }
+    }
+    if found.docker && !checks.services.common.enabled {
+        out.push((
+            "[checks.services] is not enabled (containers are running here)".to_string(),
+            Change::Section("checks.services"),
+        ));
+    }
+    out
+}
+
 /// The configuration for what was found.
 pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Option<&str>) -> String {
     let mut out = String::from(
@@ -414,11 +485,7 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
     }
     if !found.backup_paths.is_empty() {
         // a proposal, not a decision: where archives go and what is worth keeping is the owner's call
-        let local = found
-            .writable
-            .first()
-            .or_else(|| found.data_roots.iter().find(|root| !["/opt", "/srv", "/home"].contains(&root.as_str())));
-        let local_dir = local.map_or_else(|| "/var/backups/moi".to_string(), |root| format!("{root}/backups"));
+        let local_dir = backup_dir(found);
         out.push_str("\n# ------------------------------------------------------------------ backup\n# A proposal from the compose stacks and the directories containers keep their data in. Remove the\n# leading `# ` to switch backups on; `moi audit` shows what is and is not covered either way.\n");
         out.push_str(&format!(
             "# [backup]\n# local_dir = {local_dir:?}        # where the nightly archive is kept\n# paths = [\n"

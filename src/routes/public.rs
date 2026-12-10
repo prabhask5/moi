@@ -1020,13 +1020,8 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
         }
         pieces.routes.retain(|r| r.hostname != name);
         pieces.save(cx.db);
-        // the domain's rules go with its last name
-        let still = |domain: &str| {
-            pieces
-                .routes
-                .iter()
-                .any(|r| r.through_proxy && (r.hostname == domain || r.hostname.ends_with(&format!(".{domain}"))))
-        };
+        // the domain's rules go with its last name, unless its wildcard record leads through them
+        let still = |domain: &str| pieces.uses_domain(domain);
         let idle: Vec<String> = pieces.domains.iter().map(|d| d.name.clone()).filter(|d| !still(d)).collect();
         for domain in idle {
             if let Some(tunnel) = pieces.tunnel.clone() {

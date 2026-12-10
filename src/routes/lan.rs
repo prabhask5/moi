@@ -327,8 +327,10 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         } else if shared.is_some() {
             one.to = Some(To::Container { name: target, port });
         } else if hidden {
-            // switched on by the owner: the proxy's network, the first by name that has names
+            // switched on by the owner: the shared network where one is chosen and the proxy is on it
+            // (§ The shared network), else the proxy's first network by name that has names
             let networks = docker.networks().unwrap_or_default();
+            let shared = cx.loaded.config.network.shared.clone();
             let mut names: Vec<String> = proxy["NetworkSettings"]["Networks"]
                 .as_object()
                 .into_iter()
@@ -338,7 +340,8 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
                 .filter(|n| networks.iter().any(|net| net["Name"] == n.as_str() && net["Driver"] == "bridge"))
                 .collect();
             names.sort();
-            match names.into_iter().next() {
+            let network = shared.filter(|s| names.contains(s)).or_else(|| names.into_iter().next());
+            match network {
                 Some(network) => {
                     one.connect = Some(network);
                     one.to = Some(To::Container { name: target, port });
@@ -394,6 +397,8 @@ pub struct Kept {
     /// Files of Traefik's that stopped every reload and were put right.
     pub repaired: Vec<String>,
     pub problems: Vec<String>,
+    /// Containers the owner's word put on a network of the proxy's in this look, and the network.
+    pub connected: Vec<(String, String)>,
     /// Names in force, at home and public.
     pub names: usize,
     /// Why nothing could be done at all.
@@ -463,11 +468,12 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     let mut wanted: Vec<String> = Vec::new();
     for one in looked.seen.iter().filter(|s| s.why_not.is_none()) {
         let (Some(name), Some(to)) = (&one.name, &one.to) else { continue };
-        if let Some(network) = &one.connect
-            && let Err(e) = docker.network_connect(network, &one.container)
-        {
-            kept.problems.push(format!("{name}: {} cannot be connected to {network}: {e}", one.container));
-            continue;
+        if let Some(network) = &one.connect {
+            if let Err(e) = docker.network_connect(network, &one.container) {
+                kept.problems.push(format!("{name}: {} cannot be connected to {network}: {e}", one.container));
+                continue;
+            }
+            kept.connected.push((one.container.clone(), network.clone()));
         }
         let entry = Entry {
             name: name.clone(),

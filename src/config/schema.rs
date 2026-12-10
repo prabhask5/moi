@@ -33,6 +33,8 @@ pub struct Config {
     pub heal: Vec<HealRule>,
     pub boot: Boot,
     pub firewall: Firewall,
+    pub network: Network,
+    pub clean: Clean,
     pub backup: Backup,
     pub restore: Restore,
     pub cloudflare: Cloudflare,
@@ -57,6 +59,8 @@ impl Config {
             heal: read_heal(root, cx),
             boot: Boot::read(root.table(cx, "boot"), cx, &mut used),
             firewall: Firewall::read(root.table(cx, "firewall"), cx),
+            network: Network::read(root.table(cx, "network"), cx),
+            clean: Clean::read(root.table(cx, "clean"), cx),
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
@@ -1000,6 +1004,58 @@ impl Firewall {
             }),
             rules_v4: t.path_or(cx, "rules_v4", "/etc/moi/firewall/rules4.txt"),
             rules_v6: t.path_or(cx, "rules_v6", "/etc/moi/firewall/rules6.txt"),
+        };
+        t.finish(cx);
+        this
+    }
+}
+
+// -------------------------------------------------------------------------------------------- network
+
+/// The Docker network the proxy and the containers with a web page share
+/// (ARCHITECTURE.md § The shared network).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Network {
+    /// Its name; `moi init` asks. Without one moi connects nothing.
+    pub shared: Option<String>,
+    /// The containers the owner said belong on it: connected again after they are recreated.
+    pub connect: Vec<String>,
+}
+
+impl Network {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        // what Docker takes as a name: letters, digits, `_`, `.`, `-`, not starting with a sign
+        let name = |s: &str| {
+            let first = s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
+            if first && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
+                Ok(())
+            } else {
+                Err("not a name Docker takes (letters, digits, `_`, `.`, `-`)".to_string())
+            }
+        };
+        let this = Self { shared: t.checked(cx, "shared", name), connect: t.checked_list(cx, "connect", &[], name) };
+        t.finish(cx);
+        this
+    }
+}
+
+// -------------------------------------------------------------------------------------------- clean
+
+/// What the daemon clears by itself (ARCHITECTURE.md § Cleanup (Every week)).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Clean {
+    /// Clear Docker's build cache, untagged images and finished task containers every week. `moi init`
+    /// asks once.
+    pub weekly: bool,
+    /// When.
+    pub schedule: String,
+}
+
+impl Clean {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let this = Self {
+            weekly: t.bool_or(cx, "weekly", false),
+            schedule: t.checked(cx, "schedule", schedule).unwrap_or_else(|| "Sun 04:30".to_string()),
         };
         t.finish(cx);
         this

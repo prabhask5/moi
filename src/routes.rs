@@ -9,6 +9,7 @@
 pub mod lan;
 pub mod public;
 pub mod test;
+pub mod wildcard;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -571,65 +572,4 @@ pub fn label(name: &str) -> String {
         }
     }
     out.trim_end_matches('-').to_string()
-}
-
-/// `moi init`'s two questions about names, each asked once: what names on the LAN end in, and
-/// whether there is a public domain. A flag answers without asking; `ask` is off for `--yes` and
-/// without a terminal, and then the ending is `home` and there is no domain. Only what differs from
-/// that is written. Returns what was written, for a person.
-pub fn init_questions(
-    host: &dyn Host,
-    paths: &Paths,
-    ending: Option<&str>,
-    domain: Option<&str>,
-    ask: bool,
-) -> Result<Vec<String>, String> {
-    use crate::config::{HOME, lan_ending};
-    let typed = |question: &str| -> Option<String> {
-        if !ask || !host.at_terminal() {
-            return None;
-        }
-        let answer = host.ask(question, Duration::from_secs(600)).ok().flatten()?;
-        Some(answer.trim().trim_start_matches('.').to_lowercase()).filter(|a| !a.is_empty())
-    };
-    let mut said = Vec::new();
-    let ending = ending.map(|e| e.trim_start_matches('.').to_lowercase()).or_else(|| {
-        typed(&format!(
-            "Every app with a web page gets a name on your home network, like jellyfin.{HOME}. What should these names end in ({HOME}, lan, internal or a word of yours)? [{HOME}]: "
-        ))
-    });
-    if let Some(ending) = ending.filter(|e| e != HOME) {
-        lan_ending(&ending).map_err(|why| format!("the ending `{ending}` {why}"))?;
-        write_section(host, paths, &[("ending", ending.clone())])?;
-        said.push(format!("names at home end in .{ending}"));
-    }
-    let domain = domain.map(str::to_lowercase).or_else(|| {
-        typed("Is there a domain of yours at Cloudflare for names that are reached from outside? Type it (like example.org), or Enter for none: ")
-    });
-    if let Some(domain) = domain {
-        let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-        if !domain.contains('.') || !domain.split('.').all(label) {
-            return Err(format!("`{domain}` is not a domain: write it like example.org"));
-        }
-        let before =
-            host.read_to_string(&paths.config).map_err(|e| format!("cannot read {}: {e}", paths.config.display()))?;
-        if !before.lines().any(|l| l.trim() == "[cloudflare]") {
-            let gap = if before.ends_with("\n\n") || before.is_empty() {
-                ""
-            } else if before.ends_with('\n') {
-                "\n"
-            } else {
-                "\n\n"
-            };
-            let mode = host.metadata(&paths.config).map_or(0o644, |m| m.mode & 0o777);
-            let text = format!(
-                "{before}{gap}# Written by moi: the domain public names are made in (`moi route add`).\n[cloudflare]\ndomain = {}\n",
-                toml::Value::String(domain.clone())
-            );
-            host.write(&paths.config, text.as_bytes(), mode)
-                .map_err(|e| format!("cannot write {}: {e}", paths.config.display()))?;
-        }
-        said.push(format!("public names are made in {domain}: `moi route add <container>` gives an app one"));
-    }
-    Ok(said)
 }

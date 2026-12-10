@@ -452,6 +452,20 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
         note(&mut report, "record", format!("CNAME {name}"), record);
         *pieces.route_mut(&name) = route;
     }
+    for mut wildcard in pieces.wildcards.clone().into_iter().filter(|w| !w.theirs) {
+        let name = format!("*.{}", wildcard.domain);
+        let mut route = pieces::Route {
+            hostname: name.clone(),
+            zone: wildcard.zone.clone(),
+            record: wildcard.record.clone(),
+            ..pieces::Route::default()
+        };
+        let record = account.ensure_record(&mut route, &id, act);
+        note(&mut report, "record", format!("CNAME {name}"), record);
+        wildcard.record = route.record;
+        pieces.wildcards.retain(|w| w.domain != wildcard.domain);
+        pieces.wildcards.push(wildcard);
+    }
     for domain in pieces.domains.clone() {
         let rules = account
             .put_domain(host.as_ref(), &id, &domain, act)
