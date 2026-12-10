@@ -1,4 +1,4 @@
-//! Beszel's hub, through its own API (ARCHITECTURE.md § Beszel (The hub's API)): the first user, the
+//! Beszel's hub, through its own API (ARCHITECTURE.md § Beszel (The hub)): the first user, the
 //! login, the hub's public key and the `systems` collection. moi writes nothing else of a hub: never
 //! its `config.yml`, never an alert.
 //!
