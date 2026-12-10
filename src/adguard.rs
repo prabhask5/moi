@@ -829,8 +829,18 @@ impl Client {
     }
 
     /// Have AdGuard Home ask the network whether another DHCP server answers (it waits some seconds
-    /// for one). A question that fails is an answer too: [`OtherDhcp::Unknown`].
+    /// for one). A question that fails is an answer too: [`OtherDhcp::Unknown`]. "None" is believed
+    /// only when a second question, asked at once, says it too: dnsmasq (which many routers run)
+    /// pings an address before it offers it, and its offer comes after AdGuard Home stopped
+    /// listening; it remembers the ping, so the second question is answered in time (measured).
     pub fn other_dhcp(&self, interface: &str) -> OtherDhcp {
+        match self.other_dhcp_once(interface) {
+            OtherDhcp::None => self.other_dhcp_once(interface),
+            answer => answer,
+        }
+    }
+
+    fn other_dhcp_once(&self, interface: &str) -> OtherDhcp {
         let asked = self.call(
             "look for DHCP servers",
             "POST",

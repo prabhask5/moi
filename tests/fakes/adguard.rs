@@ -40,6 +40,9 @@ pub struct State {
     pub dhcp: Value,
     /// `/control/dhcp/find_active_dhcp`'s `v4.other_server`; `Null` answers 500.
     pub other_dhcp: Value,
+    /// A DHCP server that answers the first question too late, as dnsmasq does with its ping check:
+    /// the first `find_active_dhcp` says "no", the ones after it `other_dhcp`.
+    pub other_dhcp_late: bool,
     /// It reaches its own DNS servers: a name without a rewrite gets an address (else NXDOMAIN).
     pub upstream: bool,
     /// The addresses that asked it something, as `/control/stats` lists them.
@@ -87,6 +90,7 @@ impl FakeAdGuard {
                 "leases": [], "static_leases": [],
             }),
             other_dhcp: json!({ "found": "no" }),
+            other_dhcp_late: false,
             upstream: false,
             clients: Vec::new(),
             requests: Vec::new(),
@@ -253,6 +257,12 @@ impl FakeAdGuard {
                 ok(&json!({ "top_clients": top, "num_dns_queries": top.len() }))
             }
             ("GET", "/control/dhcp/status") => ok(&state.dhcp),
+            ("POST", "/control/dhcp/find_active_dhcp") if state.other_dhcp_late => {
+                state.other_dhcp_late = false;
+                ok(
+                    &json!({ "v4": { "other_server": { "found": "no" } }, "v6": { "other_server": { "found": "error", "error": "no ipv6" } } }),
+                )
+            }
             ("POST", "/control/dhcp/find_active_dhcp") => match &state.other_dhcp {
                 Value::Null => respond(500, "", "finding active dhcp: boom\n"),
                 other => ok(

@@ -601,6 +601,17 @@ fn dhcp_is_read_and_switched_on_with_the_range_given() {
 }
 
 #[test]
+fn a_dhcp_server_that_answers_the_first_question_too_late_is_found_by_the_second() {
+    let (_fixture, fake, client) = signed_in("adguard-dhcp-late");
+    fake.state().other_dhcp = json!({ "found": "yes" });
+    fake.state().other_dhcp_late = true;
+    let failed = client.dhcp_on(&range()).unwrap_err();
+    assert!(matches!(&failed, Error::OtherDhcpServer { interface } if interface == "enp3s0"), "{failed}");
+    assert_eq!(fake.asked("POST /control/dhcp/find_active_dhcp"), 2);
+    assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);
+}
+
+#[test]
 fn dhcp_is_not_switched_on_beside_another_server_nor_when_that_could_not_be_found_out() {
     let (fixture, fake, client) = signed_in("adguard-dhcp-refuses");
     fake.state().other_dhcp = json!({ "found": "yes" });
