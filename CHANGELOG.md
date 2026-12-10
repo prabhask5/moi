@@ -11,6 +11,12 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 
 ### Breaking
 
+- **Messages that tell the owner what to do are commands to type**, with every value filled in and
+  where to run them: `config check` (also its `--json` messages) names `sudo moi secret set <key>`
+  for a secret that is not defined and `sudo moi doctor --fix` for a `secrets.toml` others may read;
+  `moi verify`'s hints name the container, unit, timer, mount or port; the screen's waiting items
+  give the restart, the upgrade and the `moi init` group; `moi status` ends a part that does not
+  work with `sudo moi doctor --fix` where moi can install what it lacks.
 - **Migration and adoption are gone.** moi makes its own pieces and removes the old ones; nothing
   detects, converts or takes over an older setup. Journal tags are `moi-check-*`, and
   `moi init --dry-run --json` is `{ok, written: false, found, config, files}`. `moi devbox up
@@ -36,6 +42,9 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 
 ### New
 
+- **`moi init <group>`** asks one group again by its name (`moi init beszel`), as typing it at the
+  prompt does; **`moi doctor --fix`** does at once what loses nothing and needs no decision (what a
+  part in use lacks, `moi.service`, `secrets.toml`'s mode, SELinux labels) and asks before the rest.
 - **devbox 0.9.9** (its crates): `moi devbox up --cleanup on|off` sets devbox's cleanup after
   closed terminals, and `--host-shell` / `--no-host-shell` (with `--host-shell-key` and
   `--host-user`) the server's own shell through the gateway, which the Rex app reaches as

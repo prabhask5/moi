@@ -163,11 +163,15 @@ fn read_secrets<'h>(host: &'h dyn Host, path: &Path, errors: &mut Vec<Diagnostic
             return store;
         }
     };
+    // reading changes nothing: `moi doctor --fix` closes the file (nothing is lost by it)
     if let Ok(md) = host.metadata(path)
         && md.mode & 0o077 != 0
     {
-        let message =
-            format!("mode {:04o} lets other users read the secrets: run `chmod 600 {}`", md.mode, path.display());
+        let message = format!(
+            "mode {:04o} lets other users read the secrets: on this server, sudo moi doctor --fix closes it (chmod 600 {})",
+            md.mode,
+            path.display()
+        );
         errors.push(Diagnostic::file_level(path, message));
     }
     let (doc, syntax) = DeTable::parse_recoverable(&src);

@@ -1075,10 +1075,15 @@ pub fn confirm(cx: &Cx<'_>) -> Result<String, Error> {
     let Some(archive) = pending(cx.db) else {
         return Ok("nothing waits for confirmation".to_string());
     };
-    let stopped = cx.host.run(&Cmd::new("systemctl").args(["stop", &format!("{ROLLBACK_UNIT}.timer")]));
-    if !stopped.is_ok_and(|o| o.status == 0) {
+    // tried twice before the owner is told: it is urgent, and stopping it loses nothing
+    let stop = || {
+        cx.host
+            .run(&Cmd::new("systemctl").args(["stop", &format!("{ROLLBACK_UNIT}.timer")]))
+            .is_ok_and(|o| o.status == 0)
+    };
+    if !(stop() || stop()) {
         return Err(Error::Usage(format!(
-            "the rollback timer could not be stopped: run `systemctl stop {ROLLBACK_UNIT}.timer` now, or the change is undone when it fires"
+            "the rollback timer could not be stopped: on this server, now, sudo systemctl stop {ROLLBACK_UNIT}.timer, or the change is undone when it fires"
         )));
     }
     cx.db.unset_setting(PENDING);

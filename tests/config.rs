@@ -275,7 +275,7 @@ fn bad_duration_and_size_are_errors() {
 fn missing_secret_names_the_key_and_where_to_define_it() {
     assert_eq!(
         only("cfg-missing-secret", "[monitors.kuma]\nurl = \"http://kuma.lan\"\npassword = \"secret:kuma_password\"\n"),
-        "/etc/moi/moi.toml:3:12: monitors.kuma.password: secret `kuma_password` is not defined: add `kuma_password = \"…\"` under [secrets] in /etc/moi/secrets.toml or set MOI_SECRET_KUMA_PASSWORD"
+        "/etc/moi/moi.toml:3:12: monitors.kuma.password: secret `kuma_password` is not defined: on this server, sudo moi secret set kuma_password asks for it (not shown as you type) and keeps it in /etc/moi/secrets.toml"
     );
 }
 
@@ -453,7 +453,7 @@ bogus = true
             "/etc/moi/moi.toml:14:1: backup.local_dir: missing required key",
             "/etc/moi/moi.toml:15:13: backup.max_local: invalid size \"lots\": use a number followed by B, KB, MB, GB or TB (e.g. \"512KB\", \"20GB\")",
             "/etc/moi/moi.toml:17:1: backup.offsite.repository: missing required key",
-            "/etc/moi/moi.toml:18:12: backup.offsite.password: secret `restic_password` is not defined: add `restic_password = \"…\"` under [secrets] in /etc/moi/secrets.toml or set MOI_SECRET_RESTIC_PASSWORD",
+            "/etc/moi/moi.toml:18:12: backup.offsite.password: secret `restic_password` is not defined: on this server, sudo moi secret set restic_password asks for it (not shown as you type) and keeps it in /etc/moi/secrets.toml",
             "/etc/moi/moi.toml:23:1: monitors.kuma.bogus: unknown key",
         ]
     );
@@ -552,7 +552,9 @@ fn secrets_file_readable_by_others_is_refused() {
     let l = lines(config::load(host.as_ref(), &paths()));
     assert_eq!(
         l,
-        ["/etc/moi/secrets.toml: mode 0644 lets other users read the secrets: run `chmod 600 /etc/moi/secrets.toml`"]
+        [
+            "/etc/moi/secrets.toml: mode 0644 lets other users read the secrets: on this server, sudo moi doctor --fix closes it (chmod 600 /etc/moi/secrets.toml)"
+        ]
     );
 }
 

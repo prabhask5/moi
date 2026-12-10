@@ -360,9 +360,10 @@ pub fn apply_guarded(
             let _ = stop_timer();
             return Err(Error::Usage("not confirmed: the previous rules are back in place".to_string()));
         }
-        if !stop_timer().is_ok_and(|o| o.status == 0) {
+        // tried twice before the owner is told: it is urgent, and stopping it loses nothing
+        if !(stop_timer().is_ok_and(|o| o.status == 0) || stop_timer().is_ok_and(|o| o.status == 0)) {
             return Err(Error::Usage(format!(
-                "the rules are applied, but the rollback timer could not be stopped: run `systemctl stop {ROLLBACK_UNIT}.timer` now, or they are rolled back in a minute"
+                "the rules are applied, but the rollback timer could not be stopped: on this server, now, sudo systemctl stop {ROLLBACK_UNIT}.timer, or they are rolled back in a minute"
             )));
         }
     }

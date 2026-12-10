@@ -2273,7 +2273,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
-        let fixed = fix && fix_what_loses_nothing(host.as_ref(), &findings, config.is_some(), out);
+        let fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths.secrets, &findings, config.is_some(), out);
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
@@ -2287,11 +2287,26 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
 /// SELinux refused moi (or cloudflared, or devbox's gateway) lately. Whether anything changed.
 fn fix_what_loses_nothing(
     host: &dyn Host,
+    secrets: &Path,
     findings: &[crate::system::parts::Finding],
     configured: bool,
     out: &mut dyn Write,
 ) -> bool {
     let mut changed = false;
+    // secrets other users may read: closed to root alone
+    if let Ok(meta) = host.metadata(secrets)
+        && meta.mode & 0o077 != 0
+    {
+        match host.set_mode(secrets, meta.mode & 0o700) {
+            Ok(()) => {
+                let _ = writeln!(out, "\n{}: only root may read it now (it was {:04o}).", secrets.display(), meta.mode);
+                changed = true;
+            }
+            Err(why) => {
+                let _ = writeln!(out, "\n{}: could not be closed to other users: {why}", secrets.display());
+            }
+        }
+    }
     let service_runs = host
         .run(&crate::host::Cmd::new("systemctl").args(["is-active", "--quiet", "moi.service"]))
         .is_ok_and(|done| done.success());
