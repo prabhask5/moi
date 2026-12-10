@@ -844,3 +844,20 @@ fn moi_s_own_kuma_that_was_slow_to_start_is_waited_for_again_by_the_next_init() 
     assert_eq!(server.fixture.commands_run().iter().filter(|c| *c == UP).count(), 2);
     assert_eq!(kuma.state().users.len(), 1);
 }
+
+/// Where SELinux is on, Kuma's data directory is made by moi and labelled for containers before it
+/// starts: without it Kuma may not write its database and never answers.
+#[test]
+fn where_selinux_is_on_kumas_data_is_made_and_labelled_for_containers() {
+    let (server, _kuma) = without_kuma("alerts-install-selinux");
+    server.host.create_dir_all(Path::new("/sys/fs/selinux"), 0o755).unwrap();
+    server.host.write(Path::new("/sys/fs/selinux/enforce"), b"1\n", 0o644).unwrap();
+    server.fixture.add_command("restorecon...", 0, "");
+    server.fixture.add_command("chcon...", 0, "");
+    run(&server, Answers::default(), true, false);
+    assert!(server.host.exists(Path::new("/opt/services/uptime-kuma/data")));
+    let ran = server.fixture.commands_run();
+    let label = ran.iter().position(|c| c == "chcon -R -t container_file_t /opt/services/uptime-kuma");
+    let up = ran.iter().position(|c| c == UP);
+    assert!(label.is_some() && label < up, "labelled before it starts: {ran:#?}");
+}

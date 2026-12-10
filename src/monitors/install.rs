@@ -114,6 +114,11 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, network: &str) -> Result<S
     host.create_dir_all(dir, 0o755).map_err(|e| format!("cannot create {DIR}: {e}"))?;
     host.write(&file, compose(network).as_bytes(), 0o644)
         .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    // its data directory made here, not by Docker, and labelled for containers where SELinux is on:
+    // without the label Kuma may not write its database and never answers (seen on Fedora)
+    host.create_dir_all(&dir.join("data"), 0o755).map_err(|e| format!("cannot create {DIR}/data: {e}"))?;
+    crate::selinux::label_volume(host.as_ref(), dir, &[dir.to_path_buf()])
+        .map_err(|e| format!("cannot label {DIR} for containers: {e}"))?;
     let up = Cmd::new("docker")
         .args(["compose", "--project-directory", DIR, "up", "-d", "--quiet-pull"])
         .timeout(UP_TIMEOUT);

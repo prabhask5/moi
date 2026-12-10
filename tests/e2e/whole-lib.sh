@@ -36,10 +36,12 @@ cloudflare_state() {
 # the shared network, and the mail server and ntfy on it
 start_fakes() {
   docker network inspect web > /dev/null 2>&1 || docker network create web
-  docker run -d --name mailpit --restart unless-stopped --network web -p 127.0.0.1:8025:8025 \
-    -e MP_SMTP_AUTH_ACCEPT_ANY=1 -e MP_SMTP_AUTH_ALLOW_INSECURE=1 axllent/mailpit:v1.21
-  docker run -d --name ntfy --restart unless-stopped --network web -p 127.0.0.1:8090:80 \
-    -e NTFY_BASE_URL=http://ntfy binwiederhier/ntfy:v2.11.0 serve
+  # on a rebuilt server the restore already brought them back, as the old server ran them
+  docker inspect mailpit > /dev/null 2>&1 || docker run -d --name mailpit --restart unless-stopped --network web \
+    -p 127.0.0.1:8025:8025 -e MP_SMTP_AUTH_ACCEPT_ANY=1 -e MP_SMTP_AUTH_ALLOW_INSECURE=1 axllent/mailpit:v1.21
+  docker inspect ntfy > /dev/null 2>&1 || docker run -d --name ntfy --restart unless-stopped --network web \
+    -p 127.0.0.1:8090:80 -e NTFY_BASE_URL=http://ntfy binwiederhier/ntfy:v2.11.0 serve
+  docker start mailpit ntfy > /dev/null
   for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8090/v1/health && curl -fsS -o /dev/null http://127.0.0.1:8025/api/v1/messages && return; sleep 2; done
   return 1
 }
