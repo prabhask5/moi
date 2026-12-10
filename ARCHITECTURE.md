@@ -61,7 +61,7 @@ Single crate, library + thin binary (`src/main.rs` only parses args and calls `c
 | `apps` | The apps moi knows: one table (images, name, port, health path, …) and the lookup by image. Data, not code for each app (§ Config) |
 | `init` | Discovery, the sections read off the machine (`init/observed`), the first configuration, installing and removing `moi.service`; the groups of questions (`init/groups`), `moi.toml` changed as text (`init/edit`), where every key comes from (`init/keys`) (§ Init) |
 | `network` | The shared Docker network: finding it, connecting to it, keeping the proxy and the named containers on it (§ The shared network) |
-| `clean` | What is left over and nobody's: the look (`clean/files`, `clean/docker`), the archive, the removal, the weekly cleanup (§ Cleanup) |
+| `clean` | What is left over and nobody's: the look (`clean/files`, `clean/docker`), whether a job can still work (`clean/works`), the archive, the removal, the weekly cleanup (§ Cleanup) |
 | `heal` | Heal rule actions (network connect, restart sequence, run), cooldowns and reports; fired by the services check and by the daemon's triggers |
 | `daemon` | The service loop (threads and a channel, no async runtime): scheduler, watchers (docker events, inotify), heal triggers, boot tasks, IPC socket `/run/moi.sock`, sd_notify + watchdog |
 | `devbox` | `moi devbox`: the `Host` → `devbox_core::system::System` adapter, `run` (devbox's commands as `moi devbox`), moi's part of `up` (DNS record, "Devbox Updates" monitor), moi's firewall manager for devbox's rules, the devbox snapshot collector, context block, monitor rows and restore phase. Every command's flow is devbox's own, `devbox_core::commands` (§ devbox) |
@@ -1227,7 +1227,7 @@ One bridge network that the proxy and every container with a web page are on, so
 What is left over on a server that is nobody's: shown with what it costs, removed only after the owner says so, kept in an archive first (`src/clean.rs`, `clean/files.rs`, `clean/docker.rs`). `moi init` ends with it; `moi clean` is the same step later; `moi audit` shows what it would offer and changes nothing.
 
 - **When.** In `init` it comes last: every check that is on has run to its end in that run, and a full backup succeeded in that run. Without that backup nothing that holds data is offered. `moi clean` takes the backup first in the same way. Without a terminal both only list; `--yes` never answers.
-- **The list.** Each item has its size, what starts it (`cron runs it: 15 3 * * *`, `systemd starts it at boot`), when it last ran (the journal's `CRON` lines of the last month; systemd's timestamps), and for what runs its memory and share of a processor. The end says how much was freed.
+- **The list.** Each item has its size, what starts it (`cron runs it: 15 3 * * *`, `systemd starts it at boot`), when it last ran (the journal's `CRON` lines of the last ten weeks; systemd's timestamps), and for what runs its memory and share of a processor. The end says how much was freed.
 
 **Whose it is.** Ownership decides, and what is unclear is the system's:
 
@@ -1243,12 +1243,29 @@ Where no package manager can say what packages own (`ownership_unknown`), no fil
 
 | Class | What | How it goes |
 |---|---|---|
-| marked | cron jobs, timers and oneshot units nobody owns, with the scripts only they start; firewall tools where `firewall.manage` is on; containers moi replaced (the names in the setting `clean.replaced`, which the step that installs moi's own in an app's place writes; no step does yet, so the group is empty); images and networks nothing uses; Docker's build cache; finished swarm task containers | a yes removes what is marked; `-3` unmarks, `+9` marks |
-| shown | services somebody wrote that run all day; units that start containers; images built here that no registry has; packages nothing needs; logs of 100 MiB and more; a journal of 1 GiB and more without a limit | removed only when the owner marks them |
+| marked | cron jobs, timers and oneshot units nobody owns **that can no longer work** (below), with the scripts only they start; firewall tools where `firewall.manage` is on; containers moi replaced (the names in the setting `clean.replaced`, which the step that installs moi's own in an app's place writes; no step does yet, so the group is empty); images and networks nothing uses; Docker's build cache; finished swarm task containers | a yes removes what is marked; `-3` unmarks, `+9` marks |
+| shown | cron jobs, timers and oneshot units nobody owns that still work, with when they last ran and what starts them; services somebody wrote that run all day; units that start containers; images built here that no registry has; packages nothing needs; logs of 100 MiB and more; a journal of 1 GiB and more without a limit | removed only when the owner marks them |
 | data | stopped containers, volumes nothing mounts, VMs that are not devbox's, directories in `/opt`, `/srv` and `/var/lib` that nothing owns or names | never marked, never archived; offered only after the backup; the group's name is typed |
 
+**What is marked.** A cron job, timer or oneshot unit that is nobody's is marked only when it can no longer work (`clean/works.rs`), and its line says which of these it is:
+
+| Reason | How it is seen |
+|---|---|
+| its command or script is missing | the first word of a cron line or of `ExecStart`/`ExecStartPre`, when it is an absolute path; the file an interpreter (`sh`, `python3` …) is given |
+| it names a path that is gone | any other absolute path in the job's own lines, a unit's `WorkingDirectory`, `EnvironmentFile` and `ConditionPathExists` |
+| it names a container that is gone | `docker exec`, `restart`, `stop`, `start`, `kill` or `logs` with a name no container has, running or stopped; in the job and in the scripts it starts |
+| it names a unit that is gone | `systemctl start`, `stop`, `restart` … with a service, timer or socket in none of systemd's directories; a timer whose service has no file |
+| its user is gone | the user field of a file in `/etc/cron.d`, a unit's `User=`, `sudo -u` and `runuser -u`, against `/etc/passwd` |
+| it has not run in more than twice its interval | cron: the longest wait its five fields allow, against cron's lines in the journal. Timers: `OnCalendar` (the words, one time a day, one day a week) and `OnUnitActiveSec`, against systemd's time of the last run. 30 days where the schedule cannot be read |
+
+Everything else of that kind is shown, not marked. The firewall's tools stay marked where moi manages the firewall: moi does their work now, whether they still run or not.
+
+- *Where it cannot tell, the job works.* A command without a path (`docker`, `run-parts`) is not looked for, because cron's `PATH` is the job's to set. Paths in a script are not judged, only those in the job's own lines: a script makes paths and tests for them. Not judged either: a line with a test in it (`[ -x … ] ||`), where output goes (`> file`), a path under `/tmp`, `/run`, `/var/log` and their like, one with a variable or a pattern in it, and a word that starts at no directory there is (`/pattern/` of sed). A container is only called gone when Docker answered and has some; a `docker` flag this does not know ends the reading.
+- *Late needs proof.* Cron's lines in the journal must go back further than the limit, and the job's file must be older than it: a journal that was rotated or a job written yesterday proves nothing. systemd counts from the machine's start, so a timer it has no time for is late only when the machine has been up for longer than the limit, and nothing is said where `systemctl` was not asked. What runs when something happens has no interval and is never late: `@reboot`, a timer with only `OnBootSec`, a path unit, a unit the machine's start ran. What `run-parts` starts from `/etc/cron.daily` and its like leaves no line of its own, so no time says it is late either.
+- *A file goes as one.* A file in `/etc/cron.d` with several lines is marked only when none of them can work.
+
 - **Never offered**, and listed with the reason under what was looked at: a service scaled to zero and what it holds; an image of a repository that is in use; a directory a container mounts, a proxy's watched directory among them; an active firewalld or ufw (packages: the system's; step 2d decides about them); anything a running unit, a timer or a cron job that stays starts (a script two jobs start goes with neither).
-- **Decisions.** *Every* cron job, timer and oneshot unit that is nobody's is marked, also one that ran last night: moi replaces that pile, the mark is a proposal the owner sees before a yes, and the archive brings it back. A service that runs all day is never marked, whatever it does. A directory in `/var/lib` is offered only if nothing in it changed for 90 days and no package, user, group or unit has its name. An unmarked item that was marked is remembered as kept and not shown again.
+- **Decisions.** A service that runs all day is never marked, whatever it does. A directory in `/var/lib` is offered only if nothing in it changed for 90 days and no package, user, group or unit has its name. An unmarked item that was marked is remembered as kept and not shown again.
 - **The archive first.** Everything but data goes into one `tar.gz` under `/var/lib/moi/archive/clean/` with a README that says where each file was. It is read back and counted before anything is removed; if it cannot be written or does not read back, nothing is removed. The run ends with where it is and the one `tar` command that puts a file back. Images, build cache and packages are not in it (a pull, a build or the package manager brings them back, and the list says which); journal entries beyond the new limit are not either.
 - **The waiting line** on the screen starts at 1 GiB of marked leftovers (`clean::WORTH_SAYING`): below that the cleanup is something to do some day, and a line that is always there is one nobody reads.
 
