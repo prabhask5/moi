@@ -3,9 +3,9 @@
   █ ▀ █ █▄█ █   I need you for 3 things.
 
   ✗ dns: AdGuard Home does not answer on 192.0.2.10:53
-    moi doctor  since 20:15
+    moi init adguard  since 20:15
   ✗ metrics: the agent on atlas does not answer the hub
-    moi status  since 19:55
+    moi init beszel  since 19:55
   ✗ alerts: the mail server refused the login
     moi monitors test  since 18:25
 
@@ -33,7 +33,8 @@
   yesterday 19:25  healed: proxy network
   yesterday 11:05  certificate renewed
 
-  waiting for you: 36 updates, 1 gap in moi audit, 2 left over in moi clean
+  waiting for you: 36 updates, with sudo apt upgrade, 1 gap in moi audit, 2
+  left over in moi clean
 
   moi this screen   moi log what changed   moi --help everything else
 

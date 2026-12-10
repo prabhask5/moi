@@ -231,7 +231,7 @@ fn everything() -> (Facts, Live) {
         Event { at: NOW - 120_000, what: "certificate renewed".into() },
     ];
     facts.waiting = vec![
-        Waiting { what: "36 updates".into(), command: String::new() },
+        Waiting { what: "36 updates, with".into(), command: "sudo apt upgrade".into() },
         Waiting { what: "1 gap in".into(), command: "moi audit".into() },
         Waiting { what: "2 left over in".into(), command: "moi clean".into() },
     ];
@@ -245,7 +245,12 @@ fn with_everything_on_the_screen_stays_one_screen_and_folds_only_what_is_fine() 
     golden("everything-76.txt", &wide);
     golden("everything-40.txt", &draw::screen(&facts, &live, &Zone::utc(), at(40)));
     assert!(wide.lines().count() <= 35, "{} lines:\n{wide}", wide.lines().count());
-    assert!(!wide.contains("more are fine"), "what fits is not folded:\n{wide}");
+    // what waits takes two lines with its command: the fewest lines are folded that make it fit, one row
+    assert!(wide.contains("● 3 more are fine"), "only as many as it takes are folded:\n{wide}");
+    let (mut short, _) = everything();
+    short.waiting.truncate(1);
+    let fits = draw::screen(&short, &live, &Zone::utc(), at(76));
+    assert!(!fits.contains("more are fine"), "what fits is not folded:\n{fits}");
     // four more checks of the owner's: past 35 lines, healthy lesser lines become one
     let (mut more, _) = everything();
     for name in ["nas", "printer", "solar", "router"] {
@@ -271,12 +276,12 @@ fn with_everything_on_the_screen_stays_one_screen_and_folds_only_what_is_fine() 
         Problem {
             what: "dns: AdGuard Home does not answer on 192.0.2.10:53".into(),
             since: Some(NOW - 600),
-            command: "moi doctor".into(),
+            command: "moi init adguard".into(),
         },
         Problem {
             what: "metrics: the agent on atlas does not answer the hub".into(),
             since: Some(NOW - 1_800),
-            command: "moi status".into(),
+            command: "moi init beszel".into(),
         },
         Problem {
             what: "alerts: the mail server refused the login".into(),
@@ -402,7 +407,7 @@ fn what_waits_for_the_owner_is_a_list_with_commands() {
     let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
     // no Uptime Kuma is set up here, so nobody is told: that waits too, with the command that asks
     let nobody = ("nobody is told when something breaks: say who with", "moi init monitors");
-    let upgrade = "sudo apt-get update && sudo apt-get upgrade";
+    let upgrade = "sudo apt upgrade";
     assert_eq!(
         waiting,
         [("a restart, with", "sudo reboot"), ("36 updates, with", upgrade), ("2 gaps in", "moi audit"), nobody]

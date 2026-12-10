@@ -19,8 +19,7 @@
   ● drill       Dec 6 12:51, restored  ● monitors    31 kept
   ● alerts      email and phone        ● last boot   25 of 25 checks
   ● firewall    firewalld: 4 opened    ○ devbox      asleep
-  ● metrics     hub, agent, relay      ● tunnel      ok
-  ● ups         ok                     ● certs       ok
+  ● tunnel      ok                     ● 3 more are fine
 
   lately
   19:40            changed: /etc/hosts
@@ -29,7 +28,8 @@
   yesterday 19:25  healed: proxy network
   yesterday 11:05  certificate renewed
 
-  waiting for you: 36 updates, 1 gap in moi audit, 2 left over in moi clean
+  waiting for you: 36 updates, with sudo apt upgrade, 1 gap in moi audit, 2
+  left over in moi clean
 
   moi this screen   moi log what changed   moi --help everything else
 

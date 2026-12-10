@@ -88,7 +88,7 @@ impl Family {
     /// screen shows beside the updates that wait. moi never runs it.
     pub fn upgrade(self) -> &'static str {
         match self {
-            Family::Debian => "sudo apt-get update && sudo apt-get upgrade",
+            Family::Debian => "sudo apt upgrade",
             Family::RedHat => "sudo dnf upgrade",
             Family::Arch => "sudo pacman -Syu",
             Family::Suse => "sudo zypper update",
