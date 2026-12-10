@@ -371,7 +371,12 @@ fn doctor_needs_no_configuration_and_says_the_same_for_scripts() {
             ("disk-health", "works"),
             ("backup", "works"),
             ("docker", "off"),
+            ("names", "off"),
+            ("adguard", "off"),
+            ("homepage", "off"),
+            ("beszel", "off"),
             ("firewall", "off"),
+            ("tunnel", "off"),
             ("devbox", "not here"),
             ("restore", "works"),
         ]
