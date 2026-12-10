@@ -186,9 +186,7 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     let (code, out) = s.moi(&["init", "--yes"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.starts_with(
-            "atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.\n\n  works     Record, checks, context\n"
-        ),
+        out.starts_with("atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.\n\n  works     Record, checks, context\n"),
         "{out}"
     );
     let lines: Vec<&str> = after_overview(&out).lines().collect();
@@ -432,9 +430,7 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
         ]
     );
     assert!(
-        out.starts_with(
-            "stopped and removed /etc/systemd/system/moi.service\nremoved /home/alex/SERVER_CONTEXT.md\n"
-        ),
+        out.starts_with("stopped and removed /etc/systemd/system/moi.service\nremoved /home/alex/SERVER_CONTEXT.md\n"),
         "{out}"
     );
     assert!(
@@ -447,9 +443,7 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     assert_eq!(s.systemctl(), ["systemctl disable --now moi.service", "systemctl daemon-reload"]);
     assert!(!s.host.exists(Path::new(init::UNIT_PATH)) && !s.host.exists(Path::new("/home/alex/SERVER_CONTEXT.md")));
     assert!(
-        !s.host
-            .read_to_string(Path::new("/home/alex/.claude/CLAUDE.md"))
-            .is_ok_and(|text| text.contains("moi:begin")),
+        !s.host.read_to_string(Path::new("/home/alex/.claude/CLAUDE.md")).is_ok_and(|text| text.contains("moi:begin")),
         "the pointer block is gone"
     );
     assert!(s.host.exists(Path::new("/var/lib/moi/moi.db")) && s.host.exists(Path::new("/etc/moi/moi.toml")));

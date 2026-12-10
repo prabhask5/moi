@@ -107,11 +107,7 @@ fn adding_a_cron_line_names_the_area_and_the_file() {
     let path = "/var/spool/cron/crontabs/alex";
     let old = s.host.read_to_string(Path::new(path)).unwrap();
     s.host
-        .write(
-            Path::new(path),
-            format!("{old}30 2 * * * /home/alex/bin/weekly-note.sh --nightly\n").as_bytes(),
-            0o600,
-        )
+        .write(Path::new(path), format!("{old}30 2 * * * /home/alex/bin/weekly-note.sh --nightly\n").as_bytes(), 0o600)
         .unwrap();
     let c = s.snapshot().unwrap();
     assert_eq!(c.subject, "changed: cron, /var/spool/cron/crontabs/alex");

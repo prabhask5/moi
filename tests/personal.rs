@@ -29,11 +29,17 @@ fn check(test: &str, files: &[(&str, &str)], list: Option<&str>) -> (i32, String
         command.env("PERSONAL_DENYLIST", list);
     }
     let out = command.output().unwrap();
-    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+    (
+        out.status.code().unwrap(),
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr),
+    )
 }
 
 const TREE: &[(&str, &str)] = &[
-    ("README.md", "moi\n\ncurl -fsSL https://get.jdoe.example/moi/install.sh | sh\nSee github.com/jdoe7/moi and [jdoe7/standards](x).\n"),
+    (
+        "README.md",
+        "moi\n\ncurl -fsSL https://get.jdoe.example/moi/install.sh | sh\nSee github.com/jdoe7/moi and [jdoe7/standards](x).\n",
+    ),
     ("LICENSE", "Copyright (c) J. Doe, jdoe\n"),
     ("Cargo.toml", "name = \"sampler\"\nrepository = \"https://github.com/jdoe7/moi\"\n"),
     ("src/lib.rs", "//! # sampler — the library behind the binary\nuse sampler::host;\n"),
@@ -46,7 +52,10 @@ fn without_the_list_the_check_says_so_and_passes() {
     for list in [None, Some(""), Some(" \n,")] {
         let (code, out) = check("personal-no-list", &files, list);
         assert_eq!(code, 0, "{out}");
-        assert_eq!(out, "PERSONAL_DENYLIST is not set: names of a real person or server are not looked for in this run\n");
+        assert_eq!(
+            out,
+            "PERSONAL_DENYLIST is not set: names of a real person or server are not looked for in this run\n"
+        );
     }
 }
 
@@ -64,7 +73,10 @@ fn a_word_of_the_list_in_a_file_or_a_path_fails_without_being_printed() {
             ("tests/fixtures/hosts/one/root/etc/passwd", "root:x:0:0\nJDoe:x:1000:1000:J:/home/JDoe:/bin/bash\n"),
             ("tests/fixtures/hosts/one/root/home/jdoe/.profile", "export EDITOR=vi\n"),
             ("tests/fixtures/hosts/one/net", "dns nas.home 203.0.113.77\ndns other.home 203.0.113.7\n"),
-            ("docs/development.md", "one\ncargo install sampler\nthe server sampler runs github.com/jdoe7/moi beside jdoe's own app\n"),
+            (
+                "docs/development.md",
+                "one\ncargo install sampler\nthe server sampler runs github.com/jdoe7/moi beside jdoe's own app\n",
+            ),
             ("tests/fixtures/blob.db", "SQLite format 3\u{0}\u{1}\u{2}name\u{0}jdoe-app\u{0}"),
         ],
     ]

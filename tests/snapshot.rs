@@ -397,11 +397,7 @@ fn adding_a_cron_line_is_one_small_change() {
     let path = "/var/spool/cron/crontabs/alex";
     let old = s.host.read_to_string(Path::new(path)).unwrap();
     s.host
-        .write(
-            Path::new(path),
-            format!("{old}30 2 * * * /home/alex/bin/weekly-note.sh --nightly\n").as_bytes(),
-            0o600,
-        )
+        .write(Path::new(path), format!("{old}30 2 * * * /home/alex/bin/weekly-note.sh --nightly\n").as_bytes(), 0o600)
         .unwrap();
     let report = s.snapshot();
     assert_eq!(
@@ -578,7 +574,7 @@ fn scripts_include_what_cron_and_units_run_and_what_those_scripts_use() {
     let referenced = s.read("snapshot/scripts/referenced.txt");
     let referenced = lines(&referenced);
     for expected in [
-        "/home/alex/bin/weekly-note.sh",     // user crontab
+        "/home/alex/bin/weekly-note.sh",        // user crontab
         "/opt/scripts/resource-check.sh",       // /etc/cron.d
         "/opt/scripts/backup.sh",               // server-backup.service, behind flock
         "/opt/scripts/offsite-backup.sh",       // named in backup.sh
@@ -979,10 +975,7 @@ fn kuma_monitors_are_read_without_touching_kumas_database() {
     assert_eq!(backup["notifications"], serde_json::json!(["Email"]));
     assert_eq!(monitor("devbox")["active"], 0, "paused monitors say so");
     assert_eq!(monitor("Notes")["tags"], serde_json::json!(["public"]));
-    assert_eq!(
-        monitor("healthchecks.io watchdog")["url"],
-        "https://hc-ping.com/FAKEpingkey0000000000/atlas-watchdog"
-    );
+    assert_eq!(monitor("healthchecks.io watchdog")["url"], "https://hc-ping.com/FAKEpingkey0000000000/atlas-watchdog");
     assert!(
         !s.read("snapshot/monitoring/kuma-monitors.json").contains("FAKEsmtppassword"),
         "notification settings are not copied"
