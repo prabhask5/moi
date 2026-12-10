@@ -121,6 +121,7 @@ fn list_shows_every_phase_in_order() {
             "systemd",
             "cron",
             "devbox",
+            "metrics",
             "firewall",
             "monitors",
             "verify"
