@@ -3213,8 +3213,10 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         devbox_route(&host, &cli.paths(), &state, args.yes, out);
         devbox_at_home(&host, &cli.paths(), &state, true, out);
     }
+    // only a down that took devbox away takes its name: one that changed nothing (nobody answered) keeps it
     if let DevboxCommand::Down { dry_run: false, .. } = command
         && done.code == 0
+        && done.changed
     {
         devbox_at_home(&host, &cli.paths(), &state, false, out);
     }
