@@ -309,18 +309,33 @@ fn services(
             }
         }
     }
+    // moi's own names, as the daemon's last look at them left them; and what the edge check found of
+    // every site the proxy serves
+    let names = crate::routes::Book::load(db).names;
+    let own = (!names.is_empty()).then(|| {
+        let (public, home) = names.iter().fold((0, 0), |(p, h), e| if e.public { (p + 1, h) } else { (p, h + 1) });
+        let broken = names.iter().filter(|e| e.problem.is_some()).count();
+        let mut says = format!("{home} at home, {public} public");
+        if broken > 0 {
+            says.push_str(&format!(", {broken} not working"));
+        }
+        (broken, says)
+    });
     if config.checks.edge.enabled {
         let run = latest.get("edge").or_else(|| latest.get("services"));
         let failing = run.map_or(0, |run| sites_failing(&run.message));
-        let (state, says) = match run {
-            None => (State::Unknown, "not checked yet".to_string()),
-            Some(_) if failing > 0 => (State::Bad, format!("{failing} not answering")),
-            Some(run) => (
+        let (state, says) = match (run, &own) {
+            (Some(_), _) if failing > 0 => (State::Bad, format!("{failing} not answering")),
+            (_, Some((broken, says))) => (good(*broken == 0), says.clone()),
+            (None, None) => (State::Unknown, "not checked yet".to_string()),
+            (Some(run), None) => (
                 State::Good,
                 edge_count(&run.message).map_or_else(|| "answering".to_string(), |n| format!("{n} answering")),
             ),
         };
         add("sites", state, says, None);
+    } else if let Some((broken, says)) = own {
+        add("sites", good(broken == 0), says, None);
     }
     if config.backup.enabled {
         let last: Option<(i64, String)> = db
@@ -455,6 +470,21 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
             "backup failed".to_string()
         }
     });
+    // names that came and went, as the look that made or removed them wrote down; many at one moment
+    // (the first look, a proxy that came back) are one line
+    let mut names: BTreeMap<(i64, bool), Vec<String>> = BTreeMap::new();
+    for event in crate::routes::Book::load(db).lately {
+        names.entry((event.at, event.came)).or_default().push(event.name);
+    }
+    for ((at, came), names) in names {
+        let what = match (names.as_slice(), came) {
+            ([one], true) => format!("{one} answers now"),
+            ([one], false) => format!("{one} is gone"),
+            (many, true) => format!("{} names answer now", many.len()),
+            (many, false) => format!("{} names are gone", many.len()),
+        };
+        events.push(Event { at, what });
+    }
     // what the weekly cleanup freed, as it stored it
     if let Some(tidied) = crate::clean::tidied(db).filter(|t| t.removed > 0) {
         events
@@ -521,6 +551,20 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>) -> V
             since: found.since,
             command: "moi cloudflare status".to_string(),
         });
+    }
+    // a name of moi's that does not work, as the daemon's last look at the names found
+    let book = crate::routes::Book::load(db);
+    if let Some(why) = &book.stopped {
+        out.push(Problem { what: format!("names: {why}"), since: None, command: "moi route list".to_string() });
+    }
+    for entry in &book.names {
+        if let Some(why) = &entry.problem {
+            out.push(Problem {
+                what: format!("{}: {why}", entry.name),
+                since: None,
+                command: format!("moi route test {}", entry.name),
+            });
+        }
     }
     // the other jobs say why in the journal and in `moi status`
     for (name, what) in [

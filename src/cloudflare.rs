@@ -430,13 +430,47 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
             let app = account.ensure_app(&name, &kind, &mut route.app, &only_me, &pin, act);
             note(&mut report, "application", pieces::app_name(&name), app);
         }
-        let rule = account
-            .put_rule(host.as_ref(), &id, &name, &route.service, act)
-            .map(|missing| if missing { Was::Missing } else { Was::Right });
-        note(&mut report, "rule", format!("{name} → {}", route.service), rule);
+        if !route.open.is_empty() {
+            let policy = account.ensure_public_api(&mut pieces, act);
+            if policy != Ok(Was::Right) {
+                note(&mut report, "policy", pieces::PUBLIC_API.to_string(), policy);
+            }
+            let everybody = pieces.public_api.clone().unwrap_or_default();
+            for open in &mut route.open {
+                let app = account.ensure_open(open, &everybody, act);
+                note(&mut report, "application", open.name.clone(), app);
+            }
+        }
+        // a name that goes to the proxy has no rule of its own: its domain's two rules carry it
+        if !route.through_proxy {
+            let rule = account
+                .put_rule(host.as_ref(), &id, &name, &route.service, act)
+                .map(|missing| if missing { Was::Missing } else { Was::Right });
+            note(&mut report, "rule", format!("{name} → {}", route.service), rule);
+        }
         let record = account.ensure_record(&mut route, &id, act);
         note(&mut report, "record", format!("CNAME {name}"), record);
         *pieces.route_mut(&name) = route;
+    }
+    for mut wildcard in pieces.wildcards.clone().into_iter().filter(|w| !w.theirs) {
+        let name = format!("*.{}", wildcard.domain);
+        let mut route = pieces::Route {
+            hostname: name.clone(),
+            zone: wildcard.zone.clone(),
+            record: wildcard.record.clone(),
+            ..pieces::Route::default()
+        };
+        let record = account.ensure_record(&mut route, &id, act);
+        note(&mut report, "record", format!("CNAME {name}"), record);
+        wildcard.record = route.record;
+        pieces.wildcards.retain(|w| w.domain != wildcard.domain);
+        pieces.wildcards.push(wildcard);
+    }
+    for domain in pieces.domains.clone() {
+        let rules = account
+            .put_domain(host.as_ref(), &id, &domain, act)
+            .map(|missing| if missing { Was::Missing } else { Was::Right });
+        note(&mut report, "rule", format!("{0} and *.{0} → {1}", domain.name, domain.service), rules);
     }
     pieces.save(db);
     report

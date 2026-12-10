@@ -105,6 +105,19 @@ struct Context<'a> {
     docker_host: Option<i64>,
 }
 
+/// The fields of Kuma's that say how a public name is asked (ARCHITECTURE.md § Routes, The monitor).
+fn web_fields(web: &super::Web) -> Vec<(&'static str, Value)> {
+    let mut fields = vec![
+        ("retryInterval", json!(web.retry)),
+        ("timeout", json!(web.timeout)),
+        ("accepted_statuscodes", json!(["200-299"])),
+        ("expiryNotification", json!(true)),
+    ];
+    if let Some(keyword) = &web.keyword {
+        fields.push(("keyword", json!(keyword)));
+    }
+    fields
+}
 impl Context<'_> {
     /// The id of a tag, made when Kuma has none of that name.
     fn tag(&mut self, kuma: &mut Kuma, name: &str, colour: &str) -> Result<i64, String> {
@@ -233,9 +246,14 @@ impl Context<'_> {
                 fields["docker_host"] = json!(self.docker_host(kuma)?);
                 None
             }
-            Kind::Http => {
+            Kind::Http | Kind::Keyword => {
                 fields["url"] = json!(want.url);
                 fields["method"] = json!("GET");
+                if let Some(web) = &want.web {
+                    for (key, value) in web_fields(web) {
+                        fields[key] = value;
+                    }
+                }
                 None
             }
             Kind::Dns => {
@@ -291,7 +309,12 @@ impl Context<'_> {
                     set("docker_host", json!(host.id));
                 }
             }
-            Kind::Http => set("url", json!(want.url)),
+            Kind::Http | Kind::Keyword => {
+                set("url", json!(want.url));
+                for (key, value) in want.web.iter().flat_map(web_fields) {
+                    set(key, value);
+                }
+            }
             Kind::Dns => {
                 set("hostname", json!(want.hostname));
                 set("dns_resolve_server", json!(want.dns_server));

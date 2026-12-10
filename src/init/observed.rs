@@ -186,7 +186,12 @@ fn edge(routers: &[crate::traefik::Router], docker: &Docker, containers: &[Value
         return;
     };
     let entrypoints = vec!["web".to_string(), "websecure".to_string()];
-    let how = crate::traefik::Derive { entrypoints: &entrypoints, paths: &BTreeMap::new(), exclude: &[] };
+    let how = crate::traefik::Derive {
+        entrypoints: &entrypoints,
+        paths: &BTreeMap::new(),
+        exclude: &[],
+        ending: crate::config::HOME,
+    };
     let derived = crate::traefik::public(
         routers,
         &docker.containers(true).unwrap_or_default(),

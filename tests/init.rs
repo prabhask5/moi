@@ -634,7 +634,7 @@ fn the_sections_read_off_the_machine_are_what_runs_there() {
     let docker = cestmoi::docker::Docker::new(s.host.clone());
     // the public names are Traefik's routers, read on every run
     assert!(config.checks.edge.public_urls.is_traefik());
-    assert!(!cestmoi::traefik::derive(&s.host, &docker, &config.checks.edge).urls.is_empty());
+    assert!(!cestmoi::traefik::derive(&s.host, &docker, &config.checks.edge, &config.routes.ending).urls.is_empty());
     // the containers in gluetun's network namespace are restarted after it
     let [rule] = &config.heal[..] else { panic!("{:?}", config.heal) };
     assert_eq!(rule.name, "gluetun-stack");
@@ -990,9 +990,12 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
     // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
-    // groups before Uptime Kuma's: the shared network (yes) and where backups go (none for now)
+    // groups before Uptime Kuma's: the shared network (yes), the ending of names and the public domain
+    // (Enter, Enter) and where backups go (none for now)
     s.fixture.answer("");
     s.fixture.answer("y");
+    s.fixture.answer("");
+    s.fixture.answer("");
     s.fixture.answer("no");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-kuma-pw");
@@ -1022,9 +1025,12 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
     // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
-    // groups before Uptime Kuma's: the shared network (yes) and where backups go (none for now)
+    // groups before Uptime Kuma's: the shared network (yes), the ending of names and the public domain
+    // (Enter, Enter) and where backups go (none for now)
     s.fixture.answer("");
     s.fixture.answer("y");
+    s.fixture.answer("");
+    s.fixture.answer("");
     s.fixture.answer("no");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-wrong");
