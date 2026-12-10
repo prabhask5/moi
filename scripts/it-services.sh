@@ -89,7 +89,7 @@ house() {
   echo "$lego_sha256  $acme_dir/lego.tar.gz" | sha256sum -c --quiet
   tar -xzf "$acme_dir/lego.tar.gz" -C "$acme_dir" lego
   wait_for "Pebble" curl -fsSk -o /dev/null https://127.0.0.1:14000/dir
-  wait_for "Pebble's DNS server" curl -fsS -o /dev/null -X POST -d '{}' http://127.0.0.1:8055/clear-txt
+  wait_for "Pebble's DNS server" curl -fsS -o /dev/null -X POST -d '{"host":"probe.example.com."}' http://127.0.0.1:8055/clear-txt
   wait_for "the UPnP gateway" docker exec moi-it-igd python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:5000/rootDesc.xml")'
   wait_for "the DHCP server" docker exec moi-it-dhcp pgrep dnsmasq
   # the root Pebble's own web server is signed with, for lego

@@ -1,5 +1,7 @@
 heal = []
 
+[adguard]
+
 [audit.placement]
 bulk = [
     "/data$",
