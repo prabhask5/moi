@@ -1,6 +1,6 @@
 //! Routes in the proxy that runs on the server (ARCHITECTURE.md § Proxy routes): which proxy there is,
 //! whose each name is, and moi's own routes in Traefik's directory and in Nginx Proxy Manager, against
-//! the `cestmoi` fixture. The two proxies are played here; `tests/proxy_it.rs` asks the real ones.
+//! the `atlas` fixture. The two proxies are played here; `tests/proxy_it.rs` asks the real ones.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -65,7 +65,7 @@ fn played_traefik(overlay: PathBuf, frozen: Arc<AtomicBool>) -> HttpHandler {
 
 fn server_with(test: &str, case: Option<&Path>) -> Server {
     let overlay = common::scratch(test);
-    let mut fixture = FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap();
+    let mut fixture = FixtureHost::open(&common::fixture_dir("atlas")).unwrap();
     if let Some(case) = case {
         fixture = fixture.with_case(case).unwrap();
     }
@@ -122,7 +122,7 @@ fn whose_a_name_is() {
     // a file a person wrote, next to Dokploy's
     s.write(
         &format!("{DYNAMIC}/printer.yml"),
-        "http:\n  routers:\n    printer:\n      rule: Host(`printer.home`)\n      service: printer\n  services:\n    printer:\n      loadBalancer:\n        servers:\n          - url: http://192.168.1.9:631\n",
+        "http:\n  routers:\n    printer:\n      rule: Host(`printer.home`)\n      service: printer\n  services:\n    printer:\n      loadBalancer:\n        servers:\n          - url: http://192.168.7.9:631\n",
     );
     let traefik = s.traefik();
     assert_eq!(traefik.put(&route("wiki.home", container("outline", 3000))).unwrap(), DONE);
@@ -146,15 +146,15 @@ fn whose_a_name_is() {
         (Owner::Dokploy("database-studio".into()), "supabase-studio".into(), format!("{DYNAMIC}/database.yml"))
     );
     assert_eq!(
-        of("stellar.example.com"),
+        of("stencil.example.com"),
         (
-            Owner::Dokploy("stellar-planner-x7k2".into()),
-            "service stellar-planner-x7k2".into(),
-            "label of service stellar-planner-x7k2".into()
+            Owner::Dokploy("stencil-planner-x7k2".into()),
+            "service stencil-planner-x7k2".into(),
+            "label of service stencil-planner-x7k2".into()
         )
     );
     // somebody else's: a hand-made file, labels on a compose container
-    assert_eq!(of("printer.home"), (Owner::Other, "192.168.1.9".into(), format!("{DYNAMIC}/printer.yml")));
+    assert_eq!(of("printer.home"), (Owner::Other, "192.168.7.9".into(), format!("{DYNAMIC}/printer.yml")));
     assert_eq!(of("notes.example.com"), (Owner::Other, "container outline".into(), "label of outline".into()));
     assert_eq!(of("tv.example.com").0, Owner::Other);
     let mut sorted = names.clone();
@@ -194,7 +194,7 @@ fn a_route_is_put_changed_and_removed_in_one_file_of_moi_s() {
     for r in [&supabase, &old, &api] {
         assert_eq!(traefik.put(r).unwrap(), DONE, "{}", r.host);
     }
-    common::assert_golden(&common::fixture_dir("cestmoi").join("../../expected/proxy/moi.yml"), &s.file().unwrap());
+    common::assert_golden(&common::fixture_dir("atlas").join("../../expected/proxy/moi.yml"), &s.file().unwrap());
     // a change of one route changes that route
     let moved = route("wiki.home", container("outline", 3001));
     assert_eq!(traefik.put(&moved).unwrap(), DONE);
@@ -580,7 +580,7 @@ fn played_npm(state: Arc<Mutex<PlayedNpm>>) -> HttpHandler {
 /// published on port 8181, and one entry a person made.
 fn with_npm(test: &str) -> (Server, Arc<Mutex<PlayedNpm>>) {
     let s = server(test);
-    let list = std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap();
+    let list = std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap();
     let mut list: Value = serde_json::from_slice(&list).unwrap();
     list.as_array_mut().unwrap().push(json!({
         "Id": NPM_ID, "Names": ["/npm"], "Image": "jc21/nginx-proxy-manager:2.17.1", "State": "running", "Labels": {}
@@ -599,7 +599,7 @@ fn with_npm(test: &str) -> (Server, Arc<Mutex<PlayedNpm>>) {
     let state = Arc::new(Mutex::new(PlayedNpm::default()));
     state.lock().unwrap().hosts.push(json!({
         "id": 1, "enabled": true, "domain_names": ["taken.home", "Also.home"], "forward_scheme": "http",
-        "forward_host": "192.168.1.5", "forward_port": 8080, "advanced_config": "", "meta": { "nginx_online": true }
+        "forward_host": "192.168.7.5", "forward_port": 8080, "advanced_config": "", "meta": { "nginx_online": true }
     }));
     s.fixture.set_http(played_npm(state.clone()));
     (s, state)
@@ -668,7 +668,7 @@ fn routes_in_nginx_proxy_manager_are_entries_with_moi_s_record_in_them() {
     );
     assert_eq!((&made["ssl_forced"], &made["allow_websocket_upgrade"]), (&json!(0), &json!(1)));
     common::assert_golden(
-        &common::fixture_dir("cestmoi").join("../../expected/proxy/npm-refuse.conf"),
+        &common::fixture_dir("atlas").join("../../expected/proxy/npm-refuse.conf"),
         made["advanced_config"].as_str().unwrap(),
     );
     // again: asked, not written
@@ -684,7 +684,7 @@ fn routes_in_nginx_proxy_manager_are_entries_with_moi_s_record_in_them() {
     let changed = entry("wiki.example.com").unwrap();
     assert_eq!(changed["id"], made["id"]);
     common::assert_golden(
-        &common::fixture_dir("cestmoi").join("../../expected/proxy/npm-only.conf"),
+        &common::fixture_dir("atlas").join("../../expected/proxy/npm-only.conf"),
         changed["advanced_config"].as_str().unwrap(),
     );
     // a person changed the entry in the page and kept moi's first line: put right in place
@@ -719,11 +719,11 @@ fn routes_in_nginx_proxy_manager_are_entries_with_moi_s_record_in_them() {
         whose,
         vec![
             ("adguard.home", &moi("route:adguard.home"), "http://172.19.0.1:3000", "proxy host 4"),
-            ("also.home", &Owner::Other, "http://192.168.1.5:8080", "proxy host 1"),
+            ("also.home", &Owner::Other, "http://192.168.7.5:8080", "proxy host 1"),
             ("gone.example.com", &Owner::Other, "404", "404 host 1"),
             ("old.example.com", &Owner::Other, "redirect to new.example.com", "redirection host 1"),
             ("old.home", &moi("route:old.home"), "redirect to https://wiki.example.com/start", "proxy host 3"),
-            ("taken.home", &Owner::Other, "http://192.168.1.5:8080", "proxy host 1"),
+            ("taken.home", &Owner::Other, "http://192.168.7.5:8080", "proxy host 1"),
             ("wiki.example.com", &moi("app:wiki"), "http://outline:3000", "proxy host 2"),
         ]
     );

@@ -222,10 +222,10 @@ struct Server {
     s3: Arc<Mutex<FakeS3>>,
 }
 
-/// The cestmoi fixture with its share bucket at `endpoint` and `extra` appended to `[context.share]`.
+/// The atlas fixture with its share bucket at `endpoint` and `extra` appended to `[context.share]`.
 fn fixture(test: &str, endpoint: &str, access: &str, secret: &str, region: &str) -> (Arc<FixtureHost>, PathBuf) {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let secrets = fixture.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
     let secrets: String = secrets
         .lines()
@@ -282,8 +282,8 @@ fn a_share_uploads_the_context_file_under_a_random_key_and_prints_a_presigned_li
     // exactly what is on disk, and nothing a secret
     let uploaded = String::from_utf8(s3.objects[key].clone()).unwrap();
     assert_eq!(uploaded, s.host.read_to_string(&s.state.context()).unwrap());
-    assert!(uploaded.starts_with("# Server context: cestmoi\n"));
-    for secret in std::fs::read_to_string(common::fixture_dir("cestmoi").join("secrets"))
+    assert!(uploaded.starts_with("# Server context: atlas\n"));
+    for secret in std::fs::read_to_string(common::fixture_dir("atlas").join("secrets"))
         .unwrap()
         .lines()
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -501,7 +501,7 @@ impl Server {
 fn the_first_share_asks_for_its_bucket_writes_it_down_and_shares() {
     // the account is typed wrong once; Enter takes the usual bucket name
     let s = not_set_up("share-setup", "# mine\n[context]\nclaude_pointer = false\n");
-    s.answers(&["prabhas", ACCOUNT, "", "FAKEnewkeyid", "FAKEnewsecret000"]);
+    s.answers(&["alex", ACCOUNT, "", "FAKEnewkeyid", "FAKEnewsecret000"]);
     let out = s.moi(&["context", "share"]).unwrap();
     assert!(out.starts_with(&format!("https://{ACCOUNT}.r2.cloudflarestorage.com/moi-share/ctx/")), "{out}");
 }
@@ -601,7 +601,7 @@ fn an_endpoint_is_an_account_id_or_an_address() {
     assert_eq!(endpoint_from(ACCOUNT).as_deref(), Some(r2.as_str()));
     assert_eq!(endpoint_from(&format!(" {r2}/moi-share ")).as_deref(), Some(r2.as_str()));
     assert_eq!(endpoint_from("http://s3.test:9000").as_deref(), Some("http://s3.test:9000"));
-    for wrong in ["", "prabhas", "s3.test", "ftp://s3.test", "https://", "https://user:pass@s3.test"] {
+    for wrong in ["", "alex", "s3.test", "ftp://s3.test", "https://", "https://user:pass@s3.test"] {
         assert_eq!(endpoint_from(wrong), None, "{wrong}");
     }
 }
@@ -652,7 +652,7 @@ fn presigned_links_work_against_a_real_s3_server_until_revoked() {
     let fetched = client.send("GET", &url, &[], None).unwrap();
     assert_eq!(fetched.status, 200, "{}", fetched.text());
     assert_eq!(fetched.text(), host.read_to_string(Path::new("/var/lib/moi/state/CONTEXT.md")).unwrap());
-    assert!(fetched.text().starts_with("# Server context: cestmoi\n"));
+    assert!(fetched.text().starts_with("# Server context: atlas\n"));
 
     // the bucket is private: no signature, a wrong signature or another key do not get the file
     let unsigned = url.split('?').next().unwrap().to_string();

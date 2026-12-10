@@ -21,7 +21,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture }
 }
 
@@ -100,7 +100,7 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
     let (code, out) = s.moi(&["backup", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
     common::assert_golden(
-        &common::fixture_dir("cestmoi").parent().unwrap().parent().unwrap().join("expected/cestmoi/backup-dry-run.txt"),
+        &common::fixture_dir("atlas").parent().unwrap().parent().unwrap().join("expected/atlas/backup-dry-run.txt"),
         &out,
     );
     // the databases, each with the user it is dumped as — the swarm service under its stable name
@@ -114,8 +114,8 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
     }
     // volumes of swarm services, and paths from the configuration
     for path in [
-        "/var/lib/docker/volumes/stellar-data/_data",
-        "/var/lib/docker/volumes/shortless-redis-m3n4-data/_data",
+        "/var/lib/docker/volumes/stencil-data/_data",
+        "/var/lib/docker/volumes/shelfmark-redis-m3n4-data/_data",
         "/var/lib/docker/volumes/dokploy-docker-config/_data",
         "/opt/services",
         "/opt/yams",
@@ -144,7 +144,7 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
     // nothing was written where backups go, no dump was run, no password is shown
     assert_eq!(s.host.read_dir(Path::new("/mnt/storage/backups")).unwrap(), Vec::<String>::new());
     assert!(s.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")), "{:?}", s.fixture.docker_requests());
-    let secrets = std::fs::read_to_string(common::fixture_dir("cestmoi").join("secrets")).unwrap();
+    let secrets = std::fs::read_to_string(common::fixture_dir("atlas").join("secrets")).unwrap();
     let json = s.moi(&["backup", "--dry-run", "--json"]).1;
     for secret in secrets.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
         assert!(!out.contains(secret) && !json.contains(secret), "a secret is shown: {secret}");
@@ -207,7 +207,7 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
         "opt/scripts/resource-check.sh",
         "opt/yams/docker-compose.yml",
         "etc/moi/moi.toml",
-        "var/lib/docker/volumes/stellar-data/_data/planner.json",
+        "var/lib/docker/volumes/stencil-data/_data/planner.json",
         "etc/systemd/system/host-firewall.service",
     ] {
         assert!(has(path), "{path} should be archived");
@@ -258,7 +258,7 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
 #[test]
 fn nothing_is_written_when_the_backup_disk_is_not_mounted() {
     let case = common::scratch("backup-no-mount-case");
-    let mountinfo = std::fs::read_to_string(common::fixture_dir("cestmoi").join("root/proc/self/mountinfo")).unwrap();
+    let mountinfo = std::fs::read_to_string(common::fixture_dir("atlas").join("root/proc/self/mountinfo")).unwrap();
     std::fs::create_dir_all(case.join("root/proc/self")).unwrap();
     std::fs::write(
         case.join("root/proc/self/mountinfo"),
@@ -267,7 +267,7 @@ fn nothing_is_written_when_the_backup_disk_is_not_mounted() {
     .unwrap();
     let overlay = common::scratch("backup-no-mount");
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()
@@ -311,7 +311,7 @@ fn a_failing_dump_fails_the_run_and_the_monitor_hears_the_last_error() {
     .unwrap();
     let overlay = common::scratch("backup-dump-fails");
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()
@@ -429,7 +429,7 @@ fn drill_load(database: &str, user: &str) -> String {
     )
 }
 
-/// The cestmoi fixture where throwaway containers answer the drill's questions.
+/// The atlas fixture where throwaway containers answer the drill's questions.
 fn drill_server(test: &str, tables: &[(&str, &str, &str)]) -> Server {
     let case = common::scratch(&format!("{test}-case"));
     for (database, user, counted) in tables {
@@ -450,7 +450,7 @@ fn drill_server(test: &str, tables: &[(&str, &str, &str)]) -> Server {
     }
     let overlay = common::scratch(test);
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()

@@ -1,0 +1,19 @@
+[
+ {
+  "ID": "n0deatlas",
+  "Description": {
+   "Hostname": "atlas"
+  },
+  "Spec": {
+   "Role": "manager",
+   "Availability": "active"
+  },
+  "Status": {
+   "State": "ready"
+  },
+  "ManagerStatus": {
+   "Leader": true,
+   "Reachability": "reachable"
+  }
+ }
+]

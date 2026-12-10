@@ -29,7 +29,7 @@ const PROBE_POOLER: &str = "docker run --rm --network dokploy-network busybox nc
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture }
 }
 
@@ -86,7 +86,7 @@ impl Server {
     /// Without the named container.
     fn stop_container(&self, name: &str) {
         let list: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+            &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
         )
         .unwrap();
         let kept: Vec<&serde_json::Value> =
@@ -115,7 +115,7 @@ fn expectations_are_what_the_snapshot_saw() {
     assert!(expect.units.contains(&"docker.service".to_string()));
     assert!(expect.timers.iter().any(|t| t.ends_with(".timer")), "{:?}", expect.timers);
     assert!(
-        expect.cron.contains(&"crontab of prabhas".to_string())
+        expect.cron.contains(&"crontab of alex".to_string())
             && expect.cron.contains(&"/etc/cron.d/resource-check".to_string()),
         "{:?}",
         expect.cron

@@ -1,4 +1,4 @@
-//! Audit (ARCHITECTURE.md § Audit) on the `cestmoi` fixture: no false positives for what is fine, true
+//! Audit (ARCHITECTURE.md § Audit) on the `atlas` fixture: no false positives for what is fine, true
 //! positives for what is not.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -24,7 +24,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture, state: StateDir::new("/var/lib/moi"), overlay }
 }
 
@@ -55,7 +55,7 @@ impl Server {
     /// Replace the canned output of a command the fixture knows.
     fn recan(&self, line: &str, edit: impl FnOnce(String) -> String) {
         let key = FixtureHost::command_key(line);
-        let file = common::fixture_dir("cestmoi").join("commands").join(format!("{key}.out"));
+        let file = common::fixture_dir("atlas").join("commands").join(format!("{key}.out"));
         let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{line}: {e}"));
         self.fixture.add_command(line, 0, &edit(text));
     }
@@ -74,15 +74,15 @@ const ENABLED: &str = "systemctl list-unit-files --state=enabled --no-legend --n
 // ------------------------------------------------------------------ the fixture as it is
 
 #[test]
-fn golden_audit_of_the_cestmoi_fixture() {
+fn golden_audit_of_the_atlas_fixture() {
     let s = server("audit-golden");
     let audit = s.audit();
-    let expected = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/cestmoi/audit.md");
+    let expected = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/atlas/audit.md");
     common::assert_golden(&expected, &audit.markdown(1));
     assert_eq!(s.host.read_to_string(&s.state.audit()).unwrap(), audit.markdown(1));
     assert_eq!(s.host.metadata(&s.state.audit()).unwrap().mode, 0o600);
     // inside CONTEXT.md the same text sits one heading level lower
-    assert!(audit.markdown(2).starts_with("## Coverage & reboot audit — cestmoi\n"));
+    assert!(audit.markdown(2).starts_with("## Coverage & reboot audit — atlas\n"));
     assert!(audit.markdown(2).contains("\n### Would it survive a reboot?\n"));
 }
 
@@ -118,12 +118,12 @@ fn nothing_that_is_fine_is_reported_as_a_gap() {
         texts(&audit, "docker", Level::Fungible),
         [
             "`/mnt/storage/media`: media library — temporary, re-downloadable",
-            "`/var/lib/incus`: devbox VM — rebuilt from github.com/prabhask5/dotfiles",
+            "`/var/lib/incus`: devbox VM — rebuilt from github.com/example/dotfiles",
         ],
         "each fungible path is shown once, however many containers mount it"
     );
     // every volume and bind mount of the Dokploy services is in the backup (volumes = \"auto\")
-    assert!(!docker_gaps.iter().any(|g| g.contains("stellar-data") || g.contains("dokploy-docker-config")));
+    assert!(!docker_gaps.iter().any(|g| g.contains("stencil-data") || g.contains("dokploy-docker-config")));
     // AdGuard listens on the host, but its container brings it back
     assert_eq!(
         texts(&audit, "listeners", Level::Ok),
@@ -168,7 +168,7 @@ fn real_problems_are_found() {
         &audit,
         "docker",
         Level::Review,
-        "image **stellar-planner-x7k2:latest** has no registry digest: built by Dokploy from git"
+        "image **stencil-planner-x7k2:latest** has no registry digest: built by Dokploy from git"
     ));
     assert!(
         has(&audit, "docker", Level::Review, "`/opt/services/outline/pgdata`")
@@ -201,7 +201,7 @@ fn storage_placement_follows_the_disk_audit_script() {
     );
     // where the container mounts it decides first, and a hot word before a bulk one: `/app/data` is
     // hot (it is in the hot list), `/config` too, and `/var/lib/postgresql/data` a database
-    for app in ["uptime-kuma", "qbittorrent", "dokploy-postgres", "stellar-planner-x7k2"] {
+    for app in ["uptime-kuma", "qbittorrent", "dokploy-postgres", "stencil-planner-x7k2"] {
         assert!(!reviews.iter().any(|r| r.starts_with(&format!("**{app}**"))), "{app}: {reviews:#?}");
     }
     // bulk on the big disk is where it belongs, `/var/lib/storage` ← `…/database/storage` included
@@ -214,7 +214,7 @@ fn storage_placement_follows_the_disk_audit_script() {
         "single-file mounts are configuration"
     );
     assert!(report.contains(
-        "| stellar-planner-x7k2 | SSD | volume | /app/data | /var/lib/docker/volumes/stellar-data/_data |  |"
+        "| stencil-planner-x7k2 | SSD | volume | /app/data | /var/lib/docker/volumes/stencil-data/_data |  |"
     ));
 }
 
@@ -368,7 +368,7 @@ fn without_a_backup_everything_that_holds_data_is_a_gap_except_what_is_fungible(
     let audit = s.audit();
     let gaps = texts(&audit, "docker", Level::Gap);
     for expected in [
-        "`/var/lib/docker/volumes/stellar-data/_data` — volume stellar-data → swarm service stellar-planner-x7k2: not in the backup",
+        "`/var/lib/docker/volumes/stencil-data/_data` — volume stencil-data → swarm service stencil-planner-x7k2: not in the backup",
         "`/var/lib/docker/volumes/dokploy-docker-config/_data` — volume dokploy-docker-config → swarm service dokploy: not in the backup",
         "`/opt/yams` — compose stack dir (yams): not in the backup",
         "`/mnt/storage/outline/data` — bind mount → outline:/var/lib/outline/data: not in the backup",
@@ -380,7 +380,7 @@ fn without_a_backup_everything_that_holds_data_is_a_gap_except_what_is_fungible(
     assert!(!gaps.iter().any(|g| g.contains("/mnt/storage/media") || g.contains("/var/log/")));
     assert_eq!(texts(&audit, "docker", Level::Fungible).len(), 2);
     assert!(has(&audit, "large", Level::Info, "backups are not configured"));
-    assert!(audit.markdown(1).contains("| 3.0 GB | /var/lib/docker/volumes | ✗ docker volumes not in the backup: dokploy-docker-config, dokploy-postgres-database, shortless-redis-m3n4-data, stellar-data |"));
+    assert!(audit.markdown(1).contains("| 3.0 GB | /var/lib/docker/volumes | ✗ docker volumes not in the backup: dokploy-docker-config, dokploy-postgres-database, shelfmark-redis-m3n4-data, stencil-data |"));
 }
 
 #[test]
@@ -388,12 +388,12 @@ fn explicit_volume_and_database_lists_leave_the_rest_uncovered() {
     let s = server("audit-explicit-lists");
     s.config(|t| {
         t.replace("databases = \"auto\"", "databases = [\"outline-postgres\"]")
-            .replace("volumes = \"auto\"", "volumes = [\"stellar-data\"]")
+            .replace("volumes = \"auto\"", "volumes = [\"stencil-data\"]")
     });
     let audit = s.audit();
     let gaps = texts(&audit, "docker", Level::Gap);
     assert!(gaps.iter().any(|g| g.contains("dokploy-docker-config") && g.ends_with("not in the backup")), "{gaps:#?}");
-    assert!(!gaps.iter().any(|g| g.contains("stellar-data")));
+    assert!(!gaps.iter().any(|g| g.contains("stencil-data")));
     assert!(gaps.iter().any(|g| g.contains("database files of bookorbit-db, and `backup.databases` does not dump it")));
     assert!(has(&audit, "docker", Level::Review, "covered by the dump of outline-postgres"));
 }
@@ -453,7 +453,7 @@ fn sizing_only_ever_runs_at_idle_priority_and_the_audit_changes_nothing() {
         }
     }
     written.sort();
-    assert_eq!(written, ["home/prabhas/.claude/CLAUDE.md", "home/prabhas/SERVER_CONTEXT.md", "root/.claude/CLAUDE.md"]);
+    assert_eq!(written, ["home/alex/.claude/CLAUDE.md", "home/alex/SERVER_CONTEXT.md", "root/.claude/CLAUDE.md"]);
 }
 
 #[test]
@@ -554,7 +554,7 @@ fn moi_s_own_monitors_are_not_said_to_have_no_pusher() {
     let db = "opt/services/monitoring/uptime-kuma/data/kuma.db";
     let copy = s.overlay.join(db);
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
-    std::fs::copy(common::fixture_dir("cestmoi").join("root").join(db), &copy).unwrap();
+    std::fs::copy(common::fixture_dir("atlas").join("root").join(db), &copy).unwrap();
     let conn = rusqlite::Connection::open(&copy).unwrap();
     conn.execute_batch(
         "INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563');

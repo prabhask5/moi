@@ -3,28 +3,28 @@ set -e
 cf=$(command -v cloudflared) || { echo 'First install cloudflared: brew install cloudflared (macOS), or from https://pkg.cloudflare.com (Linux).' >&2; exit 1; }
 case $cf in (*' '*) cf=cloudflared ;; (/*) ;; (*) cf=cloudflared ;; esac
 mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/config
-printf '%s\n' 'ssh.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEhostkeyFAKEhostkeyFAKEhostkeyFAKEhostkey0' > ~/.ssh/known_hosts_cestmoi
+printf '%s\n' 'ssh.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEhostkeyFAKEhostkeyFAKEhostkeyFAKEhostkey0' > ~/.ssh/known_hosts_atlas
 { cat <<EOF
-# >>> moi ssh cestmoi
-Host cestmoi
+# >>> moi ssh atlas
+Host atlas
   HostName ssh.example.com
   User owner
   ProxyCommand $cf access ssh --hostname %h
-  UserKnownHostsFile ~/.ssh/known_hosts_cestmoi
+  UserKnownHostsFile ~/.ssh/known_hosts_atlas
   StrictHostKeyChecking yes
   ServerAliveInterval 15
   ServerAliveCountMax 3
   SendEnv COLORTERM
 Match all
-# <<< moi ssh cestmoi
+# <<< moi ssh atlas
 EOF
-sed '/^# >>> moi ssh cestmoi$/,/^# <<< moi ssh cestmoi$/d' ~/.ssh/config; } > ~/.ssh/config.moi-new
+sed '/^# >>> moi ssh atlas$/,/^# <<< moi ssh atlas$/d' ~/.ssh/config; } > ~/.ssh/config.moi-new
 cat ~/.ssh/config.moi-new > ~/.ssh/config && rm ~/.ssh/config.moi-new
-echo 'Done. Connect with: ssh cestmoi'
+echo 'Done. Connect with: ssh atlas'
 )
 
-Run this on each computer (macOS or Linux) that should reach the server with `ssh cestmoi`.
+Run this on each computer (macOS or Linux) that should reach the server with `ssh atlas`.
 It needs Cloudflare's `cloudflared` there, which carries SSH through the tunnel (`cloudflared access ssh`),
-and writes one block at the top of ~/.ssh/config and the server's host key to ~/.ssh/known_hosts_cestmoi, so the first
-connection already checks it. Undo: delete that block and ~/.ssh/known_hosts_cestmoi.
+and writes one block at the top of ~/.ssh/config and the server's host key to ~/.ssh/known_hosts_atlas, so the first
+connection already checks it. Undo: delete that block and ~/.ssh/known_hosts_atlas.
 If the computer's key is not allowed yet: on the server, run `sudo moi ssh authorize '<the line of ~/.ssh/id_ed25519.pub>'`.

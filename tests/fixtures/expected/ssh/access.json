@@ -1,5 +1,5 @@
 {
-  "alias": "cestmoi",
+  "alias": "atlas",
   "authorized_keys": [
     {
       "comment": "laptop",
@@ -24,7 +24,7 @@
   "tunnel": {
     "account": "FAKEaccount0000000000000000000001",
     "id": "FAKEtunn-moi-0007",
-    "name": "moi-cestmoi"
+    "name": "moi-atlas"
   },
-  "user": "prabhas"
+  "user": "alex"
 }

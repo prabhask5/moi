@@ -137,7 +137,7 @@ fn the_monitors_a_server_has_bound_keep_their_id_and_push_token() {
                 "INSERT INTO monitor_bindings (owner, monitor_name, kuma_id, push_token, created_by_moi, updated_at) VALUES
                  ('check:resources', 'Server Resources', 1, 'FAKEresourcesTok01', 0, 5),
                  ('devbox:updates', 'Devbox updates', 41, 'FAKEupdatesToken02', 1, 6),
-                 ('container:jellyfin', 'cestmoi: jellyfin', 17, NULL, 1, 7);",
+                 ('container:jellyfin', 'atlas: jellyfin', 17, NULL, 1, 7);",
             )
             .unwrap();
     }

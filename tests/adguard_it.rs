@@ -62,33 +62,33 @@ fn read(host: &Arc<dyn Host>, web: &str, path: &str) -> Value {
 
 /// Rewrites with a wildcard, asked through the DNS server, and taken away again.
 fn rewrites_answer(client: &Client) {
-    assert_eq!(client.add_rewrite("*.home", ip("192.168.1.10")).unwrap(), Added::Added);
-    assert_eq!(client.add_rewrite("nas.home", ip("192.168.1.20")).unwrap(), Added::Added);
-    assert_eq!(client.add_rewrite("nas.home", ip("192.168.1.20")).unwrap(), Added::Already);
+    assert_eq!(client.add_rewrite("*.home", ip("192.168.7.10")).unwrap(), Added::Added);
+    assert_eq!(client.add_rewrite("nas.home", ip("192.168.7.20")).unwrap(), Added::Added);
+    assert_eq!(client.add_rewrite("nas.home", ip("192.168.7.20")).unwrap(), Added::Already);
     assert_eq!(
-        client.add_rewrite("nas.home", ip("192.168.1.21")).unwrap(),
-        Added::Elsewhere(vec!["192.168.1.20".to_string()])
+        client.add_rewrite("nas.home", ip("192.168.7.21")).unwrap(),
+        Added::Elsewhere(vec!["192.168.7.20".to_string()])
     );
     let listed = client.rewrites().unwrap();
     assert_eq!(
         listed,
-        [("*.home", "192.168.1.10"), ("nas.home", "192.168.1.20")].map(|(name, answer)| Rewrite {
+        [("*.home", "192.168.7.10"), ("nas.home", "192.168.7.20")].map(|(name, answer)| Rewrite {
             name: name.to_string(),
             answer: answer.to_string(),
             on: true
         })
     );
     let answer = client.ask("anything.at.all.home").unwrap();
-    assert_eq!((answer.code.as_str(), answer.addresses), ("NOERROR", vec![ip("192.168.1.10")]));
-    assert_eq!(client.ask("nas.home").unwrap().addresses, vec![ip("192.168.1.20")]);
+    assert_eq!((answer.code.as_str(), answer.addresses), ("NOERROR", vec![ip("192.168.7.10")]));
+    assert_eq!(client.ask("nas.home").unwrap().addresses, vec![ip("192.168.7.20")]);
 }
 
 fn rewrites_go(client: &Client) {
-    assert!(client.remove_rewrite("nas.home", ip("192.168.1.20")).unwrap());
-    assert!(!client.remove_rewrite("nas.home", ip("192.168.1.20")).unwrap());
+    assert!(client.remove_rewrite("nas.home", ip("192.168.7.20")).unwrap());
+    assert!(!client.remove_rewrite("nas.home", ip("192.168.7.20")).unwrap());
     // the name falls under the wildcard again
-    assert_eq!(client.ask("nas.home").unwrap().addresses, vec![ip("192.168.1.10")]);
-    assert!(client.remove_rewrite("*.home", ip("192.168.1.10")).unwrap());
+    assert_eq!(client.ask("nas.home").unwrap().addresses, vec![ip("192.168.7.10")]);
+    assert!(client.remove_rewrite("*.home", ip("192.168.7.10")).unwrap());
     assert_eq!(client.rewrites().unwrap(), []);
     assert_eq!(client.ask("nas.home").unwrap().addresses, Vec::<IpAddr>::new());
 }
@@ -175,7 +175,7 @@ fn moi_s_own_adguard_home_is_installed_set_up_and_answers_through_a_restart() {
         std::thread::sleep(Duration::from_secs(1));
         answer = client.ask("after.restart.home");
     }
-    assert_eq!(answer.unwrap().addresses, vec![ip("192.168.1.10")]);
+    assert_eq!(answer.unwrap().addresses, vec![ip("192.168.7.10")]);
     rewrites_go(&client);
 }
 

@@ -21,7 +21,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture, state: StateDir::new("/var/lib/moi"), overlay }
 }
 
@@ -49,19 +49,19 @@ fn the_first_snapshot_creates_notes_with_a_stub_for_everything_worth_describing(
     let s = server("notes-stubs");
     s.moi(&["snapshot"]).unwrap();
     let text = s.notes();
-    assert!(text.starts_with("# Owner notes — cestmoi\n\nFree-form notes that moi merges into CONTEXT.md"), "{text}");
+    assert!(text.starts_with("# Owner notes — atlas\n\nFree-form notes that moi merges into CONTEXT.md"), "{text}");
     let headings: Vec<String> = notes::parse(&text).into_iter().map(|(h, _)| h).collect();
     assert_eq!(headings[..3], ["Overview", "Gotchas / do not touch", "Planned changes / ideas"]);
     for expected in [
         "Stack: yams",
         "Stack: old-wiki",
         "Container: dokploy-traefik",
-        "Service: stellar-planner-x7k2",
+        "Service: stencil-planner-x7k2",
         "Instance: devbox",
         "Unit: host-firewall.service",
         "Unit: server-backup.timer",
         "Script: /opt/scripts/backup.sh",
-        "Script: /home/prabhas/bin/weekly-note.sh",
+        "Script: /home/alex/bin/weekly-note.sh",
     ] {
         assert!(headings.contains(&expected.to_string()), "{expected} missing from {headings:#?}");
     }
@@ -171,8 +171,8 @@ fn moi_notes_opens_the_editor_and_records_what_changed() {
     s.fixture.add_command(&format!("nano -w {}", real.display()), 0, "");
     assert_eq!(s.moi(&["notes"]).unwrap(), "notes unchanged\n");
     s.set_notes(&s.notes().replace(
-        "_Not described yet — what this swarm service is_\n\n## Service: dokploy-bridge",
-        "Compiler playground.\n\n## Service: dokploy-bridge",
+        "_Not described yet — what this swarm service is_\n\n## Service: dokploy-beacon",
+        "Compass playground.\n\n## Service: dokploy-beacon",
     ));
     let out = s.moi(&["notes"]).unwrap();
     assert!(out.starts_with("notes saved: recorded "), "{out}");
@@ -218,7 +218,7 @@ fn the_view_reads_jobs_units_and_callers_from_a_snapshot() {
     let job = |cmd: &str| jobs.iter().find(|j| j.command.contains(cmd)).unwrap_or_else(|| panic!("{cmd}"));
     assert_eq!(
         (job("weekly-note").source.as_str(), job("weekly-note").user.as_str(), job("weekly-note").schedule.as_str()),
-        ("crontab -u prabhas", "prabhas", "0 9 * * 1")
+        ("crontab -u alex", "alex", "0 9 * * 1")
     );
     assert_eq!(
         (job("storage-check.sh").source.as_str(), job("storage-check.sh").user.as_str()),

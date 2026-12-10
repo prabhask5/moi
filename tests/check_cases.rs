@@ -1,7 +1,7 @@
 //! The check cases (ARCHITECTURE.md § Checks (Message contract)): for the machine state of each case, the
 //! built-in check must produce exactly the status and message in its `expected` file.
 //!
-//! A case is `tests/check-cases/<check>/<case>/`: `host/` (a fixture case layered over `hosts/cestmoi`),
+//! A case is `tests/check-cases/<check>/<case>/`: `host/` (a fixture case layered over `hosts/atlas`),
 //! `prev.json` (what the previous run left behind), `expected` (status, then the message — trailing
 //! spaces included) and `README.md` (the condition it covers).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -36,7 +36,7 @@ fn run_case(check: &str, case: &str) -> (String, String) {
     let dir = cases_dir(check).join(case);
     let overlay = common::scratch(&format!("check-case-{check}-{case}"));
     // a case that changes nothing about the machine has no host/ directory (git keeps no empty ones)
-    let mut fixture = FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap();
+    let mut fixture = FixtureHost::open(&common::fixture_dir("atlas")).unwrap();
     if dir.join("host").is_dir() {
         fixture = fixture.with_case(&dir.join("host")).unwrap();
     }

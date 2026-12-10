@@ -205,7 +205,7 @@ impl FakeAdGuard {
         }
         match (method, path) {
             ("GET", "/control/status") => ok(&json!({
-                "version": state.version, "dns_addresses": ["127.0.0.1", "::1", "192.168.1.2"], "dns_port": 53,
+                "version": state.version, "dns_addresses": ["127.0.0.1", "::1", "192.168.7.2"], "dns_port": 53,
                 "http_port": 8085, "protection_enabled": true, "dhcp_available": true, "running": true,
             })),
             ("GET", "/control/rewrite/list") => ok(&Value::Array(state.rewrites.clone())),

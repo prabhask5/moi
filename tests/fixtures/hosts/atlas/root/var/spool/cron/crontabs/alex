@@ -1,0 +1,2 @@
+# m h dom mon dow command
+0 9 * * 1 /home/alex/bin/weekly-note.sh

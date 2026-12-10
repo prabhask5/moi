@@ -59,16 +59,16 @@ a case or need saying explicitly:
 - `unwritable` — paths below which writes fail.
 - `commands/<key>.missing` — the tool is not installed; `commands/<key>.timeout` — it never finishes.
 
-The check cases (`tests/check-cases/`) are cases over `cestmoi`.
+The check cases (`tests/check-cases/`) are cases over `atlas`.
 
 ## `cases/self-test-running`
 
-A case over `cestmoi` for the self-test jobs: both disks report a SMART self-test in progress
+A case over `atlas` for the self-test jobs: both disks report a SMART self-test in progress
 (`smartctl --json -c -l selftest`: ATA self-test status `0xf6`, NVMe current operation 1), so the jobs start none.
 
 ### smartctl outputs
 
-cestmoi's `smartctl --json` outputs (the storage check's read with and without `-n standby,3`, the self-test
+atlas's `smartctl --json` outputs (the storage check's read with and without `-n standby,3`, the self-test
 jobs' `-c -l selftest` probe and `-t short|long`) and those of the storage check cases follow smartmontools 7.4's
 JSON layout key for key, as its `ataprint.cpp`, `nvmeprint.cpp` and `smartctl.cpp` write it: a SATA HDD behind a
 USB bridge (`-d sat`) and an NVMe SSD; a disk in standby (exit 3, only `device` and the information message
@@ -100,10 +100,13 @@ One small server of each other family, **recorded from a real container** of its
 
 No file of a container's own making is kept (`resolv.conf`, `hosts`, `hostname`, shadow files). Their goldens are `expected/<name>/{doctor.txt,packages.txt,audit.md,restore-dry-run.txt,screen.txt}` (`tests/systems.rs`).
 
-## `cestmoi`
+## `atlas`
 
-The first real server, rebuilt from a non-secret profile of it and its redacted legacy
-scripts — **not** from a dump of the machine: every token, key, password and domain is fake (`FAKE…`, `example.com`).
+An invented homelab, the server of `examples/homelab.toml`, with the legacy scripts a server grows before moi.
+Nothing in it is anybody's: the user (`alex`), the owner's own apps (`shelfmark`, `stencil`, `compass-ui`,
+`dokploy-beacon`), the addresses and the disks are made up, and every token, key, password and domain is fake
+(`FAKE…`, `example.com`). The apps anybody can run (Jellyfin, Outline, Supabase and the rest) keep their names:
+they are what the tests are about. A new fixture, case or test does the same (ARCHITECTURE.md § Testing).
 It has the filesystem (`/etc` with the custom units, cron jobs and firewall rule files, dpkg state, the legacy
 scripts with fake push tokens that match the Kuma database, a stale `backup.sh.bak` holding another token, a
 user's dotfiles, the `/mnt/storage` layout, a compose file per stack), the canned outputs of the read-only tools
@@ -119,7 +122,7 @@ an Incus loop mount, read-only and log bind mounts, fungible media, a stale `bac
 
 `secrets` lists every secret value planted in the fixture (one per line); no-leak tests check output against it. Add a line whenever a fixture gains a `FAKE…` credential.
 
-`expected/cestmoi/CONTEXT.md` is the golden context file (after an audit) and `expected/cestmoi/audit.md` the golden audit of this host. `expected/cestmoi/snapshot/` is the golden stable tree of a snapshot of this host (without `files/`, which the manifest pins by hash).
+`expected/atlas/CONTEXT.md` is the golden context file (after an audit) and `expected/atlas/audit.md` the golden audit of this host. `expected/atlas/snapshot/` is the golden stable tree of a snapshot of this host (without `files/`, which the manifest pins by hash).
 
 Golden files are regenerated with `MOI_UPDATE_GOLDEN=1 cargo test` and reviewed in the PR diff.
 

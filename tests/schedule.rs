@@ -15,9 +15,9 @@ fn show(secs: i64) -> String {
     format_rfc3339(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(secs).unwrap()))
 }
 
-/// America/New_York, as the cestmoi fixture has it.
+/// America/New_York, as the atlas fixture has it.
 fn new_york() -> Zone {
-    Zone::load(&FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap())
+    Zone::load(&FixtureHost::open(&common::fixture_dir("atlas")).unwrap())
 }
 
 /// A TZif file with only the rule for the future.

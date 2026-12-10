@@ -1,0 +1,10 @@
+root:x:0:
+daemon:x:1:
+sudo:x:27:alex
+shadow:x:42:
+www-data:x:33:
+crontab:x:101:
+docker:x:988:alex
+incus-admin:x:989:alex
+alex:x:1000:
+nogroup:x:65534:

@@ -1,6 +1,6 @@
-- **This server:** `ssh cestmoi` (user `prabhas`) from a computer set up with `moi ssh connect`, via `ssh.example.com`: the Cloudflare Tunnel `moi-cestmoi`, whose connector runs on the host as `moi-tunnel.service` and hands connections to sshd on port 22 — independent of Docker and the reverse proxy.
+- **This server:** `ssh atlas` (user `alex`) from a computer set up with `moi ssh connect`, via `ssh.example.com`: the Cloudflare Tunnel `moi-atlas`, whose connector runs on the host as `moi-tunnel.service` and hands connections to sshd on port 22 — independent of Docker and the reverse proxy.
 - **At Cloudflare** (made and kept by moi; `moi cloudflare status`): the tunnel's rule `ssh.example.com` → `ssh://localhost:22`, a proxied CNAME to the tunnel, behind a Cloudflare Access application (one address signs in, by one-time PIN).
 - **sshd:** passwords `no`, root login `no`.
-- **Keys allowed to log in as `prabhas`:** laptop `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`. Add one with `moi ssh authorize`.
-- **Rescue for the VM `devbox`** (when it cannot be reached on its own path): `ssh cestmoi`, then `sudo incus exec devbox -- bash`.
+- **Keys allowed to log in as `alex`:** laptop `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`. Add one with `moi ssh authorize`.
+- **Rescue for the VM `devbox`** (when it cannot be reached on its own path): `ssh atlas`, then `sudo incus exec devbox -- bash`.
 - Changing this path through itself is safe only with `moi ssh up` / `moi ssh down` (they arm a rollback and want `moi ssh confirm` from a new connection). Do not stop `moi-tunnel.service` or edit the tunnel's rule for this name by hand over SSH.

@@ -87,7 +87,7 @@ fn no_damaged_configuration_makes_the_loader_panic() {
     let dir = common::fixture_dir("minimal").join("root/cases/full");
     let sources = [
         std::fs::read_to_string(dir.join("moi.toml")).unwrap(),
-        std::fs::read_to_string(common::fixture_dir("cestmoi").join("root/etc/moi/moi.toml")).unwrap(),
+        std::fs::read_to_string(common::fixture_dir("atlas").join("root/etc/moi/moi.toml")).unwrap(),
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/moi.toml")).unwrap(),
     ];
     let secrets = std::fs::read_to_string(dir.join("secrets.toml")).unwrap();
@@ -164,7 +164,7 @@ fn damage_json(value: &mut Value, rng: &mut Rng, depth: usize) {
 #[test]
 fn no_damaged_docker_answer_makes_a_check_or_the_monitor_plan_panic() {
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_overlay(&common::scratch("fuzz-docker"))
             .unwrap(),
@@ -174,7 +174,7 @@ fn no_damaged_docker_answer_makes_a_check_or_the_monitor_plan_panic() {
     let config = Arc::new(loaded.config);
     let state = StateDir::new("/var/lib/moi");
     state.ensure(host.as_ref()).unwrap();
-    let docker_dir = common::fixture_dir("cestmoi").join("docker");
+    let docker_dir = common::fixture_dir("atlas").join("docker");
     let read =
         |file: &str| -> Value { serde_json::from_slice(&std::fs::read(docker_dir.join(file)).unwrap()).unwrap() };
     let container = std::fs::read_dir(docker_dir.join("containers"))
@@ -233,7 +233,7 @@ fn no_damaged_docker_answer_makes_a_check_or_the_monitor_plan_panic() {
 #[test]
 fn no_damaged_smartctl_report_makes_the_storage_check_or_its_acknowledgement_panic() {
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_overlay(&common::scratch("fuzz-smartctl"))
             .unwrap(),
@@ -252,7 +252,7 @@ fn no_damaged_smartctl_report_makes_the_storage_check_or_its_acknowledgement_pan
                 .map(|standby| format!("smartctl --json -H -A -i -l selftest {standby}-d {kind} {device}"))
         })
         .map(|line| {
-            let file = common::fixture_dir("cestmoi").join(format!("commands/{}.out", FixtureHost::command_key(&line)));
+            let file = common::fixture_dir("atlas").join(format!("commands/{}.out", FixtureHost::command_key(&line)));
             (line, serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap())
         })
         .collect();
@@ -289,7 +289,7 @@ fn no_text_from_outside_makes_the_small_parsers_panic() {
     use cestmoi::daemon::zone::Zone;
     let mut rng = Rng(0x5EED_5EED_0BAD_F00D);
     // the time zone file of the machine: a binary format with counts that say how much follows
-    let tzif = std::fs::read(common::fixture_dir("cestmoi").join("root/etc/localtime")).unwrap_or_default();
+    let tzif = std::fs::read(common::fixture_dir("atlas").join("root/etc/localtime")).unwrap_or_default();
     assert!(Zone::parse(&tzif).is_some(), "the fixture's zone file parses");
     for round in 0..6000 {
         let mut bytes = tzif.clone();

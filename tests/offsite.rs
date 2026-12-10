@@ -19,7 +19,7 @@ struct Server {
 
 fn server_with(test: &str, net: &str) -> Server {
     let overlay = common::scratch(test);
-    let mut fixture = FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap();
+    let mut fixture = FixtureHost::open(&common::fixture_dir("atlas")).unwrap();
     if !net.is_empty() {
         let case = common::scratch(&format!("{test}-case"));
         std::fs::write(case.join("net"), net).unwrap();
@@ -105,8 +105,8 @@ fn a_whole_local_backup_goes_off_site_behind_every_guard() {
         [
             "restic forget --quiet --tag nightly --keep-daily 7 --keep-weekly 4 --keep-monthly 6",
             "restic stats --quiet --mode raw-data --json",
-            "restic backup --quiet --tag moi-bundle --host cestmoi /var/lib/moi/state /etc/moi",
-            "restic forget --quiet --tag moi-bundle --host cestmoi --keep-last 30 --keep-daily 30",
+            "restic backup --quiet --tag moi-bundle --host atlas /var/lib/moi/state /etc/moi",
+            "restic forget --quiet --tag moi-bundle --host atlas --keep-last 30 --keep-daily 30",
         ]
     );
     // the repository, its password and the keys are in restic's environment and nowhere else
@@ -378,7 +378,7 @@ fn push_stores_the_bundle_only_when_something_changed() {
     assert_eq!(pushes(&s), 1);
     assert_eq!(
         s.restic().last().unwrap(),
-        "restic forget --quiet --tag moi-bundle --host cestmoi --keep-last 30 --keep-daily 30"
+        "restic forget --quiet --tag moi-bundle --host atlas --keep-last 30 --keep-daily 30"
     );
     // nothing changed: nothing is stored
     assert_eq!(s.moi(&["push"]), (0, "nothing changed since the last push (use --force to push anyway)\n".to_string()));
@@ -394,7 +394,7 @@ fn push_stores_the_bundle_only_when_something_changed() {
     assert_eq!(s.moi(&["push"]).1, "state bundle saved off-site\n");
     assert_eq!(pushes(&s), 4);
     // restic refusing is an error that says why
-    s.fixture.add_command("restic backup --quiet --tag moi-bundle --host cestmoi /var/lib/moi/state /etc/moi", 1, "");
+    s.fixture.add_command("restic backup --quiet --tag moi-bundle --host atlas /var/lib/moi/state /etc/moi", 1, "");
     let (code, err) = s.moi(&["push", "--force"]);
     assert_eq!(code, 2);
     assert!(err.starts_with("restic backup failed (1)"), "{err}");
@@ -444,7 +444,7 @@ fn the_daemon_pushes_after_a_change_at_most_once_an_hour() {
     assert_eq!(pushes(&s), 2);
 }
 
-const SNAPSHOTS: &str = r#"[{"time":"2026-11-25T08:41:10.123456789Z","hostname":"cestmoi","tags":["moi-bundle"],"paths":["/etc/moi","/var/lib/moi/state"],"id":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","short_id":"aaaa1111"},{"time":"2026-11-26T08:41:12.5Z","hostname":"cestmoi","tags":["moi-bundle"],"paths":["/etc/moi","/var/lib/moi/state"],"id":"bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222","short_id":"bbbb2222"}]"#;
+const SNAPSHOTS: &str = r#"[{"time":"2026-11-25T08:41:10.123456789Z","hostname":"atlas","tags":["moi-bundle"],"paths":["/etc/moi","/var/lib/moi/state"],"id":"aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111","short_id":"aaaa1111"},{"time":"2026-11-26T08:41:12.5Z","hostname":"atlas","tags":["moi-bundle"],"paths":["/etc/moi","/var/lib/moi/state"],"id":"bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222","short_id":"bbbb2222"}]"#;
 
 #[test]
 fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
@@ -453,7 +453,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
         let case = common::scratch(&format!("{test}-case"));
         std::fs::write(case.join("absent"), "/etc/moi\n").unwrap();
         let fixture = Arc::new(
-            FixtureHost::open(&common::fixture_dir("cestmoi"))
+            FixtureHost::open(&common::fixture_dir("atlas"))
                 .unwrap()
                 .with_case(&case)
                 .unwrap()
@@ -484,7 +484,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     assert_eq!(
         out,
         format!(
-            "state bundle of cestmoi from 2026-11-26 08:41 restored to {dir}\nnext: moi restore --bundle {dir} --dry-run\n"
+            "state bundle of atlas from 2026-11-26 08:41 restored to {dir}\nnext: moi restore --bundle {dir} --dry-run\n"
         )
     );
     // the newest snapshot, into a private directory; the repository goes to restic in its environment
@@ -554,13 +554,13 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
     let s = server("bundle-card");
     let (code, card) = s.moi(&["recovery-card"]);
     assert_eq!(code, 0, "{card}");
-    assert!(card.starts_with("Recovery card for cestmoi\n"), "{card}");
+    assert!(card.starts_with("Recovery card for atlas\n"), "{card}");
     for line in [
         "[ ] restic repository URL      secret `restic_repository` in /etc/moi/secrets.toml",
         "[ ] restic repository password secret `restic_password` in /etc/moi/secrets.toml",
         "[ ] AWS_ACCESS_KEY_ID          secret `r2_access_key_id` in /etc/moi/secrets.toml",
         "[ ] AWS_SECRET_ACCESS_KEY      secret `r2_secret_access_key` in /etc/moi/secrets.toml",
-        "    backups are tagged `nightly`, the state bundle `moi-bundle`, host `cestmoi`",
+        "    backups are tagged `nightly`, the state bundle `moi-bundle`, host `atlas`",
         "[ ] Uptime Kuma login          http://uptime.home (Kuma's own data comes back with the backup)",
         "[ ] not backed up: /mnt/storage/media — media library — temporary, re-downloadable",
     ] {
@@ -569,7 +569,7 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
     assert!(card.ends_with("  4. sudo moi restore --bundle /var/lib/moi/restore/<time>\n"));
     // not one secret value, in either form of the output
     let json = s.moi(&["recovery-card", "--json"]).1;
-    let secrets = std::fs::read_to_string(common::fixture_dir("cestmoi").join("secrets")).unwrap();
+    let secrets = std::fs::read_to_string(common::fixture_dir("atlas").join("secrets")).unwrap();
     for secret in secrets.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
         assert!(!card.contains(secret) && !json.contains(secret), "the card prints a secret: {secret}");
     }

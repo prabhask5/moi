@@ -17,14 +17,14 @@ use cestmoi::traefik::{self, Backend};
 use serde_json::{Value, json};
 
 fn server(test: &str) -> Arc<FixtureHost> {
-    Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&common::scratch(test)).unwrap())
+    Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch(test)).unwrap())
 }
 
 /// The hand-written list of the fixture's `moi.toml`, replaced by `"traefik"` and what makes it the same.
 const DERIVED: &str = r#"public_urls = "traefik"
-paths = { "database.example.com" = "/auth/v1/health", "shortless.example.com" = "/api/health", "compiler.example.com" = "/healthz" }
+paths = { "database.example.com" = "/auth/v1/health", "shelfmark.example.com" = "/api/health", "compass.example.com" = "/healthz" }
 # on the LAN only, or not meant to be watched from outside
-exclude = ["dokploy.home", "jellyfin.home", "tv.example.com", "uptime.home", "stellar.example.com"]
+exclude = ["dokploy.home", "jellyfin.home", "tv.example.com", "uptime.home", "stencil.example.com"]
 # served by the tunnel straight to Uptime Kuma, not by Traefik
 also = ["https://status.example.com/"]
 "#;
@@ -57,7 +57,7 @@ fn derived(host: &Arc<FixtureHost>) -> traefik::Public {
 
 /// Set the replicas of these swarm services (the others as in the fixture).
 fn scale(host: &FixtureHost, replicas: &[(&str, u64)]) {
-    let file = common::fixture_dir("cestmoi").join("docker/services.json");
+    let file = common::fixture_dir("atlas").join("docker/services.json");
     let mut list: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     for s in list.as_array_mut().unwrap() {
         if let Some((_, n)) = replicas.iter().find(|(name, _)| s["Spec"]["Name"] == *name) {
@@ -115,7 +115,7 @@ fn routers_come_from_the_file_provider_and_from_labels() {
     let media = find("jellyfin-public");
     assert_eq!(media.hosts, ["media.example.com", "tv.example.com"]);
     assert_eq!(media.backend, Backend::Container("jellyfin".into()));
-    assert_eq!(find("shortless-app-p9q1").backend, Backend::Service("shortless-app-p9q1".into()));
+    assert_eq!(find("shelfmark-app-p9q1").backend, Backend::Service("shelfmark-app-p9q1".into()));
 }
 
 #[test]
@@ -138,34 +138,34 @@ fn derived_urls_are_the_hand_written_list() {
 fn a_service_at_0_replicas_is_skipped_and_named_and_checked_again_when_it_is_back() {
     let host = server("edge-traefik-paused");
     use_traefik(&host, "");
-    scale(&host, &[("shortless-app-p9q1", 0), ("compiler-ui-a5b6", 0)]);
+    scale(&host, &[("shelfmark-app-p9q1", 0), ("compass-ui-a5b6", 0)]);
     let public = derived(&host);
-    assert!(!public.urls.iter().any(|u| u.contains("shortless") || u.contains("compiler")), "{:?}", public.urls);
+    assert!(!public.urls.iter().any(|u| u.contains("shelfmark") || u.contains("compass")), "{:?}", public.urls);
     assert_eq!(
         public.paused,
         [
-            ("compiler.example.com".to_string(), "0 replicas".to_string()),
-            ("shortless.example.com".to_string(), "0 replicas".to_string())
+            ("compass.example.com".to_string(), "0 replicas".to_string()),
+            ("shelfmark.example.com".to_string(), "0 replicas".to_string())
         ]
     );
     let (status, message) = edge_message(&host);
     assert_eq!(status, Status::Up);
     assert!(
-        message.ends_with(", 8 edge checks OK; paused: compiler.example.com, shortless.example.com (0 replicas)"),
+        message.ends_with(", 8 edge checks OK; paused: compass.example.com, shelfmark.example.com (0 replicas)"),
         "{message}"
     );
     // nothing is probed for them: no line for them in the probe log either way
-    scale(&host, &[("compiler-ui-a5b6", 0)]);
+    scale(&host, &[("compass-ui-a5b6", 0)]);
     let public = derived(&host);
-    assert!(public.urls.contains(&"https://shortless.example.com/api/health".to_string()));
-    assert_eq!(public.paused, [("compiler.example.com".to_string(), "0 replicas".to_string())]);
+    assert!(public.urls.contains(&"https://shelfmark.example.com/api/health".to_string()));
+    assert_eq!(public.paused, [("compass.example.com".to_string(), "0 replicas".to_string())]);
 }
 
 #[test]
 fn a_backend_with_only_stopped_containers_is_paused() {
     let host = server("edge-traefik-stopped");
     use_traefik(&host, "");
-    let file = common::fixture_dir("cestmoi").join("docker/containers/json.json");
+    let file = common::fixture_dir("atlas").join("docker/containers/json.json");
     let mut list: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     for c in list.as_array_mut().unwrap() {
         if c["Names"][0] == "/bookorbit" {
@@ -201,13 +201,13 @@ fn exclude_paths_and_entrypoints_are_honoured() {
 fn a_host_that_does_not_resolve_is_reported_as_today() {
     let host = server("edge-traefik-dns");
     use_traefik(&host, "");
-    // stellar is not excluded here: its router exists, its name does not resolve
+    // stencil is not excluded here: its router exists, its name does not resolve
     let path = Path::new("/etc/moi/moi.toml");
-    let text = host.read_to_string(path).unwrap().replace(", \"stellar.example.com\"]", "]");
+    let text = host.read_to_string(path).unwrap().replace(", \"stencil.example.com\"]", "]");
     host.write(path, text.as_bytes(), 0o644).unwrap();
     let (status, message) = edge_message(&host);
     assert_eq!(status, Status::Down);
-    assert!(message.contains("public:stellar.example.com/ ("), "{message}");
+    assert!(message.contains("public:stencil.example.com/ ("), "{message}");
     assert!(message.contains("DNS now: NOT RESOLVING)"), "{message}");
 }
 

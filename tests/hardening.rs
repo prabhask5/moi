@@ -103,7 +103,7 @@ fn the_newest_snapshot_is_never_folded_away() {
 #[test]
 fn a_job_that_does_not_come_back_is_reported_and_then_ends_the_service() {
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_overlay(&common::scratch("hardening-overdue"))
             .unwrap(),

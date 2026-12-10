@@ -20,10 +20,10 @@ struct Server {
     host: Arc<dyn Host>,
 }
 
-/// The cestmoi fixture: Thursday 26 November 2026, 17:00 UTC — noon in New York.
+/// The atlas fixture: Thursday 26 November 2026, 17:00 UTC — noon in New York.
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture }
 }
 
@@ -302,7 +302,7 @@ fn a_self_test_waits_for_a_backup_and_never_starts_over_a_running_one() {
     // a disk that is testing already is left to finish
     let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cases/self-test-running");
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()
@@ -380,7 +380,7 @@ fn a_job_that_fails_is_reported_and_tried_again_at_its_next_time() {
     std::fs::write(case.join("unwritable"), "/var/lib/moi/state/snapshot\n").unwrap();
     let overlay = common::scratch("daemon-failure");
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()
@@ -561,7 +561,7 @@ fn the_daemon_snapshots_once_after_a_burst_and_keeps_up_with_continuous_change()
     let snapshot = &ran.iter().find(|(name, _)| name == "snapshot").expect("one snapshot").1;
     assert_eq!(
         (snapshot.status.as_str(), snapshot.message.as_str()),
-        ("ok", "160 files changed: initial snapshot of cestmoi; state bundle pushed")
+        ("ok", "160 files changed: initial snapshot of atlas; state bundle pushed")
     );
     assert_eq!(next(&daemon, "snapshot"), i64::MAX);
     s.fixture.advance(Duration::from_secs(600));
@@ -658,7 +658,7 @@ fn the_right_directories_are_watched() {
 /// dokploy-traefik without the homelab network.
 fn traefik_off_network(s: &Server) {
     let list: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
     .unwrap();
     let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == "/dokploy-traefik").unwrap()["Id"]
@@ -666,7 +666,7 @@ fn traefik_off_network(s: &Server) {
         .unwrap()
         .to_string();
     let mut traefik: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"))).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"))).unwrap(),
     )
     .unwrap();
     traefik["NetworkSettings"]["Networks"].as_object_mut().unwrap().remove("homelab");
@@ -784,9 +784,9 @@ fn a_compose_up_rule_brings_its_stack_up() {
 }
 
 const KERNEL_LOG: &str = "journalctl -k --since -1min --no-pager -q";
-/// What cestmoi's kernel said on 2026-12-08, every two seconds, until the cable was pulled.
+/// What the kernel of a real server said while its card hung, every two seconds, until the cable was pulled.
 const HANG: &str =
-    "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: Detected Hardware Unit Hang:\n  TDH <0>\n  TDT <5>\n";
+    "Dec 08 21:40:11 atlas kernel: e1000e 0000:00:1f.6 eno1: Detected Hardware Unit Hang:\n  TDH <0>\n  TDT <5>\n";
 
 fn interface(host: &dyn Host, name: &str, file: &str, value: &str) {
     let path = format!("/sys/class/net/{name}/{file}");
@@ -798,7 +798,7 @@ fn sent(host: &dyn Host, packets: u64) {
     interface(host, "eno1", "statistics/tx_packets", &packets.to_string());
 }
 
-/// cestmoi with a rule for its network card, which has sent 1000 packets when the daemon starts.
+/// atlas with a rule for its network card, which has sent 1000 packets when the daemon starts.
 fn with_network_rule(test: &str) -> (Server, Daemon) {
     let s = server(test);
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
@@ -866,9 +866,9 @@ fn a_network_card_is_only_reset_when_the_kernel_says_that_it_hangs() {
     // a quiet server, and another card's trouble
     for log in [
         "",
-        "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: NIC Link is Up 1000 Mbps Full Duplex\n",
-        "Dec 08 21:40:11 cestmoi kernel: igb 0000:01:00.0 eno10: Detected Tx Unit Hang\n",
-        "Dec 08 21:40:11 cestmoi kernel: NETDEV WATCHDOG: eno10 (igb): transmit queue 0 timed out\n",
+        "Dec 08 21:40:11 atlas kernel: e1000e 0000:00:1f.6 eno1: NIC Link is Up 1000 Mbps Full Duplex\n",
+        "Dec 08 21:40:11 atlas kernel: igb 0000:01:00.0 eno10: Detected Tx Unit Hang\n",
+        "Dec 08 21:40:11 atlas kernel: NETDEV WATCHDOG: eno10 (igb): transmit queue 0 timed out\n",
     ] {
         s.fixture.add_command(KERNEL_LOG, 0, log);
         assert_eq!(half_a_minute_later(&s, &mut daemon).as_deref(), Some("nothing to do"), "{log}");
@@ -885,8 +885,8 @@ fn a_network_card_that_stays_stuck_is_reported_once_per_message_and_tried_again(
     let (s, mut daemon) = with_network_rule("daemon-nic-stuck");
     // what the kernel's own transmit watchdog says, on new and old kernels
     for log in [
-        "Dec 08 21:40:11 cestmoi kernel: e1000e 0000:00:1f.6 eno1: NETDEV WATCHDOG: CPU: 2: transmit queue 0 timed out 5012 ms\n",
-        "Dec 08 21:40:11 cestmoi kernel: NETDEV WATCHDOG: eno1 (e1000e): transmit queue 0 timed out\n",
+        "Dec 08 21:40:11 atlas kernel: e1000e 0000:00:1f.6 eno1: NETDEV WATCHDOG: CPU: 2: transmit queue 0 timed out 5012 ms\n",
+        "Dec 08 21:40:11 atlas kernel: NETDEV WATCHDOG: eno1 (e1000e): transmit queue 0 timed out\n",
     ] {
         s.fixture.add_command(KERNEL_LOG, 0, log);
         s.fixture.add_command("ethtool -r eno1", 0, "");
@@ -962,7 +962,7 @@ const KUMA_DB: &str = "/opt/services/monitoring/uptime-kuma/data/kuma.db";
 /// The list of containers Docker gives, without some.
 fn containers_without(names: &[&str]) -> String {
     let list: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
     .unwrap();
     let kept: Vec<&serde_json::Value> = list
@@ -1055,11 +1055,11 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
 /// A server whose Kuma database holds monitors of moi's, as moi wants them: (id, owner, name, type, interval).
 fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (Server, rusqlite::Connection) {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let s = Server { host: fixture.clone(), fixture };
     let copy = overlay.join(KUMA_DB.trim_start_matches('/'));
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
-    std::fs::copy(common::fixture_dir("cestmoi").join("root").join(KUMA_DB.trim_start_matches('/')), &copy).unwrap();
+    std::fs::copy(common::fixture_dir("atlas").join("root").join(KUMA_DB.trim_start_matches('/')), &copy).unwrap();
     let conn = rusqlite::Connection::open(&copy).unwrap();
     conn.execute("INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563')", []).unwrap();
     for (id, owner, name, kind, interval) in rows {
