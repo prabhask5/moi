@@ -1160,7 +1160,9 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `backup.offsite` | `check_subset`, `max_repo`, `min_interval`, `pack_size`, `prune_on`, `tag` | default |  |
 | `backup.offsite` | `enabled`, `env`, `password`, `repository` | asked (r2) | the off-site repository |
 | `backup.offsite.keep` | `daily`, `monthly`, `weekly` | default |  |
-| `backup.offsite.r2_guard` | `account_id`, `api_token`, `enabled` | asked (r2) | the off-site repository |
+| `backup.offsite` | `previous` | `moi cloudflare r2` | what the section said while it named a bucket moi did not make, kept until that bucket is decided about |
+| `backup.offsite.r2_guard` | `account_id`, `api_token` | `moi cloudflare r2` | not used any more, and read only so that a file that has it still loads: the command takes the line out |
+| `backup.offsite.r2_guard` | `enabled` | asked (r2) | the off-site repository |
 | `backup.offsite.r2_guard` | `max_class_a`, `max_class_b`, `max_storage` | default |  |
 | `backup` | `paths` | asked (backup) | proposed: the compose projects and what containers keep outside them |
 | `backup` | `require_mount` | asked (backup) | the mount `local_dir` is on, where that is not `/` |
