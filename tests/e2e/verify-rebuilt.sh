@@ -31,10 +31,15 @@ case "$(firewall_here)-$crossing" in
   # the port moi opened in the old server's firewalld is open in this one, for good
   firewalld-same) firewall-cmd --query-port 8080/tcp; firewall-cmd --permanent --query-port 8080/tcp ;;
   # from moi's rules file to a server where firewalld is in charge: nothing applied, nothing closed,
-  # and the ports the old rules let in are named
+  # the ports the old rules let in are opened in firewalld after the yes piped in (the restore's only
+  # question here), for good; and moi's own setting says it manages no rules here
   firewalld-other)
     grep -q 'firewalld runs on this machine and is in charge' /root/restore.txt
-    grep -q 'moi firewall open <port>' /root/restore.txt
+    grep -q '✓ firewalld: ' /root/restore.txt
+    grep -q 'firewall.manage = false in /etc/moi/moi.toml' /root/restore.txt
+    firewall-cmd --permanent --query-port 8081/tcp
+    firewall-cmd --query-port 8081/tcp
+    grep -q '^manage = false' /etc/moi/moi.toml
     iptables -S INPUT > /root/input.txt 2>/dev/null || true
     if grep -q 'moi e2e' /root/input.txt; then echo "moi's rules were applied next to firewalld" >&2; exit 1; fi
     ;;

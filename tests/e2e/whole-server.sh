@@ -56,15 +56,35 @@ printf 'FAKE-e2e-adguard-password\n' > /root/adguard-password
 printf 'FAKE-e2e-beszel-password\n' > /root/beszel-password
 printf 'FAKE-e2e-smtp-key\n' > /root/smtp-key
 fakes_for_the_daemon
+init_everything() {
+  moi init --yes --network web --backup-dir /srv/backups --weekly-clean --login-screen --ending home \
+    --kuma-user admin --alerts both --email-provider other --smtp-host mailpit --smtp-port 1025 \
+    --email-user moi --email-key-file /root/smtp-key --email-from alerts@moi-e2e.test --email-to "$owner_email" \
+    --ntfy-server http://ntfy --no-watchdog --status-page --status-title "e2e" \
+    --homepage --adguard-user admin --adguard-password-file /root/adguard-password --adguard-devices none --free-port-53 \
+    --beszel --beszel-own-hub --beszel-email "$owner_email" --beszel-password-file /root/beszel-password \
+    2>&1 | tee "$1"
+}
 started=$SECONDS
-moi init --yes --network web --backup-dir /srv/backups --weekly-clean --login-screen --ending home \
-  --kuma-user admin --alerts both --email-provider other --smtp-host mailpit --smtp-port 1025 \
-  --email-user moi --email-key-file /root/smtp-key --email-from alerts@moi-e2e.test --email-to "$owner_email" \
-  --ntfy-server http://ntfy --no-watchdog --status-page --status-title "e2e" \
-  --homepage --adguard-user admin --adguard-password-file /root/adguard-password --adguard-devices none --free-port-53 \
-  --beszel --beszel-own-hub --beszel-email "$owner_email" --beszel-password-file /root/beszel-password \
-  2>&1 | tee /root/init.txt
+init_everything /root/init.txt
+latest=/root/init.txt
 echo "moi init took $((SECONDS - started)) s"
+# what an owner does when an image could not be downloaded (the registry's CDN resets a connection now
+# and then) or an app was slower to start than init waits (Uptime Kuma's first start on a nested VM):
+# `moi init` again, which goes on from where it stopped
+for again in 1 2; do
+  grep -qE 'Pulling|does not answer yet' "$latest" || break
+  echo "moi init again ($again): $(grep -oE '[A-Za-z ]+ was started and does not answer yet|in /opt/services/[a-z-]+ failed' "$latest" | sort -u | tr '\n' ';')"
+  sleep 30
+  latest=/root/init-again-$again.txt
+  init_everything "$latest"
+  cat "$latest" >> /root/init.txt
+done
+if grep -q 'does not answer yet' "$latest"; then
+  for container in uptime-kuma moi-adguard homepage beszel; do
+    echo "== docker logs $container"; docker logs --tail 40 "$container" 2>&1 || true
+  done
+fi
 # the public domain: its token as the owner gives it, then the group named again
 printf 'FAKEe2eapitoken' | moi secret set cloudflare_api_token --stdin
 # not 0: moi's tunnel finds no Cloudflare behind the stand-in to connect to, and says so; the rest of the
