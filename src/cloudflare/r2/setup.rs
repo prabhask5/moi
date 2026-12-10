@@ -449,8 +449,8 @@ impl Setup<'_> {
             }
         }
         let guide = format!(
-            "Keys for the buckets cannot be made with moi's token: this once, you make them.\n  {OVERVIEW}\nThere: Account Details → API Tokens → Manage → Create API token, with\n  Permissions: Object Read & Write\n  Specify bucket(s): only {}\n  TTL: Forever, or the day you choose (moi asks again when they stop working)\nCloudflare shows the Access Key ID and the Secret Access Key once.\n",
-            names.join(" and ")
+            "Keys for the buckets cannot be made with moi's token: this once, you make them (moi asks again when they stop working).\n{}",
+            super::key_steps(&names.join(" and "))
         );
         if let Some(file) = &self.answers.keys_from {
             let content =

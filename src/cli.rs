@@ -3062,7 +3062,10 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
             if url.starts_with("s3:") && !elsewhere && keys.iter().any(|name| host.env(name).is_none()) {
                 for (name, what) in keys.into_iter().zip(["Access key ID", "Secret access key"]) {
                     let question = format!(
-                        "For Cloudflare R2 they are on your recovery card, or made anew at Cloudflare dashboard → R2 Object Storage → Manage API tokens → Create API token (Object Read & Write, the backup bucket only).\n{what} of the repository (not shown as you type; Enter to skip): "
+                        "For Cloudflare R2 they are on your recovery card, or made anew:\n{}{what} of the repository (not shown as you type; Enter to skip): ",
+                        crate::cloudflare::r2::key_steps(
+                            "the backup bucket (the last part of the repository's address)"
+                        )
                     );
                     let Some(value) = crate::secret::ask(host.as_ref(), &question) else { break };
                     env.push((name.to_string(), value));

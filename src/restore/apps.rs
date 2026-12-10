@@ -111,8 +111,8 @@ pub(super) fn data(run: &mut Run<'_>) {
         let mut env = Vec::new();
         for (name, what) in keys.into_iter().zip(["Access Key ID", "Secret Access Key"]) {
             let question = format!(
-                "The bucket {bucket} needs its keys, and the bundle does not have them. They are on your recovery card, or made anew: {} → Account Details → API Tokens → Manage → Create API token (Object Read & Write, only {bucket}).\n{what} (not shown as you type): ",
-                crate::cloudflare::r2::OVERVIEW
+                "The bucket {bucket} needs its keys, and the bundle does not have them. They are on your recovery card, or made anew:\n{}{what} (not shown as you type): ",
+                crate::cloudflare::r2::key_steps(bucket)
             );
             match crate::secret::ask(run.host.as_ref(), &question) {
                 Some(value) => env.push((name.to_string(), value)),

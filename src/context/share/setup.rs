@@ -154,10 +154,7 @@ fn ask_keys(host: &Arc<dyn Host>, settings: &ContextShare, place: Place) -> Resu
         ..settings.clone()
     };
     let mut said = if is_r2(&place.endpoint) {
-        format!(
-            "Now its keys: R2 Object Storage → Account Details → API Tokens: Manage → Create API token, with\n  Permissions: Object Read & Write\n  Apply to specific buckets only: {}\nIt shows the Access Key ID and the Secret Access Key once.\n",
-            share.bucket
-        )
+        format!("Now its keys. {}", crate::cloudflare::r2::key_steps(&share.bucket))
     } else {
         format!("Now its keys: ones that may read, write, list and delete objects in {} only.\n", share.bucket)
     };

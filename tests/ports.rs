@@ -341,10 +341,7 @@ type=AVC msg=audit(1796814002.000:412): avc:  denied  { write } for  pid=1 comm=
     assert!(report.contains("SELinux: enforcing."), "{report}");
     assert!(report.contains("00-moi-keys-only.conf") && report.contains("cloudflared"), "{report}");
     assert!(!report.contains("nginx"), "{report}");
-    assert!(
-        report.contains("SELinux stays on") && !report.contains("<path>"),
-        "{report}"
-    );
+    assert!(report.contains("SELinux stays on") && !report.contains("<path>"), "{report}");
     for never in ["setenforce 0", "SELINUX=disabled", "permissive mode", "turn SELinux off", "disable SELinux"] {
         assert!(!report.contains(never), "{report}");
     }
