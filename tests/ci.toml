@@ -65,8 +65,26 @@ run = "scripts/budgets.sh"
 # with `moi restore`, rebooted and verified.
 [[stage]]
 name = "restore-e2e"
-on = ["nightly"]
-paths = ["tests/e2e/**", "Cargo.toml", "src/restore.rs", "src/restore/**", "src/cloudflare/**", "src/pinned.rs", "src/firewall.rs", "src/firewall/**", "src/selinux.rs", "src/host/label.rs"]
+# on every push to main too: what `moi init` and the checks do on a real machine shows only here
+on = ["main", "nightly"]
+paths = [
+  "tests/e2e/**",
+  "Cargo.toml",
+  "src/restore.rs",
+  "src/restore/**",
+  "src/cloudflare/**",
+  "src/pinned.rs",
+  "src/init.rs",
+  "src/init/**",
+  "src/checks.rs",
+  "src/checks/**",
+  "src/config.rs",
+  "src/config/**",
+  "src/firewall.rs",
+  "src/firewall/**",
+  "src/selinux.rs",
+  "src/host/label.rs",
+]
 retry = 0
 timeout = 75
 setup = ["rust", "zig"]

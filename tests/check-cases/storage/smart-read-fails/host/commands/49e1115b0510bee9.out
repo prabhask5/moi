@@ -1,0 +1,1 @@
+{"json_format_version": [1, 0], "smartctl": {"version": [7, 4], "messages": [{"string": "Read NVMe Identify Controller failed: NVME_IOCTL_ADMIN_CMD: Input/output error", "severity": "error"}], "exit_status": 2}}

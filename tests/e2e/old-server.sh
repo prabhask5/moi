@@ -128,11 +128,6 @@ paths = ["/opt/services", "/opt/scripts", "/etc/moi"]
 repository = "/srv/repo"
 password = "secret:restic_password"
 keep = { daily = 7, weekly = 4, monthly = 6 }
-
-# the VM's disk is virtual and has no SMART to read: this owner said so, and `moi init` leaves a
-# section that is there as it is (it switches on the checks whose section is missing)
-[checks.storage]
-enabled = false
 TOML
 # moi's own rules file is the firewall only where the system brought none that runs
 if [ "$firewall" = file ]; then

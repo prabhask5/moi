@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::checks::storage::Support;
 use crate::docker::Docker;
 use crate::error::Error;
 use crate::host::{self, Cmd, FileKind, Host};
@@ -60,8 +61,10 @@ pub struct Found {
     pub server: String,
     pub data_roots: Vec<String>,
     pub fungible: Vec<String>,
-    /// (device, smartctl type)
+    /// (device, smartctl type): the disks whose SMART can be read
     pub disks: Vec<(String, String)>,
+    /// (device, why): the disks left out of the SMART check
+    pub disks_left_out: Vec<(String, String)>,
     pub mounts: Vec<String>,
     pub writable: Vec<String>,
     pub docker: bool,
@@ -105,10 +108,7 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
         .into_iter()
         .filter(|n| !["loop", "ram", "zram", "dm-", "sr", "md", "fd", "nbd"].iter().any(|p| n.starts_with(p)))
         .collect();
-    let on_usb = |name: &str| {
-        h.read_link(&block.join(name)).is_ok_and(|target| target.to_string_lossy().contains("/usb"))
-            || h.read_to_string(&block.join(name).join("removable")).is_ok_and(|r| r.trim() == "1")
-    };
+    let on_usb = |name: &str| crate::checks::storage::on_usb(h, name);
     for name in &names {
         // USB bridges need to be told to pass SMART commands through
         let kind = if name.starts_with("nvme") {
@@ -118,7 +118,16 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
         } else {
             "auto"
         };
-        found.disks.push((format!("/dev/{name}"), kind.to_string()));
+        // the check is proposed only where SMART can be read: a virtual disk has none, and a disk
+        // that cannot be read now would be a problem from the first run on
+        let disk = crate::config::Disk { device: format!("/dev/{name}"), kind: kind.to_string(), temp_max: None };
+        match crate::checks::storage::support(h, &disk) {
+            Support::Readable => found.disks.push((disk.device, disk.kind)),
+            Support::None(why) => found.disks_left_out.push((disk.device, format!("it has no SMART ({why})"))),
+            Support::Unreadable(why) => {
+                found.disks_left_out.push((disk.device, format!("its SMART cannot be read now ({why})")));
+            }
+        }
     }
     // ---- real filesystems (not the kernel's, not container layers)
     let real = [
@@ -432,6 +441,11 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
             }
         }
         out.push_str("]\n");
+    } else if !found.disks_left_out.is_empty() {
+        out.push_str("disks = []\n");
+    }
+    for (device, why) in &found.disks_left_out {
+        out.push_str(&format!("# {device} is not in `disks`: {why}\n"));
     }
     let section = |out: &mut String, lines: &[String]| {
         for line in lines {
