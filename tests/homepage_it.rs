@@ -35,6 +35,9 @@ fn status_as(base: &str, path: &str, name: &str) -> u16 {
     response.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0)
 }
 
+/// The names the Homepage of the first configuration is asked under to be refused.
+const REFUSED: [&str; 2] = ["other.example.com", "homepage.home.example.com"];
+
 #[test]
 #[ignore = "needs MOI_IT services (a Homepage from the first configuration at MOI_IT_HOMEPAGE_URL)"]
 fn the_homepage_moi_installs_answers_to_its_names_and_refuses_any_other() {
@@ -43,8 +46,9 @@ fn the_homepage_moi_installs_answers_to_its_names_and_refuses_any_other() {
     for path in ["/", "/api/services", "/api/healthcheck"] {
         assert_eq!(status_as(&url, path, "homepage.home"), 200, "{path} as homepage.home");
         // a name somebody else's DNS points at this machine (DNS rebinding) is refused
-        assert_eq!(status_as(&url, path, "other.example.com"), 400, "{path} as other.example.com");
-        assert_eq!(status_as(&url, path, "homepage.home.example.com"), 400, "{path}");
+        for name in REFUSED {
+            assert_eq!(status_as(&url, path, name), 400, "{path} as {name}");
+        }
     }
     // the one name it always answers to, which moi's install waits on
     assert_eq!(status_as(&url, "/api/healthcheck", "localhost:3000"), 200);
@@ -135,9 +139,18 @@ fn a_real_homepage_runs_from_the_first_configuration_and_shows_a_card_as_soon_as
     assert_eq!(host.read_to_string(file).unwrap(), first);
     assert_eq!(shown(&url)[0]["name"], "myserver");
 
-    // and Homepage had nothing to complain about, from its start to here
+    // and Homepage had nothing to complain about, from its start to here, but the refusals the test
+    // of its names asks for on purpose (the two run side by side against this Homepage)
     let log = host.read_to_string(Path::new("/config/logs/homepage.log")).unwrap();
-    assert!(!log.to_lowercase().contains("error") && !log.to_lowercase().contains("warn"), "{log}");
+    let refused = |line: &str| {
+        REFUSED.iter().any(|name| line.ends_with(&format!("Host validation failed for: {name}. Hint: Set the HOMEPAGE_ALLOWED_HOSTS environment variable to allow requests from this host / port.")))
+    };
+    let complaints: Vec<&str> = log
+        .lines()
+        .filter(|line| !refused(line))
+        .filter(|line| line.to_lowercase().contains("error") || line.to_lowercase().contains("warn"))
+        .collect();
+    assert!(complaints.is_empty(), "{complaints:#?}");
 }
 
 #[test]
