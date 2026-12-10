@@ -128,6 +128,9 @@ pub enum Command {
     /// Names for the apps: one on the LAN for every container with a page, public ones by `route add`
     #[command(subcommand)]
     Route(RouteCommand),
+    /// The certificate for the names that are answered inside the house: what there is, or a new one now
+    #[command(subcommand)]
+    Certificate(CertificateCommand),
     /// Set up and run a devbox VM (devbox's own commands, with moi's firewall and records)
     #[command(subcommand)]
     Devbox(DevboxCommand),
@@ -344,6 +347,12 @@ pub struct DevboxUpArgs {
     /// The port the gateway's HTTP listener takes [default: 8080]
     #[arg(long, value_name = "PORT")]
     pub http_port: Option<u16>,
+    /// Open port 22 on the router through UPnP, where the router offers it, without asking
+    #[arg(long, conflicts_with = "no_router_port")]
+    pub router_port: bool,
+    /// Never open the router's port: forwarding it stays with you
+    #[arg(long)]
+    pub no_router_port: bool,
     /// Show what would change and change nothing
     #[arg(long)]
     pub dry_run: bool,
@@ -406,6 +415,10 @@ pub struct RouteSettings {
     /// A word the answer at the health path must hold
     #[arg(long, value_name = "WORD")]
     pub keyword: Option<String>,
+    /// How a public name is reached at home: direct (AdGuard Home answers it with this server's own
+    /// address, with a certificate from Let's Encrypt) or through cloudflare like from anywhere else
+    #[arg(long, value_name = "HOW", value_parser = ["direct", "cloudflare"])]
+    pub at_home: Option<String>,
     /// Ask nothing: what no flag says is the default. Never answers whether something of another's is replaced
     #[arg(long)]
     pub yes: bool,
@@ -437,6 +450,24 @@ pub struct RouteEditArgs {
     /// Take a container's name on the LAN away
     #[arg(long)]
     pub off: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CertificateCommand {
+    /// The names it is for, until when it holds, and why the last try failed
+    Status,
+    /// Ask Let's Encrypt for it now, whatever its dates say
+    Renew,
+    /// What the ACME client calls for the proof in DNS
+    #[command(hide = true)]
+    Dns {
+        /// `present` or `cleanup`
+        action: String,
+        /// The record's name
+        name: String,
+        /// The record's value
+        value: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -556,6 +587,8 @@ pub struct InitArgs {
     pub alerts: crate::init::monitors::Answers,
     #[command(flatten)]
     pub beszel: crate::init::beszel::Answers,
+    #[command(flatten)]
+    pub adguard: crate::init::adguard::Answers,
 }
 
 #[derive(Debug, Args)]
@@ -835,6 +868,11 @@ impl Command {
                     "Making this server's tunnel at Cloudflare, connecting it, and putting a sign-in, a rule and a record on the name",
                 ),
             ),
+            Command::Certificate(CertificateCommand::Renew) => (
+                "Asking Let's Encrypt for the certificate",
+                Some("A record at Cloudflare proves the names are yours; Let's Encrypt waits until its servers see it"),
+            ),
+            Command::Certificate(_) => return None,
             Command::Cloudflare(CloudflareCommand::R2 { .. }) => ("Setting up moi's R2 buckets", None),
             Command::Cloudflare(_) => ("Looking at what moi has at Cloudflare", None),
             Command::Route(RouteCommand::Add(_) | RouteCommand::Edit(_)) => (
@@ -1006,6 +1044,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         }
         Command::Verify => verify(cli, host, out),
         Command::Ssh(command) => ssh(cli, command, host, out),
+        Command::Certificate(command) => certificate(cli, command, host, out),
         Command::Cloudflare(CloudflareCommand::Status) => {
             let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
             let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -1073,6 +1112,7 @@ impl Command {
             | Command::Doctor
             | Command::Init(_)
             | Command::Uninstall
+            | Command::Certificate(CertificateCommand::Dns { .. })
             | Command::Pull { .. }
             | Command::Restore(_)
             | Command::Completions { .. }
@@ -2394,6 +2434,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         domain: args.domain.clone(),
         alerts_flags: args.alerts.clone(),
         beszel_flags: args.beszel.clone(),
+        adguard: args.adguard.clone(),
     };
     let mut unanswered: Vec<String> = Vec::new();
     if first {
@@ -2573,12 +2614,65 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     Ok(())
 }
 
+fn certificate(cli: &Cli, command: &CertificateCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::certificate;
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    if let CertificateCommand::Dns { action, name, value } = command {
+        return certificate::dns_proof(&host, &loaded, action, name, value.as_deref().unwrap_or_default())
+            .map_err(|why| Error::Usage(loaded.masker.mask(&why)));
+    }
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host.as_ref())?;
+    let db = state.open_db(host.as_ref())?;
+    let mut failed = None;
+    if matches!(command, CertificateCommand::Renew) {
+        let cx = crate::routes::Cx { host: &host, loaded: &loaded, state: &state, db: &db };
+        let docker = crate::docker::Docker::new(Arc::clone(&host));
+        let names = crate::house::home_names(&db);
+        match certificate::ensure(&cx, &docker, &names, true) {
+            Ok(_) => {
+                // AdGuard Home answers a name with this server once the certificate covers it
+                let synced = crate::house::sync(&cx, &docker, None);
+                failed = synced.problems.into_iter().next();
+            }
+            Err(why) => failed = Some(why),
+        }
+    }
+    let now = crate::routes::unix(host.as_ref());
+    let record = certificate::kept(&db);
+    let problem = failed.or_else(|| record.problem.clone());
+    if cli.json {
+        print_json(
+            out,
+            &json!({
+                "ok": problem.is_none(),
+                "names": record.names,
+                "wanted": record.wanted,
+                "until": (!record.names.is_empty()).then(|| certificate::date(record.not_after)),
+                "days_left": record.days_left(now),
+                "problem": problem.as_deref().map(|why| loaded.masker.mask(why)),
+            }),
+        );
+    } else {
+        for line in certificate::status(&db, now) {
+            let _ = writeln!(out, "{}", loaded.masker.mask(&line));
+        }
+    }
+    if problem.is_some() { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
 fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     // a configuration that no longer loads must not keep moi from being removed
     let loaded = crate::config::load(host.as_ref(), &cli.paths()).ok();
     let config = loaded.as_ref().map(|l| &l.config);
     let state = StateDir::new(config.map_or_else(|| PathBuf::from("/var/lib/moi"), |c| PathBuf::from(&c.state.dir)));
     let mut done = crate::init::uninstall(host.as_ref(), config);
+    // systemd-resolved as it was before moi made room for AdGuard Home
+    if host.exists(state.root())
+        && let Ok(db) = state.open_db(host.as_ref())
+    {
+        done.extend(crate::house::resolved_back(host.as_ref(), &db));
+    }
     let config_dir = cli.paths().config.parent().map(|p| p.display().to_string()).unwrap_or_default();
     let mut kept = vec![format!("{config_dir} (your configuration and secrets)")];
     if host.exists(state.root()) {
@@ -3050,6 +3144,59 @@ fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool
     };
 }
 
+/// The editor at home (ARCHITECTURE.md § The house (`code` at home)): after `up`, `code.<ending>`
+/// leads to the editor's public name, and AdGuard Home answers that name with this server's own
+/// address once the certificate for it is in the proxy; after `down`, both are gone again.
+fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, out: &mut dyn Write) {
+    use crate::routes;
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let cx = routes::Cx { host, loaded: &loaded, state, db: &db };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let code = crate::devbox::host_config(host.as_ref(), &loaded.config)
+        .and_then(|found| found.get("hosts")?.get("code")?.as_str().map(str::to_string));
+    let mut book = routes::Book::load(&db);
+    let said = |out: &mut dyn Write, line: &str| {
+        let _ = writeln!(out, "moi: {}", loaded.masker.mask(line));
+    };
+    if up {
+        let Some(code) = code else { return };
+        // only where the name is a route of moi's: without one, nothing answers for it here
+        let Some(mut entry) = book.entry(&code).filter(|e| e.public).cloned() else { return };
+        match crate::house::code_put(&cx, &docker, &code) {
+            Ok(Some(line)) => said(out, &line),
+            Ok(None) => {}
+            Err(why) => said(out, &format!("code.{} was not made: {why}", routes::ending(&loaded.config))),
+        }
+        if entry.home.is_none() && crate::house::kept(&db).in_use {
+            entry.home = Some(true);
+            book.put(entry);
+            book.save(&db);
+        }
+    } else {
+        for line in crate::house::code_remove(&cx, &docker) {
+            said(out, &line);
+        }
+        let devbox: Vec<String> = book
+            .names
+            .iter()
+            .filter(|e| e.public && e.container.is_empty() && e.app == "devbox")
+            .map(|e| e.name.clone())
+            .collect();
+        for name in devbox {
+            if let Some(mut entry) = book.take(&name) {
+                entry.home = None;
+                book.put(entry);
+            }
+        }
+        book.save(&db);
+    }
+    let synced = crate::house::sync(&cx, &docker, None);
+    for line in synced.lines.iter().chain(&synced.problems).chain(&synced.open) {
+        said(out, line);
+    }
+}
+
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
     use devbox_core::commands;
@@ -3138,7 +3285,16 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 dry_run: args.dry_run,
                 yes: args.yes,
             };
-            let up = devbox::UpArgs { options, flags, dns_token: devbox::dns::token(host.as_ref(), &loaded) };
+            let up = devbox::UpArgs {
+                options,
+                flags,
+                dns_token: devbox::dns::token(host.as_ref(), &loaded),
+                router_port: match (args.router_port, args.no_router_port) {
+                    (true, _) => Some(true),
+                    (_, true) => Some(false),
+                    _ => None,
+                },
+            };
             let mut updates = |create: bool, out: &mut dyn Write| {
                 devbox_updates_url(&host, &on, &state, (&loaded.paths, !args.yes), create, out)
             };
@@ -3220,6 +3376,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 let _ = writeln!(out, "moi: Beszel: {line}");
             }
         }
+        devbox_house(&host, &cli.paths(), &state, true, out);
+    }
+    if let DevboxCommand::Down { dry_run: false, .. } = command
+        && done.changed
+    {
+        devbox_house(&host, &cli.paths(), &state, false, out);
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file
@@ -3508,6 +3670,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
         blocked: settings.block.clone(),
         only: settings.only.clone(),
         keyword: settings.keyword.clone(),
+        at_home: settings.at_home.as_deref().map(|how| how == "direct"),
         yes: settings.yes,
         ..public::Asked::default()
     };
@@ -3536,6 +3699,16 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             say(out, &format!("  done   {line}"));
         }
         Ok(Some(plan.entry.name.clone()))
+    };
+    // what the house needs of a change: the certificate, and AdGuard Home's answers
+    let house = |out: &mut dyn Write| {
+        let synced = crate::house::sync(&cx, &docker, None);
+        for line in &synced.lines {
+            say(out, &format!("  done   {line}"));
+        }
+        for problem in synced.problems.iter().chain(&synced.open) {
+            say(out, &format!("  NOT done: {}", loaded.masker.mask(problem)));
+        }
     };
     let monitor = |out: &mut dyn Write, name: &str| {
         let key = format!("route:{name}");
@@ -3566,6 +3739,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                 let zone = args.domain.clone().unwrap_or_else(|| domain.to_string());
                 crate::cloudflare::token::write_section(host.as_ref(), &loaded.paths, &zone).map_err(Error::Usage)?;
             }
+            house(out);
             monitor(out, &name);
             say(out, &format!("next: `moi route test {name}` follows the name from outside to the container"));
             Ok(())
@@ -3590,6 +3764,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                     }
                     monitor(out, &entry.name);
                 }
+                house(out);
                 monitor(out, &name);
                 return Ok(());
             }
@@ -3658,6 +3833,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             for line in public::remove(&cx, &opened, name, true)? {
                 say(out, &format!("  done   {line}"));
             }
+            house(out);
             monitor(out, name);
             Ok(())
         }

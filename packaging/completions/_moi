@@ -60,6 +60,9 @@ _arguments "${_arguments_options[@]}" : \
 '--beszel-password-file=[A file that holds the password of that login in a hub that has users already, and nothing else]:FILE:_files' \
 '--beszel-name=[Reach Beszel from outside under this public name, for you alone (a route of moi'\''s; \`none\`\: only at home)]:NAME:_default' \
 '--beszel-remove=[When turning Beszel off\: \`systems\` removes this server and the devbox from the hub with their history, \`all\` the hub moi installed too]:WHAT:(systems all)' \
+'--adguard-user=[The user moi makes in a new AdGuard Home, or signs in as at one that is there \[default\: admin\]]:NAME:_default' \
+'--adguard-password-file=[A file that holds the password of an AdGuard Home that is there and nothing else]:FILE:_files' \
+'--adguard-devices=[How the devices in the house come to use AdGuard Home\: the router hands out this server as DNS server, AdGuard Home hands out addresses itself (dhcp), or not now (none)]:HOW:(router dhcp none)' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print what was found and the configuration; write nothing]' \
@@ -74,6 +77,8 @@ _arguments "${_arguments_options[@]}" : \
 '(--no-beszel)--beszel[Beszel\: this server'\''s processor, memory, disks and containers over time (a hub that runs is used, else one is installed)]' \
 '--no-beszel[No Beszel; where moi set it up, turn it off again]' \
 '--beszel-own-hub[Install a hub of moi'\''s own where the one that runs shares no folder with this server]' \
+'--no-adguard[Do not install AdGuard Home where none runs]' \
+'--free-port-53[Let moi switch off systemd-resolved'\''s listener on port 53 when AdGuard Home cannot have the port]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -1108,6 +1113,7 @@ anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
 '--block=[Paths nobody reaches through this name]:PATHS:_default' \
 '--only=[The only paths this name lets through]:PATHS:_default' \
 '--keyword=[A word the answer at the health path must hold]:WORD:_default' \
+'--at-home=[How a public name is reached at home\: direct (AdGuard Home answers it with this server'\''s own address, with a certificate from Let'\''s Encrypt) or through cloudflare like from anywhere else]:HOW:(direct cloudflare)' \
 '--video=[For an app that serves video\: a public name all the same, or at home only]:VIDEO:((public\:"A public name all the same"
 home\:"No public name\: the app stays on the LAN"))' \
 '--domain=[Your domain at Cloudflare, when moi does not know it yet]:DOMAIN:_default' \
@@ -1150,6 +1156,7 @@ anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
 '--block=[Paths nobody reaches through this name]:PATHS:_default' \
 '--only=[The only paths this name lets through]:PATHS:_default' \
 '--keyword=[A word the answer at the health path must hold]:WORD:_default' \
+'--at-home=[How a public name is reached at home\: direct (AdGuard Home answers it with this server'\''s own address, with a certificate from Let'\''s Encrypt) or through cloudflare like from anywhere else]:HOW:(direct cloudflare)' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--yes[Ask nothing\: what no flag says is the default. Never answers whether something of another'\''s is replaced]' \
@@ -1237,6 +1244,105 @@ esac
     ;;
 esac
 ;;
+(certificate)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__certificate_commands" \
+"*::: :->certificate" \
+&& ret=0
+
+    case $state in
+    (certificate)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-certificate-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(renew)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(dns)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':action -- `present` or `cleanup`:_default' \
+':name -- The record'\''s name:_default' \
+'::value -- The record'\''s value:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__certificate__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-certificate-help-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(renew)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(dns)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (devbox)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -1290,6 +1396,8 @@ _arguments "${_arguments_options[@]}" : \
 '--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
 '--no-metrics[Remove the metrics agent from the VM]' \
+'(--no-router-port)--router-port[Open port 22 on the router through UPnP, where the router offers it, without asking]' \
+'--no-router-port[Never open the router'\''s port\: forwarding it stays with you]' \
 '--dry-run[Show what would change and change nothing]' \
 '--yes[Do not ask before applying (never supplies a password)]' \
 '--json[Machine-readable JSON output where supported]' \
@@ -2174,6 +2282,34 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(certificate)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__certificate_commands" \
+"*::: :->certificate" \
+&& ret=0
+
+    case $state in
+    (certificate)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-certificate-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(renew)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(dns)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (devbox)
 _arguments "${_arguments_options[@]}" : \
 ":: :_moi__subcmd__help__subcmd__devbox_commands" \
@@ -2348,6 +2484,7 @@ _moi_commands() {
 'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
+'certificate:The certificate for the names that are answered inside the house\: what there is, or a new one now' \
 'devbox:Set up and run a devbox VM (devbox'\''s own commands, with moi'\''s firewall and records)' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
@@ -2365,6 +2502,61 @@ _moi__subcmd__audit_commands() {
 _moi__subcmd__backup_commands() {
     local commands; commands=()
     _describe -t commands 'moi backup commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate_commands] )) ||
+_moi__subcmd__certificate_commands() {
+    local commands; commands=(
+'status:The names it is for, until when it holds, and why the last try failed' \
+'renew:Ask Let'\''s Encrypt for it now, whatever its dates say' \
+'dns:What the ACME client calls for the proof in DNS' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi certificate commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate__subcmd__dns_commands] )) ||
+_moi__subcmd__certificate__subcmd__dns_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi certificate dns commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate__subcmd__help_commands] )) ||
+_moi__subcmd__certificate__subcmd__help_commands() {
+    local commands; commands=(
+'status:The names it is for, until when it holds, and why the last try failed' \
+'renew:Ask Let'\''s Encrypt for it now, whatever its dates say' \
+'dns:What the ACME client calls for the proof in DNS' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi certificate help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate__subcmd__help__subcmd__dns_commands] )) ||
+_moi__subcmd__certificate__subcmd__help__subcmd__dns_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi certificate help dns commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__certificate__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi certificate help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate__subcmd__help__subcmd__renew_commands] )) ||
+_moi__subcmd__certificate__subcmd__help__subcmd__renew_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi certificate help renew commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate__subcmd__help__subcmd__status_commands] )) ||
+_moi__subcmd__certificate__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi certificate help status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate__subcmd__renew_commands] )) ||
+_moi__subcmd__certificate__subcmd__renew_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi certificate renew commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__certificate__subcmd__status_commands] )) ||
+_moi__subcmd__certificate__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi certificate status commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__check_commands] )) ||
 _moi__subcmd__check_commands() {
@@ -2962,6 +3154,7 @@ _moi__subcmd__help_commands() {
 'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
+'certificate:The certificate for the names that are answered inside the house\: what there is, or a new one now' \
 'devbox:Set up and run a devbox VM (devbox'\''s own commands, with moi'\''s firewall and records)' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
@@ -2979,6 +3172,30 @@ _moi__subcmd__help__subcmd__audit_commands() {
 _moi__subcmd__help__subcmd__backup_commands() {
     local commands; commands=()
     _describe -t commands 'moi help backup commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__certificate_commands] )) ||
+_moi__subcmd__help__subcmd__certificate_commands() {
+    local commands; commands=(
+'status:The names it is for, until when it holds, and why the last try failed' \
+'renew:Ask Let'\''s Encrypt for it now, whatever its dates say' \
+'dns:What the ACME client calls for the proof in DNS' \
+    )
+    _describe -t commands 'moi help certificate commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__certificate__subcmd__dns_commands] )) ||
+_moi__subcmd__help__subcmd__certificate__subcmd__dns_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help certificate dns commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__certificate__subcmd__renew_commands] )) ||
+_moi__subcmd__help__subcmd__certificate__subcmd__renew_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help certificate renew commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__certificate__subcmd__status_commands] )) ||
+_moi__subcmd__help__subcmd__certificate__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help certificate status commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__check_commands] )) ||
 _moi__subcmd__help__subcmd__check_commands() {

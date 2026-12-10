@@ -88,6 +88,9 @@ pub enum Work {
     Monitors,
     /// Keep the names of the apps: on the LAN for every container with a page, and the public ones.
     Routes(Paths),
+    /// The house: AdGuard Home answers and holds moi's names, the certificate for the names answered
+    /// at home is current, the router's port for devbox is open.
+    House(Paths),
     /// Keep the proxy and the containers the owner named on the shared network.
     Network,
     /// Keep what moi has for Beszel: the agent, the relay, the two systems, the devbox's paused while it sleeps.
@@ -113,6 +116,7 @@ impl std::fmt::Debug for Work {
             Work::Cloudflare(_) => f.write_str("Cloudflare"),
             Work::Monitors => f.write_str("Monitors"),
             Work::Routes(_) => f.write_str("Routes"),
+            Work::House(_) => f.write_str("House"),
             Work::Network => f.write_str("Network"),
             Work::Metrics => f.write_str("Metrics"),
             Work::Tidy => f.write_str("Tidy"),
@@ -208,6 +212,8 @@ impl Work {
             Work::Cloudflare(_) => minutes(10),
             Work::Monitors => minutes(10),
             Work::Routes(_) => minutes(10),
+            // a new certificate waits for its proof to reach Cloudflare's name servers
+            Work::House(_) => minutes(15),
             Work::Network => minutes(5),
             // the hub is asked a handful of times, each with ten seconds to answer
             Work::Metrics => minutes(3),
@@ -381,6 +387,18 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::Routes(self.paths.clone()),
+            });
+        }
+        // the house (AdGuard Home's answers, the certificate, the router's port): two minutes after
+        // the start, when the proxy and AdGuard Home have had time to come up, then every five
+        if core.host.exists(std::path::Path::new(crate::docker::DEFAULT_SOCKET)) {
+            self.jobs.push(Job {
+                name: "house".to_string(),
+                schedule: Schedule::Every(crate::house::EVERY),
+                next: self.started + 120,
+                running: false,
+                last: None,
+                work: Work::House(self.paths.clone()),
             });
         }
         // moi's monitors, kept as moi wants them; the snapshot after a change looks as well

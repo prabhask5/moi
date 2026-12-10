@@ -489,6 +489,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             keyword: None,
             over: false,
             problem: None,
+            home: None,
         };
         wanted.push(name.clone());
         let new = book.entry(name).is_none();

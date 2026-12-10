@@ -8,6 +8,7 @@
 
 pub mod dns;
 pub mod records;
+pub mod router;
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -351,31 +352,53 @@ pub struct UpArgs {
     pub flags: UpFlags,
     /// The Cloudflare API token moi keeps the SSH host's record with ([`dns::token`]).
     pub dns_token: Option<crate::config::Secret>,
+    /// `--router-port` / `--no-router-port`: whether moi opens the router's port through UPnP.
+    pub router_port: Option<bool>,
+}
+
+/// devbox's own words for the port it leaves to the owner; moi's UPnP step stands in their place
+/// where the router offers that.
+const LEFT_TO_YOU_ROUTER: &str = "left to you: on your router, forward TCP port 22 to this host's port ";
+
+/// What moi does about the router's port, as the plan shows it.
+#[derive(Debug)]
+struct RouterPlan {
+    lines: Vec<String>,
+    /// The port is to be opened once the plan is agreed to: what the look found, and the gateway's port.
+    open: Option<(router::Looked, u16)>,
 }
 
 /// devbox's own words for the record it leaves to the owner; moi's DNS step stands in their place.
 const LEFT_TO_YOU_DNS: &str = "left to you: a DNS record ";
 
-/// devbox's plan text with moi's DNS step in place of its "left to you: a DNS record …", and the
-/// count of changes with moi's added.
-fn with_dns(text: &str, devbox_changes: usize, dns: Option<&dns::Plan>) -> String {
-    let Some(dns) = dns else { return text.to_string() };
+/// devbox's plan text with moi's steps in place of its "left to you: a DNS record …" and "left to
+/// you: on your router …", and the count of changes with moi's added.
+fn with_moi(text: &str, devbox_changes: usize, dns: Option<&dns::Plan>, router: Option<&RouterPlan>) -> String {
     let mut out = String::new();
     for line in text.lines() {
-        if line.trim_start().starts_with(LEFT_TO_YOU_DNS) {
-            for said in &dns.lines {
-                out.push_str("    ");
-                out.push_str(said);
+        let replaced = match (dns, router) {
+            (Some(dns), _) if line.trim_start().starts_with(LEFT_TO_YOU_DNS) => Some(&dns.lines),
+            (_, Some(router)) if line.trim_start().starts_with(LEFT_TO_YOU_ROUTER) => Some(&router.lines),
+            _ => None,
+        };
+        match replaced {
+            Some(lines) => {
+                for said in lines {
+                    out.push_str("    ");
+                    out.push_str(said);
+                    out.push('\n');
+                }
+            }
+            None => {
+                out.push_str(line);
                 out.push('\n');
             }
-            continue;
         }
-        out.push_str(line);
-        out.push('\n');
     }
-    let total = devbox_changes + dns.changes.len();
+    let added = dns.map_or(0, |dns| dns.changes.len()) + usize::from(router.is_some_and(|r| r.open.is_some()));
+    let total = devbox_changes + added;
     if total == devbox_changes {
-        return out;
+        return if dns.is_none() && router.is_none() { text.to_string() } else { out };
     }
     let count = |n: usize| match n {
         0 => "\nEverything is already up to date.\n".to_string(),
@@ -482,6 +505,69 @@ impl Cx<'_> {
         Ok(Some((api, plan)))
     }
 
+    /// What moi does about the router's port: nothing where devbox's plan has no such step or the
+    /// owner said no; devbox's own step, with what is in the way, where the router offers no UPnP or
+    /// forwards the port elsewhere; else moi's step. Asked once, the first time the port is free.
+    fn router_plan(
+        &self,
+        args: &UpArgs,
+        planned: &setup::UpReport,
+        db: &crate::state::db::Db,
+        asked: &mut Option<bool>,
+    ) -> Option<RouterPlan> {
+        use router::Standing;
+        let text = render::human(planned);
+        let left = text.lines().map(str::trim_start).find(|l| l.starts_with(LEFT_TO_YOU_ROUTER))?;
+        let port: u16 = left[LEFT_TO_YOU_ROUTER.len()..].trim().parse().ok()?;
+        let agreed = args.router_port.or(router::kept(db).agreed);
+        if agreed == Some(false) {
+            return None;
+        }
+        let looked = router::look(self.host, db, port);
+        let external = router::EXTERNAL;
+        let said = |line: String| Some(RouterPlan { lines: vec![line], open: None });
+        match &looked.standing {
+            Standing::NoUpnp => None,
+            Standing::Unknown(why) => said(format!("{left}\n      (moi could not ask the router over UPnP: {why})")),
+            Standing::Ours(_) => said(format!(
+                "the router forwards port {external} to this host's port {port}: opened by moi through UPnP, kept open by the daemon"
+            )),
+            Standing::Already(_) => said(format!("the router forwards port {external} to this host's port {port}")),
+            Standing::Theirs(mapping) => said(format!(
+                "{left}\n      (the router forwards port {external} to {} today: moi changes no forwarding it did not make)",
+                router::theirs(mapping)
+            )),
+            Standing::Free => {
+                let address = looked.router.as_ref().map(|r| r.address.clone()).unwrap_or_default();
+                let yes = agreed == Some(true)
+                    || *asked.get_or_insert_with(|| {
+                        args.flags.yes
+                            || (!args.flags.dry_run
+                                && ask(
+                                    self.host.as_ref(),
+                                    &format!(
+                                        "Your router ({address}) lets programs open ports (UPnP). Shall moi open port {external} on it for devbox's SSH (to this server's port {port}) and keep it open? [Y/n] "
+                                    ),
+                                    false,
+                                )
+                                .is_some_and(|answer| !matches!(answer.trim(), "n" | "N" | "no")))
+                    });
+                if !yes {
+                    if !args.flags.dry_run {
+                        router::answer(db, false);
+                    }
+                    return None;
+                }
+                Some(RouterPlan {
+                    lines: vec![format!(
+                        "moi opens port {external} on the router ({address}, through UPnP) to this host's port {port}, and keeps it open"
+                    )],
+                    open: Some((looked, port)),
+                })
+            }
+        }
+    }
+
     fn manager(&self) -> Result<Arc<dyn Manager>, Error> {
         use crate::firewall::ports::{self, Charge};
         match ports::in_charge(self.host.as_ref(), Some(self.config)) {
@@ -514,6 +600,9 @@ struct MoiUp<'a, 'u> {
     dns: Option<(crate::cloudflare::Api, dns::Plan)>,
     /// What the owner answered when asked whether moi may replace a record that is not its own.
     replace: Option<bool>,
+    router: Option<RouterPlan>,
+    /// What the owner answered about the router's port, for planning again.
+    router_asked: Option<bool>,
 }
 
 impl UpExtras for MoiUp<'_, '_> {
@@ -525,19 +614,46 @@ impl UpExtras for MoiUp<'_, '_> {
 
     fn plan(&mut self, planned: &setup::UpReport, text: String) -> Result<Shown, String> {
         self.dns = self.cx.dns_plan(self.args, planned, &self.db, &mut self.replace).map_err(|e| e.to_string())?;
+        self.router = self.cx.router_plan(self.args, planned, &self.db, &mut self.router_asked);
         let plan = self.dns.as_ref().map(|(_, plan)| plan);
+        let opens = usize::from(self.router.as_ref().is_some_and(|r| r.open.is_some()));
         Ok(Shown {
-            text: with_dns(&text, planned.changes, plan),
-            changes: plan.map_or(0, |plan| plan.changes.len()),
+            text: with_moi(&text, planned.changes, plan, self.router.as_ref()),
+            changes: plan.map_or(0, |plan| plan.changes.len()) + opens,
             stop: plan.and_then(|plan| plan.stop.clone()),
         })
     }
 
     /// devbox is in place: now the record that names it.
     fn applied(&mut self, _: &setup::UpReport, out: &mut dyn Write) -> Result<bool, String> {
-        let Some((api, plan)) = &self.dns else { return Ok(false) };
+        let mut changed = false;
+        if self.args.router_port == Some(false) {
+            // the owner forwards it: what moi opened goes, and the question is not asked again
+            for line in router::close(self.cx.host, &self.db, false) {
+                let _ = writeln!(out, "Router: {line}");
+            }
+            router::answer(&self.db, false);
+        }
+        if let Some((looked, port)) = self.router.as_ref().and_then(|r| r.open.as_ref()) {
+            router::answer(&self.db, true);
+            // a router that refuses leaves devbox as it is: the step is the owner's again, and said
+            match router::open(&self.db, looked, *port) {
+                Ok(said) => {
+                    let _ = writeln!(out, "Router: {said}");
+                    changed = true;
+                }
+                Err(why) => {
+                    let _ = writeln!(
+                        out,
+                        "Router: {why}. Forward TCP port {} to this host's port {port} on the router yourself",
+                        router::EXTERNAL
+                    );
+                }
+            }
+        }
+        let Some((api, plan)) = &self.dns else { return Ok(changed) };
         if plan.changes.is_empty() {
-            return Ok(false);
+            return Ok(changed);
         }
         for line in dns::apply(api, plan, &self.db)? {
             let _ = writeln!(out, "{line}");
@@ -555,7 +671,7 @@ pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Wri
     options.firewall = None;
     let mine = options.kuma_updates_url.is_none();
     let db = cx.state.open_db(cx.host.as_ref())?;
-    let mut extras = MoiUp { cx, args, updates, mine, db, dns: None, replace: None };
+    let mut extras = MoiUp { cx, args, updates, mine, db, dns: None, replace: None, router: None, router_asked: None };
     run(cx.host.as_ref(), |front| commands::up(front, options, &args.flags, &mut extras, out))
 }
 
@@ -598,6 +714,10 @@ pub fn down(
             }
         }
     }
+    let would = if dry_run { "would be: " } else { "" };
+    for line in router::close(cx.host, &db, dry_run) {
+        let _ = writeln!(out, "Router: {would}{line}");
+    }
     if let Some(kept) = dns::kept(&db) {
         let Some(token) = dns_token else {
             return Err(failed(
@@ -610,7 +730,6 @@ pub fn down(
             ));
         };
         let api = crate::cloudflare::Api::new(cx.host, token);
-        let would = if dry_run { "would be: " } else { "" };
         for line in dns::undo(&api, &db, dry_run).map_err(|why| failed("down", why))? {
             let _ = writeln!(out, "DNS: {would}{line}");
         }

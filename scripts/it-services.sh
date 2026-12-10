@@ -8,11 +8,15 @@
 # talks to (moi's own AdGuard Home is started by its test, from moi's compose file, in
 # MOI_IT_ADGUARD_DIR); two Homepages: one from the first configuration moi writes, one that has
 # only its services.yaml mounted; and for the proxy routes a small web server behind Traefik 3 (once
-# as it comes, once redirecting all plain HTTP to HTTPS) and Nginx Proxy Manager; and two of Beszel's
-# hubs, each sharing a folder with this machine: the release moi installs (BESZEL_VERSION, which
-# tests/beszel.rs holds equal to `beszel::install::VERSION`) and an older one, for an agent that is
-# newer than its hub (the agents are started by their tests, with the key the hub then has). Prints
-# the MOI_IT_* variables the tests read.
+# as it comes, once redirecting all plain HTTP to HTTPS) and Nginx Proxy Manager. For the house: a
+# DHCP server on a bridge of its own (dnsmasq), which moi's AdGuard Home must find and never stand
+# beside; Pebble, Let's Encrypt's test server, with its DNS server (pebble-challtestsrv) that the tests'
+# fake Cloudflare API fills, and lego in the release moi pins, checked against the same checksum; a
+# small UPnP gateway (tests/it/igd.py). And two of Beszel's hubs, each sharing a folder with
+# this machine: the release moi installs (BESZEL_VERSION, which tests/beszel.rs holds equal to
+# `beszel::install::VERSION`) and an older one, for an agent that is newer than its hub (the agents are
+# started by their tests, with the key the hub then has). Prints the MOI_IT_* variables the tests
+# read, and the knobs that point moi's certificate at Pebble.
 #
 #   scripts/it-services.sh up      start them and wait until each answers
 #   scripts/it-services.sh proxies start only the proxies and their web server
@@ -22,6 +26,8 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 homepage=${TMPDIR:-/tmp}/moi-it-homepage
+# the limit of privileged ports as it was before `up` lowered it, for `down` to put back
+port_start=${TMPDIR:-/tmp}/moi-it-unprivileged-port-start
 
 adguard_old=adguard/adguardhome:v0.107.43
 adguard_dir=${MOI_IT_ADGUARD_DIR:-${TMPDIR:-/tmp}/moi-it-adguard}
@@ -34,6 +40,11 @@ kuma_dir=${MOI_IT_KUMA_DIR:-${TMPDIR:-/tmp}/moi-it-kuma}
 BESZEL_VERSION=0.21.2
 beszel_older=0.20.0
 beszel_dir=${MOI_IT_BESZEL_DIR:-${TMPDIR:-/tmp}/moi-it-beszel}
+acme_dir=${MOI_IT_DIR:-${TMPDIR:-/tmp}/moi-it}/acme
+pebble_version=2.10.3
+# the release src/certificate.rs pins, and its checksum there (tests/certificate_it.rs holds them equal)
+lego_version=5.9.0
+lego_sha256=996d191bd3684e812df703d8dd72cf4f8afe8965f41c5bf49da1f2df9904a793
 
 traefik() {
   local name=$1 http=$2 https=$3
@@ -53,7 +64,7 @@ proxies() {
   traefik traefik-https 8481 8444 --entrypoints.web.http.redirections.entrypoint.to=websecure \
     --entrypoints.web.http.redirections.entrypoint.scheme=https
   # it refuses to start without its two volumes
-  docker run -d --name moi-it-npm --network moi-it-proxy -p 127.0.0.1:8580:80 -p 127.0.0.1:8581:81 \
+  docker run -d --name moi-it-npm --network moi-it-proxy -p 127.0.0.1:8580:80 -p 127.0.0.1:8581:81 -p 127.0.0.1:8543:443 \
     -v /data -v /etc/letsencrypt -e INITIAL_ADMIN_EMAIL=moi-it@example.com \
     -e INITIAL_ADMIN_PASSWORD=FAKE-npm-passw0rd-for-CI jc21/nginx-proxy-manager:2 >/dev/null
   wait_for "Traefik" bash -c 'curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8480 | grep -q 404'
@@ -76,6 +87,46 @@ beszel() {
   docker pull -q "henrygd/beszel-agent:$BESZEL_VERSION" >/dev/null
   wait_for "Beszel's hub $BESZEL_VERSION" curl -fsS -o /dev/null http://127.0.0.1:8190/api/health
   wait_for "Beszel's hub $beszel_older" curl -fsS -o /dev/null http://127.0.0.1:8191/api/health
+}
+
+# What the house needs (ARCHITECTURE.md § The house): a DHCP server that answers, Let's Encrypt's test
+# server and its DNS server, lego, a UPnP gateway.
+house() {
+  rm -rf "$acme_dir"
+  mkdir -p "$acme_dir"
+  # a bridge of its own with a name moi can give AdGuard Home, and dnsmasq handing out addresses on it
+  docker network create --subnet 10.231.0.0/24 --gateway 10.231.0.1 \
+    -o com.docker.network.bridge.name=moi-it-dhcp0 moi-it-dhcp >/dev/null
+  docker run -d --name moi-it-dhcp --network moi-it-dhcp --ip 10.231.0.2 --cap-add NET_ADMIN alpine:3.21 \
+    sh -c 'apk add --no-cache dnsmasq >/dev/null && exec dnsmasq --no-daemon --port=0 --dhcp-authoritative --dhcp-range=10.231.0.100,10.231.0.200,1h' >/dev/null
+  docker network create moi-it-acme >/dev/null
+  docker run -d --name moi-it-challtestsrv --network moi-it-acme -p 127.0.0.1:8055:8055 \
+    -p 127.0.0.1:8053:8053/udp -p 127.0.0.1:8053:8053/tcp \
+    "ghcr.io/letsencrypt/pebble-challtestsrv:$pebble_version" -defaultIPv4 "" -defaultIPv6 "" >/dev/null
+  docker run -d --name moi-it-pebble --network moi-it-acme -p 127.0.0.1:14000:14000 -p 127.0.0.1:15000:15000 \
+    -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 \
+    "ghcr.io/letsencrypt/pebble:$pebble_version" -dnsserver moi-it-challtestsrv:8053 >/dev/null
+  docker network create moi-it-upnp >/dev/null
+  docker run -d --name moi-it-igd --network moi-it-upnp -v "$root/tests/it/igd.py:/igd.py:ro" \
+    python:3.13-alpine python3 /igd.py >/dev/null
+  curl -fsSL -o "$acme_dir/lego.tar.gz" \
+    "https://github.com/go-acme/lego/releases/download/v$lego_version/lego_v${lego_version}_linux_amd64.tar.gz"
+  echo "$lego_sha256  $acme_dir/lego.tar.gz" | sha256sum -c --quiet
+  tar -xzf "$acme_dir/lego.tar.gz" -C "$acme_dir" lego
+  wait_for "Pebble" curl -fsSk -o /dev/null https://127.0.0.1:14000/dir
+  wait_for "Pebble's DNS server" curl -fsS -o /dev/null -X POST -d '{"host":"probe.example.com."}' http://127.0.0.1:8055/clear-txt
+  wait_for "the UPnP gateway" docker exec moi-it-igd python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:5000/rootDesc.xml")'
+  wait_for "the DHCP server" docker exec moi-it-dhcp pgrep dnsmasq
+  # moi asks the bridge itself whether a DHCP server answers, from port 68, as the tests' user: while
+  # these services run, ports from 67 up are not privileged; `down` puts the limit back
+  local start
+  start=$(sysctl -n net.ipv4.ip_unprivileged_port_start)
+  if ((start > 67)) && [[ $(id -u) != 0 ]]; then
+    [[ -f $port_start ]] || echo "$start" >"$port_start"
+    sudo -n sysctl -qw net.ipv4.ip_unprivileged_port_start=67
+  fi
+  # the root Pebble's own web server is signed with, for lego
+  docker cp moi-it-pebble:/test/certs/pebble.minica.pem "$acme_dir/pebble.minica.pem" >/dev/null
 }
 
 up() {
@@ -125,6 +176,7 @@ up() {
     -d '{"web":{"ip":"0.0.0.0","port":3000},"dns":{"ip":"0.0.0.0","port":53},"username":"moi","password":"fake-password"}'
   proxies
   beszel
+  house
 }
 
 wait_for() {
@@ -164,7 +216,20 @@ export MOI_IT_ADGUARD_OLD_URL=http://127.0.0.1:3003
 export MOI_IT_ADGUARD_OLD_DNS=127.0.0.1:5303
 export MOI_IT_NPM_EMAIL=moi-it@example.com
 export MOI_IT_NPM_PASSWORD=FAKE-npm-passw0rd-for-CI
+export MOI_IT_DHCP_INTERFACE=moi-it-dhcp0
+export MOI_IT_PEBBLE_ROOTS=https://127.0.0.1:15000/roots/0
+export MOI_IT_CHALLTESTSRV=http://127.0.0.1:8055
+export MOI_ACME_SERVER=https://localhost:14000/dir
+export MOI_ACME_RESOLVERS=127.0.0.1:8053
+export MOI_ACME_WAIT=2s
+export MOI_CF_API_URL=http://127.0.0.1:8786/client/v4
 VARS
+  # the certificate's proof: lego runs moi (the binary cargo built for the tests), which asks the
+  # fake Cloudflare API that tests/certificate_it.rs serves on port 8786
+  echo "export MOI_EXE=$root/target/debug/moi"
+  echo "export MOI_LEGO=$acme_dir/lego"
+  echo "export MOI_ACME_CA=$acme_dir/pebble.minica.pem"
+  echo "export MOI_IT_IGD=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' moi-it-igd)"
   echo "export MOI_IT_HOMEPAGE_DIR=$homepage/first"
   echo "export MOI_IT_HOMEPAGE_FILE=$homepage/services.yaml"
   echo "export MOI_IT_PROXY_DIR=$proxy_dir"
@@ -202,8 +267,14 @@ down() {
   docker rm -fv moi-it-beszel moi-it-beszel-older moi-it-beszel-agent moi-it-beszel-agent-older moi-it-beszel-vm >/dev/null 2>&1 || true
   # the sockets in it are root's, in directories anybody may write to
   rm -rf "$beszel_dir" 2>/dev/null || true
-  docker network rm moi-it-proxy moi-it-alerts >/dev/null 2>&1 || true
+    docker rm -fv moi-it-dhcp moi-it-challtestsrv moi-it-pebble moi-it-igd >/dev/null 2>&1 || true
+  docker network rm moi-it-proxy moi-it-alerts moi-it-dhcp moi-it-acme moi-it-upnp >/dev/null 2>&1 || true
+  rm -rf "$acme_dir"
   rm -rf "$proxy_dir"
+  if [[ -f $port_start ]]; then
+    sudo -n sysctl -qw net.ipv4.ip_unprivileged_port_start="$(cat "$port_start")" || true
+    rm -f "$port_start"
+  fi
 }
 
 case "${1:-}" in

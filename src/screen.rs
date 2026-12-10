@@ -309,6 +309,15 @@ fn services(
             }
         }
     }
+    // the DNS server of the house, as the daemon's last look found it: everybody at home depends on it
+    let house = crate::house::kept(db);
+    if house.in_use {
+        match &house.dns {
+            Some(dns) if dns.ok => add("dns", State::Good, "AdGuard answers".to_string(), None),
+            Some(_) => add("dns", State::Bad, "AdGuard does not answer".to_string(), None),
+            None => add("dns", State::Unknown, "not looked at yet".to_string(), None),
+        }
+    }
     // moi's own names, as the daemon's last look at them left them; and what the edge check found of
     // every site the proxy serves
     let names = crate::routes::Book::load(db).names;
@@ -516,7 +525,7 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
     events
 }
 
-fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>) -> Vec<Problem> {
+fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now: i64) -> Vec<Problem> {
     let mut out = Vec::new();
     for check in checks::enabled(config) {
         let name = check.name();
@@ -592,6 +601,31 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>) -> V
             });
         }
     }
+    // the house: its DNS server, the certificate for the names answered at home, devbox's port
+    let house = crate::house::kept(db);
+    if let Some(dns) = house.dns.as_ref().filter(|dns| house.in_use && !dns.ok) {
+        out.push(Problem { what: dns.said.clone(), since: Some(dns.since), command: "moi status".to_string() });
+    }
+    let certificate = crate::certificate::kept(db);
+    if let Some(days) = certificate.days_left(now).filter(|days| *days <= crate::certificate::PROBLEM_DAYS) {
+        out.push(Problem {
+            what: format!(
+                "the certificate for {} {} and was not renewed{}",
+                certificate.names.join(", "),
+                if days < 0 {
+                    "has run out".to_string()
+                } else {
+                    format!("runs out in {}", draw::count(usize::try_from(days).unwrap_or(0), "day", "days"))
+                },
+                certificate.problem.as_ref().map(|why| format!(": {why}")).unwrap_or_default()
+            ),
+            since: Some(certificate.tried).filter(|tried| *tried > 0),
+            command: "moi certificate renew".to_string(),
+        });
+    }
+    if let Some((why, since)) = crate::devbox::router::kept(db).problem {
+        out.push(Problem { what: why, since: Some(since), command: "moi devbox up".to_string() });
+    }
     // the other jobs say why in the journal and in `moi status`
     for (name, what) in [
         ("drill", "the backup could not be restored in the drill"),
@@ -644,6 +678,20 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
             format!("{} off the shared network, see", draw::count(network.off.len(), "web page", "web pages")),
             "moi init",
         );
+    }
+    // a certificate that should have been renewed by now, or was never made: the daemon tries again
+    // twice a day, and from a week before the end it is a problem
+    let certificate = crate::certificate::kept(db);
+    let now = host::unix_seconds(host.now());
+    match certificate.days_left(now) {
+        Some(days) if days > crate::certificate::PROBLEM_DAYS && days <= crate::certificate::WAITING_DAYS => {
+            let days = draw::count(usize::try_from(days).unwrap_or(0), "day", "days");
+            add(format!("the certificate runs out in {days} and was not renewed, see"), "moi certificate status");
+        }
+        None if certificate.problem.is_some() => {
+            add("the certificate for the names at home could not be made, see".to_string(), "moi certificate status");
+        }
+        _ => {}
     }
     // from a size worth a line: below it the cleanup is something to do some day, not something that waits
     if let Some(left) = crate::clean::standing(db).filter(|left| left.bytes >= crate::clean::WORTH_SAYING) {
@@ -712,7 +760,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
         checks: enabled.len(),
         unchecked: checked.values().filter(|runs| runs.is_empty()).count(),
         problems: {
-            let mut all = problems(config, db, &checked);
+            let mut all = problems(config, db, &checked, now);
             // a part in use that cannot work on this system (§ The system, Parts)
             let system = crate::system::detect(host.as_ref());
             // who is in charge of the firewall is what the daemon's last look stored

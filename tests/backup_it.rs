@@ -204,6 +204,12 @@ impl Host for Sandbox {
     fn connect_tcp(&self, host: &str, port: u16, _timeout: Duration) -> io::Result<Box<dyn Conn>> {
         Err(io::Error::new(io::ErrorKind::ConnectionRefused, format!("the sandbox has no network ({host}:{port})")))
     }
+    fn udp_ask(&self, _: &str, _: u16, _: &[u8], _: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
+        Ok(Vec::new())
+    }
+    fn dhcp_discover(&self, _: std::net::Ipv4Addr, _: &[u8], _: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
+        Ok(Vec::new())
+    }
     fn resolve(&self, name: &str, _timeout: Duration) -> io::Result<Vec<std::net::IpAddr>> {
         Err(io::Error::new(io::ErrorKind::NotFound, format!("{name} does not resolve in the sandbox")))
     }
