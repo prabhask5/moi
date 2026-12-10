@@ -301,7 +301,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
         Ok(true) => {
             let prompt = "Beszel's hub is new and needs its first user. moi makes the password. Your email address, which is the login: ";
             let Some(address) = email(s, prompt) else {
-                s.leave_open("Beszel's hub has no user yet: `sudo moi init beszel` on this server, at a terminal, asks for your email address and makes it");
+                s.leave_open("Beszel's hub has no user yet: `sudo moi init beszel` on this server, at a terminal, asks for your email address and makes it (a script gives it with --beszel-email)");
                 return Ok(false);
             };
             let password = crate::monitors::alerts::password(s.host.as_ref()).map_err(Error::Usage)?;

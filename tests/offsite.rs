@@ -568,7 +568,10 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
     ] {
         assert!(card.contains(&format!("{line}\n")), "missing {line:?} in:\n{card}");
     }
-    assert!(card.ends_with("  4. sudo moi restore --bundle /var/lib/moi/restore/<time>\n"));
+    // commands to type on the new machine, with nothing to fill in
+    assert!(card.contains("  1. curl -fsSL https://get.prabhas.io/moi/install.sh | sh\n"), "{card}");
+    assert!(card.ends_with("  5. sudo moi restore                   (asks before each step)\n"), "{card}");
+    assert!(!card.contains('<'), "{card}");
     // not one secret value, in either form of the output
     let json = s.moi(&["recovery-card", "--json"]).1;
     let secrets = std::fs::read_to_string(common::fixture_dir("atlas").join("secrets")).unwrap();

@@ -381,7 +381,7 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
 fn a_new_hub_without_an_address_for_its_user_is_left_open_and_the_flag_names_it() {
     let (server, hub) = without_hub("beszel-no-email");
     let (_, open) = run(&server, Answers { beszel: true, ..Answers::default() }, true, false);
-    assert_eq!(open, ["Beszel's hub has no user yet: `moi init beszel --beszel-email <your address>` makes one"]);
+    assert_eq!(open, ["Beszel's hub has no user yet: `sudo moi init beszel` on this server, at a terminal, asks for your email address and makes it (a script gives it with --beszel-email)"]);
     assert!(hub.state().users.is_empty());
     assert!(!server.host.exists(Path::new(agent::UNIT)));
 }
