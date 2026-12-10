@@ -295,7 +295,7 @@ fn setup_gives_the_login_once_and_then_moi_s_defaults() {
     );
     assert_eq!(
         state.settings["/control/querylog/config/update"],
-        json!({ "enabled": true, "anonymize_client_ip": false, "interval": 604_800_000, "ignored": [] })
+        json!({ "enabled": true, "anonymize_client_ip": false, "interval": 7_776_000_000_u64, "ignored": [] })
     );
 }
 

@@ -87,6 +87,10 @@ pub struct Entry {
     /// Why it does not work, as the last look found it.
     #[serde(default)]
     pub problem: Option<String>,
+    /// Whether AdGuard Home answers the name with this server's own address, so that at home nothing
+    /// goes through Cloudflare (ARCHITECTURE.md § The house). `None`: never asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<bool>,
 }
 
 impl Entry {
@@ -246,7 +250,7 @@ pub struct Opened {
     pub proxy: Box<dyn Proxy>,
 }
 
-fn kind_name(kind: Kind) -> &'static str {
+pub fn kind_name(kind: Kind) -> &'static str {
     match kind {
         Kind::Traefik => "Traefik",
         Kind::NginxProxyManager => "Nginx Proxy Manager",

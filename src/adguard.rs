@@ -714,8 +714,8 @@ impl Client {
         self.send("update its filters daily", "POST", "/control/filtering/config", &daily)?;
         let statistics = json!({ "enabled": true, "interval": DAY_MS, "ignored": [] });
         self.send("keep statistics for a day", "PUT", "/control/stats/config/update", &statistics)?;
-        let log = json!({ "enabled": true, "anonymize_client_ip": false, "interval": 7 * DAY_MS, "ignored": [] });
-        self.send("keep the query log for a week", "PUT", "/control/querylog/config/update", &log)
+        let log = json!({ "enabled": true, "anonymize_client_ip": false, "interval": 90 * DAY_MS, "ignored": [] });
+        self.send("keep the query log for 90 days", "PUT", "/control/querylog/config/update", &log)
     }
 
     // ------------------------------------------------------------------------------------ rewrites
@@ -769,6 +769,35 @@ impl Client {
         let gone = json!({ "domain": there.name, "answer": there.answer });
         self.send("remove the rewrite", "POST", "/control/rewrite/delete", &gone)?;
         Ok(true)
+    }
+
+    /// Remove a rewrite by what it answers with, an address or another name: for one that is not
+    /// moi's and is in the way, after the owner's yes. Whether there was one.
+    ///
+    /// # Errors
+    /// AdGuard Home did not answer, or no longer accepts the session.
+    pub fn remove_rewrite_to(&self, name: &str, answer: &str) -> Result<bool> {
+        let Some(there) = self.rewrites()?.into_iter().find(|r| same(&r.name, name) && same(&r.answer, answer)) else {
+            return Ok(false);
+        };
+        let gone = json!({ "domain": there.name, "answer": there.answer });
+        self.send("remove the rewrite", "POST", "/control/rewrite/delete", &gone)?;
+        Ok(true)
+    }
+
+    /// The machines that asked this AdGuard Home something in the time its statistics cover, the
+    /// busiest first: how moi sees whether the house's devices have come to use it.
+    ///
+    /// # Errors
+    /// AdGuard Home did not answer, or no longer accepts the session.
+    pub fn clients(&self) -> Result<Vec<String>> {
+        let stats = self.get("give its statistics", "/control/stats")?;
+        Ok(stats["top_clients"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|client| client.as_object()?.keys().next().cloned())
+            .collect())
     }
 
     // ------------------------------------------------------------------------------------ DNS

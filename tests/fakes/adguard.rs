@@ -40,6 +40,8 @@ pub struct State {
     pub dhcp: Value,
     /// `/control/dhcp/find_active_dhcp`'s `v4.other_server`; `Null` answers 500.
     pub other_dhcp: Value,
+    /// The addresses that asked it something, as `/control/stats` lists them.
+    pub clients: Vec<String>,
     /// `METHOD /path`, in order.
     pub requests: Vec<String>,
     next_session: u32,
@@ -83,6 +85,7 @@ impl FakeAdGuard {
                 "leases": [], "static_leases": [],
             }),
             other_dhcp: json!({ "found": "no" }),
+            clients: Vec::new(),
             requests: Vec::new(),
             next_session: 1,
         })))
@@ -241,6 +244,10 @@ impl FakeAdGuard {
             | ("PUT", "/control/stats/config/update" | "/control/querylog/config/update") => {
                 state.settings.insert(path.to_string(), body);
                 respond(200, "", "")
+            }
+            ("GET", "/control/stats") => {
+                let top: Vec<Value> = state.clients.iter().map(|c| json!({ c.as_str(): 1 })).collect();
+                ok(&json!({ "top_clients": top, "num_dns_queries": top.len() }))
             }
             ("GET", "/control/dhcp/status") => ok(&state.dhcp),
             ("POST", "/control/dhcp/find_active_dhcp") => match &state.other_dhcp {

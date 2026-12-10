@@ -40,6 +40,8 @@ pub struct Flags {
     pub domain: Option<String>,
     /// The answers of the group "notifications and Uptime Kuma".
     pub alerts_flags: super::monitors::Answers,
+    /// The answers of the group "AdGuard Home".
+    pub adguard: super::adguard::Answers,
 }
 
 /// What a group has, and what it lacks.
@@ -146,8 +148,8 @@ pub const GROUPS: &[Group] = &[
         title: "AdGuard Home",
         needs: "the shared network, the ending of names, and monitors for what it installs",
         stage: Stage::Configuration,
-        look: None,
-        ask: None,
+        look: Some(super::adguard::look),
+        ask: Some(super::adguard::ask),
     },
     Group {
         key: "homepage",

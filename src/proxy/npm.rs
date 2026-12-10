@@ -157,8 +157,9 @@ impl Npm {
         Doors { plain: super::published(&self.container, 80), tls: super::published(&self.container, 443) }
     }
 
-    /// The certificate Nginx Proxy Manager has for a name: one that names it, or a wildcard over it.
-    fn certificate(&self, name: &str) -> Result<u64> {
+    /// The certificate Nginx Proxy Manager has for a name: moi's newest that names it, else one that
+    /// names it or a wildcard over it.
+    fn certificate_for(&self, name: &str) -> Result<u64> {
         let covers = |pattern: &str| {
             let pattern = pattern.to_ascii_lowercase();
             pattern == name
@@ -166,16 +167,69 @@ impl Npm {
                     .strip_prefix("*.")
                     .is_some_and(|zone| name.split_once('.').is_some_and(|(_, rest)| rest == zone))
         };
-        self.rows("/nginx/certificates")?
+        let rows = self.rows("/nginx/certificates")?;
+        let mine = rows
             .iter()
-            .find(|c| c["domain_names"].as_array().is_some_and(|d| d.iter().filter_map(Value::as_str).any(covers)))
-            .and_then(|c| c["id"].as_u64())
-            .ok_or_else(|| {
-                Error::Missing(format!(
-                    "Nginx Proxy Manager has no certificate for {name}: make one there (Certificates), then moi uses it"
-                ))
-            })
+            .filter(|c| moi_names(c).is_some_and(|names| names.iter().any(|n| n == name)))
+            .filter_map(|c| c["id"].as_u64())
+            .max();
+        mine.or_else(|| {
+            rows.iter()
+                .find(|c| c["domain_names"].as_array().is_some_and(|d| d.iter().filter_map(Value::as_str).any(covers)))
+                .and_then(|c| c["id"].as_u64())
+        })
+        .ok_or_else(|| {
+            Error::Missing(format!(
+                "Nginx Proxy Manager has no certificate for {name}: make one there (Certificates), then moi uses it"
+            ))
+        })
     }
+
+    /// Send a certificate's files to the entry made for them.
+    fn upload(&self, id: u64, certificate: &crate::certificate::Certificate) -> Result<()> {
+        const BOUNDARY: &str = "----moi-certificate-7f3a9c1e5b2d";
+        let (leaf, rest) = match certificate.chain.find("-----END CERTIFICATE-----") {
+            Some(at) => certificate.chain.split_at(at + "-----END CERTIFICATE-----".len()),
+            None => (certificate.chain.as_str(), ""),
+        };
+        let mut body = String::new();
+        let mut part = |field: &str, text: &str| {
+            if !text.trim().is_empty() {
+                body.push_str(&format!(
+                    "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{field}.pem\"\r\nContent-Type: application/x-pem-file\r\n\r\n{}\n\r\n",
+                    text.trim()
+                ));
+            }
+        };
+        part("certificate", leaf);
+        part("certificate_key", &certificate.key);
+        part("intermediate_certificate", rest);
+        body.push_str(&format!("--{BOUNDARY}--\r\n"));
+        let headers = vec![
+            ("Content-Type".to_string(), format!("multipart/form-data; boundary={BOUNDARY}")),
+            ("Authorization".to_string(), format!("Bearer {}", self.token)),
+        ];
+        let url = format!("{}/api/nginx/certificates/{id}/upload", self.api);
+        let response = Client::new(Arc::clone(&self.host))
+            .with_timeout(Duration::from_secs(60))
+            .send("POST", &url, &headers, Some(body.as_bytes()))
+            .map_err(|e| Error::NoAnswer(format!("{} ({e})", self.api)))?;
+        if response.is_success() {
+            return Ok(());
+        }
+        let answer = serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null);
+        Err(Error::Api(format!("the certificate was not taken: {}", said(response.status, &answer))))
+    }
+}
+
+/// What a certificate of moi's is called in Nginx Proxy Manager: the mark, then its names. The API
+/// keeps the name of a certificate that is uploaded, and lists of such a one only its first name.
+const CERTIFICATE_MARK: &str = "moi: ";
+
+/// The names of a certificate moi uploaded; `None` for anybody else's.
+fn moi_names(certificate: &Value) -> Option<Vec<String>> {
+    let names = certificate["nice_name"].as_str()?.strip_prefix(CERTIFICATE_MARK)?;
+    (certificate["provider"] == "other").then(|| names.split_whitespace().map(str::to_string).collect())
 }
 
 /// The route an entry records in the first line of its custom configuration, when it is moi's.
@@ -222,6 +276,41 @@ fn advanced(entry: &Entry) -> String {
 }
 
 impl super::Proxy for Npm {
+    /// A new entry each time: Nginx Proxy Manager reads a certificate's files into nginx only when a
+    /// proxy host that uses it is written, so a renewed one is a new entry that the routes move to.
+    fn certificate_put(&self, certificate: &crate::certificate::Certificate) -> Result<String> {
+        let name = format!("{CERTIFICATE_MARK}{}", certificate.names.join(" "));
+        let made = self.api("POST", "/nginx/certificates", Some(&json!({ "provider": "other", "nice_name": name })))?;
+        let id = made["id"].as_u64().ok_or_else(|| Error::Api("no certificate was made".into()))?;
+        if let Err(e) = self.upload(id, certificate) {
+            let _ = self.api("DELETE", &format!("/nginx/certificates/{id}"), None);
+            return Err(e);
+        }
+        Ok(id.to_string())
+    }
+
+    fn certificate_remove(&self, place: &str) -> Result<()> {
+        let rows = self.rows("/nginx/certificates")?;
+        let Some(mine) =
+            rows.iter().find(|c| c["id"].as_u64().is_some_and(|id| id.to_string() == place) && moi_names(c).is_some())
+        else {
+            return Ok(());
+        };
+        let used: Vec<String> = self
+            .rows("/nginx/proxy-hosts")?
+            .iter()
+            .filter(|h| h["certificate_id"] == mine["id"])
+            .flat_map(domains)
+            .collect();
+        if !used.is_empty() {
+            return Err(Error::Refused(format!(
+                "the certificate is still what {} is served with in Nginx Proxy Manager",
+                used.join(", ")
+            )));
+        }
+        self.api("DELETE", &format!("/nginx/certificates/{place}"), None).map(|_| ())
+    }
+
     fn list(&self) -> Result<Vec<Name>> {
         let mut names = Vec::new();
         for (path, kind) in [
@@ -295,7 +384,7 @@ impl super::Proxy for Npm {
         }
         let entry =
             Entry { route: route.clone(), at: super::reach(&self.docker, &self.container, &route.to)?, over: false };
-        let certificate = if route.scheme.tls() { self.certificate(&route.host)? } else { 0 };
+        let certificate = if route.scheme.tls() { self.certificate_for(&route.host)? } else { 0 };
         let (forward_host, forward_port) = match &route.to {
             To::Container { port, .. } | To::Host { port } => (entry.at.clone(), *port),
             // never asked: the redirect answers first

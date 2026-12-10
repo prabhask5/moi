@@ -385,6 +385,31 @@ impl Host for RealHost {
         Err(last)
     }
 
+    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
+        if !self.is_system() {
+            return Err(self.refuse(&format!("send to {address}:{port}")));
+        }
+        let socket = std::net::UdpSocket::bind(("0.0.0.0", 0))?;
+        socket.send_to(payload, (address, port))?;
+        let until = Instant::now() + wait;
+        let mut answers = Vec::new();
+        let mut buffer = vec![0_u8; 8192];
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(answers);
+            }
+            socket.set_read_timeout(Some(left))?;
+            match socket.recv_from(&mut buffer) {
+                Ok((n, from)) => answers.push((from.ip().to_string(), buffer[..n].to_vec())),
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                    return Ok(answers);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
     fn resolve(&self, name: &str, timeout: Duration) -> io::Result<Vec<std::net::IpAddr>> {
         if let Ok(ip) = name.parse() {
             return Ok(vec![ip]);

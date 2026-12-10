@@ -10,6 +10,7 @@ pub mod apps;
 pub mod audit;
 pub mod backup;
 pub mod bundle;
+pub mod certificate;
 pub mod checks;
 pub mod clean;
 pub mod cli;
@@ -25,7 +26,9 @@ pub mod firewall;
 pub mod heal;
 pub mod homepage;
 pub mod host;
+pub mod house;
 pub mod init;
+pub mod lan;
 pub mod log;
 pub mod monitors;
 pub mod net;
@@ -44,6 +47,7 @@ pub mod ssh;
 pub mod state;
 pub mod system;
 pub mod traefik;
+pub mod upnp;
 /// The terminal (ARCHITECTURE.md § The terminal): devbox's own module, so `moi` and `devbox` look
 /// the same and there is one copy.
 pub use devbox_core::ui;

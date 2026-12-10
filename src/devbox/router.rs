@@ -1,0 +1,222 @@
+//! The router's port for devbox's SSH, opened through UPnP and kept open (ARCHITECTURE.md § The
+//! house (The router port)). What moi opened is written down in `moi.db`; a mapping that is not the
+//! one written down is somebody else's and is never changed.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::host::Host;
+use crate::state::db::Db;
+use crate::upnp::{self, Mapping, Router};
+
+const SETTING: &str = "devbox.router";
+/// What moi's mapping says it is, on the router's own page.
+pub const DESCRIPTION: &str = "moi: devbox SSH";
+/// The port on the router that devbox's SSH host is reached at.
+pub const EXTERNAL: u16 = 22;
+/// How long the router is asked to keep the mapping: a day. The daemon asks again long before.
+pub const LEASE: u32 = 86_400;
+/// With less than this left, the mapping is made again.
+const RENEW_BELOW: u32 = LEASE / 2;
+/// How often the daemon looks.
+pub const EVERY: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// What the owner said about the router's port, and what moi made of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// The owner's answer: `Some(false)` is "no, I forward it myself", not asked again.
+    #[serde(default)]
+    pub agreed: Option<bool>,
+    /// The mapping moi made: the router it is on, and where it leads. `None`: moi made none.
+    #[serde(default)]
+    pub made: Option<Made>,
+    /// Why the port could not be kept at the last look, and since when (seconds since 1970).
+    #[serde(default)]
+    pub problem: Option<(String, i64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    pub router: String,
+    pub external: u16,
+    pub client: String,
+    pub port: u16,
+}
+
+pub fn kept(db: &Db) -> Kept {
+    db.setting(SETTING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+fn keep(db: &Db, kept: &Kept) {
+    if *kept == Kept::default() {
+        db.unset_setting(SETTING);
+    } else {
+        db.set_setting(SETTING, &serde_json::to_string(kept).unwrap_or_default());
+    }
+}
+
+/// Write down what the owner answered.
+pub fn answer(db: &Db, agreed: bool) {
+    let mut record = kept(db);
+    record.agreed = Some(agreed);
+    keep(db, &record);
+}
+
+/// How the router's port stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// No router here offers UPnP, or this server's own address is not known.
+    NoUpnp,
+    /// Nothing is forwarded: the port is free to open.
+    Free,
+    /// Forwarded to devbox's gateway by the mapping moi made.
+    Ours(Mapping),
+    /// Forwarded to devbox's gateway by a mapping moi did not make: it works, and is not moi's.
+    Already(Mapping),
+    /// Forwarded somewhere else by something else.
+    Theirs(Mapping),
+    /// The router did not say.
+    Unknown(String),
+}
+
+/// What a look found: the router, this server's address, and the standing.
+#[derive(Debug, Clone)]
+pub struct Looked {
+    pub router: Option<Router>,
+    pub client: String,
+    pub standing: Standing,
+}
+
+/// Look at the router: whether it offers UPnP, and what it does with the port.
+pub fn look(host: &Arc<dyn Host>, db: &Db, gateway_port: u16) -> Looked {
+    let Some(lan) = crate::lan::look(host.as_ref()) else {
+        return Looked { router: None, client: String::new(), standing: Standing::NoUpnp };
+    };
+    let client = lan.address.to_string();
+    let gateway = lan.gateway.map(|g| g.to_string());
+    let Some(router) = upnp::find(host, gateway.as_deref()) else {
+        return Looked { router: None, client, standing: Standing::NoUpnp };
+    };
+    let made = kept(db).made;
+    let standing = match router.mapping(EXTERNAL) {
+        Err(why) => Standing::Unknown(why),
+        Ok(None) => Standing::Free,
+        Ok(Some(mapping)) => {
+            let leads_here = mapping.client == client && mapping.port == gateway_port;
+            let recorded = made.as_ref().is_some_and(|m| {
+                m.router == router.address
+                    && m.external == EXTERNAL
+                    && m.client == mapping.client
+                    && m.port == mapping.port
+            });
+            // a router that gives a description back must give moi's: one without is taken by the record
+            let marked = mapping.description.is_empty() || mapping.description == DESCRIPTION;
+            match (leads_here, recorded && marked) {
+                (true, true) => Standing::Ours(mapping),
+                (true, false) => Standing::Already(mapping),
+                (false, _) => Standing::Theirs(mapping),
+            }
+        }
+    };
+    Looked { router: Some(router), client, standing }
+}
+
+/// How a mapping of somebody else's reads.
+pub fn theirs(mapping: &Mapping) -> String {
+    let what = if mapping.description.is_empty() { String::new() } else { format!(" (\"{}\")", mapping.description) };
+    format!("{}:{}{what}", mapping.client, mapping.port)
+}
+
+/// Open the port (it is free, or moi's own and to be made again) and write it down.
+///
+/// # Errors
+/// The router refused, in its words. Nothing is written down then.
+pub fn open(db: &Db, looked: &Looked, gateway_port: u16) -> Result<String, String> {
+    let Some(router) = &looked.router else { return Err("no router here offers UPnP".to_string()) };
+    if !matches!(looked.standing, Standing::Free | Standing::Ours(_)) {
+        return Err(format!("port {EXTERNAL} on the router is not moi's to open"));
+    }
+    let lease = router.map(EXTERNAL, &looked.client, gateway_port, DESCRIPTION, LEASE)?;
+    let mut record = kept(db);
+    record.made = Some(Made {
+        router: router.address.clone(),
+        external: EXTERNAL,
+        client: looked.client.clone(),
+        port: gateway_port,
+    });
+    record.problem = None;
+    keep(db, &record);
+    Ok(format!(
+        "the router ({}) forwards port {EXTERNAL} to this server's port {gateway_port}{}",
+        router.address,
+        if lease == 0 { String::new() } else { "; moi keeps it open".to_string() }
+    ))
+}
+
+/// The daemon's look: the mapping moi made is there, or made again; a lease that runs out is renewed.
+/// `Ok(None)`: moi keeps no port. The problem, with what to do, is written down for the screen.
+pub fn keep_open(host: &Arc<dyn Host>, db: &Db, now: i64) -> Result<Option<String>, String> {
+    let mut record = kept(db);
+    let Some(made) = record.made.clone() else { return Ok(None) };
+    let looked = look(host, db, made.port);
+    let outcome = match &looked.standing {
+        Standing::Ours(mapping) if mapping.lease == 0 || mapping.lease >= RENEW_BELOW => {
+            Ok(format!("the router forwards port {EXTERNAL} to devbox"))
+        }
+        Standing::Ours(_) | Standing::Free => open(db, &looked, made.port).map(|said| format!("opened again: {said}")),
+        Standing::Already(_) => {
+            Ok(format!("the router forwards port {EXTERNAL} to devbox (a mapping that is not moi's)"))
+        }
+        Standing::Theirs(mapping) => Err(format!(
+            "port {EXTERNAL} on the router now leads to {}, which moi did not make and does not change: devbox's SSH is not reached from outside. Remove that forwarding on the router; moi opens the port again by itself",
+            theirs(mapping)
+        )),
+        Standing::NoUpnp => Err(format!(
+            "the router no longer offers UPnP, so moi cannot keep port {EXTERNAL} open: forward TCP port {EXTERNAL} to {}:{} on the router yourself, then `moi devbox up --no-router-port`",
+            made.client, made.port
+        )),
+        Standing::Unknown(why) => Err(why.clone()),
+    };
+    // `open` wrote its own record
+    let mut record_now = kept(db);
+    record_now.problem = match &outcome {
+        Ok(_) => None,
+        Err(why) => Some((why.clone(), record.problem.take().map_or(now, |(_, since)| since))),
+    };
+    keep(db, &record_now);
+    outcome.map(Some)
+}
+
+/// `moi devbox down`: the mapping moi made goes; one that is not the one written down stays.
+pub fn close(host: &Arc<dyn Host>, db: &Db, dry_run: bool) -> Vec<String> {
+    let record = kept(db);
+    let Some(made) = record.made.clone() else {
+        if !dry_run {
+            db.unset_setting(SETTING);
+        }
+        return Vec::new();
+    };
+    let looked = look(host, db, made.port);
+    let line = match (&looked.standing, &looked.router) {
+        (Standing::Ours(_), Some(router)) if dry_run => {
+            return vec![format!("port {EXTERNAL} on the router ({}) closed", router.address)];
+        }
+        (Standing::Ours(_), Some(router)) => match router.unmap(EXTERNAL) {
+            Ok(()) => format!("port {EXTERNAL} on the router ({}) closed", router.address),
+            Err(why) => format!("NOT closed: {why}"),
+        },
+        (Standing::Free, _) => format!("port {EXTERNAL} on the router was closed already"),
+        (Standing::Already(m) | Standing::Theirs(m), _) => {
+            format!("port {EXTERNAL} on the router leads to {}, which is not moi's mapping: left as it is", theirs(m))
+        }
+        _ => format!(
+            "the router does not answer over UPnP: if it still forwards port {EXTERNAL} to {}:{}, the mapping ends by itself within a day",
+            made.client, made.port
+        ),
+    };
+    if !dry_run {
+        db.unset_setting(SETTING);
+    }
+    vec![line]
+}

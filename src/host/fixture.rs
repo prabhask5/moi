@@ -29,6 +29,9 @@ const DEFAULT_CLOCK: u64 = 1_767_225_600;
 /// The fixture's whole network: gets `(host:port, raw HTTP request)` and returns the raw response.
 pub type HttpHandler = Arc<dyn Fn(&str, &[u8]) -> Vec<u8> + Send + Sync>;
 
+/// What a UDP datagram is answered with: each answer and the address it comes from.
+pub type UdpHandler = Arc<dyn Fn(&[u8]) -> Vec<(String, Vec<u8>)> + Send + Sync>;
+
 /// Programs a test answers itself: a command no canned output matches is put to it first.
 pub type Programs = Arc<dyn Fn(&Cmd) -> Option<CmdOutput> + Send + Sync>;
 /// Something that answers on a unix socket of the fixture (a fake Incus, say).
@@ -62,6 +65,8 @@ pub struct FixtureHost {
     http: Mutex<Option<HttpHandler>>,
     /// Handlers for single `host:port`s; everything else stays with `http` or the `net` file.
     http_at: Mutex<BTreeMap<String, HttpHandler>>,
+    /// What answers a UDP datagram sent to an `address:port`; nothing else answers.
+    udp: Mutex<BTreeMap<String, UdpHandler>>,
     programs: Mutex<Option<Programs>>,
     unix: Mutex<BTreeMap<PathBuf, UnixConnector>>,
     /// The fake network described by `net` files.
@@ -232,6 +237,7 @@ impl FixtureHost {
             }),
             http: Mutex::new(None),
             http_at: Mutex::new(BTreeMap::new()),
+            udp: Mutex::new(BTreeMap::new()),
             programs: Mutex::new(None),
             unix: Mutex::new(BTreeMap::new()),
             net: Arc::default(),
@@ -472,6 +478,11 @@ impl FixtureHost {
     /// Answer connections to one `host:port` with `handler`; the rest of the network stays as it is.
     pub fn set_http_at(&self, authority: &str, handler: HttpHandler) {
         self.http_at.lock().unwrap_or_else(PoisonError::into_inner).insert(authority.to_string(), handler);
+    }
+
+    /// Answer UDP datagrams sent to one `address:port` with `handler`: each answer with where it came from.
+    pub fn set_udp_at(&self, authority: &str, handler: UdpHandler) {
+        self.udp.lock().unwrap_or_else(PoisonError::into_inner).insert(authority.to_string(), handler);
     }
 
     /// Let `programs` answer commands that no canned output matches (another project's fake machine,
@@ -1021,6 +1032,18 @@ impl Host for FixtureHost {
             })),
             None => self.net.connect(host, port, timeout),
         }
+    }
+
+    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>> {
+        let handler =
+            self.udp.lock().unwrap_or_else(PoisonError::into_inner).get(&format!("{address}:{port}")).cloned();
+        Ok(handler.map_or_else(
+            || {
+                fake_net::spend(wait);
+                Vec::new()
+            },
+            |handler| handler(payload),
+        ))
     }
 
     fn resolve(&self, name: &str, timeout: Duration) -> io::Result<Vec<std::net::IpAddr>> {

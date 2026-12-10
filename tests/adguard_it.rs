@@ -146,7 +146,7 @@ fn moi_s_own_adguard_home_is_installed_set_up_and_answers_through_a_restart() {
     let statistics = read(&host, &web, "/control/stats/config");
     assert_eq!((&statistics["enabled"], &statistics["interval"]), (&true.into(), &86_400_000_u64.into()));
     let log = read(&host, &web, "/control/querylog/config");
-    assert_eq!((&log["enabled"], &log["interval"]), (&true.into(), &604_800_000_u64.into()));
+    assert_eq!((&log["enabled"], &log["interval"]), (&true.into(), &7_776_000_000_u64.into()));
 
     // it is found as one that wants a login now, and cannot be set up a second time
     let found = wait_for(&host, adguard::CONTAINER, |f| f.state == State::NeedsLogin);

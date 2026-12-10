@@ -308,6 +308,10 @@ pub trait Host: fmt::Debug + Send + Sync {
     /// the connection attempt.
     fn connect_tcp(&self, host: &str, port: u16, timeout: Duration) -> io::Result<Box<dyn Conn>>;
 
+    /// Send one UDP datagram to `address:port` and collect what comes back within `wait`: each answer
+    /// with the address it came from (finding the router's UPnP service; nothing else speaks UDP).
+    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>>;
+
     /// Addresses of a host name from the system resolver, waiting at most `timeout`. An address literal
     /// is returned as it is.
     fn resolve(&self, name: &str, timeout: Duration) -> io::Result<Vec<std::net::IpAddr>>;
