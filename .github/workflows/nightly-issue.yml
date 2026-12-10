@@ -1,0 +1,46 @@
+# A red night opens an issue (ARCHITECTURE.md § CI). The shared pipeline (ci.yml, managed by
+# prabhask5/standards) sends a notification when a nightly run fails; this keeps a record in the
+# repository as well: one open issue, with a comment for every further red night, closed by the
+# first green one. Only runs of `main` that nobody started for a pull request count.
+name: Nightly issue
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  issues: write
+  actions: read
+
+jobs:
+  issue:
+    if: >-
+      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+    steps:
+      - name: Open, add to or close the issue
+        run: |
+          set -euo pipefail
+          title="The nightly run is red"
+          # only a run that had nightly stages in it: their jobs are the ones named here
+          jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --paginate -q '.jobs[] | "\(.conclusion)\t\(.name)\t\(.html_url)"')
+          nightly=$(printf '%s\n' "$jobs" | grep -E $'\tci / (restore-e2e|systems|readiness|ssh-client)' || true)
+          if [ -z "$nightly" ]; then echo "not a nightly run"; exit 0; fi
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[0].number // empty')
+          failed=$(printf '%s\n' "$jobs" | awk -F'\t' '$1 == "failure" || $1 == "timed_out" { printf "- [%s](%s)\n", $2, $3 }')
+          if [ "$CONCLUSION" = success ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Green again: $RUN_URL"; fi
+            exit 0
+          fi
+          if [ -z "$failed" ]; then echo "nothing failed ($CONCLUSION)"; exit 0; fi
+          body=$(printf 'The nightly run of %s failed: %s\n\n%s\n\nEach job'"'"'s summary names the stage, the command and its first error lines. On Arch, Fedora and openSUSE the run prints the versions of kernel, systemd, the firewall and Docker at its start: compare them with the last green night.\n' "$(date -u +%F)" "$RUN_URL" "$failed")
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

@@ -38,6 +38,7 @@ pub struct Config {
     pub backup: Backup,
     pub restore: Restore,
     pub cloudflare: Cloudflare,
+    pub routes: Routes,
     pub ssh: Ssh,
     pub devbox: Devbox,
     pub monitors: Monitors,
@@ -63,6 +64,7 @@ impl Config {
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
+            routes: Routes::read(root.table(cx, "routes"), cx),
             ssh: Ssh::read(root.table(cx, "ssh"), cx),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             monitors,
@@ -1139,6 +1141,8 @@ pub struct Offsite {
     /// Repository size above this = failed run.
     pub max_repo: Size,
     pub r2_guard: R2Guard,
+    /// Where the backups went before moi's own bucket, while that bucket is still there.
+    pub previous: Option<Previous>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1185,18 +1189,18 @@ impl Offsite {
             check_subset: t.checked(cx, "check_subset", subset).unwrap_or_else(|| "2%".to_string()),
             max_repo: t.size_or(cx, "max_repo", Size::from_bytes(8 * GB)),
             r2_guard: R2Guard::read(t.table(cx, "r2_guard"), cx),
+            previous: Previous::read(t.table(cx, "previous"), cx),
         };
         t.finish(cx);
         this
     }
 }
 
-/// Refuses to upload past half the Cloudflare R2 free tier; fails closed.
+/// Refuses to upload near the Cloudflare R2 free limits; fails closed. It asks with the one
+/// Cloudflare token (`[cloudflare] api_token`): the section holds only its limits.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct R2Guard {
     pub enabled: bool,
-    pub account_id: Option<Secret>,
-    pub api_token: Option<Secret>,
     pub max_class_a: u64,
     pub max_class_b: u64,
     pub max_storage: Size,
@@ -1205,23 +1209,54 @@ pub struct R2Guard {
 impl R2Guard {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
-        if enabled {
-            for key in ["account_id", "api_token"] {
-                if !t.has(key) {
-                    t.missing(cx, key);
-                }
+        // the guard had a token of its own once: a file that still names it loads, and is told
+        for key in ["account_id", "api_token"] {
+            if t.has(key) {
+                cx.warn(
+                    &t.span_of(key),
+                    &t.key(key),
+                    "is not used any more: the guard asks with [cloudflare] api_token (`moi cloudflare r2` takes this line out)",
+                );
             }
         }
         let this = Self {
             enabled,
-            account_id: t.secret(cx, "account_id", false),
-            api_token: t.secret(cx, "api_token", true),
             max_class_a: t.int_or(cx, "max_class_a", 500_000, 0, u64::MAX),
             max_class_b: t.int_or(cx, "max_class_b", 5_000_000, 0, u64::MAX),
             max_storage: t.size_or(cx, "max_storage", Size::from_bytes(8 * GB)),
         };
         t.finish(cx);
         this
+    }
+}
+
+/// The repository this server backed up to before moi made its own bucket: read by `moi restore`
+/// for the history in it, never written to (ARCHITECTURE.md § Buckets).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Previous {
+    pub repository: Option<Secret>,
+    pub password: Option<Secret>,
+    pub env: BTreeMap<String, Secret>,
+}
+
+impl Previous {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Option<Self> {
+        if !t.present() {
+            return None;
+        }
+        for key in ["repository", "password"] {
+            if !t.has(key) {
+                t.missing(cx, key);
+            }
+        }
+        let env = t.string_map(cx, "env").into_iter().map(|(name, value, _)| (name.value, Secret::new(value.value)));
+        let this = Self {
+            env: env.collect(),
+            repository: t.secret(cx, "repository", false),
+            password: t.secret(cx, "password", true),
+        };
+        t.finish(cx);
+        Some(this)
     }
 }
 
@@ -1326,6 +1361,55 @@ impl Cloudflare {
     }
 }
 
+/// The names of the server's apps (ARCHITECTURE.md § Routes): written by `moi init` and by the first
+/// command that needs the login of Nginx Proxy Manager.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Routes {
+    /// What names on the LAN end in: `home` gives `jellyfin.home`.
+    pub ending: String,
+    /// The user of Nginx Proxy Manager moi writes its routes as, where that is the proxy.
+    pub npm_user: Option<String>,
+    pub npm_password: Option<Secret>,
+}
+
+/// The ending of LAN names unless `[routes] ending` says another.
+pub const HOME: &str = "home";
+
+/// Whether a text can be the last part of the names on the LAN: one label, not a public ending moi
+/// knows to be somebody's.
+pub fn lan_ending(s: &str) -> Result<(), String> {
+    let label =
+        !s.is_empty() && s.len() <= 63 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !label || s.starts_with('-') || s.ends_with('-') {
+        return Err(
+            "must be one word of lower case letters, digits and hyphens, like home, lan or internal".to_string()
+        );
+    }
+    if matches!(s, "com" | "net" | "org" | "io" | "dev" | "app" | "local") {
+        return Err(format!(
+            "`{s}` is not for names at home: {}",
+            if s == "local" {
+                "it belongs to mDNS, which answers before a DNS server is asked"
+            } else {
+                "it is an ending of the public internet"
+            }
+        ));
+    }
+    Ok(())
+}
+
+impl Routes {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let this = Self {
+            ending: t.checked(cx, "ending", lan_ending).unwrap_or_else(|| HOME.to_string()),
+            npm_user: t.string_opt(cx, "npm_user"),
+            npm_password: t.secret(cx, "npm_password", true),
+        };
+        t.finish(cx);
+        this
+    }
+}
+
 /// SSH from anywhere (ARCHITECTURE.md § SSH): on when the section is present; written by `moi ssh up`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Ssh {
@@ -1369,7 +1453,10 @@ impl Monitors {
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let kuma = Kuma::read(t.table(cx, "kuma"), cx);
         let mut hc = t.table(cx, "healthchecks");
-        let healthchecks = Healthchecks { expect_watchdog: hc.bool_or(cx, "expect_watchdog", false) };
+        let healthchecks = Healthchecks {
+            expect_watchdog: hc.bool_or(cx, "expect_watchdog", false),
+            ping_url: hc.secret(cx, "ping_url", true),
+        };
         hc.finish(cx);
         t.finish(cx);
         Self { kuma, healthchecks }
@@ -1379,8 +1466,11 @@ impl Monitors {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Kuma {
     pub enabled: bool,
-    /// Required when enabled.
+    /// Where Kuma answers. Required when enabled, unless `container` says where to look.
     pub url: Option<String>,
+    /// The Kuma container: moi asks Docker for its address on the shared network each time, because
+    /// Docker may give it another one whenever the container is made again.
+    pub container: Option<String>,
     /// Not a secret: it is often the owner's name, which is in paths and domains too.
     pub username: Option<String>,
     pub password: Option<Secret>,
@@ -1399,14 +1489,24 @@ pub struct Kuma {
 }
 
 impl Kuma {
+    /// Where Kuma is, in words: its address, or the container it is asked in.
+    pub fn place(&self) -> String {
+        match (&self.url, &self.container) {
+            (Some(url), _) => url.clone(),
+            (None, Some(container)) => format!("the container {container}"),
+            (None, None) => String::new(),
+        }
+    }
+
     fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         let enabled = t.bool_or(cx, "enabled", t.present());
-        if enabled && !t.has("url") {
+        if enabled && !t.has("url") && !t.has("container") {
             t.missing(cx, "url");
         }
         let this = Self {
             enabled,
             url: t.checked(cx, "url", http_url),
+            container: t.string_opt(cx, "container"),
             username: t.string_opt(cx, "username"),
             password: t.secret(cx, "password", true),
             notifications: t.strings_or(cx, "notifications", &[]),
@@ -1423,10 +1523,13 @@ impl Kuma {
     }
 }
 
-/// Informational: moi detects and preserves a Kuma → healthchecks.io watchdog; it never edits it.
+/// The watchdog: a Kuma monitor that pings healthchecks.io, which alerts when the pings stop. One
+/// that is there is detected and never edited; with `ping_url` moi makes its own.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Healthchecks {
     pub expect_watchdog: bool,
+    /// The address Kuma pings every minute. Whoever has it can keep the watchdog quiet: a secret.
+    pub ping_url: Option<Secret>,
 }
 
 // -------------------------------------------------------------------------------------------- value checks

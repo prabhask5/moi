@@ -28,8 +28,9 @@ const INCUS: &str = "/var/lib/incus/unix.socket";
 const GATEWAY_SSH: &str = "/var/lib/devbox/gateway/ssh";
 const KEYS: &str = "/etc/devbox/authorized_keys";
 const TRAEFIK_ID: &str = "53d84987f78e5788d4d86806a800f9afdee2b907e9116bc8cc7f7e06c5b6b5d8";
-const TRAEFIK_CONTAINER: &str = r#"[{"Id": "53d84987f78e5788d4d86806a800f9afdee2b907e9116bc8cc7f7e06c5b6b5d8", "Name": "/dokploy-traefik", "Config": {"Image": "traefik:v3.6.1", "Labels": {}}, "Mounts": [{"Source": "/etc/dokploy/traefik/dynamic"}], "NetworkSettings": {"Networks": {"dokploy-network": {"IPAddress": "172.18.0.3"}}}}]"#;
+const TRAEFIK_CONTAINER: &str = r#"[{"Id": "53d84987f78e5788d4d86806a800f9afdee2b907e9116bc8cc7f7e06c5b6b5d8", "Name": "/dokploy-traefik", "Config": {"Image": "traefik:v3.6.1", "Labels": {}}, "Mounts": [{"Source": "/etc/dokploy/traefik/dynamic"}], "NetworkSettings": {"Networks": {"dokploy-network": {"IPAddress": "172.18.0.3", "Gateway": "172.18.0.1"}}}}]"#;
 const DOKPLOY_NETWORK: &str = r#"[{"Name": "dokploy-network", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.0/16", "Gateway": "172.18.0.1"}]}}]"#;
+const HOMELAB_NETWORK: &str = r#"[{"Name": "homelab", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.19.0.0/16", "Gateway": "172.19.0.1"}]}}]"#;
 /// What `moi devbox up` asks when no GitHub token is found, as `devbox up` asks it.
 const TOKEN_QUESTION: &str = "\nThere is no GitHub token on this host, so the VM would not clone or sync your repositories,\nand agents could not open pull requests.\nMake one at https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\nwith the scopes repo, workflow (to push changes to GitHub Actions) and read:org (which gh needs);\nor run `gh auth login --scopes workflow` and then moi devbox up again.\nIt is kept in /etc/devbox/github-token (mode 0600).\nGitHub token (not shown; Enter to go on without): ";
 
@@ -209,6 +210,9 @@ fn server(test: &str) -> Server {
             ["inspect", id] if *id == TRAEFIK_ID => printed(TRAEFIK_CONTAINER),
             ["network", "inspect", "dokploy-network", "--format", _] => printed("172.18.0.0/16 172.18.0.1\n"),
             ["network", "inspect", "dokploy-network"] => printed(DOKPLOY_NETWORK),
+            // the bridge network the fixture server's Traefik is on, which moi names to devbox
+            ["network", "inspect", "homelab", "--format", _] => printed("172.19.0.0/16 172.19.0.1\n"),
+            ["network", "inspect", "homelab"] => printed(HOMELAB_NETWORK),
             _ => failed(1),
         }
     });
@@ -425,9 +429,9 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
     common::assert_golden(&mine("plan-atlas.txt"), &plan);
-    assert!(plan.contains("10. Firewall\n    + moi: allow tcp 2222 from anywhere, tcp 172.18.0.1:8080 from 172.18.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)\n"), "{plan}");
+    assert!(plan.contains("10. Firewall\n    + moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)\n"), "{plan}");
     assert!(!s.host.exists(Path::new("/etc/devbox/devbox.toml")));
-    // everything but the firewall step is devbox's own golden plan
+    // everything but the firewall step is devbox's own golden plan …
     let theirs = golden("plan-fresh.txt");
     let same = |text: &str| -> Vec<String> {
         text.lines()
@@ -436,15 +440,27 @@ fn up_status_and_doctor_print_what_devbox_prints() {
             .map(|l| l.replace("firewall: none", "firewall: moi"))
             .collect()
     };
-    assert_eq!(same(&plan), same(&theirs));
+    let (ours, theirs) = (same(&plan), same(&theirs));
+    // … and the routing, which is moi's: the gateway on the proxy's bridge network, no file of devbox's
+    let differ: Vec<&str> =
+        ours.iter().zip(theirs.iter()).filter(|(a, b)| a != b).map(|(ours, _)| ours.trim()).collect();
+    assert_eq!(ours.len(), theirs.len());
+    assert_eq!(
+        differ,
+        [
+            "ok: root, Incus 6.0.5, routing left to you, firewall: moi",
+            "Traefik network: homelab (172.19.0.1; from --traefik-network)",
+            "check that it answers at http://172.19.0.1:8080/__devbox/health",
+            "left to you: route https://code.example.com to http://172.19.0.1:8080",
+        ]
+    );
 
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
-    // devbox's own golden file, but for the one line that says whose firewall it is
-    assert_eq!(
-        s.read("/etc/devbox/devbox.toml"),
-        golden("devbox.toml").replace("manager = \"none\"", "manager = \"moi\"")
-    );
+    // devbox's own file, with moi as the firewall's manager and the routing left to moi
+    let config = s.read("/etc/devbox/devbox.toml");
+    common::assert_golden(&mine("devbox.toml"), &config);
+    assert!(config.contains("manager = \"moi\"") && config.contains("provider = \"none\""), "{config}");
     let secrets = s.host.metadata(Path::new("/etc/devbox/secrets.toml")).unwrap();
     assert_eq!(secrets.mode, 0o600);
     assert!(s.machine.incus(|incus| incus.instances.contains_key("devbox")));
@@ -452,22 +468,34 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     // the end of a first `up`, as devbox ends it: the test push to the phone
     assert!(out.contains("sent a test push to https://ntfy.sh"), "{out}");
 
-    // byte for byte devbox's own output
-    assert_eq!(s.moi(&["devbox", "status", "--json"]), (0, golden("status.json")));
-    assert_eq!(s.moi(&["devbox", "status"]), (0, golden("status.txt")));
+    // devbox's own output
+    let (code, status) = s.moi(&["devbox", "status", "--json"]);
+    assert_eq!(code, 0, "{status}");
+    common::assert_golden(&mine("status.json"), &status);
+    let (code, status) = s.moi(&["devbox", "status"]);
+    assert_eq!(code, 0, "{status}");
+    common::assert_golden(&mine("status.txt"), &status);
     // doctor: devbox's golden was made on a host without a firewall manager, where that one check is
-    // skipped; here it is moi's and it passes. Every other check is devbox's golden, byte for byte.
+    // skipped; here it is moi's and it passes, and the routing is moi's too. Every other check is
+    // devbox's golden, byte for byte.
     let (code, doctor) = s.moi(&["devbox", "doctor", "--json"]);
     assert_eq!(code, 0, "{doctor}");
     common::assert_golden(&mine("doctor.json"), &doctor);
     let checks = |text: &str| -> Vec<serde_json::Value> {
         let v: serde_json::Value = serde_json::from_str(text).unwrap();
-        v["checks"].as_array().unwrap().iter().filter(|c| c["id"] != "firewall").cloned().collect()
+        let moi_s = |c: &serde_json::Value| c["id"] == "firewall" || c["id"] == "routing";
+        v["checks"].as_array().unwrap().iter().filter(|c| !moi_s(c)).cloned().collect()
     };
     assert_eq!(checks(&doctor), checks(&golden("doctor-healthy.json")));
     let ours: serde_json::Value = serde_json::from_str(&doctor).unwrap();
     let firewall = ours["checks"].as_array().unwrap().iter().find(|c| c["id"] == "firewall").unwrap();
     assert_eq!(firewall["result"], "ok", "{firewall}");
+    // the routing is not devbox's to check: the editor's name is a route of moi's (`moi route test`)
+    let routing = ours["checks"].as_array().unwrap().iter().find(|c| c["id"] == "routing").unwrap();
+    assert_eq!(
+        (routing["result"].as_str(), routing["detail"].as_str()),
+        (Some("skipped"), Some("routing is left to you"))
+    );
     let (code, text) = s.moi(&["devbox", "doctor"]);
     assert_eq!(code, 0, "{text}");
     common::assert_golden(&mine("doctor.txt"), &text);
@@ -540,17 +568,16 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
 }
 
 #[test]
-fn the_dry_run_shows_the_release_install_the_detected_traefik_network_and_the_snapshot() {
+fn the_dry_run_shows_the_release_install_the_proxy_s_network_and_the_snapshot() {
     use devbox_core::fake::FakeInstance;
     let s = server("devbox-plan-steps");
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    // the network, found from Traefik's container rather than named
-    assert!(
-        plan.contains("    Traefik network: dokploy-network (bridge, 172.18.0.1; detected from dokploy-traefik)\n"),
-        "{plan}"
-    );
-    // named, it is said where the name came from
+    // routing is moi's (`moi route`), and the gateway listens on the bridge network over which the
+    // proxy reaches this server: moi names it to devbox
+    assert!(plan.contains("    ok: root, Incus 6.0.5, routing left to you, firewall: moi\n"), "{plan}");
+    assert!(plan.contains("    Traefik network: homelab (172.19.0.1; from --traefik-network)\n"), "{plan}");
+    // the owner's own word wins
     let (_, named) =
         s.moi(&["devbox", "up", "--domain", "example.com", "--traefik-network", "dokploy-network", "--dry-run"]);
     assert!(named.contains("    Traefik network: dokploy-network (172.18.0.1; from --traefik-network)\n"), "{named}");
@@ -663,13 +690,13 @@ fn update_asks_first_and_says_how_it_went() {
 /// devbox's rules as devbox writes them (`devbox_core::setup::files::iptables_line`): the gateway's SSH
 /// port from anywhere, its HTTP port from Traefik's network to the host's address on it.
 const MARKER: &str = "# devbox: the gateway's ports, kept by `moi devbox up`";
-const RULES: &str = "-A INPUT -p tcp -m tcp --dport 2222 -m comment --comment \"devbox: gateway\" -j ACCEPT\n-A INPUT -s 172.18.0.0/16 -d 172.18.0.1/32 -p tcp -m tcp --dport 8080 -m comment --comment \"devbox: gateway\" -j ACCEPT";
+const RULES: &str = "-A INPUT -p tcp -m tcp --dport 2222 -m comment --comment \"devbox: gateway\" -j ACCEPT\n-A INPUT -s 172.19.0.0/16 -d 172.19.0.1/32 -p tcp -m tcp --dport 8080 -m comment --comment \"devbox: gateway\" -j ACCEPT";
 
 fn rule() -> devbox_core::firewall::Rule {
     use devbox_core::firewall::{Allow, Rule};
     Rule::new(vec![
         Allow::anywhere(2222),
-        Allow { source: Some("172.18.0.0/16".into()), address: Some("172.18.0.1".into()), port: 8080 },
+        Allow { source: Some("172.19.0.0/16".into()), address: Some("172.19.0.1".into()), port: 8080 },
     ])
 }
 
@@ -743,7 +770,7 @@ fn other_ports_reach_the_rule_and_the_router_step_and_the_old_port_goes() {
     let other = ["devbox", "up", "--ssh-port", "2200", "--http-port", "8081"];
     let (code, plan) = s.moi(&[&other[..], &["--dry-run"]].concat());
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains("    + moi: allow tcp 2200 from anywhere, tcp 172.18.0.1:8081 from 172.18.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)\n"), "{plan}");
+    assert!(plan.contains("    + moi: allow tcp 2200 from anywhere, tcp 172.19.0.1:8081 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)\n"), "{plan}");
     assert!(plan.contains("    left to you: on your router, forward TCP port 22 to this host's port 2200\n"), "{plan}");
     let (code, out) = s.moi(&[&other[..], &["--yes"]].concat());
     assert_eq!(code, 0, "{out}");
@@ -812,7 +839,7 @@ fn gateway_says(s: &Server, problems: &[&str]) {
     let status = if problems.is_empty() { "ok" } else { "problem" };
     let body = serde_json::json!({ "v": 1, "status": status, "problems": problems, "vm": "running", "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
     s.fixture.set_http_at(
-        "172.18.0.1:8080",
+        "172.19.0.1:8080",
         Arc::new(move |_, request| {
             assert!(request.starts_with(b"GET /__devbox/health "), "{}", String::from_utf8_lossy(request));
             // unhealthy is not 200 for a monitor: what is wrong is in the body all the same
@@ -1395,12 +1422,10 @@ fn snapshot_context_and_audit_describe_devbox_and_never_its_secrets() {
     assert_eq!(s.up().0, 0);
     let secrets = s.read("/etc/devbox/secrets.toml");
     let snapshot = Path::new("/var/lib/moi/state/snapshot/devbox");
-    assert_eq!(s.host.read_dir(snapshot).unwrap(), ["devbox.toml", "routing.yml", "status.json"]);
+    // (no routing file of devbox's: the editor's name is a route of moi's)
+    assert_eq!(s.host.read_dir(snapshot).unwrap(), ["devbox.toml", "status.json"]);
     assert_eq!(s.read("/var/lib/moi/state/snapshot/devbox/devbox.toml"), s.read("/etc/devbox/devbox.toml"));
-    assert_eq!(
-        s.read("/var/lib/moi/state/snapshot/devbox/routing.yml"),
-        s.read("/etc/dokploy/traefik/dynamic/devbox.yml")
-    );
+    assert!(!s.host.exists(Path::new("/etc/dokploy/traefik/dynamic/devbox.yml")));
     let status = s.read("/var/lib/moi/state/snapshot/devbox/status.json");
     common::assert_golden(&mine("snapshot-status.json"), &status);
     common::assert_golden(&mine("snapshot-state.json"), &s.read("/var/lib/moi/state/volatile/devbox/state.json"));
@@ -2162,5 +2187,73 @@ fn the_audit_names_a_ddns_tool_that_fights_moi_over_the_record() {
             "the DDNS container `ddns` also writes `devbox.example.com`, whose record moi keeps (`[devbox] dns`)"
         ),
         "{audit}"
+    );
+}
+
+#[test]
+fn with_firewalld_in_charge_up_opens_the_gateways_ports_in_it_and_down_closes_only_those() {
+    let s = server("devbox-firewalld");
+    // firewalld runs, and moi manages no firewall of its own here
+    let config = s.read("/etc/moi/moi.toml").replace("[firewall]\nmanage = true", "[firewall]\nmanage = false");
+    s.write("/etc/moi/moi.toml", &config, 0o644);
+    s.write("/usr/bin/firewall-cmd", "", 0o755);
+    let rules_before = s.read("/etc/moi/firewall/rules4.txt");
+    for (line, code, out) in [
+        ("firewall-cmd --state", 0, "running\n"),
+        ("ip -4 route show default", 0, "default via 192.0.2.1 dev enp1s0 proto dhcp\n"),
+        (
+            "ip -o -4 addr show",
+            0,
+            "2: enp1s0    inet 192.0.2.10/24 scope global enp1s0\n5: br-proxy    inet 172.19.0.1/16 scope global br-proxy\n",
+        ),
+        ("firewall-cmd --get-zone-of-interface=enp1s0", 0, "public\n"),
+        ("firewall-cmd --get-zone-of-interface=br-proxy", 0, "docker\n"),
+        ("firewall-cmd --get-default-zone", 0, "public\n"),
+        ("firewall-cmd --permanent --zone=public --get-target", 0, "default\n"),
+        ("firewall-cmd --permanent --zone=docker --get-target", 0, "ACCEPT\n"),
+        ("firewall-cmd --permanent --zone=public --query-...", 1, "no\n"),
+        ("firewall-cmd --zone=public --query-...", 1, "no\n"),
+        ("firewall-cmd --permanent --zone=public --add-...", 0, "success\n"),
+        ("firewall-cmd --zone=public --add-...", 0, "success\n"),
+        ("firewall-cmd --permanent --zone=public --remove-...", 0, "success\n"),
+        ("firewall-cmd --zone=public --remove-...", 0, "success\n"),
+    ] {
+        s.fixture.add_command(line, code, out);
+    }
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    let changes = |s: &Server| -> Vec<String> {
+        s.fixture
+            .commands_run()
+            .into_iter()
+            .filter(|c| c.starts_with("firewall-cmd") && (c.contains("--add-") || c.contains("--remove-")))
+            .collect()
+    };
+    // the gateway's SSH port, from anywhere: for good and at once; no reload, no rule of moi's own
+    assert_eq!(
+        changes(&s),
+        [
+            "firewall-cmd --permanent --zone=public --add-port=2222/tcp",
+            "firewall-cmd --zone=public --add-port=2222/tcp"
+        ],
+        "{out}"
+    );
+    assert!(!s.fixture.commands_run().iter().any(|c| c.contains("--reload") || c.contains("tables-restore")));
+    assert_eq!(s.read("/etc/moi/firewall/rules4.txt"), rules_before);
+    assert!(s.read("/etc/devbox/devbox.toml").contains("firewalld"), "{}", s.read("/etc/devbox/devbox.toml"));
+    let (_, status) = s.moi(&["firewall", "status"]);
+    assert!(status.contains("in charge: firewalld (zone public)") && status.contains("devbox"), "{status}");
+
+    // down: what up opened is closed again, and nothing else
+    s.fixture.add_command("firewall-cmd --permanent --zone=public --query-...", 0, "yes\n");
+    s.fixture.add_command("firewall-cmd --zone=public --query-...", 0, "yes\n");
+    let (code, out) = s.moi(&["devbox", "down", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        changes(&s)[2..],
+        [
+            "firewall-cmd --permanent --zone=public --remove-port=2222/tcp",
+            "firewall-cmd --zone=public --remove-port=2222/tcp"
+        ]
     );
 }

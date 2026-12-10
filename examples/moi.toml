@@ -252,6 +252,9 @@ connect = []
 etc_paths = []
 restore_modified_conffiles = true
 
+[routes]
+ending = "home"
+
 [server]
 name = "myserver"
 timezone = "Etc/UTC"

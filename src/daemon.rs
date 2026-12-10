@@ -86,6 +86,8 @@ pub enum Work {
     Cloudflare(Paths),
     /// Keep moi's monitors in Uptime Kuma as moi wants them.
     Monitors,
+    /// Keep the names of the apps: on the LAN for every container with a page, and the public ones.
+    Routes(Paths),
     /// Keep the proxy and the containers the owner named on the shared network.
     Network,
     /// The weekly cleanup of what Docker leaves behind.
@@ -108,6 +110,7 @@ impl std::fmt::Debug for Work {
             Work::DevboxDns(_) => f.write_str("DevboxDns"),
             Work::Cloudflare(_) => f.write_str("Cloudflare"),
             Work::Monitors => f.write_str("Monitors"),
+            Work::Routes(_) => f.write_str("Routes"),
             Work::Network => f.write_str("Network"),
             Work::Tidy => f.write_str("Tidy"),
         }
@@ -201,6 +204,7 @@ impl Work {
             Work::DevboxDns(_) => minutes(2),
             Work::Cloudflare(_) => minutes(10),
             Work::Monitors => minutes(10),
+            Work::Routes(_) => minutes(10),
             Work::Network => minutes(5),
             Work::Tidy => minutes(30),
             Work::Backup | Work::Drill => None,
@@ -360,6 +364,18 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::Cloudflare(self.paths.clone()),
+            });
+        }
+        // the names of the apps, where Docker is: looked at every five minutes, and a minute after
+        // the start, when Docker has had time to answer with every container
+        if core.host.exists(std::path::Path::new(crate::docker::DEFAULT_SOCKET)) {
+            self.jobs.push(Job {
+                name: "routes".to_string(),
+                schedule: Schedule::Every(crate::routes::EVERY),
+                next: self.started + 60,
+                running: false,
+                last: None,
+                work: Work::Routes(self.paths.clone()),
             });
         }
         // moi's monitors, kept as moi wants them; the snapshot after a change looks as well

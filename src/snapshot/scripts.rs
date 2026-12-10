@@ -85,6 +85,7 @@ fn schedulers(host: &dyn Host) -> Vec<PathBuf> {
         "/etc/cron.weekly/*",
         "/etc/cron.monthly/*",
         "/var/spool/cron/crontabs/*",
+        "/var/spool/cron/tabs/*",
         "/var/spool/cron/*",
         "/etc/systemd/system/*.service",
         "/etc/systemd/system/*.timer",

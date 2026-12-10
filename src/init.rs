@@ -8,6 +8,7 @@
 pub mod edit;
 pub mod groups;
 pub mod keys;
+pub mod monitors;
 pub mod observed;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +17,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::checks::storage::Support;
 use crate::docker::Docker;
 use crate::error::Error;
 use crate::host::{self, Cmd, FileKind, Host};
@@ -60,8 +62,10 @@ pub struct Found {
     pub server: String,
     pub data_roots: Vec<String>,
     pub fungible: Vec<String>,
-    /// (device, smartctl type)
+    /// (device, smartctl type): the disks whose SMART can be read
     pub disks: Vec<(String, String)>,
+    /// (device, why): the disks left out of the SMART check
+    pub disks_left_out: Vec<(String, String)>,
     pub mounts: Vec<String>,
     pub writable: Vec<String>,
     pub docker: bool,
@@ -73,6 +77,8 @@ pub struct Found {
     pub kuma_url: Option<String>,
     /// Docker keeps that address (a published port, or one fixed on its network).
     pub kuma_url_stays: bool,
+    /// The container Kuma runs in: where its address does not stay, moi asks Docker for it each time.
+    pub kuma_container: Option<String>,
     pub backup_paths: Vec<String>,
     /// devbox is set up here (`/etc/devbox/devbox.toml`).
     pub devbox: bool,
@@ -105,10 +111,7 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
         .into_iter()
         .filter(|n| !["loop", "ram", "zram", "dm-", "sr", "md", "fd", "nbd"].iter().any(|p| n.starts_with(p)))
         .collect();
-    let on_usb = |name: &str| {
-        h.read_link(&block.join(name)).is_ok_and(|target| target.to_string_lossy().contains("/usb"))
-            || h.read_to_string(&block.join(name).join("removable")).is_ok_and(|r| r.trim() == "1")
-    };
+    let on_usb = |name: &str| crate::checks::storage::on_usb(h, name);
     for name in &names {
         // USB bridges need to be told to pass SMART commands through
         let kind = if name.starts_with("nvme") {
@@ -118,7 +121,16 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
         } else {
             "auto"
         };
-        found.disks.push((format!("/dev/{name}"), kind.to_string()));
+        // the check is proposed only where SMART can be read: a virtual disk has none, and a disk
+        // that cannot be read now would be a problem from the first run on
+        let disk = crate::config::Disk { device: format!("/dev/{name}"), kind: kind.to_string(), temp_max: None };
+        match crate::checks::storage::support(h, &disk) {
+            Support::Readable => found.disks.push((disk.device, disk.kind)),
+            Support::None(why) => found.disks_left_out.push((disk.device, format!("it has no SMART ({why})"))),
+            Support::Unreadable(why) => {
+                found.disks_left_out.push((disk.device, format!("its SMART cannot be read now ({why})")));
+            }
+        }
     }
     // ---- real filesystems (not the kernel's, not container layers)
     let real = [
@@ -273,6 +285,7 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                 container["NetworkSettings"]["Ports"]["3001/tcp"][0]["HostPort"].as_str().filter(|p| !p.is_empty());
             let fixed = address("IPAMConfig", Some("IPv4Address"));
             found.kuma_url_stays = published.is_some() || fixed.is_some();
+            found.kuma_container = Some(name.clone());
             found.kuma_url = published
                 .map(|port| format!("http://127.0.0.1:{port}"))
                 .or_else(|| fixed.or_else(|| address("IPAddress", None)).map(|ip| format!("http://{ip}:3001")));
@@ -432,6 +445,11 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
             }
         }
         out.push_str("]\n");
+    } else if !found.disks_left_out.is_empty() {
+        out.push_str("disks = []\n");
+    }
+    for (device, why) in &found.disks_left_out {
+        out.push_str(&format!("# {device} is not in `disks`: {why}\n"));
     }
     let section = |out: &mut String, lines: &[String]| {
         for line in lines {
@@ -467,12 +485,10 @@ pub fn config_text(found: &Found, observed: &observed::Observed, kuma_login: Opt
     }
     if let Some(url) = &found.kuma_url {
         out.push_str("\n# ------------------------------------------------------------------ monitors\n# `moi monitors sync --dry-run` shows the monitors moi would make and the questions it would ask;\n# nothing changes until you sync.\n[monitors.kuma]\n");
-        if found.kuma_url_stays {
-            out.push_str(&format!("url = {url:?}\n"));
-        } else {
-            out.push_str(&format!(
-                "url = {url:?}        # the container's address now: Docker may give it another one\n"
-            ));
+        match found.kuma_container.as_ref().filter(|_| !found.kuma_url_stays) {
+            // an address Docker may change is asked of Docker each time
+            Some(container) => out.push_str(&format!("container = {container:?}        # at {url} now\n")),
+            None => out.push_str(&format!("url = {url:?}\n")),
         }
         if let Some(username) = kuma_login {
             out.push_str(&format!(

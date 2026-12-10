@@ -413,6 +413,7 @@ fn npm_api(token: &str, method: &str, path: &str, body: Option<&Value>) -> Value
 #[test]
 #[ignore = "needs MOI_IT services (Nginx Proxy Manager 2 on ports 8580 and 8581, MOI_IT_NPM_EMAIL and MOI_IT_NPM_PASSWORD)"]
 fn the_life_of_a_route_in_a_real_nginx_proxy_manager() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let login = Login {
         email: std::env::var("MOI_IT_NPM_EMAIL").expect("MOI_IT_NPM_EMAIL"),
         password: std::env::var("MOI_IT_NPM_PASSWORD").expect("MOI_IT_NPM_PASSWORD"),
@@ -474,4 +475,84 @@ fn the_life_of_a_route_in_a_real_nginx_proxy_manager() {
     assert_eq!(npm.put(&route("kept.test", web())).unwrap(), DONE);
     assert_eq!(npm.remove("kept.test").unwrap(), DONE);
     npm_api(&token, "DELETE", &format!("/nginx/proxy-hosts/{}", theirs["id"]), None);
+}
+
+// ---- a public name of moi's (ARCHITECTURE.md § Routes): over HTTPS only, and in the place of a route
+// of another's after the owner's yes
+
+fn public_name(host: &str) -> Route {
+    Route {
+        host: host.into(),
+        to: web(),
+        scheme: Scheme::Https,
+        paths: Paths::Refuse(vec!["/pg/".into()]),
+        key: format!("public:{host}"),
+    }
+}
+
+#[test]
+#[ignore = "needs MOI_IT services (Traefik 3 on ports 8480 and 8443 with its directory under MOI_IT_PROXY_DIR)"]
+fn moi_s_route_answers_in_the_place_of_another_s_in_a_real_traefik_and_only_over_https() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let (host, docker, dynamic) = traefik_at("traefik", TRAEFIK);
+    // somebody's router for the name, on both entry points, to a server that is not there
+    let theirs = "http:\n  routers:\n    theirs:\n      rule: Host(`over.test`)\n      service: theirs\n    theirs-tls:\n      rule: Host(`over.test`)\n      service: theirs\n      tls: {}\n  services:\n    theirs:\n      loadBalancer:\n        servers:\n          - url: http://127.0.0.1:9\n";
+    std::fs::write(dynamic.join("theirs.yml"), theirs).unwrap();
+    until("Traefik has read the other file", || TRAEFIK.https("over.test", "/").0 == 502);
+    let traefik = proxy::open(&host, &docker, Kind::Traefik, None).unwrap();
+    let route = public_name("over.test");
+    // without the owner's yes the name is theirs
+    assert!(matches!(traefik.put(&route), Err(Error::Taken { .. })), "a name of another's was taken");
+    let keep = common::scratch("proxy-it-over-traefik");
+    assert_eq!(traefik.put_over(&route, &keep).unwrap(), DONE);
+    // moi's router answers, the name in the handshake as the tunnel sends it; their file is as it was
+    let (status, _, body) = TRAEFIK.https("over.test", "/");
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("GET / HTTP/1.1"), "{body}");
+    assert_eq!(std::fs::read_to_string(dynamic.join("theirs.yml")).unwrap(), theirs);
+    assert!(refused(TRAEFIK.https("over.test", "/pg/x").0, "/pg/x"));
+    // moi's own route never sends HTTP to HTTPS: over HTTP the name is still the other's
+    let (status, location, _) = TRAEFIK.http("over.test", "/");
+    assert_eq!((status, location.as_str()), (502, ""));
+    assert_eq!(traefik.put_over(&route, &keep).unwrap(), SAME);
+    // taken away, theirs answers again
+    assert_eq!(traefik.remove("over.test").unwrap(), DONE);
+    until("the other route answers again", || TRAEFIK.https("over.test", "/").0 == 502);
+    std::fs::remove_file(dynamic.join("theirs.yml")).unwrap();
+}
+
+#[test]
+#[ignore = "needs MOI_IT services (Nginx Proxy Manager 2 on ports 8580 and 8581, MOI_IT_NPM_EMAIL and MOI_IT_NPM_PASSWORD)"]
+fn moi_s_route_replaces_another_s_entry_in_a_real_nginx_proxy_manager_and_keeps_a_copy() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let login = Login {
+        email: std::env::var("MOI_IT_NPM_EMAIL").expect("MOI_IT_NPM_EMAIL"),
+        password: std::env::var("MOI_IT_NPM_PASSWORD").expect("MOI_IT_NPM_PASSWORD"),
+    };
+    let root = common::scratch("proxy-it-npm-over");
+    let (_, host, docker) = host_with(&root, &["moi-it-npm", WEB], Vec::new());
+    let npm = proxy::open(&host, &docker, Kind::NginxProxyManager, Some(&login)).unwrap();
+    let token = npm_api("", "POST", "/tokens", Some(&json!({ "identity": login.email, "secret": login.password })));
+    let token = token["token"].as_str().unwrap().to_string();
+    let theirs = json!({ "domain_names": ["over.test"], "forward_scheme": "http", "forward_host": "127.0.0.1", "forward_port": 9 });
+    let theirs = npm_api(&token, "POST", "/nginx/proxy-hosts", Some(&theirs));
+    assert!(theirs["id"].is_u64(), "{theirs}");
+    until("nginx has the other entry", || NPM.http("over.test", "/").0 == 502);
+    let route = Route { scheme: Scheme::Http, ..public_name("over.test") };
+    assert!(matches!(npm.put(&route), Err(Error::Taken { .. })), "a name of another's was taken");
+    let keep = Path::new("/var/lib/moi/archive/routes/it");
+    assert_eq!(npm.put_over(&route, keep).unwrap(), DONE);
+    let (status, _, body) = NPM.http("over.test", "/");
+    assert_eq!(status, 200, "{body}");
+    // the entry that was there is kept as the API gave it, and is gone from the proxy
+    let kept = host.read_dir(keep).unwrap();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let copy: Value = serde_json::from_str(&host.read_to_string(&keep.join(&kept[0])).unwrap()).unwrap();
+    assert_eq!(
+        (&copy["kind"], &copy["entry"]["id"], &copy["entry"]["forward_port"]),
+        (&json!("proxy host"), &theirs["id"], &json!(9))
+    );
+    let now = npm_api(&token, "GET", "/nginx/proxy-hosts", None);
+    assert!(now.as_array().unwrap().iter().all(|e| e["id"] != theirs["id"]), "{now}");
+    assert_eq!(npm.remove("over.test").unwrap(), DONE);
 }

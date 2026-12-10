@@ -6,6 +6,7 @@
 # connector cannot connect — and that is where the run must stop, with nothing leading to it: no
 # sign-in, no rule, no record. Runs as root inside the throwaway VM (tests/e2e/run.sh).
 set -euxo pipefail
+. /root/lib.sh
 
 account=FAKEaccount0000000000000000000001
 python3 /root/fake-cloudflare.py 8787 "$account" moi-e2e.test owner@moi-e2e.test > /root/fake-cloudflare.log 2>&1 &
@@ -81,4 +82,5 @@ if systemctl is-active --quiet moi-tunnel.service; then echo "a connector is sti
 curl -fsS http://127.0.0.1:8787/client/v4/state > /root/cf-state.json
 grep -q '"deleted_at": "2026' /root/cf-state.json
 sed -i '/cloudflare_/d' /etc/moi/secrets.toml
+no_denials
 echo "ssh up on a real machine: ok"

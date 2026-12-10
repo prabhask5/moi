@@ -416,8 +416,8 @@ pub fn unit(description: &str, kind: &str, exec: &str) -> String {
 }
 
 /// The names of the servers [`named`] makes: one for each shape the network and the cleanup must get right.
-pub const NAMED: [&str; 10] =
-    ["shared", "two", "none", "overlay", "recreated", "zero", "rollback", "cron", "service", "stopped"];
+pub const NAMED: [&str; 11] =
+    ["shared", "two", "none", "overlay", "recreated", "zero", "rollback", "cron", "service", "stopped", "jobs"];
 
 fn traefik() -> Container {
     container("traefik", "traefik:v3.3").publishes(80).publishes(443)
@@ -426,7 +426,7 @@ fn traefik() -> Container {
 /// One of the servers of [`NAMED`].
 pub fn named(name: &str) -> Build {
     let mut b = Build::debian();
-    if !["none", "cron", "service"].contains(&name) {
+    if !["none", "cron", "service", "jobs"].contains(&name) {
         b.image(image(&["traefik:v3.3"], 180, true));
     }
     match name {
@@ -519,7 +519,8 @@ pub fn named(name: &str) -> Build {
             b.image(image(&["<none>:<none>"], 120, false));
             b.build_cache(600, false);
         }
-        // an old cron job and the script only it starts, beside a job the system's package owns
+        // a nightly cron job with the script only it starts and two weekly ones that stopped running,
+        // beside a job the system's package owns
         "cron" => {
             b.file(
                 "/etc/cron.d/sync-photos",
@@ -530,10 +531,10 @@ pub fn named(name: &str) -> Build {
             b.file("/etc/cron.d/report", "0 6 * * 1 root /usr/local/bin/common.sh report\n");
             b.file("/etc/cron.d/rotate", "0 7 * * 1 root /usr/local/bin/common.sh rotate\n");
             b.script("/usr/local/bin/common.sh", "#!/bin/sh\necho \"$1\"\n");
-            // cron ran the first one last night; the other two have not run in a month
+            // cron ran the first one last night; the other two not once in the 25 days its lines go back
             b.command(
                 "journalctl -t CRON...",
-                "1772334900.120000 box CRON[4121]: (root) CMD (/usr/local/bin/sync-photos.sh >/dev/null 2>&1)\n",
+                "1770206400.000000 box CRON[801]: (root) CMD (command -v debian-sa1 > /dev/null && debian-sa1 1 1)\n1772334900.120000 box CRON[4121]: (root) CMD (/usr/local/bin/sync-photos.sh >/dev/null 2>&1)\n",
             );
             b.owned(
                 "sysstat",
@@ -563,6 +564,95 @@ pub fn named(name: &str) -> Build {
                 "openssh-server",
                 "/usr/lib/systemd/system/ssh.service",
                 &unit("OpenSSH", "notify", "/usr/sbin/sshd -D"),
+            );
+        }
+        // jobs that are nobody's: one for each reason a job can no longer work, and ones that run fine
+        "jobs" => {
+            b.network(network("web", "bridge"));
+            b.container(container("wiki", "requarks/wiki:2").on("web").exposes(3000));
+            b.image(image(&["requarks/wiki:2"], 400, true));
+            b.dir("/mnt");
+            b.owned(
+                "openssh-server",
+                "/usr/lib/systemd/system/ssh.service",
+                &unit("OpenSSH", "notify", "/usr/sbin/sshd -D"),
+            );
+            for script in ["nightly.sh", "mirror.sh", "pull.sh", "digest.sh", "old-report", "tidy-cache", "set-leds"] {
+                b.script(&format!("/usr/local/bin/{script}"), "#!/bin/sh\ntrue\n");
+            }
+            // runs fine: cron ran it last night
+            b.file("/etc/cron.d/nightly", "15 3 * * * root /usr/local/bin/nightly.sh\n");
+            // its command is missing; its script is missing
+            b.file("/etc/cron.d/export-db", "0 4 * * * root /usr/local/bin/export-db.sh\n");
+            b.file("/etc/cron.d/weekly-report", "30 4 * * 1 root sh /usr/local/bin/weekly-report.sh\n");
+            // cron still starts these four, and each names something that is gone: a path, a
+            // container, a unit, a user
+            b.file("/etc/cron.d/mirror", "0 5 * * * root /usr/local/bin/mirror.sh /mnt/old-disk/mirror\n");
+            b.file("/etc/cron.d/nextcloud", "*/10 * * * * root docker exec -u www-data nextcloud php cron.php\n");
+            b.file("/etc/cron.d/proxy", "0 2 * * * root systemctl restart tiny-proxy.service\n");
+            b.file("/etc/cron.d/pull", "0 1 * * * deploy /usr/local/bin/pull.sh\n");
+            // everything it names is there, and cron has not run it in the 25 days its lines go back
+            b.file("/etc/cron.d/digest", "0 6 * * * root /usr/local/bin/digest.sh\n");
+            let ran =
+                |at: u64, user: &str, command: &str| format!("{at}.000000 box CRON[900]: ({user}) CMD ({command})\n");
+            b.command(
+                "journalctl -t CRON...",
+                &[
+                    ran(1_770_206_400, "root", "/usr/local/bin/nightly.sh"),
+                    ran(1_772_326_800, "deploy", "/usr/local/bin/pull.sh"),
+                    ran(1_772_330_400, "root", "systemctl restart tiny-proxy.service"),
+                    ran(1_772_334_900, "root", "/usr/local/bin/nightly.sh"),
+                    ran(1_772_341_200, "root", "/usr/local/bin/mirror.sh /mnt/old-disk/mirror"),
+                    ran(1_772_366_000, "root", "docker exec -u www-data nextcloud php cron.php"),
+                ]
+                .concat(),
+            );
+            let timer = |what: &str, rest: &str| {
+                format!("[Unit]\nDescription={what}\n\n[Timer]\n{rest}\n\n[Install]\nWantedBy=timers.target\n")
+            };
+            // runs fine: the timer fired this morning
+            b.file("/etc/systemd/system/tidy-cache.timer", &timer("Tidy the cache", "OnCalendar=daily"));
+            b.file(
+                "/etc/systemd/system/tidy-cache.service",
+                &unit("Tidy the cache", "oneshot", "/usr/local/bin/tidy-cache"),
+            );
+            // due every day, and not once since the machine started ten days ago
+            b.file("/etc/systemd/system/old-report.timer", &timer("Old report", "OnCalendar=*-*-* 05:00:00"));
+            b.file(
+                "/etc/systemd/system/old-report.service",
+                &unit("Old report", "oneshot", "/usr/local/bin/old-report"),
+            );
+            // the service it starts is gone
+            b.file(
+                "/etc/systemd/system/sweep-mail.timer",
+                &timer("Sweep mail", "OnCalendar=weekly\nUnit=sweep.service"),
+            );
+            // a unit whose command is missing, and one the machine's start runs
+            b.file(
+                "/etc/systemd/system/warm-cache.service",
+                &unit("Warm the cache", "oneshot", "/usr/local/bin/warm-cache --all"),
+            );
+            b.file(
+                "/etc/systemd/system/set-leds.service",
+                &unit("Set the LEDs", "oneshot", "/usr/local/bin/set-leds off"),
+            );
+            let state = |id: &str, enabled: &str, key: &str, micros: u64| {
+                format!(
+                    "Id={id}\nType=oneshot\nActiveState=inactive\nSubState=dead\nUnitFileState={enabled}\n{key}={micros}\n\n"
+                )
+            };
+            b.command(
+                "systemctl show...",
+                &[
+                    state("tidy-cache.timer", "enabled", "LastTriggerUSecMonotonic", 820_800_000_000),
+                    state("tidy-cache.service", "static", "ExecMainStartTimestampMonotonic", 820_800_000_000),
+                    state("old-report.timer", "disabled", "LastTriggerUSecMonotonic", 0),
+                    state("old-report.service", "static", "ExecMainStartTimestampMonotonic", 0),
+                    state("sweep-mail.timer", "enabled", "LastTriggerUSecMonotonic", 0),
+                    state("warm-cache.service", "enabled", "ExecMainStartTimestampMonotonic", 0),
+                    state("set-leds.service", "enabled", "ExecMainStartTimestampMonotonic", 30_000_000),
+                ]
+                .concat(),
             );
         }
         // a stopped container that holds a volume, and a volume nothing holds

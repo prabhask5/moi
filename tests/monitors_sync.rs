@@ -794,19 +794,16 @@ fn against_a_real_kuma(test: &str, url: &str) {
     };
     // a fresh Kuma has no user yet
     let mut first = Kuma::connect(&host, url).unwrap();
-    if first.needs_setup().unwrap() {
-        first.setup(user, password).unwrap();
-    }
+    assert!(first.needs_setup().unwrap(), "a fresh Kuma asks for its first user");
+    first.setup(user, password).unwrap();
     drop(first);
     let mut human = login();
     eprintln!("Uptime Kuma {}", human.version);
     assert!(!human.version.is_empty(), "the version is known after login");
     // what a human set up before moi arrived: the storage monitor (same name moi wants) and one of their own
-    let existing = human.inventory().unwrap();
-    if !existing.monitors.iter().any(|m| m.name == "Server Storage") {
-        human.add_monitor(json!({ "type": "push", "name": "Server Storage", "interval": 300, "pushToken": "FAKEhumanStorageToken00000000001" })).unwrap();
-        human.add_monitor(json!({ "type": "push", "name": "Made by a human", "interval": 120, "pushToken": "FAKEhumanOwnMonitorToken00000002" })).unwrap();
-    }
+    assert!(human.inventory().unwrap().monitors.is_empty(), "a fresh Kuma has no monitors");
+    human.add_monitor(json!({ "type": "push", "name": "Server Storage", "interval": 300, "pushToken": "FAKEhumanStorageToken00000000001" })).unwrap();
+    human.add_monitor(json!({ "type": "push", "name": "Made by a human", "interval": 120, "pushToken": "FAKEhumanOwnMonitorToken00000002" })).unwrap();
     // one session looks at Kuma all the way through: Kuma lets a user log in only so often in a minute
     let mut watch = human;
     let human_made = |kuma: &mut Kuma| -> Vec<monitors::KumaMonitor> {

@@ -1,12 +1,14 @@
 //! Cloudflare, with one API token: the client every part of moi uses, and under it the token and
 //! what it may do (`token`), the pieces moi keeps there (`pieces`: one tunnel per server, its rules,
-//! DNS records, Access applications and policies) and the tunnel's connector on this machine
-//! (`tunnel`). ARCHITECTURE.md § Cloudflare.
+//! DNS records, Access applications and policies), the tunnel's connector on this machine
+//! (`tunnel`) and moi's R2 buckets with the guard of the free limits (`r2`).
+//! ARCHITECTURE.md § Cloudflare.
 //!
 //! Nothing here looks for something to reuse: moi makes its own pieces, knows them again by their
 //! mark and by the ids in `moi.db`, and touches nothing else in the account.
 
 pub mod pieces;
+pub mod r2;
 pub mod token;
 pub mod tunnel;
 
@@ -20,6 +22,8 @@ use crate::host::Host;
 use crate::net::Client;
 
 pub const API: &str = "https://api.cloudflare.com/client/v4";
+/// The error code of an account that has not switched R2 on.
+const R2_NOT_ENABLED: u64 = 10042;
 
 pub(crate) fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -33,6 +37,8 @@ pub enum ApiError {
     /// The token itself is not accepted.
     Unauthorized,
     NotFound,
+    /// The account has not switched R2 on: Cloudflare wants that done in its dashboard.
+    R2NotEnabled,
     /// Cloudflare was not reached, or did not answer as an API does.
     Unreachable(String),
     /// Cloudflare answered, and refused for a reason of its own.
@@ -45,6 +51,7 @@ impl std::fmt::Display for ApiError {
             ApiError::Forbidden => f.write_str("the API token is not allowed to do this"),
             ApiError::Unauthorized => f.write_str("the API token is not valid"),
             ApiError::NotFound => f.write_str("not found"),
+            ApiError::R2NotEnabled => f.write_str("R2 is not switched on for this Cloudflare account"),
             ApiError::Unreachable(why) | ApiError::Other(why) => f.write_str(why),
         }
     }
@@ -94,6 +101,8 @@ impl Api {
         let errors = || answer["errors"].as_array().into_iter().flatten();
         match response.status {
             200..=299 if answer["success"] != false => Ok(answer["result"].clone()),
+            // "Please enable R2 through the Cloudflare Dashboard": not a missing permission
+            _ if errors().any(|e| e["code"] == R2_NOT_ENABLED) => Err(ApiError::R2NotEnabled),
             401 => Err(ApiError::Unauthorized),
             403 => Err(ApiError::Forbidden),
             404 => Err(ApiError::NotFound),
@@ -120,7 +129,8 @@ impl Api {
     /// see": Access answers a token without its permission an **empty list**, never a refusal.
     pub fn may_write(&self, path: &str) -> Result<bool, ApiError> {
         match self.call("POST", path, Some(&json!({}))) {
-            Ok(_) | Err(ApiError::Other(_) | ApiError::NotFound) => Ok(true),
+            // an account without R2 says so to a token that may write there
+            Ok(_) | Err(ApiError::Other(_) | ApiError::NotFound | ApiError::R2NotEnabled) => Ok(true),
             Err(ApiError::Forbidden) => Ok(false),
             Err(e) => Err(e),
         }
@@ -233,6 +243,45 @@ impl Api {
         self.call("DELETE", &format!("/accounts/{account}/cfd_tunnel/{id}"), None).map(|_| ())
     }
 
+    // -------------------------------------------------------------------------------------------- R2
+
+    /// Every bucket of the account, as Cloudflare lists them (`name`, `creation_date`). An empty list
+    /// is "none, or not allowed to see": see [`Api::may_write`].
+    pub fn r2_buckets(&self, account: &str) -> Result<Vec<Value>, ApiError> {
+        let mut found: Vec<Value> = Vec::new();
+        loop {
+            let after = found.last().map(|b| format!("&start_after={}", crate::net::encode(text(&b["name"]))));
+            let path = format!("/accounts/{account}/r2/buckets?per_page=1000{}", after.unwrap_or_default());
+            let page = self.call("GET", &path, None)?["buckets"].as_array().cloned().unwrap_or_default();
+            let full = page.len() >= 1000;
+            found.extend(page);
+            if !full {
+                return Ok(found);
+            }
+        }
+    }
+
+    /// One bucket by its name. `NotFound`: the account has none of that name.
+    pub fn r2_bucket(&self, account: &str, name: &str) -> Result<Value, ApiError> {
+        self.call("GET", &format!("/accounts/{account}/r2/buckets/{}", crate::net::encode(name)), None)
+    }
+
+    /// A private bucket (R2 has no other kind until somebody opens one), where Cloudflare places it.
+    /// Returns it as created, its `creation_date` among it.
+    pub fn create_r2_bucket(&self, account: &str, name: &str) -> Result<Value, ApiError> {
+        self.call("POST", &format!("/accounts/{account}/r2/buckets"), Some(&json!({ "name": name })))
+    }
+
+    /// Delete a bucket, which Cloudflare does only when it is empty.
+    pub fn delete_r2_bucket(&self, account: &str, name: &str) -> Result<(), ApiError> {
+        self.call("DELETE", &format!("/accounts/{account}/r2/buckets/{}", crate::net::encode(name)), None).map(|_| ())
+    }
+
+    /// The first account the token sees: where moi's buckets go when nothing else says which.
+    pub fn first_account(&self) -> Result<Option<String>, ApiError> {
+        Ok(self.list("/accounts")?.first().map(|a| text(&a["id"]).to_string()).filter(|id| !id.is_empty()))
+    }
+
     // -------------------------------------------------------------------------------------------- Access
 
     /// The account's Zero Trust organisation (`auth_domain`, `name`). `NotFound`: it has none yet.
@@ -295,7 +344,7 @@ pub struct Piece {
 pub struct Report {
     pub account: String,
     pub pieces: Vec<Piece>,
-    /// What the token lacks of what moi does today, and of what the backups' bucket will need.
+    /// What the token lacks of what moi does today, and of what moi's buckets will need.
     pub token_lacks: Vec<&'static str>,
     pub token_lacks_later: Vec<&'static str>,
     /// What was put right (the daemon), and what could not be.
@@ -337,8 +386,8 @@ pub fn standing(db: &crate::state::db::Db) -> Option<Standing> {
 }
 
 fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state::db::Db, act: bool) -> Report {
-    use pieces::{Account, Pieces, Was};
-    let mut pieces = Pieces::load(db);
+    use pieces::Pieces;
+    let pieces = Pieces::load(db);
     let mut report = Report { account: pieces.account.clone(), ..Report::default() };
     let Some(secret) = token::stored(host.as_ref(), loaded) else {
         if pieces != Pieces::default() {
@@ -349,20 +398,36 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
         return report;
     };
     let api = Api::new(host, secret.clone());
+    let buckets = r2::Buckets::load(db) != r2::Buckets::default() || loaded.config.backup.offsite.r2_guard.enabled;
     // the daily look tries the token as well, where moi has something there: a permission that was
     // taken away is said before it is needed
-    if !act || !pieces.account.is_empty() {
+    if !act || !pieces.account.is_empty() || buckets {
         match token::try_it(host, &api, &secret, loaded.config.cloudflare.domain.as_deref()) {
             Ok(trial) => (report.token_lacks, report.token_lacks_later) = (trial.lacks, trial.later),
             Err(e) => report.problems.push(format!("the API token cannot be tried: {e}")),
         }
         report.problems.extend(report.token_lacks.iter().map(|p| format!("the API token lacks {p}")));
     }
-    if pieces.account.is_empty() {
-        return report;
+    if !pieces.account.is_empty() {
+        tunnel_pieces(host, loaded, db, &api, pieces, act, &mut report);
     }
+    r2::status(host, &loaded.config, db, &api, &secret, &mut report);
+    report
+}
+
+/// The tunnel, its connector here, and for every name its sign-in, rule and record.
+fn tunnel_pieces(
+    host: &Arc<dyn Host>,
+    loaded: &crate::config::Loaded,
+    db: &crate::state::db::Db,
+    api: &Api,
+    mut pieces: pieces::Pieces,
+    act: bool,
+    report: &mut Report,
+) {
+    use pieces::{Account, Was};
     let server = loaded.config.server.name.clone();
-    let account = Account { api: &api, id: &pieces.account.clone(), server: &server };
+    let account = Account { api, id: &pieces.account.clone(), server: &server };
     let metrics = &loaded.config.cloudflare.metrics;
     let note = |report: &mut Report, kind: &'static str, name: String, was: Result<Was, String>| {
         let (ok, state) = match was {
@@ -382,9 +447,9 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
     };
     let tunnel_name = pieces::tunnel_name(&server);
     let tunnel = account.ensure_tunnel(&mut pieces, act);
-    note(&mut report, "tunnel", tunnel_name, tunnel);
+    note(report, "tunnel", tunnel_name, tunnel);
     pieces.save(db);
-    let Some(id) = pieces.tunnel.clone() else { return report };
+    let Some(id) = pieces.tunnel.clone() else { return };
 
     // its connector on this machine: the pinned program, the secret, the service, connected
     let connector = api
@@ -402,24 +467,19 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
                 (false, false) => Ok(Was::Wrong(todo.join("; "))),
             }
         });
-    note(&mut report, "connector", format!("{} (cloudflared {})", tunnel::SERVICE, tunnel::PROGRAM.version), connector);
+    note(report, "connector", format!("{} (cloudflared {})", tunnel::SERVICE, tunnel::PROGRAM.version), connector);
 
     let with_access = pieces.routes.iter().any(|r| !r.app_kind.is_empty());
     let mut pin = String::new();
     if with_access {
         let policy = account.ensure_only_me(&mut pieces, act);
-        note(
-            &mut report,
-            "policy",
-            format!("{} ({})", pieces::ONLY_ME, pieces.email.clone().unwrap_or_default()),
-            policy,
-        );
+        note(report, "policy", format!("{} ({})", pieces::ONLY_ME, pieces.email.clone().unwrap_or_default()), policy);
         match account.ensure_otp(&mut pieces, act) {
             Ok((id, was)) => {
                 pin = id;
-                note(&mut report, "sign-in", "one-time PIN".to_string(), Ok(was));
+                note(report, "sign-in", "one-time PIN".to_string(), Ok(was));
             }
-            Err(why) => note(&mut report, "sign-in", "one-time PIN".to_string(), Err(why)),
+            Err(why) => note(report, "sign-in", "one-time PIN".to_string(), Err(why)),
         }
     }
     let only_me = pieces.only_me.clone().unwrap_or_default();
@@ -428,23 +488,56 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
         if !route.app_kind.is_empty() {
             let kind = route.app_kind.clone();
             let app = account.ensure_app(&name, &kind, &mut route.app, &only_me, &pin, act);
-            note(&mut report, "application", pieces::app_name(&name), app);
+            note(report, "application", pieces::app_name(&name), app);
         }
-        let rule = account
-            .put_rule(host.as_ref(), &id, &name, &route.service, act)
-            .map(|missing| if missing { Was::Missing } else { Was::Right });
-        note(&mut report, "rule", format!("{name} → {}", route.service), rule);
+        if !route.open.is_empty() {
+            let policy = account.ensure_public_api(&mut pieces, act);
+            if policy != Ok(Was::Right) {
+                note(report, "policy", pieces::PUBLIC_API.to_string(), policy);
+            }
+            let everybody = pieces.public_api.clone().unwrap_or_default();
+            for open in &mut route.open {
+                let app = account.ensure_open(open, &everybody, act);
+                note(report, "application", open.name.clone(), app);
+            }
+        }
+        // a name that goes to the proxy has no rule of its own: its domain's two rules carry it
+        if !route.through_proxy {
+            let rule = account
+                .put_rule(host.as_ref(), &id, &name, &route.service, act)
+                .map(|missing| if missing { Was::Missing } else { Was::Right });
+            note(report, "rule", format!("{name} → {}", route.service), rule);
+        }
         let record = account.ensure_record(&mut route, &id, act);
-        note(&mut report, "record", format!("CNAME {name}"), record);
+        note(report, "record", format!("CNAME {name}"), record);
         *pieces.route_mut(&name) = route;
     }
+    for mut wildcard in pieces.wildcards.clone().into_iter().filter(|w| !w.theirs) {
+        let name = format!("*.{}", wildcard.domain);
+        let mut route = pieces::Route {
+            hostname: name.clone(),
+            zone: wildcard.zone.clone(),
+            record: wildcard.record.clone(),
+            ..pieces::Route::default()
+        };
+        let record = account.ensure_record(&mut route, &id, act);
+        note(report, "record", format!("CNAME {name}"), record);
+        wildcard.record = route.record;
+        pieces.wildcards.retain(|w| w.domain != wildcard.domain);
+        pieces.wildcards.push(wildcard);
+    }
+    for domain in pieces.domains.clone() {
+        let rules = account
+            .put_domain(host.as_ref(), &id, &domain, act)
+            .map(|missing| if missing { Was::Missing } else { Was::Right });
+        note(report, "rule", format!("{0} and *.{0} → {1}", domain.name, domain.service), rules);
+    }
     pieces.save(db);
-    report
 }
 
 pub fn render(report: &Report) -> String {
     if report.account.is_empty() && report.problems.is_empty() {
-        return "moi has nothing at Cloudflare (`moi ssh up` makes this server's tunnel)\n".to_string();
+        return "moi has nothing at Cloudflare (`moi ssh up` makes this server's tunnel, `moi cloudflare r2` its buckets)\n".to_string();
     }
     let mut out = format!("Cloudflare account {}\n", report.account);
     for piece in &report.pieces {
@@ -460,7 +553,7 @@ pub fn render(report: &Report) -> String {
         out.push_str(&format!("  ✗ the API token lacks {lack}\n"));
     }
     for lack in &report.token_lacks_later {
-        out.push_str(&format!("  · the API token will need {lack} (the backups' bucket)\n"));
+        out.push_str(&format!("  · the API token will need {lack} (moi's buckets)\n"));
     }
     if report.token_lacks.is_empty() && !report.account.is_empty() {
         out.push_str("  ✓ the API token may do what moi needs\n");

@@ -52,7 +52,7 @@ fn hand_written() -> Vec<String> {
 fn derived(host: &Arc<FixtureHost>) -> traefik::Public {
     let config = config(host);
     let h: Arc<dyn Host> = host.clone();
-    traefik::derive(&h, &Docker::new(h.clone()), &config.checks.edge)
+    traefik::derive(&h, &Docker::new(h.clone()), &config.checks.edge, &config.routes.ending)
 }
 
 /// Set the replicas of these swarm services (the others as in the fixture).
@@ -188,7 +188,12 @@ fn exclude_paths_and_entrypoints_are_honoured() {
     let routers = traefik::routers(h.as_ref(), &docker);
     let paths = BTreeMap::from([("books.example.com".to_string(), "/healthz".to_string())]);
     let only_web = ["web".to_string()];
-    let how = traefik::Derive { entrypoints: &only_web, paths: &paths, exclude: &["notes.example.com".to_string()] };
+    let how = traefik::Derive {
+        entrypoints: &only_web,
+        paths: &paths,
+        exclude: &["notes.example.com".to_string()],
+        ending: "home",
+    };
     let public = traefik::public(&routers, &[], &[], &how);
     // on `web` only: http; the books router on web counts, its websecure twin does not
     assert!(public.urls.contains(&"http://books.example.com/healthz".to_string()), "{:?}", public.urls);

@@ -127,6 +127,50 @@ impl Expect {
         }
     }
 
+    /// What this machine is held to by the snapshot in `state`: all of it when the snapshot was taken
+    /// on this system, and [`Expect::on_another_system`] while it is still the one a rebuild
+    /// brought from another system (until the first snapshot here replaces it).
+    #[must_use]
+    pub fn for_here(host: &dyn Host, state: &StateDir) -> Self {
+        let all = Self::from_state(host, state);
+        let old = host.read_to_string(&state.snapshot().join("meta/os-release")).unwrap_or_default();
+        let system = crate::system::detect(host);
+        match system.crossing(&crate::system::release_of(&old)) {
+            Some(_) => all.on_another_system(host, state, &system),
+            None => all,
+        }
+    }
+
+    /// The same, for a machine that runs another system than the one the snapshot was taken on
+    /// (ARCHITECTURE.md § Rebuilding on another system). What the old system itself ran is
+    /// not owed here: its services, its ports and its own mounts belong to its packages, which are
+    /// listed and not installed. What is held to: the containers and swarm services, the ports that
+    /// Docker and sshd listened on, the mounts that are not the system's own, the units and timers
+    /// whose files the owner wrote (and Docker, moi, and cron and sshd under their names here), and
+    /// the cron jobs.
+    #[must_use]
+    pub fn on_another_system(mut self, host: &dyn Host, state: &StateDir, system: &crate::system::System) -> Self {
+        let (snapshot, volatile) = (state.snapshot(), state.volatile());
+        let own = |unit: &str| host.exists(&snapshot.join("files/etc/systemd/system").join(unit));
+        let here = |unit: &String| match crate::system::Service::of(unit) {
+            Some(service) => system.unit(host, service).map(str::to_string),
+            None => (own(unit) || ["docker.service", "moi.service"].contains(&unit.as_str())).then(|| unit.clone()),
+        };
+        self.units = self.units.iter().filter_map(here).collect();
+        self.timers.retain(|timer| own(timer));
+        let kept: BTreeSet<String> = lines(host, volatile.join("listening.txt"))
+            .iter()
+            .filter(|l| ["docker-proxy", "dockerd", "sshd"].iter().any(|process| l.contains(process)))
+            .filter_map(|l| port(l))
+            .collect();
+        self.ports.retain(|port| kept.contains(port));
+        self.mounts.retain(|mount| {
+            mount != "/"
+                && !["/boot", "/efi", "/snap", "/var/lib/snapd"].iter().any(|own| Path::new(mount).starts_with(own))
+        });
+        self
+    }
+
     pub fn load(host: &dyn Host, state: &StateDir) -> Option<Self> {
         serde_json::from_slice(&host.read(&Self::path(state)).ok()?).ok()
     }
@@ -196,7 +240,7 @@ pub fn last(db: &Db) -> Option<Verified> {
 /// expectations just because a snapshot ran first).
 pub fn refresh(host: &dyn Host, state: &StateDir, db: &Db) {
     if pending(db).is_none() {
-        let _ = Expect::from_state(host, state).save(host, state);
+        let _ = Expect::for_here(host, state).save(host, state);
     }
 }
 
@@ -231,10 +275,31 @@ fn tool(host: &dyn Host, program: &str, args: &[&str]) -> Option<String> {
         .map(|out| out.stdout_str().into_owned())
 }
 
+/// Which of these units systemd knows and no other unit starts: enabled only under another name, the
+/// one the bus starts it by (NetworkManager-dispatcher), so it runs when called and stops when idle.
+/// A unit that is not there, is masked, or that systemd says nothing about is not among them.
+fn started_on_demand(host: &dyn Host, units: &[String]) -> BTreeSet<String> {
+    if units.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut args = vec!["show", "-p", "Id", "-p", "LoadState", "-p", "WantedBy", "-p", "RequiredBy"];
+    args.extend(units.iter().map(String::as_str));
+    let shown = tool(host, "systemctl", &args).unwrap_or_default();
+    shown
+        .split("\n\n")
+        .filter_map(|block| {
+            let value = |key: &str| block.lines().find_map(|l| l.strip_prefix(key)).map(str::trim);
+            let nothing_starts_it = value("WantedBy=") == Some("") && value("RequiredBy=") == Some("");
+            (value("LoadState=") == Some("loaded") && nothing_starts_it).then(|| value("Id=").map(str::to_string))?
+        })
+        .filter(|id| units.contains(id))
+        .collect()
+}
+
 /// Compare the machine with the expectations and with what the configuration promises.
 pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: &Db) -> Result<Vec<Item>, Error> {
     let h = host.as_ref();
-    let expect = Expect::load(h, state).unwrap_or_else(|| Expect::from_state(h, state));
+    let expect = Expect::load(h, state).unwrap_or_else(|| Expect::for_here(h, state));
     let mut items = Vec::new();
     let docker = Docker::new(Arc::clone(host));
 
@@ -335,7 +400,15 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
     );
     if let Some(running) = &running {
         let now: BTreeSet<&str> = running.lines().filter_map(|l| l.split_whitespace().next()).collect();
-        let missing = expect.units.iter().filter(|u| !now.contains(u.as_str())).cloned().collect();
+        // a service whose unit has another name on this system (ssh and sshd, cron and crond) runs
+        // when any of its names does
+        let runs = |unit: &str| {
+            now.contains(unit)
+                || crate::system::Service::of(unit).is_some_and(|s| s.units().iter().any(|name| now.contains(name)))
+        };
+        let mut missing: Vec<String> = expect.units.iter().filter(|u| !runs(u.as_str())).cloned().collect();
+        let on_demand = started_on_demand(h, &missing);
+        missing.retain(|unit| !on_demand.contains(unit));
         items.extend(all_present(
             "services running",
             expect.units.len(),
@@ -363,9 +436,7 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
         .cron
         .iter()
         .filter(|entry| match entry.strip_prefix("crontab of ") {
-            Some(user) => {
-                !["/var/spool/cron/crontabs", "/var/spool/cron"].iter().any(|dir| h.exists(&Path::new(dir).join(user)))
-            }
+            Some(user) => !crate::snapshot::cron::CRONTABS.iter().any(|dir| h.exists(&Path::new(dir).join(user))),
             None => !h.exists(Path::new(entry)),
         })
         .cloned()
@@ -383,7 +454,26 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
         None => items.push(bad("the moi daemon is not running", "systemctl status moi; systemctl start moi")),
     }
     // ---- firewall
-    if config.firewall.manage {
+    let charge = crate::firewall::ports::in_charge(h, Some(config));
+    if charge.theirs() {
+        // a firewall of the system's own: moi's rules are not applied next to it; what moi opened
+        // in it must still be in force
+        let standing = crate::firewall::ports::look(host, config, state);
+        let closed: Vec<String> = crate::firewall::ports::ports(host, config, state, false)
+            .map(|ports| {
+                let gone = |opened: &&crate::firewall::ports::Opened| !ports.in_force(&opened.port).unwrap_or(true);
+                standing.opened.iter().filter(gone).map(|opened| opened.port.what()).collect()
+            })
+            .unwrap_or_default();
+        items.push(match &standing.problem {
+            Some(why) => bad(format!("firewall: {why}"), "moi firewall status"),
+            None if !closed.is_empty() => bad(
+                format!("firewall: {} no longer lets in what moi opened: {}", charge.name(), closed.join(", ")),
+                "moi firewall status; moi firewall open <port>",
+            ),
+            None => good(format!("firewall: {}", standing.phrase())),
+        });
+    } else if config.firewall.manage {
         for family in crate::firewall::Family::ALL {
             let now = crate::firewall::state(h, config, db, family)?;
             let name = family.name();
@@ -512,15 +602,25 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
                 ),
                 Err(e) => bad(format!("backups: restic cannot run: {e}"), "install restic"),
             });
-            let guard = &backup.offsite.r2_guard;
-            if let (true, Some(account), Some(token)) = (guard.enabled, &guard.account_id, &guard.api_token) {
-                items.push(match crate::backup::offsite::r2_usage(host, account.expose(), token.expose()) {
+            if let Some(token) = &config.cloudflare.api_token
+                && crate::cloudflare::r2::guarded(config, db)
+            {
+                let api = crate::cloudflare::Api::new(host, token.clone());
+                let seen = crate::cloudflare::r2::account(&api, config, db).and_then(|account| {
+                    crate::cloudflare::r2::look(host, &api, token, &account, &backup.offsite.r2_guard)
+                });
+                items.push(match seen {
                     Ok(_) => good("backups: R2 usage can be read"),
                     Err(why) => bad(
                         format!("backups: {why}"),
-                        "the next upload would be refused: check the Cloudflare account id and token",
+                        "the next upload would be refused: `moi cloudflare status` says what the token lacks",
                     ),
                 });
+            } else if crate::cloudflare::r2::guarded(config, db) {
+                items.push(bad(
+                    "backups: the R2 guard has no Cloudflare API token to ask with",
+                    "the next upload would be refused: `moi cloudflare r2` asks for the token",
+                ));
             }
         }
     }

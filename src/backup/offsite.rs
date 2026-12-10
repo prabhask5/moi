@@ -1,49 +1,22 @@
 //! The off-site copy: the same data into a restic repository — encrypted, deduplicated — behind the
 //! guards `offsite-backup.sh` had: at most one upload per interval, real usage of the R2 account
-//! checked first (and no upload if it cannot be read), a ceiling on the repository's size.
+//! checked first (`cloudflare::r2`, and no upload if it cannot be read), a ceiling on the repository's
+//! size.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::config::{Config, Offsite};
 use crate::daemon::zone::Zone;
 use crate::error::Error;
 use crate::host::{self, Cmd, CmdOutput, Host};
-use crate::net::Client;
 use crate::state::StateDir;
 use crate::state::db::Db;
 
 const GB: u64 = 1 << 30;
-const GRAPHQL_URL: &str = "https://api.cloudflare.com/client/v4/graphql";
-/// Operations Cloudflare bills as Class A …
-const CLASS_A: [&str; 16] = [
-    "ListBuckets",
-    "PutBucket",
-    "ListObjects",
-    "ListObjectsV2",
-    "PutObject",
-    "CopyObject",
-    "CreateMultipartUpload",
-    "UploadPart",
-    "UploadPartCopy",
-    "CompleteMultipartUpload",
-    "ListMultipartUploads",
-    "ListParts",
-    "PutBucketEncryption",
-    "PutBucketCors",
-    "PutBucketLifecycleConfiguration",
-    "LifecycleStorageTierTransition",
-];
-/// … and the ones that are free. Everything else is Class B.
-const FREE: [&str; 4] = ["DeleteObject", "DeleteObjects", "DeleteBucket", "AbortMultipartUpload"];
-/// The query of `offsite-backup.sh`, verbatim.
-const USAGE_QUERY: &str = "query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){
-     ops:r2OperationsAdaptiveGroups(limit:10000,filter:{datetime_geq:$s,datetime_leq:$e}){sum{requests} dimensions{actionType}}
-     sto:r2StorageAdaptiveGroups(limit:10000,filter:{datetime_geq:$s,datetime_leq:$e}){max{payloadSize metadataSize} dimensions{bucketName}}
-  }}}";
 pub const BUNDLE_TAG: &str = "moi-bundle";
 
 /// restic, pointed at the configured repository.
@@ -69,6 +42,24 @@ impl Restic {
         Ok(Self { host: Arc::clone(host), env })
     }
 
+    /// The repository the backups went to before moi made its own bucket, when it is still on record.
+    pub fn previous(host: &Arc<dyn Host>, offsite: &Offsite) -> Option<Self> {
+        let previous = offsite.previous.as_ref()?;
+        let mut env = vec![
+            ("RESTIC_REPOSITORY".to_string(), previous.repository.as_ref()?.expose().to_string()),
+            ("RESTIC_PASSWORD".to_string(), previous.password.as_ref()?.expose().to_string()),
+        ];
+        env.extend(previous.env.iter().map(|(key, value)| (key.clone(), value.expose().to_string())));
+        Some(Self { host: Arc::clone(host), env })
+    }
+
+    /// The same repository with more in its environment (keys that were asked for).
+    #[must_use]
+    pub fn with(mut self, env: Vec<(String, String)>) -> Self {
+        self.env.extend(env);
+        self
+    }
+
     /// With an environment given directly (pulling on a machine that has no configuration yet).
     pub fn with_env(host: &Arc<dyn Host>, env: Vec<(String, String)>) -> Self {
         Self { host: Arc::clone(host), env }
@@ -80,10 +71,45 @@ impl Restic {
         for (key, value) in &self.env {
             cmd = cmd.env(key, value);
         }
+        // restic keeps a cache below $XDG_CACHE_HOME or $HOME and stops without both. Not every
+        // systemd gives a service of root a HOME (Arch's does not): then the cache is moi's own.
+        let set = |name: &str| {
+            self.env.iter().any(|(key, _)| key == name) || self.host.env(name).is_some_and(|value| !value.is_empty())
+        };
+        if !set("RESTIC_CACHE_DIR") && !set("XDG_CACHE_HOME") && !set("HOME") {
+            cmd = cmd.env("RESTIC_CACHE_DIR", CACHE);
+        }
         if let Some(timeout) = timeout {
             cmd = cmd.timeout(timeout);
         }
         self.host.run(&cmd)
+    }
+
+    /// `restic restore <snapshot> --target <target>`. restic puts a file's extended attributes
+    /// back as the snapshot has them, SELinux's label among them: one the policy of this machine
+    /// refuses to set, and one it refuses to take away from a file that had none where it was
+    /// backed up (another system), are errors for every such file. Where SELinux is on and restic
+    /// stopped over attributes, it is run once more without the labels; the caller gives the tree
+    /// the labels of this machine's policy afterwards (`selinux::relabel`).
+    pub fn restore(&self, snapshot: &str, target: &str, timeout: Option<Duration>) -> std::io::Result<CmdOutput> {
+        let out = self.run(&["restore", snapshot, "--target", target], timeout)?;
+        if out.status == 0 || crate::selinux::mode(self.host.as_ref()).is_none() || !out.stderr_str().contains("xattr")
+        {
+            return Ok(out);
+        }
+        let again =
+            self.run(&["restore", snapshot, "--target", target, "--exclude-xattr", "security.selinux"], timeout)?;
+        // a restic from before 0.18 does not know the flag. Its errors were about attributes alone:
+        // the files are there, and their labels are the caller's to give in either case
+        let said = out.stderr_str();
+        let only_attributes = said
+            .lines()
+            .filter(|line| !line.trim().is_empty() && !line.starts_with("Fatal:"))
+            .all(|l| l.contains("xattr"));
+        if again.status != 0 && again.stderr_str().contains("unknown flag") && only_attributes {
+            return Ok(CmdOutput { status: 0, ..out });
+        }
+        Ok(again)
     }
 
     pub fn installed(&self) -> bool {
@@ -92,6 +118,9 @@ impl Restic {
             .is_ok_and(|out| out.status == 0)
     }
 }
+
+/// Where restic's cache is when the process has no home to keep it in.
+const CACHE: &str = "/var/cache/moi/restic";
 
 fn setting(db: &Db, key: &str) -> Option<String> {
     db.conn().query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).ok()
@@ -102,52 +131,6 @@ fn set(db: &Db, key: &str, value: &str) {
         "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (key, value),
     );
-}
-
-/// Real usage of the whole R2 account over the last 30 days: (Class A operations, Class B, bytes stored).
-pub fn r2_usage(host: &Arc<dyn Host>, account: &str, token: &str) -> Result<(u64, u64, u64), String> {
-    let now = host.now();
-    let since = now - Duration::from_secs(30 * 86_400);
-    let body = json!({ "query": USAGE_QUERY, "variables": { "a": account, "s": host::format_rfc3339(since), "e": host::format_rfc3339(now) } }).to_string();
-    let url = host.env("MOI_CF_GRAPHQL_URL").unwrap_or_else(|| GRAPHQL_URL.to_string());
-    let headers = [
-        ("Authorization".to_string(), format!("Bearer {token}")),
-        ("Content-Type".to_string(), "application/json".to_string()),
-    ];
-    let unreadable = || "cannot read R2 usage from Cloudflare (refusing to upload)".to_string();
-    let response = Client::new(Arc::clone(host))
-        .with_timeout(Duration::from_secs(30))
-        .send("POST", &url, &headers, Some(body.as_bytes()))
-        .map_err(|_| unreadable())?;
-    if !response.is_success() {
-        return Err(unreadable());
-    }
-    let answer: Value = serde_json::from_slice(&response.body).map_err(|_| unreadable())?;
-    let account = &answer["data"]["viewer"]["accounts"][0];
-    if !answer["errors"].is_null() || account.is_null() {
-        let errors: String = answer["errors"].to_string().chars().take(300).collect();
-        return Err(format!("R2 usage query failed (refusing to upload): {errors}"));
-    }
-    let (mut class_a, mut class_b) = (0u64, 0u64);
-    for group in account["ops"].as_array().into_iter().flatten() {
-        let action = group["dimensions"]["actionType"].as_str().unwrap_or_default();
-        let requests = group["sum"]["requests"].as_u64().unwrap_or(0);
-        if CLASS_A.contains(&action) {
-            class_a += requests;
-        } else if !FREE.contains(&action) {
-            class_b += requests;
-        }
-    }
-    // per bucket the largest size seen in the period; the account stores their sum
-    let mut buckets: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
-    for group in account["sto"].as_array().into_iter().flatten() {
-        let size =
-            group["max"]["payloadSize"].as_u64().unwrap_or(0) + group["max"]["metadataSize"].as_u64().unwrap_or(0);
-        let bucket =
-            buckets.entry(group["dimensions"]["bucketName"].as_str().unwrap_or_default().to_string()).or_insert(0);
-        *bucket = (*bucket).max(size);
-    }
-    Ok((class_a, class_b, buckets.values().sum()))
 }
 
 /// The off-site step failed; why is in the log already.
@@ -198,19 +181,16 @@ pub fn run(
     }
     // ---- 2. the free tier: real usage of the account, and no upload if it cannot be read
     let guard = &offsite.r2_guard;
-    if guard.enabled {
-        let (Some(account), Some(token)) = (&guard.account_id, &guard.api_token) else {
-            return fail(log, "the R2 guard has no account_id or api_token (refusing to upload)");
-        };
-        match r2_usage(host, account.expose(), token.expose()) {
+    if crate::cloudflare::r2::guarded(config, db) {
+        match crate::cloudflare::r2::before_upload(host, config, db) {
             Err(why) => return fail(log, &why),
-            Ok((class_a, class_b, stored)) => {
-                let (storage_gb, max_gb) = (stored / GB, guard.max_storage.bytes() / GB);
+            Ok(view) => {
+                let (storage_gb, max_gb) = (view.stored / GB, guard.max_storage.bytes() / GB);
                 log(&format!(
-                    "R2 usage, last 30 days: Class A {class_a}/{}, Class B {class_b}/{}, storage {storage_gb}/{max_gb} GB",
-                    guard.max_class_a, guard.max_class_b
+                    "R2 usage, last 30 days: Class A {}/{}, Class B {}/{}, storage {storage_gb}/{max_gb} GB",
+                    view.class_a, guard.max_class_a, view.class_b, guard.max_class_b
                 ));
-                if class_a >= guard.max_class_a || class_b >= guard.max_class_b || stored >= guard.max_storage.bytes() {
+                if !view.over().is_empty() {
                     return fail(log, "R2 usage past the safety limit, refusing to upload (check the R2 dashboard)");
                 }
             }

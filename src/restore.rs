@@ -73,6 +73,14 @@ pub struct Run<'a> {
     pub old: Option<Loaded>,
     /// The system this machine runs ([`crate::system`]).
     pub system: System,
+    /// The system the old server ran, from its snapshot.
+    pub old_system: crate::system::Release,
+    /// Whether this machine is another system than the old server's: another family, or another
+    /// major version. Then packages are listed and not installed, and `/etc` files that belong to a
+    /// package here stay as this system has them.
+    pub crossing: Option<crate::system::Crossing>,
+    /// What the data phase brought back: the only directories whose labels a later phase may set.
+    pub brought_back: Vec<PathBuf>,
     /// mode, owner, group of every captured file.
     manifest: BTreeMap<String, (u32, String, String)>,
     out: &'a mut dyn Write,
@@ -122,15 +130,22 @@ impl<'a> Run<'a> {
         } else {
             None
         };
+        let system = crate::system::detect(host.as_ref());
+        let old_system =
+            crate::system::release_of(&host.read_to_string(&snap.join("meta/os-release")).unwrap_or_default());
+        let crossing = system.crossing(&old_system);
         Ok(Self {
             host,
             options,
+            old_system,
+            crossing,
+            brought_back: Vec::new(),
             vol: state.join("volatile"),
             files: snap.join("files"),
             snap,
             etc_moi,
             old,
-            system: crate::system::detect(host.as_ref()),
+            system,
             manifest,
             out,
             warnings: 0,
@@ -261,6 +276,11 @@ impl<'a> Run<'a> {
     /// as `<name>.pre-moi` first — unless `keep_existing`, which leaves them alone. Returns how many
     /// files were written.
     pub fn restore_path(&mut self, path: &str, keep_existing: bool) -> usize {
+        self.restore_path_where(path, keep_existing, &|_| true)
+    }
+
+    /// [`Run::restore_path`] for the files `wanted` says yes to (by the path they go to).
+    pub fn restore_path_where(&mut self, path: &str, keep_existing: bool, wanted: &dyn Fn(&Path) -> bool) -> usize {
         let source = self.files.join(path.trim_start_matches('/'));
         if self.host.symlink_metadata(&source).is_err() {
             return 0;
@@ -274,9 +294,12 @@ impl<'a> Run<'a> {
                 let mut names = self.host.read_dir(&at).unwrap_or_default();
                 names.sort();
                 stack.extend(names.into_iter().rev().map(|n| at.join(n)));
-            } else {
+            } else if at.strip_prefix(&self.files).is_ok_and(|relative| wanted(&Path::new("/").join(relative))) {
                 entries.push((at, meta.kind));
             }
+        }
+        if entries.is_empty() {
+            return 0;
         }
         if self.dry() {
             self.say(&format!(
@@ -357,13 +380,43 @@ impl<'a> Run<'a> {
             self.warn(&format!("{sentence}: install it, then run `moi restore --from {phase}` again"));
             return false;
         };
-        (cell.first.is_empty() || self.install(cell.first)) && self.install(cell.packages)
+        if !cell.first.is_empty() && !self.install(cell.first) {
+            return false;
+        }
+        if let Some(repo) = cell.repo
+            && !self.act_cmd(repo.fetch())
+        {
+            self.warn(&format!("could not fetch {} into {}", repo.url, repo.file));
+            return false;
+        }
+        self.install(cell.packages)
     }
 
     /// When the snapshot in the bundle was taken.
     pub fn captured_at(&self) -> String {
         self.volatile_file("captured-at").trim().to_string()
     }
+}
+
+/// What it means that this machine runs another system than the old server did.
+fn crossing_statement(run: &Run<'_>, crossing: crate::system::Crossing) -> Vec<String> {
+    let (old, new) = (&run.old_system, &run.system);
+    let kind = match crossing {
+        crate::system::Crossing::Family => format!(
+            "another family of systems ({} here, {} there)",
+            new.family.map_or("no package manager moi knows", crate::system::Family::manager),
+            old.family.map_or("none moi knows", crate::system::Family::manager)
+        ),
+        crate::system::Crossing::Version => "another version of the system".to_string(),
+    };
+    vec![
+        String::new(),
+        format!("This machine runs {}; the old server ran {}: {kind}.", new.name, old.name),
+        "  Comes back: containers and their data, databases, users and their homes, your own units, scripts and cron jobs, moi and devbox.".to_string(),
+        "  Listed, not installed: the old server's packages. Their names and versions do not fit here; the list is in the bundle under snapshot/packages, and each phase installs the one tool it needs under its name here.".to_string(),
+        "  Stay as this system has them: files under /etc that belong to one of its packages. The old server's are in the bundle under snapshot/files/etc.".to_string(),
+        "  Kept for reading, never applied: the old machine's network configuration.".to_string(),
+    ]
 }
 
 /// Which phases a set of options selects, in order.
@@ -407,6 +460,16 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         if options.dry_run { " (DRY RUN — nothing will change)" } else { "" },
         bundle.display()
     ));
+    // another system than the old server's: said before anything is done, and asked about
+    if let Some(crossing) = run.crossing {
+        for line in crossing_statement(&run, crossing) {
+            run.say(&line);
+        }
+        if !run.dry() && !run.ask("Rebuild the old server on this other system?", true) {
+            run.say("stopped: nothing was changed");
+            return Ok(run.warnings);
+        }
+    }
     for phase in phases {
         let what = PHASES.iter().find(|(name, _)| *name == phase).map_or("", |(_, what)| what);
         run.say("");

@@ -37,12 +37,36 @@ _moi() {
 _arguments "${_arguments_options[@]}" : \
 '--network=[The Docker network the proxy and the containers with a web page share (made if it is not there)]:NAME:_default' \
 '--backup-dir=[Switch backups on, with the nightly archive in this directory]:DIR:_default' \
+'--ending=[What names on the home network end in (\`home\`, \`lan\`, \`internal\`, …); asked when left out]:WORD:_default' \
+'--domain=[Your domain at Cloudflare for public names (\`none\`\: no public names); asked when left out]:DOMAIN:_default' \
+'--kuma-user=[The user moi makes in a new Uptime Kuma \[default\: admin\]]:NAME:_default' \
+'--alerts=[How this server tells you when something is wrong\: email, phone, both or none]:HOW:(email phone both none)' \
+'*--notification=[A notification that is in Uptime Kuma already, to use as it is (may be given more than once)]:NAME:_default' \
+'--email-provider=[The mail service\: resend, brevo, smtp2go, mailjet, gmail, or other with --smtp-host]:SERVICE:(resend brevo smtp2go mailjet gmail other)' \
+'--email-key-file=[A file that holds the mail service'\''s key or password and nothing else]:FILE:_files' \
+'--email-user=[The SMTP login, where the mail service gives each account its own]:LOGIN:_default' \
+'--email-from=[The address alerts are sent from]:ADDRESS:_default' \
+'--email-to=[The address alerts are sent to]:ADDRESS:_default' \
+'--smtp-host=[Another mail server'\''s name]:HOST:_default' \
+'--smtp-port=[Another mail server'\''s port \[default\: 465\]]:PORT:_default' \
+'--ntfy-server=[Your own ntfy server, in place of https\://ntfy.sh]:URL:_default' \
+'--ntfy-token-file=[A file that holds the access token of your own ntfy server and nothing else]:FILE:_files' \
+'(--no-watchdog)--watchdog-url-file=[A file that holds the ping address of a Healthchecks.io check and nothing else\: the watchdog]:FILE:_files' \
+'--status-title=[The status page'\''s title \[default\: the server'\''s name and "status"\]]:TEXT:_default' \
+'--status-description=[The line under the status page'\''s title]:TEXT:_default' \
+'--status-footer=[The line at the bottom of the status page]:TEXT:_default' \
+'--status-name=[Give the status page this public name, open to anyone (a route of moi'\''s; \`none\`\: no public name)]:NAME:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print what was found and the configuration; write nothing]' \
 '--yes[Ask nothing\: every question takes its default, and what has none is left open]' \
 '--weekly-clean[Let the daemon clear Docker'\''s build cache, untagged images and finished task containers every week]' \
 '--login-screen[Show moi'\''s screen at login, in place of the system'\''s text]' \
+'--no-kuma[Do not install Uptime Kuma where none runs]' \
+'--default-notifications[Give moi'\''s notifications to every monitor made in Uptime Kuma from now on, also by other tools]' \
+'--no-watchdog[No watchdog]' \
+'(--no-status-page)--status-page[Make the status page without asking]' \
+'--no-status-page[No status page]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -264,6 +288,19 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (manual)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -309,6 +346,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -482,6 +523,36 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(open)
+_arguments "${_arguments_options[@]}" : \
+'--from=[Only from this network (CIDR), instead of from anywhere]:NETWORK:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':port -- The port, with its protocol when it is not TCP\: 8080, 8080/tcp, 53/udp:_default' \
+&& ret=0
+;;
+(close)
+_arguments "${_arguments_options[@]}" : \
+'--from=[The network it was opened for]:NETWORK:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':port -- The port, as it was opened:_default' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_moi__subcmd__firewall__subcmd__help_commands" \
@@ -503,6 +574,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(open)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(close)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -938,6 +1017,25 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(r2)
+_arguments "${_arguments_options[@]}" : \
+'--backup-bucket=[The name of the backups'\'' bucket (default\: moi-<server>-backup)]:NAME:_default' \
+'--context-bucket=[The name of the bucket for context shares (default\: moi-<server>-context)]:NAME:_default' \
+'--keys-from=[A file with the buckets'\'' Access Key ID on its first line and the Secret Access Key on its second]:FILE:_files' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--backup[Back up off this server to R2 (without it, asked at a terminal)]' \
+'--context[Share context through R2 (without it, asked at a terminal)]' \
+'--yes[Ask nothing\: what has no flag is a no, and a bucket moi did not make is kept]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_moi__subcmd__cloudflare__subcmd__help_commands" \
@@ -951,6 +1049,172 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:moi-cloudflare-help-command-$line[1]:"
         case $line[1] in
             (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(r2)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(route)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__route_commands" \
+"*::: :->route" \
+&& ret=0
+
+    case $state in
+    (route)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-route-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+'--name=[The name\: \`media\`, or a whole one in your domain]:NAME:_default' \
+'--port=[The port of the app'\''s page inside its container]:PORT:_default' \
+'--who=[Who may open it\: only you after a sign-in at Cloudflare, or anyone]:WHO:((me\:"Only the owner, after the sign-in of Cloudflare Access"
+anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
+'--email=[Your e-mail address, the only one the sign-in lets in (asked once)]:ADDRESS:_default' \
+'--health=[The path that says whether the app is well; \`none\` for none]:PATH:_default' \
+'--public=[Paths anyone reaches without the sign-in, with commas between; \`none\` for none]:PATHS:_default' \
+'--block=[Paths nobody reaches through this name]:PATHS:_default' \
+'--only=[The only paths this name lets through]:PATHS:_default' \
+'--keyword=[A word the answer at the health path must hold]:WORD:_default' \
+'--video=[For an app that serves video\: a public name all the same, or at home only]:VIDEO:((public\:"A public name all the same"
+home\:"No public name\: the app stays on the LAN"))' \
+'--domain=[Your domain at Cloudflare, when moi does not know it yet]:DOMAIN:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--yes[Ask nothing\: what no flag says is the default. Never answers whether something of another'\''s is replaced]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'::container -- The container; asked for when left out:_default' \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--all[Also the containers on whose ports no web page was found]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(edit)
+_arguments "${_arguments_options[@]}" : \
+'--name=[The name\: \`media\`, or a whole one in your domain]:NAME:_default' \
+'--port=[The port of the app'\''s page inside its container]:PORT:_default' \
+'--who=[Who may open it\: only you after a sign-in at Cloudflare, or anyone]:WHO:((me\:"Only the owner, after the sign-in of Cloudflare Access"
+anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
+'--email=[Your e-mail address, the only one the sign-in lets in (asked once)]:ADDRESS:_default' \
+'--health=[The path that says whether the app is well; \`none\` for none]:PATH:_default' \
+'--public=[Paths anyone reaches without the sign-in, with commas between; \`none\` for none]:PATHS:_default' \
+'--block=[Paths nobody reaches through this name]:PATHS:_default' \
+'--only=[The only paths this name lets through]:PATHS:_default' \
+'--keyword=[A word the answer at the health path must hold]:WORD:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--yes[Ask nothing\: what no flag says is the default. Never answers whether something of another'\''s is replaced]' \
+'(--off)--on[Give a container its name on the LAN (back)]' \
+'--off[Take a container'\''s name on the LAN away]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':route -- The name as `moi route list` shows it (for a name on the LAN its first part or the container do too):_default' \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':name -- The public name:_default' \
+&& ret=0
+;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':name -- The name:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__route__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-route-help-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edit)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1001,9 +1265,6 @@ _arguments "${_arguments_options[@]}" : \
 '--dotfiles=[Your dotfiles repository, cloned into the VM and applied]:GIT URL:_default' \
 '--idle=[Idle time before the VM sleeps \[default\: 15m\]]:DURATION:_default' \
 '*--no-agents=[Agents not to install (claude, codex, opencode)]:AGENTS:_default' \
-'--routing=[How the hosts are routed to the gateway \[default\: traefik-file\]]:ROUTING:((traefik-file\:"Write a Traefik dynamic configuration file"
-none\:"Route the hosts yourself"))' \
-'--traefik-file=[The Traefik dynamic configuration file to write]:PATH:_files' \
 '--traefik-network=[The Docker network Traefik is on \[default\: the bridge network found on its container\]]:NAME:_default' \
 '--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s "Devbox Updates" monitor\]]:URL:_default' \
 '--ntfy-url=[The ntfy server pushes to your phone go through \[default\: ntfy.sh\]]:URL:_default' \
@@ -1027,8 +1288,8 @@ none\:"Route the hosts yourself"))' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
-'-h[Print help (see more with '\''--help'\'')]' \
-'--help[Print help (see more with '\''--help'\'')]' \
+'-h[Print help]' \
+'--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
 && ret=0
@@ -1662,6 +1923,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (manual)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1719,6 +1984,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(open)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(close)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1847,6 +2120,46 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:moi-help-cloudflare-command-$line[1]:"
         case $line[1] in
             (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(r2)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(route)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__route_commands" \
+"*::: :->route" \
+&& ret=0
+
+    case $state in
+    (route)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-route-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edit)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2027,6 +2340,7 @@ _moi_commands() {
 'uninstall:Remove moi'\''s service and context copies, then ask whether its history and archive go too' \
 'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
+'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
 'devbox:Set up and run a devbox VM (devbox'\''s own commands, with moi'\''s firewall and records)' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
@@ -2059,6 +2373,7 @@ _moi__subcmd__clean_commands() {
 _moi__subcmd__cloudflare_commands() {
     local commands; commands=(
 'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
+'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi cloudflare commands' commands "$@"
@@ -2067,6 +2382,7 @@ _moi__subcmd__cloudflare_commands() {
 _moi__subcmd__cloudflare__subcmd__help_commands() {
     local commands; commands=(
 'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
+'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi cloudflare help commands' commands "$@"
@@ -2076,10 +2392,20 @@ _moi__subcmd__cloudflare__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'moi cloudflare help help commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__cloudflare__subcmd__help__subcmd__r2_commands] )) ||
+_moi__subcmd__cloudflare__subcmd__help__subcmd__r2_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi cloudflare help r2 commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__cloudflare__subcmd__help__subcmd__status_commands] )) ||
 _moi__subcmd__cloudflare__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi cloudflare help status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__cloudflare__subcmd__r2_commands] )) ||
+_moi__subcmd__cloudflare__subcmd__r2_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi cloudflare r2 commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__cloudflare__subcmd__status_commands] )) ||
 _moi__subcmd__cloudflare__subcmd__status_commands() {
@@ -2526,7 +2852,9 @@ _moi__subcmd__firewall_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
-'status:Show which chains moi manages and their state' \
+'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
+'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
+'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi firewall commands' commands "$@"
@@ -2535,6 +2863,11 @@ _moi__subcmd__firewall_commands() {
 _moi__subcmd__firewall__subcmd__apply_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall apply commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__firewall__subcmd__close_commands] )) ||
+_moi__subcmd__firewall__subcmd__close_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi firewall close commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__firewall__subcmd__diff_commands] )) ||
 _moi__subcmd__firewall__subcmd__diff_commands() {
@@ -2546,7 +2879,9 @@ _moi__subcmd__firewall__subcmd__help_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
-'status:Show which chains moi manages and their state' \
+'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
+'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
+'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi firewall help commands' commands "$@"
@@ -2555,6 +2890,11 @@ _moi__subcmd__firewall__subcmd__help_commands() {
 _moi__subcmd__firewall__subcmd__help__subcmd__apply_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall help apply commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__close_commands] )) ||
+_moi__subcmd__firewall__subcmd__help__subcmd__close_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi firewall help close commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__diff_commands] )) ||
 _moi__subcmd__firewall__subcmd__help__subcmd__diff_commands() {
@@ -2566,10 +2906,20 @@ _moi__subcmd__firewall__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall help help commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__open_commands] )) ||
+_moi__subcmd__firewall__subcmd__help__subcmd__open_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi firewall help open commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__status_commands] )) ||
 _moi__subcmd__firewall__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall help status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__firewall__subcmd__open_commands] )) ||
+_moi__subcmd__firewall__subcmd__open_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi firewall open commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__firewall__subcmd__status_commands] )) ||
 _moi__subcmd__firewall__subcmd__status_commands() {
@@ -2604,6 +2954,7 @@ _moi__subcmd__help_commands() {
 'uninstall:Remove moi'\''s service and context copies, then ask whether its history and archive go too' \
 'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
+'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
 'devbox:Set up and run a devbox VM (devbox'\''s own commands, with moi'\''s firewall and records)' \
 'completions:Print a shell completion script (bash, zsh, fish)' \
 'screen:How the server is, at a glance\: what \`moi\` shows without a command' \
@@ -2636,8 +2987,14 @@ _moi__subcmd__help__subcmd__clean_commands() {
 _moi__subcmd__help__subcmd__cloudflare_commands() {
     local commands; commands=(
 'status:Every piece moi has there, what is wrong with it, and what the API token lacks' \
+'r2:Make moi'\''s own R2 buckets, for the backups and for \`moi context share\`, and guard the free limits' \
     )
     _describe -t commands 'moi help cloudflare commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__cloudflare__subcmd__r2_commands] )) ||
+_moi__subcmd__help__subcmd__cloudflare__subcmd__r2_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help cloudflare r2 commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__cloudflare__subcmd__status_commands] )) ||
 _moi__subcmd__help__subcmd__cloudflare__subcmd__status_commands() {
@@ -2810,7 +3167,9 @@ _moi__subcmd__help__subcmd__firewall_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
-'status:Show which chains moi manages and their state' \
+'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
+'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
+'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
     )
     _describe -t commands 'moi help firewall commands' commands "$@"
 }
@@ -2819,10 +3178,20 @@ _moi__subcmd__help__subcmd__firewall__subcmd__apply_commands() {
     local commands; commands=()
     _describe -t commands 'moi help firewall apply commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__close_commands] )) ||
+_moi__subcmd__help__subcmd__firewall__subcmd__close_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help firewall close commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__diff_commands] )) ||
 _moi__subcmd__help__subcmd__firewall__subcmd__diff_commands() {
     local commands; commands=()
     _describe -t commands 'moi help firewall diff commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__open_commands] )) ||
+_moi__subcmd__help__subcmd__firewall__subcmd__open_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help firewall open commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__status_commands] )) ||
 _moi__subcmd__help__subcmd__firewall__subcmd__status_commands() {
@@ -2854,6 +3223,7 @@ _moi__subcmd__help__subcmd__monitors_commands() {
     local commands; commands=(
 'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
 'list:List monitors and whose each is' \
+'test:Send a test through every place moi'\''s alerts go' \
 'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
 'managed:Give a monitor you took over, or kept, back to moi' \
     )
@@ -2879,6 +3249,11 @@ _moi__subcmd__help__subcmd__monitors__subcmd__sync_commands() {
     local commands; commands=()
     _describe -t commands 'moi help monitors sync commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__help__subcmd__monitors__subcmd__test_commands] )) ||
+_moi__subcmd__help__subcmd__monitors__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help monitors test commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__help__subcmd__notes_commands] )) ||
 _moi__subcmd__help__subcmd__notes_commands() {
     local commands; commands=()
@@ -2903,6 +3278,42 @@ _moi__subcmd__help__subcmd__recovery-card_commands() {
 _moi__subcmd__help__subcmd__restore_commands() {
     local commands; commands=()
     _describe -t commands 'moi help restore commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route_commands] )) ||
+_moi__subcmd__help__subcmd__route_commands() {
+    local commands; commands=(
+'add:Give an app a public name\: the route, what it needs at Cloudflare, and its monitor' \
+'list:Every name, on the LAN and public, and why a container has none' \
+'edit:Change a name\: its name, port, protection or health path; switch a LAN name off or on' \
+'remove:Take a public name away at once\: its route, its Access applications and its monitor' \
+'test:Follow a name from outside to its container and say where it stops' \
+    )
+    _describe -t commands 'moi help route commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__add_commands] )) ||
+_moi__subcmd__help__subcmd__route__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help route add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__edit_commands] )) ||
+_moi__subcmd__help__subcmd__route__subcmd__edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help route edit commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__list_commands] )) ||
+_moi__subcmd__help__subcmd__route__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help route list commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__remove_commands] )) ||
+_moi__subcmd__help__subcmd__route__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help route remove commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__route__subcmd__test_commands] )) ||
+_moi__subcmd__help__subcmd__route__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help route test commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__screen_commands] )) ||
 _moi__subcmd__help__subcmd__screen_commands() {
@@ -3015,6 +3426,7 @@ _moi__subcmd__monitors_commands() {
     local commands; commands=(
 'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
 'list:List monitors and whose each is' \
+'test:Send a test through every place moi'\''s alerts go' \
 'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
 'managed:Give a monitor you took over, or kept, back to moi' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -3026,6 +3438,7 @@ _moi__subcmd__monitors__subcmd__help_commands() {
     local commands; commands=(
 'sync:Make moi'\''s monitors, put them right and clean them up; ask about monitors in their way' \
 'list:List monitors and whose each is' \
+'test:Send a test through every place moi'\''s alerts go' \
 'manual:Take over a monitor of moi'\''s\: moi stops changing it' \
 'managed:Give a monitor you took over, or kept, back to moi' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -3057,6 +3470,11 @@ _moi__subcmd__monitors__subcmd__help__subcmd__sync_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors help sync commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__monitors__subcmd__help__subcmd__test_commands] )) ||
+_moi__subcmd__monitors__subcmd__help__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors help test commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__monitors__subcmd__list_commands] )) ||
 _moi__subcmd__monitors__subcmd__list_commands() {
     local commands; commands=()
@@ -3076,6 +3494,11 @@ _moi__subcmd__monitors__subcmd__manual_commands() {
 _moi__subcmd__monitors__subcmd__sync_commands() {
     local commands; commands=()
     _describe -t commands 'moi monitors sync commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__monitors__subcmd__test_commands] )) ||
+_moi__subcmd__monitors__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi monitors test commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__notes_commands] )) ||
 _moi__subcmd__notes_commands() {
@@ -3101,6 +3524,85 @@ _moi__subcmd__recovery-card_commands() {
 _moi__subcmd__restore_commands() {
     local commands; commands=()
     _describe -t commands 'moi restore commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route_commands] )) ||
+_moi__subcmd__route_commands() {
+    local commands; commands=(
+'add:Give an app a public name\: the route, what it needs at Cloudflare, and its monitor' \
+'list:Every name, on the LAN and public, and why a container has none' \
+'edit:Change a name\: its name, port, protection or health path; switch a LAN name off or on' \
+'remove:Take a public name away at once\: its route, its Access applications and its monitor' \
+'test:Follow a name from outside to its container and say where it stops' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi route commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__add_commands] )) ||
+_moi__subcmd__route__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__edit_commands] )) ||
+_moi__subcmd__route__subcmd__edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route edit commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help_commands] )) ||
+_moi__subcmd__route__subcmd__help_commands() {
+    local commands; commands=(
+'add:Give an app a public name\: the route, what it needs at Cloudflare, and its monitor' \
+'list:Every name, on the LAN and public, and why a container has none' \
+'edit:Change a name\: its name, port, protection or health path; switch a LAN name off or on' \
+'remove:Take a public name away at once\: its route, its Access applications and its monitor' \
+'test:Follow a name from outside to its container and say where it stops' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi route help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__add_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route help add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__edit_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route help edit commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__list_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route help list commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__remove_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route help remove commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__help__subcmd__test_commands] )) ||
+_moi__subcmd__route__subcmd__help__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route help test commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__list_commands] )) ||
+_moi__subcmd__route__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route list commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__remove_commands] )) ||
+_moi__subcmd__route__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route remove commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__route__subcmd__test_commands] )) ||
+_moi__subcmd__route__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi route test commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__screen_commands] )) ||
 _moi__subcmd__screen_commands() {

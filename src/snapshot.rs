@@ -12,7 +12,7 @@
 //! problem, so neither rayon nor an async runtime is needed here.
 
 mod collect;
-mod cron;
+pub(crate) mod cron;
 mod devbox;
 mod docker;
 mod etc;

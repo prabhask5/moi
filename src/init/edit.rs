@@ -118,6 +118,14 @@ pub fn set(text: &str, section: &str, key: &str, value: &str) -> String {
     joined(&out)
 }
 
+/// `text` without the line of `section.key`, where it is written on one line.
+pub fn unset(text: &str, section: &str, key: &str) -> String {
+    let Some(span) = value_span(text, section, key) else { return text.to_string() };
+    let start = text[..span.start].rfind('\n').map_or(0, |at| at + 1);
+    let end = text[span.end..].find('\n').map_or(text.len(), |at| span.end + at + 1);
+    format!("{}{}", &text[..start], &text[end..])
+}
+
 /// `text` with one more entry in the list `section.key` (`item` is TOML), unless it is there already.
 /// A list over several lines gets a line of its own; comments in it stay.
 pub fn append(text: &str, section: &str, key: &str, item: &str) -> String {

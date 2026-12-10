@@ -43,6 +43,9 @@ const PROBE: &str = "the probes of what runs here";
 const RULE: &str = "the rules init writes: a stack in a container's network, a network card that hangs";
 const OWN_RULE: &str = "a rule of another kind";
 const R2: &str = "the off-site repository";
+/// The guard asks with the one Cloudflare token (ARCHITECTURE.md § Buckets).
+const GUARD_LOST: &str =
+    "not used any more, and read only so that a file that has it still loads: the command takes the line out";
 const OWN_CHECK: &str = "a check of the owner's own";
 const REACH: &str = "a probe from inside a network";
 const KEPT: &str = "asked for, tried and kept as a secret";
@@ -68,9 +71,14 @@ pub const KEYS: &[Key] = &[
     key("backup.offsite.min_interval", Default, ""),
     key("backup.offsite.pack_size", Default, ""),
     key("backup.offsite.password", Asked("r2"), R2),
+    key(
+        "backup.offsite.previous",
+        Command("moi cloudflare r2"),
+        "what the section said while it named a bucket moi did not make, kept until that bucket is decided about",
+    ),
     key("backup.offsite.prune_on", Default, ""),
-    key("backup.offsite.r2_guard.account_id", Asked("r2"), R2),
-    key("backup.offsite.r2_guard.api_token", Asked("r2"), R2),
+    key("backup.offsite.r2_guard.account_id", Command("moi cloudflare r2"), GUARD_LOST),
+    key("backup.offsite.r2_guard.api_token", Command("moi cloudflare r2"), GUARD_LOST),
     key("backup.offsite.r2_guard.enabled", Asked("r2"), R2),
     key("backup.offsite.r2_guard.max_class_a", Default, ""),
     key("backup.offsite.r2_guard.max_class_b", Default, ""),
@@ -164,7 +172,7 @@ pub const KEYS: &[Key] = &[
     key("clean.schedule", Default, ""),
     key("clean.weekly", Asked("cleanup"), "may the daemon clear Docker's leftovers every week"),
     key("cloudflare.api_token", Command("moi ssh up`, `moi devbox up"), KEPT),
-    key("cloudflare.domain", Command("moi ssh up"), "the zone of the name it is given"),
+    key("cloudflare.domain", Asked("domain"), "the domain public names are made in; `moi ssh up` sets it too"),
     key("cloudflare.metrics", Default, ""),
     key("context.claude_pointer", Default, ""),
     key("context.copies", Extra, "a copy of CONTEXT.md another user can read"),
@@ -203,21 +211,34 @@ pub const KEYS: &[Key] = &[
     key("heal[].when.failing", Found("server"), RULE),
     key("heal[].when.network_hang", Found("server"), RULE),
     key("heal[].when.path_changed", Extra, OWN_RULE),
-    key("monitors.healthchecks.expect_watchdog", Default, ""),
+    key("monitors.healthchecks.expect_watchdog", Asked("monitors"), "on with a watchdog, moi's or one that is there"),
+    key("monitors.healthchecks.ping_url", Asked("monitors"), "hidden, tried, kept as a secret; Enter: no watchdog"),
+    key(
+        "monitors.kuma.container",
+        Found("monitors"),
+        "the Kuma container, asked for its address each time; moi's own when it installed one",
+    ),
     key("monitors.kuma.containers", Default, ""),
     key("monitors.kuma.docker_host", Default, ""),
     key("monitors.kuma.enabled", Found("monitors"), "on where Uptime Kuma runs"),
     key("monitors.kuma.freshness", Default, ""),
     key("monitors.kuma.group", Default, "no group"),
-    key("monitors.kuma.notifications", Default, "as they are in Kuma, until step 8 of 1.0 asks"),
+    key(
+        "monitors.kuma.notifications",
+        Asked("monitors"),
+        "email, phone, both or ones Kuma has; not now: nobody is told",
+    ),
     key("monitors.kuma.password", Asked("monitors"), "hidden, tried, kept as a secret; `moi monitors sync` asks too"),
     key("monitors.kuma.push_base", Default, "Kuma's own address"),
-    key("monitors.kuma.url", Found("monitors"), "the Kuma container's address"),
+    key("monitors.kuma.url", Found("monitors"), "a Kuma whose address stays (a published port, another machine)"),
     key("monitors.kuma.username", Asked("monitors"), "tried with the password"),
     key("network.connect", Asked("network"), "the containers with a web page the owner said belong on it"),
     key("network.shared", Asked("network"), "proposed: the bridge network the proxy and most web pages share"),
     key("restore.etc_paths", Extra, "a file in `/etc` to put back that moi would not"),
     key("restore.restore_modified_conffiles", Default, ""),
+    key("routes.ending", Asked("domain"), "what names on the home network end in"),
+    key("routes.npm_password", Command("moi route"), KEPT),
+    key("routes.npm_user", Command("moi route"), "the user of Nginx Proxy Manager moi logs in as"),
     key("server.name", Found("server"), "the host name"),
     key("server.timezone", Default, "the machine's own"),
     key("ssh.alias", Command("moi ssh up"), ""),

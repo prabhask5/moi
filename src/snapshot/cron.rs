@@ -8,6 +8,9 @@ use super::{Collector, Ctx, Output, Walk, run_tool, walk_files};
 
 pub(crate) struct Cron;
 
+/// Where systems keep the crontabs of users.
+pub(crate) const CRONTABS: [&str; 3] = ["/var/spool/cron/crontabs", "/var/spool/cron/tabs", "/var/spool/cron"];
+
 impl Collector for Cron {
     fn name(&self) -> &'static str {
         "cron"
@@ -16,8 +19,8 @@ impl Collector for Cron {
     fn collect(&self, cx: &Ctx) -> Result<Output, String> {
         let host = cx.host.as_ref();
         let mut out = Output::default();
-        // Debian keeps user crontabs in crontabs/, RHEL directly in /var/spool/cron
-        for dir in ["/var/spool/cron/crontabs", "/var/spool/cron"] {
+        // Debian keeps user crontabs in crontabs/, openSUSE in tabs/, the others directly in /var/spool/cron
+        for dir in crate::snapshot::cron::CRONTABS {
             for name in host.read_dir(Path::new(dir)).unwrap_or_default() {
                 let path = Path::new(dir).join(&name);
                 if let Ok(text) = host.read_to_string(&path)

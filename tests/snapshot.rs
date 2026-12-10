@@ -1045,3 +1045,30 @@ fn the_raw_files_of_a_database_are_never_captured_whatever_its_directory_is_call
     assert!(!s.has("snapshot/files/opt/yams/config/bookorbit-db"));
     assert_eq!(s.manifest_line("/opt/yams/config/bookorbit-db/mariadb_upgrade_info"), None);
 }
+
+#[test]
+fn network_manager_connections_are_kept_for_reading_without_their_passwords() {
+    let host = common::minimal_rw("snapshot-nm-secrets");
+    common::write_config(&host, "[server]\nname = \"box\"\n", None);
+    let dir = Path::new("/etc/NetworkManager/system-connections");
+    host.create_dir_all(dir, 0o700).unwrap();
+    let connection = "[connection]\nid=home\ntype=wifi\n\n[wifi]\nssid=FAKE-home-network\n\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=FAKE-wifi-passphrase\npsk-flags=0\n\n[802-1x]\npassword=FAKE-eap-password\nprivate-key-password=FAKE-key-password\n\n[vpn-secrets]\nXauth password=FAKE-vpn-secret\n\n[ipv4]\naddress1=192.0.2.10/24,192.0.2.1\nmethod=manual\n";
+    host.write(&dir.join("home.nmconnection"), connection.as_bytes(), 0o600).unwrap();
+    let as_host: Arc<dyn Host> = host.clone();
+    let mut out = Vec::new();
+    cestmoi::cli::execute(&cestmoi::cli::parse(&["snapshot", "--quiet"]).unwrap(), as_host, &mut out).unwrap();
+    let kept = host
+        .read_to_string(Path::new(
+            "/var/lib/moi/state/snapshot/files/etc/NetworkManager/system-connections/home.nmconnection",
+        ))
+        .unwrap();
+    // what a person needs to set the network up again is there
+    for line in ["ssid=FAKE-home-network", "address1=192.0.2.10/24,192.0.2.1", "key-mgmt=wpa-psk", "psk-flags=0"] {
+        assert!(kept.lines().any(|l| l == line), "{kept}");
+    }
+    // and no password, key or secret
+    for secret in ["FAKE-wifi-passphrase", "FAKE-eap-password", "FAKE-key-password", "FAKE-vpn-secret"] {
+        assert!(!kept.contains(secret), "{kept}");
+    }
+    assert!(kept.contains("psk=<masked by moi>") && kept.contains("Xauth password=<masked by moi>"), "{kept}");
+}

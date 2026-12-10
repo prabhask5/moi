@@ -187,17 +187,18 @@ fn document(entries: &BTreeMap<String, Entry>, plan: &Plan) -> Value {
         let refused = vec!["moi_refuse".to_string()];
         let probed = vec!["moi_probe".to_string()];
         let alternatives = route.alternatives();
+        let over = entry.over.then_some(super::OVER);
         // (part, the rest of the rule, priority, middlewares)
         let mut parts: Vec<(&str, String, Option<u32>, &Vec<String>)> = Vec::new();
         match &route.paths {
-            Paths::All => parts.push(("", String::new(), None, &through)),
+            Paths::All => parts.push(("", String::new(), over, &through)),
             Paths::Refuse(_) => {
-                parts.push(("", String::new(), None, &through));
+                parts.push(("", String::new(), over, &through));
                 let rule = format!(" && PathRegexp(`(?i)^/+({alternatives})(/|$)`)");
                 parts.push(("refused", rule, Some(100_000), &refused));
             }
             Paths::Only(_) => {
-                parts.push(("", String::new(), None, &refused));
+                parts.push(("", String::new(), over, &refused));
                 let rule = format!(" && PathRegexp(`^/+({alternatives})(/|$)`)");
                 parts.push(("only", rule, Some(100_000), &through));
             }
@@ -617,29 +618,11 @@ impl super::Proxy for Traefik {
     }
 
     fn put(&self, route: &Route) -> Result<Applied> {
-        route.check()?;
-        let (old, mut entries) = self.mine()?;
-        if let Some((router, _)) = self.others().iter().find(|(_, names)| names.contains(&route.host)) {
-            let by = format!("router {} ({})", router.name, router.source);
-            return Err(Error::Taken { host: route.host.clone(), by });
-        }
-        let plan = Plan::of(&self.running);
-        for (on, point) in [(route.scheme.plain(), &plan.plain), (route.scheme.tls(), &plan.tls)] {
-            if let (true, Err(why)) = (on, point) {
-                return Err(Error::Missing(why.clone()));
-            }
-        }
-        let entry = Entry { route: route.clone(), at: super::reach(&self.docker, &self.running.container, &route.to)? };
-        let probe = entry.probe();
-        entries.insert(route.host.clone(), entry);
-        let new = text(&entries, &plan)?;
-        let doors = self.doors();
-        let ask = || super::asked(&self.host, &doors, route, &probe, |status| status == PROBE_STATUS);
-        if old.as_deref() == Some(new.as_str()) {
-            let why_not = ask().err();
-            return Ok(Applied { changed: false, in_force: why_not.is_none(), why_not });
-        }
-        self.replace(old.as_deref(), Some(&new), ask)
+        self.put_with(route, false)
+    }
+
+    fn put_over(&self, route: &Route, _keep: &std::path::Path) -> Result<Applied> {
+        self.put_with(route, true)
     }
 
     fn remove(&self, host: &str) -> Result<Applied> {
@@ -653,5 +636,40 @@ impl super::Proxy for Traefik {
         let probe = gone.probe();
         let ask = || super::asked(&self.host, &doors, &gone.route, &probe, |status| status != PROBE_STATUS);
         self.replace(old.as_deref(), new.as_deref(), ask)
+    }
+}
+
+impl Traefik {
+    /// `over`: the owner said that this route answers in place of somebody else's. A route that was
+    /// put so stays so.
+    fn put_with(&self, route: &Route, over: bool) -> Result<Applied> {
+        route.check()?;
+        let (old, mut entries) = self.mine()?;
+        let over = over || entries.get(&route.host).is_some_and(|e| e.over);
+        let other = self.others().into_iter().find(|(_, names)| names.contains(&route.host));
+        if let (Some((router, _)), false) = (&other, over) {
+            let by = format!("router {} ({})", router.name, router.source);
+            return Err(Error::Taken { host: route.host.clone(), by });
+        }
+        // nobody else is on the name any more: the route needs no precedence
+        let over = over && other.is_some();
+        let plan = Plan::of(&self.running);
+        for (on, point) in [(route.scheme.plain(), &plan.plain), (route.scheme.tls(), &plan.tls)] {
+            if let (true, Err(why)) = (on, point) {
+                return Err(Error::Missing(why.clone()));
+            }
+        }
+        let at = super::reach(&self.docker, &self.running.container, &route.to)?;
+        let entry = Entry { route: route.clone(), at, over };
+        let probe = entry.probe();
+        entries.insert(route.host.clone(), entry);
+        let new = text(&entries, &plan)?;
+        let doors = self.doors();
+        let ask = || super::asked(&self.host, &doors, route, &probe, |status| status == PROBE_STATUS);
+        if old.as_deref() == Some(new.as_str()) {
+            let why_not = ask().err();
+            return Ok(Applied { changed: false, in_force: why_not.is_none(), why_not });
+        }
+        self.replace(old.as_deref(), Some(&new), ask)
     }
 }

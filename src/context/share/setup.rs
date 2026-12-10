@@ -1,5 +1,6 @@
-//! The first `moi context share` sets its bucket up: it asks for what it cannot know, tries it, and
-//! writes `[context.share]` and its secrets itself.
+//! The first `moi context share` sets its bucket up: with moi's Cloudflare token, a bucket of moi's own
+//! (`cloudflare::r2::setup`); without it, it asks for a bucket that is there, tries it, and writes
+//! `[context.share]` and its secrets itself.
 //!
 //! Spec: ARCHITECTURE.md § Context (Sharing). Nothing is written before the bucket took a file and
 //! deleted it again.
@@ -42,7 +43,21 @@ pub fn has_section(host: &dyn Host, paths: &Paths) -> bool {
 }
 
 /// Ask for the bucket and its keys, try them, and write them down. Returns the configuration with them.
-pub fn run(host: &Arc<dyn Host>, paths: &Paths, config: &Config) -> Result<Loaded, Error> {
+/// A server with moi's Cloudflare token gets a bucket of moi's own made for it
+/// ([`crate::cloudflare::r2::setup`]); without the token the owner names a bucket that is there.
+pub fn run(
+    host: &Arc<dyn Host>,
+    paths: &Paths,
+    loaded: &Loaded,
+    out: &mut dyn std::io::Write,
+) -> Result<Loaded, Error> {
+    let config = &loaded.config;
+    if crate::cloudflare::token::stored(host.as_ref(), loaded).is_some() {
+        use crate::cloudflare::r2::setup;
+        let answers = setup::Answers { backup: Some(false), context: Some(true), ..setup::Answers::default() };
+        let loaded = setup::group(host, paths, out, &answers)?;
+        return if loaded.config.context.share.enabled { Ok(loaded) } else { Err(unanswered()) };
+    }
     let place = ask_place(host.as_ref(), config)?;
     let share = ask_keys(host, &config.context.share, place)?;
     write(host.as_ref(), paths, &share)
@@ -81,9 +96,7 @@ fn known_endpoint(config: &Config) -> Option<String> {
         let address = r.expose().strip_prefix("s3:")?;
         if address.contains("://") { endpoint_from(address) } else { endpoint_from(&format!("https://{address}")) }
     });
-    repository
-        .or_else(|| offsite.r2_guard.account_id.as_ref().and_then(|id| endpoint_from(id.expose())))
-        .filter(|e| is_r2(e))
+    repository.filter(|e| is_r2(e))
 }
 
 fn ask_place(host: &dyn Host, config: &Config) -> Result<Place, Error> {

@@ -1,0 +1,3 @@
+1: lo    inet 127.0.0.1/8 scope host lo
+2: enp1s0    inet 192.0.2.10/24 brd 192.0.2.255 scope global enp1s0
+3: br-proxy    inet 172.18.0.1/16 brd 172.18.255.255 scope global br-proxy

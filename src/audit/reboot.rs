@@ -202,7 +202,20 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
         .filter(|r| !r.ends_with("DOCKER-USER -j RETURN") && !r.contains("ufw") && !r.contains(" -j DOCKER-USER"))
         .collect();
     let saved_text = view.file("/etc/iptables/rules.v4");
-    if config.firewall.manage && !custom.is_empty() {
+    let in_charge = view.lines("firewall/in-charge.txt").into_iter().next();
+    if let Some(in_charge) = in_charge {
+        // a firewall of the system's own keeps its rules itself, and moi keeps out of its way
+        s.ok(format!("firewall: {in_charge}; it keeps its own rules across a reboot"));
+        for port in view.lines("firewall/opened-by-moi.txt") {
+            s.ok(format!("opened by moi, kept by that firewall: {port}"));
+        }
+        if config.firewall.manage {
+            s.gap(format!(
+                "firewall.manage is on in moi.toml, but {} is in charge here and moi's own rules are not applied next to it: set it to false (and open what this server needs with `moi firewall open <port>`)",
+                in_charge.split([' ', ',']).next().unwrap_or_default()
+            ));
+        }
+    } else if config.firewall.manage && !custom.is_empty() {
         s.ok(format!(
             "{} custom firewall rules: chains {} are applied at boot by moi (`firewall.manage`)",
             custom.len(),
@@ -222,7 +235,9 @@ pub(super) fn section(view: &View<'_>, config: &Config) -> Section {
             s.gap(format!("{} live iptables rule(s) are not in /etc/iptables/rules.v4: lost on reboot", missing.len()));
             s.code(&missing, 30);
         }
-    } else if !custom.is_empty() && !managers.iter().any(|m| ["ufw", "nftables", "firewalld"].contains(&m.as_str())) {
+    } else if !custom.is_empty()
+        && !managers.iter().any(|m| ["ufw", "nftables", "firewalld", "iptables-services"].contains(&m.as_str()))
+    {
         let appliers: Vec<&str> = enabled_custom
             .iter()
             // loading rules, not mentioning them

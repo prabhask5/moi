@@ -375,6 +375,7 @@ fn row(owner: &str, name: &str, kind: Kind, interval: u64) -> Desired {
         url: None,
         hostname: None,
         dns_server: None,
+        web: None,
     }
 }
 

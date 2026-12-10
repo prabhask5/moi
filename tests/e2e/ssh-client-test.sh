@@ -12,7 +12,9 @@ set -euxo pipefail
 moi=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
 name=ssh.moi-e2e.test
-work=$(mktemp -d)
+# under /tmp itself: the other user of this test reads files here, and the temporary directory CI
+# hands out is its runner's alone
+work=$(mktemp -d /tmp/moi-ssh-client.XXXXXX)
 me=$(id -un)
 
 sudo apt-get update -q

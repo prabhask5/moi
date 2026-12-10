@@ -22,6 +22,8 @@ struct Server {
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
+    // the guard asks with the one Cloudflare token
+    common::with_cloudflare_token(fixture.as_ref());
     Server { host: fixture.clone(), fixture }
 }
 
@@ -274,6 +276,7 @@ fn nothing_is_written_when_the_backup_disk_is_not_mounted() {
             .with_overlay(&overlay)
             .unwrap(),
     );
+    common::with_cloudflare_token(fixture.as_ref());
     let s = Server { host: fixture.clone(), fixture };
     let pushes = s.kuma();
     let (code, out) = s.moi(&["backup"]);
@@ -318,6 +321,7 @@ fn a_failing_dump_fails_the_run_and_the_monitor_hears_the_last_error() {
             .with_overlay(&overlay)
             .unwrap(),
     );
+    common::with_cloudflare_token(fixture.as_ref());
     let s = Server { host: fixture.clone(), fixture };
     let pushes = s.kuma();
     let (code, out) = s.moi(&["backup"]);
@@ -457,6 +461,7 @@ fn drill_server(test: &str, tables: &[(&str, &str, &str)]) -> Server {
             .with_overlay(&overlay)
             .unwrap(),
     );
+    common::with_cloudflare_token(fixture.as_ref());
     Server { host: fixture.clone(), fixture }
 }
 

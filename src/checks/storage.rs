@@ -80,7 +80,12 @@ fn leading_number(raw: &str) -> Option<u64> {
 /// What one `smartctl` run gave.
 enum Read {
     TimedOut,
-    Unreadable,
+    /// smartctl could not open the device, or is not there to ask (`missing`). What it printed says
+    /// whether the device has SMART at all.
+    Unreadable {
+        report: Value,
+        missing: bool,
+    },
     /// In standby: smartctl left it alone.
     Asleep,
     Report {
@@ -100,13 +105,88 @@ fn read(host: &dyn Host, disk: &Disk, wake: bool) -> Read {
     match host.run(&Cmd::new("smartctl").args(args).timeout(SMART_TIMEOUT)) {
         Ok(out) if out.timed_out => Read::TimedOut,
         Ok(out) if !wake && out.status == ASLEEP => Read::Asleep,
+        // no smartctl: exit 127 has the "unreadable" bit set
+        Ok(out) if out.status == 127 => Read::Unreadable { report: Value::Null, missing: true },
         // smartctl's exit status is a bit mask
-        Ok(out) if out.status & 2 != 0 => Read::Unreadable,
+        Ok(out) if out.status & 2 != 0 => {
+            Read::Unreadable { report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null), missing: false }
+        }
         Ok(out) => {
             Read::Report { status: out.status, report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null) }
         }
-        // no smartctl: exit 127 has the "unreadable" bit set
-        Err(_) => Read::Unreadable,
+        Err(_) => Read::Unreadable { report: Value::Null, missing: true },
+    }
+}
+
+/// Whether the kernel shows a disk as one a hypervisor made up: virtio and Xen by their names, the
+/// others by the vendor and model they give.
+fn virtual_disk(host: &dyn Host, disk: &Disk) -> bool {
+    let name = short_name(disk);
+    let said = |file: &str| {
+        host.read_to_string(&Path::new("/sys/block").join(name).join("device").join(file)).unwrap_or_default()
+    };
+    let (vendor, model) = (said("vendor"), said("model"));
+    name.starts_with("vd")
+        || name.starts_with("xvd")
+        || ["QEMU", "VMware", "VMware,", "Msft", "VBOX", "Xen", "Google"].contains(&vendor.trim())
+        || ["QEMU", "Virtual", "VBOX", "VMware", "PersistentDisk"].iter().any(|word| model.contains(word))
+}
+
+/// Whether a disk (`sda`) hangs on USB: behind a bridge that may or may not pass SMART through.
+pub(crate) fn on_usb(host: &dyn Host, name: &str) -> bool {
+    let block = Path::new("/sys/block").join(name);
+    host.read_link(&block).is_ok_and(|target| target.to_string_lossy().contains("/usb"))
+        || host.read_to_string(&block.join("removable")).is_ok_and(|r| r.trim() == "1")
+}
+
+/// Why a device has no SMART to read, from what smartctl printed and what the kernel shows; nothing
+/// where it has, or where nothing says so. A device like that is not a problem: there is nothing to
+/// watch.
+fn without_smart(host: &dyn Host, disk: &Disk, report: &Value) -> Option<&'static str> {
+    let said: Vec<&str> = report["smartctl"]["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|message| message["string"].as_str())
+        .collect();
+    let says = |words: &str| said.iter().any(|line| line.contains(words));
+    let (is_virtual, usb) = (virtual_disk(host, disk), on_usb(host, short_name(disk)));
+    let read = ["smart_status", "ata_smart_attributes", "nvme_smart_health_information_log"]
+        .iter()
+        .any(|key| report[*key].is_object());
+    if says("Unknown USB bridge") || (usb && says("scsi error unsupported")) {
+        Some("USB bridge without pass-through")
+    } else if report["smart_support"]["available"] == false || says("lacks SMART capability") {
+        Some(if is_virtual { "virtual disk" } else { "the device has none" })
+    } else if is_virtual && !read {
+        Some("virtual disk")
+    } else {
+        None
+    }
+}
+
+/// Whether a disk's SMART can be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Support {
+    Readable,
+    /// The device has none, and how that is known: nothing is wrong, and there is nothing to check.
+    None(&'static str),
+    /// It should have and cannot be read, and why.
+    Unreadable(&'static str),
+}
+
+/// Ask once whether a disk's SMART can be read (a disk in standby is left asleep, and counts as
+/// readable). `moi init` proposes the SMART check only for the disks where it can.
+pub(crate) fn support(host: &dyn Host, disk: &Disk) -> Support {
+    match read(host, disk, false) {
+        Read::TimedOut => Support::Unreadable("smartctl timed out"),
+        Read::Asleep => Support::Readable,
+        Read::Unreadable { report, missing } => match without_smart(host, disk, &report) {
+            Some(why) => Support::None(why),
+            None if missing => Support::Unreadable("smartctl is not installed"),
+            None => Support::Unreadable("smartctl cannot read it"),
+        },
+        Read::Report { report, .. } => without_smart(host, disk, &report).map_or(Support::Readable, Support::None),
     }
 }
 
@@ -351,7 +431,14 @@ pub fn acknowledge(
                 done.push(skipped("SMART timed out"));
                 continue;
             }
-            Read::Unreadable | Read::Asleep => {
+            Read::Unreadable { report, .. } => {
+                done.push(skipped(match without_smart(host, disk, &report) {
+                    Some(_) => "no SMART",
+                    None => "SMART unreadable",
+                }));
+                continue;
+            }
+            Read::Asleep => {
                 done.push(skipped("SMART unreadable"));
                 continue;
             }
@@ -414,10 +501,15 @@ pub fn self_test(host: &dyn Host, config: &Config, kind: &str) -> (String, Strin
         let probe = Cmd::new("smartctl")
             .args(["--json", "-c", "-l", "selftest", "-d", disk.kind.as_str(), disk.device.as_str()])
             .timeout(SMART_TIMEOUT);
-        let report = host.run(&probe).ok().filter(|out| !out.timed_out && out.status & 2 == 0);
+        let answer = host.run(&probe).ok().filter(|out| !out.timed_out);
+        let opened = answer.as_ref().is_some_and(|out| out.status & 2 == 0);
         let report: Value =
-            report.map(|out| serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)).unwrap_or_default();
-        if Smart(&report).self_test_running() {
+            answer.map(|out| serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)).unwrap_or_default();
+        // a device without SMART has no self-test to start
+        if without_smart(host, &disk, &report).is_some() {
+            continue;
+        }
+        if opened && Smart(&report).self_test_running() {
             running.push(name);
             continue;
         }
@@ -484,8 +576,12 @@ impl Check for Storage {
                     bad.push_str(&format!("{name} (SMART timed out) "));
                     continue;
                 }
-                Read::Unreadable => {
-                    bad.push_str(&format!("{name} (SMART unreadable) "));
+                // a device without SMART is said to be one; one that has it and cannot be read is a problem
+                Read::Unreadable { report, .. } => {
+                    match without_smart(host, disk, &report) {
+                        Some(why) => info.push_str(&format!("{name} no SMART ({why}), ")),
+                        None => bad.push_str(&format!("{name} (SMART unreadable) ")),
+                    }
                     continue;
                 }
                 Read::Asleep => {
@@ -496,6 +592,10 @@ impl Check for Storage {
                 }
                 Read::Report { status, report } => (status, report),
             };
+            if let Some(why) = without_smart(host, disk, &report) {
+                info.push_str(&format!("{name} no SMART ({why}), "));
+                continue;
+            }
             memory.values.insert(read_key(disk), now.to_string());
             if status & 8 != 0 {
                 bad.push_str(&format!("{name} (SMART says FAILING) "));

@@ -1,0 +1,7 @@
+  ✗ DNS        media-requests.example.com cannot be looked up: media-requests.example.com does not resolve in this fixture
+  · Cloudflare not asked
+  · tunnel     not asked
+  · Access     not asked
+  · proxy      not asked
+  · container  not asked
+media-requests.example.com stops at: DNS

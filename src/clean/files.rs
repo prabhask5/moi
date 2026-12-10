@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use super::works::{Every, Job, Known, cron_every, paths_in, timer_every};
 use super::{Action, Class, Item, Survey, Use};
 use crate::backup::under;
 use crate::config::Config;
@@ -67,17 +68,6 @@ fn files_in(host: &dyn Host, dir: &str) -> Vec<String> {
         .into_iter()
         .map(|name| format!("{dir}/{name}"))
         .filter(|path| host.symlink_metadata(Path::new(path)).is_ok_and(|m| m.kind == FileKind::File))
-        .collect()
-}
-
-/// The absolute paths a text names.
-fn paths_in(text: &str) -> BTreeSet<String> {
-    text.lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .flat_map(|line| line.split(|c: char| c.is_whitespace() || "\"';|&()<>=,`".contains(c)))
-        .map(|word| word.trim_start_matches(['-', '+', '@', '!', ':']))
-        .filter(|word| word.starts_with('/') && word.len() > 1)
-        .map(|word| word.trim_end_matches('/').to_string())
         .collect()
 }
 
@@ -152,18 +142,23 @@ fn shown(host: &dyn Host, units: &[String]) -> BTreeMap<String, BTreeMap<String,
     out
 }
 
+/// How long the machine has been up, in seconds.
+fn uptime(host: &dyn Host) -> Option<i64> {
+    let uptime: f64 = host.read_to_string(Path::new("/proc/uptime")).ok()?.split_whitespace().next()?.parse().ok()?;
+    #[allow(clippy::cast_possible_truncation)]
+    Some(uptime as i64)
+}
+
 /// The moment a count of microseconds since the machine started stands for.
 fn since_boot(host: &dyn Host, micros: Option<&String>) -> Option<i64> {
     let micros: i64 = micros?.parse().ok().filter(|m| *m > 0)?;
-    let uptime: f64 = host.read_to_string(Path::new("/proc/uptime")).ok()?.split_whitespace().next()?.parse().ok()?;
-    #[allow(clippy::cast_possible_truncation)]
-    let up = uptime as i64;
-    Some(host::unix_seconds(host.now()) - up + micros / 1_000_000)
+    Some(host::unix_seconds(host.now()) - uptime(host)? + micros / 1_000_000)
 }
 
-/// When cron last ran each command, from the journal of the last month (`CMD (…)` lines).
+/// When cron ran each command, from the journal of the last ten weeks (`CMD (…)` lines): long enough
+/// to see a monthly job miss two turns.
 fn cron_runs(host: &dyn Host) -> Vec<(i64, String)> {
-    let args = ["-t", "CRON", "-t", "crond", "--since", "-32d", "-o", "short-unix", "--no-pager", "-q"];
+    let args = ["-t", "CRON", "-t", "crond", "--since", "-70d", "-o", "short-unix", "--no-pager", "-q"];
     run_tool(host, "journalctl", &args)
         .unwrap_or_default()
         .lines()
@@ -176,9 +171,17 @@ fn cron_runs(host: &dyn Host) -> Vec<(i64, String)> {
         .collect()
 }
 
-/// The entries of a crontab: the line, its schedule and its command. `with_user`: the files in `/etc`
-/// name the user between the two.
-fn cron_entries(text: &str, with_user: bool) -> Vec<(String, String, String)> {
+/// An entry of a crontab.
+struct Entry {
+    line: String,
+    schedule: String,
+    user: Option<String>,
+    command: String,
+}
+
+/// The entries of a crontab. `with_user`: the files in `/etc` name the user between the schedule and
+/// the command.
+fn cron_entries(text: &str, with_user: bool) -> Vec<Entry> {
     let mut out = Vec::new();
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
@@ -191,7 +194,12 @@ fn cron_entries(text: &str, with_user: bool) -> Vec<(String, String, String)> {
         if words.len() <= skip || (fields == 5 && words[0].contains('=')) {
             continue;
         }
-        out.push((line.to_string(), words[..fields].join(" "), words[skip..].join(" ")));
+        out.push(Entry {
+            line: line.to_string(),
+            schedule: words[..fields].join(" "),
+            user: with_user.then(|| words[fields].to_string()),
+            command: words[skip..].join(" "),
+        });
     }
     out
 }
@@ -312,9 +320,40 @@ fn placed(
             Ok((Class::Shown, "services somebody wrote", "it starts containers or virtual machines"))
         }
         _ if long_running => Ok((Class::Shown, "services somebody wrote", "")),
+        // marked here, and shown instead by `survey` where the job can still work
         _ if cron => Ok((Class::Marked, "cron jobs", "")),
         _ => Ok((Class::Marked, "timers and units", "")),
     }
+}
+
+/// A job that is nobody's is marked only when it can no longer work, and says why; one that can is
+/// shown. What moi replaces (the firewall's tools) stays marked whether it works or not.
+fn settle(class: Class, group: &str, note: &str, broken: Option<String>) -> (Class, String) {
+    match broken {
+        _ if class != Class::Marked || group == "firewall tools moi replaces" => (class, note.to_string()),
+        Some(why) => (Class::Marked, why),
+        None => (Class::Shown, note.to_string()),
+    }
+}
+
+/// What a unit needs to be there: its commands, the paths it says must exist, its user.
+fn unit_job(text: &str, all: String) -> Job {
+    let values = |section: &str, keys: &[&str]| -> Vec<String> {
+        keys.iter().flat_map(|key| unit_values(text, section, key)).map(str::to_string).collect()
+    };
+    let commands = values("Service", &["ExecStartPre", "ExecStart"])
+        .iter()
+        .map(|line| line.trim_start_matches(['-', '@', ':', '+', '!']).to_string())
+        .collect();
+    // a leading `-` says the file may be missing, a leading `!` that it must be
+    let mut paths = values("Service", &["WorkingDirectory", "EnvironmentFile"]);
+    paths.extend(values("Unit", &["ConditionPathExists", "AssertPathExists"]));
+    paths.retain(|path| path.starts_with('/'));
+    Job { commands, paths, users: values("Service", &["User"]), all }
+}
+
+fn days(seconds: i64) -> String {
+    super::count(usize::try_from(seconds / 86_400).unwrap_or(0), "day", "days")
 }
 
 /// The paths that are somebody's because something that runs, or the owner, names them.
@@ -412,6 +451,30 @@ pub(super) fn survey(
     let manage = config.firewall.manage;
     let runs = cron_runs(h);
     let last_run = |command: &str| runs.iter().filter(|(_, c)| c == command).map(|(at, _)| *at).max();
+    let known = Known::read(h, containers);
+    let now = host::unix_seconds(h.now());
+    let written = |path: &str| h.symlink_metadata(Path::new(path)).map_or(now, |m| host::unix_seconds(m.mtime));
+    // cron's lines in the journal say that a job did not run only as far back as they go
+    let journal_from = runs.iter().map(|(at, _)| *at).min();
+    let cron_late = |schedule: &str, command: &str, file: &str| -> Option<String> {
+        let every = cron_every(schedule);
+        let limit = every.limit()?;
+        let from = journal_from.filter(|from| now - from > limit && now - written(file) > limit)?;
+        match last_run(command) {
+            Some(at) if now - at <= limit => None,
+            Some(at) => Some(format!("{}last ran {} ago", every.due(), days(now - at))),
+            None => Some(format!("{}has not run in the {} the journal goes back", every.due(), days(now - from))),
+        }
+    };
+    let cron_broken = |look: &Look<'_>, schedule: &str, command: &str, user: Option<&str>, file: &str| {
+        let job = Job {
+            commands: vec![command.to_string()],
+            paths: Vec::new(),
+            users: user.map(str::to_string).into_iter().collect(),
+            all: look.does(command),
+        };
+        known.gone(&job).or_else(|| cron_late(schedule, command, file))
+    };
 
     // ---- cron
     for starter in look.starters.clone() {
@@ -427,11 +490,13 @@ pub(super) fn survey(
                 never(survey, path, "a user's own crontab");
                 continue;
             }
-            for (line, schedule, command) in cron_entries(&starter.text, false) {
+            for Entry { line, schedule, command, .. } in cron_entries(&starter.text, false) {
                 let does = look.does(&command);
                 match placed(role(&does), manage, false, true) {
                     Err(why) => never(survey, &format!("{path}: {command}"), why),
                     Ok((class, group, note)) => {
+                        let (class, note) =
+                            settle(class, group, note, cron_broken(&look, &schedule, &command, None, path));
                         let mut item = Item::new(
                             format!("cron:{path}:{command}"),
                             class,
@@ -442,7 +507,7 @@ pub(super) fn survey(
                         item.size = Some(line.len() as u64 + 1);
                         item.starts = format!("cron runs it: {schedule}");
                         item.last_ran = last_run(&command);
-                        item.note = note.to_string();
+                        item.note = note;
                         // a script another line of the same crontab starts too stays
                         let elsewhere =
                             starter.text.lines().filter(|l| l.trim() != line).collect::<Vec<_>>().join("\n");
@@ -468,6 +533,17 @@ pub(super) fn survey(
                 match placed(role(&does), manage, false, true) {
                     Err(why) => never(survey, path, why),
                     Ok((class, group, note)) => {
+                        // a file goes as one: it is marked where none of its lines can work. What
+                        // `run-parts` starts leaves no line in the journal, so no time says it is late
+                        let mut broken: Vec<Option<String>> = entries
+                            .iter()
+                            .map(|e| cron_broken(&look, &e.schedule, &e.command, e.user.as_deref(), path))
+                            .collect();
+                        if entries.is_empty() {
+                            broken.push(known.gone(&Job { all: does.clone(), ..Job::default() }));
+                        }
+                        let broken = if broken.iter().all(Option::is_some) { broken.swap_remove(0) } else { None };
+                        let (class, note) = settle(class, group, note, broken);
                         let own = vec![path.clone()];
                         let mut item = Item::new(
                             format!("cron:{path}"),
@@ -478,14 +554,14 @@ pub(super) fn survey(
                         );
                         item.size = Some(look.size(&own));
                         item.starts = match entries.first() {
-                            Some((_, schedule, _)) => format!("cron runs it: {schedule}"),
+                            Some(entry) => format!("cron runs it: {}", entry.schedule),
                             None => format!(
                                 "cron runs it: {}",
                                 path.split('/').nth(2).unwrap_or_default().trim_start_matches("cron.")
                             ),
                         };
-                        item.last_ran = entries.iter().filter_map(|(_, _, command)| last_run(command)).max();
-                        item.note = note.to_string();
+                        item.last_ran = entries.iter().filter_map(|e| last_run(&e.command)).max();
+                        item.note = note;
                         item.with = look.scripts(&starter.text, &own);
                         survey.items.push(item);
                     }
@@ -512,6 +588,21 @@ pub(super) fn survey(
         None => linked.contains(unit),
     };
     let not_started = if states.is_empty() { "no target's directory links to it" } else { "it is not enabled" };
+    let uptime = uptime(h);
+    // systemd counts from when the machine started: a unit it knows and has no time for has not run since
+    let unit_late = |every: Every, last: Option<i64>, unit: &str, file: &str| -> Option<String> {
+        let limit = every.limit()?;
+        if !states.contains_key(unit) || now - written(file) <= limit {
+            return None;
+        }
+        match (last, uptime) {
+            (Some(at), _) if now - at > limit => Some(format!("{}last ran {} ago", every.due(), days(now - at))),
+            (None, Some(up)) if up > limit => {
+                Some(format!("{}has not run since the machine started {} ago", every.due(), days(up)))
+            }
+            _ => None,
+        }
+    };
     for trigger in units.iter().filter(|u| !u.path.ends_with(".service")) {
         let unit = name(&trigger.path);
         let section = if unit.ends_with(".timer") { "Timer" } else { "Path" };
@@ -546,6 +637,20 @@ pub(super) fn survey(
         match placed(role(&look.does(&text)), manage, false, false) {
             Err(why) => never(survey, &trigger.path, why),
             Ok((class, group, note)) => {
+                let last =
+                    since_boot(h, states.get(&unit).and_then(|s| s.get("LastTriggerUSecMonotonic"))).or_else(|| {
+                        since_boot(h, states.get(&service).and_then(|s| s.get("ExecMainStartTimestampMonotonic")))
+                    });
+                let every = timer_every(&|key: &str| {
+                    unit_values(&trigger.text, section, key).into_iter().map(str::to_string).collect()
+                });
+                let broken = if started.is_none() && known.unit_gone(&service) {
+                    Some(format!("it starts {service}, which is gone"))
+                } else {
+                    let job = unit_job(started.map_or("", |s| s.text.as_str()), look.does(&text));
+                    known.gone(&job).or_else(|| unit_late(every, last, &unit, &trigger.path))
+                };
+                let (class, note) = settle(class, group, note, broken);
                 let mut item = Item::new(
                     format!("unit:{unit}"),
                     class,
@@ -571,11 +676,8 @@ pub(super) fn survey(
                 } else {
                     format!("nothing starts it: {not_started}")
                 };
-                item.last_ran = since_boot(h, states.get(&unit).and_then(|s| s.get("LastTriggerUSecMonotonic")))
-                    .or_else(|| {
-                        since_boot(h, states.get(&service).and_then(|s| s.get("ExecMainStartTimestampMonotonic")))
-                    });
-                item.note = note.to_string();
+                item.last_ran = last;
+                item.note = note;
                 item.with = look.scripts(&text, &files);
                 survey.items.push(item);
             }
@@ -603,11 +705,17 @@ pub(super) fn survey(
             Err(why) => never(survey, &service.path, why),
             Ok((class, group, note)) => {
                 let files = vec![service.path.clone()];
+                let last = since_boot(h, state.and_then(|s| s.get("ExecMainStartTimestampMonotonic")));
+                // a unit the machine's start runs is due at each start; one nothing starts has no interval
+                let every = if enabled(&unit) && last.is_some() { Every::Event } else { Every::Unknown };
+                let job = unit_job(&service.text, look.does(&service.text));
+                let broken = known.gone(&job).or_else(|| unit_late(every, last, &unit, &service.path));
+                let (class, note) = settle(class, group, note, broken);
                 let mut item = Item::new(
                     format!("unit:{unit}"),
                     class,
                     group,
-                    format!("{} {unit}", if class == Class::Shown { "service" } else { "unit" }),
+                    format!("{} {unit}", if group == "services somebody wrote" { "service" } else { "unit" }),
                     Action::Files { files: files.clone(), units: vec![unit.clone()] },
                 );
                 item.size = Some(look.size(&files));
@@ -626,9 +734,9 @@ pub(super) fn survey(
                         processor: number("CPUUsageNSec") / 1_000_000 / ran,
                     });
                 } else {
-                    item.last_ran = since_boot(h, state.and_then(|s| s.get("ExecMainStartTimestampMonotonic")));
+                    item.last_ran = last;
                 }
-                item.note = note.to_string();
+                item.note = note;
                 item.with = look.scripts(&service.text, &files);
                 survey.items.push(item);
             }
@@ -721,7 +829,6 @@ pub(super) fn survey(
     let claims = claimed(h, config, state, containers, &look);
     let mut names = accounts(h);
     names.extend(system.manager().and_then(|m| m.installed(&cx)).unwrap_or_default().into_iter().map(|p| p.name));
-    let now = host::unix_seconds(h.now());
     for root in ["/opt", "/srv", "/var/lib"] {
         let mut entries = h.read_dir(Path::new(root)).unwrap_or_default();
         entries.sort();

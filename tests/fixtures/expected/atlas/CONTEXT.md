@@ -555,7 +555,7 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 | /opt/scripts/backup.sh.bak | old copy kept by mistake |  |  | 4 |
 | /opt/scripts/disk-audit.sh | disk-audit.sh — map every running container's mounts to SSD / HDD / RAM and flag likely mistakes. Read-only: it changes nothing. Run with: sudo bash disk-audit.sh |  | docker | 87 |
 | /opt/scripts/offsite-backup.sh | offsite-backup.sh: encrypted, deduplicated copy of tonight's backup to Cloudflare R2 (restic). Called by backup.sh after the local backup:  offsite-backup.sh <tonight's backup dir> <config dir>... Sta… |  | backup/sync, docker | 109 |
-| /opt/scripts/resource-check.sh | atlas resource check -> one Uptime Kuma push monitor ("Server Resources"). Run every 5 min by cron as root. Reads the kernel directly (works even if Glances is down). Checks (sustained, so short spike… | cron (/etc/cron.d/resource-check, */5 * * * *) | docker | 95 |
+| /opt/scripts/resource-check.sh | atlas resource check -> one Uptime Kuma push monitor ("Server Resources"). Run every 5 min by cron as root. Reads the kernel directly (works even if Glances is down). Checks (sustained, so short spi… | cron (/etc/cron.d/resource-check, */5 * * * *) | docker | 95 |
 | /opt/scripts/service-check.sh | atlas service check -> one Uptime Kuma push monitor ("atlas: services"). Run every 5 min by cron as root. Storage checks live in storage-check.sh. Checks: | cron (/etc/cron.d/service-check, */5 * * * *) | docker | 230 |
 | /opt/scripts/storage-check.sh | atlas storage check -> one Uptime Kuma push monitor ("atlas: storage"). Run every 5 min by cron as root (smartctl and the kernel log need root). Checks: | cron (/etc/cron.d/storage-check, */5 * * * *) |  | 94 |
 | /opt/scripts/traefik-config-guard.py |  | traefik-config-guard.service | docker | 37 |
@@ -754,6 +754,7 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)
 
 ### Monitoring integrity
+- review nobody is told when something breaks: `moi init` asks how this server should tell you
 - review `/opt/scripts/backup.sh.bak` is a stale copy holding a token no monitor has (…pTok): delete it
 - review monitor **Server Backup** last received a malformed message (`[object Object]`): whatever feeds it sends an object, not text
 - review check **resources** reports to monitor "Server Resources", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
@@ -762,21 +763,10 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 - review check **backup** reports to monitor "Server Backup", which moi has not made in Uptime Kuma yet (`moi monitors sync` makes it)
 
 ### What a cleanup would offer
-- review 11 left over that are nobody's; removing the 6 marked would free 21.1 KB: `moi clean`
+- review 11 left over that are nobody's; removing the 3 marked would free 11.1 KB: `moi clean`
 ```
 
-Marked for removal (21.1 KB)
-  cron jobs
-    1 [x] cron job /etc/cron.d/resource-check  119 B
-          cron runs it: */5 * * * *
-          with /opt/scripts/resource-check.sh  3.8 KB
-    2 [x] cron job /etc/cron.d/storage-check  116 B
-          cron runs it: */5 * * * *
-          with /opt/scripts/storage-check.sh  4.3 KB
-  timers and units
-    3 [x] path unit traefik-config-guard.path  315 B
-          nothing starts it: no target's directory links to it
-          with /opt/scripts/traefik-config-guard.py  1.4 KB
+Marked for removal (11.1 KB)
   firewall tools moi replaces
     4 [x] cron job /etc/cron.d/service-check  116 B
           cron runs it: */5 * * * *; it loads firewall rules, which moi applies now
@@ -787,7 +777,18 @@ Marked for removal (21.1 KB)
           systemd starts it at boot; it loads firewall rules, which moi applies now
           with /usr/local/sbin/host-firewall  718 B
 
-Shown, not marked (6.7 KB)
+Shown, not marked (16.8 KB)
+  cron jobs
+    1 [ ] cron job /etc/cron.d/resource-check  119 B
+          cron runs it: */5 * * * *
+          with /opt/scripts/resource-check.sh  3.8 KB
+    2 [ ] cron job /etc/cron.d/storage-check  116 B
+          cron runs it: */5 * * * *
+          with /opt/scripts/storage-check.sh  4.3 KB
+  timers and units
+    3 [ ] path unit traefik-config-guard.path  315 B
+          nothing starts it: no target's directory links to it
+          with /opt/scripts/traefik-config-guard.py  1.4 KB
   services somebody wrote
     7 [ ] service homelab-services.service  525 B
           nothing starts it: no target's directory links to it; it starts containers or virtual machines

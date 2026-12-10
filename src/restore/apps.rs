@@ -2,7 +2,7 @@
 //! with their databases first, swarm services, Incus — and then moi itself, the firewall, the
 //! monitors and the final verification.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,12 +28,17 @@ pub(super) fn docker_engine(run: &mut Run<'_>) {
     let had_docker = !run.snapshot_file("docker/version").trim().is_empty();
     if !had_docker {
         run.info("the old server had no Docker");
+    } else if crate::system::docker_is_podman(run.host.as_ref()) {
+        run.warn(&format!("{}, then run `moi restore --from docker-engine` again", crate::system::PODMAN_DOCKER));
+        return;
     } else if !run.have("docker") {
         // what the old server used: Docker's own packages (their repository came back in the packages
         // phase), the compose package it had, or what this system calls them
         let manager = run.system.family.map_or("", crate::system::Family::manager);
         let manual = run.snapshot_lines(&format!("packages/{manager}-manual.txt"));
         let had = |name: &str| manual.iter().any(|p| p == name);
+        // on another system than the old server's its package names do not fit: this system's own
+        let had = |name: &str| run.crossing.is_none() && had(name);
         if had("docker-ce") {
             run.install(&[
                 "docker-ce",
@@ -78,7 +83,13 @@ pub(super) fn data(run: &mut Run<'_>) {
         run.warn("the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config");
         return;
     }
-    run.say("  The data comes back from the backup repository (the bundle holds none of it):");
+    let bucket = config.backup.offsite.repository.as_ref().and_then(|r| crate::cloudflare::r2::bucket_of(r.expose()));
+    match &bucket {
+        Some(bucket) => {
+            run.say(&format!("  The data comes back from the R2 bucket {bucket} (the bundle holds none of it):"))
+        }
+        None => run.say("  The data comes back from the backup repository (the bundle holds none of it):"),
+    }
     for path in &config.backup.paths {
         run.info(path);
     }
@@ -86,13 +97,43 @@ pub(super) fn data(run: &mut Run<'_>) {
         let why = config.data.fungible_reason.get(path).cloned().unwrap_or_else(|| "declared replaceable".to_string());
         run.info(&format!("not in the backup: {path} — {why}"));
     }
-    let restic = match Restic::new(run.host, &config.backup.offsite) {
+    let mut restic = match Restic::new(run.host, &config.backup.offsite) {
         Ok(restic) => restic,
         Err(e) => {
             run.warn(&format!("cannot reach the repository: {e}"));
             return;
         }
     };
+    // the bucket's keys, when the bundle's secrets do not have them: asked for, never guessed
+    let keys = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
+    let without = |name: &&str| config.backup.offsite.env.get(*name).is_none_or(|v| v.expose().is_empty());
+    if let (Some(bucket), false, true) = (&bucket, run.options.dry_run, keys.iter().any(without)) {
+        let mut env = Vec::new();
+        for (name, what) in keys.into_iter().zip(["Access Key ID", "Secret Access Key"]) {
+            let question = format!(
+                "The bucket {bucket} needs its keys, and the bundle does not have them. They are on your recovery card, or made anew: {} → Account Details → API Tokens → Manage → Create API token (Object Read & Write, only {bucket}).\n{what} (not shown as you type): ",
+                crate::cloudflare::r2::OVERVIEW
+            );
+            match crate::secret::ask(run.host.as_ref(), &question) {
+                Some(value) => env.push((name.to_string(), value)),
+                None => {
+                    run.warn(&format!("the keys of the bucket {bucket} were not typed: restore the data yourself, then go on with --from config"));
+                    return;
+                }
+            }
+        }
+        restic = restic.with(env);
+    }
+    // a snapshot from before moi's own bucket is in the repository the backups went to then
+    if let Some(id) = &run.options.snapshot
+        && let Some(previous) = Restic::previous(run.host, &config.backup.offsite)
+        && !run.options.dry_run
+        && !restic.run(&["snapshots", id, "--json"], Some(Duration::from_secs(600))).is_ok_and(|out| out.status == 0)
+        && previous.run(&["snapshots", id, "--json"], Some(Duration::from_secs(600))).is_ok_and(|out| out.status == 0)
+    {
+        run.info(&format!("snapshot {id} is in the repository this server backed up to before: it is read from there"));
+        restic = previous;
+    }
     // which snapshot: the one asked for, or the newest of the nightly ones
     let tag = config.backup.offsite.tag.clone();
     let snapshot = match &run.options.snapshot {
@@ -130,13 +171,23 @@ pub(super) fn data(run: &mut Run<'_>) {
     if run.dry() {
         run.say(&format!("    [dry-run] restic restore {snapshot} --target /"));
     } else {
-        match restic.run(&["restore", &snapshot, "--target", "/"], None) {
-            Ok(out) if out.status == 0 => run.ok("data restored"),
-            Ok(out) => run.warn(&format!(
-                "restic restore ended with status {}: {}",
-                out.status,
-                out.stderr_str().lines().last().unwrap_or_default().trim()
-            )),
+        match restic.restore(&snapshot, "/", None) {
+            Ok(out) if out.status == 0 => {
+                run.ok("data restored");
+                relabel(run, &config.backup.paths);
+            }
+            Ok(out) => {
+                let said = out.stderr_str();
+                let first: Vec<&str> = said.lines().map(str::trim).filter(|line| !line.is_empty()).take(5).collect();
+                run.warn(&format!(
+                    "restic restore ended with status {}: {}\n  {}",
+                    out.status,
+                    said.lines().last().unwrap_or_default().trim(),
+                    first.join("\n  ")
+                ));
+                // what did come back still needs the labels of this machine
+                relabel(run, &config.backup.paths);
+            }
             Err(e) => run.warn(&format!("cannot run restic: {e}")),
         }
     }
@@ -144,6 +195,70 @@ pub(super) fn data(run: &mut Run<'_>) {
     for path in &config.data.fungible {
         if !run.host.exists(Path::new(path)) {
             run.act(&["mkdir", "-p", path]);
+        }
+    }
+}
+
+/// SELinux: restic puts a file's label back as the old server had it, which is right between two
+/// machines with the same policy and nothing where the old server had no SELinux. What came back is
+/// given the labels this machine's policy has for its paths; a label the policy calls customizable
+/// (a container's volume) stays. Only what the backup brought back is touched.
+fn relabel(run: &mut Run<'_>, paths: &[String]) {
+    run.brought_back = paths.iter().map(PathBuf::from).collect();
+    if crate::selinux::mode(run.host.as_ref()).is_none() {
+        return;
+    }
+    let mut done = 0;
+    for path in paths {
+        if !run.host.exists(Path::new(path)) {
+            continue;
+        }
+        match crate::selinux::relabel(run.host.as_ref(), Path::new(path)) {
+            Ok(()) => done += 1,
+            Err(why) => run.warn(&format!("SELinux labels of {path} were not put right: {why} (restorecon -R {path})")),
+        }
+    }
+    run.ok(&format!("SELinux labels put right on {done} restored paths (restorecon; containers' own labels kept)"));
+}
+
+/// Where Docker confines containers with SELinux, a container reads a directory of the host only
+/// when it is labelled for containers. The old server's compose files say so themselves (`:z`) when
+/// it ran SELinux; coming from a system without it, they do not. The directories that the backup
+/// brought back and that a container had mounted are labelled here: they are moi's to label, since
+/// this rebuild made them. Nothing else is, and never a system directory, a home or a disk.
+fn label_volumes(run: &mut Run<'_>, containers: &[Value]) {
+    if run.dry() || crate::selinux::mode(run.host.as_ref()).is_none() {
+        return;
+    }
+    let confined = run
+        .look(&["docker", "info", "--format", "{{json .SecurityOptions}}"])
+        .and_then(|out| serde_json::from_slice::<Vec<String>>(&out.stdout).ok())
+        .is_some_and(|options| crate::selinux::docker_confines(&options));
+    if !confined {
+        return;
+    }
+    let mut made = run.brought_back.clone();
+    made.extend(run.old.iter().flat_map(|old| old.config.backup.paths.iter().map(PathBuf::from)));
+    let mut sources: Vec<String> = containers
+        .iter()
+        .flat_map(|c| c["mounts"].as_array().into_iter().flatten())
+        .filter(|m| text(&m["type"]) == "bind")
+        .map(|m| text(&m["source"]).to_string())
+        .filter(|source| made.iter().any(|made| Path::new(source).starts_with(made)))
+        .collect();
+    sources.sort();
+    sources.dedup();
+    for source in sources {
+        // data that was left out of the backup (a database's files: its dump comes back instead) is
+        // a directory Docker would make when the container starts, with the label of its parent
+        if !run.host.exists(Path::new(&source)) && run.host.create_dir_all(Path::new(&source), 0o755).is_err() {
+            continue;
+        }
+        match crate::selinux::label_volume(run.host.as_ref(), Path::new(&source), &made) {
+            Ok(true) => run.info(&format!("{source}: labelled for containers (container_file_t)")),
+            Ok(false) => {}
+            // a single file (a socket, a configuration file) or a place moi does not relabel
+            Err(why) => run.info(&format!("not labelled for containers: {why}")),
         }
     }
 }
@@ -358,6 +473,7 @@ pub(super) fn docker(run: &mut Run<'_>) {
         return;
     }
     let containers = parsed(run, "docker/containers.json");
+    label_volumes(run, &containers);
     let existing_networks: Vec<String> =
         docker.networks().unwrap_or_default().iter().map(|n| text(&n["Name"]).to_string()).collect();
     let network_spec = |n: &Value| {
@@ -898,8 +1014,38 @@ pub(super) fn firewall(run: &mut Run<'_>) {
         run.warn("moi's configuration is not in place (run the moi phase first): the firewall was not touched");
         return;
     };
+    // a firewall of this system's own that runs is in charge here: moi's rules file is not applied
+    // next to it, and no port is opened that nobody asked for
+    let charge = crate::firewall::ports::in_charge(run.host.as_ref(), Some(&loaded.config));
+    if charge.theirs() {
+        run.info(&format!(
+            "{} runs on this machine and is in charge of its firewall: moi applies no rules of its own here, and closes nothing",
+            charge.name()
+        ));
+        if loaded.config.firewall.manage {
+            let text = run.host.read_to_string(Path::new(&loaded.config.firewall.rules_v4)).unwrap_or_default();
+            let mut let_in: Vec<String> = Vec::new();
+            for line in text.lines().filter(|l| l.starts_with("-A INPUT ") && l.trim_end().ends_with("-j ACCEPT")) {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                let after = |flag: &str| words.iter().position(|w| *w == flag).and_then(|i| words.get(i + 1)).copied();
+                if let (Some(port), Some(proto)) = (after("--dport"), after("-p")) {
+                    let from = after("-s").map(|net| format!(" --from {net}")).unwrap_or_default();
+                    let_in.push(format!("{port}/{proto}{from}"));
+                }
+            }
+            let_in.dedup();
+            if !let_in.is_empty() {
+                run.warn(&format!(
+                    "the old server's rules let these ports in, and {} decides here: open the ones this server still needs with `moi firewall open <port>` ({}). Then set firewall.manage = false in moi.toml",
+                    charge.name(),
+                    let_in.join(", ")
+                ));
+            }
+        }
+        return;
+    }
     if !loaded.config.firewall.manage {
-        run.info("the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (ufw, nftables, iptables-persistent) by hand after checking the interface names");
+        run.info("the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (firewalld, ufw, nftables, iptables-persistent) by hand after checking the interface names");
         return;
     }
     run.info(&format!("managed chains: {}", loaded.config.firewall.chains.join(", ")));
@@ -991,7 +1137,12 @@ pub(super) fn verify(run: &mut Run<'_>) {
     let Ok(db) = state.open_db(run.host.as_ref()) else { return };
     // held to what ran on the old server, not to what happens to run here now
     let bundle = StateDir::new(run.snap.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default());
-    let _ = super::verify::Expect::from_state(run.host.as_ref(), &bundle).save(run.host.as_ref(), &state);
+    let mut expect = super::verify::Expect::from_state(run.host.as_ref(), &bundle);
+    if run.crossing.is_some() {
+        expect = expect.on_another_system(run.host.as_ref(), &bundle, &run.system);
+        run.info("held to on this other system: containers, the ports Docker and sshd listened on, your own units, timers and cron jobs; the old system's own services are not owed here");
+    }
+    let _ = expect.save(run.host.as_ref(), &state);
     match super::verify::verify(run.host, &config, &state, &db) {
         Ok(items) => {
             for line in super::verify::render(&items).lines() {

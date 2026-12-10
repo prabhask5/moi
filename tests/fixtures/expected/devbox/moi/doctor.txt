@@ -6,8 +6,8 @@
   ✓ It does not start with the host — boot.autostart = false
   ✓ There is room on disk for its memory — size.state = 6GiB for 5GiB of memory
   ✓ Its snapshots — 0 (0.0 GiB), none scheduled
-  ✓ The firewall lets in the gateway's SSH port, and Traefik to the gateway — moi: allow tcp 2222 from anywhere, tcp 172.18.0.1:8080 from 172.18.0.0/16 in /etc/moi/firewall/rules4.txt, applied with `moi firewall apply`
-  ✓ The editor's host is routed to the gateway — /etc/dokploy/traefik/dynamic/devbox.yml
+  ✓ The firewall lets in the gateway's SSH port, and Traefik to the gateway — moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt, applied with `moi firewall apply`
+  · The editor's host is routed to the gateway — routing is left to you
   ✓ code.example.com resolves — 203.0.113.7
   ✓ devbox.example.com resolves — 203.0.113.7
   ✓ The gateway is healthy, asked through the public host — ok

@@ -125,6 +125,31 @@ impl Collector for Firewall {
         if unit_is(host, "is-enabled", "netfilter-persistent") || host.exists(Path::new("/etc/iptables/rules.v4")) {
             managers.push("iptables-persistent");
         }
+        // the same on Red Hat systems and Arch: a unit that loads saved rules at boot
+        if unit_is(host, "is-enabled", "iptables") {
+            managers.push("iptables-services");
+        }
+        // a firewall of the system's own that is in charge: its zones as they are in force, and what
+        // moi opened in it (ARCHITECTURE.md § Firewalls and SELinux)
+        let state = crate::state::StateDir::new(std::path::PathBuf::from(&cx.config.state.dir));
+        let standing = crate::firewall::ports::look(&cx.host, &cx.config, &state);
+        if standing.in_charge.theirs() {
+            out.stable("firewall/in-charge.txt", format!("{}\n", standing.phrase()));
+            out.stable("firewall/opened-by-moi.txt", lines(standing.ports()));
+        }
+        if let Some(zones) = (standing.in_charge == crate::firewall::ports::Charge::Firewalld)
+            .then(|| run_tool(host, "firewall-cmd", &["--list-all-zones"]))
+            .flatten()
+        {
+            // only zones that hold something: the others are the package's empty defaults
+            let active: Vec<&str> = zones
+                .split("\n\n")
+                .filter(|zone| {
+                    zone.lines().next().is_some_and(|name| name.contains("active)") || name.contains("(default"))
+                })
+                .collect();
+            out.stable("firewall/firewalld-zones.txt", active.join("\n\n").trim_end().to_string() + "\n");
+        }
         for unit in ["fail2ban", "crowdsec", "crowdsec-firewall-bouncer"] {
             if unit_is(host, "is-active", unit) {
                 managers.push(unit);

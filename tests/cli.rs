@@ -39,6 +39,7 @@ fn help_lists_every_command() {
         "uninstall",
         "ssh",
         "cloudflare",
+        "route",
         "devbox",
     ] {
         assert!(help.contains(&format!("  {cmd} ")), "missing command `{cmd}` in --help:\n{help}");

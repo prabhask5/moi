@@ -8,6 +8,7 @@
 
 mod docker;
 mod files;
+mod works;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

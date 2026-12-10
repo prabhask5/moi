@@ -1,7 +1,8 @@
 //! A fake Cloudflare API for `FixtureHost`: an account with zones and DNS records, tunnels with their
 //! remote configuration and connectors, a Zero Trust organisation with Access applications, reusable
-//! policies and sign-in methods, and a token that has or lacks each permission. As the real API does,
-//! Access answers a token without its permission an **empty list**, and refuses its writes. Everything
+//! policies and sign-in methods, R2 with its buckets and the numbers its analytics give, and a token
+//! that has or lacks each permission. As the real API does, Access answers a token without its
+//! permission an **empty list**, and refuses its writes; R2's list of buckets does the same. Everything
 //! a test wants to assert afterwards is in its state; every request is kept in order.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
@@ -46,13 +47,44 @@ pub struct State {
     pub sign_ins: Vec<Value>,
     /// Certificate authorities: application id and public key.
     pub cas: Vec<(String, String)>,
+    /// R2 is switched on for the account. `false`: every R2 call is answered "Please enable R2".
+    pub r2: bool,
+    /// The owner switches R2 on after this many calls were refused for it.
+    pub r2_on_after: Option<u32>,
+    /// The account's buckets (`name`, `creation_date`).
+    pub buckets: Vec<Value>,
+    /// Buckets that hold objects: Cloudflare does not delete those.
+    pub not_empty: Vec<String>,
+    /// What the analytics count: operations by action, and bytes by bucket.
+    pub operations: Vec<(&'static str, u64)>,
+    pub stored: Vec<(String, u64)>,
     /// `METHOD /path?query`, in order.
     pub requests: Vec<String>,
     /// The next request that starts like this is answered with a 500, once.
     pub fail: Option<String>,
     /// Another writer: right after the next write of a tunnel's rules, these replace them, once.
     pub overwrite: Option<Value>,
+    /// How many requests that `fail` matches are answered before the one that fails.
+    pub fail_after: usize,
+    /// Whether a second application may be made on a domain that has one. Not known of the real API,
+    /// so both are played: `false` answers a conflict.
+    pub two_on_a_domain: bool,
+    /// Called after every request that is no question, with the state as it then is: what a test
+    /// wants to hold at every moment.
+    pub watch: Option<Watch>,
     next: u32,
+}
+
+/// What a test holds at every moment: called with the state after each change, and the request.
+#[derive(Clone)]
+pub struct Watch(pub Arc<Watching>);
+
+pub type Watching = dyn Fn(&State, &str) + Send + Sync;
+
+impl std::fmt::Debug for Watch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Watch")
+    }
 }
 
 impl State {
@@ -107,9 +139,18 @@ impl FakeCloudflare {
             policies: Vec::new(),
             sign_ins: vec![json!({ "id": "FAKEpin", "name": "One-time PIN", "type": "onetimepin", "config": {} })],
             cas: Vec::new(),
+            r2: true,
+            r2_on_after: None,
+            buckets: Vec::new(),
+            not_empty: Vec::new(),
+            operations: Vec::new(),
+            stored: Vec::new(),
             requests: Vec::new(),
             fail: None,
             overwrite: None,
+            fail_after: 0,
+            two_on_a_domain: false,
+            watch: None,
             next: 0,
         })))
     }
@@ -173,6 +214,19 @@ impl FakeCloudflare {
         self.state().apps.iter().find(|a| a["name"] == name).cloned()
     }
 
+    /// A bucket somebody else made, holding `bytes`.
+    pub fn add_bucket(&self, name: &str, bytes: u64) {
+        let mut state = self.state();
+        state.buckets.push(json!({ "name": name, "creation_date": "2025-01-01T00:00:00.000Z", "location": "weur" }));
+        state.stored.push((name.to_string(), bytes));
+        state.not_empty.push(name.to_string());
+    }
+
+    /// The names of the account's buckets.
+    pub fn buckets(&self) -> Vec<String> {
+        self.state().buckets.iter().map(|b| b["name"].as_str().unwrap_or_default().to_string()).collect()
+    }
+
     /// The records of a name.
     pub fn records_of(&self, name: &str) -> Vec<Value> {
         self.state().records.iter().filter(|r| r["name"] == name).cloned().collect()
@@ -195,10 +249,21 @@ impl FakeCloudflare {
             .filter(|t| !t.deleted)
             .map(|t| json!({ "id": t.id, "name": t.name, "config": t.config }))
             .collect();
-        json!({ "records": state.records, "tunnels": tunnels, "apps": state.apps, "policies": state.policies, "sign_ins": state.sign_ins })
+        json!({ "records": state.records, "tunnels": tunnels, "apps": state.apps, "policies": state.policies, "sign_ins": state.sign_ins, "buckets": state.buckets })
     }
 
     fn answer(&self, raw: &[u8]) -> Vec<u8> {
+        let answer = self.handle(raw);
+        let state = self.state();
+        if let (Some(watch), Some(last)) = (&state.watch, state.requests.last())
+            && !last.starts_with("GET ")
+        {
+            (watch.0)(&state, last);
+        }
+        answer
+    }
+
+    fn handle(&self, raw: &[u8]) -> Vec<u8> {
         let text = String::from_utf8_lossy(raw).into_owned();
         let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
         let mut first = head.lines().next().unwrap_or_default().split_whitespace();
@@ -218,8 +283,11 @@ impl FakeCloudflare {
         if !question
             && state.fail.as_ref().is_some_and(|prefix| format!("{method} {target}").starts_with(prefix.as_str()))
         {
-            state.fail = None;
-            return error(500, 1, "Internal error");
+            if state.fail_after == 0 {
+                state.fail = None;
+                return error(500, 1, "Internal error");
+            }
+            state.fail_after -= 1;
         }
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let segments: Vec<&str> = path.trim_start_matches("/client/v4/").split('/').collect();
@@ -238,17 +306,68 @@ impl FakeCloudflare {
                 if state.lacks("analytics") {
                     respond(200, &json!({ "data": null, "errors": [{ "message": "not authorized for that account" }] }))
                 } else {
+                    let ops: Vec<Value> = state
+                        .operations
+                        .iter()
+                        .map(|(action, n)| json!({ "sum": { "requests": n }, "dimensions": { "actionType": action } }))
+                        .collect();
+                    let sto: Vec<Value> = state
+                        .stored
+                        .iter()
+                        .map(|(bucket, bytes)| json!({ "max": { "payloadSize": bytes, "metadataSize": 0 }, "dimensions": { "bucketName": bucket } }))
+                        .collect();
                     respond(
                         200,
-                        &json!({ "data": { "viewer": { "accounts": [{ "ops": [], "storage": [] }] } }, "errors": null }),
+                        &json!({ "data": { "viewer": { "accounts": [{ "ops": ops, "sto": sto }] } }, "errors": null }),
                     )
                 }
             }
+
+            // ------------------------------------------------------------------------------------ R2
+            // a token without the permission: an empty list, and its writes refused
+            ("GET", ["accounts", _, "r2", "buckets"]) if state.lacks("r2") => ok(json!({ "buckets": [] })),
+            (_, ["accounts", _, "r2", ..]) if state.lacks("r2") => refused(),
+            (_, ["accounts", _, "r2", ..]) if !state.r2 => {
+                if let Some(left) = state.r2_on_after {
+                    state.r2 = left <= 1;
+                    state.r2_on_after = Some(left.saturating_sub(1));
+                }
+                error(403, 10042, "Please enable R2 through the Cloudflare Dashboard.")
+            }
+            ("GET", ["accounts", _, "r2", "buckets"]) => {
+                let after = query.split('&').find_map(|pair| pair.strip_prefix("start_after=")).unwrap_or_default();
+                let mut listed: Vec<Value> =
+                    state.buckets.iter().filter(|b| b["name"].as_str().unwrap_or_default() > after).cloned().collect();
+                listed.sort_by_key(|b| b["name"].as_str().unwrap_or_default().to_string());
+                ok(json!({ "buckets": listed }))
+            }
             ("POST", ["accounts", _, "r2", "buckets"]) => {
-                if state.lacks("r2") {
-                    refused()
+                let Some(name) = sent["name"].as_str() else { return invalid() };
+                if state.buckets.iter().any(|b| b["name"] == name) {
+                    return error(409, 10073, "The bucket you tried to create already exists, and you own it.");
+                }
+                let n = state.buckets.len();
+                let made = json!({ "name": name, "creation_date": format!("2026-12-09T10:00:{n:02}.000Z"), "location": "weur", "storage_class": "Standard" });
+                state.buckets.push(made.clone());
+                ok(made)
+            }
+            ("GET", ["accounts", _, "r2", "buckets", name]) => {
+                match state.buckets.iter().find(|b| b["name"] == *name) {
+                    Some(bucket) => ok(bucket.clone()),
+                    None => error(404, 10006, "The specified bucket does not exist."),
+                }
+            }
+            ("DELETE", ["accounts", _, "r2", "buckets", name]) => {
+                if state.not_empty.iter().any(|b| b == name) {
+                    return error(409, 10008, "The bucket you tried to delete is not empty.");
+                }
+                let before = state.buckets.len();
+                state.buckets.retain(|b| b["name"] != *name);
+                state.stored.retain(|(b, _)| b != name);
+                if state.buckets.len() == before {
+                    error(404, 10006, "The specified bucket does not exist.")
                 } else {
-                    invalid()
+                    ok(json!({}))
                 }
             }
 
@@ -393,6 +512,7 @@ impl FakeCloudflare {
                     _ => "signin-",
                 };
                 let new_id = if method == "POST" && rest.is_empty() { state.id(prefix) } else { String::new() };
+                let two = state.two_on_a_domain;
                 let list = match *kind {
                     "apps" => &mut state.apps,
                     "policies" => &mut state.policies,
@@ -410,7 +530,7 @@ impl FakeCloudflare {
                                 made["policies"].as_array().is_some_and(|p| !p.is_empty()),
                                 "an application without policies"
                             );
-                            if list.iter().any(|a| a["domain"] == made["domain"]) {
+                            if !two && list.iter().any(|a| a["domain"] == made["domain"]) {
                                 return error(400, 12130, "access.api.error.conflict: domain already in use");
                             }
                         }

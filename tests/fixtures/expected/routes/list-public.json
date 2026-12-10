@@ -1,0 +1,352 @@
+{
+  "names": [
+    {
+      "blocked": [],
+      "container": "bookorbit",
+      "health": "/api/v1/health",
+      "kind": "public",
+      "name": "books.example.com",
+      "only": [],
+      "open": [],
+      "port": 3000,
+      "who": "anyone"
+    },
+    {
+      "blocked": [],
+      "container": "(this server)",
+      "health": "/__devbox/health",
+      "kind": "public",
+      "name": "code.example.com",
+      "only": [],
+      "open": [
+        "/__devbox/health"
+      ],
+      "port": 8080,
+      "who": "only me"
+    },
+    {
+      "blocked": [
+        "/pg/"
+      ],
+      "container": "supabase-envoy",
+      "health": "/storage/v1/status",
+      "kind": "public",
+      "name": "database.example.com",
+      "only": [],
+      "open": [
+        "/auth/v1/",
+        "/rest/v1/",
+        "/graphql/v1/",
+        "/realtime/v1/",
+        "/storage/v1/",
+        "/functions/v1/",
+        "/analytics/v1/"
+      ],
+      "port": 8000,
+      "who": "only me"
+    },
+    {
+      "blocked": [],
+      "container": "dokploy.1.95aca2b6ec54770bef3e7fc04",
+      "health": "/api/trpc/settings.health",
+      "kind": "public",
+      "name": "deploy.example.com",
+      "only": [],
+      "open": [
+        "/api/trpc/settings.health"
+      ],
+      "port": 3000,
+      "who": "only me"
+    },
+    {
+      "blocked": [],
+      "container": "dozzle",
+      "health": "/healthcheck",
+      "kind": "public",
+      "name": "logs.example.com",
+      "only": [],
+      "open": [
+        "/healthcheck"
+      ],
+      "port": 8080,
+      "who": "only me"
+    },
+    {
+      "blocked": [],
+      "container": "seerr",
+      "health": "/api/v1/status",
+      "kind": "public",
+      "name": "media-requests.example.com",
+      "only": [],
+      "open": [],
+      "port": 5055,
+      "who": "anyone"
+    },
+    {
+      "blocked": [],
+      "container": "jellyfin",
+      "health": "/health",
+      "kind": "public",
+      "name": "media.example.com",
+      "only": [],
+      "open": [],
+      "port": 8096,
+      "who": "anyone"
+    },
+    {
+      "blocked": [],
+      "container": "glances",
+      "health": "/api/4/status",
+      "kind": "public",
+      "name": "metrics.example.com",
+      "only": [],
+      "open": [
+        "/api/4/status"
+      ],
+      "port": 61208,
+      "who": "only me"
+    },
+    {
+      "blocked": [],
+      "container": "outline",
+      "health": "/_health",
+      "kind": "public",
+      "name": "notes.example.com",
+      "only": [],
+      "open": [],
+      "port": 3000,
+      "who": "anyone"
+    },
+    {
+      "blocked": [],
+      "container": "uptime-kuma",
+      "health": "/api/status-page/heartbeat/main",
+      "kind": "public",
+      "name": "status.example.com",
+      "only": [
+        "/status/",
+        "/assets/",
+        "/api/status-page/",
+        "/upload/",
+        "/icon.svg"
+      ],
+      "open": [],
+      "port": 3001,
+      "who": "anyone"
+    },
+    {
+      "blocked": [],
+      "container": "adguard",
+      "health": "/login.html",
+      "kind": "home",
+      "name": "adguard.home",
+      "only": [],
+      "open": [],
+      "port": 80,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "bazarr",
+      "health": "/api/system/ping",
+      "kind": "home",
+      "name": "bazarr.home",
+      "only": [],
+      "open": [],
+      "port": 6767,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "bookorbit",
+      "health": "/api/v1/health",
+      "kind": "home",
+      "name": "bookorbit.home",
+      "only": [],
+      "open": [],
+      "port": 3000,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "dokploy.1.95aca2b6ec54770bef3e7fc04",
+      "health": "/api/trpc/settings.health",
+      "kind": "none",
+      "name": "dokploy.home",
+      "only": [],
+      "open": [],
+      "port": 3000,
+      "who": "lan",
+      "why": "dokploy.home is answered already by Dokploy's application dokploy (/etc/dokploy/traefik/dynamic/dokploy.yml)"
+    },
+    {
+      "blocked": [],
+      "container": "dozzle",
+      "health": "/healthcheck",
+      "kind": "home",
+      "name": "dozzle.home",
+      "only": [],
+      "open": [],
+      "port": 8080,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "glances",
+      "health": "",
+      "kind": "home",
+      "name": "glances.home",
+      "only": [],
+      "open": [],
+      "port": 61208,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "homepage",
+      "health": "/api/healthcheck",
+      "kind": "home",
+      "name": "homepage.home",
+      "only": [],
+      "open": [],
+      "port": 3000,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "host-logs",
+      "health": "/healthcheck",
+      "kind": "home",
+      "name": "host-logs.home",
+      "only": [],
+      "open": [],
+      "port": 8080,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "jellyfin",
+      "health": "/health",
+      "kind": "none",
+      "name": "jellyfin.home",
+      "only": [],
+      "open": [],
+      "port": 8096,
+      "who": "lan",
+      "why": "jellyfin.home is answered already by a route moi did not make (label of jellyfin)"
+    },
+    {
+      "blocked": [],
+      "container": "outline",
+      "health": "/_health",
+      "kind": "home",
+      "name": "outline.home",
+      "only": [],
+      "open": [],
+      "port": 3000,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "portainer",
+      "health": "/api/system/status",
+      "kind": "home",
+      "name": "portainer.home",
+      "only": [],
+      "open": [],
+      "port": 9000,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "prowlarr",
+      "health": "/ping",
+      "kind": "home",
+      "name": "prowlarr.home",
+      "only": [],
+      "open": [],
+      "port": 9696,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "qbittorrent",
+      "health": "/",
+      "kind": "none",
+      "name": "qbittorrent.home",
+      "only": [],
+      "open": [],
+      "who": "lan",
+      "why": "it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: `moi route edit qbittorrent.home --port <port>` says which is its own"
+    },
+    {
+      "blocked": [],
+      "container": "radarr",
+      "health": "/ping",
+      "kind": "home",
+      "name": "radarr.home",
+      "only": [],
+      "open": [],
+      "port": 7878,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "sabnzbd",
+      "health": "/api?mode=version",
+      "kind": "none",
+      "name": "sabnzbd.home",
+      "only": [],
+      "open": [],
+      "who": "lan",
+      "why": "it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: `moi route edit sabnzbd.home --port <port>` says which is its own"
+    },
+    {
+      "blocked": [],
+      "container": "seerr",
+      "health": "/api/v1/status",
+      "kind": "home",
+      "name": "seerr.home",
+      "only": [],
+      "open": [],
+      "port": 5055,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "sonarr",
+      "health": "/ping",
+      "kind": "home",
+      "name": "sonarr.home",
+      "only": [],
+      "open": [],
+      "port": 8989,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "supabase-envoy",
+      "health": "/storage/v1/status",
+      "kind": "home",
+      "name": "supabase.home",
+      "only": [],
+      "open": [],
+      "port": 8000,
+      "who": "lan"
+    },
+    {
+      "blocked": [],
+      "container": "uptime-kuma",
+      "health": "/api/entry-page",
+      "kind": "none",
+      "name": "uptime.home",
+      "only": [],
+      "open": [],
+      "port": 3001,
+      "who": "lan",
+      "why": "uptime.home is answered already by Dokploy's application uptime-kuma (/etc/dokploy/traefik/dynamic/uptime-kuma.yml)"
+    }
+  ],
+  "ok": true,
+  "stopped": null
+}

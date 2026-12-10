@@ -186,7 +186,12 @@ fn edge(routers: &[crate::traefik::Router], docker: &Docker, containers: &[Value
         return;
     };
     let entrypoints = vec!["web".to_string(), "websecure".to_string()];
-    let how = crate::traefik::Derive { entrypoints: &entrypoints, paths: &BTreeMap::new(), exclude: &[] };
+    let how = crate::traefik::Derive {
+        entrypoints: &entrypoints,
+        paths: &BTreeMap::new(),
+        exclude: &[],
+        ending: crate::config::HOME,
+    };
     let derived = crate::traefik::public(
         routers,
         &docker.containers(true).unwrap_or_default(),
@@ -325,6 +330,16 @@ fn boot(found: &Found, containers: &[Value], observed: &mut Observed) {
 /// `[firewall]`: the chains that hold rules of the owner's, managed, with the live rules as moi's
 /// rules files, rule for rule, so that the first apply changes nothing.
 fn firewall(host: &dyn Host, observed: &mut Observed) {
+    // a firewall that already runs is used where it is: moi does not take its rules over
+    let charge = crate::firewall::ports::in_charge(host, None);
+    if charge.theirs() {
+        observed.firewall = Some(vec![
+            format!("# {} runs here and is in charge of the firewall: moi leaves its rules alone", charge.name()),
+            "# and opens what it needs in it (`moi firewall status`, `moi firewall open <port>`).".to_string(),
+            "manage = false".to_string(),
+        ]);
+        return;
+    }
     const OWNED: [&str; 4] = ["INPUT", "OUTPUT", "FORWARD", "DOCKER-USER"];
     // per family and chain: the rules moi takes, and those it cannot (Docker's, in FORWARD)
     let mut taken: Vec<(&str, BTreeMap<String, Vec<String>>)> = Vec::new();

@@ -24,6 +24,10 @@ use crate::net::Client;
 /// application answers with it, and neither proxy does by itself.
 pub const PROBE_STATUS: u16 = 418;
 
+/// The precedence of a route of moi's that answers in place of somebody else's: above a rule's
+/// length, which is what Traefik gives a router that names none, and below the parts of a route.
+const OVER: u32 = 50_000;
+
 /// The start of the line that records one of moi's routes, in Traefik's file and in an entry of Nginx
 /// Proxy Manager: the mark by which moi knows its own.
 const RECORD: &str = "# moi route ";
@@ -204,6 +208,17 @@ pub trait Proxy: std::fmt::Debug {
 
     /// Take moi's route for a name away. Nothing changes when there was none.
     fn remove(&self, host: &str) -> Result<Applied>;
+
+    /// [`Proxy::put`] for a name somebody else's route answers, after the owner said that moi's shall
+    /// answer instead. Where the proxy holds one entry per name, the other entry is deleted and what it
+    /// was is written into `keep` first; where two routes can stand on one name, moi's is given the
+    /// precedence and the other is left where it is, unanswered. Never called without that yes.
+    fn put_over(&self, route: &Route, keep: &std::path::Path) -> Result<Applied>;
+}
+
+/// Where this machine reaches a proxy's HTTPS port: what a tunnel's connector on the host is sent to.
+pub fn https_door(docker: &Docker, found: &Found) -> Option<(String, u16)> {
+    published(&docker.container(&found.container).ok()?, 443)
 }
 
 /// The proxies that run here, and whether moi can write to each.
@@ -280,6 +295,10 @@ impl Route {
             return invalid(format!("{}: an empty list of paths", self.host));
         }
         for path in paths {
+            // the first page alone, which only a list of the paths let through can name
+            if path == "/" && matches!(self.paths, Paths::Only(_)) {
+                continue;
+            }
             let plain = path.bytes().all(|b| b.is_ascii_alphanumeric() || b"/-._~".contains(&b));
             let body = path.strip_prefix('/').map(|p| p.strip_suffix('/').unwrap_or(p));
             let whole =
@@ -294,7 +313,8 @@ impl Route {
     }
 
     /// The paths as alternatives of a regular expression, without their leading and trailing slash
-    /// (`pg|auth/v1|admin\.php`): both proxies match `^/+(…)(/|$)`.
+    /// (`pg|auth/v1|admin\.php`): both proxies match `^/+(…)(/|$)`. `/` itself is the empty
+    /// alternative, which that expression matches for the first page and nothing below it.
     fn alternatives(&self) -> String {
         let (Paths::Refuse(paths) | Paths::Only(paths)) = &self.paths else { return String::new() };
         paths.iter().map(|p| p.trim_matches('/').replace('.', "\\.")).collect::<Vec<_>>().join("|")
@@ -308,6 +328,9 @@ struct Entry {
     route: Route,
     /// A container's name or an address of the host; empty for a redirect.
     at: String,
+    /// The owner let it answer in place of somebody else's route for the name ([`Proxy::put_over`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    over: bool,
 }
 
 impl Entry {
@@ -346,6 +369,23 @@ fn networks(container: &Value) -> Vec<(&str, &str)> {
     networks.into_iter().flatten().map(|(name, n)| (name.as_str(), n["Gateway"].as_str().unwrap_or_default())).collect()
 }
 
+/// The network on which a proxy's container reaches the server itself, and the server's address
+/// there: the first bridge network it is on. The gateway of a bridge network is the host; that of an
+/// overlay network is not. `None` for a proxy on no bridge network (one on the host's own network
+/// reaches `127.0.0.1`).
+pub fn host_network(docker: &Docker, proxy: &Value) -> Result<Option<(String, String)>> {
+    let bridges: Vec<String> = docker
+        .networks()?
+        .iter()
+        .filter(|n| n["Driver"] == "bridge")
+        .filter_map(|n| n["Name"].as_str().map(str::to_string))
+        .collect();
+    Ok(networks(proxy)
+        .into_iter()
+        .find(|(network, gateway)| !gateway.is_empty() && bridges.iter().any(|b| b == network))
+        .map(|(network, gateway)| (network.to_string(), gateway.to_string())))
+}
+
 fn on_host_network(container: &Value) -> bool {
     container["HostConfig"]["NetworkMode"] == "host"
 }
@@ -359,17 +399,8 @@ fn reach(docker: &Docker, proxy: &Value, to: &To) -> Result<String> {
         To::Redirect(_) => Ok(String::new()),
         To::Host { .. } if on_host_network(proxy) => Ok("127.0.0.1".into()),
         To::Host { .. } => {
-            // the gateway of a bridge network is the host; that of an overlay network is not
-            let bridges: Vec<String> = docker
-                .networks()?
-                .iter()
-                .filter(|n| n["Driver"] == "bridge")
-                .filter_map(|n| n["Name"].as_str().map(str::to_string))
-                .collect();
-            networks(proxy)
-                .into_iter()
-                .find(|(network, gateway)| !gateway.is_empty() && bridges.iter().any(|b| b == network))
-                .map(|(_, gateway)| gateway.to_string())
+            host_network(docker, proxy)?
+                .map(|(_, gateway)| gateway)
                 .ok_or_else(|| {
                     Error::Unreachable(format!(
                         "{proxy_name} is on no bridge network, so it has no address for the host: connect it to one (docker network connect bridge {proxy_name})"

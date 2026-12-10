@@ -56,6 +56,7 @@ impl Server {
     /// Kuma answering.
     fn healthy(test: &str) -> Self {
         let s = server(test);
+        common::with_cloudflare_token(s.host.as_ref());
         assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
         assert_eq!(s.moi(&["firewall", "apply"]).0, 0);
         for (owner, token) in [
@@ -188,6 +189,34 @@ fn a_virtual_machine_that_is_asleep_is_not_a_missing_mount() {
     s.host.write(mountinfo, asleep.as_bytes(), 0o444).unwrap();
     let (_, out) = s.moi(&["verify"]);
     assert!(out.contains("✓ mounts: all 5\n"), "{out}");
+}
+
+#[test]
+fn a_service_that_only_the_bus_starts_is_not_missing_when_it_is_idle() {
+    let s = Server::healthy("verify-on-demand");
+    s.fixture.add_command(
+        "systemctl list-units --type=service --state=running --no-legend --no-pager --plain",
+        0,
+        "docker.service loaded active running Docker\n",
+    );
+    let show = "systemctl show -p Id -p LoadState -p WantedBy -p RequiredBy chrony.service cron.service traefik-homelab.service";
+    let answer = |cron: &str| {
+        let boot = "LoadState=loaded\nWantedBy=multi-user.target\nRequiredBy=\n";
+        format!("Id=chrony.service\n{boot}\nId=cron.service\n{cron}\nId=traefik-homelab.service\n{boot}")
+    };
+    // boot starts it: it is missing
+    s.fixture.add_command(show, 0, &answer("LoadState=loaded\nWantedBy=multi-user.target\nRequiredBy=\n"));
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✗ services running: cron.service\n"), "{out}");
+    // its package is not there: it is missing
+    s.fixture.add_command(show, 0, &answer("LoadState=not-found\nWantedBy=\nRequiredBy=\n"));
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✗ services running: cron.service\n"), "{out}");
+    // enabled under the name the bus calls it by, and nothing else starts it: idle, not missing
+    s.fixture.add_command(show, 0, &answer("LoadState=loaded\nWantedBy=\nRequiredBy=\n"));
+    let (_, out) = s.moi(&["verify"]);
+    assert!(!out.contains("services running: cron.service"), "{out}");
+    assert!(out.contains("✗ services running: chrony.service\n"), "{out}");
 }
 
 #[test]
@@ -332,4 +361,54 @@ fn a_firewall_rule_for_a_bridge_that_is_gone_is_stale() {
     let (code, out) = s.moi(&["verify"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("✗ firewall rules name bridges that exist: br-1c1c1c1c1c1c\n"), "{out}");
+}
+
+#[test]
+fn on_another_system_the_machine_is_held_to_what_came_back_and_not_to_the_old_systems_own_services() {
+    let server = server("verify-other-system");
+    assert_eq!(server.moi(&["snapshot", "--quiet"]).0, 0);
+    let state = StateDir::new("/var/lib/moi");
+    let all = Expect::from_state(server.host.as_ref(), &state);
+    let fedora = cestmoi::system::System {
+        family: Some(cestmoi::system::Family::RedHat),
+        ..cestmoi::system::detect(server.host.as_ref())
+    };
+    // this machine has sshd and crond under their names here
+    for unit in ["sshd.service", "crond.service"] {
+        server.host.create_dir_all(Path::new("/usr/lib/systemd/system"), 0o755).unwrap();
+        server.host.write(&Path::new("/usr/lib/systemd/system").join(unit), b"", 0o644).unwrap();
+    }
+    let kept = all.clone().on_another_system(server.host.as_ref(), &state, &fedora);
+    // what comes back is still owed, all of it
+    assert_eq!((&kept.containers, &kept.services, &kept.cron), (&all.containers, &all.services, &all.cron));
+    // the owner's own units stay; the old system's own are its packages', which were not installed
+    assert!(all.units.iter().any(|unit| unit == "chrony.service"), "{:?}", all.units);
+    assert!(!kept.units.iter().any(|unit| unit == "chrony.service"), "{:?}", kept.units);
+    assert!(kept.units.iter().any(|unit| unit == "traefik-homelab.service"), "{:?}", kept.units);
+    assert!(kept.units.contains(&"docker.service".to_string()));
+    // cron is `crond` here
+    assert!(all.units.contains(&"cron.service".to_string()));
+    assert!(kept.units.contains(&"crond.service".to_string()) && !kept.units.contains(&"cron.service".to_string()));
+    // the ports Docker published are owed; the old system's own are not; nor are its own mounts
+    assert!(
+        kept.ports.contains(&"tcp 80".to_string()) && kept.ports.contains(&"tcp 22".to_string()),
+        "{:?}",
+        kept.ports
+    );
+    assert!(kept.ports.iter().all(|port| all.ports.contains(port)));
+    assert!(!kept.mounts.iter().any(|mount| mount == "/" || mount.starts_with("/boot")), "{:?}", kept.mounts);
+    assert!(kept.mounts.contains(&"/mnt/storage".to_string()), "{:?}", kept.mounts);
+
+    // On the rebuilt machine the snapshot in the state directory is still the old server's until
+    // the first one is taken here: whatever makes the expectation again from it (the daemon after
+    // the reboot) holds this system to the same, and never to Ubuntu's own services.
+    assert_eq!(Expect::for_here(server.host.as_ref(), &state), all, "the system the snapshot was taken on");
+    server
+        .host
+        .write(Path::new("/etc/os-release"), b"ID=fedora\nVERSION_ID=44\nPRETTY_NAME=\"Fedora Linux 44\"\n", 0o644)
+        .unwrap();
+    let here = Expect::for_here(server.host.as_ref(), &state);
+    assert!(!here.units.iter().any(|unit| unit == "chrony.service"), "{:?}", here.units);
+    assert!(here.units.iter().any(|unit| unit == "traefik-homelab.service"), "{:?}", here.units);
+    assert!(here.timers.len() < all.timers.len(), "{:?}", here.timers);
 }

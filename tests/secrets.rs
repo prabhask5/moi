@@ -339,6 +339,8 @@ secret_access_key = \"secret:a9\"
 url = \"http://127.0.0.1:3001\"
 username = \"secret:b1\"
 password = \"secret:b2\"
+[monitors.healthchecks]
+ping_url = \"secret:b4\"
 [cloudflare]
 domain = \"example.com\"
 api_token = \"secret:b3\"
@@ -347,7 +349,7 @@ api_token = \"secret:b3\"
     let (_, out) = moi(&host, &["secret", "list"]);
     let keys: Vec<&str> =
         out.lines().filter_map(|l| l.split("used by ").nth(1)).map(|k| k.split(" —").next().unwrap()).collect();
-    assert_eq!(keys.len(), 12, "{out}");
+    assert_eq!(keys.len(), 13, "{out}");
     for key in keys {
         let howto = cestmoi::secret::howto(key).unwrap_or_else(|| panic!("{key}: no word on where to get it"));
         assert!(
