@@ -180,6 +180,96 @@ fn discovery_finds_disks_mounts_data_and_what_runs() {
     assert!(!found.http_examples.iter().any(|e| e.contains("dokploy.1.")), "swarm tasks are their service's business");
 }
 
+/// The SMART check is proposed only for the disks where SMART can be read: a virtual disk and a USB
+/// disk whose bridge passes nothing through have none, and one whose SMART fails now would be a
+/// problem from the first run on. Each is left out, and init says why.
+#[test]
+fn init_proposes_smart_only_where_it_can_be_read_and_says_what_it_left_out() {
+    let mut build = common::server::Build::debian();
+    // a hypervisor's disk, a USB disk, a disk whose SMART fails, and one that reads
+    build.file("/sys/block/sda/device/vendor", "QEMU    \n").file("/sys/block/sda/device/model", "QEMU HARDDISK   \n");
+    build.file("/sys/block/sdb/removable", "1\n");
+    build.file("/sys/block/sdc/removable", "0\n");
+    build.file("/sys/block/nvme0n1/removable", "0\n");
+    let server = build.open("init-smart");
+    let said = |text: &str, code: i32| {
+        serde_json::json!({ "smartctl": { "messages": [{ "string": text, "severity": "error" }], "exit_status": code } })
+            .to_string()
+    };
+    let ask = "smartctl --json -H -A -i -l selftest -n standby,3 -d";
+    server.fixture.add_command(
+        &format!("{ask} auto /dev/sda"),
+        4,
+        &serde_json::json!({ "device": { "type": "scsi" }, "smart_support": { "available": false } }).to_string(),
+    );
+    server.fixture.add_command(
+        &format!("{ask} sat /dev/sdb"),
+        2,
+        &said("Read Device Identity failed: scsi error unsupported field in scsi command", 2),
+    );
+    server.fixture.add_command(
+        &format!("{ask} auto /dev/sdc"),
+        2,
+        &said("Read Device Identity failed: Input/output error", 2),
+    );
+    server.fixture.add_command(
+        &format!("{ask} nvme /dev/nvme0n1"),
+        0,
+        &serde_json::json!({ "smart_status": { "passed": true }, "nvme_smart_health_information_log": { "percentage_used": 3 } })
+            .to_string(),
+    );
+    let found = init::discover(&server.host);
+    assert_eq!(found.disks, [("/dev/nvme0n1".to_string(), "nvme".to_string())]);
+    let left_out: Vec<(&str, &str)> = found.disks_left_out.iter().map(|(d, w)| (d.as_str(), w.as_str())).collect();
+    assert_eq!(
+        left_out,
+        [
+            ("/dev/sda", "it has no SMART (virtual disk)"),
+            ("/dev/sdb", "it has no SMART (USB bridge without pass-through)"),
+            ("/dev/sdc", "its SMART cannot be read now (smartctl cannot read it)"),
+        ]
+    );
+    // the configuration holds the one disk, and says of each other one why it is not there
+    let mut out = Vec::new();
+    cli::execute(&cli::parse(&["init", "--dry-run"]).unwrap(), server.host.clone(), &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.contains("disks = [\n  { device = \"/dev/nvme0n1\", type = \"nvme\", temp_max = 70 },\n]\n# /dev/sda is not in `disks`: it has no SMART (virtual disk)\n# /dev/sdb is not in `disks`: it has no SMART (USB bridge without pass-through)\n# /dev/sdc is not in `disks`: its SMART cannot be read now (smartctl cannot read it)\n"),
+        "{text}"
+    );
+    // and so does init itself
+    let mut out = Vec::new();
+    cli::execute(&cli::parse(&["init", "--yes"]).unwrap(), server.host.clone(), &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("found: 1 disks, "), "{text}");
+    for (device, why) in left_out {
+        assert!(text.contains(&format!("no SMART check for {device}: {why}\n")), "{text}");
+    }
+}
+
+/// A server with nothing but virtual disks, like the VM of the restore test: no disk is checked for
+/// SMART, and the storage check that `init` switches on in an existing configuration says so
+/// instead of reporting a problem.
+#[test]
+fn a_virtual_machine_without_smartctl_gets_no_smart_check_and_no_problem() {
+    let mut build = common::server::Build::debian();
+    build.file("/sys/block/sda/device/vendor", "QEMU    \n").file("/sys/block/sda/device/model", "QEMU HARDDISK   \n");
+    build.file("/dev/sda", "");
+    let server = build.open("init-virtual");
+    let found = init::discover(&server.host);
+    assert!(found.disks.is_empty(), "{:?}", found.disks);
+    assert_eq!(found.disks_left_out, [("/dev/sda".to_string(), "it has no SMART (virtual disk)".to_string())]);
+    let text = init::config_text(&found, &init::observed::Observed::default(), None);
+    assert!(text.contains("disks = []\n# /dev/sda is not in `disks`: it has no SMART (virtual disk)\n"), "{text}");
+    // a configuration written by hand, to which init adds the section: every disk there is, is looked at
+    common::write_config(&server.fixture, "[server]\nname = \"vm\"\n\n[checks.storage]\nmounts = []\n", None);
+    let mut out = Vec::new();
+    let done = cli::execute(&cli::parse(&["check", "storage"]).unwrap(), server.host.clone(), &mut out);
+    let text = String::from_utf8(out).unwrap();
+    assert!(done.is_ok(), "{text}");
+    assert!(text.contains("sda no SMART (virtual disk)"), "{text}");
+}
+
 #[test]
 fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     let s = fresh("init-fresh");

@@ -1,0 +1,53 @@
+Left over on box: what is not moi's, not the system's and not a running app's.
+
+Marked for removal (887 B)
+  cron jobs
+    1 [x] cron job /etc/cron.d/digest  40 B
+          cron runs it: 0 6 * * *; it is due every day and has not run in the 25 days the journal goes back
+          with /usr/local/bin/digest.sh  15 B
+    2 [x] cron job /etc/cron.d/export-db  43 B
+          cron runs it: 0 4 * * *; its command /usr/local/bin/export-db.sh is missing
+    3 [x] cron job /etc/cron.d/mirror  61 B
+          cron runs it: 0 5 * * *; last ran 2026-03-01 05:00; it names /mnt/old-disk/mirror, which is gone
+          with /usr/local/bin/mirror.sh  15 B
+    4 [x] cron job /etc/cron.d/nextcloud  65 B
+          cron runs it: */10 * * * *; last ran 2026-03-01 11:53; it names the container nextcloud, which is gone
+    6 [x] cron job /etc/cron.d/proxy  52 B
+          cron runs it: 0 2 * * *; last ran 2026-03-01 02:00; it names the unit tiny-proxy.service, which is gone
+    7 [x] cron job /etc/cron.d/pull  40 B
+          cron runs it: 0 1 * * *; last ran 2026-03-01 01:00; it runs as the user deploy, who is gone
+          with /usr/local/bin/pull.sh  15 B
+    8 [x] cron job /etc/cron.d/weekly-report  51 B
+          cron runs it: 30 4 * * 1; its script /usr/local/bin/weekly-report.sh is missing
+  timers and units
+    9 [x] timer old-report.timer  227 B
+          nothing starts it: it is not enabled; it is due every day and has not run since the machine started 10 days ago
+          with /usr/local/bin/old-report  15 B
+   10 [x] timer sweep-mail.timer  110 B
+          systemd starts sweep.service: OnCalendar=weekly; it starts sweep.service, which is gone
+   13 [x] unit warm-cache.service  138 B
+          systemd starts it at boot; its command /usr/local/bin/warm-cache is missing
+
+Shown, not marked (445 B)
+  cron jobs
+    5 [ ] cron job /etc/cron.d/nightly  42 B
+          cron runs it: 15 3 * * *; last ran 2026-03-01 03:15
+          with /usr/local/bin/nightly.sh  15 B
+  timers and units
+   11 [ ] timer tidy-cache.timer  226 B
+          systemd starts tidy-cache.service: OnCalendar=daily; last ran 2026-03-01 00:00
+          with /usr/local/bin/tidy-cache  15 B
+   12 [ ] unit set-leds.service  132 B
+          systemd starts it at boot; last ran 2026-02-19 12:00
+          with /usr/local/bin/set-leds  15 B
+
+never offered:
+  /etc/cron.daily/logrotate: the system's: a package owns it
+  /var/lib/dpkg: in use: something in it changed in the last 90 days
+  /var/lib/moi: in use: a container, a job, a mount, a user or moi's configuration names it
+  the container wiki: a workload's: it runs
+  the image requarks/wiki:2: a workload's: a container was made from it
+  the network bridge: Docker's own
+  the network host: Docker's own
+  the network none: Docker's own
+  the network web: a workload's: a container or a swarm service is on it
