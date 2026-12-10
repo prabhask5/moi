@@ -799,7 +799,10 @@ fn sqlite_databases_come_back_to_their_place_from_their_consistent_copies() {
     h.write(Path::new("/opt/services/kuma/data/kuma.db-wal"), b"stale", 0o644).unwrap();
     let (warnings, out) = run(&host, &only(&["data"]));
     assert_eq!(warnings, 0, "{out}");
-    assert!(out.contains("✓ 1 SQLite database put in place from the consistent copies the backup took"), "{out}");
+    assert!(
+        out.contains("✓ 1 SQLite database put in place from the consistent copies the backup took\n      /opt/services/kuma/data/kuma.db\n"),
+        "{out}"
+    );
     assert_eq!(h.read(Path::new("/opt/services/kuma/data/kuma.db")).unwrap(), b"SQLite format 3\0monitors");
     assert_eq!(h.metadata(Path::new("/opt/services/kuma/data/kuma.db")).unwrap().mode, 0o640);
     assert!(!h.exists(Path::new("/opt/services/kuma/data/kuma.db-wal")), "a stale write-ahead file stays");

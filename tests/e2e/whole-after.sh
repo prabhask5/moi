@@ -22,7 +22,15 @@ for _ in $(seq 60); do
   [ "$(ask_dns notes.home "$address" 2> /dev/null)" = "$address" ] && break
   sleep 5
 done
-test "$(ask_dns notes.home "$address")" = "$address"
+if [ "$(ask_dns notes.home "$address")" != "$address" ]; then
+  echo "notes.home does not lead to $address: what the daemon did about the house" >&2
+  journalctl -t moi -b --no-pager | grep -iE 'house|adguard|rewrite' | tail -n 40 || true
+  moi status || true
+  grep -A 12 'rewrites:' /opt/services/adguard/conf/AdGuardHome.yaml || true
+  grep 'SQLite database' /root/restore.txt || true
+  ls -la /var/lib/moi/moi.db* || true
+  exit 1
+fi
 curl -fsS -H 'Host: notes.home' http://127.0.0.1/ | grep -q 'Welcome to nginx'
 # Cloudflare: what the old server made is used again, never made a second time
 python3 - /root/cf-state-old.json <<'PY'

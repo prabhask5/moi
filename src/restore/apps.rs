@@ -210,7 +210,7 @@ fn databases_back(run: &mut Run<'_>, state: &str, roots: &[String]) {
     let staged = Path::new(state).join("staging/sqlite");
     let mut found = Vec::new();
     collect_files(run.host.as_ref(), &staged, &mut found);
-    let mut back = 0;
+    let mut back = Vec::new();
     for copy in &found {
         let Ok(relative) = copy.strip_prefix(&staged) else { continue };
         let target = Path::new("/").join(relative);
@@ -219,7 +219,7 @@ fn databases_back(run: &mut Run<'_>, state: &str, roots: &[String]) {
             continue;
         }
         match database_back(run.host.as_ref(), copy, &target) {
-            Ok(()) => back += 1,
+            Ok(()) => back.push(target.display().to_string()),
             Err(e) => run.warn(&format!(
                 "{}: its consistent copy from the backup could not be put in place ({e}); it is still in {}",
                 target.display(),
@@ -227,11 +227,15 @@ fn databases_back(run: &mut Run<'_>, state: &str, roots: &[String]) {
             )),
         }
     }
-    if back > 0 {
+    if !back.is_empty() {
         run.ok(&format!(
-            "{back} SQLite database{} put in place from the consistent copies the backup took",
-            if back == 1 { "" } else { "s" }
+            "{} SQLite database{} put in place from the consistent copies the backup took",
+            back.len(),
+            if back.len() == 1 { "" } else { "s" }
         ));
+        for path in &back {
+            run.say(&format!("      {path}"));
+        }
         let _ = crate::init::remove_tree(run.host.as_ref(), &staged);
     }
 }
