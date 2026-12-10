@@ -443,6 +443,27 @@ pub struct RouteEditArgs {
 pub enum CloudflareCommand {
     /// Every piece moi has there, what is wrong with it, and what the API token lacks
     Status,
+    /// Make moi's own R2 buckets, for the backups and for `moi context share`, and guard the free limits
+    R2 {
+        /// Back up off this server to R2 (without it, asked at a terminal)
+        #[arg(long)]
+        backup: bool,
+        /// Share context through R2 (without it, asked at a terminal)
+        #[arg(long)]
+        context: bool,
+        /// The name of the backups' bucket (default: moi-<server>-backup)
+        #[arg(long, value_name = "NAME")]
+        backup_bucket: Option<String>,
+        /// The name of the bucket for context shares (default: moi-<server>-context)
+        #[arg(long, value_name = "NAME")]
+        context_bucket: Option<String>,
+        /// A file with the buckets' Access Key ID on its first line and the Secret Access Key on its second
+        #[arg(long, value_name = "FILE")]
+        keys_from: Option<PathBuf>,
+        /// Ask nothing: what has no flag is a no, and a bucket moi did not make is kept
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -796,6 +817,7 @@ impl Command {
                     "Making this server's tunnel at Cloudflare, connecting it, and putting a sign-in, a rule and a record on the name",
                 ),
             ),
+            Command::Cloudflare(CloudflareCommand::R2 { .. }) => ("Setting up moi's R2 buckets", None),
             Command::Cloudflare(_) => ("Looking at what moi has at Cloudflare", None),
             Command::Route(RouteCommand::Add(_) | RouteCommand::Edit(_)) => (
                 "Working on a name",
@@ -950,6 +972,32 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
                 let _ = write!(out, "{}", loaded.masker.mask(&crate::cloudflare::render(&report)));
             }
             if report.problems.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
+        }
+        Command::Cloudflare(CloudflareCommand::R2 {
+            backup,
+            context,
+            backup_bucket,
+            context_bucket,
+            keys_from,
+            yes,
+        }) => {
+            use crate::cloudflare::r2::setup;
+            if cli.json {
+                return Err(Error::Usage(
+                    "`moi cloudflare r2` asks questions and has no --json: `moi cloudflare status --json` shows the buckets".to_string(),
+                ));
+            }
+            // a flag is a yes; without one the question is asked, and `--yes` makes that a no
+            let answers = setup::Answers {
+                backup: backup.then_some(true),
+                context: context.then_some(true),
+                backup_bucket: backup_bucket.clone(),
+                context_bucket: context_bucket.clone(),
+                keys_from: keys_from.clone(),
+                yes: *yes,
+                from_init: false,
+            };
+            setup::group(&host, &cli.paths(), out, &answers).map(|_| ())
         }
         Command::Route(command) => route(cli, command, host, out),
         Command::Devbox(command) => devbox(cli, command, host, out),
@@ -1443,7 +1491,7 @@ fn context_share(
         }
         // the first share sets its bucket up; there is nothing to list or revoke before it
         if !cli.json && !revoke && !list {
-            loaded = share::setup::run(&host, &cli.paths(), &loaded.config)?;
+            loaded = share::setup::run(&host, &cli.paths(), &loaded, out)?;
         }
     }
     let log = cli.logger(Arc::clone(&host)).with_masker(loaded.masker.clone());

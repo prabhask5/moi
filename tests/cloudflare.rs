@@ -194,7 +194,13 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
     // nothing made yet
     let s = server("cloudflare-status-nothing");
     let (code, out) = s.moi(&["cloudflare", "status"]);
-    assert_eq!((code, out.as_str()), (0, "moi has nothing at Cloudflare (`moi ssh up` makes this server's tunnel)\n"));
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            0,
+            "moi has nothing at Cloudflare (`moi ssh up` makes this server's tunnel, `moi cloudflare r2` its buckets)\n"
+        )
+    );
     assert!(s.api.changes().is_empty());
 
     let s = set_up("cloudflare-status");
@@ -219,7 +225,7 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
         "  ✗ connector    moi-tunnel.service (cloudflared 2026.12.0): no edge connections\n",
         "  ✗ application  ssh.example.com (moi): wrong (session_duration)\n",
         "  ✗ record       CNAME ssh.example.com: gone\n",
-        "  · the API token will need Account → Workers R2 Storage → Edit (the backups' bucket)\n",
+        "  · the API token will need Account → Workers R2 Storage → Edit (moi's buckets)\n",
         "  ✓ the API token may do what moi needs\n",
     ] {
         assert!(out.contains(line), "{line}: {out}");

@@ -43,6 +43,9 @@ const PROBE: &str = "the probes of what runs here";
 const RULE: &str = "the rules init writes: a stack in a container's network, a network card that hangs";
 const OWN_RULE: &str = "a rule of another kind";
 const R2: &str = "the off-site repository";
+/// The guard asks with the one Cloudflare token (ARCHITECTURE.md § Buckets).
+const GUARD_LOST: &str =
+    "not used any more, and read only so that a file that has it still loads: the command takes the line out";
 const OWN_CHECK: &str = "a check of the owner's own";
 const REACH: &str = "a probe from inside a network";
 const KEPT: &str = "asked for, tried and kept as a secret";
@@ -68,9 +71,14 @@ pub const KEYS: &[Key] = &[
     key("backup.offsite.min_interval", Default, ""),
     key("backup.offsite.pack_size", Default, ""),
     key("backup.offsite.password", Asked("r2"), R2),
+    key(
+        "backup.offsite.previous",
+        Command("moi cloudflare r2"),
+        "what the section said while it named a bucket moi did not make, kept until that bucket is decided about",
+    ),
     key("backup.offsite.prune_on", Default, ""),
-    key("backup.offsite.r2_guard.account_id", Asked("r2"), R2),
-    key("backup.offsite.r2_guard.api_token", Asked("r2"), R2),
+    key("backup.offsite.r2_guard.account_id", Command("moi cloudflare r2"), GUARD_LOST),
+    key("backup.offsite.r2_guard.api_token", Command("moi cloudflare r2"), GUARD_LOST),
     key("backup.offsite.r2_guard.enabled", Asked("r2"), R2),
     key("backup.offsite.r2_guard.max_class_a", Default, ""),
     key("backup.offsite.r2_guard.max_class_b", Default, ""),

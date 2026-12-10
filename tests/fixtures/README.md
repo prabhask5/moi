@@ -127,7 +127,8 @@ Golden files are regenerated with `MOI_UPDATE_GOLDEN=1 cargo test` and reviewed 
 
 A fake Cloudflare API for the `moi ssh`, `moi cloudflare` and devbox DNS tests (served on the fixture host's network as
 `api.cloudflare.com`): an account with the zone `example.com` and its DNS records, tunnels with their rules and
-connectors, a Zero Trust organisation with Access applications, reusable policies and sign-in methods, and a token
+connectors, a Zero Trust organisation with Access applications, reusable policies and sign-in methods, R2 (buckets,
+an account that has not switched it on, the numbers its analytics give), and a token
 whose permissions can be taken away one by one (`State::lacks`). Like the real API it answers a token without the
 Access permission an empty list, refuses a write with an empty body as invalid, and refuses rules without a last
 catch-all. `fail` makes one request fail, `overwrite` plays another writer of a tunnel's rules. Every id and secret

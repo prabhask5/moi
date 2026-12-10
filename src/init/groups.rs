@@ -122,8 +122,8 @@ pub const GROUPS: &[Group] = &[
         title: "the off-site repository",
         needs: "Cloudflare's token, which makes the bucket",
         stage: Stage::Configuration,
-        look: None,
-        ask: None,
+        look: Some(r2_look),
+        ask: Some(r2_ask),
     },
     Group {
         key: "backup",
@@ -300,6 +300,34 @@ fn quoted(text: &str) -> String {
 
 fn names(items: &[String]) -> String {
     items.join(", ")
+}
+
+// ----------------------------------------------------------------------------------------------- r2
+
+fn r2_look(s: &Session<'_>) -> Standing {
+    let (set, missing) = crate::cloudflare::r2::setup::standing(s.host.as_ref(), s.paths);
+    Standing { set, missing }
+}
+
+/// "Back up off this server to Cloudflare R2?" and "Share context through R2?" (ARCHITECTURE.md
+/// § Buckets). Neither has a default, so `--yes` asks nothing, like a run with nobody there; without
+/// the Cloudflare token it is one sentence that says the token comes first. What goes wrong here is
+/// said and does not undo the rest of `moi init`.
+fn r2_ask(s: &mut Session<'_>) -> Result<(), Error> {
+    use crate::cloudflare::r2::setup;
+    if s.flags.yes || !s.answered() {
+        return Ok(());
+    }
+    let answers = setup::Answers { from_init: true, ..setup::Answers::default() };
+    if let Err(e) = setup::group(s.host, s.paths, &mut *s.out, &answers) {
+        s.say(&format!("R2 was not set up: {e}\n`moi cloudflare r2` takes it up again."));
+    }
+    // the copy off the server is a part of the backups, which the next group switches on
+    let loaded = s.loaded()?;
+    if !loaded.config.backup.enabled && crate::cloudflare::token::stored(s.host.as_ref(), &loaded).is_some() {
+        s.leave_open("the copy of the backups off this server: `moi cloudflare r2`, once backups are on");
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------- server

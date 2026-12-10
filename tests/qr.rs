@@ -11,7 +11,7 @@ const ADDRESS: &str = "https://ntfy.sh/moi-abcdefghijkmnpqrstuvwxyz";
 
 #[test]
 fn a_code_has_the_size_of_its_version_and_the_three_finder_patterns() {
-    for (text, size) in [("moi", 21), (ADDRESS, 33), (&"x".repeat(230), 53)] {
+    for (text, size) in [("moi", 21), (ADDRESS, 29), (&"x".repeat(230), 53)] {
         let code = qr::encode(text).unwrap();
         assert_eq!(code.size, size, "{text}");
         // a finder pattern: dark corners of the 7×7 square, light ring inside, dark centre

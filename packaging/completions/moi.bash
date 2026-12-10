@@ -112,11 +112,17 @@ _moi() {
             moi__subcmd__cloudflare,help)
                 cmd="moi__subcmd__cloudflare__subcmd__help"
                 ;;
+            moi__subcmd__cloudflare,r2)
+                cmd="moi__subcmd__cloudflare__subcmd__r2"
+                ;;
             moi__subcmd__cloudflare,status)
                 cmd="moi__subcmd__cloudflare__subcmd__status"
                 ;;
             moi__subcmd__cloudflare__subcmd__help,help)
                 cmd="moi__subcmd__cloudflare__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__cloudflare__subcmd__help,r2)
+                cmd="moi__subcmd__cloudflare__subcmd__help__subcmd__r2"
                 ;;
             moi__subcmd__cloudflare__subcmd__help,status)
                 cmd="moi__subcmd__cloudflare__subcmd__help__subcmd__status"
@@ -429,6 +435,9 @@ _moi() {
                 ;;
             moi__subcmd__help,verify)
                 cmd="moi__subcmd__help__subcmd__verify"
+                ;;
+            moi__subcmd__help__subcmd__cloudflare,r2)
+                cmd="moi__subcmd__help__subcmd__cloudflare__subcmd__r2"
                 ;;
             moi__subcmd__help__subcmd__cloudflare,status)
                 cmd="moi__subcmd__help__subcmd__cloudflare__subcmd__status"
@@ -818,7 +827,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__cloudflare)
-            opts="-q -h -V --config --secrets --json --quiet --help --version status help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version status r2 help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -840,7 +849,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__cloudflare__subcmd__help)
-            opts="status help"
+            opts="status r2 help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -867,6 +876,20 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__cloudflare__subcmd__help__subcmd__r2)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__cloudflare__subcmd__help__subcmd__status)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
@@ -874,6 +897,40 @@ _moi() {
                 return 0
             fi
             case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__cloudflare__subcmd__r2)
+            opts="-q -h -V --backup --context --backup-bucket --context-bucket --keys-from --yes --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --backup-bucket)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --context-bucket)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --keys-from)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2470,8 +2527,22 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__cloudflare)
-            opts="status"
+            opts="status r2"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__cloudflare__subcmd__r2)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
