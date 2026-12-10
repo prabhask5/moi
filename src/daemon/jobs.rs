@@ -83,6 +83,33 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
                 None => ("ok".to_string(), format!("put right: {}", report.fixed.join("; "))),
             })
         }
+        Work::Routes(paths) => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let loaded = crate::config::load(core.host.as_ref(), paths)?;
+            let cx = crate::routes::Cx { host: &core.host, loaded: &loaded, state: &core.state, db: &db };
+            let docker = crate::docker::Docker::new(Arc::clone(&core.host));
+            let kept = crate::routes::lan::keep(&cx, &docker, false);
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            let job = [("job", "routes")];
+            for name in &kept.added {
+                log.info(&format!("routes: {name} added"), &job);
+            }
+            for name in &kept.removed {
+                log.info(&format!("routes: {name} removed"), &job);
+            }
+            for file in &kept.repaired {
+                log.warn(&format!("routes: put right, because it stopped every reload of Traefik: {file}"), &job);
+            }
+            for line in &kept.problems {
+                log.error(&format!("routes: {line}"), &job);
+            }
+            Ok(match (&kept.stopped, kept.problems.is_empty()) {
+                // a server without a proxy has no names, and that is no failure
+                (Some(why), _) => ("ok".to_string(), format!("no names: {why}")),
+                (None, true) => ("ok".to_string(), kept.summary()),
+                (None, false) => ("failed".to_string(), kept.summary()),
+            })
+        }
         Work::Monitors => {
             let db = core.state.open_db(core.host.as_ref())?;
             Ok(("ok".to_string(), keep_monitors(core, &db, false).0))

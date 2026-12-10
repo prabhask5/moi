@@ -2,7 +2,7 @@
   "domain": "example.com",
   "dotfiles": null,
   "firewall": "moi",
-  "gateway_listen": "172.18.0.1:8080",
+  "gateway_listen": "172.19.0.1:8080",
   "gateway_ssh": ":2222",
   "gateway_version": "3f9c2d1",
   "hosts": {
@@ -13,8 +13,8 @@
   "release": "v2.0.0",
   "routing": {
     "file": "/etc/dokploy/traefik/dynamic/devbox.yml",
-    "network": "dokploy-network",
-    "provider": "traefik-file"
+    "network": "homelab",
+    "provider": "none"
   },
   "secrets": {
     "gid": 997,

@@ -1,0 +1,41 @@
+{
+  "name": "notes.example.com",
+  "ok": true,
+  "stages": [
+    {
+      "name": "DNS",
+      "ok": true,
+      "said": "notes.example.com is 203.0.113.11"
+    },
+    {
+      "name": "Cloudflare",
+      "ok": true,
+      "said": "Cloudflare answers for the name"
+    },
+    {
+      "name": "tunnel",
+      "ok": true,
+      "said": "the tunnel carries the request"
+    },
+    {
+      "name": "Access",
+      "ok": true,
+      "said": "Access asks for the sign-in before anything else"
+    },
+    {
+      "name": "proxy",
+      "ok": true,
+      "said": "dokploy-traefik answers for the name"
+    },
+    {
+      "name": "container",
+      "ok": true,
+      "said": "outline answers on port 3000 (HTTP 404 at /_health)"
+    },
+    {
+      "name": "health",
+      "ok": true,
+      "said": "https://notes.example.com/_health answers HTTP 200 without a sign-in"
+    }
+  ]
+}

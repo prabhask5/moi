@@ -125,6 +125,9 @@ pub enum Command {
     /// What moi has at Cloudflare: the tunnel, its rules, records, applications and policies
     #[command(subcommand)]
     Cloudflare(CloudflareCommand),
+    /// Names for the apps: one on the LAN for every container with a page, public ones by `route add`
+    #[command(subcommand)]
+    Route(RouteCommand),
     /// Set up and run a devbox VM (devbox's own commands, with moi's firewall and records)
     #[command(subcommand)]
     Devbox(DevboxCommand),
@@ -245,14 +248,6 @@ pub enum DevboxPassword {
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
-pub enum DevboxRouting {
-    /// Write a Traefik dynamic configuration file
-    TraefikFile,
-    /// Route the hosts yourself
-    None,
-}
-
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum DevboxTokenSource {
     Gh,
     Env,
@@ -299,12 +294,6 @@ pub struct DevboxUpArgs {
     /// Agents not to install (claude, codex, opencode)
     #[arg(long, value_name = "AGENTS", value_delimiter = ',')]
     pub no_agents: Vec<String>,
-    /// How the hosts are routed to the gateway [default: traefik-file]
-    #[arg(long)]
-    pub routing: Option<DevboxRouting>,
-    /// The Traefik dynamic configuration file to write
-    #[arg(long, value_name = "PATH")]
-    pub traefik_file: Option<PathBuf>,
     /// The Docker network Traefik is on [default: the bridge network found on its container]
     #[arg(long, value_name = "NAME")]
     pub traefik_network: Option<String>,
@@ -361,6 +350,93 @@ pub struct DevboxUpArgs {
     /// Do not ask before applying (never supplies a password)
     #[arg(long)]
     pub yes: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum RouteCommand {
+    /// Give an app a public name: the route, what it needs at Cloudflare, and its monitor
+    Add(Box<RouteAddArgs>),
+    /// Every name, on the LAN and public, and why a container has none
+    List {
+        /// Also the containers on whose ports no web page was found
+        #[arg(long)]
+        all: bool,
+    },
+    /// Change a name: its name, port, protection or health path; switch a LAN name off or on
+    Edit(Box<RouteEditArgs>),
+    /// Take a public name away at once: its route, its Access applications and its monitor
+    Remove {
+        /// The public name
+        name: String,
+    },
+    /// Follow a name from outside to its container and say where it stops
+    Test {
+        /// The name
+        name: String,
+    },
+}
+
+/// What a public name is like; what is left out is asked at a terminal.
+#[derive(Debug, Args)]
+pub struct RouteSettings {
+    /// The name: `media`, or a whole one in your domain
+    #[arg(long, value_name = "NAME")]
+    pub name: Option<String>,
+    /// The port of the app's page inside its container
+    #[arg(long, value_name = "PORT")]
+    pub port: Option<u16>,
+    /// Who may open it: only you after a sign-in at Cloudflare, or anyone
+    #[arg(long, value_enum)]
+    pub who: Option<crate::routes::Who>,
+    /// Your e-mail address, the only one the sign-in lets in (asked once)
+    #[arg(long, value_name = "ADDRESS")]
+    pub email: Option<String>,
+    /// The path that says whether the app is well; `none` for none
+    #[arg(long, value_name = "PATH")]
+    pub health: Option<String>,
+    /// Paths anyone reaches without the sign-in, with commas between; `none` for none
+    #[arg(long, value_name = "PATHS")]
+    pub public: Option<String>,
+    /// Paths nobody reaches through this name
+    #[arg(long, value_name = "PATHS")]
+    pub block: Option<String>,
+    /// The only paths this name lets through
+    #[arg(long, value_name = "PATHS")]
+    pub only: Option<String>,
+    /// A word the answer at the health path must hold
+    #[arg(long, value_name = "WORD")]
+    pub keyword: Option<String>,
+    /// Ask nothing: what no flag says is the default. Never answers whether something of another's is replaced
+    #[arg(long)]
+    pub yes: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct RouteAddArgs {
+    /// The container; asked for when left out
+    pub container: Option<String>,
+    #[command(flatten)]
+    pub settings: RouteSettings,
+    /// For an app that serves video: a public name all the same, or at home only
+    #[arg(long, value_enum)]
+    pub video: Option<crate::routes::public::Video>,
+    /// Your domain at Cloudflare, when moi does not know it yet
+    #[arg(long, value_name = "DOMAIN")]
+    pub domain: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct RouteEditArgs {
+    /// The name as `moi route list` shows it (for a name on the LAN its first part or the container do too)
+    pub route: String,
+    #[command(flatten)]
+    pub settings: RouteSettings,
+    /// Give a container its name on the LAN (back)
+    #[arg(long, conflicts_with = "off")]
+    pub on: bool,
+    /// Take a container's name on the LAN away
+    #[arg(long)]
+    pub off: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -449,6 +525,12 @@ pub struct InitArgs {
     /// Show moi's screen at login, in place of the system's text
     #[arg(long)]
     pub login_screen: bool,
+    /// What names on the home network end in (`home`, `lan`, `internal`, …); asked when left out
+    #[arg(long, value_name = "WORD")]
+    pub ending: Option<String>,
+    /// Your domain at Cloudflare for public names (`none`: no public names); asked when left out
+    #[arg(long, value_name = "DOMAIN")]
+    pub domain: Option<String>,
     #[command(flatten)]
     pub alerts: crate::init::monitors::Answers,
 }
@@ -711,6 +793,16 @@ impl Command {
                 ),
             ),
             Command::Cloudflare(_) => ("Looking at what moi has at Cloudflare", None),
+            Command::Route(RouteCommand::Add(_) | RouteCommand::Edit(_)) => (
+                "Working on a name",
+                Some("Asking Cloudflare and the proxy, then the sign-in first and the route in the proxy last"),
+            ),
+            Command::Route(RouteCommand::Remove { .. }) => ("Taking a public name away", None),
+            Command::Route(RouteCommand::Test { .. }) => (
+                "Following the name to its container",
+                Some("DNS, Cloudflare, the tunnel, Access, the proxy, the container"),
+            ),
+            Command::Route(RouteCommand::List { .. }) => ("Looking at the names", None),
             Command::Ssh(_) => ("Working on SSH to this server", None),
             Command::Devbox(DevboxCommand::Down { .. }) => ("Taking devbox down", None),
             Command::Devbox(DevboxCommand::Update { .. }) => ("Updating devbox", None),
@@ -855,6 +947,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             }
             if report.problems.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
         }
+        Command::Route(command) => route(cli, command, host, out),
         Command::Devbox(command) => devbox(cli, command, host, out),
         Command::Completions { shell } => {
             let _ = write!(out, "{}", completions(*shell));
@@ -2112,6 +2205,8 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         backup_dir: args.backup_dir.clone(),
         weekly_clean: args.weekly_clean,
         login_screen: args.login_screen,
+        ending: args.ending.clone(),
+        domain: args.domain.clone(),
         alerts_flags: args.alerts.clone(),
     };
     let mut unanswered: Vec<String> = Vec::new();
@@ -2713,6 +2808,62 @@ fn devbox_updates_url(
     monitors::bound_push_url(host, config, &db, DEVBOX_UPDATES)
 }
 
+/// The editor's public name, a route of moi's like any other: only the owner, and devbox's own health
+/// address, where asleep counts as well. Made once; afterwards `moi route edit` and `remove` are how
+/// it changes. A failure is said and is not `up`'s: devbox stands, and `up` again tries again.
+fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool, out: &mut dyn Write) {
+    use crate::routes::{self, public};
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let Some(found) = crate::devbox::host_config(host.as_ref(), &loaded.config) else { return };
+    let Some(code) = found.get("hosts").and_then(|h| h.get("code")).and_then(toml::Value::as_str) else { return };
+    let port = found
+        .get("routing")
+        .and_then(|r| r.get("service_url"))
+        .and_then(toml::Value::as_str)
+        .and_then(|url| url.trim_end_matches('/').rsplit(':').next()?.parse::<u16>().ok());
+    let (Some(port), Ok(db)) = (port, state.open_db(host.as_ref())) else { return };
+    if routes::Book::load(&db).entry(code).is_some() {
+        return;
+    }
+    // `up` has asked for the token already where it had none; a second question for it here would
+    // be the same one again
+    if crate::cloudflare::token::stored(host.as_ref(), &loaded).is_none() {
+        let _ = writeln!(
+            out,
+            "moi: {code} has no public name yet: that takes the Cloudflare API token `moi devbox up` asks for at a terminal"
+        );
+        return;
+    }
+    let cx = routes::Cx { host, loaded: &loaded, state, db: &db };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let asked = public::Asked {
+        name: Some(code.to_string()),
+        on_host: Some((port, "devbox".to_string())),
+        who: Some(routes::Who::Me),
+        health: Some("/__devbox/health".to_string()),
+        open: Some("none".to_string()),
+        domain: code.split_once('.').map(|(_, domain)| domain.to_string()),
+        yes,
+        ..public::Asked::default()
+    };
+    let made = match public::plan(&cx, &docker, &asked) {
+        Ok(public::Planned::Go(plan)) => routes::open(&cx, &docker, !yes)
+            .and_then(|opened| public::apply(&cx, &opened, &plan))
+            .map(|lines| lines.len()),
+        Ok(public::Planned::Stop(why, _)) => Err(why),
+        Err(e) => Err(e.to_string()),
+    };
+    let _ = match made {
+        Ok(_) => writeln!(out, "moi: {code} is a public name of moi's now, only for you (`moi route test {code}`)"),
+        Err(why) => writeln!(
+            out,
+            "moi: {code} has no route yet: {}
+     `moi devbox up` again makes it",
+            loaded.masker.mask(&why)
+        ),
+    };
+}
+
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
     use devbox_core::commands;
@@ -2753,12 +2904,16 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 dotfiles: args.dotfiles.clone(),
                 idle: args.idle.clone(),
                 no_agents: args.no_agents.clone(),
-                routing: args.routing.map(|routing| match routing {
-                    DevboxRouting::TraefikFile => Routing::TraefikFile,
-                    DevboxRouting::None => Routing::None,
+                // the editor's public name is a route of moi's like any other, made below
+                routing: Some(Routing::None),
+                // the gateway listens where the proxy reaches the server: on the network moi's
+                // route to it goes over
+                traefik_network: args.traefik_network.clone().or_else(|| {
+                    let docker = crate::docker::Docker::new(Arc::clone(&host));
+                    let found = crate::proxy::find(&host, &docker).into_iter().next()?;
+                    let container = docker.container(&found.container).ok()?;
+                    crate::proxy::host_network(&docker, &container).ok().flatten().map(|(network, _)| network)
                 }),
-                traefik_file: args.traefik_file.clone(),
-                traefik_network: args.traefik_network.clone(),
                 kuma_updates_url: args.kuma_updates_url.clone(),
                 ntfy_url: args.ntfy_url.clone(),
                 ntfy_topic: args.ntfy_topic.clone().map(SecretString::new),
@@ -2851,6 +3006,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     {
         let ask = (&loaded.paths, !args.yes);
         devbox_monitors(&host, &on, &state, ask, &|owner| owner.starts_with("devbox"), out);
+    }
+    if let DevboxCommand::Up(args) = command
+        && !args.dry_run
+        && done.code == 0
+    {
+        devbox_route(&host, &cli.paths(), &state, args.yes, out);
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file
@@ -3115,4 +3276,197 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         let _ = write!(out, "{}", loaded.masker.mask(&verify::render(&items)));
     }
     if failed == 0 { Ok(()) } else { Err(Error::ProblemsFound) }
+}
+
+/// `moi route`: thin over [`crate::routes`].
+fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::routes::{self, lan, public};
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host.as_ref())?;
+    let db = state.open_db(host.as_ref())?;
+    let cx = routes::Cx { host: &host, loaded: &loaded, state: &state, db: &db };
+    let docker = crate::docker::Docker::new(Arc::clone(&host));
+    let say = |out: &mut dyn Write, line: &str| {
+        let _ = writeln!(out, "{}", loaded.masker.mask(line));
+    };
+    let asked = |settings: &RouteSettings| public::Asked {
+        name: settings.name.clone(),
+        port: settings.port,
+        who: settings.who,
+        email: settings.email.clone(),
+        health: settings.health.clone(),
+        open: settings.public.clone(),
+        blocked: settings.block.clone(),
+        only: settings.only.clone(),
+        keyword: settings.keyword.clone(),
+        yes: settings.yes,
+        ..public::Asked::default()
+    };
+    // plan, show, ask, make, and the monitor
+    let make = |out: &mut dyn Write, asked: &public::Asked| -> Result<Option<String>, Error> {
+        let plan = match public::plan(&cx, &docker, asked)? {
+            public::Planned::Go(plan) => plan,
+            public::Planned::Stop(why, true) => {
+                say(out, &why);
+                return Ok(None);
+            }
+            public::Planned::Stop(why, false) => return Err(Error::Usage(why)),
+        };
+        for line in &plan.lines {
+            say(out, &format!("  {line}"));
+        }
+        if !asked.yes {
+            let answer = host.ask("Make it? [y/N] ", std::time::Duration::from_secs(600)).ok().flatten();
+            if !answer.unwrap_or_default().trim().starts_with(['y', 'Y']) {
+                say(out, "nothing was changed");
+                return Ok(None);
+            }
+        }
+        let opened = routes::open(&cx, &docker, true).map_err(Error::Usage)?;
+        for line in public::apply(&cx, &opened, &plan).map_err(Error::Usage)? {
+            say(out, &format!("  done   {line}"));
+        }
+        Ok(Some(plan.entry.name.clone()))
+    };
+    let monitor = |out: &mut dyn Write, name: &str| {
+        let key = format!("route:{name}");
+        devbox_monitors(&host, &loaded.config, &state, (&loaded.paths, true), &|owner| owner == key, out);
+    };
+    match command {
+        RouteCommand::List { all } => {
+            let listing = routes::list(&cx, &docker, *all);
+            if cli.json {
+                print_json(
+                    out,
+                    &json!({ "ok": listing.stopped.is_none(), "names": listing.rows, "stopped": listing.stopped }),
+                );
+            } else {
+                let _ = write!(out, "{}", loaded.masker.mask(&listing.render()));
+            }
+            Ok(())
+        }
+        RouteCommand::Add(args) => {
+            let asked = public::Asked {
+                container: args.container.clone(),
+                video: args.video,
+                domain: args.domain.clone(),
+                ..asked(&args.settings)
+            };
+            let Some(name) = make(out, &asked)? else { return Ok(()) };
+            if let Some(domain) = name.split_once('.').map(|(_, domain)| domain) {
+                let zone = args.domain.clone().unwrap_or_else(|| domain.to_string());
+                crate::cloudflare::token::write_section(host.as_ref(), &loaded.paths, &zone).map_err(Error::Usage)?;
+            }
+            monitor(out, &name);
+            say(out, &format!("next: `moi route test {name}` follows the name from outside to the container"));
+            Ok(())
+        }
+        RouteCommand::Edit(args) => {
+            let book = routes::Book::load(&db);
+            let settings = &args.settings;
+            if let Some(entry) = book.entry(&args.route).filter(|e| e.public).cloned() {
+                if args.on || args.off {
+                    return Err(Error::Usage(format!(
+                        "{} is a public name: `moi route remove {}` takes it away",
+                        entry.name, entry.name
+                    )));
+                }
+                let asked = public::Asked { editing: Some(entry.clone()), ..asked(settings) };
+                let Some(name) = make(out, &asked)? else { return Ok(()) };
+                if name != entry.name {
+                    // a new name is a new route: the old one goes once the new one stands
+                    let opened = routes::open(&cx, &docker, true).map_err(Error::Usage)?;
+                    for line in public::remove(&cx, &opened, &entry.name, true)? {
+                        say(out, &format!("  done   {line}"));
+                    }
+                    monitor(out, &entry.name);
+                }
+                monitor(out, &name);
+                return Ok(());
+            }
+            // a name on the LAN: its first part, its port, on or off
+            let at_terminal = host.at_terminal() && !settings.yes;
+            let typed = |question: &str| -> Option<String> {
+                if !at_terminal {
+                    return None;
+                }
+                let answer = host.ask(question, std::time::Duration::from_secs(600)).ok().flatten()?;
+                Some(answer.trim().to_string()).filter(|a| !a.is_empty())
+            };
+            let nothing_said = settings.name.is_none() && settings.port.is_none() && !args.on && !args.off;
+            let mut change = lan::Change {
+                label: settings.name.clone(),
+                port: settings.port,
+                on: if args.on {
+                    Some(true)
+                } else if args.off {
+                    Some(false)
+                } else {
+                    None
+                },
+            };
+            if nothing_said {
+                change.label = typed("Its name on the LAN, the first part (Enter keeps it): ");
+                change.port = typed("The port of its page (Enter keeps it): ").and_then(|p| p.parse().ok());
+                change.on = match typed("Switch its name on or off? on/off (Enter keeps it): ").as_deref() {
+                    Some("on") => Some(true),
+                    Some("off") => Some(false),
+                    _ => None,
+                };
+            }
+            if change == lan::Change::default() {
+                return Err(Error::Usage(
+                    "nothing to change: `--name`, `--port`, `--on` or `--off` (a name on the LAN has no protection or health path of its own)".to_string(),
+                ));
+            }
+            let (_, said) = lan::change(&cx, &docker, &args.route, &change).map_err(Error::Usage)?;
+            for line in said {
+                say(out, &line);
+            }
+            let kept = lan::keep(&cx, &docker, true);
+            // a container put on the shared network stays the daemon's to put back there after it
+            // is made again: it joins the ones the owner named (§ The shared network)
+            let network = &loaded.config.network;
+            for (container, on) in &kept.connected {
+                if network.shared.as_ref() == Some(on) && !network.connect.contains(container) {
+                    crate::init::edit::apply(host.as_ref(), &cli.paths(), |text| {
+                        crate::init::edit::append(text, "network", "connect", &crate::secret::quote(container))
+                    })?;
+                    say(out, &format!("{container} is on {on} from now on ([network] connect)"));
+                }
+            }
+            say(out, &kept.summary());
+            if kept.problems.is_empty() && kept.stopped.is_none() { Ok(()) } else { Err(Error::ProblemsFound) }
+        }
+        RouteCommand::Remove { name } => {
+            let book = routes::Book::load(&db);
+            if book.entry(name).is_some_and(|e| !e.public) {
+                return Err(Error::Usage(format!(
+                    "{name} is a name on the LAN, which its container has as long as it is there: `moi route edit {name} --off` switches it off"
+                )));
+            }
+            let opened = routes::open(&cx, &docker, true).map_err(Error::Usage)?;
+            for line in public::remove(&cx, &opened, name, true)? {
+                say(out, &format!("  done   {line}"));
+            }
+            monitor(out, name);
+            Ok(())
+        }
+        RouteCommand::Test { name } => {
+            let book = routes::Book::load(&db);
+            let short = |e: &&routes::Entry| e.name.split('.').next() == Some(name.as_str());
+            let Some(entry) = book.entry(name).or_else(|| book.names.iter().find(short)) else {
+                return Err(Error::Usage(format!("{name} is not a name of moi's (`moi route list` shows them)")));
+            };
+            let opened = routes::open(&cx, &docker, true);
+            let way = routes::test::follow(&cx, &docker, opened.as_ref(), entry);
+            if cli.json {
+                print_json(out, &json!({ "ok": way.ok(), "name": way.name, "stages": way.stages }));
+            } else {
+                let _ = write!(out, "{}", loaded.masker.mask(&way.render()));
+            }
+            if way.ok() { Ok(()) } else { Err(Error::ProblemsFound) }
+        }
+    }
 }

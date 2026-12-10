@@ -44,6 +44,21 @@ pub struct App {
     pub public: &'static [&'static str],
     /// Whether it serves video or other large files.
     pub large: bool,
+    /// The paths nobody from outside has a use for and that give away much: refused on a public name.
+    pub blocked: &'static [&'static str],
+    /// The container that answers for the app from outside, where that is another one than the page's.
+    pub front: Option<Front>,
+}
+
+/// A gateway an app puts in front of itself: the container of this image in the app's own compose
+/// project. It carries the app's name; its page and its other paths are reached through it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Front {
+    /// As [`repository`] gives them.
+    pub images: &'static [&'static str],
+    pub port: u16,
+    /// Answered with success through the gateway without a key.
+    pub health: &'static str,
 }
 
 /// A key of a YAML file of the app's, in a directory the container mounts, that holds the port of its
@@ -71,6 +86,8 @@ const APP: App = App {
     answer: None,
     public: &[],
     large: false,
+    blocked: &[],
+    front: None,
 };
 
 /// The table, by name. Every health address was asked of a fresh container of the app; the pull
@@ -79,6 +96,7 @@ pub static APPS: &[App] = &[
     App {
         images: &["adguard/adguardhome"],
         name: "AdGuard Home",
+        lan: Some("adguard"),
         icon: "adguard-home",
         // the owner picks the port in the setup page, which is on 3000 and offers 80; the page has no
         // word of AdGuard's in it, its title is all there is
@@ -257,6 +275,7 @@ pub static APPS: &[App] = &[
     App {
         images: &["outlinewiki/outline"],
         name: "Outline",
+        lan: Some("outline"),
         icon: "outline",
         port: 3000,
         port_env: &["PORT"],
@@ -368,11 +387,28 @@ pub static APPS: &[App] = &[
         icon: "supabase",
         port: 3000,
         health: "/api/platform/profile",
+        // what Supabase's own gateway (`volumes/api/kong.yml`) serves for client libraries, each
+        // behind the project's keys; `/pg/` is the database's administration and wants the service key
+        public: &[
+            "/auth/v1/",
+            "/rest/v1/",
+            "/graphql/v1/",
+            "/realtime/v1/",
+            "/storage/v1/",
+            "/functions/v1/",
+            "/analytics/v1/",
+        ],
+        blocked: &["/pg/"],
+        // the page publishes no port; the gateway (Kong, in newer releases Envoy) is what a proxy is
+        // pointed at, and answers `/` with the dashboard's sign-in. The
+        // storage service's status is the one address behind it that wants no key
+        front: Some(Front { images: &["kong", "envoyproxy/envoy"], port: 8000, health: "/storage/v1/status" }),
         ..APP
     },
     App {
         images: &["louislam/uptime-kuma"],
         name: "Uptime Kuma",
+        lan: Some("uptime"),
         icon: "uptime-kuma",
         port: 3001,
         port_env: &["UPTIME_KUMA_PORT", "PORT"],
@@ -412,6 +448,16 @@ pub fn repository(image: &str) -> &str {
 /// The app an image is, if moi knows it. The image decides, never the container's name, and it must be
 /// the app's image exactly: `supabase/postgres` is not Supabase's page, `nextcloud/aio-nextcloud`
 /// is not `nextcloud`.
+/// The app a container is the gateway of: its image is the gateway's, and a container of the app's
+/// page is in the same compose project (`others`: the images of that project's containers).
+pub fn fronted<'a>(image: &str, others: impl IntoIterator<Item = &'a str>) -> Option<(&'static App, Front)> {
+    let image = repository(image);
+    others
+        .into_iter()
+        .filter_map(lookup)
+        .find_map(|app| app.front.filter(|f| f.images.contains(&image)).map(|f| (app, f)))
+}
+
 pub fn lookup(image: &str) -> Option<&'static App> {
     let repository = repository(image);
     APPS.iter().find(|app| app.images.contains(&repository))

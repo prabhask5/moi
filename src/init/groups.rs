@@ -34,6 +34,10 @@ pub struct Flags {
     pub weekly_clean: bool,
     /// Show moi's screen at login.
     pub login_screen: bool,
+    /// What names on the home network end in.
+    pub ending: Option<String>,
+    /// The public domain; `none` for no public names.
+    pub domain: Option<String>,
     /// The answers of the group "notifications and Uptime Kuma".
     pub alerts_flags: super::monitors::Answers,
 }
@@ -102,8 +106,8 @@ pub const GROUPS: &[Group] = &[
         title: "the public domain and the ending of names in the house",
         needs: "the shared network, on which the proxy reaches what gets a name",
         stage: Stage::Configuration,
-        look: None,
-        ask: None,
+        look: Some(domain_look),
+        ask: Some(domain_ask),
     },
     Group {
         key: "cloudflare",
@@ -354,6 +358,151 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
             "{} of this server are not in moi.toml: `moi init` shows them",
             super::count(additions.len(), "thing", "things")
         )),
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------------------------------- domain
+
+/// The word for no public domain, as an answer and as `--domain`'s value.
+const NO_DOMAIN: &str = "none";
+
+fn domain_look(s: &Session<'_>) -> Standing {
+    let mut standing = Standing::default();
+    let Ok((loaded, _, db)) = s.state() else { return standing };
+    let ending = crate::routes::ending(&loaded.config);
+    standing.set.push(format!("names at home end in .{ending}"));
+    // what the command line says and the file does not is this group's to do, in a later run too
+    let told = |flag: &Option<String>| flag.as_ref().map(|f| f.trim().trim_start_matches('.').to_lowercase());
+    if let Some(wanted) = told(&s.flags.ending).filter(|wanted| wanted != ending) {
+        standing.missing.push(format!("names at home are to end in .{wanted}"));
+    }
+    let has = loaded.config.cloudflare.domain.clone().unwrap_or_else(|| NO_DOMAIN.to_string());
+    if let Some(wanted) = told(&s.flags.domain).filter(|wanted| *wanted != has) {
+        standing.missing.push(format!("the public domain is to be {wanted}"));
+    }
+    let Some(domain) = &loaded.config.cloudflare.domain else {
+        standing.set.push("no public domain".to_string());
+        return standing;
+    };
+    standing.set.push(format!("public names are made in {domain}"));
+    let wildcard = crate::routes::wildcard::name(domain);
+    let pieces = crate::cloudflare::pieces::Pieces::load(&db);
+    match pieces.wildcards.iter().find(|w| w.domain == *domain) {
+        Some(w) if w.theirs => standing.set.push(format!("{wildcard} is a record of somebody else's, kept")),
+        Some(w) if w.record.is_some() => standing.set.push(format!("{wildcard} leads to this server")),
+        _ => standing.missing.push(format!("{wildcard} has no record that leads to this server")),
+    }
+    standing
+}
+
+/// What names at home end in, whether there is a public domain, and with one its wildcard record.
+fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
+    use crate::config::{HOME, lan_ending};
+    let loaded = s.loaded()?;
+    let ending = crate::routes::ending(&loaded.config).to_string();
+    let had = loaded.config.cloudflare.domain.clone();
+    let clean = |answer: &str| answer.trim().trim_start_matches('.').to_lowercase();
+    // the ending: asked the first time, and when the owner names the group
+    let typed = match &s.flags.ending {
+        Some(flag) => Some(clean(flag)),
+        None if s.first || s.change => match s.ask(&format!(
+            "Every app with a web page gets a name on your home network, like jellyfin.{ending}. What should these names end in ({HOME}, lan, internal or a word of yours)? [{ending}]: "
+        )) {
+            Reply::Said(answer) => Some(clean(&answer)).filter(|a| !a.is_empty()),
+            _ => None,
+        },
+        None => None,
+    };
+    if let Some(typed) = typed.filter(|t| *t != ending) {
+        lan_ending(&typed).map_err(|why| Error::Usage(format!("the ending `{typed}` {why}")))?;
+        s.set("routes", "ending", &quoted(&typed))?;
+        s.say(&format!("names at home end in .{typed}"));
+    }
+    // the domain
+    let typed = match &s.flags.domain {
+        Some(flag) => Some(clean(flag)),
+        None if (s.first && had.is_none()) || s.change => {
+            let now = had
+                .as_deref()
+                .map_or_else(|| "Enter for none".to_string(), |d| format!("Enter keeps {d}, `{NO_DOMAIN}` for none"));
+            match s.ask(&format!(
+                "Is there a domain of yours at Cloudflare for names that are reached from outside? Type it (like example.org; {now}): "
+            )) {
+                Reply::Said(answer) => Some(clean(&answer)).filter(|a| !a.is_empty()),
+                _ => None,
+            }
+        }
+        None => None,
+    };
+    let mut domain = had.clone();
+    match typed.as_deref() {
+        None => {}
+        Some(NO_DOMAIN) => domain = None,
+        Some(typed) => {
+            let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            if !typed.contains('.') || !typed.split('.').all(label) {
+                return Err(Error::Usage(format!("`{typed}` is not a domain: write it like example.org")));
+            }
+            domain = Some(typed.to_string());
+        }
+    }
+    // a domain that goes: its wildcard record with it, which moi made
+    if let Some(old) = had.as_ref().filter(|old| domain.as_ref() != Some(old)) {
+        let (loaded, state, db) = s.state()?;
+        let pieces = crate::cloudflare::pieces::Pieces::load(&db);
+        let names: Vec<String> = pieces
+            .routes
+            .iter()
+            .filter(|r| r.through_proxy && (r.hostname == *old || r.hostname.ends_with(&format!(".{old}"))))
+            .map(|r| r.hostname.clone())
+            .collect();
+        if !names.is_empty() {
+            return Err(Error::Usage(format!(
+                "{} public in {old}: `moi route remove <name>` takes each away first",
+                if names.len() == 1 { format!("{} is", names[0]) } else { format!("{} are", self::names(&names)) }
+            )));
+        }
+        let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
+        for line in crate::routes::wildcard::remove(&cx, old).map_err(Error::Usage)? {
+            s.say(&line);
+        }
+    }
+    if domain != had {
+        match &domain {
+            Some(domain) => {
+                s.set("cloudflare", "domain", &quoted(domain))?;
+                s.say(&format!("public names are made in {domain}: `moi route add <container>` gives an app one"));
+            }
+            None => {
+                let host = Arc::clone(s.host);
+                edit::apply(host.as_ref(), s.paths, |text| edit::unset(text, "cloudflare", "domain"))?;
+                s.say("no public domain: nothing gets a public name");
+            }
+        }
+    }
+    let Some(domain) = domain else { return Ok(()) };
+    // the wildcard record: the way to every name the proxy answers for without a record of its own
+    let (loaded, state, db) = s.state()?;
+    let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
+    let docker = Docker::new(Arc::clone(s.host));
+    let wildcard = crate::routes::wildcard::name(&domain);
+    let person = !s.flags.yes && !s.flags.json && s.host.at_terminal();
+    match crate::routes::wildcard::make(&cx, &docker, &domain, person)? {
+        crate::routes::wildcard::Outcome::Stands(done) => {
+            for line in done {
+                s.say(&line);
+            }
+        }
+        crate::routes::wildcard::Outcome::Theirs(what) => {
+            s.say(&format!("kept: {wildcard} has a record that is not moi's ({what}). Names in {domain} without a record of their own go where it says, not to this server"));
+            if !person {
+                s.leave_open(format!("{wildcard} is not moi's: `moi init` at a terminal, with `domain` named, asks whether moi's record replaces it"));
+            }
+        }
+        crate::routes::wildcard::Outcome::Open(why) => {
+            s.leave_open(format!("{wildcard} has no record yet ({why}): `moi init` at a terminal makes it"));
+        }
     }
     Ok(())
 }

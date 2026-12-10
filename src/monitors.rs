@@ -123,6 +123,8 @@ pub enum Kind {
     Http,
     /// Kuma asks a DNS server for a name.
     Dns,
+    /// Kuma asks a URL and looks for a word in the answer.
+    Keyword,
 }
 
 impl Kind {
@@ -132,6 +134,7 @@ impl Kind {
             Kind::Docker => "docker",
             Kind::Http => "http",
             Kind::Dns => "dns",
+            Kind::Keyword => "keyword",
         }
     }
 }
@@ -157,6 +160,20 @@ pub struct Desired {
     pub hostname: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dns_server: Option<String>,
+    /// For the monitor of a public name: how it is asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web: Option<Web>,
+}
+
+/// How Kuma asks a public name of moi's: again after `retry` seconds when it failed, `timeout`
+/// seconds for an answer, success is 200–299, the certificate's expiry is watched, and where the
+/// app's answer is known it must hold `keyword`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Web {
+    pub retry: u64,
+    pub timeout: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keyword: Option<String>,
 }
 
 impl Desired {
@@ -171,6 +188,7 @@ impl Desired {
             url: None,
             hostname: None,
             dns_server: None,
+            web: None,
         }
     }
 
@@ -288,6 +306,21 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         out.push(Desired {
             url: Some(ping.expose().to_string()),
             ..Desired::new(WATCHDOG, "Server Watchdog: Healthchecks.io", Kind::Http, 60, 2)
+        });
+    }
+    // every public name of moi's, asked from outside as a visitor asks it (ARCHITECTURE.md § Routes)
+    // (not the address devbox's own monitor above asks already)
+    let asked: Vec<String> = out.iter().filter_map(|d| d.url.clone()).collect();
+    for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
+        let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
+        if asked.contains(&format!("https://{}{path}", entry.name)) {
+            continue;
+        }
+        let kind = if entry.keyword.is_some() { Kind::Keyword } else { Kind::Http };
+        out.push(Desired {
+            url: Some(format!("https://{}{path}", entry.name)),
+            web: Some(Web { retry: 20, timeout: 48, keyword: entry.keyword.clone() }),
+            ..Desired::new(entry.monitor(), entry.name.clone(), kind, 60, 2)
         });
     }
     let containers = match docker.containers_inspect() {
@@ -545,7 +578,7 @@ fn in_the_way(m: &KumaMonitor, want: &Desired, local: &BTreeSet<i64>) -> Option<
         // whoever has a watchdog's address can keep it quiet: it is never printed
         Kind::Http if want.owner == WATCHDOG => (want.url.is_some() && m.url == want.url)
             .then(|| "pings the watchdog's address, as moi's would".to_string()),
-        Kind::Http => (want.url.is_some() && m.url == want.url)
+        Kind::Http | Kind::Keyword => (want.url.is_some() && m.url == want.url)
             .then(|| format!("asks {}, as moi's would", want.url.as_deref().unwrap_or_default())),
         Kind::Dns => (m.kind == "dns" && want.dns_server.is_some() && m.dns_server == want.dns_server)
             .then(|| format!("asks the DNS server {}, as moi's would", want.dns_server.as_deref().unwrap_or_default())),
@@ -628,7 +661,9 @@ fn creation(config: &Config, want: &Desired) -> String {
             config.monitors.kuma.docker_host
         ),
         Kind::Http if want.owner == WATCHDOG => format!("pings healthchecks.io every {}s", want.interval),
-        Kind::Http => format!("{} every {}s", want.url.as_deref().unwrap_or_default(), want.interval),
+        Kind::Http | Kind::Keyword => {
+            format!("{} every {}s", want.url.as_deref().unwrap_or_default(), want.interval)
+        }
         Kind::Dns => format!(
             "{} asked of {}:53 every {}s",
             want.hostname.as_deref().unwrap_or_default(),
