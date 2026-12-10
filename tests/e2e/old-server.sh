@@ -99,10 +99,6 @@ data_roots = ["/opt"]
 compose_up = ["/opt/services/**"]
 verify_after = "1m"
 
-# said by the owner, so `moi init --yes` leaves it: a VM's disk has no SMART to read
-[checks.storage]
-enabled = false
-
 [firewall]
 manage = true
 chains = ["INPUT", "DOCKER-USER"]

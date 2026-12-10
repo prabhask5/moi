@@ -92,6 +92,42 @@ fn nothing_of_the_kinds_that_are_never_offered_is_in_any_list() {
     }
 }
 
+/// A job that is nobody's is marked only when it can no longer work, and says which of the reasons it
+/// is; one that still runs is shown with when it last ran and what starts it.
+#[test]
+fn a_job_is_marked_only_when_it_can_no_longer_work() {
+    let (found, text) = listed("works", "jobs");
+    let item = |what: &str| found.items.iter().find(|i| i.what == what).unwrap_or_else(|| panic!("{what}:\n{text}"));
+    let marked = [
+        ("cron job /etc/cron.d/export-db", "its command /usr/local/bin/export-db.sh is missing"),
+        ("cron job /etc/cron.d/weekly-report", "its script /usr/local/bin/weekly-report.sh is missing"),
+        ("cron job /etc/cron.d/mirror", "it names /mnt/old-disk/mirror, which is gone"),
+        ("cron job /etc/cron.d/nextcloud", "it names the container nextcloud, which is gone"),
+        ("cron job /etc/cron.d/proxy", "it names the unit tiny-proxy.service, which is gone"),
+        ("cron job /etc/cron.d/pull", "it runs as the user deploy, who is gone"),
+        ("cron job /etc/cron.d/digest", "it is due every day and has not run in the 25 days the journal goes back"),
+        ("timer old-report.timer", "it is due every day and has not run since the machine started 10 days ago"),
+        ("timer sweep-mail.timer", "it starts sweep.service, which is gone"),
+        ("unit warm-cache.service", "its command /usr/local/bin/warm-cache is missing"),
+    ];
+    for (what, why) in marked {
+        assert_eq!((item(what).class, item(what).note.as_str()), (Class::Marked, why), "{what}:\n{text}");
+    }
+    let shown = [
+        ("cron job /etc/cron.d/nightly", "cron runs it: 15 3 * * *"),
+        ("timer tidy-cache.timer", "systemd starts tidy-cache.service: OnCalendar=daily"),
+        ("unit set-leds.service", "systemd starts it at boot"),
+    ];
+    for (what, starts) in shown {
+        let item = item(what);
+        assert_eq!((item.class, item.starts.as_str()), (Class::Shown, starts), "{what}:\n{text}");
+        assert!(item.last_ran.is_some() && item.note.is_empty(), "{what}:\n{text}");
+    }
+    // nothing else of these kinds is marked
+    let jobs = found.items.iter().filter(|i| ["cron jobs", "timers and units"].contains(&i.group));
+    assert_eq!(jobs.filter(|i| i.class == Class::Marked).count(), marked.len(), "{text}");
+}
+
 #[test]
 fn the_archive_is_written_before_anything_is_removed() {
     let server = server::named("cron").open("clean-archive-first");
@@ -103,6 +139,8 @@ fn the_archive_is_written_before_anything_is_removed() {
     }
     let config = config(&server, "[server]\nname = \"box\"\n");
     let (state, db) = state(&server);
+    // the nightly job still runs, so it is only shown: the owner marks it, then says yes
+    server.fixture.answer("+3");
     server.fixture.answer("y");
     let mut out = Vec::new();
     let (_, done) = clean::run(&server.host, &config, &state, &db, false, &mut out);

@@ -41,7 +41,7 @@ sudo moi init
 |---|---|
 | `moi` | how the server is, at a glance: problems first, then vitals with their last 24 hours, disks, services, what happened lately and what waits for you. Fits the terminal, a phone's too |
 | `moi init [--dry-run] [--yes]` | discover the server, write `/etc/moi/moi.toml`, ask what it cannot read off the machine (the shared Docker network, backups, Uptime Kuma, what names on your home network end in, whether you have a public domain (then it makes the wildcard record `*.<domain>` to moi's tunnel, and never over a record of somebody else's without asking), the screen at login), install the service, and end with the cleanup; run it again to change anything. `--dry-run` prints the file and writes nothing; `--yes` asks nothing, takes the defaults and the flags (`--network`, `--backup-dir`, `--weekly-clean`, `--login-screen`, `--ending`, `--domain`) and removes nothing |
-| `moi clean` | what is left over and nobody's (old cron jobs and units, unused images, build cache, stopped containers), with what each costs; removes what you say after a backup, and keeps a copy first |
+| `moi clean` | what is left over and nobody's (cron jobs and units, marked where they can no longer work, unused images, build cache, stopped containers), with what each costs; removes what you say after a backup, and keeps a copy first |
 | `moi doctor` | what this system is and which parts of moi work on it; offers to install what is missing |
 | `moi snapshot` · `moi log` · `moi diff` | capture state, history |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
