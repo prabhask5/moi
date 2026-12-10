@@ -564,7 +564,7 @@ fn monitors_test_sends_through_every_place_alerts_go() {
     let (code, out) = moi(&server, &["monitors", "test"]);
     assert_eq!(
         out,
-        "sent    Email (moi) (email)\nsent    Team chat (\"Team chat\")\nfailed  Gone (\"Gone\"): Uptime Kuma has no notification of this name\n1 of 3 could not be sent: `moi init` (group `monitors`) sets them up again\n"
+        "sent    Email (moi) (email)\nsent    Team chat (\"Team chat\")\nfailed  Gone (\"Gone\"): Uptime Kuma has no notification of this name\n1 of 3 could not be sent: `sudo moi init monitors` on this server sets them up again\n"
     );
     assert_eq!(code, 1);
     // each with the settings Kuma keeps for it

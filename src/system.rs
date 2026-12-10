@@ -83,6 +83,19 @@ impl Family {
     }
 }
 
+impl Family {
+    /// The one line that upgrades this family's system, as the owner types it on the server: what the
+    /// screen shows beside the updates that wait. moi never runs it.
+    pub fn upgrade(self) -> &'static str {
+        match self {
+            Family::Debian => "sudo apt-get update && sudo apt-get upgrade",
+            Family::RedHat => "sudo dnf upgrade",
+            Family::Arch => "sudo pacman -Syu",
+            Family::Suse => "sudo zypper update",
+        }
+    }
+}
+
 /// How far moi's tests reach this system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]

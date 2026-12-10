@@ -301,7 +301,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
         Ok(true) => {
             let prompt = "Beszel's hub is new and needs its first user. moi makes the password. Your email address, which is the login: ";
             let Some(address) = email(s, prompt) else {
-                s.leave_open("Beszel's hub has no user yet: `moi init beszel --beszel-email <your address>` makes one");
+                s.leave_open("Beszel's hub has no user yet: `sudo moi init beszel` on this server, at a terminal, asks for your email address and makes it");
                 return Ok(false);
             };
             let password = crate::monitors::alerts::password(s.host.as_ref()).map_err(Error::Usage)?;
@@ -453,7 +453,9 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
     let loaded = s.loaded()?;
     let Some(domain) = loaded.config.cloudflare.domain.clone() else {
         if let Some(name) = flags.beszel_name.as_deref().filter(|name| *name != "none") {
-            s.say(&format!("{name} was not made: a public name takes a public domain (`moi init domain`)."));
+            s.say(&format!(
+                "{name} was not made: a public name takes a public domain (`sudo moi init domain` on this server)."
+            ));
         }
         return Ok(());
     };

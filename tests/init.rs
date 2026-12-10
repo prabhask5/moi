@@ -1095,3 +1095,16 @@ fn a_firewall_that_already_runs_is_left_in_charge_and_no_rules_files_are_written
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("rules4.txt would be written"), "{out}");
 }
+
+/// A group named on the command line is asked again, as if typed at the prompt; the commands moi
+/// gives out (`moi init beszel`, `moi init domain`, …) are what the owner types.
+#[test]
+fn a_group_named_on_the_command_line_is_asked_and_an_unknown_one_is_refused() {
+    let s = fresh("init-named-group");
+    assert_eq!(s.moi(&["init", "--yes"]).0, 0);
+    let (code, out) = s.moi(&["init", "--yes", "beszel", "domain"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = s.moi(&["init", "dns"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("`dns` is not a group of moi init: server, network, domain"), "{out}");
+}

@@ -497,7 +497,7 @@ fn make(
     let host = cx.host;
     let Some(token) = crate::cloudflare::token::stored(host.as_ref(), cx.loaded) else {
         return Err(format!(
-            "a certificate for {} needs the Cloudflare API token, for the proof in DNS: `moi cloudflare status` at a terminal asks for it",
+            "a certificate for {} needs the Cloudflare API token, for the proof in DNS: `sudo moi init domain` on this server, at a terminal, asks for it with the link that fills in its permissions, and tries it",
             wanted.join(", ")
         ));
     };

@@ -598,7 +598,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
         out.push(Problem {
             what: format!("Homepage: moi cannot write its cards: {why}"),
             since: (cards.since > 0).then_some(cards.since),
-            command: "moi init".to_string(),
+            command: "moi init homepage".to_string(),
         });
     }
     // a name of moi's that does not work, as the daemon's last look at the names found
@@ -667,17 +667,20 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         .iter()
         .any(|path| host.exists(Path::new(path)))
     {
-        add("a restart".to_string(), "");
+        add("a restart, with".to_string(), "sudo reboot");
     }
     // what the system counted by itself (Ubuntu, Debian with update-notifier), or what its package
     // manager told the daily job from the lists it had; moi refreshes no lists
-    let updates = crate::system::detect(host)
+    let system = crate::system::detect(host);
+    let updates = system
         .manager()
         .and_then(|manager| manager.updates_counted(host))
         .or_else(|| db.setting(crate::system::packages::UPDATES)?.parse().ok())
         .unwrap_or(0);
     if updates > 0 {
-        add(draw::count(updates, "update", "updates"), "");
+        let upgrade = system.family.map(crate::system::Family::upgrade).unwrap_or_default();
+        let what = draw::count(updates, "update", "updates");
+        add(if upgrade.is_empty() { what } else { format!("{what}, with") }, upgrade);
     }
     let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
     if gaps > 0 {
@@ -690,7 +693,7 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     {
         add(
             format!("{} off the shared network, see", draw::count(network.off.len(), "web page", "web pages")),
-            "moi init",
+            "moi init network",
         );
     }
     // a certificate that should have been renewed by now, or was never made: the daemon tries again
@@ -712,7 +715,7 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         add(format!("{} to free with", crate::audit::human(left.bytes)), "moi clean");
     }
     if crate::monitors::who_is_told(config, db).nobody().is_some() {
-        add(format!("{}: say who with", crate::monitors::NOBODY), "moi init");
+        add(format!("{}: say who with", crate::monitors::NOBODY), "moi init monitors");
     }
     // the monitors moi may not decide about, as the last look at them found
     if config.monitors.kuma.enabled {

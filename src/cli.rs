@@ -584,6 +584,10 @@ pub fn man_page() -> String {
 
 #[derive(Debug, Args)]
 pub struct InitArgs {
+    /// Groups to ask about again, also what is set: server, network, domain, r2, backup, monitors, adguard,
+    /// homepage, beszel, login, cleanup (what `moi init` asks for at a terminal, typed here)
+    #[arg(value_name = "GROUP")]
+    pub groups: Vec<String>,
     /// Print what was found and the configuration; write nothing
     #[arg(long)]
     pub dry_run: bool,
@@ -1928,7 +1932,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 } else {
                     writeln!(
                         out,
-                        "{failed} of {} could not be sent: `moi init` (group `monitors`) sets them up again",
+                        "{failed} of {} could not be sent: `sudo moi init monitors` on this server sets them up again",
                         tested.len()
                     )
                 };
@@ -2569,7 +2573,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         open: Vec::new(),
     };
     // a later run: what is set, what is missing, and the groups the owner wants to change
-    let mut chosen: Vec<String> = Vec::new();
+    let askable = groups::askable();
+    if let Some(unknown) = args.groups.iter().find(|g| !askable.contains(&g.as_str())) {
+        return Err(Error::Usage(format!("`{unknown}` is not a group of moi init: {}", askable.join(", "))));
+    }
+    let mut chosen: Vec<String> = args.groups.clone();
     if !first && !cli.json {
         session.say(&format!("{} is there. What it holds:", paths.config.display()));
         let standings = groups::standings(&session);
@@ -2590,7 +2598,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                 session.say(line);
             }
         }
-        if !args.yes && host.at_terminal() {
+        if chosen.is_empty() && !args.yes && host.at_terminal() {
             let prompt =
                 format!("Change a group as well? Its name ({}), or Enter to go on: ", groups::askable().join(", "));
             if let groups::Reply::Said(answer) = session.ask(&prompt) {

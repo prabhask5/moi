@@ -531,7 +531,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
         crate::routes::wildcard::Outcome::Theirs(what) => {
             s.say(&format!("kept: {wildcard} has a record that is not moi's ({what}). Names in {domain} without a record of their own go where it says, not to this server"));
             if !person {
-                s.leave_open(format!("{wildcard} is not moi's: `moi init` at a terminal, with `domain` named, asks whether moi's record replaces it"));
+                s.leave_open(format!("{wildcard} is not moi's: `sudo moi init domain` on this server, at a terminal, asks whether moi's record replaces it"));
             }
         }
         crate::routes::wildcard::Outcome::Open(why) => {

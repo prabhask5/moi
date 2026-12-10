@@ -483,7 +483,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     };
     if home == Some(true) && !in_use {
         return stop(format!(
-            "{name} can stay in the house on the way only where AdGuard Home answers for the house: `moi init` sets it up (name the group `adguard`)"
+            "{name} can stay in the house on the way only where AdGuard Home answers for the house: `sudo moi init adguard` on this server sets it up"
         ));
     }
 

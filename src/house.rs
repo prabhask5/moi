@@ -131,7 +131,7 @@ pub fn session(cx: &Cx<'_>, docker: &Docker) -> Result<(Found, Client), String> 
         }
         State::NeedsLogin if record.login_refused => {
             return Err(
-                "AdGuard Home refused the login moi has, and it is not tried again: `moi init` (name the group `adguard`) asks for the new one".to_string(),
+                "AdGuard Home refused the login moi has, and it is not tried again: `sudo moi init adguard` on this server asks for the new one".to_string(),
             );
         }
         State::NeedsLogin | State::Open => {}
@@ -274,7 +274,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                         done.lines.push(format!("kept: AdGuard Home answers {name} with {}", to.join(", ")));
                     }
                     None => done.open.push(format!(
-                        "AdGuard Home answers {name} with {}, which moi did not make: `moi init` at a terminal, with `adguard` named, asks whether {address} takes its place",
+                        "AdGuard Home answers {name} with {}, which moi did not make: `sudo moi init adguard` on this server, at a terminal, asks whether {address} takes its place",
                         to.join(", ")
                     )),
                 }

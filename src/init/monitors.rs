@@ -1002,7 +1002,7 @@ fn public_name(s: &mut Session<'_>, flags: &Answers) -> Option<String> {
     else {
         if let Some(name) = wanted {
             s.say(&format!(
-                "{name} was not made: a public name takes a public domain (`moi init`, the group `domain`) and an Uptime Kuma in a container moi knows."
+                "{name} was not made: a public name takes a public domain (`sudo moi init domain` on this server) and an Uptime Kuma in a container moi knows."
             ));
         }
         return None;

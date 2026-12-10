@@ -402,7 +402,7 @@ fn a_file_moi_does_not_understand_is_left_as_it_is_and_is_a_problem_on_the_scree
     let problems = facts(&run).problems;
     let problem = problems.iter().find(|p| p.what.starts_with("Homepage: ")).expect("a problem on the screen");
     assert_eq!(problem.what, format!("Homepage: moi cannot write its cards: {why}"));
-    assert_eq!(problem.command, "moi init");
+    assert_eq!(problem.command, "moi init homepage");
     // the key of the owner's widget is in no message
     assert!(!problem.what.contains("FAKE-key"));
     // no line of its own among the services: it is a container like any other

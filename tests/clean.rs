@@ -263,7 +263,7 @@ fn the_screen_says_what_waits_and_what_the_weekly_cleanup_freed() {
     daemon.tick().unwrap();
     let facts = cestmoi::screen::read(server.host.as_ref()).unwrap();
     let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
-    assert!(waiting.contains(&("1 web page off the shared network, see", "moi init")), "{waiting:?}");
+    assert!(waiting.contains(&("1 web page off the shared network, see", "moi init network")), "{waiting:?}");
     assert!(waiting.contains(&("1.5 GB to free with", "moi clean")), "{waiting:?}");
     // the weekly cleanup ran: the screen says what it freed, and asks Docker nothing for that
     let engine = cestmoi::docker::Docker::new(Arc::clone(&server.host));
