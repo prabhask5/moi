@@ -52,6 +52,12 @@ const KEPT: &str = "asked for, tried and kept as a secret";
 
 /// Every key that holds a value, in the order of `examples/moi.toml`.
 pub const KEYS: &[Key] = &[
+    key(
+        "adguard.password",
+        Asked("adguard"),
+        "made by moi for one it installs; of one that was there, asked for once, tried and kept as a secret",
+    ),
+    key("adguard.username", Asked("adguard"), "tried with the password"),
     key("audit.placement.bulk", Default, "names that mean bulk data"),
     key("audit.placement.hot", Default, "names that mean data in constant use"),
     key("backup.databases", Default, "`auto`: every database container"),

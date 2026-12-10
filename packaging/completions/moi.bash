@@ -22,6 +22,9 @@ _moi() {
             moi,backup)
                 cmd="moi__subcmd__backup"
                 ;;
+            moi,certificate)
+                cmd="moi__subcmd__certificate"
+                ;;
             moi,check)
                 cmd="moi__subcmd__check"
                 ;;
@@ -108,6 +111,30 @@ _moi() {
                 ;;
             moi,verify)
                 cmd="moi__subcmd__verify"
+                ;;
+            moi__subcmd__certificate,dns)
+                cmd="moi__subcmd__certificate__subcmd__dns"
+                ;;
+            moi__subcmd__certificate,help)
+                cmd="moi__subcmd__certificate__subcmd__help"
+                ;;
+            moi__subcmd__certificate,renew)
+                cmd="moi__subcmd__certificate__subcmd__renew"
+                ;;
+            moi__subcmd__certificate,status)
+                cmd="moi__subcmd__certificate__subcmd__status"
+                ;;
+            moi__subcmd__certificate__subcmd__help,dns)
+                cmd="moi__subcmd__certificate__subcmd__help__subcmd__dns"
+                ;;
+            moi__subcmd__certificate__subcmd__help,help)
+                cmd="moi__subcmd__certificate__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__certificate__subcmd__help,renew)
+                cmd="moi__subcmd__certificate__subcmd__help__subcmd__renew"
+                ;;
+            moi__subcmd__certificate__subcmd__help,status)
+                cmd="moi__subcmd__certificate__subcmd__help__subcmd__status"
                 ;;
             moi__subcmd__cloudflare,help)
                 cmd="moi__subcmd__cloudflare__subcmd__help"
@@ -361,6 +388,9 @@ _moi() {
             moi__subcmd__help,backup)
                 cmd="moi__subcmd__help__subcmd__backup"
                 ;;
+            moi__subcmd__help,certificate)
+                cmd="moi__subcmd__help__subcmd__certificate"
+                ;;
             moi__subcmd__help,check)
                 cmd="moi__subcmd__help__subcmd__check"
                 ;;
@@ -447,6 +477,15 @@ _moi() {
                 ;;
             moi__subcmd__help,verify)
                 cmd="moi__subcmd__help__subcmd__verify"
+                ;;
+            moi__subcmd__help__subcmd__certificate,dns)
+                cmd="moi__subcmd__help__subcmd__certificate__subcmd__dns"
+                ;;
+            moi__subcmd__help__subcmd__certificate,renew)
+                cmd="moi__subcmd__help__subcmd__certificate__subcmd__renew"
+                ;;
+            moi__subcmd__help__subcmd__certificate,status)
+                cmd="moi__subcmd__help__subcmd__certificate__subcmd__status"
                 ;;
             moi__subcmd__help__subcmd__cloudflare,r2)
                 cmd="moi__subcmd__help__subcmd__cloudflare__subcmd__r2"
@@ -731,7 +770,7 @@ _moi() {
 
     case "${cmd}" in
         moi)
-            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route devbox completions screen man help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -777,6 +816,164 @@ _moi() {
         moi__subcmd__backup)
             opts="-q -h -V --dry-run --drill --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate)
+            opts="-q -h -V --config --secrets --json --quiet --help --version status renew dns help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate__subcmd__dns)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate__subcmd__help)
+            opts="status renew dns help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate__subcmd__help__subcmd__dns)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate__subcmd__help__subcmd__renew)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate__subcmd__help__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate__subcmd__renew)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__certificate__subcmd__status)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -2125,7 +2322,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__up)
-            opts="-q -h -V --domain --code-host --ssh-host --instance --cpu --memory --disk --image --user --dotfiles --idle --no-agents --traefik-network --kuma-updates-url --ntfy-url --ntfy-topic --ntfy-token-file --github-token-from --ssh-keys --wake-password-file --binaries --keep-asleep --release --no-install --metrics-key --no-metrics --ssh-port --http-port --dry-run --yes --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --domain --code-host --ssh-host --instance --cpu --memory --disk --image --user --dotfiles --idle --no-agents --traefik-network --kuma-updates-url --ntfy-url --ntfy-topic --ntfy-token-file --github-token-from --ssh-keys --wake-password-file --binaries --keep-asleep --release --no-install --metrics-key --no-metrics --ssh-port --http-port --router-port --no-router-port --dry-run --yes --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2555,7 +2752,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help)
-            opts="init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route devbox completions screen man help"
+            opts="init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2585,6 +2782,62 @@ _moi() {
         moi__subcmd__help__subcmd__backup)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__certificate)
+            opts="status renew dns"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__certificate__subcmd__dns)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__certificate__subcmd__renew)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__certificate__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -3647,7 +3900,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__init)
-            opts="-q -h -V --dry-run --yes --network --backup-dir --weekly-clean --login-screen --ending --domain --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --ntfy-server --ntfy-token-file --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --dry-run --yes --network --backup-dir --weekly-clean --login-screen --ending --domain --no-kuma --kuma-user --alerts --notification --email-provider --email-key-file --email-user --email-from --email-to --smtp-host --smtp-port --ntfy-server --ntfy-token-file --default-notifications --watchdog-url-file --no-watchdog --status-page --no-status-page --status-title --status-description --status-footer --status-name --homepage --no-homepage --homepage-weather --homepage-cards --homepage-install --no-adguard --adguard-user --adguard-password-file --adguard-devices --free-port-53 --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3747,6 +4000,18 @@ _moi() {
                     ;;
                 --homepage-install)
                     COMPREPLY=($(compgen -W "remove keep" -- "${cur}"))
+                    return 0
+                    ;;
+                --adguard-user)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --adguard-password-file)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --adguard-devices)
+                    COMPREPLY=($(compgen -W "router dhcp none" -- "${cur}"))
                     return 0
                     ;;
                 --config)
@@ -4199,7 +4464,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__route__subcmd__add)
-            opts="-q -h -V --name --port --who --email --health --public --block --only --keyword --yes --video --domain --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --name --port --who --email --health --public --block --only --keyword --at-home --yes --video --domain --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4239,6 +4504,10 @@ _moi() {
                     ;;
                 --keyword)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --at-home)
+                    COMPREPLY=($(compgen -W "direct cloudflare" -- "${cur}"))
                     return 0
                     ;;
                 --video)
@@ -4265,7 +4534,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__route__subcmd__edit)
-            opts="-q -h -V --name --port --who --email --health --public --block --only --keyword --yes --on --off --homepage --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --name --port --who --email --health --public --block --only --keyword --at-home --yes --on --off --homepage --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4305,6 +4574,10 @@ _moi() {
                     ;;
                 --keyword)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --at-home)
+                    COMPREPLY=($(compgen -W "direct cloudflare" -- "${cur}"))
                     return 0
                     ;;
                 --homepage)

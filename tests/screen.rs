@@ -438,8 +438,9 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let s = ubuntu("screen-login-yes");
     let zprofile = s.host.read_to_string(Path::new(ZPROFILE)).unwrap();
     s.put(login::MESSAGE, "moi: verify FAILED: 1 of 25 checks\n", 0o644);
-    // no group to change, the shared network as proposed, no Homepage, and the screen at login
-    for answer in ["", "", "n", ""] {
+    // Enter: no group to change, the shared network as proposed; no to AdGuard Home's names; no to
+    // Homepage; Enter to the screen at login
+    for answer in ["", "", "n", "n", ""] {
         s.fixture.answer(answer);
     }
     let (code, out) = s.moi(&["init"]);

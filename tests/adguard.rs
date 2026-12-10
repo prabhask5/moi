@@ -59,6 +59,7 @@ fn signed_in(test: &str) -> (Arc<FixtureHost>, FakeAdGuard, Client) {
     fake.serve(&fixture, WEB);
     fake.serve_dns(&fixture, "127.0.0.1:53");
     let client = Client::sign_in(&as_host(&fixture), &found(false), Some(&login())).unwrap();
+    fake::network(&fixture, "enp3s0", "192.168.7.10/24", &[]);
     (fixture, fake, client)
 }
 
@@ -295,7 +296,7 @@ fn setup_gives_the_login_once_and_then_moi_s_defaults() {
     );
     assert_eq!(
         state.settings["/control/querylog/config/update"],
-        json!({ "enabled": true, "anonymize_client_ip": false, "interval": 604_800_000, "ignored": [] })
+        json!({ "enabled": true, "anonymize_client_ip": false, "interval": 7_776_000_000_u64, "ignored": [] })
     );
 }
 
@@ -603,10 +604,21 @@ fn dhcp_is_read_and_switched_on_with_the_range_given() {
 #[test]
 fn dhcp_is_not_switched_on_beside_another_server_nor_when_that_could_not_be_found_out() {
     let (fixture, fake, client) = signed_in("adguard-dhcp-refuses");
-    fake.state().other_dhcp = json!({ "found": "yes" });
+    // the router answers moi's own question; AdGuard Home's misses it, as it misses one on Linux
+    fake::network(&fixture, "enp3s0", "192.168.7.10/24", &[Ipv4Addr::new(192, 168, 7, 1)]);
     assert_eq!(client.other_dhcp("enp3s0"), OtherDhcp::Answers);
     let failed = client.dhcp_on(&range()).unwrap_err();
     assert!(matches!(&failed, Error::OtherDhcpServer { interface } if interface == "enp3s0"), "{failed}");
+    // moi hears none, AdGuard Home finds one
+    fake::network(&fixture, "enp3s0", "192.168.7.10/24", &[]);
+    fake.state().other_dhcp = json!({ "found": "yes" });
+    assert_eq!(client.other_dhcp("enp3s0"), OtherDhcp::Answers);
+    // moi cannot ask: a card without an IPv4 network
+    fixture.add_command("ip -4 -o addr show dev enp3s0", 0, "");
+    assert_eq!(client.other_dhcp("enp3s0"), OtherDhcp::Unknown("enp3s0 has no IPv4 network".to_string()));
+    let failed = client.dhcp_on(&range()).unwrap_err();
+    assert!(matches!(&failed, Error::OtherDhcpUnknown { .. }), "{failed}");
+    fake::network(&fixture, "enp3s0", "192.168.7.10/24", &[]);
     // AdGuard Home could not ask the network
     fake.state().other_dhcp =
         json!({ "found": "error", "error": "receiving packet: resource temporarily unavailable" });
@@ -630,4 +642,40 @@ fn dhcp_is_not_switched_on_beside_another_server_nor_when_that_could_not_be_foun
     // in none of these was it switched on
     assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);
     assert_eq!(fake.state().dhcp["enabled"], false);
+}
+
+#[test]
+fn on_other_hardware_moi_s_own_listens_on_this_machine_s_address_and_another_s_is_left_alone() {
+    let fixture = atlas("adguard-listen-here");
+    let host = as_host(&fixture);
+    let config = "http:\n  address: 0.0.0.0:8085\ndns:\n  bind_hosts:\n    - 127.0.0.1\n    - 192.168.1.10\n  port: 53\nfiltering:\n  rewrites:\n    - domain: '*.home'\n      answer: 192.168.1.10\n";
+    for (dir, compose) in
+        [("/opt/services/adguard", adguard::compose()), ("/opt/services/theirs", "services: {}\n".to_string())]
+    {
+        host.create_dir_all(&Path::new(dir).join("conf"), 0o755).unwrap();
+        host.write(&Path::new(dir).join("compose.yaml"), compose.as_bytes(), 0o644).unwrap();
+        host.write(&Path::new(dir).join("conf/AdGuardHome.yaml"), config.as_bytes(), 0o600).unwrap();
+    }
+    let here = ip("192.168.7.20");
+    // a dry run says what it would do and changes nothing
+    assert_eq!(
+        adguard::listen_here(host.as_ref(), Path::new("/opt/services/adguard"), here, true).unwrap(),
+        ["192.168.1.10"]
+    );
+    let read = |dir: &str| host.read_to_string(&Path::new(dir).join("conf/AdGuardHome.yaml")).unwrap();
+    assert_eq!(read("/opt/services/adguard"), config);
+    // moi's own: the old address goes, loopback and everything else in the file stay
+    assert_eq!(
+        adguard::listen_here(host.as_ref(), Path::new("/opt/services/adguard"), here, false).unwrap(),
+        ["192.168.1.10"]
+    );
+    assert_eq!(
+        read("/opt/services/adguard"),
+        config.replacen("    - 192.168.1.10\n  port", "    - 192.168.7.20\n  port", 1)
+    );
+    // once there, nothing more to do
+    assert!(adguard::listen_here(host.as_ref(), Path::new("/opt/services/adguard"), here, false).unwrap().is_empty());
+    // somebody else's is not touched
+    assert!(adguard::listen_here(host.as_ref(), Path::new("/opt/services/theirs"), here, false).unwrap().is_empty());
+    assert_eq!(read("/opt/services/theirs"), config);
 }

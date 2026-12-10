@@ -129,6 +129,23 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
                 (None, false) => ("failed".to_string(), with_cards(kept.summary())),
             })
         }
+        Work::House(paths) => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let loaded = crate::config::load(core.host.as_ref(), paths)?;
+            let cx = crate::routes::Cx { host: &core.host, loaded: &loaded, state: &core.state, db: &db };
+            let docker = crate::docker::Docker::new(Arc::clone(&core.host));
+            let looked = crate::house::look(&cx, &docker);
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            let job = [("job", "house")];
+            for line in &looked.problems {
+                log.error(&format!("house: {line}"), &job);
+            }
+            Ok(match (looked.problems.first(), looked.said.is_empty()) {
+                (Some(first), _) => ("failed".to_string(), first.clone()),
+                (None, true) => ("ok".to_string(), "nothing to keep".to_string()),
+                (None, false) => ("ok".to_string(), looked.said.join("; ")),
+            })
+        }
         Work::Monitors => {
             let db = core.state.open_db(core.host.as_ref())?;
             Ok(("ok".to_string(), keep_monitors(core, &db, false).0))

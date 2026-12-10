@@ -23,6 +23,7 @@ pub const PROGRAM: Pinned = Pinned {
         ("x86_64", "amd64", "55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef"),
         ("aarch64", "arm64", "113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373"),
     ],
+    member: None,
 };
 pub const SERVICE: &str = "moi-tunnel.service";
 pub const UNIT: &str = "/etc/systemd/system/moi-tunnel.service";

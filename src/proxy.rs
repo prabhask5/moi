@@ -214,6 +214,15 @@ pub trait Proxy: std::fmt::Debug {
     /// was is written into `keep` first; where two routes can stand on one name, moi's is given the
     /// precedence and the other is left where it is, unanswered. Never called without that yes.
     fn put_over(&self, route: &Route, keep: &std::path::Path) -> Result<Applied>;
+
+    /// Give the proxy moi's certificate for the names answered inside the house. Returns where the
+    /// proxy holds it: the same place as before where the proxy replaces in place, a new one where it
+    /// cannot (the caller then puts its routes again and removes the old place).
+    fn certificate_put(&self, certificate: &crate::certificate::Certificate) -> Result<String>;
+
+    /// Take moi's certificate away from `place`, as [`Proxy::certificate_put`] returned it. What is
+    /// there and is not moi's is never removed.
+    fn certificate_remove(&self, place: &str) -> Result<()>;
 }
 
 /// Where this machine reaches a proxy's HTTPS port: what a tunnel's connector on the host is sent to.

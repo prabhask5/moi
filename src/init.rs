@@ -5,6 +5,7 @@
 //! the sections of [`observed`]; checks that need judgement (which URL means an app is healthy) are
 //! written as commented examples.
 
+pub mod adguard;
 pub mod edit;
 pub mod groups;
 pub mod homepage;

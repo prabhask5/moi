@@ -25,6 +25,9 @@ pub struct Pinned {
     pub url: &'static str,
     /// For each CPU, as `uname -m` names it: what the release calls it, and the file's SHA-256.
     pub builds: &'static [(&'static str, &'static str, &'static str)],
+    /// The release file is a `.tar.gz` and the program is this member of it; `None`: the file is the
+    /// program. The checksum is the release file's either way.
+    pub member: Option<&'static str>,
 }
 
 /// Writes through, and hashes what passes.
@@ -78,6 +81,32 @@ impl Pinned {
         let _ = host.remove_dir(dir);
     }
 
+    /// The release file at `path` is an archive whose checksum was right: put the program in its place.
+    fn unpack(&self, host: &dyn Host, path: &Path, member: &str) -> Result<(), String> {
+        let archive = path.with_extension("tar.gz");
+        let moved = host.read(path).and_then(|bytes| host.write(&archive, &bytes, 0o600));
+        moved.map_err(|e| format!("cannot keep the release file: {e}"))?;
+        let unpacked = (|| -> std::io::Result<bool> {
+            let mut files = tar::Archive::new(flate2::read::GzDecoder::new(host.open(&archive)?));
+            for file in files.entries()? {
+                let mut file = file?;
+                if file.path()?.as_os_str() == member {
+                    let mut out = host.create(path, 0o600)?;
+                    std::io::copy(&mut file, &mut out)?;
+                    out.flush()?;
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })();
+        let _ = host.remove_file(&archive);
+        match unpacked {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!("the release file holds no `{member}`")),
+            Err(e) => Err(format!("the release file cannot be unpacked: {e}")),
+        }
+    }
+
     /// Download this version for the machine's CPU and put it in place, unless it is there. The file
     /// may be run only once its checksum is the one written here; any other file is taken away again.
     pub fn install(&self, host: &Arc<dyn Host>) -> Result<(), String> {
@@ -121,6 +150,9 @@ impl Pinned {
             return Err(fail(format!(
                 "the file at {url} is not the one moi knows (sha256 {have}, expected {sum}); nothing of it was kept"
             )));
+        }
+        if let Some(member) = self.member {
+            self.unpack(host.as_ref(), &path, member).map_err(&fail)?;
         }
         host.set_mode(&path, 0o755).map_err(|e| fail(format!("cannot make {} runnable: {e}", path.display())))?;
         // a program, not a library, whatever SELinux makes of the directory it is in

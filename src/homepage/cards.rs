@@ -15,8 +15,8 @@ use super::{Config, Error, GROUP, Homepage};
 use crate::apps;
 use crate::docker::Docker;
 use crate::host::Host;
-use crate::proxy::{self, To};
-use crate::routes::{Book, Cx, Entry, unix};
+use crate::proxy;
+use crate::routes::{Book, Cx, unix};
 use crate::state::db::Db;
 
 /// The setting of `moi.db` that holds the [`Record`].
@@ -204,45 +204,51 @@ pub fn find(docker: &Docker) -> Result<Option<Homepage>, String> {
 /// The cards the names of the book want, in name order. `homepage`: the container the cards go
 /// into, which gets no card of itself.
 pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<Want> {
-    // where the proxy reaches the server itself: what is not a container is asked there
-    let mut server_at: Option<Option<String>> = None;
-    let mut at_server = || {
-        server_at
-            .get_or_insert_with(|| {
-                let found = proxy::find(cx.host, docker).into_iter().next()?;
-                let container = docker.container(&found.container).ok()?;
-                proxy::host_network(docker, &container).ok().flatten().map(|(_, address)| address)
-            })
-            .clone()
-    };
     let mut wants = Vec::new();
     for entry in book.names.iter().filter(|e| !e.public) {
-        if book.no_card.iter().any(|subject| subject == entry.subject()) || entry.container == homepage {
+        if book.no_card.contains(&entry.container) || entry.container == homepage {
             continue;
         }
         let app = apps::APPS.iter().find(|app| app.name == entry.app);
-        let bare = entry.container.is_empty() || entry.task;
-        let monitor = match (&entry.to, bare) {
-            (To::Host { port }, true) => {
-                let health = if entry.health.is_empty() { "/" } else { &entry.health };
-                at_server().map(|address| format!("http://{address}:{port}{health}"))
-            }
-            _ => None,
-        };
         wants.push(Want {
-            container: if bare { String::new() } else { entry.container.clone() },
+            // a swarm task's container name changes with every update: its card is known by its address
+            container: if entry.task { String::new() } else { entry.container.clone() },
             name: entry.name.clone(),
             title: entry.app.clone(),
-            icon: app.map(|app| format!("{}.png", app.icon)).or_else(|| icon_of(entry)),
-            monitor,
+            icon: app.map(|app| format!("{}.png", app.icon)),
+            monitor: None,
         });
+    }
+    if let Some(want) = editor(cx, docker, book) {
+        wants.push(want);
     }
     wants
 }
 
-/// The icon of what is not in the table of apps and has one all the same.
-fn icon_of(entry: &Entry) -> Option<String> {
-    (entry.container.is_empty() && entry.app == crate::devbox::APP).then(|| "vscode.png".to_string())
+/// The card of devbox's editor: it opens `code.<ending>` while `moi devbox up` keeps that name
+/// (ARCHITECTURE.md § The house), and asks the gateway's own health address, on the network where
+/// the proxy reaches this server: not through Cloudflare, and it never wakes the VM.
+fn editor(cx: &Cx<'_>, docker: &Docker, book: &Book) -> Option<Want> {
+    let app = crate::devbox::APP;
+    let name = crate::house::kept(cx.db).code?;
+    if book.no_card.iter().any(|subject| subject == app) {
+        return None;
+    }
+    let port = crate::devbox::host_config(cx.host.as_ref(), &cx.loaded.config).and_then(|found| {
+        let port_of = |url: &str| url.trim_end_matches('/').rsplit(':').next()?.parse::<u16>().ok();
+        let text = |table: &str, key: &str| found.get(table)?.get(key)?.as_str().map(str::to_string);
+        text("gateway", "listen")
+            .as_deref()
+            .and_then(port_of)
+            .or_else(|| text("routing", "service_url").as_deref().and_then(port_of))
+    });
+    let at_server = || {
+        let found = proxy::find(cx.host, docker).into_iter().next()?;
+        let container = docker.container(&found.container).ok()?;
+        proxy::host_network(docker, &container).ok().flatten().map(|(_, address)| address)
+    };
+    let monitor = port.and_then(|port| at_server().map(|address| format!("http://{address}:{port}/__devbox/health")));
+    Some(Want { container: String::new(), name, title: app.to_string(), icon: Some("vscode.png".to_string()), monitor })
 }
 
 /// What a look at the cards did.

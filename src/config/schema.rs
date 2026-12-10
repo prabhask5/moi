@@ -40,6 +40,7 @@ pub struct Config {
     pub cloudflare: Cloudflare,
     pub routes: Routes,
     pub homepage: Homepage,
+    pub adguard: Adguard,
     pub ssh: Ssh,
     pub devbox: Devbox,
     pub monitors: Monitors,
@@ -67,6 +68,7 @@ impl Config {
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
             routes: Routes::read(root.table(cx, "routes"), cx),
             homepage: Homepage::read(root.table(cx, "homepage"), cx),
+            adguard: Adguard::read(root.table(cx, "adguard"), cx),
             ssh: Ssh::read(root.table(cx, "ssh"), cx),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             monitors,
@@ -1358,6 +1360,22 @@ impl Cloudflare {
                 })
                 .unwrap_or_else(|| TUNNEL_METRICS.to_string()),
         };
+        t.finish(cx);
+        this
+    }
+}
+
+/// The login moi has at AdGuard Home (ARCHITECTURE.md § The house): written by `moi init`, which
+/// asks for it once. Everything else about it is read off the running one each time.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Adguard {
+    pub username: Option<String>,
+    pub password: Option<Secret>,
+}
+
+impl Adguard {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let this = Self { username: t.string_opt(cx, "username"), password: t.secret(cx, "password", true) };
         t.finish(cx);
         this
     }

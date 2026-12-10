@@ -26,6 +26,7 @@ const TOOL: Pinned = Pinned {
     version: "1.2.3",
     url: "https://downloads.example.com/{version}/tool-linux-{cpu}",
     builds: &[("x86_64", "amd64", "27da5ac7fb6d57cb738378ac8e385fb0e510337b6d547f1d7524aa8090bfaeb6")],
+    member: None,
 };
 
 fn serve(fixture: &FixtureHost, authority: &str, status: u16, headers: &'static str, body: &'static [u8]) {

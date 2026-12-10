@@ -21,7 +21,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-pub use fixture::{FixtureHost, HttpHandler, Programs, UnixConnector};
+pub use fixture::{FixtureHost, HttpHandler, Programs, UdpHandler, UnixConnector};
 pub use real::RealHost;
 pub use time::{civil_from_days, days_from_civil, format_rfc3339, parse_rfc3339, unix_seconds};
 
@@ -307,6 +307,20 @@ pub trait Host: fmt::Debug + Send + Sync {
     /// Connect to a TCP port (outbound HTTP: Uptime Kuma, the share bucket, probes). `timeout` bounds
     /// the connection attempt.
     fn connect_tcp(&self, host: &str, port: u16, timeout: Duration) -> io::Result<Box<dyn Conn>>;
+
+    /// Send one UDP datagram to `address:port` and collect what comes back within `wait`: each answer
+    /// with the address it came from (finding the router's UPnP service; nothing else speaks UDP).
+    fn udp_ask(&self, address: &str, port: u16, payload: &[u8], wait: Duration) -> io::Result<Vec<(String, Vec<u8>)>>;
+
+    /// Send a DHCP discover to `broadcast:67`, the broadcast address of one network, from port 68,
+    /// and collect what comes back within `wait`, each with the address it came from: whether another
+    /// DHCP server answers there, before AdGuard Home's is switched on (`crate::dhcp`).
+    fn dhcp_discover(
+        &self,
+        broadcast: std::net::Ipv4Addr,
+        payload: &[u8],
+        wait: Duration,
+    ) -> io::Result<Vec<(String, Vec<u8>)>>;
 
     /// Addresses of a host name from the system resolver, waiting at most `timeout`. An address literal
     /// is returned as it is.

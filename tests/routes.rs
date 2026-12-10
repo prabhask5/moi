@@ -1386,22 +1386,25 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
 }
 
 #[test]
-fn devbox_s_editor_is_code_home_with_a_card_that_asks_the_gateway_and_both_go_with_devbox() {
+fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_the_name() {
     let s = Server::open("routes-homepage-devbox");
     s.with_homepage();
     s.keep();
     s.cards();
-    let before = (s.file(), s.read(SERVICES));
-    let own = |s: &Server| {
+    let before = s.read(SERVICES);
+    // devbox is set up here, its gateway on port 8080 of the server
+    s.write("/etc/devbox/devbox.toml", "[gateway]\nlisten = \"0.0.0.0:8080\"\n", 0o644);
+    let with = |s: &Server, f: &dyn Fn(&routes::Cx<'_>, &Docker)| {
         let loaded = s.loaded();
         let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
         let db = s.db();
         let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
-        lan::own(&cx, &Docker::new(s.host.clone()), cestmoi::devbox::APP, "code", 8080, "/__devbox/health")
+        f(&cx, &Docker::new(s.host.clone()));
     };
-    // what `moi devbox up` does: the name, then the look at the cards
-    assert_eq!(own(&s).as_deref(), Ok("code.home"));
-    assert!(s.file().contains("Host(`code.home`)"), "{}", s.file());
+    // what `moi devbox up` does: the house's name for the editor, then the look at the cards
+    with(&s, &|cx, docker| {
+        cestmoi::house::code_put(cx, docker, "code.example.com").unwrap();
+    });
     assert_eq!(s.cards().added, ["code.home"]);
     let text = s.read(SERVICES);
     let card = text.split("    - devbox:\n").nth(1).expect("the editor's card");
@@ -1411,31 +1414,22 @@ fn devbox_s_editor_is_code_home_with_a_card_that_asks_the_gateway_and_both_go_wi
     let monitor = lines[2].strip_prefix("siteMonitor: http://").expect("a site to ask");
     assert!(monitor.ends_with(":8080/__devbox/health") && !monitor.contains("example.com"), "{monitor}");
     assert!(!card.contains("container:"), "{card}");
-    // it is in the list, and the daemon's looks keep it although no container is behind it
-    let (_, list) = s.moi(&["route", "list"]);
-    assert!(
-        list.lines().any(|l| l.starts_with("code.home") && l.contains("(this server)") && l.contains("8080")),
-        "{list}"
-    );
-    for _ in 0..3 {
-        s.fixture.advance(std::time::Duration::from_secs(360));
-        s.keep();
-    }
-    assert!(s.file().contains("Host(`code.home`)"));
-    assert_eq!((own(&s).as_deref(), s.cards().summary()), (Ok("code.home"), None));
+    // the daemon's looks keep it, and write nothing more
+    s.keep();
+    assert_eq!(s.cards().summary(), None);
 
-    // show on Homepage: no, for the editor too
+    // show on Homepage: no, for the editor too, by its name or its first part
     let (_, out) = s.moi(&["route", "edit", "code.home", "--homepage", "no"]);
     assert!(out.contains("Homepage cards: removed code.home\n"), "{out}");
-    s.moi(&["route", "edit", "code", "--homepage", "yes"]);
-    assert!(s.read(SERVICES).contains("href: http://code.home\n"));
+    s.keep();
+    assert_eq!(s.cards().summary(), None, "and it does not come back");
+    let (_, out) = s.moi(&["route", "edit", "code", "--homepage", "yes"]);
+    assert!(out.contains("Homepage cards: added code.home\n"), "{out}");
 
-    // what `moi devbox down` does: name and card go, and nothing else changed
-    let loaded = s.loaded();
-    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
-    let db = s.db();
-    let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
-    assert_eq!(lan::disown(&cx, &Docker::new(s.host.clone()), cestmoi::devbox::APP), Ok(Some("code.home".to_string())));
+    // what `moi devbox down` does: the name goes, and the card with it; nothing else changed
+    with(&s, &|cx, docker| {
+        cestmoi::house::code_remove(cx, docker);
+    });
     assert_eq!(s.cards().removed, ["code.home"]);
-    assert_eq!((s.file(), s.read(SERVICES)), before);
+    assert_eq!(s.read(SERVICES), before);
 }
