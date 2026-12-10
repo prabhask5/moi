@@ -646,7 +646,9 @@ fn a_ping_address_that_does_not_answer_is_not_kept_and_enter_means_no_watchdog()
     let (server, _) = with_kuma("alerts-watchdog-yes");
     let (_, open) = run(&server, Answers { no_status_page: true, ..Answers::default() }, true, false);
     assert!(
-        open.contains(&"no watchdog: `moi init --watchdog-url-file <file>`, or `moi init` at a terminal".to_string()),
+        open.contains(
+            &"no watchdog: on this server, at a terminal, sudo moi init monitors asks for its ping address".to_string()
+        ),
         "{open:?}"
     );
     // the flag

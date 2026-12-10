@@ -839,7 +839,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         stored
     } else {
         // a ping address is a secret of the owner's making: no default
-        s.leave_open("no watchdog: `moi init --watchdog-url-file <file>`, or `moi init` at a terminal");
+        s.leave_open("no watchdog: on this server, at a terminal, sudo moi init monitors asks for its ping address");
         return Ok(false);
     };
     if !stored {

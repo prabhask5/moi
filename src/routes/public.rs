@@ -224,7 +224,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     });
     let Some(domain) = domain else {
         return stop(
-            "this server has no public domain, so nothing gets a public name: `moi route add --domain <your domain>` sets one",
+            "this server has no public domain, so nothing gets a public name: on this server, at a terminal, sudo moi init domain asks for it and tries it",
         );
     };
     let mut found = match token::stored(host.as_ref(), cx.loaded) {
@@ -353,7 +353,9 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             }
         };
         if !email.contains('@') {
-            return stop("only you may open it, and moi does not know your e-mail address yet: `--email <address>`");
+            return stop(
+                "only you may open it, and moi does not know your e-mail address yet: run the same command again at a terminal on this server, and it asks for it",
+            );
         }
     }
 

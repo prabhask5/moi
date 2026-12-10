@@ -493,8 +493,10 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
             .collect();
         if !names.is_empty() {
             return Err(Error::Usage(format!(
-                "{} public in {old}: `moi route remove <name>` takes each away first",
-                if names.len() == 1 { format!("{} is", names[0]) } else { format!("{} are", self::names(&names)) }
+                "{} public in {old}: take {} away first, on this server: {}",
+                if names.len() == 1 { format!("{} is", names[0]) } else { format!("{} are", self::names(&names)) },
+                if names.len() == 1 { "it" } else { "them" },
+                names.iter().map(|n| format!("sudo moi route remove {n}")).collect::<Vec<_>>().join("; ")
             )));
         }
         let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };

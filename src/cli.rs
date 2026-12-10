@@ -3406,9 +3406,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     }
     // nothing set up yet: only `up` makes sense, and says what it would do
     if !matches!(command, DevboxCommand::Up(_)) && !host.exists(Path::new(devbox::CONFIG)) {
+        let domain = loaded.config.cloudflare.domain.as_deref().unwrap_or("example.com");
         return Err(Error::Usage(format!(
-            "devbox is not set up on this server (no {}).\n`moi devbox up --domain <your domain> --dry-run` shows what setting it up would do: an Incus VM that sleeps when idle, VS Code in the browser and `ssh devbox` — see https://github.com/prabhask5/devbox",
-            devbox::CONFIG
+            "devbox is not set up on this server (no {}).\nOn this server, sudo moi devbox up --domain {domain} --dry-run shows what setting it up would do{}: an Incus VM that sleeps when idle, VS Code in the browser and `ssh devbox` — see https://github.com/prabhask5/devbox",
+            devbox::CONFIG,
+            if loaded.config.cloudflare.domain.is_some() {
+                ""
+            } else {
+                " (with your own domain in place of example.com)"
+            }
         )));
     }
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));

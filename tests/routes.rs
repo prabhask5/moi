@@ -231,7 +231,7 @@ fn two_containers_on_one_port_of_one_network_get_no_name() {
     let (_, list) = s.moi(&["route", "list"]);
     for (one, other) in [("qbittorrent", "sabnzbd"), ("sabnzbd", "qbittorrent")] {
         let why = format!(
-            "  {one}: it shares the network of gluetun with {other}, and both say port 8080 is theirs: `moi route edit {one}.home --port <port>` says which is its own\n"
+            "  {one}: it shares the network of gluetun with {other}, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit {one}.home --port 8080 (else the port its own settings give its page)\n"
         );
         assert!(list.contains(&why), "{list}");
     }

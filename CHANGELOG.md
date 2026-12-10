@@ -18,6 +18,8 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 - **Messages that tell the owner what to do are commands to type**, with every value filled in and
   where to run them: `config check` (also its `--json` messages) names `sudo moi secret set <key>`
   for a secret that is not defined and `sudo moi doctor --fix` for a `secrets.toml` others may read;
+  `moi route list` (also its `--json` `why`) names `sudo moi route edit <app> --port <the port>` with
+  the app and the port written out for two apps that claim one port;
   `moi verify`'s hints name the container, unit, timer, mount or port; the screen's waiting items
   give the restart, the upgrade and the `moi init` group; `moi status` ends a part that does not
   work with `sudo moi doctor --fix` where moi can install what it lacks.
