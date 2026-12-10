@@ -1433,3 +1433,43 @@ fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_
     assert_eq!(s.cards().removed, ["code.home"]);
     assert_eq!(s.read(SERVICES), before);
 }
+
+#[test]
+fn moi_s_own_beszel_hub_gets_a_name_at_home_and_a_card_though_it_publishes_no_port() {
+    const BESZEL: &str = "beef1111beef2222beef3333beef4444beef5555beef6666beef7777beef8888";
+    let s = Server::open("routes-homepage-beszel");
+    s.with_homepage();
+    // the hub as moi installs it (beszel::install::compose): on the shared network, no port published
+    let image = format!("{}:{}", cestmoi::beszel::install::IMAGE, cestmoi::beszel::install::VERSION);
+    let labels = json!({ "com.docker.compose.project": "beszel", "moi.made": "beszel", "com.centurylinklabs.watchtower.enable": "false" });
+    let mut list: Value = serde_json::from_str(&s.fixture_docker("containers/json.json")).unwrap();
+    list.as_array_mut()
+        .unwrap()
+        .push(json!({ "Id": BESZEL, "Names": ["/beszel"], "Image": image, "State": "running", "Labels": labels }));
+    s.fixture.set_docker("/containers/json", &list.to_string());
+    let inspect = json!({
+        "Id": BESZEL, "Name": "/beszel", "State": { "Running": true, "Status": "running", "StartedAt": "2026-11-01T00:00:00Z" },
+        "Config": { "Image": image, "Labels": labels, "Env": [], "ExposedPorts": { "8090/tcp": {} } },
+        "HostConfig": { "NetworkMode": "homelab", "PortBindings": {} },
+        "NetworkSettings": {
+            "Ports": { "8090/tcp": null },
+            "Networks": { "homelab": { "NetworkID": s.network("homelab"), "Gateway": "172.19.0.1", "IPAddress": "172.19.0.88" } }
+        },
+        "Mounts": []
+    });
+    for known_as in [BESZEL, "beszel"] {
+        s.fixture.set_docker(&format!("/containers/{known_as}/json"), &inspect.to_string());
+    }
+    let kept = s.keep();
+    assert!(kept.added.iter().any(|n| n == "beszel.home"), "{kept:?}");
+    assert!(s.file().contains("Host(`beszel.home`)"), "{}", s.file());
+    let synced = s.cards();
+    assert_eq!(synced.problem, None);
+    let text = s.read(SERVICES);
+    assert!(
+        text.contains(
+            "    - Beszel:\n        icon: beszel.png\n        href: http://beszel.home\n        container: beszel\n"
+        ),
+        "{text}"
+    );
+}

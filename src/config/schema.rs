@@ -43,6 +43,7 @@ pub struct Config {
     pub adguard: Adguard,
     pub ssh: Ssh,
     pub devbox: Devbox,
+    pub beszel: Beszel,
     pub monitors: Monitors,
 }
 
@@ -71,6 +72,7 @@ impl Config {
             adguard: Adguard::read(root.table(cx, "adguard"), cx),
             ssh: Ssh::read(root.table(cx, "ssh"), cx),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
+            beszel: Beszel::read(root.table(cx, "beszel"), cx),
             monitors,
         };
         used.report(cx);
@@ -1320,6 +1322,36 @@ impl Devbox {
                     DevboxDns::Auto
                 }
             },
+        };
+        t.finish(cx);
+        this
+    }
+}
+
+/// Beszel (ARCHITECTURE.md § Beszel): the hub moi keeps this server and the devbox in. Written by
+/// `moi init`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Beszel {
+    pub enabled: bool,
+    /// The hub's container: moi asks Docker for its address each time, and for the folder it shares
+    /// with this server.
+    pub container: Option<String>,
+    /// The login moi works through the hub's API with. Not a secret: it is the owner's address.
+    pub email: Option<String>,
+    pub password: Option<Secret>,
+}
+
+impl Beszel {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let enabled = t.bool_or(cx, "enabled", false);
+        if enabled && !t.has("container") {
+            t.missing(cx, "container");
+        }
+        let this = Self {
+            enabled,
+            container: t.string_opt(cx, "container"),
+            email: t.string_opt(cx, "email"),
+            password: t.secret(cx, "password", true),
         };
         t.finish(cx);
         this

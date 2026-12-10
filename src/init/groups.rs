@@ -42,6 +42,8 @@ pub struct Flags {
     pub alerts_flags: super::monitors::Answers,
     /// The answers of the group "Homepage".
     pub homepage_flags: super::homepage::Answers,
+    /// The answers of the group "Beszel".
+    pub beszel_flags: super::beszel::Answers,
     /// The answers of the group "AdGuard Home".
     pub adguard: super::adguard::Answers,
 }
@@ -166,8 +168,8 @@ pub const GROUPS: &[Group] = &[
         title: "Beszel",
         needs: "the shared network, a name and a card",
         stage: Stage::Configuration,
-        look: None,
-        ask: None,
+        look: Some(super::beszel::look),
+        ask: Some(super::beszel::ask),
     },
     Group {
         key: "login",

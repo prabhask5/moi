@@ -109,6 +109,9 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
 ==> phase: devbox — the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along
     no /etc/devbox on this machine: the old server had no devbox, or its configuration was not in the backup
 
+==> phase: metrics — Beszel: the agent on this server, the relay to the devbox, and whether the hub's key came back
+    Beszel is not in use
+
 ==> phase: firewall — the managed firewall chains, with the way back arranged first
     rules may name the old machine's interfaces: 
     the old server's firewall was not managed by moi: its rule files came back with /etc; enable its own tool (firewalld, ufw, nftables, iptables-persistent) by hand after checking the interface names

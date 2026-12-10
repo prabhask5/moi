@@ -1,0 +1,816 @@
+//! Beszel (ARCHITECTURE.md § Beszel): `moi init`'s group, the agent's unit, the relay, the two systems
+//! in the hub and the devbox's paused while it sleeps, against the fake hub in `tests/fakes/beszel.rs`
+//! and a played gateway. The real hub and agent are in `tests/beszel_it.rs`.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+#[path = "fakes/beszel.rs"]
+mod fake;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use cestmoi::beszel::{self, agent, install, relay};
+use cestmoi::cli;
+use cestmoi::config::{self, Config, Paths};
+use cestmoi::host::HttpHandler;
+use cestmoi::init::beszel::{self as group, Answers};
+use cestmoi::init::groups::{Flags, Session};
+use cestmoi::pinned::Pinned;
+use cestmoi::state::StateDir;
+use common::server::{self, Server};
+use fake::FakeHub;
+
+const BASE: &str = "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n";
+const HUB: &str = "172.20.64.2:8090";
+const UP: &str = "docker compose --project-directory /opt/services/beszel up -d --quiet-pull";
+const EMAIL: &str = "alex@example.com";
+const SERVER_SOCKET: &str = "/beszel_socket/moi/moi-server.sock";
+const DEVBOX_SOCKET: &str = "/beszel_socket/moi/moi-devbox.sock";
+const GATEWAY: &str = "127.0.0.1:8080";
+
+fn paths() -> Paths {
+    Paths::new("/etc/moi/moi.toml".into(), None)
+}
+
+fn config(server: &Server) -> Config {
+    config::load(server.host.as_ref(), &paths()).unwrap().config
+}
+
+fn db(server: &Server) -> cestmoi::state::db::Db {
+    let state = StateDir::new("/var/lib/moi");
+    state.ensure(server.host.as_ref()).unwrap();
+    state.open_db(server.host.as_ref()).unwrap()
+}
+
+fn read(server: &Server, path: &str) -> String {
+    server.host.read_to_string(Path::new(path)).unwrap_or_default()
+}
+
+fn ran(server: &Server, line: &str) -> usize {
+    server.fixture.commands_run().iter().filter(|c| c.as_str() == line).count()
+}
+
+/// The hub's container as moi's compose file makes it.
+fn made_container() -> server::Container {
+    server::container(install::CONTAINER, &format!("{}:{}", install::IMAGE, install::VERSION))
+        .exposes(8090)
+        .label("moi.made", "beszel")
+        .bind("/opt/services/beszel/beszel_data", "/beszel_data")
+        .bind("/opt/services/beszel/beszel_socket", "/beszel_socket")
+        .on("web")
+}
+
+/// What every test needs of the machine: systemd that does as told and says "active", the agent's
+/// program in its place (the download is `the_agent_comes_out_of_its_release_archive`'s), and
+/// `useradd` that adds the user.
+fn machine(server: &Server) {
+    let fixture = &server.fixture;
+    for line in [
+        "daemon-reload",
+        "enable moi-metrics-agent.service",
+        "restart moi-metrics-agent.service",
+        "is-active --quiet moi-metrics-agent.service",
+        "disable --now moi-metrics-agent.service",
+        "enable moi-metrics-relay.socket",
+        "restart moi-metrics-relay.socket",
+        "is-active --quiet moi-metrics-relay.socket",
+        "disable --now moi-metrics-relay.socket",
+        "stop moi-metrics-relay.service",
+    ] {
+        fixture.add_command(&format!("systemctl {line}"), 0, "");
+    }
+    fixture.add_command("userdel moi-metrics", 0, "");
+    let host = Arc::clone(&server.host);
+    fixture.on_command(
+        "userdel moi-metrics",
+        Arc::new(move || {
+            let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap();
+            let left: String =
+                passwd.lines().filter(|l| !l.starts_with("moi-metrics:")).map(|l| format!("{l}\n")).collect();
+            host.write(Path::new("/etc/passwd"), left.as_bytes(), 0o644).unwrap();
+        }),
+    );
+    fixture.add_command_then("useradd ...", 0, "");
+    let host = Arc::clone(&server.host);
+    fixture.on_command(
+        "useradd ...",
+        Arc::new(move || {
+            let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap();
+            let line = "moi-metrics:x:997:997:moi's metrics agent:/nonexistent:/usr/sbin/nologin\n";
+            host.write(Path::new("/etc/passwd"), format!("{passwd}{line}").as_bytes(), 0o644).unwrap();
+        }),
+    );
+    server.host.write(Path::new("/etc/group"), b"root:x:0:\ndocker:x:990:\nsystemd-journal:x:101:\n", 0o644).unwrap();
+    server.host.create_dir_all(&agent::PROGRAM.dir(), 0o755).unwrap();
+    server.host.write(&agent::PROGRAM.path(), b"FAKE program", 0o755).unwrap();
+    server.host.create_dir_all(Path::new("/usr/lib/systemd"), 0o755).unwrap();
+    server.host.write(Path::new(relay::PROXY), b"FAKE program", 0o755).unwrap();
+}
+
+/// A server with no hub, where `docker compose up` brings moi's own, new and without a user.
+fn without_hub(test: &str) -> (Server, FakeHub) {
+    let server = server::named("shared").open(test);
+    common::write_config(&server.fixture, BASE, Some("[secrets]\n"));
+    machine(&server);
+    let hub = FakeHub::fresh();
+    hub.serve(&server.fixture, HUB);
+    let mut after = server::named("shared");
+    after.container(made_container());
+    let fixture = server.fixture.clone();
+    server.fixture.add_command(UP, 0, "");
+    server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
+    (server, hub)
+}
+
+/// A server where Beszel is set up: moi's hub with moi's login, the agent not yet.
+fn set_up(test: &str, more: &dyn Fn(&mut server::Build)) -> (Server, FakeHub) {
+    let mut build = server::named("shared");
+    build.container(made_container());
+    more(&mut build);
+    let server = build.open(test);
+    let text = format!(
+        "{BASE}\n[beszel]\nenabled = true\ncontainer = \"beszel\"\nemail = \"{EMAIL}\"\npassword = \"secret:beszel_password\"\n\n[checks.services]\n"
+    );
+    common::write_config(&server.fixture, &text, Some("[secrets]\nbeszel_password = \"FAKE-beszel-pw\"\n"));
+    machine(&server);
+    let hub = FakeHub::with_user(EMAIL, "FAKE-beszel-pw");
+    hub.serve(&server.fixture, HUB);
+    (server, hub)
+}
+
+/// devbox on the server: its configuration with the VM's address and the hub's key its agent lets
+/// in, and the gateway, which says what `vm` holds.
+fn devbox(server: &Server, key: Option<&str>, vm: &Arc<std::sync::Mutex<&'static str>>) {
+    let metrics = key.map(|key| format!("\n[metrics]\nkey = \"{key}\"\n")).unwrap_or_default();
+    let text = format!(
+        "domain = \"example.com\"\ninstance = \"devbox\"\nversion = 1\n\n[gateway]\nlisten = \"{GATEWAY}\"\n\n[vm]\naddress = \"10.0.0.10\"\n{metrics}"
+    );
+    server.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
+    server.host.write(Path::new("/etc/devbox/devbox.toml"), text.as_bytes(), 0o644).unwrap();
+    let vm = Arc::clone(vm);
+    let handler: HttpHandler = Arc::new(move |_, _| {
+        let (state, phase) = vm.lock().unwrap().split_once(' ').unwrap();
+        let body = format!(
+            "{{\"v\":1,\"status\":\"ok\",\"problems\":[],\"vm\":\"{state}\",\"phase\":\"{phase}\",\"checkedAt\":1}}"
+        );
+        format!("HTTP/1.1 200 X\r\nContent-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
+    });
+    server.fixture.set_http_at(GATEWAY, handler);
+}
+
+/// Run the group. Returns what it printed and what it left open.
+fn run(server: &Server, answers: Answers, yes: bool, change: bool) -> (String, Vec<String>) {
+    let found = cestmoi::init::discover(&server.host);
+    let flags = Flags { yes, beszel_flags: answers, ..Flags::default() };
+    let mut out = Vec::new();
+    let paths = paths();
+    let mut session = Session {
+        host: &server.host,
+        paths: &paths,
+        flags: &flags,
+        found: &found,
+        change,
+        first: false,
+        out: &mut out,
+        open: Vec::new(),
+    };
+    let result = group::ask(&mut session);
+    let open = session.open.clone();
+    if let Err(e) = result {
+        panic!("{e}\n{}", String::from_utf8_lossy(&out));
+    }
+    (String::from_utf8(out).unwrap(), open)
+}
+
+fn look(server: &Server) -> cestmoi::init::groups::Standing {
+    let found = cestmoi::init::discover(&server.host);
+    let flags = Flags::default();
+    let mut out = Vec::new();
+    let paths = paths();
+    let session = Session {
+        host: &server.host,
+        paths: &paths,
+        flags: &flags,
+        found: &found,
+        change: false,
+        first: false,
+        out: &mut out,
+        open: Vec::new(),
+    };
+    group::look(&session)
+}
+
+fn answers(server: &Server, said: &[&str]) {
+    for answer in said {
+        server.fixture.answer(answer);
+    }
+}
+
+fn moi(server: &Server, args: &[&str]) -> (u8, String) {
+    let mut out = Vec::new();
+    let code = match cli::execute(&cli::parse(args).unwrap(), server.host.clone(), &mut out) {
+        Ok(()) => 0,
+        Err(e) => {
+            out.extend(e.to_string().bytes());
+            e.exit_code()
+        }
+    };
+    (code, String::from_utf8(out).unwrap())
+}
+
+// ------------------------------------------------------------------------------------------ versions
+
+#[test]
+fn the_hub_the_agent_and_the_devboxs_agent_are_one_release_and_the_integration_stage_runs_it() {
+    assert_eq!(agent::PROGRAM.version, install::VERSION);
+    // the VM's agent is devbox's to install, and the hub must be the pair that was tried with it
+    assert_eq!(devbox_core::metrics::VERSION, install::VERSION);
+    let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/it-services.sh")).unwrap();
+    assert!(script.contains(&format!("BESZEL_VERSION={}", install::VERSION)), "the integration stage runs another hub");
+}
+
+#[test]
+fn the_agent_comes_out_of_its_release_archive_and_a_wrong_checksum_installs_nothing() {
+    use sha2::Digest;
+    let server = server::named("shared").open("beszel-archive");
+    // a release archive as Beszel's: the program beside a licence
+    let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+    for (name, body) in [("LICENSE", &b"MIT"[..]), ("tool", &b"FAKE program"[..])] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        archive.append_data(&mut header, name, body).unwrap();
+    }
+    let bytes: &'static [u8] = archive.into_inner().unwrap().finish().unwrap().leak();
+    let sum: &'static str = sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().leak();
+    let serve = |authority: &str| {
+        let handler: HttpHandler = Arc::new(move |_, _| {
+            let mut out = format!("HTTP/1.1 200 X\r\nContent-Length: {}\r\n\r\n", bytes.len()).into_bytes();
+            out.extend(bytes);
+            out
+        });
+        server.fixture.set_http_at(authority, handler);
+    };
+    serve("downloads.example.com:443");
+    server.fixture.add_command("uname -m", 0, "x86_64\n");
+    let builds: &'static [(&str, &str, &str)] = vec![("x86_64", "amd64", sum)].leak();
+    let tool = Pinned {
+        name: "tool",
+        version: "1.2.3",
+        url: "https://downloads.example.com/{version}/tool_linux_{cpu}.tar.gz",
+        builds,
+        member: Some("tool"),
+    };
+    tool.install(&server.host).unwrap();
+    assert_eq!(server.host.read(&tool.path()).unwrap(), b"FAKE program");
+    // the checksum is the archive's: another archive is refused before anything is unpacked
+    let wrong: &'static [(&str, &str, &str)] = vec![("x86_64", "amd64", &sum[..62])].leak();
+    let other = Pinned { name: "other", builds: wrong, ..tool };
+    let refused = other.install(&server.host).unwrap_err();
+    assert!(refused.contains("is not the one moi knows"), "{refused}");
+    assert!(!server.host.exists(&other.path()));
+    // an archive without the program in it installs nothing either
+    let missing = Pinned { name: "missing", member: Some("absent"), ..tool };
+    assert!(missing.install(&server.host).is_err());
+    assert!(!server.host.exists(&missing.path()));
+}
+
+// -------------------------------------------------------------------------------------------- init
+
+#[test]
+fn the_question_is_asked_its_default_is_no_and_a_no_touches_nothing() {
+    let (server, hub) = without_hub("beszel-no");
+    assert_eq!(look(&server).missing, ["whether Beszel shows this server over time"]);
+    answers(&server, &[""]);
+    let (_, open) = run(&server, Answers::default(), false, false);
+    let asked = server.fixture.asked();
+    assert!(
+        asked[0].starts_with(
+            "Would you like Beszel, which shows this server's processor, memory, disks and containers over time?"
+        ),
+        "{asked:?}"
+    );
+    assert!(asked[0].ends_with("[y/N] "), "{asked:?}");
+    assert!(open.is_empty(), "{open:?}");
+    assert!(!server.host.exists(Path::new(install::DIR)));
+    assert!(!server.host.exists(Path::new(agent::UNIT)));
+    assert!(hub.state().requests.is_empty(), "{:?}", hub.state().requests);
+    assert!(!config(&server).beszel.enabled);
+    assert_eq!(look(&server).set, ["no Beszel, as you chose"]);
+    // `--yes` takes the default, and what was declined is not asked again
+    let (other, _) = without_hub("beszel-no-yes");
+    run(&other, Answers::default(), true, false);
+    assert_eq!(ran(&other, UP), 0);
+    run(&server, Answers::default(), false, false);
+    assert_eq!(server.fixture.asked().len(), 1);
+}
+
+#[test]
+fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
+    let (server, hub) = without_hub("beszel-install");
+    let flags = Answers { beszel: true, beszel_email: Some(EMAIL.to_string()), ..Answers::default() };
+    let (out, open) = run(&server, flags.clone(), true, false);
+    // a compose project of one pinned release, on the shared network, kept from Watchtower, with
+    // the folder it shares with the server; no port and no password in the file
+    let compose = read(&server, "/opt/services/beszel/compose.yaml");
+    assert_eq!(compose, install::compose("web", "beszel"));
+    for line in [
+        "image: henrygd/beszel:0.21.2\n",
+        "com.centurylinklabs.watchtower.enable: \"false\"\n",
+        "moi.made: \"beszel\"\n",
+        "    name: web\n    external: true\n",
+        "./beszel_socket:/beszel_socket\n",
+    ] {
+        assert!(compose.contains(line), "{line} in {compose}");
+    }
+    for absent in ["ports:", "USER_EMAIL", "USER_PASSWORD"] {
+        assert!(!compose.contains(absent), "{compose}");
+    }
+    assert_eq!(ran(&server, UP), 1);
+    // the first user, through the hub's own call: the address asked, the password moi's, shown once, kept
+    let config = config(&server);
+    assert_eq!(config.beszel.container.as_deref(), Some("beszel"));
+    assert_eq!(config.beszel.email.as_deref(), Some(EMAIL));
+    let password = config.beszel.password.clone().unwrap().expose().to_string();
+    assert_eq!(hub.asked("POST /api/beszel/create-user"), 1);
+    assert_eq!(hub.state().users[0].0, EMAIL);
+    assert_eq!(hub.state().users[0].1, password);
+    assert!(password.len() >= 24, "{password}");
+    assert_eq!(out.matches(&password).count(), 1, "{out}");
+    assert!(read(&server, "/etc/moi/secrets.toml").contains(&format!("beszel_password = \"{password}\"")));
+    assert!(!read(&server, "/etc/moi/moi.toml").contains(&password));
+    // the agent: a host service under its own user, on the socket only, never SMART, disks every 15 minutes
+    let unit = read(&server, agent::UNIT);
+    for line in [
+        "User=moi-metrics\n",
+        "SupplementaryGroups=docker systemd-journal\n",
+        "Environment=LISTEN=/opt/services/beszel/beszel_socket/moi/moi-server.sock\n",
+        &format!("Environment=\"KEY={}\"\n", fake::KEY),
+        "Environment=SMART_DEVICES=\n",
+        "Environment=DISK_USAGE_CACHE=15m\n",
+        "Restart=always\n",
+    ] {
+        assert!(unit.contains(line), "{line} in {unit}");
+    }
+    for absent in ["HUB_URL", "TOKEN", "45876", "PORT"] {
+        assert!(!unit.contains(absent), "{unit}");
+    }
+    assert!(read(&server, "/etc/passwd").contains("moi-metrics:x:997:997:moi's metrics agent:"));
+    assert_eq!(server.host.metadata(Path::new("/opt/services/beszel/beszel_socket/moi")).unwrap().uid, 997);
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), 1);
+    // no port is opened anywhere
+    assert!(!server.fixture.commands_run().iter().any(|c| c.contains("iptables") || c.contains("firewall-cmd")));
+    // this server is in the hub, by its socket
+    assert_eq!(hub.systems(), [("myserver".to_string(), SERVER_SOCKET.to_string(), "pending".to_string())]);
+    assert!(out.contains("Beszel shows this server now (hub and agent)."), "{out}");
+    assert!(open.is_empty(), "{open:?}");
+    // a second run installs nothing, makes no second user and no second system, and restarts nothing
+    run(&server, flags, true, false);
+    assert_eq!(ran(&server, UP), 1);
+    assert_eq!(hub.state().users.len(), 1);
+    assert_eq!(hub.systems().len(), 1);
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), 1);
+    let standing = look(&server);
+    assert_eq!(standing.set[0], format!("Beszel's hub in the container beszel, signed in as {EMAIL}"));
+    assert!(standing.missing.is_empty(), "{standing:?}");
+}
+
+#[test]
+fn a_new_hub_without_an_address_for_its_user_is_left_open_and_the_flag_names_it() {
+    let (server, hub) = without_hub("beszel-no-email");
+    let (_, open) = run(&server, Answers { beszel: true, ..Answers::default() }, true, false);
+    assert_eq!(open, ["Beszel's hub has no user yet: `moi init beszel --beszel-email <your address>` makes one"]);
+    assert!(hub.state().users.is_empty());
+    assert!(!server.host.exists(Path::new(agent::UNIT)));
+}
+
+#[test]
+fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched() {
+    let mut build = server::named("shared");
+    build.container(
+        server::container("metrics-hub", "henrygd/beszel:0.20.0")
+            .exposes(8090)
+            .bind("/srv/beszel/data", "/beszel_data")
+            .bind("/srv/beszel/sockets", "/beszel_socket")
+            .on("web"),
+    );
+    let server = build.open("beszel-existing");
+    common::write_config(&server.fixture, BASE, Some("[secrets]\n"));
+    machine(&server);
+    let hub = FakeHub::with_user(EMAIL, "FAKE-owner-pw");
+    hub.serve(&server.fixture, HUB);
+    hub.add_system("nas", "192.0.2.7", "up");
+    hub.add_system("old-agent", "/beszel_socket/beszel.sock", "paused");
+    answers(&server, &["y", EMAIL, "FAKE-owner-pw", ""]);
+    let (out, open) = run(&server, Answers::default(), false, false);
+    let asked = server.fixture.asked();
+    assert!(asked[0].contains("A hub runs here (the container metrics-hub): moi uses it where it is"), "{asked:?}");
+    assert!(asked[1].starts_with("The hub has users already"), "{asked:?}");
+    assert_eq!(server.fixture.asked_secret().len(), 1);
+    // nothing installed, no first user made, nothing of the owner's written
+    assert!(!server.fixture.commands_run().iter().any(|c| c.starts_with("docker compose")), "{out}");
+    assert!(!server.host.exists(Path::new(install::DIR)));
+    assert_eq!(hub.asked("POST /api/beszel/create-user"), 0);
+    assert!(!server.host.exists(Path::new("/srv/beszel/data/config.yml")));
+    let config = config(&server);
+    assert_eq!(config.beszel.container.as_deref(), Some("metrics-hub"));
+    assert_eq!(config.beszel.password.unwrap().expose(), "FAKE-owner-pw");
+    // moi's socket is in a directory of its own inside the owner's folder
+    assert!(read(&server, agent::UNIT).contains("Environment=LISTEN=/srv/beszel/sockets/moi/moi-server.sock\n"));
+    assert_eq!(
+        hub.systems(),
+        [
+            ("nas".to_string(), "192.0.2.7".to_string(), "up".to_string()),
+            ("old-agent".to_string(), "/beszel_socket/beszel.sock".to_string(), "paused".to_string()),
+            ("myserver".to_string(), SERVER_SOCKET.to_string(), "pending".to_string()),
+        ]
+    );
+    assert!(open.is_empty(), "{open:?}");
+    // a login that does not work is not kept
+    let wrong = build.open("beszel-existing-wrong");
+    common::write_config(&wrong.fixture, BASE, Some("[secrets]\n"));
+    machine(&wrong);
+    hub.serve(&wrong.fixture, HUB);
+    answers(&wrong, &["y", EMAIL, "FAKE-wrong-pw"]);
+    let (out, open) = run(&wrong, Answers::default(), false, false);
+    assert!(out.contains("That login does not work"), "{out}");
+    assert_eq!(open, ["no login in Beszel's hub: `moi init beszel`"]);
+    assert!(!read(&wrong, "/etc/moi/secrets.toml").contains("FAKE-wrong-pw"));
+}
+
+#[test]
+fn a_hub_without_a_socket_folder_is_not_edited_and_moi_offers_one_of_its_own() {
+    let mut build = server::named("shared");
+    build.container(
+        server::container("beszel", "henrygd/beszel:latest")
+            .exposes(8090)
+            .bind("/srv/beszel/data", "/beszel_data")
+            .on("web"),
+    );
+    let server = build.open("beszel-no-folder");
+    common::write_config(&server.fixture, BASE, Some("[secrets]\n"));
+    machine(&server);
+    // `--yes` takes the default, which is no hub of moi's own, and removes nothing
+    let (out, open) = run(&server, Answers { beszel: true, ..Answers::default() }, true, false);
+    assert!(out.contains("shares no folder with this server (a volume at /beszel_socket"), "{out}");
+    assert!(out.contains("moi would have to edit its compose file, which moi never does"), "{out}");
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert!(open[0].contains("`./beszel_socket:/beszel_socket`") && open[0].contains("--beszel-own-hub"), "{open:?}");
+    assert!(!server.host.exists(Path::new(install::DIR)));
+    assert!(!config(&server).beszel.enabled);
+    assert!(
+        server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")),
+        "{:?}",
+        server.fixture.docker_requests()
+    );
+    // a hub of moi's own: the old one is asked about, a no keeps it, and moi's takes another name
+    let hub = FakeHub::fresh();
+    hub.serve(&server.fixture, "172.20.64.3:8090");
+    let mut after = server::named("shared");
+    after.container(
+        server::container("beszel", "henrygd/beszel:latest")
+            .exposes(8090)
+            .bind("/srv/beszel/data", "/beszel_data")
+            .on("web"),
+    );
+    let mut ours = made_container();
+    ours.0["Name"] = serde_json::json!("/moi-beszel");
+    ours.0["NetworkSettings"]["Networks"]["web"]["IPAddress"] = serde_json::json!("172.20.64.3");
+    after.container(ours);
+    let fixture = server.fixture.clone();
+    server.fixture.add_command(UP, 0, "");
+    server.fixture.on_command(UP, Arc::new(move || after.engine(&fixture)));
+    answers(&server, &["y", "y", "n", EMAIL, ""]);
+    let (out, _) = run(&server, Answers::default(), false, false);
+    let asked = server.fixture.asked();
+    assert!(asked.iter().any(|q| q.starts_with("Install a hub of moi's own beside it instead?")), "{asked:?}");
+    assert!(asked.iter().any(|q| q.starts_with("Remove the old hub's container beszel?")), "{asked:?}");
+    assert!(out.contains("The hub in the container beszel stays as it is."), "{out}");
+    assert!(server.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")));
+    assert!(read(&server, "/opt/services/beszel/compose.yaml").contains("container_name: moi-beszel\n"));
+    assert_eq!(config(&server).beszel.container.as_deref(), Some("moi-beszel"));
+    assert_eq!(hub.systems().len(), 1);
+}
+
+#[test]
+fn a_config_yml_in_the_hubs_data_keeps_moi_from_adding_a_system() {
+    let (server, hub) = set_up("beszel-config-yml", &|_| {});
+    server.host.create_dir_all(Path::new("/opt/services/beszel/beszel_data"), 0o755).unwrap();
+    server
+        .host
+        .write(Path::new("/opt/services/beszel/beszel_data/config.yml"), b"systems:\n  - name: nas\n", 0o644)
+        .unwrap();
+    let (out, open) = run(&server, Answers::default(), true, false);
+    assert!(hub.systems().is_empty(), "{:?}", hub.systems());
+    let said = "/opt/services/beszel/beszel_data/config.yml makes Beszel delete every system it does not list, with its history, at each start: moi adds no system until you removed it, then `moi init beszel`";
+    assert!(out.contains(said), "{out}");
+    assert_eq!(open, [said]);
+    // the file is the owner's: moi neither writes nor removes it
+    assert_eq!(read(&server, "/opt/services/beszel/beszel_data/config.yml"), "systems:\n  - name: nas\n");
+    // the same where the hub keeps its data in a named volume
+    let mut build = server::named("shared");
+    build.container(
+        server::container("beszel", "henrygd/beszel:0.21.2")
+            .exposes(8090)
+            .volume("beszel_data", "/beszel_data")
+            .bind("/srv/beszel/sockets", "/beszel_socket")
+            .on("web"),
+    );
+    let in_volume = build.open("beszel-config-yml-volume");
+    let found =
+        install::named(&cestmoi::docker::Docker::new(Arc::clone(&in_volume.host)), "beszel", Some("web")).unwrap();
+    assert_eq!(found.data.as_deref(), Some(Path::new("/var/lib/docker/volumes/beszel_data/_data")));
+    in_volume.host.create_dir_all(Path::new("/var/lib/docker/volumes/beszel_data/_data"), 0o755).unwrap();
+    in_volume
+        .host
+        .write(Path::new("/var/lib/docker/volumes/beszel_data/_data/config.yml"), b"systems: []\n", 0o644)
+        .unwrap();
+    assert!(beszel::lists_systems(in_volume.host.as_ref(), &found).is_some());
+    // removed, the next look adds the system
+    server.host.remove_file(Path::new("/opt/services/beszel/beszel_data/config.yml")).unwrap();
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(kept.standing.waiting.is_empty(), "{kept:?}");
+    assert_eq!(hub.systems().len(), 1);
+}
+
+#[test]
+fn a_hub_that_refuses_the_login_is_said_and_the_new_one_is_asked_for() {
+    let (server, hub) = set_up("beszel-refused", &|_| {});
+    hub.state().users[0].1 = "FAKE-new-pw".to_string();
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(kept.standing.problem(), None);
+    assert_eq!(kept.standing.waiting.len(), 1);
+    assert!(kept.standing.waiting[0].0.starts_with("Beszel's hub does not take moi's login"), "{kept:?}");
+    assert_eq!(kept.standing.waiting[0].1, "moi init beszel");
+    // without a terminal nothing is asked; at one, the new login is tried and kept
+    let (_, open) = run(&server, Answers::default(), true, false);
+    assert_eq!(
+        open,
+        ["Beszel's hub does not take the login moi has: `moi init beszel` at a terminal asks for the new one"]
+    );
+    answers(&server, &[EMAIL, "FAKE-new-pw", ""]);
+    let (out, _) = run(&server, Answers::default(), false, false);
+    assert!(out.contains("Beszel's hub does not take the login moi has"), "{out}");
+    assert_eq!(config(&server).beszel.password.unwrap().expose(), "FAKE-new-pw");
+    assert_eq!(hub.systems().len(), 1);
+}
+
+// ------------------------------------------------------------------------------------- the devbox
+
+#[test]
+fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
+    let (server, hub) = set_up("beszel-devbox", &|_| {});
+    let vm = Arc::new(std::sync::Mutex::new("running idle"));
+    devbox(&server, Some(fake::KEY), &vm);
+    let look = || beszel::keep(&server.host, &config(&server), &db(&server));
+    let kept = look();
+    assert_eq!(kept.standing.problem(), None, "{kept:?}");
+    assert!(kept.standing.waiting.is_empty(), "{kept:?}");
+    // the relay: a socket in the shared folder, systemd's own proxy to the agent's port in the VM
+    let socket = read(&server, "/etc/systemd/system/moi-metrics-relay.socket");
+    assert!(socket.contains("ListenStream=/opt/services/beszel/beszel_socket/moi/moi-devbox.sock\n"), "{socket}");
+    let service = read(&server, "/etc/systemd/system/moi-metrics-relay.service");
+    assert!(
+        service.contains("ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min 10.0.0.10:45876\n"),
+        "{service}"
+    );
+    assert!(!server.fixture.commands_run().iter().any(|c| c.contains("iptables") || c.contains("incus")));
+    let devbox_status = || hub.systems().into_iter().find(|s| s.1 == DEVBOX_SOCKET).unwrap().2;
+    assert_eq!(hub.systems().len(), 2);
+    assert_eq!(hub.systems()[1].0, "devbox");
+    assert_eq!(kept.standing.parts(), "hub, agent and relay");
+    // awake and never paused by moi: nothing is set
+    hub.set_status(DEVBOX_SOCKET, "up");
+    look();
+    assert_eq!(devbox_status(), "up");
+    // asleep is not down: paused, and not a problem
+    *vm.lock().unwrap() = "stopped idle";
+    let asleep = look();
+    assert_eq!(devbox_status(), "paused");
+    assert_eq!(asleep.standing.problem(), None);
+    assert!(asleep.standing.asleep);
+    assert_eq!(asleep.standing.parts(), "hub, agent and relay; the devbox sleeps");
+    assert_eq!(asleep.done, ["the devbox sleeps: its system devbox paused in the hub"]);
+    assert!(look().done.is_empty());
+    // waking: wait; awake: `pending`, which is how the hub dials again
+    *vm.lock().unwrap() = "stopped waking";
+    look();
+    assert_eq!(devbox_status(), "paused");
+    *vm.lock().unwrap() = "running idle";
+    assert_eq!(look().done, ["the devbox is awake: its system devbox resumed in the hub"]);
+    assert_eq!(devbox_status(), "pending");
+    // only what moi paused is resumed: a system its owner paused stays paused
+    hub.set_status(DEVBOX_SOCKET, "paused");
+    let theirs = look();
+    assert_eq!(devbox_status(), "paused");
+    assert!(!theirs.standing.asleep);
+    // the server's own system is never paused
+    assert_eq!(hub.systems()[0].2, "pending");
+}
+
+#[test]
+fn a_devbox_without_the_agent_or_with_an_old_key_waits_for_devbox_up() {
+    let (server, hub) = set_up("beszel-devbox-key", &|_| {});
+    let vm = Arc::new(std::sync::Mutex::new("running idle"));
+    devbox(&server, None, &vm);
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(
+        kept.standing.waiting,
+        [("the devbox has no metrics agent yet: it gets one with".to_string(), "moi devbox up".to_string())]
+    );
+    // the relay is there for it; the system comes with the agent
+    assert!(server.host.exists(Path::new("/etc/systemd/system/moi-metrics-relay.socket")));
+    assert_eq!(hub.systems().len(), 1);
+    assert!(!server.fixture.commands_run().iter().any(|c| c.contains("incus")), "the VM is never changed from here");
+    // `moi status` says it, from what the look stored
+    let (_, status) = moi(&server, &["status"]);
+    assert!(
+        status.contains("metrics: the devbox has no metrics agent yet: it gets one with `moi devbox up`"),
+        "{status}"
+    );
+    // an agent that lets in another key than the hub's
+    devbox(&server, Some(fake::OTHER_KEY), &vm);
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(kept.standing.waiting[0].1, "moi devbox up");
+    assert!(kept.standing.waiting[0].0.contains("an old key of the hub"), "{kept:?}");
+    assert_eq!(hub.systems().len(), 1);
+    // the key `moi devbox up` passes on is the hub's
+    assert_eq!(beszel::hub_key(&server.host, &config(&server)).unwrap(), fake::KEY);
+}
+
+#[test]
+fn the_devboxs_history_is_named_before_it_goes_and_relay_and_system_go_with_the_devbox() {
+    let (server, hub) = set_up("beszel-devbox-down", &|_| {});
+    let vm = Arc::new(std::sync::Mutex::new("running idle"));
+    devbox(&server, Some(fake::KEY), &vm);
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    hub.add_system("nas", "192.0.2.7", "up");
+    let said = beszel::with_devbox(&server.host, &config(&server)).unwrap();
+    assert!(said.contains("the system devbox in Beszel") && said.contains("its metrics history"), "{said}");
+    let done = beszel::without_devbox(&server.host, &config(&server), &db(&server)).unwrap();
+    assert_eq!(done.len(), 2, "{done:?}");
+    assert!(!server.host.exists(Path::new("/etc/systemd/system/moi-metrics-relay.socket")));
+    assert!(!server.host.exists(Path::new("/etc/systemd/system/moi-metrics-relay.service")));
+    let left: Vec<String> = hub.systems().into_iter().map(|s| s.0).collect();
+    assert_eq!(left, ["myserver", "nas"]);
+    assert_eq!(beszel::with_devbox(&server.host, &config(&server)), None);
+    // a devbox that went without `moi devbox down`: the daemon's look takes both away
+    devbox(&server, Some(fake::KEY), &vm);
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(hub.systems().len(), 3);
+    server.host.remove_file(Path::new("/etc/devbox/devbox.toml")).unwrap();
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(kept.done.len(), 2, "{kept:?}");
+    assert!(!server.host.exists(Path::new("/etc/systemd/system/moi-metrics-relay.socket")));
+    assert_eq!(hub.systems().len(), 2);
+}
+
+// ------------------------------------------------------------------------------------------ traps
+
+#[test]
+fn a_hub_that_lost_its_key_gives_the_new_one_to_the_servers_agent_and_the_devbox_waits() {
+    let (server, hub) = set_up("beszel-new-key", &|_| {});
+    let vm = Arc::new(std::sync::Mutex::new("running idle"));
+    devbox(&server, Some(fake::KEY), &vm);
+    let first = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(!first.new_key);
+    assert_eq!(agent::key(server.host.as_ref()).as_deref(), Some(fake::KEY));
+    // the hub came back from a backup without its key file and made a new key
+    hub.state().key = fake::OTHER_KEY.to_string();
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(kept.new_key);
+    assert_eq!(agent::key(server.host.as_ref()).as_deref(), Some(fake::OTHER_KEY));
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), 2);
+    assert_eq!(kept.standing.waiting.len(), 1);
+    assert!(kept.standing.waiting[0].0.contains("an old key of the hub"), "{kept:?}");
+    assert_eq!(kept.standing.waiting[0].1, "moi devbox up");
+    assert!(!beszel::keep(&server.host, &config(&server), &db(&server)).new_key);
+}
+
+#[test]
+fn what_does_not_work_is_one_line_named_by_its_part_and_the_check_says_it_too() {
+    let (server, hub) = set_up("beszel-broken", &|_| {});
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    // the agent stopped
+    server.fixture.add_command_failing("systemctl is-active --quiet moi-metrics-agent.service", 3, "");
+    server.fixture.add_command_failing("systemctl restart moi-metrics-agent.service", 1, "Job failed");
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(kept.standing.problem().unwrap().starts_with("the agent: "), "{kept:?}");
+    let (_, status) = moi(&server, &["status"]);
+    assert!(status.contains("metrics: the agent: "), "{status}");
+    let (code, check) = moi(&server, &["check", "services"]);
+    assert_eq!(code, 1, "{check}");
+    assert!(check.contains("moi-metrics-agent.service (not running) "), "{check}");
+    // the hub does not answer
+    hub.state().broken = true;
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(kept.standing.problem().unwrap().starts_with("the hub: "), "{kept:?}");
+    let (_, check) = moi(&server, &["check", "services"]);
+    assert!(check.contains("beszel (Beszel's hub does not answer) "), "{check}");
+}
+
+#[test]
+fn the_other_drives_are_named_to_the_agent_and_nothing_of_dockers_is() {
+    let (server, _) = set_up("beszel-drives", &|_| {});
+    let mountinfo = "\
+22 1 8:2 / / rw,relatime - ext4 /dev/sda2 rw
+30 22 8:1 / /boot/efi rw - vfat /dev/sda1 rw
+40 22 8:17 / /mnt/media rw - ext4 /dev/sdb1 rw
+41 22 8:17 / /srv/also-media rw - ext4 /dev/sdb1 rw
+42 22 8:33 / /mnt/backup rw - btrfs /dev/sdc1 rw
+43 22 0:50 / /var/lib/docker/overlay2/x/merged rw - overlay overlay rw
+44 22 7:0 / /snap/core/1 ro - squashfs /dev/loop0 ro
+45 22 8:49 / /mnt/with\\040space rw - ext4 /dev/sdd1 rw
+";
+    server.host.create_dir_all(Path::new("/proc/self"), 0o755).unwrap();
+    server.host.write(Path::new("/proc/self/mountinfo"), mountinfo.as_bytes(), 0o444).unwrap();
+    assert_eq!(agent::drives(server.host.as_ref()), ["/mnt/backup", "/mnt/media"]);
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(read(&server, agent::UNIT).contains("Environment=EXTRA_FILESYSTEMS=/mnt/backup,/mnt/media\n"));
+}
+
+// ---------------------------------------------------------------------------------- outside, and off
+
+#[test]
+fn reaching_it_from_outside_is_asked_defaults_to_no_and_a_no_makes_nothing() {
+    let (server, _) = set_up("beszel-outside", &|_| {});
+    let text = read(&server, "/etc/moi/moi.toml");
+    server
+        .host
+        .write(
+            Path::new("/etc/moi/moi.toml"),
+            format!("{text}\n[cloudflare]\ndomain = \"example.com\"\n").as_bytes(),
+            0o644,
+        )
+        .unwrap();
+    assert!(look(&server).missing.contains(&"whether Beszel is reached from outside your home".to_string()));
+    answers(&server, &[""]);
+    let (out, open) = run(&server, Answers::default(), false, false);
+    let asked = server.fixture.asked();
+    assert_eq!(
+        asked.last().unwrap(),
+        "Also reach it from outside your home? Under a public name, behind Cloudflare's sign-in, for you alone. [y/N] "
+    );
+    assert!(open.is_empty(), "{open:?}\n{out}");
+    assert!(look(&server).set.contains(&"Beszel is reached at home only, as you chose".to_string()));
+    // nothing was asked of Cloudflare and no secret was asked for
+    assert!(server.fixture.asked_secret().is_empty());
+    // decided: not asked again
+    let (_, open) = run(&server, Answers::default(), true, false);
+    assert!(open.is_empty(), "{open:?}");
+    assert_eq!(server.fixture.asked().len(), asked.len());
+}
+
+#[test]
+fn turning_it_off_removes_what_moi_runs_and_asks_about_what_holds_history() {
+    let (server, hub) = set_up("beszel-off", &|_| {});
+    server.host.create_dir_all(Path::new(install::DIR), 0o755).unwrap();
+    server
+        .host
+        .write(&Path::new(install::DIR).join("compose.yaml"), install::compose("web", "beszel").as_bytes(), 0o644)
+        .unwrap();
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    hub.add_system("nas", "192.0.2.7", "up");
+    assert!(server.host.exists(Path::new(agent::UNIT)));
+    // `--yes` never answers a question about history: the agent goes, the systems and the hub stay
+    let (out, _) = run(&server, Answers { no_beszel: true, ..Answers::default() }, true, false);
+    assert!(!server.host.exists(Path::new(agent::UNIT)));
+    assert!(!server.host.exists(&agent::PROGRAM.dir()));
+    assert!(!read(&server, "/etc/passwd").contains("moi-metrics"));
+    assert_eq!(hub.systems().len(), 2);
+    assert!(server.host.exists(&Path::new(install::DIR).join("compose.yaml")));
+    assert!(out.contains("Beszel's hub stays, with what it recorded"), "{out}");
+    assert!(!config(&server).beszel.enabled);
+    assert!(!server.fixture.commands_run().iter().any(|c| c.contains("compose") && c.contains("down")));
+    assert_eq!(look(&server).set, ["no Beszel, as you chose"]);
+    // at a terminal both are asked, the hub last; moi's systems go, the owner's stays
+    let (other, hub) = set_up("beszel-off-asked", &|_| {});
+    other.host.create_dir_all(Path::new(install::DIR), 0o755).unwrap();
+    other
+        .host
+        .write(&Path::new(install::DIR).join("compose.yaml"), install::compose("web", "beszel").as_bytes(), 0o644)
+        .unwrap();
+    other.fixture.add_command("docker compose --project-directory /opt/services/beszel down", 0, "");
+    beszel::keep(&other.host, &config(&other), &db(&other));
+    hub.add_system("nas", "192.0.2.7", "up");
+    answers(&other, &["n", "y", "y"]);
+    run(&other, Answers::default(), false, true);
+    let asked = other.fixture.asked();
+    assert!(asked[0].starts_with("Beszel is on. Keep it?"), "{asked:?}");
+    assert!(
+        asked[1].starts_with(
+            "Remove this server and the devbox from the hub? Everything the hub recorded of them goes with them."
+        ),
+        "{asked:?}"
+    );
+    assert!(
+        asked[2]
+            .starts_with("moi installed this hub (/opt/services/beszel). Remove it too, with everything it recorded?"),
+        "{asked:?}"
+    );
+    assert_eq!(hub.systems(), [("nas".to_string(), "192.0.2.7".to_string(), "up".to_string())]);
+    assert_eq!(ran(&other, "docker compose --project-directory /opt/services/beszel down"), 1);
+    assert!(!other.host.exists(Path::new(install::DIR)));
+}

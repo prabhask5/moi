@@ -83,6 +83,9 @@ max_storage = "8GB"
 
 [backup.special_users]
 
+[beszel]
+enabled = false
+
 [boot]
 compose_up = []
 reach = []

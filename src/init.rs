@@ -6,6 +6,7 @@
 //! written as commented examples.
 
 pub mod adguard;
+pub mod beszel;
 pub mod edit;
 pub mod groups;
 pub mod homepage;

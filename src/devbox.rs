@@ -72,14 +72,28 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
 /// with a time limit; the gateway wakes no VM for it. `None` without devbox and when the gateway
 /// gives no answer, which is the "Devbox" monitor's to report.
 pub fn problems(host: &Arc<dyn Host>, config: &Config) -> Option<Vec<String>> {
+    let health = health(host, config)?;
+    Some(health["problems"].as_array()?.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
+}
+
+/// What the gateway says of itself, asked where it listens on this host; it answers from what it
+/// knows and wakes no VM.
+fn health(host: &Arc<dyn Host>, config: &Config) -> Option<serde_json::Value> {
     let found = host_config(host.as_ref(), config)?;
     let (address, port) = found.get("gateway")?.get("listen")?.as_str()?.rsplit_once(':')?;
     let address = if matches!(address, "" | "0.0.0.0" | "[::]") { "127.0.0.1" } else { address };
     let url = format!("http://{address}:{port}/__devbox/health");
     // unhealthy may come with another status than 200: the body says what is wrong either way
     let answer = crate::net::Client::new(Arc::clone(host)).with_timeout(HEALTH_TIMEOUT).send("GET", &url, &[], None);
-    let health: serde_json::Value = serde_json::from_str(&answer.ok()?.text()).ok()?;
-    Some(health["problems"].as_array()?.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
+    serde_json::from_str(&answer.ok()?.text()).ok()
+}
+
+/// What the gateway knows of the VM (`running`, `stopped`, `unknown`, `error`) and what it is doing
+/// to it (`idle`, `waking`, `maintaining`, `stopping`). `None` without devbox and when the gateway
+/// gives no answer.
+pub fn vm(host: &Arc<dyn Host>, config: &Config) -> Option<(String, String)> {
+    let health = health(host, config)?;
+    Some((health["vm"].as_str()?.to_string(), health["phase"].as_str().unwrap_or("idle").to_string()))
 }
 
 // ------------------------------------------------------------------------------------------------ the adapter
@@ -679,12 +693,30 @@ pub fn down(
         dry_run,
         firewall_manager: Some(cx.manager()?),
     };
+    // said before devbox's question: what moi has of the devbox in Beszel goes with it
+    let metrics = crate::beszel::with_devbox(cx.host, cx.config);
+    if let Some(what) = &metrics {
+        let goes = if dry_run { "would go too" } else { "goes too" };
+        let _ = writeln!(out, "moi: {goes}: {what}");
+    }
     let done = run(cx.host.as_ref(), |front| commands::down(front, &options, yes, out))?;
     if !done.changed && !dry_run {
         // not agreed to: nothing was undone, so the record stays too
         return Ok(done);
     }
     let db = cx.state.open_db(cx.host.as_ref())?;
+    if metrics.is_some() && !dry_run {
+        match crate::beszel::without_devbox(cx.host, cx.config, &db) {
+            Ok(lines) => {
+                for line in lines {
+                    let _ = writeln!(out, "moi: {line}");
+                }
+            }
+            Err(why) => {
+                let _ = writeln!(out, "moi: {why}");
+            }
+        }
+    }
     let would = if dry_run { "would be: " } else { "" };
     for line in router::close(cx.host, &db, dry_run) {
         let _ = writeln!(out, "Router: {would}{line}");

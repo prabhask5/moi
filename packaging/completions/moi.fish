@@ -96,6 +96,11 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l homepage-cards -d 'With
 keep\t''"
 complete -c moi -n "__fish_moi_using_subcommand init" -l homepage-install -d 'With --no-homepage: what becomes of a Homepage moi installed [default: keep]' -r -f -a "remove\t''
 keep\t''"
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-email -d 'The email address of moi\'s login in Beszel\'s hub (a new hub gets it as its first user)' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-password-file -d 'A file that holds the password of that login in a hub that has users already, and nothing else' -r -F
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-name -d 'Reach Beszel from outside under this public name, for you alone (a route of moi\'s; `none`: only at home)' -r
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-remove -d 'When turning Beszel off: `systems` removes this server and the devbox from the hub with their history, `all` the hub moi installed too' -r -f -a "systems\t''
+all\t''"
 complete -c moi -n "__fish_moi_using_subcommand init" -l adguard-user -d 'The user moi makes in a new AdGuard Home, or signs in as at one that is there [default: admin]' -r
 complete -c moi -n "__fish_moi_using_subcommand init" -l adguard-password-file -d 'A file that holds the password of an AdGuard Home that is there and nothing else' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l adguard-devices -d 'How the devices in the house come to use AdGuard Home: the router hands out this server as DNS server, AdGuard Home hands out addresses itself (dhcp), or not now (none)' -r -f -a "router\t''
@@ -114,6 +119,9 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l status-page -d 'Make th
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-status-page -d 'No status page'
 complete -c moi -n "__fish_moi_using_subcommand init" -l homepage -d 'Keep a card in Homepage for every app with a name at home; installs Homepage where none runs'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-homepage -d 'No Homepage: moi installs none, adds no card and touches none that is there'
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel -d 'Beszel: this server\'s processor, memory, disks and containers over time (a hub that runs is used, else one is installed)'
+complete -c moi -n "__fish_moi_using_subcommand init" -l no-beszel -d 'No Beszel; where moi set it up, turn it off again'
+complete -c moi -n "__fish_moi_using_subcommand init" -l beszel-own-hub -d 'Install a hub of moi\'s own where the one that runs shares no folder with this server'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-adguard -d 'Do not install AdGuard Home where none runs'
 complete -c moi -n "__fish_moi_using_subcommand init" -l free-port-53 -d 'Let moi switch off systemd-resolved\'s listener on port 53 when AdGuard Home cannot have the port'
 complete -c moi -n "__fish_moi_using_subcommand init" -l json -d 'Machine-readable JSON output where supported'

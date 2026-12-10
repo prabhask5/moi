@@ -59,6 +59,10 @@ _arguments "${_arguments_options[@]}" : \
 '--homepage-weather=[The place for the weather on a new Homepage\: a town'\''s name, or \`name,latitude,longitude\`; \`none\`\: no weather]:PLACE:_default' \
 '--homepage-cards=[With --no-homepage\: what becomes of the cards moi wrote \[default\: remove\]]:WHAT:(remove keep)' \
 '--homepage-install=[With --no-homepage\: what becomes of a Homepage moi installed \[default\: keep\]]:WHAT:(remove keep)' \
+'--beszel-email=[The email address of moi'\''s login in Beszel'\''s hub (a new hub gets it as its first user)]:ADDRESS:_default' \
+'--beszel-password-file=[A file that holds the password of that login in a hub that has users already, and nothing else]:FILE:_files' \
+'--beszel-name=[Reach Beszel from outside under this public name, for you alone (a route of moi'\''s; \`none\`\: only at home)]:NAME:_default' \
+'--beszel-remove=[When turning Beszel off\: \`systems\` removes this server and the devbox from the hub with their history, \`all\` the hub moi installed too]:WHAT:(systems all)' \
 '--adguard-user=[The user moi makes in a new AdGuard Home, or signs in as at one that is there \[default\: admin\]]:NAME:_default' \
 '--adguard-password-file=[A file that holds the password of an AdGuard Home that is there and nothing else]:FILE:_files' \
 '--adguard-devices=[How the devices in the house come to use AdGuard Home\: the router hands out this server as DNS server, AdGuard Home hands out addresses itself (dhcp), or not now (none)]:HOW:(router dhcp none)' \
@@ -75,6 +79,9 @@ _arguments "${_arguments_options[@]}" : \
 '--no-status-page[No status page]' \
 '(--no-homepage)--homepage[Keep a card in Homepage for every app with a name at home; installs Homepage where none runs]' \
 '--no-homepage[No Homepage\: moi installs none, adds no card and touches none that is there]' \
+'(--no-beszel)--beszel[Beszel\: this server'\''s processor, memory, disks and containers over time (a hub that runs is used, else one is installed)]' \
+'--no-beszel[No Beszel; where moi set it up, turn it off again]' \
+'--beszel-own-hub[Install a hub of moi'\''s own where the one that runs shares no folder with this server]' \
 '--no-adguard[Do not install AdGuard Home where none runs]' \
 '--free-port-53[Let moi switch off systemd-resolved'\''s listener on port 53 when AdGuard Home cannot have the port]' \
 '--json[Machine-readable JSON output where supported]' \
