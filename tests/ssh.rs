@@ -886,7 +886,7 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_un
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("  note    sshd         sshd accepts passwords (PasswordAuthentication is not `no`) — not turned off: no key may log in as owner yet: `moi ssh authorize`"),
+        out.contains("  note    sshd         sshd accepts passwords (PasswordAuthentication is not `no`) — not turned off: no key may log in as owner yet: on this server, sudo moi ssh connect prints the lines for your computer"),
         "{out}"
     );
     assert!(!s.host.exists(Path::new(KEYS_ONLY)));
@@ -1051,7 +1051,16 @@ fn connect_prints_the_one_command_for_a_computer() {
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         String::from_utf8(done.stdout).unwrap()
     };
-    assert_eq!(run(), "Done. Connect with: ssh atlas\n");
+    // a computer without a key gets one, and is told the one line that lets it in, its key written out
+    let said = run();
+    let key = std::fs::read_to_string(home.join(".ssh/id_ed25519.pub")).unwrap();
+    assert_eq!(
+        said,
+        format!(
+            "Done. Connect with: ssh atlas\nIf this computer is not let in yet, run this on the server, then ssh atlas here:\n  sudo moi ssh authorize '{}'\n",
+            key.trim_end()
+        )
+    );
     let first = std::fs::read_to_string(home.join(".ssh/config")).unwrap();
     assert!(
         first.starts_with("# >>> moi ssh atlas\nHost atlas\n")
@@ -1066,7 +1075,7 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert!(std::fs::symlink_metadata(home.join(".ssh/config")).unwrap().file_type().is_symlink());
     let pinned = std::fs::read_to_string(home.join(".ssh/known_hosts_atlas")).unwrap();
     assert!(pinned.starts_with("ssh.example.com ssh-ed25519 AAAAC3") && pinned.lines().count() == 1, "{pinned}");
-    run();
+    assert_eq!(run(), said, "the key it made is used again");
     assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), first);
     assert!(!home.join(".ssh/config.moi-new").exists());
     // without cloudflared: it says what to install and writes nothing (the subshell ends, not the terminal)

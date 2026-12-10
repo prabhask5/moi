@@ -110,7 +110,7 @@ pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
     let keys = access["authorized_keys"].as_array().map_or(0, Vec::len);
     if keys == 0 {
         s.review(format!(
-            "no key may log in as {} yet: `moi ssh authorize` on the server, with the key a computer's setup prints",
+            "no key may log in as {} yet: on this server, sudo moi ssh connect prints the lines for your computer; run them there, and the line they end with here",
             access["user"].as_str().unwrap_or("the ssh user")
         ));
     }

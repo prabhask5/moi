@@ -11,6 +11,10 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 
 ### Breaking
 
+- **`moi ssh connect`'s command ends with the line that lets the computer in**: it uses the
+  computer's SSH key, makes one (`~/.ssh/id_ed25519`) where there is none, and prints
+  `sudo moi ssh authorize '<that key>'` with the key written out, to run on the server. A script that
+  compared its whole output sees two more lines after `Done. Connect with: ssh <alias>`.
 - **Messages that tell the owner what to do are commands to type**, with every value filled in and
   where to run them: `config check` (also its `--json` messages) names `sudo moi secret set <key>`
   for a secret that is not defined and `sudo moi doctor --fix` for a `secrets.toml` others may read;

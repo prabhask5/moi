@@ -656,7 +656,7 @@ impl Sshd {
         // a key with options may be for one command only, or from one address: it is no way in
         if !authorized_key_lines(host, user).iter().any(|line| valid_key(line).is_ok()) {
             return Some(format!(
-                "no key may log in as {user} yet: `moi ssh authorize` with your computer's key, then `moi ssh up` again"
+                "no key may log in as {user} yet: on this server, sudo moi ssh connect prints the lines for your computer; run them there, then the line they end with here, then sudo moi ssh up again"
             ));
         }
         None
@@ -1517,13 +1517,19 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
          EOF\n\
          sed '/^{begin}$/,/^{end}$/d' ~/.ssh/config; }} > ~/.ssh/config.moi-new\n\
          cat ~/.ssh/config.moi-new > ~/.ssh/config && rm ~/.ssh/config.moi-new\n\
+         pub=; for k in id_ed25519 id_ecdsa id_rsa; do [ -f ~/.ssh/$k.pub ] && {{ pub=~/.ssh/$k.pub; break; }}; done\n\
+         [ -n \"$pub\" ] || {{ ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519 && pub=~/.ssh/id_ed25519.pub; }} || pub=\n\
          echo 'Done. Connect with: ssh {alias}'\n\
+         if [ -n \"$pub\" ]; then\n\
+         echo 'If this computer is not let in yet, run this on the server, then ssh {alias} here:'\n\
+         echo \"  sudo moi ssh authorize '$(cat \"$pub\")'\"\n\
+         fi\n\
          )\n\n\
          Run this on each computer (macOS or Linux) that should reach the server with `ssh {alias}`.\n\
          It needs Cloudflare's `cloudflared` there, which carries SSH through the tunnel (`cloudflared access ssh`),\n\
          and writes one block at the top of ~/.ssh/config and the server's host key to {known}, so the first\n\
-         connection already checks it. Undo: delete that block and {known}.\n\
-         If the computer's key is not allowed yet: on the server, run `sudo moi ssh authorize '<the line of ~/.ssh/id_ed25519.pub>'`.\n",
+         connection already checks it; a computer without an SSH key gets one (~/.ssh/id_ed25519). Undo: delete\n\
+         that block and {known}. Its last line is the command that lets this computer in, to run on the server.\n",
         pin = quoted(&format!("{hostname} {}", host_key.join(" "))),
         user = settings.user,
     ))
