@@ -138,7 +138,7 @@ pub(crate) fn dir_names(real: &Path) -> io::Result<Vec<String>> {
 /// keeps its owner and group: the new one is given them before the rename. *Why:* the rename
 /// leaves a file owned by whoever wrote it (root), and `moi devbox password` turned devbox's
 /// `/etc/devbox/secrets.toml` from the gateway's into root's that way, so the gateway could no
-/// longer read it (cestmoi, 2026-12-07).
+/// longer read it (seen on a real server).
 pub(crate) fn write_atomic(real: &Path, data: &[u8], mode: u32) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let owner = fs::metadata(real).ok().map(|md| (md.uid(), md.gid()));

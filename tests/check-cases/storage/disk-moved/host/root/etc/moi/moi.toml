@@ -1,7 +1,7 @@
-# moi.toml for cestmoi — the first real deployment (redacted: domains -> example.com, all secrets are secret: refs).
+# moi.toml for atlas, an invented homelab (domains are example.com, all secrets are secret: refs).
 
 [server]
-name = "cestmoi"
+name = "atlas"
 
 [capture]
 data_roots = ["/opt", "/mnt/storage", "/home"]
@@ -9,10 +9,10 @@ etc_exclude = ["/etc/dokploy/applications", "/etc/dokploy/logs", "/etc/dokploy/c
 
 [data]
 fungible = ["/mnt/storage/media", "/var/lib/incus"]
-fungible_reason = { "/mnt/storage/media" = "media library — temporary, re-downloadable", "/var/lib/incus" = "devbox VM — rebuilt from github.com/prabhask5/dotfiles" }
+fungible_reason = { "/mnt/storage/media" = "media library — temporary, re-downloadable", "/var/lib/incus" = "devbox VM — rebuilt from github.com/example/dotfiles" }
 
 [context]
-copies = ["/home/prabhas/SERVER_CONTEXT.md"]
+copies = ["/home/alex/SERVER_CONTEXT.md"]
 claude_pointer = true
 
 [context.share]                    # `moi context share` -> expiring link to paste into AI chats
@@ -84,8 +84,8 @@ public_urls = [
   "https://media.example.com/",
   "https://status.example.com/",
   "https://database.example.com/auth/v1/health",
-  "https://shortless.example.com/api/health",
-  "https://compiler.example.com/healthz",
+  "https://shelfmark.example.com/api/health",
+  "https://compass.example.com/healthz",
 ]
 firewall_required = ["Intra-network container traffic", "Swarm outbound Internet", "devbox: VM to Internet", "-A DOCKER-USER -j DROP"]
 

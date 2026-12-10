@@ -22,7 +22,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture, overlay }
 }
 
@@ -237,7 +237,7 @@ const SDA_WOKEN: &str = "smartctl --json -H -A -i -l selftest -d sat /dev/sda";
 
 /// The fixture's report for sda, changed by `edit`, canned for both ways the disk is read.
 fn sda_reports(s: &Server, edit: impl Fn(&mut serde_json::Value)) {
-    let file = common::fixture_dir("cestmoi").join(format!("commands/{}.out", FixtureHost::command_key(SDA_ASLEEP_OK)));
+    let file = common::fixture_dir("atlas").join(format!("commands/{}.out", FixtureHost::command_key(SDA_ASLEEP_OK)));
     let mut report: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     edit(&mut report);
     for line in [SDA_ASLEEP_OK, SDA_WOKEN] {
@@ -563,17 +563,17 @@ fn heal_requests(s: &Server) -> Vec<String> {
     s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST") && !r.contains("/exec")).collect()
 }
 
-/// The cestmoi fixture's container `name`, as Docker would answer for it.
+/// The atlas fixture's container `name`, as Docker would answer for it.
 fn container(name: &str) -> (String, serde_json::Value) {
     let list: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
     .unwrap();
     let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == format!("/{name}")).unwrap()["Id"]
         .as_str()
         .unwrap()
         .to_string();
-    let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"));
+    let file = common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"));
     (id, serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap())
 }
 
@@ -726,29 +726,29 @@ fn a_container_in_trouble_is_failing_whatever_its_restart_policy() {
 fn a_swarm_task_is_judged_by_its_service_unless_it_says_it_is_unhealthy() {
     let s = server("checks-services-swarm-task");
     let tasks: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
     .unwrap();
     let task = tasks
         .as_array()
         .unwrap()
         .iter()
-        .find(|c| c["Labels"]["com.docker.swarm.service.name"] == "stellar-planner-x7k2");
+        .find(|c| c["Labels"]["com.docker.swarm.service.name"] == "stencil-planner-x7k2");
     let id = task.unwrap()["Id"].as_str().unwrap().to_string();
-    let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"));
+    let file = common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"));
     let mut inspect: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     // a task that stopped is the service's business (its replicas), not a failing container
     inspect["State"]["Status"] = "exited".into();
     inspect["State"]["ExitCode"] = 1.into();
     s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
     let stopped = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
-    assert!(!stopped.message.contains("stellar-planner"), "{}", stopped.message);
+    assert!(!stopped.message.contains("stencil-planner"), "{}", stopped.message);
     // a running task whose health check fails is named by its service
     inspect["State"]["Status"] = "running".into();
     inspect["State"]["Health"] = serde_json::json!({"Status": "unhealthy"});
     s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
     let sick = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
-    assert!(sick.message.contains("stellar-planner-x7k2 (unhealthy) "), "{}", sick.message);
+    assert!(sick.message.contains("stencil-planner-x7k2 (unhealthy) "), "{}", sick.message);
 }
 
 #[test]
@@ -758,7 +758,7 @@ fn failed_public_probes_are_in_the_journal_even_when_the_retry_works() {
     std::fs::write(case.join("net"), "http notes.example.com/ 502,200\nhttp books.example.com/ 503\n").unwrap();
     let overlay = common::scratch("checks-services-probe-log-overlay");
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()

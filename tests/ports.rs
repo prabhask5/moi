@@ -309,7 +309,7 @@ fn what_moi_writes_outside_its_own_directories_gets_the_label_of_its_place() {
 #[test]
 fn only_a_directory_moi_made_is_labelled_for_containers() {
     let host = machine("ports-selinux-volumes", "fedora", &["selinux"]);
-    for dir in ["/opt/moi-apps/adguard/conf", "/home/prabhas/media", "/srv/media"] {
+    for dir in ["/opt/moi-apps/adguard/conf", "/home/alex/media", "/srv/media"] {
         host.create_dir_all(Path::new(dir), 0o755).unwrap();
     }
     host.add_command("chcon...", 0, "");
@@ -321,7 +321,7 @@ fn only_a_directory_moi_made_is_labelled_for_containers() {
     let theirs = selinux::label_volume(host.as_ref(), Path::new("/srv/media"), &made).unwrap_err();
     assert!(theirs.contains("not a directory moi made"), "{theirs}");
     let home = [PathBuf::from("/home")];
-    let refused = selinux::label_volume(host.as_ref(), Path::new("/home/prabhas/media"), &home).unwrap_err();
+    let refused = selinux::label_volume(host.as_ref(), Path::new("/home/alex/media"), &home).unwrap_err();
     assert!(refused.contains("moi does not relabel it"), "{refused}");
     assert!(selinux::label_volume(host.as_ref(), Path::new("/etc"), &[PathBuf::from("/")]).is_err());
     assert!(!host.commands_run()[before..].iter().any(|c| c.starts_with("chcon")));
@@ -356,8 +356,8 @@ type=AVC msg=audit(1796814002.000:412): avc:  denied  { write } for  pid=1 comm=
 
 #[test]
 fn the_record_the_context_file_the_audit_and_the_screen_say_which_firewall_is_in_charge() {
-    // the cestmoi server on the day its owner turns firewalld on, with moi.toml still saying `manage`
-    let host = machine_of("ports-said-everywhere", "cestmoi", &["firewalld"], false);
+    // the atlas server on the day its owner turns firewalld on, with moi.toml still saying `manage`
+    let host = machine_of("ports-said-everywhere", "atlas", &["firewalld"], false);
     firewalld_has(&host, "public", "port=2222/tcp", false, false);
     host.add_command("systemctl is-active firewalld", 0, "active\n");
     host.add_command(

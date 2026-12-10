@@ -27,10 +27,10 @@ fn copy_tree(from: &dyn Host, source: &Path, to: &dyn Host, target: &Path) {
     }
 }
 
-/// Put the bundle of the cestmoi server (its state after a snapshot, and its `/etc/moi`) on `machine`.
+/// Put the bundle of the atlas server (its state after a snapshot, and its `/etc/moi`) on `machine`.
 fn put_bundle(test: &str, machine: &dyn Host) {
     let old: Arc<dyn Host> = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_overlay(&common::scratch(&format!("{test}-old")))
             .unwrap(),
@@ -180,7 +180,7 @@ fn full_dry_run_on_a_new_machine_changes_nothing() {
     let before = host.commands_run().len();
     let (_, out) = run(&host, &Options { dry_run: true, ..Options::default() });
     common::assert_golden(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/cestmoi/restore-dry-run.txt"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/atlas/restore-dry-run.txt"),
         &out,
     );
     // every phase is announced, in order
@@ -278,7 +278,7 @@ fn restored_files_keep_what_they_replace() {
     host.create_dir_all(Path::new("/etc/ssh/sshd_config.d"), 0o755).unwrap();
     let existing =
         host.read_dir(&Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc/ssh/sshd_config.d")).unwrap();
-    let name = existing.first().expect("the cestmoi snapshot keeps an sshd drop-in");
+    let name = existing.first().expect("the atlas snapshot keeps an sshd drop-in");
     let target = Path::new("/etc/ssh/sshd_config.d").join(name);
     host.write(&target, b"PasswordAuthentication yes\n", 0o600).unwrap();
     let (_, out) = run(&host, &only(&["config"]));
@@ -295,10 +295,10 @@ fn restored_files_keep_what_they_replace() {
     assert!(!host.commands_run().iter().any(|c| c.starts_with("netplan")));
 }
 
-/// The cestmoi machine itself as the target (Docker, firewall tools and Kuma answer there), with its
+/// The atlas machine itself as the target (Docker, firewall tools and Kuma answer there), with its
 /// own bundle on it.
 fn same_machine(test: &str, case: Option<&Path>) -> Arc<FixtureHost> {
-    let mut fixture = FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap();
+    let mut fixture = FixtureHost::open(&common::fixture_dir("atlas")).unwrap();
     if let Some(case) = case {
         fixture = fixture.with_case(case).unwrap();
     }
@@ -517,14 +517,14 @@ fn every_phase_asks_first_and_a_declined_one_is_skipped() {
 fn users_come_back_with_their_ids_and_the_password_hash_stays_off_the_command_line() {
     let host = new_machine("restore-users");
     for command in [
-        "groupadd -g 1000 prabhas",
-        "useradd -u 1000 -g 1000 -d /home/prabhas -m -s /bin/bash -c Prabhas prabhas",
+        "groupadd -g 1000 alex",
+        "useradd -u 1000 -g 1000 -d /home/alex -m -s /bin/bash -c Alex alex",
         "chpasswd -e",
-        "usermod -aG sudo prabhas",
+        "usermod -aG sudo alex",
         "groupadd -r docker",
-        "usermod -aG docker prabhas",
+        "usermod -aG docker alex",
         "groupadd -r incus-admin",
-        "usermod -aG incus-admin prabhas",
+        "usermod -aG incus-admin alex",
     ] {
         host.add_command(command, 0, "");
     }
@@ -535,17 +535,17 @@ fn users_come_back_with_their_ids_and_the_password_hash_stays_off_the_command_li
         .into_iter()
         .filter(|c| c.contains("add") || c.contains("mod") || c.contains("passwd"))
         .collect();
-    assert_eq!(ran[0], "groupadd -g 1000 prabhas");
-    assert_eq!(ran[1], "useradd -u 1000 -g 1000 -d /home/prabhas -m -s /bin/bash -c Prabhas prabhas");
+    assert_eq!(ran[0], "groupadd -g 1000 alex");
+    assert_eq!(ran[1], "useradd -u 1000 -g 1000 -d /home/alex -m -s /bin/bash -c Alex alex");
     assert!(
-        ran.contains(&"groupadd -r docker".to_string()) && ran.contains(&"usermod -aG docker prabhas".to_string()),
+        ran.contains(&"groupadd -r docker".to_string()) && ran.contains(&"usermod -aG docker alex".to_string()),
         "{ran:?}"
     );
     // root is never recreated; the hash goes in on standard input
     assert!(!ran.iter().any(|c| c.contains(" root")), "{ran:?}");
     let inputs = host.inputs();
     let (_, input) = inputs.iter().find(|(command, _)| command == "chpasswd -e").expect("chpasswd got input");
-    assert!(input.starts_with("prabhas:$"), "{input}");
+    assert!(input.starts_with("alex:$"), "{input}");
     let log = host.read_to_string(Path::new("/var/lib/moi/restore/restore.log")).unwrap();
     assert!(!log.contains(input.trim().split(':').nth(1).unwrap()), "the hash is in the log");
 }
@@ -594,7 +594,7 @@ fn a_rebuild_on_another_family_says_what_that_means_first_and_asks() {
     let before = fstab(&host);
     let (_, out) = run(&host, &Options { dry_run: true, ..Options::default() });
     common::assert_golden(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/cestmoi/restore-dry-run-fedora.txt"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/atlas/restore-dry-run-fedora.txt"),
         &out,
     );
     // a no: nothing is changed
@@ -637,7 +637,7 @@ fn on_another_family_packages_are_listed_the_systems_own_files_stay_and_the_netw
     assert!(!host.exists(Path::new("/etc/apt")));
     // the group that may become root is `wheel` here
     assert!(out.contains("members of sudo (may become root there) go into wheel, its name here"), "{out}");
-    assert!(ran.contains(&"usermod -aG wheel prabhas".to_string()), "{ran:?}");
+    assert!(ran.contains(&"usermod -aG wheel alex".to_string()), "{ran:?}");
     assert!(!ran.iter().any(|c| c.contains("-aG sudo")), "{ran:?}");
     // the owner's own files are back; what is this system's machinery stays as it is here
     assert!(host.exists(Path::new("/etc/host-firewall")));

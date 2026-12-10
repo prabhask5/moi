@@ -195,12 +195,12 @@ fn list_with_everything_defined_exits_0() {
 #[test]
 fn nothing_any_secret_command_prints_holds_a_value() {
     let host = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_overlay(&common::scratch("secrets-leak"))
             .unwrap(),
     );
-    let planted: Vec<String> = std::fs::read_to_string(common::fixture_dir("cestmoi").join("secrets"))
+    let planted: Vec<String> = std::fs::read_to_string(common::fixture_dir("atlas").join("secrets"))
         .unwrap()
         .lines()
         .filter(|l| !l.starts_with('#') && !l.is_empty())

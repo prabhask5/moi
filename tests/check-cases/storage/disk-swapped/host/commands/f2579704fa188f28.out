@@ -38,15 +38,15 @@
   "type": "sat",
   "protocol": "ATA"
  },
- "model_family": "Toshiba 2.5\" HDD MQ04UBB... (USB 3.0)",
- "model_name": "TOSHIBA MQ04UBB400",
+ "model_family": "Example 2.5\" HDD HD04USB... (USB 3.0)",
+ "model_name": "EXAMPLE HD04USB400",
  "serial_number": "FAKESERIAL03",
  "wwn": {
   "naa": 5,
   "oui": 57,
   "id": 10987654321
  },
- "firmware_version": "JU001U",
+ "firmware_version": "EX001A",
  "user_capacity": {
   "blocks": 7814037168,
   "bytes": 4000787030016

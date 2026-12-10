@@ -1,0 +1,11 @@
+/home/alex/bin/weekly-note.sh
+/opt/scripts/backup.sh
+/opt/scripts/offsite-backup.sh
+/opt/scripts/resource-check.sh
+/opt/scripts/service-check.sh
+/opt/scripts/storage-check.sh
+/opt/scripts/traefik-config-guard.py
+/opt/scripts/traefik-homelab.sh
+/usr/local/bin/serverstate
+/usr/local/sbin/homelab-selfcheck
+/usr/local/sbin/host-firewall

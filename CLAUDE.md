@@ -6,7 +6,7 @@ For whoever works on moi, human or AI. `README.md` is for the people who use moi
 
 **moi** is a single Rust binary that runs a Linux server's infrastructure: it watches everything on the machine, keeps a versioned record of the whole setup, writes an always-current description of the server for AI assistants, runs the health checks, keeps Uptime Kuma in sync, backs up what matters off-site, and rebuilds the whole server on new hardware with one command, proving afterwards that the rebuild survives a reboot.
 
-It replaces the pile of cron jobs, shell scripts and one-off systemd units that self-hosted servers accumulate. The first real user is a homelab called **cestmoi** (its redacted shape is the fixture `tests/fixtures/hosts/cestmoi/`); every feature must work on *any* Linux server with systemd, configured only through `moi.toml`.
+It replaces the pile of cron jobs, shell scripts and one-off systemd units that self-hosted servers accumulate. The reference server of the tests is an invented homelab, **atlas** (the fixture `tests/fixtures/hosts/atlas/`, the server of `examples/homelab.toml`); every feature must work on *any* Linux server with systemd, configured only through `moi.toml`.
 
 Crate: `cestmoi` (crates.io). Binary: `moi`. License: MIT. Rust stable, edition 2024.
 
@@ -69,7 +69,7 @@ The module map, the files moi keeps on a server, and how each area behaves and w
 ```bash
 cargo run -- --help
 MOI_ROOT=tests/fixtures/hosts/minimal cargo run -- config check        # the binary against a fixture server
-MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo run -- snapshot   # … with somewhere to write
+MOI_ROOT=tests/fixtures/hosts/atlas MOI_ROOT_OVERLAY=/tmp/moi-overlay cargo run -- snapshot   # … with somewhere to write
 MOI_UPDATE_GOLDEN=1 cargo test --test <file> <test> -- --exact         # rewrite the golden files that test compares with; review the diff
 ```
 
@@ -85,6 +85,7 @@ Toolchain: Rust stable, MSRV in `Cargo.toml` (`rust-version`, built in CI). Form
 - **`moi devbox` runs devbox's own commands** (`devbox_core::commands`, through `devbox::run`): their questions, steps and text are devbox's. What moi adds lives in `src/devbox.rs` as moi's part (`UpExtras`: the DNS record, the "Devbox Updates" monitor; the firewall manager; the records afterwards). Never copy a flow from devbox into moi; if moi needs it to differ, the change goes into devbox's `Front`/`UpExtras` first (ARCHITECTURE.md § devbox).
 - **Output that other systems read is a contract**: Kuma messages, `--json`, CONTEXT.md's structure, `moi ssh connect`'s command. Golden files pin them; changing one is a breaking change and is said so in the PR.
 - **A command asks for the secrets it needs, at the moment it needs them** (ARCHITECTURE.md § Config, "A secret is asked for by the command that needs it"): no setup step may tell the owner to run `moi secret set` first. A new secret gets a row in that table, a question that says where the value comes from and what it must be allowed to do, a trial before it is stored where one is possible, and a test.
+- **Invented names only.** Tests, fixtures, examples and comments use invented names (`atlas`, `alex`, `example.com`), never the owner's or those of a real server: no real user, hostname, address, serial, id or app of somebody's own. What was learnt on a real server is written as "seen on a real server" (ARCHITECTURE.md § Testing; the `PERSONAL_DENYLIST` check, `scripts/check-personal.py`).
 - **Never commit secrets.** Fixtures are redacted and use `FAKE…` tokens; a fixture that gains a credential gets a line in its `secrets` file so the no-leak tests look for it. `scripts/check-secrets.sh` and gitleaks (nightly, whole history) check.
 - **Tests live in `tests/`** (`scripts/check-tests-location.sh`); `#[cfg(test)]` inside a module only for pure functions. An `#[ignore]` says why.
 - **A new dependency gets a line in ARCHITECTURE.md § Security (Dependencies)** saying why it is worth it, and passes `cargo deny`.
@@ -102,7 +103,7 @@ Where things go:
 - **A command or flag**: clap definition and handler in `src/cli.rs` (handlers are thin: load config, call the module, format human or `--json` output); the table in § 2 and `tests/cli.rs`; man page and completions goldens. A row in `Command::activity` (its title on a terminal, and why it takes time) and, if it prints data rather than a report, in `Command::reports`.
 - **Long work inside a command**: `crate::ui::current().task("…").explain("…")` around it, `.expect(Duration)` when you know about how long it takes, `.count(done, total)` when you know how many things, `.say(…)` for each thing as it happens; end it with `.end(ok, why_not)`. Questions go through `Host::ask`, which already steps the live region aside. See ARCHITECTURE.md § The terminal.
 - **A config key**: a getter call in the section's `read` in `src/config/schema.rs` (unknown keys are errors, so nothing else can accept it), its default printed by `config check`; regenerate `examples/moi.toml`. See ARCHITECTURE.md § Config.
-- **A snapshot collector**: a `Collector` in `src/snapshot/<area>.rs`, registered in `snapshot::collectors()`; output is `stable` (committed) or `volatile` (ignored); external tools through `snapshot::run_tool` (absent tool = nothing recorded). The cestmoi snapshot golden changes: regenerate and review. See ARCHITECTURE.md § Snapshot.
+- **A snapshot collector**: a `Collector` in `src/snapshot/<area>.rs`, registered in `snapshot::collectors()`; output is `stable` (committed) or `volatile` (ignored); external tools through `snapshot::run_tool` (absent tool = nothing recorded). The atlas snapshot golden changes: regenerate and review. See ARCHITECTURE.md § Snapshot.
 - **A check**: a `Check` in `src/checks/<name>.rs`, added in `checks::enabled`, its name in `BUILTIN_CHECKS` (`src/config/schema.rs`), a `[checks.<name>]` section, a monitor row in `monitors` if it reports. See ARCHITECTURE.md § Checks.
 - **A program moi needs**: a row in the names table (`src/system/names.rs`) with its package on every family, found in a container of each (a cell may be empty), and a need in the parts table (`src/system/parts.rs`); `tests/e2e/systems-test.sh` then installs it everywhere. Say that it is missing with `names::not_installed`. See ARCHITECTURE.md § The system.
 - **A restore phase**: an entry in `PHASES` (`src/restore.rs`) and its function; it must be idempotent, honour `--dry-run`, and say what it would do, also where `Run::crossing` says this machine runs another system than the old server (ARCHITECTURE.md § Rebuilding on another system: no package from the old list, no `/etc` file a package owns here, names through `system::Service`). The dry-run golden changes. See ARCHITECTURE.md § Restore and verify.

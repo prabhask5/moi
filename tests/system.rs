@@ -35,12 +35,12 @@ fn machine(test: &str, os_release: &str) -> Arc<FixtureHost> {
     host
 }
 
-/// The cestmoi server without some of its files.
-fn cestmoi(test: &str, absent: &[&str]) -> Arc<FixtureHost> {
+/// The atlas server without some of its files.
+fn atlas(test: &str, absent: &[&str]) -> Arc<FixtureHost> {
     let case = common::scratch(&format!("{test}-case"));
     std::fs::write(case.join("absent"), format!("{}\n", absent.join("\n"))).unwrap();
     Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()
@@ -346,7 +346,7 @@ fn a_database_with_changes_still_in_its_log_is_read_from_a_copy_and_nothing_is_l
 
 #[test]
 fn doctor_needs_no_configuration_and_says_the_same_for_scripts() {
-    let host = cestmoi("system-doctor-json", &["/etc/moi"]);
+    let host = atlas("system-doctor-json", &["/etc/moi"]);
     let (code, out) = moi(&host, &["--json", "doctor"]);
     assert_eq!(code, 0, "{out}");
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -387,7 +387,7 @@ fn doctor_needs_no_configuration_and_says_the_same_for_scripts() {
 
 #[test]
 fn a_part_in_use_that_does_not_work_is_said_by_doctor_status_and_audit_in_the_same_words() {
-    let host = cestmoi("system-part-missing", &["/usr/sbin/smartctl"]);
+    let host = atlas("system-part-missing", &["/usr/sbin/smartctl"]);
     let sentence = "smartctl is not installed (package smartmontools)";
     let (code, out) = moi(&host, &["doctor"]);
     assert_eq!(code, 1, "a part in use does not work: {out}");
@@ -417,7 +417,7 @@ fn a_part_in_use_that_does_not_work_is_said_by_doctor_status_and_audit_in_the_sa
     let expected = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/screen/part-missing.txt");
     common::assert_golden(&expected, &screen);
     // with everything there, neither has anything to say
-    let whole = cestmoi("system-part-there", &[]);
+    let whole = atlas("system-part-there", &[]);
     assert_eq!(moi(&whole, &["doctor"]).0, 0);
     assert!(!moi(&whole, &["status"]).1.contains("does not work here"));
 }
@@ -447,7 +447,7 @@ fn at_a_terminal_doctor_installs_what_is_missing_only_after_a_yes() {
 
 #[test]
 fn init_stops_with_one_sentence_where_systemd_does_not_run() {
-    let host = cestmoi("system-no-systemd", &["/etc/moi", "/run/systemd/system"]);
+    let host = atlas("system-no-systemd", &["/etc/moi", "/run/systemd/system"]);
     for args in [&["init", "--yes"][..], &["init", "--dry-run"]] {
         let (code, error) = moi(&host, args);
         assert_eq!(code, 2);

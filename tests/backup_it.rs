@@ -2,7 +2,7 @@
 //! runner's Docker engine with its Postgres service container, and a real restic with a local
 //! repository.
 //!
-//! The machine moi sees is a sandbox: a copy of the cestmoi fixture's root in a scratch directory,
+//! The machine moi sees is a sandbox: a copy of the atlas fixture's root in a scratch directory,
 //! reached through a confined `RealHost`. Two doors lead out of it, both opened here and nowhere else:
 //! the Docker socket (so dumps and drill containers are real), and `restic`, which runs chrooted into
 //! the sandbox (so the paths it stores and restores are the paths moi names).
@@ -35,13 +35,13 @@ fn sudo(args: &[&str]) -> std::process::Output {
 }
 
 impl Sandbox {
-    /// A fresh sandbox holding the cestmoi fixture's files, a restic binary and room for a repository.
+    /// A fresh sandbox holding the atlas fixture's files, a restic binary and room for a repository.
     fn new(name: &str) -> Arc<Self> {
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         // an earlier run left files that belong to root (restic ran as root)
         sudo(&["rm", "-rf", root.to_str().unwrap()]);
         std::fs::create_dir_all(&root).unwrap();
-        let fixture = common::fixture_dir("cestmoi").join("root");
+        let fixture = common::fixture_dir("atlas").join("root");
         assert!(
             Command::new("cp")
                 .args(["-a", &format!("{}/.", fixture.display()), root.to_str().unwrap()])

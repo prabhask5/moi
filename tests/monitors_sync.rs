@@ -27,10 +27,10 @@ struct Server {
     overlay: PathBuf,
 }
 
-/// The cestmoi fixture with a fake Kuma that has what the fixture's `kuma.db` has.
+/// The atlas fixture with a fake Kuma that has what the fixture's `kuma.db` has.
 fn server(test: &str, version: &str) -> Server {
     let overlay: PathBuf = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let kuma = FakeKuma::new(version, USER, PASSWORD);
     kuma.seed(&inventory::read(fixture.as_ref(), KUMA_DB).unwrap());
     kuma.serve(&fixture);
@@ -56,7 +56,7 @@ impl Server {
     /// Take a container off the machine.
     fn remove_container(&self, name: &str) {
         let list: Value = serde_json::from_slice(
-            &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+            &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
         )
         .unwrap();
         let kept: Vec<&Value> =
@@ -389,9 +389,9 @@ fn paused_by_the_owner_stays_paused_and_a_deleted_monitor_comes_back_with_its_to
 #[test]
 fn created_monitors_go_into_the_configured_group_which_is_created_once() {
     let s = server("sync-group", "1.23.17");
-    s.edit_config(|t| t.replace("containers = true", "containers = false\ngroup = \"cestmoi\""));
+    s.edit_config(|t| t.replace("containers = true", "containers = false\ngroup = \"atlas\""));
     assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
-    let group = s.kuma.monitor_named("cestmoi").unwrap();
+    let group = s.kuma.monitor_named("atlas").unwrap();
     assert_eq!(group["type"], "group");
     assert_eq!(s.kuma.state().monitors.values().filter(|m| m["type"] == "group").count(), 1);
     assert_eq!(s.mine("freshness:snapshot")["parent"], group["id"]);
@@ -430,7 +430,7 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
     // back before the seven days: resumed, the same monitor
     s.fixture.set_docker(
         "/containers/json",
-        &String::from_utf8(std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap())
+        &String::from_utf8(std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap())
             .unwrap(),
     );
     let (code, out) = s.moi(&["monitors", "sync"]);
@@ -550,7 +550,7 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
     let s = server("sync-no-socket", "1.23.17");
     // Kuma's container without the Docker socket
     let list: Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
     .unwrap();
     let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == "/uptime-kuma").unwrap()["Id"]
@@ -558,7 +558,7 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
         .unwrap()
         .to_string();
     let mut container: Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"))).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"))).unwrap(),
     )
     .unwrap();
     container["Mounts"].as_array_mut().unwrap().retain(|m| m["Destination"] != "/var/run/docker.sock");
@@ -773,7 +773,7 @@ fn real_network() -> cestmoi::host::HttpHandler {
 /// Kuma itself says what it has.
 fn against_a_real_kuma(test: &str, url: &str) {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     fixture.set_http(real_network());
     fixture.set_now(std::time::SystemTime::now());
     let host: Arc<dyn Host> = fixture.clone();
@@ -867,7 +867,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     );
     assert_eq!(
         (adguard.dns_server.as_deref(), adguard.interval, adguard.retries),
-        (Some("192.168.1.10"), Some(60), Some(0))
+        (Some("192.168.7.10"), Some(60), Some(0))
     );
     assert_eq!(live.monitors.iter().filter(|m| m.tags.iter().any(|t| t == "moi")).count(), 44);
     assert_eq!(live.tags.iter().filter(|(_, name)| name == "moi" || name == "manual").count(), 2);
@@ -932,7 +932,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     // ---- it comes back: resumed, the same monitor
     s.fixture.set_docker(
         "/containers/json",
-        &String::from_utf8(std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap())
+        &String::from_utf8(std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap())
             .unwrap(),
     );
     let (code, out) = s.moi(&["monitors", "sync"]);

@@ -79,7 +79,7 @@ impl Server {
     fn open(test: &str) -> Self {
         let overlay = common::scratch(test);
         let fixture =
-            Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+            Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
         let frozen = Arc::new(AtomicBool::new(false));
         for door in ["127.0.0.1:80", "127.0.0.1:443"] {
             fixture.set_http_at(door, played_traefik(overlay.clone(), frozen.clone()));
@@ -115,7 +115,7 @@ impl Server {
 
     /// A file of the fixture's Docker engine.
     fn fixture_docker(&self, file: &str) -> String {
-        std::fs::read_to_string(common::fixture_dir("cestmoi").join("docker").join(file)).unwrap()
+        std::fs::read_to_string(common::fixture_dir("atlas").join("docker").join(file)).unwrap()
     }
 
     fn id_of(&self, container: &str) -> String {
@@ -448,7 +448,7 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
     );
     let (ended, said, open) = s.domain_group(&flags(None, None, true), false, false);
     assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
-    assert!(said.contains("tunnel moi-cestmoi created\n"), "{said}");
+    assert!(said.contains("tunnel moi-atlas created\n"), "{said}");
     assert!(
         said.contains(
             "rules example.com and *.example.com → https://127.0.0.1:443 (the visitor's name in the handshake)\n"
@@ -457,7 +457,7 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
     );
     assert!(said.ends_with("DNS record *.example.com → the tunnel (proxied)\n"), "{said}");
     // a proxied CNAME to moi's tunnel, marked as moi's and on record
-    let tunnel = s.api.tunnel("moi-cestmoi").unwrap();
+    let tunnel = s.api.tunnel("moi-atlas").unwrap();
     let record = &s.api.records_of(WILDCARD)[0];
     assert_eq!(
         (&record["type"], &record["content"], &record["proxied"], &record["comment"]),
@@ -465,7 +465,7 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
             &json!("CNAME"),
             &json!(format!("{}.cfargotunnel.com", tunnel.id)),
             &json!(true),
-            &json!("moi: to the tunnel moi-cestmoi")
+            &json!("moi: to the tunnel moi-atlas")
         )
     );
     let pieces = Pieces::load(&s.db());
@@ -506,18 +506,18 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
     let (code, out) = s.moi(&["route", "remove", NAME]);
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("delete the tunnel") && !out.contains("rules for example.com"), "{out}");
-    assert!(!s.api.tunnel("moi-cestmoi").unwrap().deleted);
-    assert!(s.api.rules("moi-cestmoi").iter().any(|r| r["hostname"] == WILDCARD));
+    assert!(!s.api.tunnel("moi-atlas").unwrap().deleted);
+    assert!(s.api.rules("moi-atlas").iter().any(|r| r["hostname"] == WILDCARD));
     assert_eq!(s.api.records_of(WILDCARD).len(), 1);
 
     // the domain goes: the record, the rules and the tunnel with it, and the other records stay
     let (ended, said, _) = s.domain_group(&flags(None, Some("none"), true), false, false);
     assert_eq!(ended, Ok(()), "{said}");
     assert!(
-        said.contains("DNS record *.example.com deleted\n") && said.contains("delete the tunnel moi-cestmoi\n"),
+        said.contains("DNS record *.example.com deleted\n") && said.contains("delete the tunnel moi-atlas\n"),
         "{said}"
     );
-    assert!(s.api.records_of(WILDCARD).is_empty() && s.api.tunnel("moi-cestmoi").is_none_or(|t| t.deleted));
+    assert!(s.api.records_of(WILDCARD).is_empty() && s.api.tunnel("moi-atlas").is_none_or(|t| t.deleted));
     let after: Vec<Value> = own.iter().flat_map(|r| s.api.records_of(r["name"].as_str().unwrap())).collect();
     assert_eq!(after, before);
     assert_eq!(s.loaded().config.cloudflare.domain, None);
@@ -570,7 +570,7 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
     }
     let (ended, said, _) = s.domain_group(&flags(None, None, false), false, true);
     assert_eq!(ended, Ok(()), "{said}");
-    let tunnel = s.api.tunnel("moi-cestmoi").unwrap();
+    let tunnel = s.api.tunnel("moi-atlas").unwrap();
     let records = s.api.records_of(WILDCARD);
     assert_eq!(records.len(), 1);
     assert_eq!(
@@ -578,7 +578,7 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
         (
             Some(theirs.as_str()),
             &json!(format!("{}.cfargotunnel.com", tunnel.id)),
-            &json!("moi: to the tunnel moi-cestmoi")
+            &json!("moi: to the tunnel moi-atlas")
         )
     );
     assert!(s.api.changes().iter().all(|c| !c.starts_with("DELETE ")), "{:?}", s.api.changes());
@@ -934,7 +934,7 @@ fn a_step_that_fails_undoes_the_earlier_ones_in_reverse() {
     assert!(s.api.app("Requests").is_some(), "{out}");
     assert_eq!(s.api.rules("homelab").len(), 2, "{out}");
     assert!(s.api.records_of(NAME)[0]["content"].as_str().unwrap().starts_with(&tunnel));
-    assert!(s.api.tunnel("moi-cestmoi").is_none(), "{out}");
+    assert!(s.api.tunnel("moi-atlas").is_none(), "{out}");
 }
 
 #[test]

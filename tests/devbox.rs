@@ -40,7 +40,7 @@ const NO_TOKEN_YET: &str = "there is no Cloudflare API token yet";
 fn dns_question(why: &str) -> String {
     format!(
         "moi can make the DNS record devbox.example.com and keep it on this server's address, with a Cloudflare API token: {why}.\n{}(Changing the permissions of a token you have works too: then type the same one.)\nCloudflare API token (not shown as you type; Enter to keep the record yourself): ",
-        cestmoi::cloudflare::token::howto("cestmoi")
+        cestmoi::cloudflare::token::howto("atlas")
     )
 }
 
@@ -153,13 +153,13 @@ fn metrics_agent(s: &Server) -> Arc<Mutex<Vec<String>>> {
     calls
 }
 
-/// The cestmoi server with what devbox's own tests put on theirs (`tests/rust/src/hosts.rs` there,
+/// The atlas server with what devbox's own tests put on theirs (`tests/rust/src/hosts.rs` there,
 /// and its stand-in for moi, `tests/compat/moi-consumer`): Incus, Dokploy's Traefik on its network,
 /// a release of devbox installed, `dev` running the command with sudo.
 #[allow(clippy::too_many_lines)] // one machine, every program it has
 fn server(test: &str) -> Server {
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&common::scratch(test)).unwrap(),
+        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch(test)).unwrap(),
     );
     let machine = Arc::new(FakeSystem::new());
     let made = Arc::new(Mutex::new(false));
@@ -428,7 +428,7 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     // the plan: devbox's, with the firewall step in moi's words, and nothing changed
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    common::assert_golden(&mine("plan-cestmoi.txt"), &plan);
+    common::assert_golden(&mine("plan-atlas.txt"), &plan);
     assert!(plan.contains("10. Firewall\n    + moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)\n"), "{plan}");
     assert!(!s.host.exists(Path::new("/etc/devbox/devbox.toml")));
     // everything but the firewall step is devbox's own golden plan …
@@ -1502,7 +1502,7 @@ fn an_uncovered_devbox_is_a_gap_and_an_undeclared_disk_a_question() {
         .read("/etc/moi/moi.toml")
         .replace(", \"/etc/devbox\", \"/var/lib/devbox/gateway\"]", "]")
         .replace("fungible = [\"/mnt/storage/media\", \"/var/lib/incus\"]", "fungible = [\"/mnt/storage/media\"]")
-        .replace(", \"/var/lib/incus\" = \"devbox VM — rebuilt from github.com/prabhask5/dotfiles\"", "");
+        .replace(", \"/var/lib/incus\" = \"devbox VM — rebuilt from github.com/example/dotfiles\"", "");
     s.write("/etc/moi/moi.toml", &config, 0o644);
     assert_eq!(s.moi(&["config", "check", "--quiet"]).0, 0);
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
@@ -1713,7 +1713,7 @@ fn a_vm_that_devbox_toml_names_is_used_not_recreated() {
 
 const SSH_HOST: &str = "devbox.example.com";
 
-/// cestmoi with a Cloudflare API token that may edit DNS in the zone example.com.
+/// atlas with a Cloudflare API token that may edit DNS in the zone example.com.
 fn with_cloudflare(test: &str) -> (Server, cloudflare::FakeCloudflare) {
     let s = server(test);
     let api = cloudflare::FakeCloudflare::new();

@@ -22,7 +22,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay: PathBuf = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture, state: StateDir::new("/var/lib/moi") }
 }
 
@@ -50,7 +50,7 @@ impl Server {
     }
 
     fn secrets(&self) -> Vec<String> {
-        std::fs::read_to_string(common::fixture_dir("cestmoi").join("secrets"))
+        std::fs::read_to_string(common::fixture_dir("atlas").join("secrets"))
             .unwrap()
             .lines()
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -75,11 +75,11 @@ fn section<'a>(doc: &'a str, heading: &str) -> &'a str {
 }
 
 #[test]
-fn golden_context_of_the_cestmoi_fixture() {
+fn golden_context_of_the_atlas_fixture() {
     let s = server("ctx-golden");
     s.moi(&["audit", "--quiet"]).unwrap();
     let doc = s.context().replace(&format!("Version {} ·", env!("CARGO_PKG_VERSION")), "Version <version> ·");
-    let expected = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/cestmoi/CONTEXT.md");
+    let expected = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/atlas/CONTEXT.md");
     common::assert_golden(&expected, &doc);
     assert!(doc.len() < 120 * 1024, "{} bytes: the file must stay small enough to paste into a chat", doc.len());
     assert_eq!(s.host.metadata(&s.state.context()).unwrap().mode, 0o600);
@@ -94,7 +94,7 @@ fn sections_come_in_the_specified_order() {
     assert_eq!(
         headings,
         [
-            "# Server context: cestmoi",
+            "# Server context: atlas",
             "## How to use this document (for AI assistants)",
             "## ⚠ Attention",
             "## Owner notes",
@@ -113,7 +113,7 @@ fn sections_come_in_the_specified_order() {
             "## Installed software",
             "## Users & access",
             "## Backups & rebuild",
-            "## Coverage & reboot audit — cestmoi",
+            "## Coverage & reboot audit — atlas",
             "## Recent changes (newest first)",
         ]
     );
@@ -125,7 +125,7 @@ fn no_secret_planted_in_the_fixture_reaches_the_context_file_or_its_copies() {
     let s = server("ctx-no-leak");
     s.moi(&["audit", "--quiet"]).unwrap();
     let doc = s.context();
-    let copy = s.host.read_to_string(Path::new("/home/prabhas/SERVER_CONTEXT.md")).unwrap();
+    let copy = s.host.read_to_string(Path::new("/home/alex/SERVER_CONTEXT.md")).unwrap();
     assert_eq!(copy, doc);
     let secrets = s.secrets();
     assert!(secrets.len() > 35, "{}", secrets.len());
@@ -145,7 +145,7 @@ fn no_secret_planted_in_the_fixture_reaches_the_context_file_or_its_copies() {
     assert!(doc.contains("| healthchecks.io watchdog | http | https://hc-ping.com/… (key hidden) |"));
     assert!(doc.contains("`` UPTIMEKUMA=http://uptime-kuma:3001/api/push/…sh01 ``"));
     assert!(!doc.contains("AAAAC3NzaC1lZDI1NTE5"), "public keys are listed by their comment only");
-    assert!(doc.contains("| prabhas | 1000 | /home/prabhas | /bin/bash | sudo, docker, incus-admin | 1: laptop |"));
+    assert!(doc.contains("| alex | 1000 | /home/alex | /bin/bash | sudo, docker, incus-admin | 1: laptop |"));
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn the_attention_list_gathers_what_needs_a_look() {
     );
     let docker = Docker::new(s.host.clone());
     let mut list = docker.containers(true).unwrap();
-    list.retain(|c| !c["Names"][0].as_str().unwrap().starts_with("/stellar-planner-x7k2."));
+    list.retain(|c| !c["Names"][0].as_str().unwrap().starts_with("/stencil-planner-x7k2."));
     s.fixture.set_docker("/containers/json", &serde_json::Value::Array(list).to_string());
     let mut sonarr = docker.container("sonarr").unwrap();
     sonarr["State"]["Status"] = serde_json::json!("exited");
@@ -208,7 +208,7 @@ fn the_attention_list_gathers_what_needs_a_look() {
         "- ⚠ /mnt/storage is 91% full",
         "- ⚠ container sonarr is exited although its restart policy is unless-stopped",
         "- ⚠ systemd unit failed: server-backup.service",
-        "- ⚠ swarm service stellar-planner-x7k2 has 0 of 1 replicas running",
+        "- ⚠ swarm service stencil-planner-x7k2 has 0 of 1 replicas running",
         "- ⚠ SSH password authentication is enabled (or not explicitly disabled)",
         "- ⚠ /opt/scripts/storage-check.sh pushes to a Kuma token (…ok99) that matches no monitor",
     ] {
@@ -249,7 +249,7 @@ fn notes_appear_next_to_what_they_describe_and_leftovers_at_the_end() {
         "Media stack. qBittorrent and SABnzbd share gluetun's network: restart gluetun first.",
     );
     edited = replace_stub(edited, "Container: dokploy-traefik", "The edge proxy for everything.");
-    edited = replace_stub(edited, "Service: stellar-planner-x7k2", "Side project, SQLite in the volume.");
+    edited = replace_stub(edited, "Service: stencil-planner-x7k2", "Side project, SQLite in the volume.");
     edited = replace_stub(edited, "Instance: devbox", "Dev VM, rebuilt from dotfiles.");
     edited = replace_stub(edited, "Unit: host-firewall.service", "Applies INPUT and DOCKER-USER only.");
     edited = replace_stub(edited, "Script: /opt/scripts/backup.sh", "Nightly backup: dumps, tar, then off-site.");
@@ -277,7 +277,7 @@ fn notes_appear_next_to_what_they_describe_and_leftovers_at_the_end() {
     );
     assert!(section(&doc, "## Docker").contains("restart: always\n  - ports: 443→443/tcp, 80→80/tcp"));
     assert!(doc.contains("> The edge proxy for everything."));
-    assert!(doc.contains("- **stellar-planner-x7k2** — env: `` NODE_ENV=production ``, `` SESSION_SECRET=*** ``\n> Side project, SQLite in the volume."));
+    assert!(doc.contains("- **stencil-planner-x7k2** — env: `` NODE_ENV=production ``, `` SESSION_SECRET=*** ``\n> Side project, SQLite in the volume."));
     assert!(doc.contains("- **devbox** (limits.cpu: 4, limits.memory: 6GiB) — snapshots: base, before-upgrade, snap0\n> Dev VM, rebuilt from dotfiles."));
     assert!(doc.contains("  - ExecStart: `/usr/local/sbin/host-firewall`\n> Applies INPUT and DOCKER-USER only."));
     // a script's note replaces the description taken from its header comment
@@ -303,7 +303,7 @@ fn what_the_document_says_about_the_server() {
         "| notes.example.com | outline | traefik label (router outline) |",
         "| media.example.com | jellyfin | traefik label (router jellyfin-public) |",
         "| tv.example.com | jellyfin | traefik label (router jellyfin-public) |",
-        "| stellar.example.com | service stellar-planner-x7k2 | traefik label (router stellar-planner-x7k2) |",
+        "| stencil.example.com | service stencil-planner-x7k2 | traefik label (router stencil-planner-x7k2) |",
         "| dokploy.home |  | traefik file /etc/dokploy/traefik/dynamic/dokploy.yml |",
         "| status.example.com | http://uptime-kuma:3001 | cloudflared tunnel /opt/services/cloudflared/config.yml |",
     ] {
@@ -316,7 +316,7 @@ fn what_the_document_says_about_the_server() {
     assert!(docker.contains("| homelab | bridge | 172.19.0.0/16 gw 172.19.0.1 |  | manual / external | "));
     assert!(
         docker.contains(
-            "| stellar-data | local | svc:stellar-planner-x7k2 | /var/lib/docker/volumes/stellar-data/_data |"
+            "| stencil-data | local | svc:stencil-planner-x7k2 | /var/lib/docker/volumes/stencil-data/_data |"
         ),
         "volumes show the swarm services using them"
     );
@@ -333,7 +333,7 @@ fn what_the_document_says_about_the_server() {
         monitoring
             .contains("| Server Storage | push | push …0003 | 360 | yes |  | Email | /opt/scripts/storage-check.sh |")
     );
-    assert!(monitoring.contains("| devbox | ping | 10.143.9.20 | 60 | paused |"));
+    assert!(monitoring.contains("| devbox | ping | 10.210.5.20 | 60 | paused |"));
     assert!(
         monitoring
             .contains("| /opt/scripts/backup.sh.bak | uptime-kuma-push | …pTok | (not scheduled by cron or systemd) |")
@@ -351,7 +351,7 @@ fn what_the_document_says_about_the_server() {
     );
     assert!(
         section(&doc, "## Scheduled jobs")
-            .contains("| crontab -u prabhas | 0 9 * * 1 | prabhas | /home/prabhas/bin/weekly-note.sh |")
+            .contains("| crontab -u alex | 0 9 * * 1 | alex | /home/alex/bin/weekly-note.sh |")
     );
     assert!(section(&doc, "## Services (systemd)").contains("- **traefik-config-guard.path** (enabled) — Watch Dokploy's traefik.yml for rewrites\n  - PathChanged: `/etc/dokploy/traefik/traefik.yml`"));
     assert!(
@@ -364,26 +364,26 @@ fn what_the_document_says_about_the_server() {
     ));
     assert!(backups.contains("| /opt/services/outline/pgdata | bind mount → outline-postgres:/var/lib/postgresql | ✓ dump of outline-postgres |"));
     assert!(backups.contains(
-        "| /var/lib/docker/volumes/stellar-data/_data | volume stellar-data → service stellar-planner-x7k2 | ✓ |"
+        "| /var/lib/docker/volumes/stencil-data/_data | volume stencil-data → service stencil-planner-x7k2 | ✓ |"
     ));
     assert!(doc.contains("\n### Would it survive a reboot?\n"), "the audit is embedded one heading level down");
-    assert!(section(&doc, "## Recent changes (newest first)").contains("initial snapshot of cestmoi"));
+    assert!(section(&doc, "## Recent changes (newest first)").contains("initial snapshot of atlas"));
 }
 
 #[test]
 fn copies_belong_to_the_owner_of_their_directory_and_claude_code_gets_a_pointer() {
     let s = server("ctx-copies");
     s.moi(&["snapshot"]).unwrap();
-    let copy = Path::new("/home/prabhas/SERVER_CONTEXT.md");
+    let copy = Path::new("/home/alex/SERVER_CONTEXT.md");
     let md = s.host.metadata(copy).unwrap();
     assert_eq!((md.mode, md.uid, md.gid), (0o644, 1000, 1000));
 
-    let pointer = Path::new("/home/prabhas/.claude/CLAUDE.md");
+    let pointer = Path::new("/home/alex/.claude/CLAUDE.md");
     let text = s.host.read_to_string(pointer).unwrap();
     assert!(text.starts_with("<!-- moi:begin -->\n## This server"), "{text}");
-    assert!(text.contains("read `/home/prabhas/SERVER_CONTEXT.md`") && text.ends_with("<!-- moi:end -->\n"));
+    assert!(text.contains("read `/home/alex/SERVER_CONTEXT.md`") && text.ends_with("<!-- moi:end -->\n"));
     assert_eq!(s.host.metadata(pointer).unwrap().uid, 1000);
-    assert_eq!(s.host.metadata(Path::new("/home/prabhas/.claude")).unwrap().uid, 1000);
+    assert_eq!(s.host.metadata(Path::new("/home/alex/.claude")).unwrap().uid, 1000);
     // root reads the original in the state dir
     assert!(
         s.host
@@ -421,16 +421,16 @@ fn pointer_and_copies_can_be_switched_off_and_a_bad_copy_path_is_only_a_warning(
     let path = Path::new("/etc/moi/moi.toml");
     let text = s.host.read_to_string(path).unwrap();
     let text = text.replace("claude_pointer = true", "claude_pointer = false").replace(
-        "copies = [\"/home/prabhas/SERVER_CONTEXT.md\"]",
-        "copies = [\"/home/nobody/CONTEXT.md\", \"/home/prabhas/CTX.md\"]",
+        "copies = [\"/home/alex/SERVER_CONTEXT.md\"]",
+        "copies = [\"/home/nobody/CONTEXT.md\", \"/home/alex/CTX.md\"]",
     );
     s.host.write(path, text.as_bytes(), 0o644).unwrap();
     let out = s.moi(&["context", "--json"]).unwrap();
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["context"]["copies"], serde_json::json!(["/home/prabhas/CTX.md"]));
+    assert_eq!(v["context"]["copies"], serde_json::json!(["/home/alex/CTX.md"]));
     assert!(v["context"]["failed_copies"][0].as_str().unwrap().starts_with("/home/nobody/CONTEXT.md: "), "{v}");
     assert!(!s.host.exists(Path::new("/home/nobody")), "a missing directory is not created for a copy");
-    assert!(!s.host.exists(Path::new("/home/prabhas/.claude")) && !s.host.exists(Path::new("/root/.claude")));
+    assert!(!s.host.exists(Path::new("/home/alex/.claude")) && !s.host.exists(Path::new("/root/.claude")));
 }
 
 #[test]
@@ -439,7 +439,7 @@ fn moi_context_reports_what_it_wrote_and_every_snapshot_refreshes_the_file() {
     // no snapshot yet: `moi context` takes one
     let out = s.moi(&["context"]).unwrap();
     assert!(out.starts_with("/var/lib/moi/state/CONTEXT.md written ("), "{out}");
-    assert!(out.contains(" KB, 2 items need attention)\ncopy: /home/prabhas/SERVER_CONTEXT.md\n"), "{out}");
+    assert!(out.contains(" KB, 2 items need attention)\ncopy: /home/alex/SERVER_CONTEXT.md\n"), "{out}");
     assert!(s.host.exists(&s.state.snapshot().join("meta/hostname")));
 
     // a change shows up in the context file after the next snapshot, without asking

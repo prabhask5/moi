@@ -1,4 +1,4 @@
-//! Snapshot engine and collectors (ARCHITECTURE.md § Snapshot) on the `cestmoi` fixture host.
+//! Snapshot engine and collectors (ARCHITECTURE.md § Snapshot) on the `atlas` fixture host.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -23,7 +23,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let loaded = config::load(fixture.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let state = StateDir::new(loaded.config.state.dir.clone());
     Server { host: fixture.clone(), fixture, config: Arc::new(loaded.config), state, overlay }
@@ -130,11 +130,11 @@ fn a_second_snapshot_changes_nothing_and_reads_no_file_again() {
 fn editing_a_file_in_etc_changes_exactly_that_copy_and_the_manifest() {
     let s = server("snap-edit-etc");
     s.snapshot();
-    s.write("/etc/hosts", "127.0.0.1 localhost\n192.168.1.10 cestmoi\n");
+    s.write("/etc/hosts", "127.0.0.1 localhost\n192.168.7.10 atlas\n");
     let report = s.snapshot();
     assert_eq!(report.changed, ["snapshot/files.manifest.tsv", "snapshot/files/etc/hosts"]);
     assert_eq!(report.files_read, 1);
-    assert_eq!(s.read("snapshot/files/etc/hosts"), "127.0.0.1 localhost\n192.168.1.10 cestmoi\n");
+    assert_eq!(s.read("snapshot/files/etc/hosts"), "127.0.0.1 localhost\n192.168.7.10 atlas\n");
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn a_failing_collector_keeps_its_previous_output_and_is_reported_stale() {
     );
     assert_eq!(report.changed, Vec::<String>::new(), "a failure is not a change");
     assert_eq!(s.read("snapshot/probe/value.txt"), "1\n");
-    assert_eq!(s.read("snapshot/files/etc/hostname"), "cestmoi\n");
+    assert_eq!(s.read("snapshot/files/etc/hostname"), "atlas\n");
     assert!(s.manifest_line("/etc/hostname").is_some());
     let errors: serde_json::Value = serde_json::from_str(&s.read("volatile/collector-errors.json")).unwrap();
     assert_eq!(errors, serde_json::json!([{ "collector": "probe", "error": "engine not reachable", "stale": true }]));
@@ -290,14 +290,14 @@ fn volatile_files_never_count_as_changes() {
 fn meta_describes_the_machine_without_values_that_drift() {
     let s = server("snap-meta");
     s.snapshot();
-    assert_eq!(s.read("snapshot/meta/hostname"), "cestmoi\n");
+    assert_eq!(s.read("snapshot/meta/hostname"), "atlas\n");
     assert_eq!(s.read("snapshot/meta/kernel"), "Linux 7.0.0-14-generic x86_64\n");
     assert_eq!(
         s.read("snapshot/meta/cpu"),
-        "model: Intel(R) Core(TM) i5-9500T CPU @ 2.20GHz\nsockets: 1\ncores per socket: 6\nthreads: 6\n"
+        "model: Intel(R) Core(TM) i5-8500T CPU @ 2.10GHz\nsockets: 1\ncores per socket: 6\nthreads: 6\n"
     );
     assert_eq!(s.read("snapshot/meta/memory"), "MemTotal:       16163412 kB\nSwapTotal:       4194300 kB\n");
-    assert_eq!(lines(&s.read("snapshot/meta/dmi"))[..2], ["sys_vendor: LENOVO", "product_name: 10RRS76200"]);
+    assert_eq!(lines(&s.read("snapshot/meta/dmi"))[..2], ["sys_vendor: ACMECO", "product_name: 10AAA00000"]);
     assert_eq!(s.read("snapshot/meta/timezone"), "America/New_York\n");
     assert_eq!(s.read("snapshot/meta/locale"), "en_US.UTF-8\n");
     assert!(s.read("snapshot/meta/os-release").contains("Ubuntu 26.04.1 LTS"));
@@ -362,26 +362,26 @@ fn users_and_their_dotfiles() {
     s.snapshot();
     assert_eq!(
         lines(&s.read("snapshot/users/users.passwd")),
-        ["root:x:0:0:root:/root:/bin/bash", "prabhas:x:1000:1000:Prabhas:/home/prabhas:/bin/bash"]
+        ["root:x:0:0:root:/root:/bin/bash", "alex:x:1000:1000:Alex:/home/alex:/bin/bash"]
     );
     assert_eq!(
         lines(&s.read("snapshot/users/groups.group")),
-        ["sudo:x:27:prabhas", "docker:x:988:prabhas", "incus-admin:x:989:prabhas", "prabhas:x:1000:"]
+        ["sudo:x:27:alex", "docker:x:988:alex", "incus-admin:x:989:alex", "alex:x:1000:"]
     );
     for f in [".bashrc", ".profile", ".gitconfig", ".ssh/authorized_keys", ".config/rclone/rclone.conf"] {
-        assert!(s.has(&format!("snapshot/files/home/prabhas/{f}")), "{f}");
+        assert!(s.has(&format!("snapshot/files/home/alex/{f}")), "{f}");
     }
     assert!(s.has("snapshot/files/root/.bashrc"));
-    assert!(!s.has("snapshot/files/home/prabhas/notes.txt"), "only the listed dotfiles are taken from a home");
-    assert!(s.manifest_line("/home/prabhas/.ssh/authorized_keys").unwrap().starts_with("600\tprabhas\tprabhas\t"));
+    assert!(!s.has("snapshot/files/home/alex/notes.txt"), "only the listed dotfiles are taken from a home");
+    assert!(s.manifest_line("/home/alex/.ssh/authorized_keys").unwrap().starts_with("600\talex\talex\t"));
 }
 
 #[test]
 fn cron_and_timers() {
     let s = server("snap-cron");
     s.snapshot();
-    assert!(s.read("snapshot/cron/user-prabhas.crontab").contains("/home/prabhas/bin/weekly-note.sh"));
-    assert!(s.manifest_line("/var/spool/cron/crontabs/prabhas").unwrap().starts_with("600\tprabhas\tcrontab\t"));
+    assert!(s.read("snapshot/cron/user-alex.crontab").contains("/home/alex/bin/weekly-note.sh"));
+    assert!(s.manifest_line("/var/spool/cron/crontabs/alex").unwrap().starts_with("600\talex\tcrontab\t"));
     assert_eq!(
         lines(&s.read("snapshot/cron/enabled-timers.txt")),
         ["server-backup.timer", "homelab-selfcheck.timer", "apt-daily.timer"]
@@ -394,22 +394,18 @@ fn cron_and_timers() {
 fn adding_a_cron_line_is_one_small_change() {
     let s = server("snap-cron-change");
     s.snapshot();
-    let path = "/var/spool/cron/crontabs/prabhas";
+    let path = "/var/spool/cron/crontabs/alex";
     let old = s.host.read_to_string(Path::new(path)).unwrap();
     s.host
-        .write(
-            Path::new(path),
-            format!("{old}30 2 * * * /home/prabhas/bin/weekly-note.sh --nightly\n").as_bytes(),
-            0o600,
-        )
+        .write(Path::new(path), format!("{old}30 2 * * * /home/alex/bin/weekly-note.sh --nightly\n").as_bytes(), 0o600)
         .unwrap();
     let report = s.snapshot();
     assert_eq!(
         report.changed,
         [
-            "snapshot/cron/user-prabhas.crontab",
+            "snapshot/cron/user-alex.crontab",
             "snapshot/files.manifest.tsv",
-            "snapshot/files/var/spool/cron/crontabs/prabhas"
+            "snapshot/files/var/spool/cron/crontabs/alex"
         ]
     );
 }
@@ -453,7 +449,7 @@ fn firewall_stable_rules_drop_counters_docker_chains_and_bans() {
             "-A DOCKER-USER -m comment --comment \"Swarm outbound Internet\" -j RETURN",
             // the owner's bridge rules are kept: DOCKER-USER is not Docker's
             "-A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT",
-            "-A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT",
+            "-A DOCKER-USER -s 192.168.7.0/24 -o br-c9bdfd92fd91 -j ACCEPT",
             "-A DOCKER-USER -i br-+ -o eno1 -m comment --comment \"Docker outbound Internet (all bridges)\" -j ACCEPT",
             "-A DOCKER-USER -i docker0 -o eno1 -m comment --comment \"Docker default bridge outbound Internet\" -j ACCEPT",
             "-A DOCKER-USER -j DROP",
@@ -465,7 +461,7 @@ fn firewall_stable_rules_drop_counters_docker_chains_and_bans() {
     assert_eq!(lines(&s.read("snapshot/firewall/ip6tables.rules"))[1], ":INPUT DROP");
     assert!(
         !s.has("snapshot/firewall/managers.txt"),
-        "no firewall manager is active on cestmoi: its own unit applies the rules"
+        "no firewall manager is active on atlas: its own unit applies the rules"
     );
 }
 
@@ -482,12 +478,12 @@ fn network_without_container_interfaces() {
     assert_eq!(
         lines(&s.read("snapshot/network/routes.txt")),
         [
-            "default via 192.168.1.1 dev enp1s0 proto static",
-            "10.143.9.0/24 dev incusbr0 proto kernel scope link src 10.143.9.1",
-            "192.168.1.0/24 dev enp1s0 proto kernel scope link src 192.168.1.10",
+            "default via 192.168.7.1 dev enp1s0 proto static",
+            "10.210.5.0/24 dev incusbr0 proto kernel scope link src 10.210.5.1",
+            "192.168.7.0/24 dev enp1s0 proto kernel scope link src 192.168.7.10",
         ]
     );
-    assert_eq!(lines(&s.read("snapshot/network/dns.txt")), ["Global: 127.0.0.1", "Link 2 (enp1s0): 192.168.1.1"]);
+    assert_eq!(lines(&s.read("snapshot/network/dns.txt")), ["Global: 127.0.0.1", "Link 2 (enp1s0): 192.168.7.1"]);
     assert_eq!(
         lines(&s.read("volatile/listening.txt")),
         [
@@ -520,10 +516,10 @@ fn storage_mounts_devices_and_data_roots() {
     assert!(
         s.read("snapshot/storage/btrfs-subvolumes.txt").starts_with("== /var/lib/incus/storage-pools/default\nID 256")
     );
-    // data roots are taken from the config on cestmoi
+    // data roots are taken from the config on atlas
     assert_eq!(lines(&s.read("snapshot/storage/data-roots.txt")), ["/opt", "/mnt/storage", "/home"]);
     // smartctl's non-zero exit status (a bit mask) does not hide its output
-    assert!(s.read("volatile/smart.txt").contains("== /dev/sda\nDevice Model:     TOSHIBA MQ04UBB400"));
+    assert!(s.read("volatile/smart.txt").contains("== /dev/sda\nDevice Model:     EXAMPLE HD04USB400"));
     assert!(s.read("volatile/df.txt").contains("/mnt/storage"));
 }
 
@@ -553,21 +549,21 @@ fn trees_record_directory_structure_with_owners_to_the_configured_depth() {
     assert_eq!(
         lines(&s.read("volatile/trees/mnt_storage.tsv")),
         [
-            "755\tprabhas\tprabhas\t/mnt/storage",
+            "755\talex\talex\t/mnt/storage",
             "755\troot\troot\t/mnt/storage/backups",
-            "755\tprabhas\tprabhas\t/mnt/storage/database",
-            "755\tprabhas\tprabhas\t/mnt/storage/database/db-config",
-            "755\tprabhas\tprabhas\t/mnt/storage/media",
-            "755\tprabhas\tprabhas\t/mnt/storage/media/movies",
-            "755\tprabhas\tprabhas\t/mnt/storage/media/tv",
-            "755\tprabhas\tprabhas\t/mnt/storage/media/tv/Show A",
-            "755\tprabhas\tprabhas\t/mnt/storage/media/tv/Show A/Season 1",
+            "755\talex\talex\t/mnt/storage/database",
+            "755\talex\talex\t/mnt/storage/database/db-config",
+            "755\talex\talex\t/mnt/storage/media",
+            "755\talex\talex\t/mnt/storage/media/movies",
+            "755\talex\talex\t/mnt/storage/media/tv",
+            "755\talex\talex\t/mnt/storage/media/tv/Show A",
+            "755\talex\talex\t/mnt/storage/media/tv/Show A/Season 1",
             "755\troot\troot\t/mnt/storage/outline",
-            "755\tprabhas\tprabhas\t/mnt/storage/outline/data",
+            "755\talex\talex\t/mnt/storage/outline/data",
         ],
         "depth 4 below the root, lost+found skipped"
     );
-    assert!(s.read("volatile/trees/home.tsv").contains("750\tprabhas\tprabhas\t/home/prabhas\n"));
+    assert!(s.read("volatile/trees/home.tsv").contains("750\talex\talex\t/home/alex\n"));
     assert!(s.has("volatile/trees/opt.tsv"));
 }
 
@@ -578,7 +574,7 @@ fn scripts_include_what_cron_and_units_run_and_what_those_scripts_use() {
     let referenced = s.read("snapshot/scripts/referenced.txt");
     let referenced = lines(&referenced);
     for expected in [
-        "/home/prabhas/bin/weekly-note.sh",     // user crontab
+        "/home/alex/bin/weekly-note.sh",        // user crontab
         "/opt/scripts/resource-check.sh",       // /etc/cron.d
         "/opt/scripts/backup.sh",               // server-backup.service, behind flock
         "/opt/scripts/offsite-backup.sh",       // named in backup.sh
@@ -600,7 +596,7 @@ fn scripts_include_what_cron_and_units_run_and_what_those_scripts_use() {
     assert!(!index.contains(&"/opt/scripts/README.md"));
     // the files themselves are captured, also outside the listed script dirs
     assert!(s.has("snapshot/files/opt/scripts/offsite-backup.sh"));
-    assert!(s.has("snapshot/files/home/prabhas/bin/weekly-note.sh"));
+    assert!(s.has("snapshot/files/home/alex/bin/weekly-note.sh"));
     assert!(s.has("snapshot/files/usr/local/bin/ctop"));
 }
 
@@ -672,12 +668,12 @@ fn networks_volumes_and_swarm_services() {
     let names: Vec<&str> = volumes.as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["dokploy-docker-config", "dokploy-postgres-database", "shortless-redis-m3n4-data", "stellar-data"],
+        ["dokploy-docker-config", "dokploy-postgres-database", "shelfmark-redis-m3n4-data", "stencil-data"],
         "named volumes only"
     );
 
     assert_eq!(s.read("snapshot/docker/swarm-state"), "active\n");
-    assert_eq!(s.read("snapshot/docker/swarm-nodes.txt"), "cestmoi\tLeader\tactive\n");
+    assert_eq!(s.read("snapshot/docker/swarm-nodes.txt"), "atlas\tLeader\tactive\n");
     let services = json(&s, "snapshot/docker/services.json");
     assert_eq!(services.as_array().unwrap().len(), 7);
     let dokploy = by_name(&services, "dokploy");
@@ -694,8 +690,8 @@ fn networks_volumes_and_swarm_services() {
     );
     assert_eq!(dokploy["constraints"], serde_json::json!(["node.role==manager"]));
     assert_eq!(
-        by_name(&services, "stellar-planner-x7k2")["mounts"],
-        serde_json::json!([{ "destination": "/app/data", "source": "stellar-data", "type": "volume" }])
+        by_name(&services, "stencil-planner-x7k2")["mounts"],
+        serde_json::json!([{ "destination": "/app/data", "source": "stencil-data", "type": "volume" }])
     );
     assert!(s.read("volatile/service-ls.tsv").contains("dokploy\t1\tdokploy/dokploy:v0.31.0\t3000->3000\n"));
 }
@@ -956,7 +952,7 @@ fn integrations_list_everything_that_pushes_and_who_runs_it() {
 #[test]
 fn kuma_monitors_are_read_without_touching_kumas_database() {
     let s = server("snap-kuma");
-    let data_dir = common::fixture_dir("cestmoi").join("root/opt/services/monitoring/uptime-kuma/data");
+    let data_dir = common::fixture_dir("atlas").join("root/opt/services/monitoring/uptime-kuma/data");
     let before = std::fs::read(data_dir.join("kuma.db")).unwrap();
     s.snapshot();
     assert_eq!(std::fs::read(data_dir.join("kuma.db")).unwrap(), before);
@@ -979,10 +975,7 @@ fn kuma_monitors_are_read_without_touching_kumas_database() {
     assert_eq!(backup["notifications"], serde_json::json!(["Email"]));
     assert_eq!(monitor("devbox")["active"], 0, "paused monitors say so");
     assert_eq!(monitor("Notes")["tags"], serde_json::json!(["public"]));
-    assert_eq!(
-        monitor("healthchecks.io watchdog")["url"],
-        "https://hc-ping.com/FAKEpingkey0000000000/cestmoi-watchdog"
-    );
+    assert_eq!(monitor("healthchecks.io watchdog")["url"], "https://hc-ping.com/FAKEpingkey0000000000/atlas-watchdog");
     assert!(
         !s.read("snapshot/monitoring/kuma-monitors.json").contains("FAKEsmtppassword"),
         "notification settings are not copied"
@@ -1000,15 +993,15 @@ fn kuma_monitors_are_read_without_touching_kumas_database() {
 
 // ------------------------------------------------------------------ golden
 
-/// The whole stable tree of the `cestmoi` fixture, except the verbatim copies under `files/` (the
+/// The whole stable tree of the `atlas` fixture, except the verbatim copies under `files/` (the
 /// manifest pins those by hash). Regenerate with `MOI_UPDATE_GOLDEN=1 cargo test --test snapshot golden`
 /// and review the diff.
 #[test]
-fn golden_snapshot_of_the_cestmoi_fixture() {
+fn golden_snapshot_of_the_atlas_fixture() {
     let s = server("snap-golden");
     let report = s.snapshot();
     assert_eq!(report.failed().count(), 0, "{:?}", report.collectors);
-    let expected_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/cestmoi/snapshot");
+    let expected_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/atlas/snapshot");
     let actual: Vec<String> = snapshot::list_tree(s.host.as_ref(), &s.state.state(), "snapshot")
         .into_iter()
         .filter_map(|p| p.strip_prefix("snapshot/").map(str::to_string))

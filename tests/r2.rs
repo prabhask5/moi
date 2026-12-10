@@ -115,11 +115,11 @@ impl Server {
         Self::with(fixture, API_TOKEN)
     }
 
-    /// cestmoi, which backs up to the R2 bucket `old-backups` that its owner made, holding `bytes`.
-    fn cestmoi(test: &str, bytes: u64) -> Self {
+    /// atlas, which backs up to the R2 bucket `old-backups` that its owner made, holding `bytes`.
+    fn atlas(test: &str, bytes: u64) -> Self {
         let overlay = common::scratch(test);
         let fixture =
-            Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+            Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
         common::with_cloudflare_token(fixture.as_ref());
         let s = Self::with(fixture, "FAKE-cf_api_token-value");
         let secrets = s.text("/etc/moi/secrets.toml").replace(
@@ -179,7 +179,7 @@ impl Server {
 
 #[test]
 fn bucket_names_follow_the_server_and_cloudflares_rules() {
-    assert_eq!(r2::bucket_name("cestmoi", "backup"), "moi-cestmoi-backup");
+    assert_eq!(r2::bucket_name("atlas", "backup"), "moi-atlas-backup");
     assert_eq!(r2::bucket_name("My_Server.lan", "context"), "moi-my-server-lan-context");
     assert_eq!(r2::bucket_name("---", "backup"), "moi-server-backup");
     let long = r2::bucket_name(&"x".repeat(80), "context");
@@ -187,11 +187,11 @@ fn bucket_names_follow_the_server_and_cloudflares_rules() {
     assert!(
         r2::name_refused("ab").is_some() && r2::name_refused("Upper").is_some() && r2::name_refused("-a-").is_some()
     );
-    let repository = r2::repository(ACCOUNT, "moi-cestmoi-backup");
-    assert_eq!(repository, format!("s3:https://{}/moi-cestmoi-backup", S3.trim_end_matches(":443")));
-    assert_eq!(r2::bucket_of(&repository).as_deref(), Some("moi-cestmoi-backup"));
+    let repository = r2::repository(ACCOUNT, "moi-atlas-backup");
+    assert_eq!(repository, format!("s3:https://{}/moi-atlas-backup", S3.trim_end_matches(":443")));
+    assert_eq!(r2::bucket_of(&repository).as_deref(), Some("moi-atlas-backup"));
     // only a bucket on R2 is one moi could have made
-    assert_eq!(r2::bucket_of("s3:https://s3.example.com/moi-cestmoi-backup"), None);
+    assert_eq!(r2::bucket_of("s3:https://s3.example.com/moi-atlas-backup"), None);
     assert_eq!(r2::bucket_of("/mnt/backups/restic"), None);
 }
 
@@ -355,7 +355,7 @@ fn init_says_that_the_token_comes_first_and_asks_nothing_more() {
 
 #[test]
 fn the_guard_at_its_limit_refuses_the_upload_and_the_screen_says_so() {
-    let s = Server::cestmoi("r2-guard-limit", 8 * GB);
+    let s = Server::atlas("r2-guard-limit", 8 * GB);
     let out = s.moi(&["backup"]).unwrap_err();
     assert!(
         out.contains("offsite: R2 usage, last 30 days: Class A 0/500000, Class B 0/5000000, storage 8/8 GB"),
@@ -398,7 +398,7 @@ fn the_guard_at_its_limit_refuses_the_upload_and_the_screen_says_so() {
 #[test]
 fn the_guard_fails_closed_without_the_token() {
     let overlay = common::scratch("r2-guard-no-token");
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let s = Server::with(fixture, "FAKE-cf_api_token-value");
     // the fixture still names the token the guard once had of its own: it loads, and is not used
     let loaded = cestmoi::config::load(s.host.as_ref(), &cli::parse(&["status"]).unwrap().paths()).unwrap();
@@ -418,14 +418,14 @@ fn the_guard_fails_closed_without_the_token() {
 
 #[test]
 fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
-    let s = Server::cestmoi("r2-old-bucket", 3 * GB);
+    let s = Server::atlas("r2-old-bucket", 3 * GB);
     let out = s.moi(&["cloudflare", "r2", "--backup", "--yes", "--keys-from", "/etc/moi/r2-keys"]).unwrap();
-    assert!(out.contains("made the bucket moi-cestmoi-backup"), "{out}");
-    assert!(out.contains("The backup is in moi-cestmoi-backup and reads back whole."), "{out}");
+    assert!(out.contains("made the bucket moi-atlas-backup"), "{out}");
+    assert!(out.contains("The backup is in moi-atlas-backup and reads back whole."), "{out}");
     assert!(out.ends_with("old-backups was kept (`moi cloudflare r2` asks about it at a terminal).\n"), "{out}");
     assert!(s.fixture.asked().is_empty(), "--yes asks nothing");
     // the old bucket and what is in it are as they were
-    assert_eq!(s.api.buckets(), ["old-backups", "moi-cestmoi-backup"]);
+    assert_eq!(s.api.buckets(), ["old-backups", "moi-atlas-backup"]);
     assert_eq!(s.s3.lock().unwrap().held.keys().filter(|(b, _)| b == "old-backups").count(), 3);
     assert_eq!(s.record().old, Some(Old { bucket: "old-backups".to_string(), verified: true, kept: false }));
     // the section points at moi's bucket; what it said before is readable for `moi restore`
@@ -447,7 +447,7 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     );
     // the whole backup went into moi's bucket, with moi's keys, and all of it was read back
     let env = s.fixture.environment_of("restic backup --quiet --tag nightly");
-    assert_eq!(env[0], ("RESTIC_REPOSITORY".to_string(), r2::repository(ACCOUNT, "moi-cestmoi-backup")));
+    assert_eq!(env[0], ("RESTIC_REPOSITORY".to_string(), r2::repository(ACCOUNT, "moi-atlas-backup")));
     assert_eq!(env[2], ("AWS_ACCESS_KEY_ID".to_string(), KEY.to_string()));
     assert!(env[1].1.len() == 64 && env[1].1 != "FAKE-restic_password-value", "a password of moi's own");
     assert!(s.fixture.commands_run().contains(&"restic check --quiet --read-data".to_string()));
@@ -475,7 +475,7 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     s.answers(&["old-backups"]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
     assert!(out.starts_with("old-backups and the 3 objects in it were deleted."), "{out}");
-    assert_eq!(s.api.buckets(), ["moi-cestmoi-backup"]);
+    assert_eq!(s.api.buckets(), ["moi-atlas-backup"]);
     assert_eq!(s.record().old, None);
     let config = s.text(CONFIG);
     assert!(!config.contains("previous") && config.contains("repository = \"secret:moi_r2_repository\""), "{config}");
@@ -485,14 +485,14 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
 #[test]
 fn enter_keeps_the_old_bucket_for_good_and_two_copies_must_fit_under_the_limit() {
     // 5 GB there, and a second copy of it would pass the guard's 8 GB: nothing is made
-    let s = Server::cestmoi("r2-old-no-room", 5 * GB);
+    let s = Server::atlas("r2-old-no-room", 5 * GB);
     let before = (s.text(CONFIG), s.api.everything());
     let refused = s.moi(&["cloudflare", "r2", "--backup", "--yes", "--keys-from", "/etc/moi/r2-keys"]).unwrap_err();
     assert!(refused.starts_with("there is no room for a second copy inside the guard's limit"), "{refused}");
     assert!(refused.ends_with("Nothing was changed: this server goes on backing up to old-backups"), "{refused}");
     assert_eq!((s.text(CONFIG), s.api.everything()), before);
     // asked, and answered with Enter: kept, and not asked about again
-    let s = Server::cestmoi("r2-old-enter", GB);
+    let s = Server::atlas("r2-old-enter", GB);
     s.answers(&["y", KEY, SECRET, ""]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
     let asked = s.fixture.asked();

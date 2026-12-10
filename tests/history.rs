@@ -26,7 +26,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let loaded = config::load(fixture.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
     let state = StateDir::new(loaded.config.state.dir.clone());
     Server { host: fixture.clone(), fixture, config: Arc::new(loaded.config), state, overlay }
@@ -62,7 +62,7 @@ impl Server {
 fn two_snapshots_without_a_change_make_one_commit() {
     let s = server("hist-one-commit");
     let first = s.snapshot().expect("the first snapshot is always a commit");
-    assert_eq!(first.subject, "initial snapshot of cestmoi");
+    assert_eq!(first.subject, "initial snapshot of atlas");
     assert_eq!(first.time, "2026-11-26T17:00:00Z", "commit time is the host's clock");
     assert_eq!(first.id.len(), 40);
     assert_eq!(s.snapshot(), None);
@@ -92,7 +92,7 @@ fn only_stable_state_is_committed() {
 fn editing_a_file_in_etc_is_one_commit_naming_the_file() {
     let s = server("hist-etc");
     s.snapshot();
-    s.write("/etc/hosts", "127.0.0.1 localhost\n192.168.1.10 cestmoi\n");
+    s.write("/etc/hosts", "127.0.0.1 localhost\n192.168.7.10 atlas\n");
     let c = s.snapshot().unwrap();
     assert_eq!(c.subject, "changed: /etc/hosts");
     assert_eq!(c.body, "M\t/etc/hosts");
@@ -104,18 +104,14 @@ fn editing_a_file_in_etc_is_one_commit_naming_the_file() {
 fn adding_a_cron_line_names_the_area_and_the_file() {
     let s = server("hist-cron");
     s.snapshot();
-    let path = "/var/spool/cron/crontabs/prabhas";
+    let path = "/var/spool/cron/crontabs/alex";
     let old = s.host.read_to_string(Path::new(path)).unwrap();
     s.host
-        .write(
-            Path::new(path),
-            format!("{old}30 2 * * * /home/prabhas/bin/weekly-note.sh --nightly\n").as_bytes(),
-            0o600,
-        )
+        .write(Path::new(path), format!("{old}30 2 * * * /home/alex/bin/weekly-note.sh --nightly\n").as_bytes(), 0o600)
         .unwrap();
     let c = s.snapshot().unwrap();
-    assert_eq!(c.subject, "changed: cron, /var/spool/cron/crontabs/prabhas");
-    assert_eq!(c.body, "M\tsnapshot/cron/user-prabhas.crontab\nM\t/var/spool/cron/crontabs/prabhas");
+    assert_eq!(c.subject, "changed: cron, /var/spool/cron/crontabs/alex");
+    assert_eq!(c.body, "M\tsnapshot/cron/user-alex.crontab\nM\t/var/spool/cron/crontabs/alex");
 }
 
 #[test]
@@ -211,7 +207,7 @@ fn log_show_and_changelog() {
     let h = s.history();
     let log = h.log(10).unwrap();
     let subjects: Vec<&str> = log.iter().map(|e| e.subject.as_str()).collect();
-    assert_eq!(subjects, ["changed: /etc/motd", "changed: /etc/hosts", "initial snapshot of cestmoi"]);
+    assert_eq!(subjects, ["changed: /etc/motd", "changed: /etc/hosts", "initial snapshot of atlas"]);
     assert_eq!(h.log(2).unwrap().len(), 2);
 
     let (commit, changes) = h.show("HEAD~1").unwrap();
@@ -221,7 +217,7 @@ fn log_show_and_changelog() {
         paths,
         [("snapshot/files.manifest.tsv", Status::Modified), ("snapshot/files/etc/hosts", Status::Modified)]
     );
-    assert_eq!(changes[1].old.as_deref(), Some(b"127.0.0.1 localhost\n127.0.1.1 cestmoi\n".as_slice()));
+    assert_eq!(changes[1].old.as_deref(), Some(b"127.0.0.1 localhost\n127.0.1.1 atlas\n".as_slice()));
     assert_eq!(changes[1].new.as_deref(), Some(b"127.0.0.1 localhost\n".as_slice()));
     assert_eq!(h.show(&log[1].id[..10]).unwrap().0, commit, "an id prefix is a revision too");
     let err = h.show("HEAD~9").unwrap_err();
@@ -231,7 +227,7 @@ fn log_show_and_changelog() {
         s.host.read_to_string(&s.state.volatile().join("changelog.txt")).unwrap(),
         "### 2026-11-26 17:02 — changed: /etc/motd\nA\t/etc/motd\n\
          ### 2026-11-26 17:01 — changed: /etc/hosts\nM\t/etc/hosts\n\
-         ### 2026-11-26 17:00 — initial snapshot of cestmoi\n"
+         ### 2026-11-26 17:00 — initial snapshot of atlas\n"
     );
     // the changelog survives the next snapshot although no collector produces it
     s.snapshot();
@@ -265,7 +261,7 @@ fn the_repository_is_a_real_git_repository() {
     assert!(log.status.success(), "{}", String::from_utf8_lossy(&log.stderr));
     assert_eq!(
         String::from_utf8_lossy(&log.stdout),
-        "moi <moi@cestmoi> changed: /etc/hosts\nmoi <moi@cestmoi> initial snapshot of cestmoi\n"
+        "moi <moi@atlas> changed: /etc/hosts\nmoi <moi@atlas> initial snapshot of atlas\n"
     );
     let fsck = git(&["fsck", "--strict", "--no-dangling"]).unwrap();
     assert!(fsck.status.success(), "{}", String::from_utf8_lossy(&fsck.stderr));

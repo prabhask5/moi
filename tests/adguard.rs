@@ -20,11 +20,11 @@ use fake::{FakeAdGuard, PASSWORD, USERNAME};
 use serde_json::{Value, json};
 
 const WEB: &str = "127.0.0.1:8085";
-/// The AdGuard Home container of the `cestmoi` fixture: AdGuard's image, the host's network.
+/// The AdGuard Home container of the `atlas` fixture: AdGuard's image, the host's network.
 const CONTAINER: &str = "f33e4c144d0a4e6383241ef9451bf15a3dfee9200502a40d95fb1704c2869f18";
 
-fn cestmoi(test: &str) -> Arc<FixtureHost> {
-    Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&common::scratch(test)).unwrap())
+fn atlas(test: &str) -> Arc<FixtureHost> {
+    Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch(test)).unwrap())
 }
 
 fn as_host(fixture: &Arc<FixtureHost>) -> Arc<dyn Host> {
@@ -64,7 +64,7 @@ fn signed_in(test: &str) -> (Arc<FixtureHost>, FakeAdGuard, Client) {
 
 /// The fixture's container as Docker describes it, for a test to change.
 fn inspected() -> Value {
-    let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{CONTAINER}/json.json"));
+    let file = common::fixture_dir("atlas").join(format!("docker/containers/{CONTAINER}/json.json"));
     serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
 }
 
@@ -77,7 +77,7 @@ fn write_config(fixture: &FixtureHost, text: &str) {
 
 #[test]
 fn find_reads_the_web_address_of_one_on_the_hosts_network_from_its_configuration() {
-    let fixture = cestmoi("adguard-find-host");
+    let fixture = atlas("adguard-find-host");
     write_config(&fixture, "http:\n  pprof:\n    port: 6060\n  address: 0.0.0.0:8085\nusers:\n  - name: owner\n");
     let fake = FakeAdGuard::new();
     fake.serve(&fixture, WEB);
@@ -103,14 +103,14 @@ fn find_reads_the_web_address_of_one_on_the_hosts_network_from_its_configuration
 
 #[test]
 fn find_reads_an_old_configuration_and_sees_one_that_answers_anybody() {
-    let fixture = cestmoi("adguard-find-old-config");
-    write_config(&fixture, "bind_host: 192.168.1.2\nbind_port: 81\nusers: []\n");
+    let fixture = atlas("adguard-find-old-config");
+    write_config(&fixture, "bind_host: 192.168.7.2\nbind_port: 81\nusers: []\n");
     let fake = FakeAdGuard::new();
     fake.state().login = None;
-    fake.serve(&fixture, "192.168.1.2:81");
+    fake.serve(&fixture, "192.168.7.2:81");
     let host = as_host(&fixture);
     let all = adguard::find(&host, &Docker::new(host.clone())).unwrap();
-    assert_eq!(all[0].web.as_deref(), Some("http://192.168.1.2:81"));
+    assert_eq!(all[0].web.as_deref(), Some("http://192.168.7.2:81"));
     assert_eq!(all[0].state, State::Open);
     // its own word about the release counts for more than the image's tag
     assert_eq!(all[0].version.as_deref(), Some("v1.0.2"));
@@ -119,7 +119,7 @@ fn find_reads_an_old_configuration_and_sees_one_that_answers_anybody() {
 #[test]
 fn find_says_why_when_nothing_answers_and_when_the_configuration_says_nothing() {
     // no configuration file yet: the first-time setup's own port, where nothing listens in this fixture
-    let fixture = cestmoi("adguard-find-silent");
+    let fixture = atlas("adguard-find-silent");
     let host = as_host(&fixture);
     let all = adguard::find(&host, &Docker::new(host.clone())).unwrap();
     assert_eq!(all[0].web.as_deref(), Some("http://127.0.0.1:3000"));
@@ -141,7 +141,7 @@ fn find_says_why_when_nothing_answers_and_when_the_configuration_says_nothing() 
 
 #[test]
 fn find_follows_published_ports_and_falls_back_to_the_containers_address() {
-    let fixture = cestmoi("adguard-find-published");
+    let fixture = atlas("adguard-find-published");
     write_config(&fixture, "http:\n  address: 0.0.0.0:80\n");
     let mut container = inspected();
     container["HostConfig"]["NetworkMode"] = json!("bridge");
@@ -149,8 +149,8 @@ fn find_follows_published_ports_and_falls_back_to_the_containers_address() {
         "Networks": { "bridge": { "IPAddress": "172.17.0.5" } },
         "Ports": {
             "80/tcp": [{ "HostIp": "0.0.0.0", "HostPort": "8080" }, { "HostIp": "::", "HostPort": "8080" }],
-            "53/tcp": [{ "HostIp": "192.168.1.2", "HostPort": "53" }],
-            "53/udp": [{ "HostIp": "192.168.1.2", "HostPort": "53" }],
+            "53/tcp": [{ "HostIp": "192.168.7.2", "HostPort": "53" }],
+            "53/udp": [{ "HostIp": "192.168.7.2", "HostPort": "53" }],
         },
     });
     fixture.set_docker(&format!("/containers/{CONTAINER}/json"), &container.to_string());
@@ -160,7 +160,7 @@ fn find_follows_published_ports_and_falls_back_to_the_containers_address() {
     let one = adguard::find(&host, &Docker::new(host.clone())).unwrap().remove(0);
     assert!(!one.host_network);
     assert_eq!(one.web.as_deref(), Some("http://127.0.0.1:8080"));
-    assert_eq!(one.dns, Some(("192.168.1.2".to_string(), 53)));
+    assert_eq!(one.dns, Some(("192.168.7.2".to_string(), 53)));
     assert_eq!(one.state, State::NeedsLogin);
 
     // nothing published: the address Docker gave it
@@ -174,7 +174,7 @@ fn find_follows_published_ports_and_falls_back_to_the_containers_address() {
 
 #[test]
 fn find_knows_moi_s_own_by_its_label_and_its_web_page_by_its_command_line() {
-    let fixture = cestmoi("adguard-find-mine");
+    let fixture = atlas("adguard-find-mine");
     let mut container = inspected();
     container["Name"] = json!("/moi-adguard");
     container["Args"] =
@@ -402,7 +402,7 @@ fn an_old_release_answers_with_other_codes_and_is_understood() {
         state.version = "v0.107.43".to_string();
     }
     fake.serve(&fixture, WEB);
-    fake.add_rewrite("nas.home", "192.168.1.20");
+    fake.add_rewrite("nas.home", "192.168.7.20");
     let wrong = Login { username: USERNAME.to_string(), password: "FAKEwrong".to_string() };
     let failed = Client::sign_in(&host, &found(false), Some(&wrong)).unwrap_err();
     assert!(matches!(failed, Error::WrongLogin { .. }), "{failed}");
@@ -411,10 +411,10 @@ fn an_old_release_answers_with_other_codes_and_is_understood() {
     // rewrites there cannot be switched off: every one is on
     assert_eq!(
         client.rewrites().unwrap(),
-        [Rewrite { name: "nas.home".to_string(), answer: "192.168.1.20".to_string(), on: true }]
+        [Rewrite { name: "nas.home".to_string(), answer: "192.168.7.20".to_string(), on: true }]
     );
-    assert_eq!(client.add_rewrite("tv.home", ip("192.168.1.30")).unwrap(), Added::Added);
-    assert!(client.remove_rewrite("tv.home", ip("192.168.1.30")).unwrap());
+    assert_eq!(client.add_rewrite("tv.home", ip("192.168.7.30")).unwrap(), Added::Added);
+    assert!(client.remove_rewrite("tv.home", ip("192.168.7.30")).unwrap());
 }
 
 #[test]
@@ -472,7 +472,7 @@ fn a_session_that_ended_is_said_once_and_nothing_is_asked_after_it() {
     let failed = client.rewrites().unwrap_err();
     assert_eq!(failed.to_string(), "AdGuard Home no longer accepts the session; sign in again");
     let asked = fake.state().requests.len();
-    assert!(matches!(client.add_rewrite("nas.home", ip("192.168.1.20")), Err(Error::SignedOut)));
+    assert!(matches!(client.add_rewrite("nas.home", ip("192.168.7.20")), Err(Error::SignedOut)));
     assert!(matches!(client.dhcp(), Err(Error::SignedOut)));
     drop(client);
     assert_eq!(fake.state().requests.len(), asked, "{:?}", fake.state().requests);
@@ -484,29 +484,29 @@ fn a_session_that_ended_is_said_once_and_nothing_is_asked_after_it() {
 #[test]
 fn a_rewrite_is_added_once_and_a_name_that_goes_elsewhere_is_reported_and_left() {
     let (_fixture, fake, client) = signed_in("adguard-rewrites-add");
-    fake.add_rewrite("printer.home", "192.168.1.77");
-    assert_eq!(client.add_rewrite("*.home", ip("192.168.1.10")).unwrap(), Added::Added);
-    assert_eq!(client.add_rewrite("nas.home", ip("192.168.1.20")).unwrap(), Added::Added);
+    fake.add_rewrite("printer.home", "192.168.7.77");
+    assert_eq!(client.add_rewrite("*.home", ip("192.168.7.10")).unwrap(), Added::Added);
+    assert_eq!(client.add_rewrite("nas.home", ip("192.168.7.20")).unwrap(), Added::Added);
     // again: the real one would list it twice
-    assert_eq!(client.add_rewrite("nas.home", ip("192.168.1.20")).unwrap(), Added::Already);
-    assert_eq!(client.add_rewrite("NAS.home.", ip("192.168.1.20")).unwrap(), Added::Already);
+    assert_eq!(client.add_rewrite("nas.home", ip("192.168.7.20")).unwrap(), Added::Already);
+    assert_eq!(client.add_rewrite("NAS.home.", ip("192.168.7.20")).unwrap(), Added::Already);
     // the owner's printer is not moved
     assert_eq!(
-        client.add_rewrite("printer.home", ip("192.168.1.10")).unwrap(),
-        Added::Elsewhere(vec!["192.168.1.77".to_string()])
+        client.add_rewrite("printer.home", ip("192.168.7.10")).unwrap(),
+        Added::Elsewhere(vec!["192.168.7.77".to_string()])
     );
     assert_eq!(
         fake.rewrites(),
-        [("printer.home", "192.168.1.77"), ("*.home", "192.168.1.10"), ("nas.home", "192.168.1.20")]
+        [("printer.home", "192.168.7.77"), ("*.home", "192.168.7.10"), ("nas.home", "192.168.7.20")]
             .map(|(name, answer)| (name.to_string(), answer.to_string()))
     );
     assert_eq!(fake.asked("POST /control/rewrite/add"), 2);
     // one that somebody switched off stays off, and is said
     fake.state().rewrites[2]["enabled"] = json!(false);
-    assert_eq!(client.add_rewrite("nas.home", ip("192.168.1.20")).unwrap(), Added::SwitchedOff);
+    assert_eq!(client.add_rewrite("nas.home", ip("192.168.7.20")).unwrap(), Added::SwitchedOff);
     assert_eq!(
         client.rewrites().unwrap()[2],
-        Rewrite { name: "nas.home".to_string(), answer: "192.168.1.20".to_string(), on: false }
+        Rewrite { name: "nas.home".to_string(), answer: "192.168.7.20".to_string(), on: false }
     );
     assert_eq!(fake.asked("POST /control/rewrite/add"), 2);
 }
@@ -514,18 +514,18 @@ fn a_rewrite_is_added_once_and_a_name_that_goes_elsewhere_is_reported_and_left()
 #[test]
 fn removing_takes_the_one_rewrite_and_nothing_else() {
     let (_fixture, fake, client) = signed_in("adguard-rewrites-remove");
-    fake.add_rewrite("nas.home", "192.168.1.20");
-    fake.add_rewrite("Media.Home", "192.168.1.20");
+    fake.add_rewrite("nas.home", "192.168.7.20");
+    fake.add_rewrite("Media.Home", "192.168.7.20");
     fake.add_rewrite("alias.home", "nas.home");
     // the same name to another address is somebody else's
-    assert!(!client.remove_rewrite("nas.home", ip("192.168.1.21")).unwrap());
-    assert!(!client.remove_rewrite("gone.home", ip("192.168.1.20")).unwrap());
+    assert!(!client.remove_rewrite("nas.home", ip("192.168.7.21")).unwrap());
+    assert!(!client.remove_rewrite("gone.home", ip("192.168.7.20")).unwrap());
     assert_eq!(fake.asked("POST /control/rewrite/delete"), 0);
     // spelled as AdGuard Home holds it
-    assert!(client.remove_rewrite("media.home", ip("192.168.1.20")).unwrap());
+    assert!(client.remove_rewrite("media.home", ip("192.168.7.20")).unwrap());
     assert_eq!(
         fake.rewrites(),
-        [("nas.home", "192.168.1.20"), ("alias.home", "nas.home")].map(|(n, a)| (n.to_string(), a.to_string()))
+        [("nas.home", "192.168.7.20"), ("alias.home", "nas.home")].map(|(n, a)| (n.to_string(), a.to_string()))
     );
     // nothing but rewrites was touched in all of this
     assert!(fake.state().settings.is_empty());
@@ -537,12 +537,12 @@ fn removing_takes_the_one_rewrite_and_nothing_else() {
 #[test]
 fn asking_its_dns_server_says_what_came_back() {
     let (fixture, fake, client) = signed_in("adguard-ask");
-    fake.add_rewrite("*.home", "192.168.1.10");
+    fake.add_rewrite("*.home", "192.168.7.10");
     fake.add_rewrite("nas.home", "fd00::20");
     let answer = client.ask("anything.home").unwrap();
-    assert_eq!((answer.code.as_str(), answer.addresses), ("NOERROR", vec![ip("192.168.1.10")]));
+    assert_eq!((answer.code.as_str(), answer.addresses), ("NOERROR", vec![ip("192.168.7.10")]));
     // both kinds of address are asked for
-    assert_eq!(client.ask("nas.home.").unwrap().addresses, vec![ip("192.168.1.10"), ip("fd00::20")]);
+    assert_eq!(client.ask("nas.home.").unwrap().addresses, vec![ip("192.168.7.10"), ip("fd00::20")]);
     let answer = client.ask("nothing.example").unwrap();
     assert_eq!((answer.code.as_str(), answer.addresses), ("NXDOMAIN", vec![]));
     // what is not a name is not sent
@@ -555,13 +555,13 @@ fn asking_its_dns_server_says_what_came_back() {
     let failed = client.ask("nas.home").unwrap_err();
     assert!(matches!(&failed, Error::DnsNotAnswering { server, .. } if server == "127.0.0.1:53"), "{failed}");
     // behind published ports, the question goes where Docker publishes the DNS server
-    fake.serve_dns(&fixture, "192.168.1.2:5300");
-    let published = Found { host_network: false, dns: Some(("192.168.1.2".to_string(), 5300)), ..found(false) };
+    fake.serve_dns(&fixture, "192.168.7.2:5300");
+    let published = Found { host_network: false, dns: Some(("192.168.7.2".to_string(), 5300)), ..found(false) };
     let client = Client::sign_in(&as_host(&fixture), &published, Some(&login())).unwrap();
-    assert_eq!(client.ask("x.home").unwrap().addresses, vec![ip("192.168.1.10")]);
+    assert_eq!(client.ask("x.home").unwrap().addresses, vec![ip("192.168.7.10")]);
     // and anybody's DNS server can be asked without a session
-    let answer = adguard::ask_at(fixture.as_ref(), "192.168.1.2", 5300, "x.home", Duration::from_secs(1)).unwrap();
-    assert_eq!(answer.addresses, vec![ip("192.168.1.10")]);
+    let answer = adguard::ask_at(fixture.as_ref(), "192.168.7.2", 5300, "x.home", Duration::from_secs(1)).unwrap();
+    assert_eq!(answer.addresses, vec![ip("192.168.7.10")]);
 }
 
 // ------------------------------------------------------------------------------------------ DHCP
@@ -569,10 +569,10 @@ fn asking_its_dns_server_says_what_came_back() {
 fn range() -> DhcpRange {
     DhcpRange {
         interface: "enp3s0".to_string(),
-        gateway: Ipv4Addr::new(192, 168, 1, 1),
+        gateway: Ipv4Addr::new(192, 168, 7, 1),
         subnet_mask: Ipv4Addr::new(255, 255, 255, 0),
-        first: Ipv4Addr::new(192, 168, 1, 100),
-        last: Ipv4Addr::new(192, 168, 1, 200),
+        first: Ipv4Addr::new(192, 168, 7, 100),
+        last: Ipv4Addr::new(192, 168, 7, 200),
         lease: Duration::from_secs(24 * 3600),
     }
 }
@@ -586,8 +586,8 @@ fn dhcp_is_read_and_switched_on_with_the_range_given() {
     assert_eq!(
         fake.state().dhcp["v4"],
         json!({
-            "gateway_ip": "192.168.1.1", "subnet_mask": "255.255.255.0",
-            "range_start": "192.168.1.100", "range_end": "192.168.1.200", "lease_duration": 86400,
+            "gateway_ip": "192.168.7.1", "subnet_mask": "255.255.255.0",
+            "range_start": "192.168.7.100", "range_end": "192.168.7.200", "lease_duration": 86400,
         })
     );
     assert_eq!(
@@ -595,7 +595,7 @@ fn dhcp_is_read_and_switched_on_with_the_range_given() {
         Dhcp {
             on: true,
             interface: Some("enp3s0".to_string()),
-            range: Some((Ipv4Addr::new(192, 168, 1, 100), Ipv4Addr::new(192, 168, 1, 200))),
+            range: Some((Ipv4Addr::new(192, 168, 7, 100), Ipv4Addr::new(192, 168, 7, 200))),
         }
     );
 }

@@ -129,14 +129,14 @@ fn fresh(test: &str) -> Server {
     s
 }
 
-/// The cestmoi server, which has many containers and no `[ssh]`.
-fn cestmoi(test: &str) -> Server {
+/// The atlas server, which has many containers and no `[ssh]`.
+fn atlas(test: &str) -> Server {
     let s = Server::with(
-        FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&common::scratch(test)).unwrap(),
+        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch(test)).unwrap(),
     );
     s.secrets(&format!("cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN));
     s.write("/etc/ssh/ssh_host_ed25519_key.pub", HOST_KEY, 0o644);
-    s.fixture.set_env("SUDO_USER", "prabhas");
+    s.fixture.set_env("SUDO_USER", "alex");
     s.fixture.add_command("sshd -T", 0, "permitrootlogin no\npasswordauthentication no\n");
     s
 }
@@ -1013,7 +1013,7 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
 
 #[test]
 fn connect_prints_the_one_command_for_a_computer() {
-    let s = cestmoi("ssh-connect");
+    let s = atlas("ssh-connect");
     s.write(
         "/etc/moi/moi.toml",
         &format!("{}\n[ssh]\nhostname = \"{HOSTNAME}\"\nuser = \"owner\"\n", s.read("/etc/moi/moi.toml")),
@@ -1023,7 +1023,7 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert_eq!(code, 0, "{out}");
     common::assert_golden(&golden("connect.txt"), &out);
     // only public values; the computer's client is Cloudflare's own
-    assert!(out.contains("\nHost cestmoi\n  HostName ssh.example.com\n  User owner\n  ProxyCommand $cf access ssh --hostname %h\n  UserKnownHostsFile ~/.ssh/known_hosts_cestmoi\n  StrictHostKeyChecking yes\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv COLORTERM\nMatch all\n"), "{out}");
+    assert!(out.contains("\nHost atlas\n  HostName ssh.example.com\n  User owner\n  ProxyCommand $cf access ssh --hostname %h\n  UserKnownHostsFile ~/.ssh/known_hosts_atlas\n  StrictHostKeyChecking yes\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  SendEnv COLORTERM\nMatch all\n"), "{out}");
     assert!(out.contains("printf '%s\\n' 'ssh.example.com ssh-ed25519 AAAAC3"), "{out}");
     assert!(!out.contains("root@server") && !out.contains("FAKEcloudflare"), "{out}");
     assert!(s.api.state().requests.is_empty(), "Cloudflare is not asked");
@@ -1051,11 +1051,11 @@ fn connect_prints_the_one_command_for_a_computer() {
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         String::from_utf8(done.stdout).unwrap()
     };
-    assert_eq!(run(), "Done. Connect with: ssh cestmoi\n");
+    assert_eq!(run(), "Done. Connect with: ssh atlas\n");
     let first = std::fs::read_to_string(home.join(".ssh/config")).unwrap();
     assert!(
-        first.starts_with("# >>> moi ssh cestmoi\nHost cestmoi\n")
-            && first.ends_with("Match all\n# <<< moi ssh cestmoi\nCompression yes\nHost *\n  ServerAliveInterval 30\n"),
+        first.starts_with("# >>> moi ssh atlas\nHost atlas\n")
+            && first.ends_with("Match all\n# <<< moi ssh atlas\nCompression yes\nHost *\n  ServerAliveInterval 30\n"),
         "{first}"
     );
     // cloudflared by its full path: a program started outside a shell has no Homebrew in its PATH
@@ -1064,7 +1064,7 @@ fn connect_prints_the_one_command_for_a_computer() {
         "{first}"
     );
     assert!(std::fs::symlink_metadata(home.join(".ssh/config")).unwrap().file_type().is_symlink());
-    let pinned = std::fs::read_to_string(home.join(".ssh/known_hosts_cestmoi")).unwrap();
+    let pinned = std::fs::read_to_string(home.join(".ssh/known_hosts_atlas")).unwrap();
     assert!(pinned.starts_with("ssh.example.com ssh-ed25519 AAAAC3") && pinned.lines().count() == 1, "{pinned}");
     run();
     assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), first);
@@ -1194,12 +1194,12 @@ fn the_health_messages_are_what_the_check_will_say() {
 
 // ------------------------------------------------------------------------------------------------ records
 
-/// cestmoi after `moi ssh up`.
+/// atlas after `moi ssh up`.
 fn set_up(test: &str) -> Server {
-    let s = cestmoi(test);
+    let s = atlas(test);
     s.world();
-    s.write("/home/prabhas/.ssh/authorized_keys", &format!("{LAPTOP_KEY}\n"), 0o600);
-    s.fixture.answer("prabhas@example.com");
+    s.write("/home/alex/.ssh/authorized_keys", &format!("{LAPTOP_KEY}\n"), 0o600);
+    s.fixture.answer("alex@example.com");
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
     assert_eq!(code, 0, "{out}");
     s
@@ -1305,7 +1305,7 @@ fn snapshot_context_and_audit_describe_the_way_in_without_a_secret() {
                 let token = name != "secrets.toml" && text.contains(cloudflare::API_TOKEN);
                 assert!(!text.contains(secret.trim()) && !token, "{}", path.display());
                 // the address that signs in is in moi.db, and in nothing that is shown or shared
-                assert!(name == "moi.db" || !text.contains("prabhas@example.com"), "{}", path.display());
+                assert!(name == "moi.db" || !text.contains("alex@example.com"), "{}", path.display());
             }
         }
     }
@@ -1322,7 +1322,7 @@ fn snapshot_context_and_audit_describe_the_way_in_without_a_secret() {
         .to_string();
     common::assert_golden(&golden("context-ssh-access.md"), &block);
     assert!(
-        block.contains("`ssh cestmoi` (user `prabhas`)") && block.contains("`ssh.example.com` → `ssh://localhost:22`"),
+        block.contains("`ssh atlas` (user `alex`)") && block.contains("`ssh.example.com` → `ssh://localhost:22`"),
         "{block}"
     );
 
@@ -1341,7 +1341,7 @@ fn snapshot_context_and_audit_describe_the_way_in_without_a_secret() {
 
 #[test]
 fn a_server_without_ssh_configured_records_nothing_of_it() {
-    let s = cestmoi("ssh-records-absent");
+    let s = atlas("ssh-records-absent");
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
     assert!(!s.host.exists(Path::new("/var/lib/moi/state/snapshot/ssh")));
     assert!(!s.read("/var/lib/moi/state/CONTEXT.md").contains("SSH access"));

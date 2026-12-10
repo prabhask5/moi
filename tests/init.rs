@@ -17,7 +17,7 @@ struct Server {
     host: Arc<dyn Host>,
 }
 
-/// The cestmoi machine before moi was ever set up on it: no `/etc/moi`, the binary just installed.
+/// The atlas machine before moi was ever set up on it: no `/etc/moi`, the binary just installed.
 fn fresh(test: &str) -> Server {
     without(test, &[])
 }
@@ -34,7 +34,7 @@ fn on_network(test: &str, absent: &[&str], net: &str) -> Server {
     std::fs::write(case.join("net"), net).unwrap();
     let overlay = common::scratch(test);
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()
@@ -50,7 +50,7 @@ fn on_network(test: &str, absent: &[&str], net: &str) -> Server {
     s
 }
 
-/// The scripts, cron jobs and units cestmoi looked after itself with: things moi did not make.
+/// The scripts, cron jobs and units atlas looked after itself with: things moi did not make.
 const NOT_MOIS: &[&str] = &[
     "/opt/scripts",
     "/etc/cron.d",
@@ -74,7 +74,7 @@ fn after_overview(out: &str) -> &str {
 }
 
 fn expected(file: &str) -> std::path::PathBuf {
-    common::fixture_dir("cestmoi").parent().unwrap().parent().unwrap().join("expected").join(file)
+    common::fixture_dir("atlas").parent().unwrap().parent().unwrap().join("expected").join(file)
 }
 
 impl Server {
@@ -127,7 +127,7 @@ fn dry_run(s: &Server) -> (String, Vec<String>) {
 fn discovery_finds_disks_mounts_data_and_what_runs() {
     let s = fresh("init-discover");
     let found = init::discover(&s.host);
-    assert_eq!(found.server, "cestmoi");
+    assert_eq!(found.server, "atlas");
     // an NVMe disk, and a SATA disk behind a USB bridge (which smartctl must be told about)
     assert_eq!(
         found.disks,
@@ -276,9 +276,7 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     let (code, out) = s.moi(&["init", "--yes"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.starts_with(
-            "cestmoi: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.\n\n  works     Record, checks, context\n"
-        ),
+        out.starts_with("atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.\n\n  works     Record, checks, context\n"),
         "{out}"
     );
     let lines: Vec<&str> = after_overview(&out).lines().collect();
@@ -297,7 +295,7 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     // what discovery wrote, and after it what the groups added with their defaults: the shared network
     let (discovered, asked) = text.split_once("\n[network]\n").expect("the network group's section");
     assert_eq!(asked, "shared = \"homelab\"\n");
-    common::assert_golden(&expected("cestmoi/init.toml"), discovered);
+    common::assert_golden(&expected("atlas/init.toml"), discovered);
     assert!(s.fixture.asked().is_empty() && s.fixture.asked_secret().is_empty(), "--yes asks nothing");
     let config = s.config();
     assert!(
@@ -314,7 +312,7 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
     assert_eq!(config.firewall.chains, ["INPUT", "DOCKER-USER"]);
     assert_eq!(
         s.host.read_to_string(Path::new("/etc/moi/firewall/rules4.txt")).unwrap(),
-        "-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n-A DOCKER-USER -m comment --comment \"Intra-network container traffic\" -j RETURN\n-A DOCKER-USER -m comment --comment \"Swarm outbound Internet\" -j RETURN\n-A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT\n-A DOCKER-USER -s 192.168.1.0/24 -o br-c9bdfd92fd91 -j ACCEPT\n-A DOCKER-USER -i br-+ -o eno1 -m comment --comment \"Docker outbound Internet (all bridges)\" -j ACCEPT\n-A DOCKER-USER -i docker0 -o eno1 -m comment --comment \"Docker default bridge outbound Internet\" -j ACCEPT\n-A DOCKER-USER -j DROP\n"
+        "-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n-A DOCKER-USER -m comment --comment \"Intra-network container traffic\" -j RETURN\n-A DOCKER-USER -m comment --comment \"Swarm outbound Internet\" -j RETURN\n-A DOCKER-USER -i br-c9bdfd92fd91 -o br-c9bdfd92fd91 -j ACCEPT\n-A DOCKER-USER -s 192.168.7.0/24 -o br-c9bdfd92fd91 -j ACCEPT\n-A DOCKER-USER -i br-+ -o eno1 -m comment --comment \"Docker outbound Internet (all bridges)\" -j ACCEPT\n-A DOCKER-USER -i docker0 -o eno1 -m comment --comment \"Docker default bridge outbound Internet\" -j ACCEPT\n-A DOCKER-USER -j DROP\n"
     );
     // secrets: the file exists, private, and empty of values
     let secrets = s.host.metadata(Path::new("/etc/moi/secrets.toml")).unwrap();
@@ -358,14 +356,14 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
 }
 
 #[test]
-fn what_init_writes_agrees_with_the_hand_written_cestmoi_configuration() {
+fn what_init_writes_agrees_with_the_hand_written_atlas_configuration() {
     let s = fresh("init-equivalent");
     assert_eq!(s.moi(&["init", "--yes"]).0, 0);
     let generated = s.config();
     // the real deployment's configuration, on the same machine
     let overlay = common::scratch("init-equivalent-example");
     let host: Arc<dyn Host> =
-        Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+        Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let example = config::load(host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap().config;
 
     // discovered facts are the same facts
@@ -501,15 +499,15 @@ fn a_server_with_docker_gets_what_its_containers_show() {
 #[test]
 fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     let overlay = common::scratch("init-uninstall");
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     let s = Server { host: fixture.clone(), fixture };
     s.fixture.add_command("systemctl daemon-reload", 0, "");
     s.fixture.add_command("systemctl disable --now moi.service", 0, "");
     // moi as it is after a while: unit, state, the context copy and the pointer it maintains
     s.host.write(Path::new(init::UNIT_PATH), init::unit_text("/usr/bin/moi").as_bytes(), 0o644).unwrap();
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
-    assert!(s.host.exists(Path::new("/home/prabhas/SERVER_CONTEXT.md")));
-    let pointer = s.host.read_to_string(Path::new("/home/prabhas/.claude/CLAUDE.md")).unwrap();
+    assert!(s.host.exists(Path::new("/home/alex/SERVER_CONTEXT.md")));
+    let pointer = s.host.read_to_string(Path::new("/home/alex/.claude/CLAUDE.md")).unwrap();
     assert!(pointer.contains("moi:begin"));
 
     // nobody answers (no terminal): the history and the archive are kept
@@ -518,13 +516,11 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     assert_eq!(
         s.fixture.asked(),
         [
-            "Also delete moi's history and archive in /var/lib/moi? Type the server's name (cestmoi), or Enter to keep them: "
+            "Also delete moi's history and archive in /var/lib/moi? Type the server's name (atlas), or Enter to keep them: "
         ]
     );
     assert!(
-        out.starts_with(
-            "stopped and removed /etc/systemd/system/moi.service\nremoved /home/prabhas/SERVER_CONTEXT.md\n"
-        ),
+        out.starts_with("stopped and removed /etc/systemd/system/moi.service\nremoved /home/alex/SERVER_CONTEXT.md\n"),
         "{out}"
     );
     assert!(
@@ -535,11 +531,9 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
         "Monitors in Uptime Kuma, firewall rules in the kernel and backups in their repository are untouched.\n"
     ));
     assert_eq!(s.systemctl(), ["systemctl disable --now moi.service", "systemctl daemon-reload"]);
-    assert!(!s.host.exists(Path::new(init::UNIT_PATH)) && !s.host.exists(Path::new("/home/prabhas/SERVER_CONTEXT.md")));
+    assert!(!s.host.exists(Path::new(init::UNIT_PATH)) && !s.host.exists(Path::new("/home/alex/SERVER_CONTEXT.md")));
     assert!(
-        !s.host
-            .read_to_string(Path::new("/home/prabhas/.claude/CLAUDE.md"))
-            .is_ok_and(|text| text.contains("moi:begin")),
+        !s.host.read_to_string(Path::new("/home/alex/.claude/CLAUDE.md")).is_ok_and(|text| text.contains("moi:begin")),
         "the pointer block is gone"
     );
     assert!(s.host.exists(Path::new("/var/lib/moi/moi.db")) && s.host.exists(Path::new("/etc/moi/moi.toml")));
@@ -548,14 +542,14 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     assert!(s.moi(&["uninstall"]).1.starts_with("nothing of moi was installed\n"));
 
     // they are deleted only for someone who names the server
-    for answer in ["", "yes", "CESTMOI"] {
+    for answer in ["", "yes", "ATLAS"] {
         s.fixture.answer(answer);
         let (code, out) = s.moi(&["uninstall"]);
         assert_eq!(code, 0, "{out}");
         assert!(out.contains("kept: /var/lib/moi (history and archive)\n"), "{out}");
         assert!(s.host.exists(Path::new("/var/lib/moi/moi.db")));
     }
-    s.fixture.answer("cestmoi");
+    s.fixture.answer("atlas");
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("deleted /var/lib/moi\n") && !out.contains("kept: /var/lib/moi"), "{out}");
@@ -581,7 +575,7 @@ fn the_dry_run_writes_nothing_and_asks_nothing() {
     let (text, files) = dry_run(&s);
     assert_eq!(files, ["/etc/moi/firewall/rules4.txt", "/etc/moi/firewall/rules6.txt"]);
     // it is the configuration `moi init` then writes
-    common::assert_golden(&expected("cestmoi/init.toml"), &text);
+    common::assert_golden(&expected("atlas/init.toml"), &text);
 }
 
 #[test]
@@ -707,7 +701,7 @@ fn a_port_the_owner_moved_is_asked_and_an_app_moi_does_not_know_keeps_its_first_
     let s = fresh("init-apps");
     // qBittorrent's page moved through its image's own variable, as on a server where SABnzbd has 8080
     let id = "931a0c58211ad0dbacdf272b2d1708e4a391684039c53cb3188300f9f69f8ae8";
-    let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"));
+    let file = common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"));
     let mut qbittorrent: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     assert_eq!(qbittorrent["Name"], "/qbittorrent");
     qbittorrent["Config"]["Env"].as_array_mut().unwrap().push("WEBUI_PORT=8081".into());
@@ -743,9 +737,9 @@ const LOGIN: &str = "<!doctype html><html lang=\"en\"><head><title>Login</title>
 const ADGUARD_NOT_FOUND: &str = "  # { name = \"adguard\", target = \"localhost\", path = \"80/login.html\" },        # AdGuard Home: its page was not found on port 80, 3000 or 8080; put its port in and uncomment\n";
 const PORT_QUESTION: &str = "On which port is AdGuard Home's web page? (Enter to skip): ";
 
-/// A container of the cestmoi fixture, as Docker shows it: its id and what `inspect` says.
+/// A container of the atlas fixture, as Docker shows it: its id and what `inspect` says.
 fn container(name: &str) -> (String, serde_json::Value) {
-    let dir = common::fixture_dir("cestmoi").join("docker/containers");
+    let dir = common::fixture_dir("atlas").join("docker/containers");
     for entry in std::fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let Ok(raw) = std::fs::read(entry.path().join("json.json")) else { continue };
@@ -1044,7 +1038,7 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
 fn a_chain_that_holds_dockers_rules_is_left_to_docker_and_the_owners_rules_are_kept_whole() {
     let s = fresh("init-forward");
     // the live rules, with a rule of the owner's in FORWARD next to Docker's
-    let save = std::fs::read_to_string(common::fixture_dir("cestmoi").join("commands/b5bc9739cc304ad9.out"))
+    let save = std::fs::read_to_string(common::fixture_dir("atlas").join("commands/b5bc9739cc304ad9.out"))
         .unwrap()
         .replace("-A FORWARD -j DOCKER-USER\n", "-A FORWARD -j DOCKER-USER\n-A FORWARD -s 10.9.0.0/24 -j ACCEPT\n");
     s.fixture.add_command("iptables-save", 0, &save);

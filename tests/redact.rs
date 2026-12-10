@@ -53,7 +53,7 @@ fn text_masks_secrets_by_shape() {
         ("  labels: {", "  labels: {"),
         ("image: postgres:18", "image: postgres:18"),
         // shadow
-        ("prabhas:$y$j9T$FAKEsalt$FAKEhash:20400:0:99999:7:::", "prabhas:***:20400:0:99999:7:::"),
+        ("alex:$y$j9T$FAKEsalt$FAKEhash:20400:0:99999:7:::", "alex:***:20400:0:99999:7:::"),
         ("root:!:20400:0:99999:7:::", "root:!:20400:0:99999:7:::"),
     ] {
         assert_eq!(redact::line(input), expected, "{input}");

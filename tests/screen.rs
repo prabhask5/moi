@@ -23,7 +23,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture }
 }
 
@@ -224,7 +224,7 @@ fn the_daemon_keeps_the_screen_current_and_anyone_can_look() {
     daemon.tick().unwrap();
     assert_eq!(s.mode(screen::FACTS), 0o644, "no root needed to look");
     let facts = screen::read(s.host.as_ref()).unwrap();
-    assert_eq!(facts.server, "cestmoi");
+    assert_eq!(facts.server, "atlas");
     assert_eq!(facts.graphs["memory"].last().unwrap(), &Some(38));
     assert_eq!(facts.graphs["memory"].iter().flatten().count(), 1, "hours nobody looked in are gaps");
     assert_eq!(facts.disks.iter().map(|d| d.mount.as_str()).collect::<Vec<_>>(), ["/", "/mnt/storage"]);
@@ -258,7 +258,7 @@ fn the_daemon_keeps_the_screen_current_and_anyone_can_look() {
     let (code, json) = s.moi(&["--json"]);
     assert_eq!(code, 0);
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(json["facts"]["server"], "cestmoi");
+    assert_eq!(json["facts"]["server"], "atlas");
     assert_eq!(json["live"]["vitals"]["memory"], 38);
 }
 

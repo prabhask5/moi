@@ -27,7 +27,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture, overlay }
 }
 
@@ -102,7 +102,7 @@ fn the_inventory_is_read_from_kumas_database_found_through_its_container() {
 #[test]
 fn reading_never_changes_the_database_or_leaves_files_next_to_it() {
     let s = server("monitors-read-only");
-    let real = common::fixture_dir("cestmoi").join("root").join(KUMA_DB.trim_start_matches('/'));
+    let real = common::fixture_dir("atlas").join("root").join(KUMA_DB.trim_start_matches('/'));
     let before = std::fs::read(&real).unwrap();
     let listing = |dir: &Path| {
         let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect();
@@ -162,7 +162,7 @@ fn columns_and_tables_another_kuma_version_lacks_are_simply_absent() {
          ALTER TABLE monitor ADD COLUMN dns_resolve_server TEXT;
          ALTER TABLE monitor ADD COLUMN dns_resolve_type TEXT;
          INSERT INTO monitor VALUES (3, 'Web', 'docker', 1, 60, 1, NULL, 'web', 1, NULL, 2, '[]', 'Managed by moi (container:web)', NULL, NULL, NULL, NULL);
-         INSERT INTO monitor VALUES (4, 'DNS', 'dns', 1, 60, 0, NULL, NULL, NULL, NULL, NULL, '[]', NULL, 'google.com', 53, '192.168.1.10', 'A');
+         INSERT INTO monitor VALUES (4, 'DNS', 'dns', 1, 60, 0, NULL, NULL, NULL, NULL, NULL, '[]', NULL, 'google.com', 53, '192.168.7.10', 'A');
          INSERT INTO monitor_tag VALUES (1, 3, 1, '');
          INSERT INTO heartbeat VALUES (1, 3, 1, 'running', '2026-11-26 16:00:00'), (2, 3, 0, 'exited', '2026-11-26 16:59:00');",
     );
@@ -177,7 +177,7 @@ fn columns_and_tables_another_kuma_version_lacks_are_simply_absent() {
     let dns = &found.monitors[1];
     assert_eq!(
         (dns.hostname.as_deref(), dns.dns_server.as_deref(), dns.dns_type.as_deref(), dns.port),
-        (Some("google.com"), Some("192.168.1.10"), Some("A"), Some(53))
+        (Some("google.com"), Some("192.168.7.10"), Some("A"), Some(53))
     );
     assert_eq!(web.last_status.as_deref(), Some("down"), "the latest heartbeat");
     assert_eq!(found.docker_hosts, [DockerHost { id: 1, name: "local".into(), daemon: "/var/run/docker.sock".into() }]);
@@ -222,11 +222,11 @@ fn desired_monitors_follow_the_config() {
     let adguard = &wanted.rows[7];
     assert_eq!(
         (adguard.hostname.as_deref(), adguard.dns_server.as_deref()),
-        (Some("google.com"), Some("192.168.1.10"))
+        (Some("google.com"), Some("192.168.7.10"))
     );
     // Dokploy's two services follow the container of their running task; its applications are not moi's
     assert_eq!(wanted.rows[8].container.as_deref(), Some("dokploy.1.95aca2b6ec54770bef3e7fc04"));
-    assert!(!wanted.rows.iter().any(|d| d.owner.contains("stellar") || d.owner.contains("dokploy-bridge")));
+    assert!(!wanted.rows.iter().any(|d| d.owner.contains("stencil") || d.owner.contains("dokploy-beacon")));
     // one docker monitor per container that is meant to keep running; swarm tasks belong to their service
     let containers: Vec<&Desired> = wanted.rows.iter().filter(|d| d.owner.starts_with("container:")).collect();
     assert_eq!(containers.len(), 35);
@@ -300,7 +300,7 @@ fn the_names_are_mois_and_the_removed_keys_are_errors() {
 /// The inspect of a container of the fixture, to change and serve again.
 fn inspect_of(name: &str) -> (String, serde_json::Value) {
     let list: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
     .unwrap();
     let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == format!("/{name}").as_str()).unwrap()["Id"]
@@ -308,7 +308,7 @@ fn inspect_of(name: &str) -> (String, serde_json::Value) {
         .unwrap()
         .to_string();
     let inspect = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"))).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"))).unwrap(),
     )
     .unwrap();
     (id, inspect)
@@ -342,7 +342,7 @@ fn a_container_without_a_restart_policy_gets_no_monitor_and_two_of_one_name_diff
 fn a_service_without_a_running_task_or_in_an_update_points_nowhere_new() {
     let s = server("monitors-desired-service");
     let services: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(common::fixture_dir("cestmoi").join("docker/services.json")).unwrap())
+        serde_json::from_slice(&std::fs::read(common::fixture_dir("atlas").join("docker/services.json")).unwrap())
             .unwrap();
     let mut updating = services.clone();
     updating[0]["UpdateStatus"] = serde_json::json!({ "State": "updating" });
@@ -462,7 +462,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_one_that_is_right_is_not_mentione
         row("container:jellyfin", "Jellyfin", Kind::Docker, 60),
         row("container:sonarr", "Sonarr", Kind::Docker, 60),
     ]);
-    let mut resources = mine(1, "cestmoi: resources", "push", "check:resources");
+    let mut resources = mine(1, "atlas: resources", "push", "check:resources");
     resources.interval = Some(300);
     resources.notifications.clear();
     let mut jellyfin = mine(2, "Jellyfin", "docker", "container:jellyfin");
@@ -474,8 +474,8 @@ fn a_monitor_of_mois_is_put_right_in_place_and_one_that_is_right_is_not_mentione
         [
             (
                 Action::Update,
-                "cestmoi: resources",
-                "interval 300 → 360, name cestmoi: resources → Server Resources, notifications none → Email"
+                "atlas: resources",
+                "interval 300 → 360, name atlas: resources → Server Resources, notifications none → Email"
             ),
             (Action::Update, "Jellyfin", "retries 3 → 1"),
         ]
@@ -789,7 +789,7 @@ fn a_missing_watchdog_or_notification_is_a_warning() {
 
 /// Give Kuma's database of the fixture a monitor of moi's for each of these containers.
 fn kuma_with(s: &Server, containers: &[&str]) {
-    let real = common::fixture_dir("cestmoi").join("root").join(KUMA_DB.trim_start_matches('/'));
+    let real = common::fixture_dir("atlas").join("root").join(KUMA_DB.trim_start_matches('/'));
     let copy = s.overlay.join(KUMA_DB.trim_start_matches('/'));
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::copy(real, &copy).unwrap();
@@ -860,7 +860,7 @@ fn an_empty_docker_after_a_boot_pauses_after_ten_minutes_and_deletes_nothing() {
     assert_eq!(paused.len(), 3, "ten minutes: paused, which loses nothing: {paused:?}");
     assert!(paused.iter().all(|(action, _)| *action == Action::Pause));
     // the mount comes: everything is back, and what was written down is forgotten
-    let list = std::fs::read_to_string(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap();
+    let list = std::fs::read_to_string(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap();
     s.fixture.set_docker("/containers/json", &list);
     assert_eq!(look(&s), []);
     let written: i64 = s.db().conn().query_row("SELECT COUNT(*) FROM monitor_absences", [], |r| r.get(0)).unwrap();
@@ -950,7 +950,7 @@ fn a_clock_that_jumps_adds_one_look_at_most() {
 // ------------------------------------------------------------------ the commands
 
 #[test]
-fn dry_run_prints_the_plan_for_cestmoi_without_credentials_or_network() {
+fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
     let s = server("monitors-dry-run");
     // moi has no Kuma login at all: the plan must not need one
     s.edit_config(|t| {
@@ -960,7 +960,7 @@ fn dry_run_prints_the_plan_for_cestmoi_without_credentials_or_network() {
     let (code, out) = s.moi(&["monitors", "sync", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
     common::assert_golden(
-        &common::fixture_dir("cestmoi").parent().unwrap().parent().unwrap().join("expected/cestmoi/monitors-plan.txt"),
+        &common::fixture_dir("atlas").parent().unwrap().parent().unwrap().join("expected/atlas/monitors-plan.txt"),
         &out,
     );
     assert!(!out.contains("FAKEresourcesTok01"), "no push token is printed");

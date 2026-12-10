@@ -16,9 +16,9 @@ supabase.home   supabase-envoy  8000  lan  /storage/v1/status  -            -   
 without a name:
   bookorbit-db: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit bookorbit-db.home --on` gives it the name and connects it to the proxy's network)
   cloudflared: no web page was found on its ports
-  compiler-ui-a5b6.1.92a3925352edf88002c619712: no web page was found on its ports
+  compass-ui-a5b6.1.92a3925352edf88002c619712: no web page was found on its ports
   ddns: no web page was found on its ports
-  dokploy-bridge-c7d8.1.02f066bdfb2ff8281061b1bdb: no web page was found on its ports
+  dokploy-beacon-c7d8.1.02f066bdfb2ff8281061b1bdb: no web page was found on its ports
   dokploy-postgres.1.70129bcd5327002b39f022e98: no web page was found on its ports
   dokploy-traefik: it is the reverse proxy
   dokploy.1.95aca2b6ec54770bef3e7fc04: dokploy.home is answered already by Dokploy's application dokploy (/etc/dokploy/traefik/dynamic/dokploy.yml)
@@ -30,9 +30,9 @@ without a name:
   qbittorrent: it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: `moi route edit qbittorrent.home --port <port>` says which is its own
   sabnzbd: it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: `moi route edit sabnzbd.home --port <port>` says which is its own
   scrutiny: no web page was found on its ports
-  shortless-app-p9q1.1.e8331589c27aaeb94b5b55795: no web page was found on its ports
-  shortless-redis-m3n4.1.3bf0aa452f21e8fd95da19cb1: no web page was found on its ports
-  stellar-planner-x7k2.1.fa4b3671df183a27496e06d22: no web page was found on its ports
+  shelfmark-app-p9q1.1.e8331589c27aaeb94b5b55795: no web page was found on its ports
+  shelfmark-redis-m3n4.1.3bf0aa452f21e8fd95da19cb1: no web page was found on its ports
+  stencil-planner-x7k2.1.fa4b3671df183a27496e06d22: no web page was found on its ports
   supabase-auth: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-auth.home --on` gives it the name and connects it to the proxy's network)
   supabase-db: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-db.home --on` gives it the name and connects it to the proxy's network)
   supabase-meta: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-meta.home --on` gives it the name and connects it to the proxy's network)

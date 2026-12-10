@@ -279,7 +279,7 @@ fn snapshot_captures_a_fixture_host_into_the_overlay_and_reports_changes() {
         Command::new(env!("CARGO_BIN_EXE_moi"))
             .args(args)
             .env_clear()
-            .env("MOI_ROOT", common::fixture_dir("cestmoi"))
+            .env("MOI_ROOT", common::fixture_dir("atlas"))
             .env("MOI_ROOT_OVERLAY", &overlay)
             .output()
             .unwrap_or_else(|e| panic!("run moi: {e}"))
@@ -315,7 +315,7 @@ fn moi_with_overlay(overlay: &std::path::Path, args: &[&str]) -> std::process::O
     Command::new(env!("CARGO_BIN_EXE_moi"))
         .args(args)
         .env_clear()
-        .env("MOI_ROOT", common::fixture_dir("cestmoi"))
+        .env("MOI_ROOT", common::fixture_dir("atlas"))
         .env("MOI_ROOT_OVERLAY", overlay)
         .output()
         .unwrap_or_else(|e| panic!("run moi: {e}"))
@@ -336,7 +336,7 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     let overlay = common::scratch("cli-history");
     let first = moi_with_overlay(&overlay, &["snapshot"]);
     assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
-    assert!(text(&first.stdout).ends_with("\n  initial snapshot of cestmoi\n"), "{}", text(&first.stdout));
+    assert!(text(&first.stdout).ends_with("\n  initial snapshot of atlas\n"), "{}", text(&first.stdout));
     let again = moi_with_overlay(&overlay, &["snapshot"]);
     assert!(text(&again.stdout).ends_with("no configuration changes\n"), "{}", text(&again.stdout));
 
@@ -355,7 +355,7 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     let log = moi_with_overlay(&overlay, &["log"]);
     assert_eq!(
         text(&log.stdout),
-        "2026-11-26 17:00  changed: /opt/services/outline/.env\n2026-11-26 17:00  initial snapshot of cestmoi\n"
+        "2026-11-26 17:00  changed: /opt/services/outline/.env\n2026-11-26 17:00  initial snapshot of atlas\n"
     );
     let log = moi_with_overlay(&overlay, &["log", "-n", "1", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&log.stdout).unwrap_or_else(|e| panic!("{e}"));

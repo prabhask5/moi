@@ -1,5 +1,5 @@
 
-  █▀▄▀█ █▀█ █   cestmoi · Ubuntu 26.04.1 LTS · 12:00
+  █▀▄▀█ █▀█ █   atlas · Ubuntu 26.04.1 LTS · 12:00
   █ ▀ █ █▄█ █   I need you for one thing.
 
   ✗ Disk health: smartctl is not installed (package smartmontools)
@@ -20,7 +20,7 @@
   ? monitors    none yet               ? alerts      nobody is told
 
   lately
-  12:00      initial snapshot of cestmoi
+  12:00      initial snapshot of atlas
 
   waiting for you: 7 gaps in moi audit, nobody is told when something
   breaks: say who with moi init

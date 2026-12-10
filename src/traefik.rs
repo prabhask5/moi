@@ -22,7 +22,7 @@ pub enum Backend {
     Container(String),
     /// The swarm service that carries the router's labels.
     Service(String),
-    /// The host of a file-provider server URL (`http://shortless-app:3000`): a container, a compose
+    /// The host of a file-provider server URL (`http://some-app:3000`): a container, a compose
     /// service or a swarm service of that name, or something else.
     Named(String),
     /// Not known (another provider's service, no URL).

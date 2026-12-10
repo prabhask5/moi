@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Performance budgets (ARCHITECTURE.md § Performance): every metric of budgets.toml, measured on the
-# release build against the cestmoi fixture. The daemon's two are read from /proc, so on Linux only.
+# release build against the atlas fixture. The daemon's two are read from /proc, so on Linux only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --release --quiet
@@ -21,22 +21,22 @@ for _ in range(5):
 print(min(runs) // 1000000)' "$bin")
   ok=$(awk -v m="$best" -v b="$(val version_ms)" 'BEGIN{print (m <= b*1.1) ? "ok" : "OVER"}'); [[ $ok == ok ]] || fail=1
   report version_ms "$(val version_ms)" "$best" "$ok"
-  # snapshot of the cestmoi fixture into a throwaway overlay: first run cold, then the best of 3 warm runs
+  # snapshot of the atlas fixture into a throwaway overlay: first run cold, then the best of 3 warm runs
   overlay=$(mktemp -d)
-  read -r cold warm < <(MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY="$overlay" python3 -c 'import subprocess, sys, time
+  read -r cold warm < <(MOI_ROOT=tests/fixtures/hosts/atlas MOI_ROOT_OVERLAY="$overlay" python3 -c 'import subprocess, sys, time
 def run():
     t = time.perf_counter_ns(); subprocess.run([sys.argv[1], "snapshot", "--quiet"], stdout=subprocess.DEVNULL, check=True); return (time.perf_counter_ns() - t) // 1000000
 cold = run(); print(cold, min(run() for _ in range(3)))' "$bin")
   # audit of the same state (sizes are canned in the fixture, so this is the audit without sizing)
-  audit=$(MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY="$overlay" python3 -c 'import subprocess, sys, time
+  audit=$(MOI_ROOT=tests/fixtures/hosts/atlas MOI_ROOT_OVERLAY="$overlay" python3 -c 'import subprocess, sys, time
 t = time.perf_counter_ns(); subprocess.run([sys.argv[1], "audit", "--quiet"], stdout=subprocess.DEVNULL); print((time.perf_counter_ns() - t) // 1000000)' "$bin")
-  context=$(MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY="$overlay" python3 -c 'import subprocess, sys, time
+  context=$(MOI_ROOT=tests/fixtures/hosts/atlas MOI_ROOT_OVERLAY="$overlay" python3 -c 'import subprocess, sys, time
 def run():
     t = time.perf_counter_ns(); subprocess.run([sys.argv[1], "context"], stdout=subprocess.DEVNULL, check=True); return (time.perf_counter_ns() - t) // 1000000
 print(min(run() for _ in range(3)))' "$bin")
   # check cycles (smartctl, the journal, the network and the Docker engine are the fixture's)
   time_check() {
-    MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY="$overlay" python3 -c 'import subprocess, sys, time
+    MOI_ROOT=tests/fixtures/hosts/atlas MOI_ROOT_OVERLAY="$overlay" python3 -c 'import subprocess, sys, time
 def run():
     t = time.perf_counter_ns(); subprocess.run([sys.argv[1], "check", *sys.argv[2:]], stdout=subprocess.DEVNULL); return (time.perf_counter_ns() - t) // 1000000
 print(min(run() for _ in range(3)))' "$bin" "$@"
@@ -47,7 +47,7 @@ print(min(run() for _ in range(3)))' "$bin" "$@"
   daemon_rss=— daemon_cpu=—
   if [[ -d /proc/self && -r /proc/self/status ]]; then
     seconds=${MOI_BUDGET_DAEMON_SECONDS:-60}
-    read -r daemon_rss daemon_cpu < <(MOI_ROOT=tests/fixtures/hosts/cestmoi MOI_ROOT_OVERLAY="$overlay" python3 -c 'import os, subprocess, sys, time
+    read -r daemon_rss daemon_cpu < <(MOI_ROOT=tests/fixtures/hosts/atlas MOI_ROOT_OVERLAY="$overlay" python3 -c 'import os, subprocess, sys, time
 proc = subprocess.Popen([sys.argv[1], "daemon"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 ticks = os.sysconf("SC_CLK_TCK")
 def cpu():

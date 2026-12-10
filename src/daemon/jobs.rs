@@ -458,7 +458,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     }
     // 5. containers Docker gave up on: a restart policy brings a container back when it stops, but a
     // container whose start fails at boot (a Swarm network not there yet: "network dokploy-network
-    // not found", seen on cestmoi 2026-12-07) is left exited for good, with every site behind it
+    // not found", seen on a real server) is left exited for good, with every site behind it
     if wait(&|| docker.ping(), if needs_docker { 0 } else { 30 }) {
         let (started, failed) = start_what_docker_gave_up_on(&docker, &|| host.sleep(Duration::from_secs(30)));
         if !started.is_empty() {

@@ -232,7 +232,7 @@ fn the_port_an_owner_chose_is_read_from_the_apps_own_configuration() {
     let yaml = "http:\n  pprof:\n    port: 6060\n    enabled: false\n  address: 0.0.0.0:8085\n  session_ttl: 30d\ndns:\n  port: 53\n";
     assert_eq!(adguard.port_from(yaml), Some(8085));
     assert_eq!(adguard.port_from("http:\n  address: \"[::]:3000\"\n"), Some(3000));
-    assert_eq!(adguard.port_from("http:\n  address: 192.168.1.2:80 # the LAN\n"), Some(80));
+    assert_eq!(adguard.port_from("http:\n  address: 192.168.7.2:80 # the LAN\n"), Some(80));
     for unreadable in [
         "",
         "http:\n  session_ttl: 30d\n",

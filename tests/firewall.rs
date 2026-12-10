@@ -20,7 +20,7 @@ struct Server {
 
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
-    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("cestmoi")).unwrap().with_overlay(&overlay).unwrap());
+    let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
     Server { host: fixture.clone(), fixture }
 }
 
@@ -397,7 +397,7 @@ fn the_first_start_after_a_boot_applies_the_firewall_and_starts_missing_stacks()
 fn stacks_are_not_started_while_their_data_is_missing() {
     // the USB drive did not come up
     let case = common::scratch("boot-no-mount-case");
-    let mountinfo = std::fs::read_to_string(common::fixture_dir("cestmoi").join("root/proc/self/mountinfo")).unwrap();
+    let mountinfo = std::fs::read_to_string(common::fixture_dir("atlas").join("root/proc/self/mountinfo")).unwrap();
     std::fs::create_dir_all(case.join("root/proc/self")).unwrap();
     std::fs::write(
         case.join("root/proc/self/mountinfo"),
@@ -406,7 +406,7 @@ fn stacks_are_not_started_while_their_data_is_missing() {
     .unwrap();
     let overlay = common::scratch("boot-no-mount");
     let fixture = Arc::new(
-        FixtureHost::open(&common::fixture_dir("cestmoi"))
+        FixtureHost::open(&common::fixture_dir("atlas"))
             .unwrap()
             .with_case(&case)
             .unwrap()
@@ -585,17 +585,17 @@ fn another_tools_jump_in_an_owned_chain_survives_an_apply() {
 #[test]
 fn a_container_docker_could_not_start_at_boot_is_started_again() {
     // Docker leaves a container whose start failed at boot exited for good, restart policy or not
-    // (on cestmoi: Traefik, before Swarm had made its network)
+    // (on atlas: Traefik, before Swarm had made its network)
     let s = server("boot-gave-up");
     let list: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(common::fixture_dir("cestmoi").join("docker/containers/json.json")).unwrap(),
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
     )
     .unwrap();
     let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == "/dokploy-traefik").unwrap()["Id"]
         .as_str()
         .unwrap()
         .to_string();
-    let file = common::fixture_dir("cestmoi").join(format!("docker/containers/{id}/json.json"));
+    let file = common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"));
     let mut traefik: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     traefik["State"]["Status"] = "exited".into();
     traefik["State"]["Running"] = false.into();
