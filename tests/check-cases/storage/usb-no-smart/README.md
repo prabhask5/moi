@@ -1,0 +1,1 @@
+The USB bridge of `sda` does not pass SMART commands through: smartctl ends with bit 1 and `scsi error unsupported field in scsi command`. The disk has no SMART to read, which is said and is not a problem.

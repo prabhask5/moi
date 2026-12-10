@@ -2139,6 +2139,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         }
         session.say(&format!("found: {}", seen.join(", ")));
     }
+    if !cli.json {
+        for (device, why) in &found.disks_left_out {
+            session.say(&format!("no SMART check for {device}: {why}"));
+        }
+    }
     run(&mut session, groups::Stage::Configuration)?;
     // the snapshot and the service, with the configuration as the groups left it: on the first run,
     // and for a configuration that was written by hand or came back with a restore and has no service
