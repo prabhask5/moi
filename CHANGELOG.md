@@ -36,6 +36,13 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 
 ### New
 
+- **devbox 0.9.9** (its crates): `moi devbox up --cleanup on|off` sets devbox's cleanup after
+  closed terminals, and `--host-shell` / `--no-host-shell` (with `--host-shell-key` and
+  `--host-user`) the server's own shell through the gateway, which the Rex app reaches as
+  `ssh host@<SSH host>`; without a flag each stays as it is. `moi` and `moi status` say when it is
+  on, read from devbox's own file. Its keys and the gateway's key are backed up, the restore puts
+  it back on, and the cleanup never offers the owner's Rex server or devbox's block in
+  `authorized_keys`. devbox's new health sentences reach the screen as `devbox: …`, unchanged.
 - **`moi`** alone, and at login after a yes, shows the server on one screen: problems first, vitals
   with their last day, disks, services, what happened lately and what waits for you.
 - **`moi init` asks for everything**, in groups, and every question has a flag for scripts: the

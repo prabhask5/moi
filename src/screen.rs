@@ -414,6 +414,10 @@ fn services(
             Some(false) => "asleep",
             None => "unknown",
         };
+        // the server's own shell through the gateway, from devbox's file: nothing is asked for it
+        let shell = crate::devbox::host_shell(host.as_ref(), config).flatten().is_some();
+        let how = if shell { format!("{how}, host shell on") } else { how.to_string() };
+        let how = how.as_str();
         match running {
             _ if wrong > 0 => {
                 add("devbox", State::Bad, format!("{how}, {}", draw::count(wrong, "problem", "problems")), None)

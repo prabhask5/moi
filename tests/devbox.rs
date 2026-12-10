@@ -2267,3 +2267,98 @@ fn with_firewalld_in_charge_up_opens_the_gateways_ports_in_it_and_down_closes_on
         ]
     );
 }
+
+#[test]
+fn the_host_shell_and_the_cleanup_reach_devbox_and_an_up_without_the_flags_keeps_them() {
+    let s = server("devbox-host-shell");
+    // the owner's user on this server, as `getent` knows it
+    s.machine.program("getent", |command| {
+        (command.args == ["passwd", "alex"]).then(|| dsys::Output {
+            code: Some(0),
+            stdout: b"alex:x:1001:1001:Alex:/home/alex:/bin/bash\n".to_vec(),
+            ..dsys::Output::default()
+        })
+    });
+    s.write("/home/alex/.ssh/authorized_keys", "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey alex@laptop\n", 0o600);
+    s.write("/etc/ssh/ssh_host_ed25519_key.pub", &format!("{HUB_KEY} root@atlas\n"), 0o644);
+    // devbox's script that starts and stops the owner's Rex server on the host: what it was asked
+    let rex = Arc::new(Mutex::new(Vec::<String>::new()));
+    let asked = Arc::clone(&rex);
+    s.machine.program("sh", move |command| {
+        let [flag, script, _, verb, user] = command.args.as_slice() else { return None };
+        (flag == "-c" && script.contains("rex server install")).then(|| {
+            asked.lock().unwrap().push(format!("{verb} {user}"));
+            dsys::Output { code: Some(0), ..dsys::Output::default() }
+        })
+    });
+    assert_eq!(s.up().0, 0);
+    assert!(!s.read(devbox::CONFIG).contains("[host_shell]"));
+    let phone = format!("{HUB_KEY} alex-phone");
+    let (code, out) = s.moi(&[
+        "devbox",
+        "up",
+        "--host-shell",
+        "--host-user",
+        "alex",
+        "--host-shell-key",
+        &phone,
+        "--cleanup",
+        "off",
+        "--yes",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    let written = s.read(devbox::CONFIG);
+    assert!(written.contains("[host_shell]") && written.contains("\"alex\""), "{written}");
+    assert!(s.read("/etc/devbox/host_authorized_keys").contains(HUB_KEY));
+    assert_eq!(*rex.lock().unwrap(), ["on alex"], "{out}");
+    // devbox's marked block with the gateway's key, above the owner's own line, which stays
+    let keys = s.read("/home/alex/.ssh/authorized_keys");
+    assert!(keys.starts_with("# >>> devbox host shell") && keys.ends_with("alex@laptop\n"), "{keys}");
+    // the screen and `moi status` say so, from devbox's file
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    assert_eq!(
+        cestmoi::devbox::host_shell(s.host.as_ref(), &loaded.config),
+        Some(Some("ssh host@devbox.example.com".into()))
+    );
+    let (_, status) = s.moi(&["status"]);
+    assert!(status.contains("devbox: the server's own shell is on: ssh host@devbox.example.com"), "{status}");
+    // an `up` for something else keeps it: no flag is "as it is"
+    assert_eq!(s.moi(&["devbox", "up", "--yes"]).0, 0);
+    assert!(s.read(devbox::CONFIG).contains("[host_shell]"));
+    // and off is off
+    let (code, out) = s.moi(&["devbox", "up", "--no-host-shell", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.read(devbox::CONFIG).contains("[host_shell]"), "{}", s.read(devbox::CONFIG));
+    assert_eq!(s.read("/home/alex/.ssh/authorized_keys"), "ssh-ed25519 FAKEkeyFAKEkeyFAKEkey alex@laptop\n");
+    assert_eq!(cestmoi::devbox::host_shell(s.host.as_ref(), &loaded.config), Some(None));
+    // on and off at once is nothing moi passes on, and a cleanup is on or off
+    assert!(cli::parse(&["devbox", "up", "--host-shell", "--no-host-shell"]).is_err());
+    assert!(cli::parse(&["devbox", "up", "--cleanup", "sometimes"]).is_err());
+}
+
+#[test]
+fn devboxs_new_health_sentences_reach_the_screen_word_for_word() {
+    let s = server("devbox-new-sentences");
+    assert_eq!(s.up().0, 0);
+    let said = [
+        "session cleanup failed: /home/alex/.cache is not writable",
+        "disk use grew outside cleanup and its limits: 12 GiB in a day",
+        "no sync has succeeded in 30 h while the VM was awake",
+    ];
+    gateway_says(&s, &said);
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    s.fixture.advance(std::time::Duration::from_secs(61));
+    let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    for sentence in said {
+        let problem = facts.problems.iter().find(|p| p.what == format!("devbox: {sentence}"));
+        assert_eq!(problem.map(|p| p.command.as_str()), Some("moi devbox doctor"), "{sentence}: {:?}", facts.problems);
+    }
+    let (_, status) = s.moi(&["status"]);
+    for sentence in said {
+        assert!(status.contains(&format!("\ndevbox: {sentence}\n")), "{status}");
+    }
+}

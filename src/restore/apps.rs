@@ -836,6 +836,13 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                 None => run
                     .warn("devbox was set up but its health could not be asked: `moi devbox status` after the restore"),
             }
+            // the server's own shell, when the old server had it on: devbox.toml came back with it, the keys
+            // that may use it (/etc/devbox/host_authorized_keys) and the gateway's key with the backup
+            if let Some(reach) = crate::devbox::host_shell(run.host.as_ref(), &loaded.config).flatten() {
+                run.ok(&format!(
+                    "the server's own shell through the gateway is on again, as on the old server: {reach}, with the same keys"
+                ));
+            }
         }
         Err(why) => run.warn(&format!("devbox was not rebuilt: {why}")),
     }

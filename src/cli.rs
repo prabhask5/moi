@@ -347,6 +347,23 @@ pub struct DevboxUpArgs {
     /// The port the gateway's HTTP listener takes [default: 8080]
     #[arg(long, value_name = "PORT")]
     pub http_port: Option<u16>,
+    /// The cleanup in the VM after closed terminals: on or off [default: as it is]
+    #[arg(long, value_name = "on|off", value_parser = ["on", "off"])]
+    pub cleanup: Option<String>,
+    /// The server's own shell through the gateway, as `ssh host@<SSH host>` (the Rex app's way in)
+    #[arg(long, conflicts_with = "no_host_shell")]
+    pub host_shell: bool,
+    /// Turn the server's own shell through the gateway off
+    #[arg(long)]
+    pub no_host_shell: bool,
+    /// A public key that may reach the server's own shell (the Rex app's: one `ssh-ed25519 …` line);
+    /// may be given more than once, and is used once the shell is on
+    #[arg(long, value_name = "PUBLIC KEY", conflicts_with = "no_host_shell")]
+    pub host_shell_key: Vec<String>,
+    /// Your own user on this server, whom the server's own shell logs in as [default: the one it was,
+    /// else the user who ran sudo]
+    #[arg(long, value_name = "USER")]
+    pub host_user: Option<String>,
     /// Open port 22 on the router through UPnP, where the router offers it, without asking
     #[arg(long, conflicts_with = "no_router_port")]
     pub router_port: bool,
@@ -2069,6 +2086,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
             }
+            if let Some(shell) = crate::devbox::host_shell(host.as_ref(), &loaded.config) {
+                status["devbox_host_shell"] = json!(shell);
+            }
             print_json(out, &status);
         } else {
             let _ = writeln!(out, "daemon: not running (systemctl status moi)");
@@ -2080,6 +2100,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
+            }
+            if let Some(line) = host_shell_line(host.as_ref(), Some(&loaded.config)) {
+                let _ = writeln!(out, "{line}");
             }
             for job in &last {
                 let _ = writeln!(
@@ -2105,6 +2128,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         status["alerts"] = json!(told);
         if let Some(problems) = &devbox {
             status["devbox_problems"] = json!(problems);
+        }
+        if let Some(shell) = config.as_ref().and_then(|config| crate::devbox::host_shell(host.as_ref(), config)) {
+            status["devbox_host_shell"] = json!(shell);
         }
         print_json(out, &status);
         return Ok(());
@@ -2142,6 +2168,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     for problem in devbox.iter().flatten() {
         let _ = writeln!(out, "devbox: {problem}");
     }
+    if let Some(line) = host_shell_line(host.as_ref(), config.as_ref()) {
+        let _ = writeln!(out, "{line}");
+    }
     if down > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
@@ -2158,6 +2187,12 @@ fn told(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Option<
 }
 
 /// The line of `moi status` that says where alerts go, or that they go nowhere.
+/// `moi status`'s line for the server's own shell through devbox's gateway, while it is on.
+fn host_shell_line(host: &dyn Host, config: Option<&crate::config::Config>) -> Option<String> {
+    let reach = crate::devbox::host_shell(host, config?)??;
+    Some(format!("devbox: the server's own shell is on: {reach}"))
+}
+
 fn alerts_line(told: &crate::monitors::Told) -> String {
     match told.nobody() {
         Some(nobody) => format!("alerts: {nobody} (`moi init` asks how this server should tell you)"),
@@ -3302,6 +3337,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 },
                 ssh_port: args.ssh_port,
                 http_port: args.http_port,
+                // neither flag: as it is, so that an `up` for something else keeps what was chosen
+                cleanup: args.cleanup.as_deref().map(|on| on == "on"),
+                host_shell: match (args.host_shell, args.no_host_shell) {
+                    (true, _) => Some(true),
+                    (_, true) => Some(false),
+                    _ => None,
+                },
+                host_shell_keys: args.host_shell_key.clone(),
+                host_user: args.host_user.clone(),
                 ..UpOptions::default()
             };
             let flags = devbox_core::commands::UpFlags {

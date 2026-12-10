@@ -1397,11 +1397,16 @@ _arguments "${_arguments_options[@]}" : \
 '(--no-metrics)--metrics-key=[Install the metrics agent (Beszel'\''s) in the VM for a hub\: the hub'\''s public key, one \`ssh-ed25519 …\` line]:PUBLIC KEY:_default' \
 '--ssh-port=[The port the gateway'\''s SSH server listens on \[default\: 2222\]]:PORT:_default' \
 '--http-port=[The port the gateway'\''s HTTP listener takes \[default\: 8080\]]:PORT:_default' \
+'--cleanup=[The cleanup in the VM after closed terminals\: on or off \[default\: as it is\]]:on|off:(on off)' \
+'(--no-host-shell)*--host-shell-key=[A public key that may reach the server'\''s own shell (the Rex app'\''s\: one \`ssh-ed25519 …\` line); may be given more than once, and is used once the shell is on]:PUBLIC KEY:_default' \
+'--host-user=[Your own user on this server, whom the server'\''s own shell logs in as \[default\: the one it was, else the user who ran sudo\]]:USER:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--keep-asleep[Leave a sleeping VM asleep when all it lacks is this host'\''s new release; the gateway brings that in when it next wakes (what \`devbox update\` runs)]' \
 '--no-install[Stop when devbox is not installed on this host, instead of installing a release]' \
 '--no-metrics[Remove the metrics agent from the VM]' \
+'(--no-host-shell)--host-shell[The server'\''s own shell through the gateway, as \`ssh host@<SSH host>\` (the Rex app'\''s way in)]' \
+'--no-host-shell[Turn the server'\''s own shell through the gateway off]' \
 '(--no-router-port)--router-port[Open port 22 on the router through UPnP, where the router offers it, without asking]' \
 '--no-router-port[Never open the router'\''s port\: forwarding it stays with you]' \
 '--dry-run[Show what would change and change nothing]' \

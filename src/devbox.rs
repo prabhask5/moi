@@ -49,6 +49,18 @@ pub fn host_config(host: &dyn Host, config: &Config) -> Option<toml::Table> {
     host.read_to_string(Path::new(CONFIG)).ok()?.parse().ok()
 }
 
+/// Whether the server's own shell through devbox's gateway is on, and the command that reaches it:
+/// read off devbox's own `devbox.toml` (a `[host_shell]` table while it is on), so nothing is asked.
+/// `None` without devbox.
+pub fn host_shell(host: &dyn Host, config: &Config) -> Option<Option<String>> {
+    let found = host_config(host, config)?;
+    if !found.get("host_shell").is_some_and(toml::Value::is_table) {
+        return Some(None);
+    }
+    let ssh = found.get("hosts").and_then(|hosts| hosts.get("ssh")).and_then(toml::Value::as_str).unwrap_or("devbox");
+    Some(Some(format!("ssh {}@{ssh}", devbox_core::setup::host_shell::SSH_USER)))
+}
+
 /// Whether devbox's VM is awake, from the gateway's answer kept in `moi.db` ([`health_kept`]); only
 /// where that answer does not say (no answer, or a gateway that does not tell), Incus is asked, which
 /// never wakes the VM (ARCHITECTURE.md § The whole). `None` without devbox, `Some(None)` when neither says.

@@ -672,11 +672,17 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l metrics-key -d 'Install the metrics agent (Beszel\'s) in the VM for a hub: the hub\'s public key, one `ssh-ed25519 …` line' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-port -d 'The port the gateway\'s SSH server listens on [default: 2222]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l http-port -d 'The port the gateway\'s HTTP listener takes [default: 8080]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l cleanup -d 'The cleanup in the VM after closed terminals: on or off [default: as it is]' -r -f -a "on\t''
+off\t''"
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l host-shell-key -d 'A public key that may reach the server\'s own shell (the Rex app\'s: one `ssh-ed25519 …` line); may be given more than once, and is used once the shell is on' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l host-user -d 'Your own user on this server, whom the server\'s own shell logs in as [default: the one it was, else the user who ran sudo]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l keep-asleep -d 'Leave a sleeping VM asleep when all it lacks is this host\'s new release; the gateway brings that in when it next wakes (what `devbox update` runs)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-install -d 'Stop when devbox is not installed on this host, instead of installing a release'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-metrics -d 'Remove the metrics agent from the VM'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l host-shell -d 'The server\'s own shell through the gateway, as `ssh host@<SSH host>` (the Rex app\'s way in)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-host-shell -d 'Turn the server\'s own shell through the gateway off'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l router-port -d 'Open port 22 on the router through UPnP, where the router offers it, without asking'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-router-port -d 'Never open the router\'s port: forwarding it stays with you'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dry-run -d 'Show what would change and change nothing'
