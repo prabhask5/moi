@@ -62,7 +62,12 @@ for _ in $(seq 30); do
   docker exec app-maria mariadb -uroot -pfake-e2e-maria-password -e "CREATE DATABASE IF NOT EXISTS e2e; CREATE TABLE IF NOT EXISTS e2e.t (v text); DELETE FROM e2e.t; INSERT INTO e2e.t VALUES ('survives too');" && break
   sleep 2
 done
-test "$(docker exec app-maria mariadb -uroot -pfake-e2e-maria-password -N -e 'SELECT v FROM e2e.t')" = 'survives too'
+# … and the row is read from the server that stays: between the two, nothing answers for a moment
+for _ in $(seq 30); do
+  row=$(docker exec app-maria mariadb -uroot -pfake-e2e-maria-password -N -e 'SELECT v FROM e2e.t') && break
+  sleep 2
+done
+test "$row" = 'survives too'
 
 # ---- a swarm service
 docker swarm init --advertise-addr 127.0.0.1
