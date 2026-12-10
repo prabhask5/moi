@@ -707,3 +707,22 @@ fn the_screen_at_login_comes_back_set_up_for_this_machine() {
     assert!(!out.contains("at login"), "{out}");
     assert!(!host.exists(Path::new("/etc/profile.d/moi.sh")));
 }
+
+/// Without `--bundle`, restore takes the newest bundle `moi pull` brought, and says which; with none
+/// it says the one command that brings one.
+#[test]
+fn without_a_bundle_named_restore_takes_the_newest_one_pulled() {
+    let host = new_machine("restore-newest-bundle");
+    let dynamic: Arc<dyn Host> = host.clone();
+    let error = cli::execute(&cli::parse(&["restore", "--dry-run"]).unwrap(), dynamic.clone(), &mut Vec::new())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("sudo moi pull brings the newest one"), "{error}");
+    for time in ["20261201T080000Z", "20261202T080000Z"] {
+        host.create_dir_all(&Path::new("/var/lib/moi/restore").join(time), 0o700).unwrap();
+    }
+    let mut out = Vec::new();
+    let _ = cli::execute(&cli::parse(&["restore", "--dry-run", "--only", "preflight"]).unwrap(), dynamic, &mut out);
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.starts_with("the newest bundle on this machine: /var/lib/moi/restore/20261202T080000Z\n"), "{out}");
+}

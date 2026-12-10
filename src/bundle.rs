@@ -234,7 +234,7 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
             offsite.tag, config.server.name
         ));
     } else {
-        out.push_str("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n    Add [backup.offsite] to moi.toml.\n");
+        out.push_str("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n    On this server: sudo moi cloudflare r2 --backup makes one in Cloudflare R2 (free up to 10 GB).\n");
     }
     if config.monitors.kuma.enabled {
         out.push_str(&format!(
@@ -251,6 +251,6 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
             .unwrap_or_else(|| "declared replaceable, no note on how to get it back".to_string());
         out.push_str(&format!("[ ] not backed up: {path} — {reason}\n"));
     }
-    out.push_str("\nOn the new machine:\n  1. install moi (and restic)\n  2. export RESTIC_PASSWORD and the repository's access keys, then: sudo -E moi pull --repository <URL>\n  3. sudo moi restore --bundle /var/lib/moi/restore/<time> --dry-run\n  4. sudo moi restore --bundle /var/lib/moi/restore/<time>\n");
+    out.push_str("\nOn the new machine, in a terminal there, with this card at hand:\n  1. curl -fsSL https://get.prabhas.io/moi/install.sh | sh\n  2. sudo moi doctor --fix              (installs restic and what moi needs, after a yes)\n  3. sudo moi pull                      (asks for the repository URL, its password and keys above)\n  4. sudo moi restore --dry-run         (shows every step; nothing changes)\n  5. sudo moi restore                   (asks before each step)\n");
     out
 }

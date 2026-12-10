@@ -11,7 +11,7 @@ through_moi restic
 fakes_for_the_daemon
 
 export RESTIC_PASSWORD=fake-e2e-repository-password
-bundle=$(moi pull --repository /srv/repo | sed -n 's/^next: moi restore --bundle \(.*\) --dry-run$/\1/p')
+bundle=$(moi pull --repository /srv/repo | sed -n 's/^state bundle of .* restored to \(.*\)$/\1/p')
 test -d "$bundle"
 unset RESTIC_PASSWORD
 started=$SECONDS

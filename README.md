@@ -95,7 +95,7 @@ sudo moi status            # what the daemon runs and when
 
 **Being told.** `moi init` installs Uptime Kuma where none runs (one that runs is used as it is) and asks how the server should tell you when something is wrong: by email (Resend, Brevo, SMTP2GO, Mailjet, Gmail or any mail server: it fills in the server and says where the key is made), on your phone (a push through [ntfy](https://ntfy.sh), with a QR code to subscribe), both, or not now. Each is tested at once, and it asks whether the test arrived. "Not now" means nobody is told, and `moi`, `moi status` and `moi audit` keep saying so. It then offers a watchdog at [healthchecks.io](https://healthchecks.io) for the day the server or Uptime Kuma itself is down, and a plain status page, with a public name if you want one. `moi monitors test` sends a test again whenever you like.
 
-To rebuild a server elsewhere: `moi pull --repository <URL>` on the new machine, `moi restore --bundle <DIR> --dry-run` to see every step, then without `--dry-run`. It asks before each phase, formats a disk only after you type `FORMAT` and its name, and ends with `moi verify` and the reboot that proves the result.
+To rebuild a server elsewhere, follow `moi recovery-card` on the new machine: `sudo moi pull` asks for the repository, its password and keys from the card, `sudo moi restore --dry-run` shows every step of the newest bundle, then `sudo moi restore`. It asks before each phase, formats a disk only after you type `FORMAT` and its name, and ends with `moi verify` and the reboot that proves the result.
 
 ## Configuration
 

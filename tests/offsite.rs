@@ -475,7 +475,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     // no repository named
     assert_eq!(
         s.moi(&["pull"]),
-        (2, "which repository? `moi pull --repository <URL>` (the URL is on your recovery card)".to_string())
+        (2, "which repository? Run `sudo moi pull` at a terminal on this machine: it asks for the address on your recovery card, its password and its keys".to_string())
     );
     s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
     s.fixture.set_env("AWS_ACCESS_KEY_ID", "FAKE-id");
@@ -486,7 +486,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     assert_eq!(
         out,
         format!(
-            "state bundle of atlas from 2026-11-26 08:41 restored to {dir}\nnext: moi restore --bundle {dir} --dry-run\n"
+            "state bundle of atlas from 2026-11-26 08:41 restored to {dir}\nnext, on this machine: sudo moi restore --dry-run (it takes this bundle, the newest)\n"
         )
     );
     // the newest snapshot, into a private directory; the repository goes to restic in its environment

@@ -3018,6 +3018,18 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
     // a machine being rebuilt has no configuration yet; one that has, has the repository in it
     let loaded = crate::config::load(host.as_ref(), &cli.paths()).ok();
     let offsite = loaded.as_ref().map(|l| &l.config.backup.offsite).filter(|o| o.enabled);
+    // a new machine at a terminal: the repository is asked for, as the password and the keys are
+    let asked = if repository.is_none() && offsite.is_none() && host.at_terminal() {
+        let prompt = "The restic repository's address: on your recovery card, the line \"restic repository URL\" (for R2 it starts with s3:https://).\nRepository: ";
+        host.ask(prompt, std::time::Duration::from_secs(600))
+            .ok()
+            .flatten()
+            .map(|url| url.trim().to_string())
+            .filter(|url| !url.is_empty())
+    } else {
+        None
+    };
+    let repository = repository.or(asked.as_deref());
     let restic = match (repository, offsite) {
         (None, Some(offsite)) => Restic::new(&host, offsite)?,
         (Some(url), configured) => {
@@ -3060,7 +3072,7 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
         }
         (None, None) => {
             return Err(Error::Usage(
-                "which repository? `moi pull --repository <URL>` (the URL is on your recovery card)".to_string(),
+                "which repository? Run `sudo moi pull` at a terminal on this machine: it asks for the address on your recovery card, its password and its keys".to_string(),
             ));
         }
     };
@@ -3087,9 +3099,23 @@ fn pull_with(
             history::display_time(&pulled.time),
             pulled.dir
         );
-        let _ = writeln!(out, "next: moi restore --bundle {} --dry-run", pulled.dir);
+        let _ = writeln!(out, "next, on this machine: sudo moi restore --dry-run (it takes this bundle, the newest)");
     }
     Ok(())
+}
+
+/// The newest directory `moi pull` restored a bundle into: `<state root>/restore/<time>`, whose names sort by time.
+fn newest_bundle(host: &dyn Host, cli: &Cli) -> Option<PathBuf> {
+    let root = crate::config::load(host, &cli.paths())
+        .map_or_else(|_| PathBuf::from("/var/lib/moi"), |l| PathBuf::from(&l.config.state.dir))
+        .join("restore");
+    let mut found = host.read_dir(&root).ok()?;
+    found.sort();
+    found
+        .into_iter()
+        .rev()
+        .map(|name| root.join(name))
+        .find(|dir| host.metadata(dir).is_ok_and(|meta| meta.kind == crate::host::FileKind::Dir))
 }
 
 fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -3105,11 +3131,16 @@ fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Wri
         }
         return Ok(());
     }
-    let Some(bundle) = &args.bundle else {
+    // without --bundle: the newest one `moi pull` brought, said, so that nobody copies a directory's name
+    let newest = if args.bundle.is_none() { newest_bundle(host.as_ref(), cli) } else { None };
+    let Some(bundle) = args.bundle.as_ref().or(newest.as_ref()) else {
         return Err(Error::Usage(
-            "which bundle? `moi pull` downloads the latest one and prints its directory; then `moi restore --bundle DIR --dry-run`".to_string(),
+            "no state bundle on this machine yet: on this machine, sudo moi pull brings the newest one (it asks for what your recovery card holds), then sudo moi restore --dry-run".to_string(),
         ));
     };
+    if newest.is_some() && !cli.json {
+        let _ = writeln!(out, "the newest bundle on this machine: {}", bundle.display());
+    }
     let options = Options {
         dry_run: args.dry_run,
         only: args.only.clone(),

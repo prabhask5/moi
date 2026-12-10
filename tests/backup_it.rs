@@ -415,7 +415,7 @@ fn backup_drill_push_and_pull_with_a_real_database_and_a_real_repository() {
     assert_eq!(code, 0, "{out}");
     let dir = out.lines().next().unwrap().split(" restored to ").nth(1).expect("where it was restored to").to_string();
     assert!(out.starts_with("state bundle of moi-it from "), "{out}");
-    assert_eq!(out.lines().nth(1).unwrap(), format!("next: moi restore --bundle {dir} --dry-run"));
+    assert!(out.lines().next().unwrap().ends_with(&format!("restored to {dir}")), "{out}");
     // byte for byte what was pushed: the state with its whole git history, and the configuration
     sudo(&["chmod", "-R", "a+rX", fresh.root.to_str().unwrap()]);
     let restored = fresh.root.join(dir.trim_start_matches('/'));
