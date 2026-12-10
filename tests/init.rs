@@ -900,9 +900,12 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
     // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
-    // groups before Uptime Kuma's: the shared network (yes) and where backups go (none for now)
+    // groups before Uptime Kuma's: the shared network (yes), the ending of names and the public domain
+    // (Enter, Enter) and where backups go (none for now)
     s.fixture.answer("");
     s.fixture.answer("y");
+    s.fixture.answer("");
+    s.fixture.answer("");
     s.fixture.answer("no");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-kuma-pw");
@@ -932,9 +935,12 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
     // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
-    // groups before Uptime Kuma's: the shared network (yes) and where backups go (none for now)
+    // groups before Uptime Kuma's: the shared network (yes), the ending of names and the public domain
+    // (Enter, Enter) and where backups go (none for now)
     s.fixture.answer("");
     s.fixture.answer("y");
+    s.fixture.answer("");
+    s.fixture.answer("");
     s.fixture.answer("no");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-wrong");
