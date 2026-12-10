@@ -2486,7 +2486,7 @@ _moi_commands() {
 'status:Daemon status, last results and next scheduled jobs' \
 'doctor:What this system is, and which parts of moi work on it; offers to install what is missing' \
 'daemon:Run the daemon (used by moi.service)' \
-'uninstall:Remove moi'\''s service and context copies, then ask whether its history and archive go too' \
+'uninstall:Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too' \
 'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \
@@ -3156,7 +3156,7 @@ _moi__subcmd__help_commands() {
 'status:Daemon status, last results and next scheduled jobs' \
 'doctor:What this system is, and which parts of moi work on it; offers to install what is missing' \
 'daemon:Run the daemon (used by moi.service)' \
-'uninstall:Remove moi'\''s service and context copies, then ask whether its history and archive go too' \
+'uninstall:Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too' \
 'ssh:SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM\: \`moi devbox ssh\`)' \
 'cloudflare:What moi has at Cloudflare\: the tunnel, its rules, records, applications and policies' \
 'route:Names for the apps\: one on the LAN for every container with a page, public ones by \`route add\`' \

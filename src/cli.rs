@@ -117,7 +117,7 @@ pub enum Command {
     Doctor,
     /// Run the daemon (used by moi.service)
     Daemon,
-    /// Remove moi's service and context copies, then ask whether its history and archive go too
+    /// Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too
     Uninstall,
     /// SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)
     #[command(subcommand)]
