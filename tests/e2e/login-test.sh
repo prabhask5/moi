@@ -6,26 +6,35 @@ set -euxo pipefail
 . /root/lib.sh
 
 python3 - <<'PY'
-import os, pty, select, sys, time
+import os, pty, re, select, signal, sys, time
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp("moi", ["moi", "init"])
-seen, deadline, answered = b"", time.time() + 300, False
+# `moi init` asks in groups. The screen at login gets a yes, an offer to install something a no, and
+# every other question the answer it proposes.
+seen, handled, deadline, answered, over = b"", 0, time.time() + 300, False, False
 while time.time() < deadline:
-    ready, _, _ = select.select([fd], [], [], 5)
-    if not ready:
-        continue
-    try:
-        chunk = os.read(fd, 4096)
-    except OSError:
-        break
-    if not chunk:
-        break
-    seen += chunk
-    if not answered and b"Show it at login? [Y/n]" in seen:
+    ready, _, _ = select.select([fd], [], [], 3)
+    if ready:
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            over = True
+            break
+        if not chunk:
+            over = True
+            break
+        seen += chunk
+    asked = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", seen[handled:]).rstrip()
+    if b"Show it at login? [Y/n]" in asked:
         os.write(fd, b"y\n")
-        answered = True
+        answered, handled = True, len(seen)
+    elif not ready and asked.endswith((b"]", b":", b"?")):
+        os.write(fd, b"n\n" if b"Install " in asked.splitlines()[-1] else b"\n")
+        handled = len(seen)
 sys.stdout.write(seen.decode(errors="replace"))
+if not over:
+    os.kill(pid, signal.SIGKILL)
 _, status = os.waitpid(pid, 0)
 assert answered, "moi init did not ask about the screen at login"
 assert os.waitstatus_to_exitcode(status) == 0, status

@@ -26,6 +26,8 @@ fn server_with(test: &str, net: &str) -> Server {
         fixture = fixture.with_case(&case).unwrap();
     }
     let fixture = Arc::new(fixture.with_overlay(&overlay).unwrap());
+    // the guard asks with the one Cloudflare token
+    common::with_cloudflare_token(fixture.as_ref());
     Server { host: fixture.clone(), fixture }
 }
 

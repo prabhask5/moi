@@ -83,7 +83,13 @@ pub(super) fn data(run: &mut Run<'_>) {
         run.warn("the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config");
         return;
     }
-    run.say("  The data comes back from the backup repository (the bundle holds none of it):");
+    let bucket = config.backup.offsite.repository.as_ref().and_then(|r| crate::cloudflare::r2::bucket_of(r.expose()));
+    match &bucket {
+        Some(bucket) => {
+            run.say(&format!("  The data comes back from the R2 bucket {bucket} (the bundle holds none of it):"))
+        }
+        None => run.say("  The data comes back from the backup repository (the bundle holds none of it):"),
+    }
     for path in &config.backup.paths {
         run.info(path);
     }
@@ -91,13 +97,43 @@ pub(super) fn data(run: &mut Run<'_>) {
         let why = config.data.fungible_reason.get(path).cloned().unwrap_or_else(|| "declared replaceable".to_string());
         run.info(&format!("not in the backup: {path} — {why}"));
     }
-    let restic = match Restic::new(run.host, &config.backup.offsite) {
+    let mut restic = match Restic::new(run.host, &config.backup.offsite) {
         Ok(restic) => restic,
         Err(e) => {
             run.warn(&format!("cannot reach the repository: {e}"));
             return;
         }
     };
+    // the bucket's keys, when the bundle's secrets do not have them: asked for, never guessed
+    let keys = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
+    let without = |name: &&str| config.backup.offsite.env.get(*name).is_none_or(|v| v.expose().is_empty());
+    if let (Some(bucket), false, true) = (&bucket, run.options.dry_run, keys.iter().any(without)) {
+        let mut env = Vec::new();
+        for (name, what) in keys.into_iter().zip(["Access Key ID", "Secret Access Key"]) {
+            let question = format!(
+                "The bucket {bucket} needs its keys, and the bundle does not have them. They are on your recovery card, or made anew: {} → Account Details → API Tokens → Manage → Create API token (Object Read & Write, only {bucket}).\n{what} (not shown as you type): ",
+                crate::cloudflare::r2::OVERVIEW
+            );
+            match crate::secret::ask(run.host.as_ref(), &question) {
+                Some(value) => env.push((name.to_string(), value)),
+                None => {
+                    run.warn(&format!("the keys of the bucket {bucket} were not typed: restore the data yourself, then go on with --from config"));
+                    return;
+                }
+            }
+        }
+        restic = restic.with(env);
+    }
+    // a snapshot from before moi's own bucket is in the repository the backups went to then
+    if let Some(id) = &run.options.snapshot
+        && let Some(previous) = Restic::previous(run.host, &config.backup.offsite)
+        && !run.options.dry_run
+        && !restic.run(&["snapshots", id, "--json"], Some(Duration::from_secs(600))).is_ok_and(|out| out.status == 0)
+        && previous.run(&["snapshots", id, "--json"], Some(Duration::from_secs(600))).is_ok_and(|out| out.status == 0)
+    {
+        run.info(&format!("snapshot {id} is in the repository this server backed up to before: it is read from there"));
+        restic = previous;
+    }
     // which snapshot: the one asked for, or the newest of the nightly ones
     let tag = config.backup.offsite.tag.clone();
     let snapshot = match &run.options.snapshot {
