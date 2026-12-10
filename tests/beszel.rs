@@ -712,6 +712,24 @@ fn what_does_not_work_is_one_line_named_by_its_part_and_the_check_says_it_too() 
 }
 
 #[test]
+fn a_server_with_a_btrfs_or_zfs_pool_is_told_what_the_agent_asks_of_it() {
+    let (server, _) = without_hub("beszel-pools");
+    let flags = Answers { beszel: true, beszel_email: Some(EMAIL.to_string()), ..Answers::default() };
+    let (out, _) = run(&server, flags.clone(), true, false);
+    assert!(!out.contains("every minute"), "a server without a pool is told nothing: {out}");
+    let mountinfo = "\
+22 1 8:2 / / rw,relatime - ext4 /dev/sda2 rw
+42 22 8:33 / /mnt/backup rw - btrfs /dev/sdc1 rw
+43 22 0:51 / /tank rw - zfs tank rw
+";
+    server.host.create_dir_all(Path::new("/proc/self"), 0o755).unwrap();
+    server.host.write(Path::new("/proc/self/mountinfo"), mountinfo.as_bytes(), 0o444).unwrap();
+    let (out, _) = run(&server, flags, true, false);
+    assert!(out.contains("Beszel's agent asks about its ZFS pools and its btrfs file systems every minute"), "{out}");
+    assert!(out.contains("whether disks that are spun down stay asleep was not proven"), "{out}");
+}
+
+#[test]
 fn the_other_drives_are_named_to_the_agent_and_nothing_of_dockers_is() {
     let (server, _) = set_up("beszel-drives", &|_| {});
     let mountinfo = "\
