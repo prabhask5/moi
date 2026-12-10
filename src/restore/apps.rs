@@ -1047,7 +1047,8 @@ fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
     let Some(address) = crate::lan::look(run.host.as_ref()).map(|lan| lan.address) else { return };
     match crate::house::kept(db).devices.as_deref() {
         Some("router") => run.say(&format!(
-            "  On your router: the DNS server it hands out must now be {address}, this machine, and no second one (devices take it when they next join the network)."
+            "  {}: there, the DNS server it hands out must now be {address}, this machine, and no second one (devices take it when they next join the network).",
+            crate::lan::capital(&crate::lan::router_page(run.host.as_ref()))
         )),
         Some("dhcp") => run.say(&format!(
             "  AdGuard Home hands out the addresses in the house again, with its settings from the old server: check on its page (http://{address}) that its gateway and range fit this network; the router's own DHCP stays off."
@@ -1059,7 +1060,8 @@ fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
         run.info("the router's port for devbox is mapped again over UPnP by the daemon, to this machine");
     } else if router.agreed == Some(false) {
         run.say(&format!(
-            "  On your router: the forwarding of TCP port {} for devbox must now lead to {address}, this machine (the devbox phase said which port).",
+            "  {}: there, the forwarding of TCP port {} for devbox must now lead to {address}, this machine, at the same port as before.",
+            crate::lan::capital(&crate::lan::router_page(run.host.as_ref())),
             crate::devbox::router::EXTERNAL
         ));
     }

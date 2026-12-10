@@ -78,3 +78,20 @@ pub fn look(host: &dyn Host) -> Option<Lan> {
     });
     Some(Lan { address, interface, gateway, network })
 }
+
+/// Where the owner changes the router's settings, for a sentence that starts "On": its page at the
+/// router's address, opened in a browser on a device at home. The sign-in is the router's own.
+pub fn router_page(host: &dyn Host) -> String {
+    match look(host).and_then(|lan| lan.gateway) {
+        Some(gateway) => format!(
+            "on your router's page: open http://{gateway} in a browser on a device at home and sign in (the login is often on a sticker on the router)"
+        ),
+        None => "on your router's page: open its address in a browser on a device at home (it is often on a sticker on the router, with the login)".to_string(),
+    }
+}
+
+/// A phrase as the start of a sentence: its first letter in capitals.
+pub fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+}

@@ -391,7 +391,9 @@ fn the_router_way_shows_the_exact_value_and_is_tested_by_a_device_that_asks() {
     // yes, way 1 by Enter, Enter once the router is set; one more answer keeps the terminal there
     let (out, open) = run(&server, flags, false, &["", "", "", "unused"]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
-    assert!(out.contains("On your router, in the DHCP settings of the home network (often under LAN or Network), set the DNS server to\n    192.168.1.10\nand no second one."), "{out}");
+    // where the router's page is, then what to set there, with the value written out
+    assert!(out.contains("On your router's page: open http://"), "{out}");
+    assert!(out.contains("There, in the DHCP settings of the home network (often under LAN or Network), set the DNS server to\n    192.168.1.10\nand no second one, and save."), "{out}");
     assert!(out.contains("It works: 192.168.1.23 asks AdGuard Home.\n"), "{out}");
     assert_eq!(house::kept(&db(&server)).devices.as_deref(), Some("router"));
     assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);
@@ -405,7 +407,7 @@ fn adguard_hands_out_addresses_only_when_no_other_dhcp_server_answers() {
     fake::network(&server.fixture, "eth0", "192.168.1.10/24", &[]);
     fake.state().other_dhcp = json!({ "found": "yes" });
     let (out, open) = run(&server, flags.clone(), true, &[]);
-    assert!(out.contains("Another DHCP server answers on eth0, so AdGuard Home's was not switched on. Switch DHCP off on the router first.\n"), "{out}");
+    assert!(out.contains("Another DHCP server answers on eth0, so AdGuard Home's was not switched on. Switch DHCP off first, on your router's page: open "), "{out}");
     assert_eq!(
         open,
         [

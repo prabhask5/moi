@@ -70,7 +70,7 @@ const APPS: [App; 4] = [
         name: "AdGuard Home",
         dir: crate::house::DIR,
         ours: crate::init::adguard::installed,
-        means: "the devices at home that ask it for names, or for addresses, ask nobody once it is gone: give the router its DNS (and DHCP) back first",
+        means: "the devices at home that ask it for names, or for addresses, ask nobody once it is gone: give the router its DNS (and DHCP) back first, on its page (the address in a browser at home, often on a sticker on the router): DNS server automatic, and its DHCP on if AdGuard Home handed out the addresses",
     },
     App {
         name: "Homepage",

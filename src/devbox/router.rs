@@ -169,12 +169,15 @@ pub fn keep_open(host: &Arc<dyn Host>, db: &Db, now: i64) -> Result<Option<Strin
             Ok(format!("the router forwards port {EXTERNAL} to devbox (a mapping that is not moi's)"))
         }
         Standing::Theirs(mapping) => Err(format!(
-            "port {EXTERNAL} on the router now leads to {}, which moi did not make and does not change: devbox's SSH is not reached from outside. Remove that forwarding on the router; moi opens the port again by itself",
-            theirs(mapping)
+            "port {EXTERNAL} on the router now leads to {}, which moi did not make and does not change: devbox's SSH is not reached from outside. Remove that forwarding {}; moi opens the port again by itself",
+            theirs(mapping),
+            crate::lan::router_page(host.as_ref())
         )),
         Standing::NoUpnp => Err(format!(
-            "the router no longer offers UPnP, so moi cannot keep port {EXTERNAL} open: forward TCP port {EXTERNAL} to {}:{} on the router yourself, then `moi devbox up --no-router-port`",
-            made.client, made.port
+            "the router no longer offers UPnP, so moi cannot keep port {EXTERNAL} open: forward TCP port {EXTERNAL} to {}:{} yourself, {}, then on this server: sudo moi devbox up --no-router-port",
+            made.client,
+            made.port,
+            crate::lan::router_page(host.as_ref())
         )),
         Standing::Unknown(why) => Err(why.clone()),
     };
