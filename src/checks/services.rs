@@ -243,7 +243,7 @@ impl Services {
         let (public_urls, paused) = match &edge.public_urls {
             PublicUrls::List(urls) => (urls.clone(), None),
             PublicUrls::Traefik => {
-                let derived = crate::traefik::derive(&cx.host, &cx.docker, edge);
+                let derived = crate::traefik::derive(&cx.host, &cx.docker, edge, &cx.config.routes.ending);
                 lan.extend(
                     derived.lan.into_iter().filter(|(h, _)| !edge.lan_hosts.iter().any(|l| l.eq_ignore_ascii_case(h))),
                 );

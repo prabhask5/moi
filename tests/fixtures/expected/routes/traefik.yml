@@ -1,0 +1,486 @@
+# moi's routes, written by moi from the records below. Change them with moi: this file is rewritten whole.
+# moi route {"route":{"host":"adguard.home","to":{"host":{"port":80}},"scheme":"http","paths":"all","key":"lan:adguard"},"at":"172.19.0.1"}
+# moi route {"route":{"host":"bazarr.home","to":{"container":{"name":"bazarr","port":6767}},"scheme":"http","paths":"all","key":"lan:bazarr"},"at":"bazarr"}
+# moi route {"route":{"host":"bookorbit.home","to":{"container":{"name":"bookorbit","port":3000}},"scheme":"http","paths":"all","key":"lan:bookorbit"},"at":"bookorbit"}
+# moi route {"route":{"host":"books.example.com","to":{"container":{"name":"bookorbit","port":3000}},"scheme":"https","paths":"all","key":"public:books.example.com"},"at":"bookorbit"}
+# moi route {"route":{"host":"code.example.com","to":{"host":{"port":8080}},"scheme":"https","paths":"all","key":"public:code.example.com"},"at":"172.19.0.1"}
+# moi route {"route":{"host":"database.example.com","to":{"container":{"name":"supabase-envoy","port":8000}},"scheme":"https","paths":{"refuse":["/pg/"]},"key":"public:database.example.com"},"at":"supabase-envoy"}
+# moi route {"route":{"host":"deploy.example.com","to":{"host":{"port":3000}},"scheme":"https","paths":"all","key":"public:deploy.example.com"},"at":"172.19.0.1"}
+# moi route {"route":{"host":"dozzle.home","to":{"container":{"name":"dozzle","port":8080}},"scheme":"http","paths":"all","key":"lan:dozzle"},"at":"dozzle"}
+# moi route {"route":{"host":"homepage.home","to":{"container":{"name":"homepage","port":3000}},"scheme":"http","paths":"all","key":"lan:homepage"},"at":"homepage"}
+# moi route {"route":{"host":"host-logs.home","to":{"container":{"name":"host-logs","port":8080}},"scheme":"http","paths":"all","key":"lan:host-logs"},"at":"host-logs"}
+# moi route {"route":{"host":"logs.example.com","to":{"container":{"name":"dozzle","port":8080}},"scheme":"https","paths":"all","key":"public:logs.example.com"},"at":"dozzle"}
+# moi route {"route":{"host":"media-requests.example.com","to":{"container":{"name":"seerr","port":5055}},"scheme":"https","paths":"all","key":"public:media-requests.example.com"},"at":"seerr"}
+# moi route {"route":{"host":"media.example.com","to":{"container":{"name":"jellyfin","port":8096}},"scheme":"https","paths":"all","key":"public:media.example.com"},"at":"jellyfin","over":true}
+# moi route {"route":{"host":"metrics.example.com","to":{"container":{"name":"glances","port":61208}},"scheme":"https","paths":"all","key":"public:metrics.example.com"},"at":"glances"}
+# moi route {"route":{"host":"notes.example.com","to":{"container":{"name":"outline","port":3000}},"scheme":"https","paths":"all","key":"public:notes.example.com"},"at":"outline","over":true}
+# moi route {"route":{"host":"outline.home","to":{"container":{"name":"outline","port":3000}},"scheme":"http","paths":"all","key":"lan:outline"},"at":"outline"}
+# moi route {"route":{"host":"portainer.home","to":{"container":{"name":"portainer","port":9000}},"scheme":"http","paths":"all","key":"lan:portainer"},"at":"portainer"}
+# moi route {"route":{"host":"prowlarr.home","to":{"container":{"name":"prowlarr","port":9696}},"scheme":"http","paths":"all","key":"lan:prowlarr"},"at":"prowlarr"}
+# moi route {"route":{"host":"radarr.home","to":{"container":{"name":"radarr","port":7878}},"scheme":"http","paths":"all","key":"lan:radarr"},"at":"radarr"}
+# moi route {"route":{"host":"seerr.home","to":{"container":{"name":"seerr","port":5055}},"scheme":"http","paths":"all","key":"lan:seerr"},"at":"seerr"}
+# moi route {"route":{"host":"sonarr.home","to":{"container":{"name":"sonarr","port":8989}},"scheme":"http","paths":"all","key":"lan:sonarr"},"at":"sonarr"}
+# moi route {"route":{"host":"status.example.com","to":{"container":{"name":"uptime-kuma","port":3001}},"scheme":"https","paths":{"only":["/status/","/assets/","/api/status-page/","/upload/","/icon.svg"]},"key":"public:status.example.com"},"at":"uptime-kuma"}
+# moi route {"route":{"host":"supabase.home","to":{"container":{"name":"supabase-envoy","port":8000}},"scheme":"http","paths":"all","key":"lan:supabase-envoy"},"at":"supabase-envoy"}
+http:
+  middlewares:
+    moi_probe:
+      ipAllowList:
+        rejectStatusCode: '418'
+        sourceRange:
+          - '255.255.255.255/32'
+    moi_refuse:
+      ipAllowList:
+        sourceRange:
+          - '255.255.255.255/32'
+  routers:
+    moi_adguard_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`adguard.home`)'
+      service: 'moi_adguard_home'
+    moi_adguard_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`adguard.home`) && Path(`/.well-known/moi-902e1a9fcfc52245`)'
+      service: 'moi_adguard_home'
+    moi_bazarr_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`bazarr.home`)'
+      service: 'moi_bazarr_home'
+    moi_bazarr_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`bazarr.home`) && Path(`/.well-known/moi-f15b3075f0613678`)'
+      service: 'moi_bazarr_home'
+    moi_bookorbit_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`bookorbit.home`)'
+      service: 'moi_bookorbit_home'
+    moi_bookorbit_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`bookorbit.home`) && Path(`/.well-known/moi-ee174e63bc4fc693`)'
+      service: 'moi_bookorbit_home'
+    moi_books_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`books.example.com`)'
+      service: 'moi_books_example_com'
+      tls: {}
+    moi_books_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`books.example.com`) && Path(`/.well-known/moi-3d62e4955251e4f3`)'
+      service: 'moi_books_example_com'
+      tls: {}
+    moi_code_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`code.example.com`)'
+      service: 'moi_code_example_com'
+      tls: {}
+    moi_code_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`code.example.com`) && Path(`/.well-known/moi-1b2a7f7a859b83fa`)'
+      service: 'moi_code_example_com'
+      tls: {}
+    moi_database_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`database.example.com`)'
+      service: 'moi_database_example_com'
+      tls: {}
+    moi_database_example_com__https_odd:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_refuse'
+      priority: '200000'
+      rule: 'Host(`database.example.com`) && PathRegexp(`(?i)(%2f|%5c|%3b|%00|\x00|\\|;)`)'
+      service: 'moi_database_example_com'
+      tls: {}
+    moi_database_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`database.example.com`) && Path(`/.well-known/moi-989b454f006f4630`)'
+      service: 'moi_database_example_com'
+      tls: {}
+    moi_database_example_com__https_refused:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_refuse'
+      priority: '100000'
+      rule: 'Host(`database.example.com`) && PathRegexp(`(?i)^/+(pg)(/|$)`)'
+      service: 'moi_database_example_com'
+      tls: {}
+    moi_deploy_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`deploy.example.com`)'
+      service: 'moi_deploy_example_com'
+      tls: {}
+    moi_deploy_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`deploy.example.com`) && Path(`/.well-known/moi-4ce23017b849c259`)'
+      service: 'moi_deploy_example_com'
+      tls: {}
+    moi_dozzle_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`dozzle.home`)'
+      service: 'moi_dozzle_home'
+    moi_dozzle_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`dozzle.home`) && Path(`/.well-known/moi-f2c96f13d48e7d6d`)'
+      service: 'moi_dozzle_home'
+    moi_homepage_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`homepage.home`)'
+      service: 'moi_homepage_home'
+    moi_homepage_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`homepage.home`) && Path(`/.well-known/moi-8df6e1fb88e26b94`)'
+      service: 'moi_homepage_home'
+    moi_host-logs_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`host-logs.home`)'
+      service: 'moi_host-logs_home'
+    moi_host-logs_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`host-logs.home`) && Path(`/.well-known/moi-4387825f237bfb4d`)'
+      service: 'moi_host-logs_home'
+    moi_logs_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`logs.example.com`)'
+      service: 'moi_logs_example_com'
+      tls: {}
+    moi_logs_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`logs.example.com`) && Path(`/.well-known/moi-6ac67f83cfed7055`)'
+      service: 'moi_logs_example_com'
+      tls: {}
+    moi_media-requests_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`media-requests.example.com`)'
+      service: 'moi_media-requests_example_com'
+      tls: {}
+    moi_media-requests_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`media-requests.example.com`) && Path(`/.well-known/moi-3ec6c856f6915ef5`)'
+      service: 'moi_media-requests_example_com'
+      tls: {}
+    moi_media_example_com__https:
+      entryPoints:
+        - 'websecure'
+      priority: '50000'
+      rule: 'Host(`media.example.com`)'
+      service: 'moi_media_example_com'
+      tls: {}
+    moi_media_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`media.example.com`) && Path(`/.well-known/moi-163d3544ce236da4`)'
+      service: 'moi_media_example_com'
+      tls: {}
+    moi_metrics_example_com__https:
+      entryPoints:
+        - 'websecure'
+      rule: 'Host(`metrics.example.com`)'
+      service: 'moi_metrics_example_com'
+      tls: {}
+    moi_metrics_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`metrics.example.com`) && Path(`/.well-known/moi-3a61e00cdf0bafcf`)'
+      service: 'moi_metrics_example_com'
+      tls: {}
+    moi_notes_example_com__https:
+      entryPoints:
+        - 'websecure'
+      priority: '50000'
+      rule: 'Host(`notes.example.com`)'
+      service: 'moi_notes_example_com'
+      tls: {}
+    moi_notes_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`notes.example.com`) && Path(`/.well-known/moi-7215f543d33cfc66`)'
+      service: 'moi_notes_example_com'
+      tls: {}
+    moi_outline_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`outline.home`)'
+      service: 'moi_outline_home'
+    moi_outline_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`outline.home`) && Path(`/.well-known/moi-3440b4c4ae7ae334`)'
+      service: 'moi_outline_home'
+    moi_portainer_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`portainer.home`)'
+      service: 'moi_portainer_home'
+    moi_portainer_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`portainer.home`) && Path(`/.well-known/moi-098efd123cf07b57`)'
+      service: 'moi_portainer_home'
+    moi_prowlarr_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`prowlarr.home`)'
+      service: 'moi_prowlarr_home'
+    moi_prowlarr_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`prowlarr.home`) && Path(`/.well-known/moi-02b9b6e26c4dc668`)'
+      service: 'moi_prowlarr_home'
+    moi_radarr_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`radarr.home`)'
+      service: 'moi_radarr_home'
+    moi_radarr_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`radarr.home`) && Path(`/.well-known/moi-27e239299131100e`)'
+      service: 'moi_radarr_home'
+    moi_seerr_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`seerr.home`)'
+      service: 'moi_seerr_home'
+    moi_seerr_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`seerr.home`) && Path(`/.well-known/moi-6c84b741ed10d5ce`)'
+      service: 'moi_seerr_home'
+    moi_sonarr_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`sonarr.home`)'
+      service: 'moi_sonarr_home'
+    moi_sonarr_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`sonarr.home`) && Path(`/.well-known/moi-c3fa38c5916190c4`)'
+      service: 'moi_sonarr_home'
+    moi_status_example_com__https:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_refuse'
+      rule: 'Host(`status.example.com`)'
+      service: 'moi_status_example_com'
+      tls: {}
+    moi_status_example_com__https_odd:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_refuse'
+      priority: '200000'
+      rule: 'Host(`status.example.com`) && PathRegexp(`(?i)(%2f|%5c|%3b|%00|\x00|\\|;)`)'
+      service: 'moi_status_example_com'
+      tls: {}
+    moi_status_example_com__https_only:
+      entryPoints:
+        - 'websecure'
+      priority: '100000'
+      rule: 'Host(`status.example.com`) && PathRegexp(`^/+(status|assets|api/status-page|upload|icon\.svg)(/|$)`)'
+      service: 'moi_status_example_com'
+      tls: {}
+    moi_status_example_com__https_probe:
+      entryPoints:
+        - 'websecure'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`status.example.com`) && Path(`/.well-known/moi-d24d33fcf0a0241a`)'
+      service: 'moi_status_example_com'
+      tls: {}
+    moi_supabase_home__http:
+      entryPoints:
+        - 'web'
+      rule: 'Host(`supabase.home`)'
+      service: 'moi_supabase_home'
+    moi_supabase_home__http_probe:
+      entryPoints:
+        - 'web'
+      middlewares:
+        - 'moi_probe'
+      priority: '300000'
+      rule: 'Host(`supabase.home`) && Path(`/.well-known/moi-50198a3afc992b5a`)'
+      service: 'moi_supabase_home'
+  services:
+    moi_adguard_home:
+      loadBalancer:
+        servers:
+          - url: 'http://172.19.0.1:80'
+    moi_bazarr_home:
+      loadBalancer:
+        servers:
+          - url: 'http://bazarr:6767'
+    moi_bookorbit_home:
+      loadBalancer:
+        servers:
+          - url: 'http://bookorbit:3000'
+    moi_books_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://bookorbit:3000'
+    moi_code_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://172.19.0.1:8080'
+    moi_database_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://supabase-envoy:8000'
+    moi_deploy_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://172.19.0.1:3000'
+    moi_dozzle_home:
+      loadBalancer:
+        servers:
+          - url: 'http://dozzle:8080'
+    moi_homepage_home:
+      loadBalancer:
+        servers:
+          - url: 'http://homepage:3000'
+    moi_host-logs_home:
+      loadBalancer:
+        servers:
+          - url: 'http://host-logs:8080'
+    moi_logs_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://dozzle:8080'
+    moi_media-requests_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://seerr:5055'
+    moi_media_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://jellyfin:8096'
+    moi_metrics_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://glances:61208'
+    moi_notes_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://outline:3000'
+    moi_outline_home:
+      loadBalancer:
+        servers:
+          - url: 'http://outline:3000'
+    moi_portainer_home:
+      loadBalancer:
+        servers:
+          - url: 'http://portainer:9000'
+    moi_prowlarr_home:
+      loadBalancer:
+        servers:
+          - url: 'http://prowlarr:9696'
+    moi_radarr_home:
+      loadBalancer:
+        servers:
+          - url: 'http://radarr:7878'
+    moi_seerr_home:
+      loadBalancer:
+        servers:
+          - url: 'http://seerr:5055'
+    moi_sonarr_home:
+      loadBalancer:
+        servers:
+          - url: 'http://sonarr:8989'
+    moi_status_example_com:
+      loadBalancer:
+        servers:
+          - url: 'http://uptime-kuma:3001'
+    moi_supabase_home:
+      loadBalancer:
+        servers:
+          - url: 'http://supabase-envoy:8000'

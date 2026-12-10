@@ -372,6 +372,27 @@ impl Docker {
         self.send("POST", &path, Some(&json!({ "Container": container })), false).map(|_| ())
     }
 
+    /// The network on which one container reaches another by its name: one both are on that has
+    /// Docker's name service, the first by name. That is a bridge network somebody made, or an
+    /// overlay network; not the default `bridge` (containers on it see each other by address only)
+    /// and not `docker_gwbridge`. Both arguments are containers as [`Docker::container`] gives them.
+    pub fn shared_network(&self, one: &Value, other: &Value) -> Result<Option<String>> {
+        let networks = self.networks()?;
+        let with_names = |name: &str| {
+            !matches!(name, "bridge" | "docker_gwbridge")
+                && networks
+                    .iter()
+                    .any(|n| n["Name"] == name && matches!(n["Driver"].as_str(), Some("bridge" | "overlay")))
+        };
+        let on = |container: &Value| -> Vec<String> {
+            container["NetworkSettings"]["Networks"].as_object().into_iter().flatten().map(|(n, _)| n.clone()).collect()
+        };
+        let theirs = on(other);
+        let mut shared: Vec<String> = on(one).into_iter().filter(|n| theirs.contains(n) && with_names(n)).collect();
+        shared.sort();
+        Ok(shared.into_iter().next())
+    }
+
     pub fn nodes(&self) -> Result<Vec<Value>> {
         self.list("/nodes")
     }

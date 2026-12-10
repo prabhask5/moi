@@ -25,6 +25,10 @@ const LOCK: &str = "/run/moi-cloudflare.lock";
 /// The policy's and the applications' session: one month.
 pub const SESSION: &str = "720h";
 pub const ONLY_ME: &str = "Only me (moi)";
+/// The reusable policy that lets everybody through to a path other programs need (a Bypass).
+pub const PUBLIC_API: &str = "Public API (moi)";
+/// How many addresses one bypass application holds; more paths than that get a second application.
+pub const DESTINATIONS: usize = 5;
 /// What a tunnel answers for a name it has no rule for.
 const CATCH_ALL: &str = "http_status:404";
 
@@ -43,6 +47,44 @@ pub struct Route {
     /// The application's type: `ssh` (a terminal in the browser) or `self_hosted`.
     #[serde(default)]
     pub app_kind: String,
+    /// It has no rule of its own in the tunnel: its domain's two rules lead to the proxy
+    /// ([`Pieces::domains`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub through_proxy: bool,
+    /// The applications that let everybody through to some of its paths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open: Vec<Open>,
+}
+
+/// An Access application of moi's that bypasses the sign-in for paths of a name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Open {
+    /// `<App> Healthcheck (moi)`, `<App> API (moi)`.
+    pub name: String,
+    /// `host/path`, each.
+    pub addresses: Vec<String>,
+    pub id: Option<String>,
+}
+
+/// A domain whose names the tunnel hands to the reverse proxy.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Domain {
+    pub name: String,
+    /// The proxy's HTTPS port as the connector reaches it (`https://127.0.0.1:443`).
+    pub service: String,
+}
+
+/// The record `*.<domain>` of a public domain, which `moi init` makes: the way to every name the
+/// proxy answers for that has no record of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wildcard {
+    pub domain: String,
+    pub zone: String,
+    /// moi's record.
+    pub record: Option<String>,
+    /// A wildcard record somebody else made stands there, and the owner did not have it replaced.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub theirs: bool,
 }
 
 /// What `moi.db` remembers of the pieces: ids, never a secret.
@@ -56,6 +98,12 @@ pub struct Pieces {
     /// The one-time PIN, when moi switched it on.
     pub otp: Option<String>,
     pub routes: Vec<Route>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_api: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub domains: Vec<Domain>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wildcards: Vec<Wildcard>,
 }
 
 impl Pieces {
@@ -73,6 +121,21 @@ impl Pieces {
 
     pub fn route(&self, hostname: &str) -> Option<&Route> {
         self.routes.iter().find(|r| r.hostname == hostname)
+    }
+
+    /// Whether something of moi's still goes through the two rules of `domain`: a public name in
+    /// it, or its wildcard record.
+    pub fn uses_domain(&self, domain: &str) -> bool {
+        self.wildcards.iter().any(|w| w.domain == domain && !w.theirs)
+            || self
+                .routes
+                .iter()
+                .any(|r| r.through_proxy && (r.hostname == domain || r.hostname.ends_with(&format!(".{domain}"))))
+    }
+
+    /// Whether the tunnel has a use: a name, or a wildcard record that leads to it.
+    pub fn uses_tunnel(&self) -> bool {
+        !self.routes.is_empty() || self.wildcards.iter().any(|w| !w.theirs)
     }
 
     /// The route of a name, added when it is new.
@@ -115,7 +178,7 @@ pub fn tunnel_target(id: &str) -> String {
     format!("{id}.cfargotunnel.com")
 }
 
-fn record_comment(server: &str) -> String {
+pub fn record_comment(server: &str) -> String {
     format!("moi: to the tunnel {}", tunnel_name(server))
 }
 
@@ -218,6 +281,26 @@ impl Account<'_> {
         act: bool,
     ) -> Result<bool, String> {
         self.change_rules(host, tunnel, act, &|rules| with_rule(rules, hostname, service))
+    }
+
+    /// The two rules of a domain whose names go to the reverse proxy: the domain itself and every
+    /// name below it, to the proxy's HTTPS port, with the visitor's name in the handshake
+    /// ([`proxy_origin`]). Whether one had to be put or changed.
+    pub fn put_domain(&self, host: &dyn Host, tunnel: &str, domain: &Domain, act: bool) -> Result<bool, String> {
+        self.change_rules(host, tunnel, act, &|rules| {
+            let (rules, one) = with_origin(rules, &domain.name, &domain.service, &proxy_origin());
+            let (rules, two) = with_origin(&rules, &format!("*.{}", domain.name), &domain.service, &proxy_origin());
+            (rules, one || two)
+        })
+    }
+
+    /// A domain's two rules out of the tunnel. Whether one was there.
+    pub fn remove_domain(&self, host: &dyn Host, tunnel: &str, domain: &str, act: bool) -> Result<bool, String> {
+        self.change_rules(host, tunnel, act, &|rules| {
+            let (rules, one) = without_rule(rules, domain);
+            let (rules, two) = without_rule(&rules, &format!("*.{domain}"));
+            (rules, one || two)
+        })
     }
 
     /// The rule of `hostname` out of the tunnel. Whether it was there.
@@ -327,6 +410,101 @@ impl Account<'_> {
         Ok(Was::Wrong("it lets in someone else, or for another time".to_string()))
     }
 
+    /// The reusable policy "Public API": everybody, without a sign-in. Only bypass applications
+    /// for single paths carry it.
+    pub fn ensure_public_api(&self, pieces: &mut Pieces, act: bool) -> Result<Was, String> {
+        let want = json!({ "name": PUBLIC_API, "decision": "bypass", "include": [{ "everyone": {} }] });
+        let policies = self.access("policies")?;
+        let mine = policies
+            .iter()
+            .find(|p| Some(text(&p["id"])) == pieces.public_api.as_deref() || text(&p["name"]) == PUBLIC_API);
+        let Some(mine) = mine else {
+            pieces.public_api = None;
+            if act {
+                let made = self
+                    .api
+                    .create_access(self.id, "policies", &want)
+                    .map_err(|e| format!("cannot create the policy \"{PUBLIC_API}\": {e}"))?;
+                pieces.public_api = Some(text(&made["id"]).to_string());
+            }
+            return Ok(Was::Missing);
+        };
+        let id = text(&mine["id"]).to_string();
+        pieces.public_api = Some(id.clone());
+        if ["name", "decision", "include"].iter().all(|k| mine[*k] == want[*k]) {
+            return Ok(Was::Right);
+        }
+        if act {
+            self.api
+                .put_access(self.id, "policies", &id, &want)
+                .map_err(|e| format!("cannot change the policy \"{PUBLIC_API}\": {e}"))?;
+        }
+        Ok(Was::Wrong("it is no bypass for everybody".to_string()))
+    }
+
+    /// An application that lets everybody through to some paths of a name (`host/path` each), with
+    /// the policy "Public API". It is moi's by its id, or by its name and first address.
+    pub fn ensure_open(&self, open: &mut Open, policy: &str, act: bool) -> Result<Was, String> {
+        let name = open.name.clone();
+        let first = open.addresses.first().cloned().unwrap_or_default();
+        let destinations: Vec<Value> = open.addresses.iter().map(|a| json!({ "type": "public", "uri": a })).collect();
+        let want = json!({
+            "name": name,
+            "domain": first,
+            "destinations": destinations,
+            "type": "self_hosted",
+            "session_duration": SESSION,
+            "app_launcher_visible": false,
+            "policies": [{ "id": policy, "precedence": 1 }],
+        });
+        let apps = self.access("apps")?;
+        let mine = apps.iter().find(|a| {
+            Some(text(&a["id"])) == open.id.as_deref() || (text(&a["name"]) == name && text(&a["domain"]) == first)
+        });
+        let Some(mine) = mine else {
+            open.id = None;
+            if act {
+                let made = self
+                    .api
+                    .create_access(self.id, "apps", &want)
+                    .map_err(|e| format!("cannot create the Access application \"{name}\": {e}"))?;
+                open.id = Some(text(&made["id"]).to_string());
+            }
+            return Ok(Was::Missing);
+        };
+        let id = text(&mine["id"]).to_string();
+        open.id = Some(id.clone());
+        let policies: Vec<&str> = mine["policies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| p["id"].as_str().or(p.as_str()).unwrap_or_default())
+            .collect();
+        let mut have = app_addresses(mine);
+        let mut wanted = open.addresses.clone();
+        have.sort();
+        wanted.sort();
+        let mut wrong = Vec::new();
+        if mine["name"] != want["name"] || mine["type"] != want["type"] {
+            wrong.push("name or type");
+        }
+        if have != wanted {
+            wrong.push("paths");
+        }
+        if !policy.is_empty() && policies != [policy] {
+            wrong.push("policies");
+        }
+        if wrong.is_empty() {
+            return Ok(Was::Right);
+        }
+        if act {
+            self.api
+                .put_access(self.id, "apps", &id, &want)
+                .map_err(|e| format!("cannot change the Access application \"{name}\": {e}"))?;
+        }
+        Ok(Was::Wrong(wrong.join(", ")))
+    }
+
     /// The account's one-time PIN, the sign-in that needs nothing but the address: its id. Switched
     /// on when the account has none, and remembered as moi's.
     pub fn ensure_otp(&self, pieces: &mut Pieces, act: bool) -> Result<(String, Was), String> {
@@ -431,8 +609,14 @@ impl Account<'_> {
             }
         }
         for app in self.access("apps")? {
+            let open = |o: &Open| {
+                Some(text(&app["id"])) == o.id.as_deref()
+                    || (text(&app["name"]) == o.name
+                        && Some(text(&app["domain"])) == o.addresses.first().map(String::as_str))
+            };
             let mine = Some(text(&app["id"])) == route.and_then(|r| r.app.as_deref())
-                || (text(&app["name"]) == app_name(hostname) && text(&app["domain"]) == hostname);
+                || (text(&app["name"]) == app_name(hostname) && text(&app["domain"]) == hostname)
+                || route.is_some_and(|r| r.open.iter().any(open));
             if !mine && app_hosts(&app).iter().any(|h| h == hostname) {
                 found.push(Foreign::App(app));
             }
@@ -505,6 +689,43 @@ fn app_hosts(app: &Value) -> Vec<String> {
         }
     }
     names
+}
+
+/// Every address (`host/path`) an Access application covers, as written.
+pub fn app_addresses(app: &Value) -> Vec<String> {
+    let destinations = app["destinations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| d["type"].as_str().is_none_or(|t| t == "public"))
+        .map(|d| &d["uri"]);
+    let listed = destinations.chain(app["self_hosted_domains"].as_array().into_iter().flatten());
+    let mut found: Vec<String> = Vec::new();
+    for address in listed.chain([&app["domain"]]).map(|v| text(v).trim()) {
+        if !address.is_empty() && !found.iter().any(|f| f == address) {
+            found.push(address.to_string());
+        }
+    }
+    found
+}
+
+/// How the connector speaks to the reverse proxy: the visitor's name in the TLS handshake, as the
+/// proxy's routers and certificates are chosen by it, and no check of the certificate, which for a
+/// name behind the tunnel the proxy may never have been issued (ARCHITECTURE.md § Routes, The tunnel).
+pub fn proxy_origin() -> Value {
+    json!({ "matchSNItoHost": true, "noTLSVerify": true })
+}
+
+/// [`with_rule`], and the rule's `originRequest` is exactly `origin`.
+pub fn with_origin(rules: &[Value], hostname: &str, service: &str, origin: &Value) -> (Vec<Value>, bool) {
+    let (mut out, mut changed) = with_rule(rules, hostname, service);
+    if let Some(rule) = out.iter_mut().find(|r| text(&r["hostname"]) == hostname)
+        && rule["originRequest"] != *origin
+    {
+        rule["originRequest"] = origin.clone();
+        changed = true;
+    }
+    (out, changed)
 }
 
 /// An application as it is sent back to Cloudflare: what Cloudflare fills in itself left out, the
