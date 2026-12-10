@@ -13,6 +13,9 @@ run = ["scripts/check-tests-location.sh", "scripts/check-hygiene.sh", "cargo fmt
 name = "static"
 retry = 0
 tools = ["cargo-deny@0.22.1"]
+# Names and addresses that must not be in the repository (scripts/check-hygiene.sh). A run without
+# the secret (a pull request from a fork) is checked for everything else.
+secrets = ["PERSONAL_DENYLIST"]
 run = [
   "scripts/check-tests-location.sh",
   "scripts/check-secrets.sh",

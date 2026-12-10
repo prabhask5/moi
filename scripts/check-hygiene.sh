@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Repo hygiene: no implementation leftovers, no scaffolding. Runs in CI on every PR.
 # No TODO/FIXME is allowed: what is left to do is an issue, not a comment.
+# With PERSONAL_DENYLIST (a CI secret) it also looks for names of a real person or server: scripts/check-personal.py.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
@@ -40,6 +41,9 @@ for file in src/*.rs src/*/*.rs; do
   # a module that is only its header comment is a stub
   grep -qvE '^[[:space:]]*(//.*)?$' "$file" || problem "empty module: $file"
 done
+
+# 7. nothing of a real person's or server's: tests, examples and comments use invented names (ARCHITECTURE.md § Testing)
+python3 scripts/check-personal.py || fail=1
 
 ((fail)) && exit 1
 echo "ok"
