@@ -9,7 +9,7 @@
 # binary, the repository and the same Cloudflare account: `moi restore` rebuilds it
 # (tests/e2e/whole-rebuild.sh), it is rebooted, verified, and then `moi uninstall` is run with every
 # question answered "remove", which must leave nothing of moi's and change nothing else
-# (tests/e2e/whole-after.sh). What this run cannot reach is in ARCHITECTURE.md § The whole, proven.
+# (tests/e2e/whole-after.sh). What this run cannot reach is in ARCHITECTURE.md § The whole.
 #
 # Made for a CI runner: it installs Incus and creates and deletes VMs named moi-e2e-whole-*.
 set -euxo pipefail

@@ -1034,7 +1034,7 @@ fn login(run: &mut Run<'_>) {
     }
 }
 
-/// What only the owner can do, at the router, for this machine (ARCHITECTURE.md § The whole, proven
+/// What only the owner can do, at the router, for this machine (ARCHITECTURE.md § The whole
 /// (Restore)): said again at every rebuild, because the router still knows the old server's address.
 fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
     let Some(address) = crate::lan::look(run.host.as_ref()).map(|lan| lan.address) else { return };

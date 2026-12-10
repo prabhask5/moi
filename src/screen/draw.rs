@@ -14,7 +14,7 @@ const TWO_COLUMNS: usize = 72;
 /// The label column of the vitals and of what happened.
 const LABEL: usize = 11;
 /// About one terminal's height: a screen longer than this at two columns folds the healthy services of
-/// lesser weight into one line (ARCHITECTURE.md § The whole, proven).
+/// lesser weight into one line (ARCHITECTURE.md § The whole).
 const LONGEST: usize = 35;
 /// The services that are never folded, healthy or not: the house depends on `dns`, and the others are
 /// what the server is for.

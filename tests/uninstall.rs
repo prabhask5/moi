@@ -1,5 +1,5 @@
 //! `moi uninstall` beyond moi itself: one question for each thing moi made, Enter keeps, and nothing
-//! moi did not make is touched (ARCHITECTURE.md § The whole, proven (Uninstall)).
+//! moi did not make is touched (ARCHITECTURE.md § The whole (Uninstall)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;

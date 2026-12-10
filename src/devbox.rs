@@ -51,7 +51,7 @@ pub fn host_config(host: &dyn Host, config: &Config) -> Option<toml::Table> {
 
 /// Whether devbox's VM is awake, from the gateway's answer kept in `moi.db` ([`health_kept`]): `None`
 /// without devbox, `Some(None)` when the gateway does not say. The screen reads this, so it asks
-/// neither Incus nor the gateway a second time (ARCHITECTURE.md § The whole, proven).
+/// neither Incus nor the gateway a second time (ARCHITECTURE.md § The whole).
 pub fn awake(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<Option<bool>> {
     host_config(host.as_ref(), config)?;
     let health = health_kept(host, config, db);

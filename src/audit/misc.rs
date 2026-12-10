@@ -245,7 +245,7 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::
     s.or_nothing("nothing found")
 }
 
-/// What moi made on this server (ARCHITECTURE.md § The whole, proven (Verify and audit)): for each
+/// What moi made on this server (ARCHITECTURE.md § The whole (Verify and audit)): for each
 /// piece that is here, whether a rebuild has it back, and what a reboot or the router loses. Nothing
 /// made is no section.
 pub(super) fn pieces(

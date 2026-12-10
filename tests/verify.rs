@@ -430,6 +430,18 @@ fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
             service("dns", cestmoi::screen::State::Good, "AdGuard Home answers"),
             service("tunnel", cestmoi::screen::State::Bad, "the connector is not connected"),
         ],
+        problems: vec![
+            cestmoi::screen::Problem {
+                what: "Cloudflare: record CNAME notes.example.com: gone".into(),
+                since: None,
+                command: "moi cloudflare status".into(),
+            },
+            cestmoi::screen::Problem {
+                what: "services: notes (exited)".into(),
+                since: None,
+                command: "moi check services".into(),
+            },
+        ],
         ..Default::default()
     };
     s.host.create_dir_all(Path::new("/run/moi"), 0o755).unwrap();
@@ -439,4 +451,6 @@ fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("✗ tunnel: the connector is not connected\n"), "{out}");
     assert!(!out.contains("dns: AdGuard Home answers"), "a piece that works is counted, not listed: {out}");
+    assert!(out.contains("✗ Cloudflare: record CNAME notes.example.com: gone\n"), "{out}");
+    assert!(!out.contains("services: notes (exited)"), "a check's problem is its own line: {out}");
 }

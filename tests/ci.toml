@@ -114,7 +114,7 @@ run = [
 
 # The whole of moi on a fresh server: `moi init` with every group yes against fakes of the services
 # outside, every piece looked at, a backup, the rebuild on a second machine, the reboot, `moi verify`,
-# and `moi uninstall` with every question answered "remove". ARCHITECTURE.md § The whole, proven.
+# and `moi uninstall` with every question answered "remove". ARCHITECTURE.md § The whole.
 [[stage]]
 name = "whole-e2e"
 on = ["nightly"]

@@ -1,6 +1,6 @@
 //! `moi uninstall`, beyond moi itself: one question for each thing moi made outside itself, asked
-//! after the service is gone so that the daemon makes nothing again meanwhile (ARCHITECTURE.md § The
-//! whole, proven (Uninstall)). Enter keeps; without a terminal everything is kept and said. What moi did
+//! after the service is gone so that the daemon makes nothing again meanwhile
+//! (ARCHITECTURE.md § The whole (Uninstall)). Enter keeps; without a terminal everything is kept and said. What moi did
 //! not make is never touched: every piece is found by its record in `moi.db` or its mark, as the
 //! command that made it finds it.
 
