@@ -661,6 +661,7 @@ const SMALL: &str = "- Apps:\n    - Wiki:\n        href: http://wiki.example.com
 
 #[test]
 fn in_a_mounted_directory_the_file_is_replaced_whole_and_a_mounted_file_stays_the_same_file() {
+    use std::io::{Read, Seek, SeekFrom};
     let root = common::scratch("homepage-write");
     std::fs::create_dir_all(root.join("dir")).unwrap();
     for file in ["dir/services.yaml", "single.yaml"] {
@@ -668,30 +669,49 @@ fn in_a_mounted_directory_the_file_is_replaced_whole_and_a_mounted_file_stays_th
         std::fs::set_permissions(root.join(file), std::os::unix::fs::PermissionsExt::from_mode(0o640)).unwrap();
     }
     let host = RealHost::with_root(&root);
-    let inode = |file: &str| host.metadata(Path::new(file)).unwrap().inode;
-    let (dir_before, single_before) = (inode("/dir/services.yaml"), inode("/single.yaml"));
+    // What a container that was given the file holds: the file itself, not its name. Opened before the
+    // change and read after it, it says whether the change went into that file or into a new one of
+    // the same name. (Inode numbers do not say it: one that was set free is given out again.)
+    let held = |file: &str| std::fs::File::open(root.join(file)).unwrap();
+    let reads = |file: &mut std::fs::File| {
+        let mut text = String::new();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_to_string(&mut text).unwrap();
+        text
+    };
 
     let directory = Homepage { container: "a".into(), config: Config::Directory("/dir".into()) };
     let single = Homepage { container: "b".into(), config: Config::File("/single.yaml".into()) };
-    for (homepage, file) in [(&directory, "/dir/services.yaml"), (&single, "/single.yaml")] {
+    for (homepage, file, replaced) in [(&directory, "dir/services.yaml", true), (&single, "single.yaml", false)] {
+        let path = Path::new("/").join(file);
+        let mut before = held(file);
         let new = Card { name: "Grafana".into(), site_monitor: Some("http://grafana:3000/".into()), ..Card::default() };
         homepage.add(&host, "Apps", &new).unwrap();
-        let grown = host.read_to_string(Path::new(file)).unwrap();
+        let grown = host.read_to_string(&path).unwrap();
         assert_eq!(grown, format!("{SMALL}    - Grafana:\n        siteMonitor: http://grafana:3000/\n"));
+        if replaced {
+            assert_eq!(reads(&mut before), SMALL, "{file}: the old file is whole and as it was; a new one has its name");
+        } else {
+            assert_eq!(reads(&mut before), grown, "{file}: the file the container holds is the one that changed");
+        }
         let read = homepage.read(&host).unwrap();
         let there = &read.groups()[0].cards[1];
         assert_eq!((there.name.as_str(), there.line), ("Grafana", 7));
+        let mut grown_file = held(file);
         homepage.set_address(&host, there, "https://grafana.example.com/").unwrap();
         let read = homepage.read(&host).unwrap();
         assert_eq!(read.groups()[0].cards[1].address.as_deref(), Some("https://grafana.example.com/"));
         // shorter again: nothing of the longer text is left behind it
         homepage.remove(&host, &read.groups()[0].cards[1]).unwrap();
-        assert_eq!(host.read_to_string(Path::new(file)).unwrap(), SMALL);
-        assert_eq!(host.metadata(Path::new(file)).unwrap().mode, 0o640, "{file}: its mode");
+        assert_eq!(host.read_to_string(&path).unwrap(), SMALL);
+        if replaced {
+            assert_eq!(reads(&mut grown_file), grown, "{file}: every change is a new file");
+        } else {
+            assert_eq!(reads(&mut before), SMALL, "{file}: still the file the container holds");
+        }
+        assert_eq!(host.metadata(&path).unwrap().mode, 0o640, "{file}: its mode");
         assert_eq!(std::fs::read_dir(root.join("dir")).unwrap().count(), 1, "nothing is left beside the file");
     }
-    assert_ne!(inode("/dir/services.yaml"), dir_before, "a new file took the place of the old one");
-    assert_eq!(inode("/single.yaml"), single_before, "the file the container holds");
 }
 
 #[test]
