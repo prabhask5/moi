@@ -633,6 +633,25 @@ impl Services {
         &self.groups
     }
 
+    /// The text that was read.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Every card of the file, also those of groups inside groups, in its order.
+    pub fn cards(&self) -> Vec<&Card> {
+        fn walk<'a>(groups: &'a [Group], out: &mut Vec<&'a Card>) {
+            for group in groups {
+                out.extend(&group.cards);
+                walk(&group.groups, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.groups, &mut out);
+        out.sort_by_key(|card| card.line);
+        out
+    }
+
     fn eol(&self, line: usize) -> &str {
         &self.text[self.lines[line].end..self.lines[line].next]
     }

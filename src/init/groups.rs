@@ -40,6 +40,8 @@ pub struct Flags {
     pub domain: Option<String>,
     /// The answers of the group "notifications and Uptime Kuma".
     pub alerts_flags: super::monitors::Answers,
+    /// The answers of the group "Homepage".
+    pub homepage_flags: super::homepage::Answers,
 }
 
 /// What a group has, and what it lacks.
@@ -154,8 +156,8 @@ pub const GROUPS: &[Group] = &[
         title: "Homepage",
         needs: "the names, which its cards link to",
         stage: Stage::Configuration,
-        look: None,
-        ask: None,
+        look: Some(super::homepage::look),
+        ask: Some(super::homepage::ask),
     },
     Group {
         key: "beszel",

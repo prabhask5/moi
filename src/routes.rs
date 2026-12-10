@@ -87,12 +87,29 @@ pub struct Entry {
     /// Why it does not work, as the last look found it.
     #[serde(default)]
     pub problem: Option<String>,
+    /// Its container is a swarm service's task, whose name changes with every update: nothing may
+    /// be told apart by that name (a card in Homepage is known by its address instead).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub task: bool,
 }
 
 impl Entry {
-    /// moi's owner key for the route in the proxy.
+    /// moi's owner key for the route in the proxy. A name on the LAN for what runs on the server
+    /// itself (devbox's editor) has no container to be named after: it is named after itself.
     pub fn key(&self) -> String {
-        if self.public { format!("public:{}", self.name) } else { format!("lan:{}", self.container) }
+        if self.public {
+            format!("public:{}", self.name)
+        } else if self.container.is_empty() {
+            format!("host:{}", self.app)
+        } else {
+            format!("lan:{}", self.container)
+        }
+    }
+
+    /// What the owner's word about this name's card in Homepage is kept under: the container, or
+    /// for what runs on the server itself the app.
+    pub fn subject(&self) -> &str {
+        if self.container.is_empty() { &self.app } else { &self.container }
     }
 
     /// The route in the proxy. A public name is behind the tunnel, which speaks HTTPS to the proxy.
@@ -186,6 +203,10 @@ pub struct Book {
     pub missing: BTreeMap<String, Missing>,
     #[serde(default)]
     pub lately: Vec<Event>,
+    /// The containers (and, for what runs on the server itself, the apps) the owner wants no card
+    /// in Homepage for (ARCHITECTURE.md § Homepage cards).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_card: Vec<String>,
     /// Why no name can be written at all (no proxy, a proxy moi cannot write to), as last seen.
     #[serde(default)]
     pub stopped: Option<String>,
@@ -439,6 +460,21 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
             open: entry.bypassed(),
             blocked: entry.blocked.clone(),
             only: entry.only.clone(),
+            why: entry.problem.clone(),
+        });
+    }
+    // what runs on the server itself and has a name at home (devbox's editor)
+    for entry in book.names.iter().filter(|e| !e.public && e.container.is_empty()) {
+        listing.rows.push(Row {
+            name: entry.name.clone(),
+            kind: "home",
+            container: "(this server)".to_string(),
+            port: port(&entry.to),
+            who: "lan",
+            health: entry.health.clone(),
+            open: Vec::new(),
+            blocked: Vec::new(),
+            only: Vec::new(),
             why: entry.problem.clone(),
         });
     }

@@ -39,6 +39,8 @@ pub struct Seen {
     pub connect: Option<String>,
     /// The path that says whether what answers is well, where the table knows one.
     pub health: Option<&'static str>,
+    /// A swarm service's task: its name changes with every update.
+    pub task: bool,
 }
 
 fn name_of(container: &Value) -> String {
@@ -182,6 +184,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             quiet: false,
             connect: None,
             health: None,
+            task: !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty(),
         };
         let no = |mut one: Seen, quiet: bool, why: String| {
             one.quiet = quiet;
@@ -260,7 +263,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         }
         // nothing published and on a network of its own only: its author hid it
         let shared = proxy.and_then(|p| docker.shared_network(p, home).ok().flatten());
-        let swarm = !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty();
+        let swarm = one.task;
         let hidden = proxy.is_some() && shared.is_none() && !publishes_anything(home) && !swarm;
         if hidden && !book.on.contains(&container) {
             let known = one.app.is_some();
@@ -489,6 +492,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             keyword: None,
             over: false,
             problem: None,
+            task: one.task,
         };
         wanted.push(name.clone());
         let new = book.entry(name).is_none();
@@ -559,11 +563,40 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     let lost: Vec<String> = book
         .names
         .iter()
-        .filter(|e| !e.public && !wanted.contains(&e.name) && !mine.iter().any(|(name, _)| *name == e.name))
+        .filter(|e| !e.public && !e.container.is_empty())
+        .filter(|e| !wanted.contains(&e.name) && !mine.iter().any(|(name, _)| *name == e.name))
         .map(|e| e.name.clone())
         .collect();
     for name in lost {
         book.take(&name);
+    }
+    // the names of what runs on the server itself (devbox's editor): made by the command that set it
+    // up and taken away by the one that takes it down; here they are kept, and follow the ending
+    let ending = super::ending(&cx.loaded.config);
+    for mut entry in book.names.clone().into_iter().filter(|e| !e.public && e.container.is_empty()) {
+        let name = format!("{}.{ending}", entry.name.split('.').next().unwrap_or_default());
+        if name != entry.name {
+            if let Err(e) = opened.proxy.remove(&entry.name) {
+                kept.problems.push(format!("{}: its route cannot be taken away: {e}", entry.name));
+                continue;
+            }
+            book.take(&entry.name);
+            book.note(now, &entry.name, false);
+            kept.removed.push(entry.name.clone());
+            book.note(now, &name, true);
+            kept.added.push(name.clone());
+            entry.name = name;
+        }
+        entry.problem = match opened.proxy.put(&entry.route()) {
+            Ok(applied) if applied.in_force => None,
+            Ok(applied) => Some(applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into())),
+            Err(e) => Some(e.to_string()),
+        };
+        match &entry.problem {
+            Some(why) => kept.problems.push(format!("{}: {why}", entry.name)),
+            None => kept.names += 1,
+        }
+        book.put(entry);
     }
     // the public names: the route in the proxy only; what is at Cloudflare has its own daily look
     for mut entry in book.names.clone().into_iter().filter(|e| e.public) {
@@ -642,4 +675,86 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
     }
     book.save(cx.db);
     Ok((container, said))
+}
+
+/// Give something that runs on the server itself (devbox's editor) a name on the LAN: `first` and
+/// the ending, to `port` on the server. The command that sets the thing up calls this; [`keep`]
+/// keeps the route from then on. Returns the name.
+pub fn own(cx: &Cx<'_>, docker: &Docker, app: &str, first: &str, port: u16, health: &str) -> Result<String, String> {
+    let opened = super::open(cx, docker, false)?;
+    let mut book = Book::load(cx.db);
+    let before = book.names.iter().find(|e| !e.public && e.container.is_empty() && e.app == app).cloned();
+    let name = match &before {
+        // the name it has is kept: `keep` is what moves it to another ending
+        Some(entry) => entry.name.clone(),
+        None => format!("{first}.{}", super::ending(&cx.loaded.config)),
+    };
+    let mut entry = Entry {
+        name: name.clone(),
+        public: false,
+        container: String::new(),
+        to: To::Host { port },
+        app: app.to_string(),
+        who: Who::Anyone,
+        health: health.to_string(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+    };
+    if before.as_ref().is_some_and(|b| b.to == entry.to && b.health == entry.health && b.problem.is_none()) {
+        return Ok(name);
+    }
+    let applied = opened.proxy.put(&entry.route()).map_err(|e| e.to_string())?;
+    entry.problem =
+        (!applied.in_force).then(|| applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into()));
+    if before.is_none() {
+        book.note(unix(cx.host.as_ref()), &name, true);
+    }
+    book.put(entry);
+    book.save(cx.db);
+    Ok(name)
+}
+
+/// Take the name of something that ran on the server itself away again. Returns the name it had.
+pub fn disown(cx: &Cx<'_>, docker: &Docker, app: &str) -> Result<Option<String>, String> {
+    let mut book = Book::load(cx.db);
+    let Some(entry) = book.names.iter().find(|e| !e.public && e.container.is_empty() && e.app == app).cloned() else {
+        return Ok(None);
+    };
+    let opened = super::open(cx, docker, false)?;
+    opened.proxy.remove(&entry.name).map_err(|e| e.to_string())?;
+    book.take(&entry.name);
+    book.no_card.retain(|subject| subject != app);
+    book.note(unix(cx.host.as_ref()), &entry.name, false);
+    book.save(cx.db);
+    Ok(Some(entry.name))
+}
+
+/// The owner's word about a name's card in Homepage (ARCHITECTURE.md § Homepage cards): `show`
+/// false, the card goes at the next look at the cards and none comes back; true, moi keeps one
+/// again. `name` is the name, its first part, the container, or the app of what runs on the server.
+pub fn card(cx: &Cx<'_>, name: &str, show: bool) -> Result<String, String> {
+    let mut book = Book::load(cx.db);
+    let entry = book
+        .names
+        .iter()
+        .filter(|e| !e.public)
+        .find(|e| e.name == name || e.name.split('.').next() == Some(name) || e.subject() == name)
+        .ok_or_else(|| format!("no app has the name {name} at home (`moi route list` shows them)"))?;
+    let (subject, name) = (entry.subject().to_string(), entry.name.clone());
+    book.no_card.retain(|s| *s != subject);
+    if !show {
+        book.no_card.push(subject);
+        book.no_card.sort();
+    }
+    book.save(cx.db);
+    Ok(if show {
+        format!("{name} is shown on Homepage: moi keeps a card for it")
+    } else {
+        format!("{name} is not shown on Homepage: moi keeps no card for it")
+    })
 }

@@ -39,6 +39,7 @@ pub struct Config {
     pub restore: Restore,
     pub cloudflare: Cloudflare,
     pub routes: Routes,
+    pub homepage: Homepage,
     pub ssh: Ssh,
     pub devbox: Devbox,
     pub monitors: Monitors,
@@ -65,6 +66,7 @@ impl Config {
             restore: Restore::read(root.table(cx, "restore"), cx),
             cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
             routes: Routes::read(root.table(cx, "routes"), cx),
+            homepage: Homepage::read(root.table(cx, "homepage"), cx),
             ssh: Ssh::read(root.table(cx, "ssh"), cx),
             devbox: Devbox::read(root.table(cx, "devbox"), cx),
             monitors,
@@ -1407,6 +1409,27 @@ impl Routes {
         };
         t.finish(cx);
         this
+    }
+}
+
+/// Homepage, the page that shows the apps (ARCHITECTURE.md § Homepage cards): `moi init` asks.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Homepage {
+    /// The owner's answer: `true`, moi keeps a card for every name on the LAN in the Homepage that
+    /// runs here; `false`, moi reads and touches none. Absent: not asked yet, which is a no until then.
+    pub enabled: Option<bool>,
+}
+
+impl Homepage {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+        let this = Self { enabled: t.has("enabled").then(|| t.bool_or(cx, "enabled", false)) };
+        t.finish(cx);
+        this
+    }
+
+    /// Whether moi keeps cards.
+    pub fn on(&self) -> bool {
+        self.enabled == Some(true)
     }
 }
 

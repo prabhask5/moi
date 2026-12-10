@@ -437,6 +437,9 @@ pub struct RouteEditArgs {
     /// Take a container's name on the LAN away
     #[arg(long)]
     pub off: bool,
+    /// Show on Homepage: whether moi keeps a card for this name at home (`no`: its card goes and none comes back)
+    #[arg(long, value_name = "yes|no", value_parser = ["yes", "no"])]
+    pub homepage: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -554,6 +557,8 @@ pub struct InitArgs {
     pub domain: Option<String>,
     #[command(flatten)]
     pub alerts: crate::init::monitors::Answers,
+    #[command(flatten)]
+    pub homepage: crate::init::homepage::Answers,
 }
 
 #[derive(Debug, Args)]
@@ -2355,6 +2360,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         ending: args.ending.clone(),
         domain: args.domain.clone(),
         alerts_flags: args.alerts.clone(),
+        homepage_flags: args.homepage.clone(),
     };
     let mut unanswered: Vec<String> = Vec::new();
     if first {
@@ -3011,6 +3017,52 @@ fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool
     };
 }
 
+/// The editor's name at home (`code.<ending>`), a route of moi's to the gateway on this server, and
+/// with it its card in Homepage: made by `up`, gone with `down` (ARCHITECTURE.md § Homepage cards,
+/// devbox's editor). A server without a proxy has no names, and nothing is said about it.
+fn devbox_at_home(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, out: &mut dyn Write) {
+    use crate::routes::{self, lan};
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let cx = routes::Cx { host, loaded: &loaded, state, db: &db };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let app = crate::devbox::APP;
+    let had = routes::Book::load(&db).names.iter().any(|e| !e.public && e.container.is_empty() && e.app == app);
+    if up {
+        let Some(found) = crate::devbox::host_config(host.as_ref(), &loaded.config) else { return };
+        let port_of = |url: &str| url.trim_end_matches('/').rsplit(':').next()?.parse::<u16>().ok();
+        let text = |table: &str, key: &str| found.get(table).and_then(|t| t.get(key)).and_then(toml::Value::as_str);
+        let Some(port) =
+            text("gateway", "listen").and_then(port_of).or_else(|| text("routing", "service_url").and_then(port_of))
+        else {
+            return;
+        };
+        if crate::proxy::find(host, &docker).is_empty() {
+            return;
+        }
+        let _ = match lan::own(&cx, &docker, app, "code", port, "/__devbox/health") {
+            Ok(name) if !had => writeln!(out, "moi: the editor is http://{name} at home"),
+            Ok(_) => Ok(()),
+            Err(why) => writeln!(
+                out,
+                "moi: the editor has no name at home yet: {}\n     `moi devbox up` again makes it",
+                loaded.masker.mask(&why)
+            ),
+        };
+    } else if had {
+        let _ = match lan::disown(&cx, &docker, app) {
+            Ok(Some(name)) => writeln!(out, "moi: {name}, the editor's name at home, is gone"),
+            Ok(None) => Ok(()),
+            Err(why) => {
+                writeln!(out, "moi: the editor's name at home could not be taken away: {}", loaded.masker.mask(&why))
+            }
+        };
+    }
+    if let Some(summary) = crate::homepage::cards::keep(&cx, &docker).and_then(|synced| synced.summary()) {
+        let _ = writeln!(out, "moi: {}", loaded.masker.mask(&summary));
+    }
+}
+
 fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::devbox;
     use devbox_core::commands;
@@ -3159,6 +3211,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         && done.code == 0
     {
         devbox_route(&host, &cli.paths(), &state, args.yes, out);
+        devbox_at_home(&host, &cli.paths(), &state, true, out);
+    }
+    if let DevboxCommand::Down { dry_run: false, .. } = command
+        && done.code == 0
+    {
+        devbox_at_home(&host, &cli.paths(), &state, false, out);
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file
@@ -3519,6 +3577,12 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                         entry.name, entry.name
                     )));
                 }
+                if args.homepage.is_some() {
+                    return Err(Error::Usage(format!(
+                        "{} is a public name, and a card in Homepage belongs to an app's name at home: `moi route list` shows those",
+                        entry.name
+                    )));
+                }
                 let asked = public::Asked { editing: Some(entry.clone()), ..asked(settings) };
                 let Some(name) = make(out, &asked)? else { return Ok(()) };
                 if name != entry.name {
@@ -3541,7 +3605,9 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                 let answer = host.ask(question, std::time::Duration::from_secs(600)).ok().flatten()?;
                 Some(answer.trim().to_string()).filter(|a| !a.is_empty())
             };
-            let nothing_said = settings.name.is_none() && settings.port.is_none() && !args.on && !args.off;
+            let mut card = args.homepage.as_deref().map(|word| word == "yes");
+            let nothing_said =
+                settings.name.is_none() && settings.port.is_none() && !args.on && !args.off && card.is_none();
             let mut change = lan::Change {
                 label: settings.name.clone(),
                 port: settings.port,
@@ -3561,17 +3627,33 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                     Some("off") => Some(false),
                     _ => None,
                 };
+                if loaded.config.homepage.on() {
+                    card = match typed("Show it on Homepage? yes/no (Enter keeps it): ").as_deref() {
+                        Some("yes") => Some(true),
+                        Some("no") => Some(false),
+                        _ => None,
+                    };
+                }
             }
-            if change == lan::Change::default() {
+            if change == lan::Change::default() && card.is_none() {
                 return Err(Error::Usage(
-                    "nothing to change: `--name`, `--port`, `--on` or `--off` (a name on the LAN has no protection or health path of its own)".to_string(),
+                    "nothing to change: `--name`, `--port`, `--on`, `--off` or `--homepage yes|no` (a name on the LAN has no protection or health path of its own)".to_string(),
                 ));
             }
-            let (_, said) = lan::change(&cx, &docker, &args.route, &change).map_err(Error::Usage)?;
-            for line in said {
-                say(out, &line);
+            // the card first: it is found by the name the owner typed, which a change may replace
+            if let Some(show) = card {
+                say(out, &lan::card(&cx, &args.route, show).map_err(Error::Usage)?);
+            }
+            if change != lan::Change::default() {
+                let (_, said) = lan::change(&cx, &docker, &args.route, &change).map_err(Error::Usage)?;
+                for line in said {
+                    say(out, &line);
+                }
             }
             let kept = lan::keep(&cx, &docker, true);
+            if let Some(summary) = crate::homepage::cards::keep(&cx, &docker).and_then(|synced| synced.summary()) {
+                say(out, &summary);
+            }
             // a container put on the shared network stays the daemon's to put back there after it
             // is made again: it joins the ones the owner named (§ The shared network)
             let network = &loaded.config.network;

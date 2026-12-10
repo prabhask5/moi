@@ -1,0 +1,392 @@
+//! moi's cards in Homepage: one for every name on the LAN, kept by the daemon's look at the names
+//! and by `moi init` at once.
+//!
+//! Spec: ARCHITECTURE.md § Homepage cards. Whose card it is: one with a `container:` line for a
+//! container that has a name on the LAN is moi's, wherever it stands; for what is not a container
+//! (devbox's editor, a swarm service's task) one whose address is the name moi made. Every other
+//! card is the owner's and is never added, changed or brought back.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use super::services::{self, Card, Services};
+use super::{Config, Error, GROUP, Homepage};
+use crate::apps;
+use crate::docker::Docker;
+use crate::host::Host;
+use crate::proxy::{self, To};
+use crate::routes::{Book, Cx, Entry, unix};
+use crate::state::db::Db;
+
+/// The setting of `moi.db` that holds the [`Record`].
+pub const KEY: &str = "homepage.cards";
+
+/// A card moi looks after, as the last look left it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// The container it is the card of; empty for what is not a container.
+    #[serde(default)]
+    pub container: String,
+    /// The name on the LAN it opens.
+    pub name: String,
+    /// moi wrote it (and did not find it there).
+    #[serde(default)]
+    pub added: bool,
+}
+
+/// What `moi.db` remembers of the cards: which ones the last look took for moi's, so that a card
+/// goes with its name, and why they could not be written, for the screen.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    #[serde(default)]
+    pub cards: Vec<Kept>,
+    /// The container of the Homepage they are in.
+    #[serde(default)]
+    pub homepage: Option<String>,
+    /// Why moi cannot write its cards.
+    #[serde(default)]
+    pub problem: Option<String>,
+    /// Since when.
+    #[serde(default)]
+    pub since: i64,
+    #[serde(default)]
+    pub looked: i64,
+}
+
+impl Record {
+    pub fn load(db: &Db) -> Self {
+        db.setting(KEY).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, db: &Db) {
+        if *self == Self::default() {
+            db.unset_setting(KEY);
+        } else {
+            db.set_setting(KEY, &serde_json::to_string(self).unwrap_or_default());
+        }
+    }
+}
+
+/// A card that should be there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Want {
+    /// Empty for what is not a container.
+    pub container: String,
+    /// The name on the LAN.
+    pub name: String,
+    pub title: String,
+    pub icon: Option<String>,
+    /// What Homepage asks instead of Docker, for what is not a container.
+    pub monitor: Option<String>,
+}
+
+impl Want {
+    fn address(&self) -> String {
+        format!("http://{}", self.name)
+    }
+
+    fn is(&self, kept: &Kept) -> bool {
+        if self.container.is_empty() {
+            kept.container.is_empty() && kept.name == self.name
+        } else {
+            kept.container == self.container
+        }
+    }
+}
+
+/// Whether an address opens this name on the LAN: over plain HTTP, whatever path follows.
+fn opens(address: &str, name: &str) -> bool {
+    let Some(rest) = address.trim().strip_prefix("http://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    host.eq_ignore_ascii_case(name) || host.eq_ignore_ascii_case(&format!("{name}:80"))
+}
+
+/// What a look did to the text of `services.yaml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub text: String,
+    /// By the card's name on the LAN.
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub addressed: Vec<String>,
+    pub kept: Vec<Kept>,
+}
+
+/// The cards of a kept one that are in the file: by its `container:` line, or by its address.
+fn cards_of<'a>(services: &'a Services, container: &str, name: &str) -> Vec<&'a Card> {
+    services
+        .cards()
+        .into_iter()
+        .filter(|card| {
+            if container.is_empty() {
+                card.container.is_none() && card.address.as_deref().is_some_and(|a| opens(a, name))
+            } else {
+                card.container.as_deref() == Some(container)
+            }
+        })
+        .collect()
+}
+
+/// The text with moi's cards as they should be: those of `before` that nothing wants any more are
+/// taken out, a card of moi's with another address gets its name's, and what has no card gets one
+/// in [`GROUP`]. Nothing else in the text changes. `server`: the Docker server's name in this
+/// Homepage's `docker.yaml`.
+pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -> Result<Plan, services::Refused> {
+    let mut plan = Plan { text: text.to_string(), ..Plan::default() };
+    // what went: a card goes with its name
+    for gone in before.iter().filter(|kept| !wants.iter().any(|want| want.is(kept))) {
+        loop {
+            let read = services::parse(&plan.text)?;
+            let Some(line) = cards_of(&read, &gone.container, &gone.name).first().map(|card| card.line) else { break };
+            plan.text = read.remove(line)?;
+            if !plan.removed.contains(&gone.name) {
+                plan.removed.push(gone.name.clone());
+            }
+        }
+    }
+    for want in wants {
+        let was = before.iter().find(|kept| want.is(kept));
+        let read = services::parse(&plan.text)?;
+        let there: Vec<usize> = cards_of(&read, &want.container, &want.name).iter().map(|card| card.line).collect();
+        if there.is_empty() {
+            let card = Card {
+                name: want.title.clone(),
+                icon: want.icon.clone(),
+                address: Some(want.address()),
+                container: (!want.container.is_empty()).then(|| want.container.clone()),
+                server: server.filter(|_| !want.container.is_empty()).map(str::to_string),
+                site_monitor: want.monitor.clone(),
+                line: 0,
+            };
+            plan.text = read.add(GROUP, &card)?;
+            plan.added.push(want.name.clone());
+            plan.kept.push(Kept { container: want.container.clone(), name: want.name.clone(), added: true });
+            continue;
+        }
+        // its address, and nothing else of it: name, icon, place and text are the owner's once it is
+        // there. From the last card up: an address that becomes a card's first line moves the lines
+        // below it, and those are done by then
+        for line in there.into_iter().rev() {
+            let read = services::parse(&plan.text)?;
+            let Some(card) = read.cards().into_iter().find(|card| card.line == line) else { continue };
+            if card.address.as_deref().is_some_and(|a| opens(a, &want.name)) {
+                continue;
+            }
+            plan.text = read.set_address(line, &want.address())?;
+            if !plan.addressed.contains(&want.name) {
+                plan.addressed.push(want.name.clone());
+            }
+        }
+        plan.kept.push(Kept {
+            container: want.container.clone(),
+            name: want.name.clone(),
+            added: was.is_some_and(|kept| kept.added),
+        });
+    }
+    Ok(plan)
+}
+
+/// The Homepage moi writes its cards into: the one moi installed where it runs, else the first by
+/// name whose configuration is in a directory of this server, else the first.
+pub fn find(docker: &Docker) -> Result<Option<Homepage>, String> {
+    let mut found = super::find(docker).map_err(|e| format!("Docker does not answer: {e}"))?;
+    found.sort_by(|a, b| a.container.cmp(&b.container));
+    let rank = |homepage: &Homepage| match (&homepage.config, homepage.container == super::CONTAINER) {
+        (Config::Inside, _) => 2,
+        (_, true) => 0,
+        _ => 1,
+    };
+    found.sort_by_key(rank);
+    Ok(found.into_iter().next())
+}
+
+/// The cards the names of the book want, in name order. `homepage`: the container the cards go
+/// into, which gets no card of itself.
+pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<Want> {
+    // where the proxy reaches the server itself: what is not a container is asked there
+    let mut server_at: Option<Option<String>> = None;
+    let mut at_server = || {
+        server_at
+            .get_or_insert_with(|| {
+                let found = proxy::find(cx.host, docker).into_iter().next()?;
+                let container = docker.container(&found.container).ok()?;
+                proxy::host_network(docker, &container).ok().flatten().map(|(_, address)| address)
+            })
+            .clone()
+    };
+    let mut wants = Vec::new();
+    for entry in book.names.iter().filter(|e| !e.public) {
+        if book.no_card.iter().any(|subject| subject == entry.subject()) || entry.container == homepage {
+            continue;
+        }
+        let app = apps::APPS.iter().find(|app| app.name == entry.app);
+        let bare = entry.container.is_empty() || entry.task;
+        let monitor = match (&entry.to, bare) {
+            (To::Host { port }, true) => {
+                let health = if entry.health.is_empty() { "/" } else { &entry.health };
+                at_server().map(|address| format!("http://{address}:{port}{health}"))
+            }
+            _ => None,
+        };
+        wants.push(Want {
+            container: if bare { String::new() } else { entry.container.clone() },
+            name: entry.name.clone(),
+            title: entry.app.clone(),
+            icon: app.map(|app| format!("{}.png", app.icon)).or_else(|| icon_of(entry)),
+            monitor,
+        });
+    }
+    wants
+}
+
+/// The icon of what is not in the table of apps and has one all the same.
+fn icon_of(entry: &Entry) -> Option<String> {
+    (entry.container.is_empty() && entry.app == crate::devbox::APP).then(|| "vscode.png".to_string())
+}
+
+/// What a look at the cards did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Synced {
+    /// The container of the Homepage; `None`: none runs.
+    pub homepage: Option<String>,
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub addressed: Vec<String>,
+    /// How many cards moi looks after.
+    pub cards: usize,
+    /// Why the cards could not be written.
+    pub problem: Option<String>,
+    /// Where the file is kept as it was before a card was taken out of it.
+    pub archived: Option<PathBuf>,
+}
+
+impl Synced {
+    /// One line for a log or a command's output; `None` when nothing changed.
+    pub fn summary(&self) -> Option<String> {
+        if let Some(why) = &self.problem {
+            return Some(format!("Homepage: moi cannot write its cards: {why}"));
+        }
+        let mut parts = Vec::new();
+        for (what, list) in
+            [("added", &self.added), ("removed", &self.removed), ("gave its name's address to", &self.addressed)]
+        {
+            if !list.is_empty() {
+                parts.push(format!("{what} {}", list.join(", ")));
+            }
+        }
+        (!parts.is_empty()).then(|| format!("Homepage cards: {}", parts.join("; ")))
+    }
+}
+
+/// Keep the file as it was, where nobody but root reads it: widget keys stand in it.
+fn archive(cx: &Cx<'_>, now: i64, text: &str) -> Result<PathBuf, String> {
+    let dir = cx.state.archive().join("homepage").join(now.to_string());
+    let file = dir.join("services.yaml");
+    cx.host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    cx.host.write(&file, text.as_bytes(), 0o600).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    Ok(file)
+}
+
+fn write(cx: &Cx<'_>, homepage: &Homepage, wants: &[Want], before: &[Kept], now: i64) -> Result<Synced, String> {
+    let host: &dyn Host = cx.host.as_ref();
+    let text = homepage.text(host).map_err(|e| e.to_string())?;
+    let path = |reason| Error::Refused { path: homepage.path().unwrap_or_default(), reason }.to_string();
+    let plan = plan(&text, wants, before, homepage.docker_server(host).as_deref()).map_err(path)?;
+    let mut synced = Synced {
+        homepage: Some(homepage.container.clone()),
+        cards: plan.kept.len(),
+        added: plan.added,
+        removed: plan.removed,
+        addressed: plan.addressed,
+        ..Synced::default()
+    };
+    if plan.text != text {
+        // a card that goes may hold what the owner wrote into it: the file as it was is kept
+        if !synced.removed.is_empty() {
+            synced.archived = Some(archive(cx, now, &text)?);
+        }
+        homepage.replace(host, &text, &plan.text).map_err(|e| e.to_string())?;
+    }
+    let mut record = Record::load(cx.db);
+    record.cards = plan.kept;
+    record.save(cx.db);
+    Ok(synced)
+}
+
+/// Put moi's cards right: one for every name on the LAN the book has, none for a name that went.
+/// `None`: the owner wants no Homepage, and nothing is read or touched. What it found is in the
+/// record, for the screen.
+pub fn keep(cx: &Cx<'_>, docker: &Docker) -> Option<Synced> {
+    if !cx.loaded.config.homepage.on() {
+        return None;
+    }
+    let now = unix(cx.host.as_ref());
+    let mut record = Record::load(cx.db);
+    let homepage = match find(docker) {
+        Ok(Some(homepage)) => homepage,
+        // none runs: its container is what a monitor watches, and the cards wait for it
+        Ok(None) => {
+            record.homepage = None;
+            record.problem = None;
+            record.looked = now;
+            record.save(cx.db);
+            return Some(Synced::default());
+        }
+        // an error is not "none": nothing is concluded from it
+        Err(_) => return Some(Synced { homepage: record.homepage, cards: record.cards.len(), ..Synced::default() }),
+    };
+    let book = Book::load(cx.db);
+    let wants = wants(cx, docker, &book, &homepage.container);
+    let result = write(cx, &homepage, &wants, &record.cards, now);
+    // `write` stored the cards; the rest of the record is this look's
+    let mut record = Record::load(cx.db);
+    record.homepage = Some(homepage.container.clone());
+    record.looked = now;
+    let synced = match result {
+        Ok(synced) => {
+            record.problem = None;
+            record.since = 0;
+            synced
+        }
+        Err(why) => {
+            if record.problem.is_none() {
+                record.since = now;
+            }
+            record.problem = Some(why.clone());
+            Synced {
+                homepage: Some(homepage.container),
+                cards: record.cards.len(),
+                problem: Some(why),
+                ..Synced::default()
+            }
+        }
+    };
+    record.save(cx.db);
+    Some(synced)
+}
+
+/// The cards moi wrote itself, by their names on the LAN: what turning Homepage off offers to remove.
+pub fn written(db: &Db) -> Vec<String> {
+    Record::load(db).cards.into_iter().filter(|kept| kept.added).map(|kept| kept.name).collect()
+}
+
+/// Take the cards moi wrote out of the Homepage that runs, and forget every card: from here on they
+/// are all the owner's. `remove`: false only forgets. Returns the names whose cards went.
+///
+/// # Errors
+/// The file could not be read or written; nothing is forgotten then.
+pub fn give_up(cx: &Cx<'_>, docker: &Docker, remove: bool) -> Result<Vec<String>, String> {
+    let record = Record::load(cx.db);
+    let mine: Vec<Kept> = record.cards.iter().filter(|kept| kept.added).cloned().collect();
+    let mut removed = Vec::new();
+    if remove
+        && !mine.is_empty()
+        && let Some(homepage) = find(docker)?
+    {
+        let now = unix(cx.host.as_ref());
+        removed = write(cx, &homepage, &[], &mine, now)?.removed;
+    }
+    Record::default().save(cx.db);
+    Ok(removed)
+}

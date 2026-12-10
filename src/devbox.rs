@@ -28,6 +28,9 @@ use crate::error::Error;
 use crate::host::{self, Cmd, Host};
 use crate::state::StateDir;
 
+/// What devbox's editor is called among moi's names: the app of its name on the LAN.
+pub const APP: &str = "devbox";
+
 /// Where devbox keeps its host configuration.
 pub const CONFIG: &str = "/etc/devbox/devbox.toml";
 

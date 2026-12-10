@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cestmoi::docker::Docker;
-use cestmoi::homepage::{self, Card, Config, Drive, Error, First, Group, Homepage, MARK, Refused, services};
+use cestmoi::homepage::{self, Card, Config, Drive, Error, First, Group, Homepage, MARK, Refused, Weather, services};
 use cestmoi::host::{FixtureHost, Host, RealHost};
 use serde_json::json;
 
@@ -690,7 +690,11 @@ fn in_a_mounted_directory_the_file_is_replaced_whole_and_a_mounted_file_stays_th
         let grown = host.read_to_string(&path).unwrap();
         assert_eq!(grown, format!("{SMALL}    - Grafana:\n        siteMonitor: http://grafana:3000/\n"));
         if replaced {
-            assert_eq!(reads(&mut before), SMALL, "{file}: the old file is whole and as it was; a new one has its name");
+            assert_eq!(
+                reads(&mut before),
+                SMALL,
+                "{file}: the old file is whole and as it was; a new one has its name"
+            );
         } else {
             assert_eq!(reads(&mut before), grown, "{file}: the file the container holds is the one that changed");
         }
@@ -753,9 +757,11 @@ fn first_for_the_test_server() -> First {
         model: "Example Model 7".to_string(),
         drives: Vec::new(),
         hosts: vec!["localhost:3005".to_string()],
-        listen: "127.0.0.1:3005".to_string(),
+        listen: Some("127.0.0.1:3005".to_string()),
+        network: None,
         search: "duckduckgo".to_string(),
         swarm: false,
+        weather: None,
     }
 }
 
@@ -815,13 +821,15 @@ fn the_first_configuration_with_drives_a_swarm_and_names_that_need_quotes() {
         server: "box: the #1".to_string(),
         model: "ACME \"Mini\" 5".to_string(),
         drives: vec![
-            Drive { name: "Backup 4 TB".to_string(), mount: "/mnt/backup".into() },
-            Drive { name: "media: films".to_string(), mount: "/mnt/with space".into() },
+            Drive { name: "Backup".to_string(), mount: "/mnt/backup".into(), size: "3.6 TB".to_string() },
+            Drive { name: "media: films".to_string(), mount: "/mnt/with space".into(), size: String::new() },
         ],
         hosts: vec!["home.example.com".to_string(), "192.0.2.7:8080".to_string()],
-        listen: "8080".to_string(),
+        listen: Some("8080".to_string()),
+        network: None,
         search: "brave".to_string(),
         swarm: true,
+        weather: None,
     };
     let files = assert_first("homepage-first-drives", &from);
     let file = |name: &str| files.iter().find(|(path, _)| *path == name).unwrap().1.clone();
@@ -829,9 +837,45 @@ fn the_first_configuration_with_drives_a_swarm_and_names_that_need_quotes() {
     let server = &services.groups()[1];
     assert_eq!(server.name, "box: the #1");
     let names: Vec<&str> = server.cards.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, ["ACME \"Mini\" 5", "Backup 4 TB", "media: films"]);
+    assert_eq!(names, ["ACME \"Mini\" 5", "Backup", "media: films"]);
+    // a drive's size is what the caller read off the disk, and is left out where it is not known
+    let text = file("config/services.yaml");
+    assert!(
+        text.contains("description: \"3.6 TB, /mnt/backup\"\n") && text.contains("description: \"/mnt/with space\"\n")
+    );
     assert!(file("compose.yaml").contains("      - \"/mnt/with space:/mnt/with space:ro\"\n"));
     assert!(file("compose.yaml").contains("      SERVICES: 1\n      TASKS: 1\n      POST: 0\n"));
     assert!(file("config/docker.yaml").ends_with("docker:\n  host: docker-proxy\n  port: 2375\n  swarm: true\n"));
     assert!(file("config/widgets.yaml").ends_with("      - /\n      - \"/mnt/backup\"\n      - \"/mnt/with space\"\n"));
+}
+
+#[test]
+fn the_first_configuration_moi_installs_is_on_the_shared_network_with_no_port_and_weather_only_for_a_place() {
+    let from = First {
+        hosts: vec!["*".to_string()],
+        listen: None,
+        network: Some("web".to_string()),
+        weather: Some(Weather {
+            place: "Springfield".to_string(),
+            latitude: "39.80".to_string(),
+            longitude: "-89.64".to_string(),
+        }),
+        ..first_for_the_test_server()
+    };
+    let files = assert_first("homepage-first-shared", &from);
+    let file = |name: &str| files.iter().find(|(path, _)| *path == name).unwrap().1.clone();
+    let compose = file("compose.yaml");
+    assert!(!compose.contains("ports:"), "nothing is published: the proxy reaches it by name");
+    assert!(compose.contains("      - shared\n      - docker\n") && !compose.contains("- default"));
+    assert!(
+        compose
+            .ends_with("networks:\n  docker:\n    internal: true\n  shared:\n    name: \"web\"\n    external: true\n")
+    );
+    assert!(compose.contains("moi.made: \"homepage\"") && compose.contains("moi.made: \"homepage-docker-proxy\""));
+    assert!(file("config/widgets.yaml").ends_with(
+        "- openmeteo:\n    label: \"Springfield\"\n    latitude: 39.80\n    longitude: -89.64\n    units: metric\n    cache: 15\n"
+    ));
+    // without a place there is no weather, and the page asks no weather service
+    let without = homepage::first(&First { weather: None, ..from });
+    assert!(without.iter().all(|(_, text)| !text.contains("openmeteo") && !text.contains("latitude")));
 }

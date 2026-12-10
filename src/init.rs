@@ -7,6 +7,7 @@
 
 pub mod edit;
 pub mod groups;
+pub mod homepage;
 pub mod keys;
 pub mod monitors;
 pub mod observed;
