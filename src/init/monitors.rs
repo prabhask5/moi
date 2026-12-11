@@ -601,6 +601,8 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
         .map(|n| (n.name.clone(), n.kind.clone()))
         .collect();
     let before = loaded.config.monitors.kuma.notifications.clone();
+    // the notifications moi's monitors use now that Uptime Kuma still has
+    let working: Vec<String> = before.iter().filter(|name| there.iter().any(|n| n.name == **name)).cloned().collect();
     let mut names: Vec<String> = Vec::new();
     let mut round = 0;
     let choice = loop {
@@ -615,13 +617,22 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
             // who is told is the owner's to say: no default is right on any server
             None
         } else {
-            let mut options: Vec<String> =
-                ["Email", "Phone", "Both: email and phone", "Not now"].iter().map(|o| (*o).to_string()).collect();
+            // what moi's monitors alert through now and still works is kept by Enter
+            let keep = !working.is_empty();
+            let mut options: Vec<String> = Vec::new();
+            if keep {
+                options.push(format!("Keep them as they are: {}", working.join(", ")));
+            }
+            options.extend(["Email", "Phone", "Both: email and phone", "Not now"].iter().map(|o| (*o).to_string()));
             options.extend(others.iter().map(|(name, kind)| format!("\"{name}\" ({kind}), as it is in Uptime Kuma")));
             let question = Question::text(
                 "Where this server's alerts go",
                 "How should this server tell you when something is wrong?",
-                "both: email and the phone",
+                if keep {
+                    format!("they keep going through {}, which work: nothing new is made", working.join(", "))
+                } else {
+                    "both: email and the phone".to_string()
+                },
             )
             .now(format!(
                 "{}.\nEmail: moi sets up sending through a mail service you have (Resend, Brevo, SMTP2GO, Mailjet, Gmail or another), and tests it.\nPhone: a push to the free ntfy app, on a topic moi makes for this server, tested too.\nA notification Uptime Kuma has already: moi's monitors use it as it is, and moi never changes it.",
@@ -633,16 +644,13 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
             ))
             .undo("`sudo moi init monitors` asks again; moi's own email and phone notifications stay in Uptime Kuma until you delete them there");
             let names: Vec<&str> = options.iter().map(String::as_str).collect();
-            let picked = if typing(s) { crate::talk::ask_choice(s.host.as_ref(), &question, &names, 2) } else { None };
-            picked.map(|n| match n {
-                0 => Choice { email: true, ..Choice::default() },
-                1 => Choice { phone: true, ..Choice::default() },
-                2 => Choice { email: true, phone: true, ..Choice::default() },
-                3 => Choice::default(),
-                n => Choice {
-                    existing: others.get(n - 4).map(|(name, _)| vec![name.clone()]).unwrap_or_default(),
-                    ..Choice::default()
-                },
+            let default = if keep { 0 } else { 2 };
+            let picked =
+                if typing(s) { crate::talk::ask_choice(s.host.as_ref(), &question, &names, default) } else { None };
+            picked.map(|n| match (keep, n) {
+                (true, 0) => Choice { existing: working.clone(), ..Choice::default() },
+                (true, n) => pick(n - 1, &others),
+                (false, n) => pick(n, &others),
             })
         };
         let Some(choice) = choice else {
@@ -661,16 +669,29 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
         }
         names.clear();
         let mut all = true;
+        // an empty answer is "not now" for that way: said in one line, and what works is kept
+        let not_now = |s: &mut Session<'_>, names: &mut Vec<String>, what: &str, own: &str| {
+            let kept = working.iter().any(|n| n == own);
+            if kept {
+                names.push(own.to_string());
+            }
+            s.say(&format!(
+                "Not now for {what}{}.",
+                if kept { format!(": \"{own}\" stays as it is and goes on alerting") } else { String::new() }
+            ));
+        };
         if choice.email {
             match email(s, round == 0)? {
-                Some(name) => names.push(name),
-                None => all = false,
+                Branch::Set(name) => names.push(name),
+                Branch::NotNow => not_now(s, &mut names, "email", alerts::EMAIL),
+                Branch::Failed => all = false,
             }
         }
         if choice.phone && all {
             match phone(s, round == 0)? {
-                Some(name) => names.push(name),
-                None => all = false,
+                Branch::Set(name) => names.push(name),
+                Branch::NotNow => not_now(s, &mut names, "the phone", alerts::PHONE),
+                Branch::Failed => all = false,
             }
         }
         round += 1;
@@ -763,6 +784,21 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
     Ok(names != before)
 }
 
+/// The answer to where alerts go, by its number among email, phone, both, not now and the
+/// notifications Uptime Kuma has.
+fn pick(n: usize, others: &[(String, String)]) -> Choice {
+    match n {
+        0 => Choice { email: true, ..Choice::default() },
+        1 => Choice { phone: true, ..Choice::default() },
+        2 => Choice { email: true, phone: true, ..Choice::default() },
+        3 => Choice::default(),
+        n => Choice {
+            existing: others.get(n - 4).map(|(name, _)| vec![name.clone()]).unwrap_or_default(),
+            ..Choice::default()
+        },
+    }
+}
+
 /// Have Kuma send its test through these settings, and ask whether it arrived. `true`: it did.
 fn tested(s: &mut Session<'_>, settings: &serde_json::Value, what: &str, to: &str, look: &str) -> bool {
     let task = crate::ui::current()
@@ -822,7 +858,18 @@ fn mail_steps(provider: &alerts::Provider) -> Steps {
 
 /// Email: the service, its key, sender and recipient; tested, then saved as moi's own notification.
 /// `None`: not set up.
-fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error> {
+/// How one way of alerting came out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Branch {
+    /// Set up and tested: the notification's name.
+    Set(String),
+    /// An empty answer, or nobody there: not now, which is no failure.
+    NotNow,
+    /// Tried, and it did not work.
+    Failed,
+}
+
+fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     let none = Answers::default();
     let flags = if first_round { s.flags.alerts_flags.clone() } else { none };
     let asking = typing(s);
@@ -843,7 +890,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
             picked.map(|n| alerts::PROVIDERS.get(n).map_or(alerts::OTHER, |p| p.key).to_string())
         }
     };
-    let Some(chosen) = chosen else { return Ok(None) };
+    let Some(chosen) = chosen else { return Ok(Branch::NotNow) };
     let from_q = Question::text("The sender of alerts", "Send from:", "no email is set up")
         .now("the address alerts come from; the mail service sends only from an address (or domain) verified there")
         .yes("Uptime Kuma sends each alert from this address");
@@ -853,7 +900,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
         Some(provider) => {
             s.say(&mail_steps(provider).render(crate::talk::width()));
             let Some(from) = value(s, flags.email_from.as_ref(), &from_q, None) else {
-                return Ok(None);
+                return Ok(Branch::NotNow);
             };
             let user = match provider.user {
                 User::Fixed(user) => Some(user.to_string()),
@@ -868,7 +915,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
                     value(s, flags.email_user.as_ref(), &question, None)
                 }
             };
-            let Some(user) = user else { return Ok(None) };
+            let Some(user) = user else { return Ok(Branch::NotNow) };
             let question = Question::secret(
                 format!("The {} from {}", provider.password, provider.name),
                 "Paste it:",
@@ -880,9 +927,11 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
                 provider.host
             ))
             .undo(format!("delete the key at {}: it stops working at once", provider.name));
-            let Some(password) = secret(s, flags.email_key_file.as_ref(), &question)? else { return Ok(None) };
+            let Some(password) = secret(s, flags.email_key_file.as_ref(), &question)? else {
+                return Ok(Branch::NotNow);
+            };
             let Some(to) = value(s, flags.email_to.as_ref(), &to_q, None) else {
-                return Ok(None);
+                return Ok(Branch::NotNow);
             };
             Mail { host: provider.host.to_string(), port: provider.port, user, password, from, to }
         }
@@ -890,7 +939,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
             let host_q = Question::text("Your mail server", "Its name (smtp.example.com):", "no email is set up")
                 .yes("Uptime Kuma sends alerts through this server");
             let Some(host) = value(s, flags.smtp_host.as_ref(), &host_q, None) else {
-                return Ok(None);
+                return Ok(Branch::NotNow);
             };
             let port = match flags.smtp_port {
                 Some(port) => port,
@@ -902,25 +951,25 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
             };
             let user_q = Question::text(format!("Your login at {host}"), "The login:", "no email is set up")
                 .yes("Uptime Kuma signs in to the mail server with it");
-            let Some(user) = value(s, flags.email_user.as_ref(), &user_q, None) else { return Ok(None) };
+            let Some(user) = value(s, flags.email_user.as_ref(), &user_q, None) else { return Ok(Branch::NotNow) };
             let pass_q =
                 Question::secret(format!("The password for {user} at {host}"), "Paste it:", "no email is set up")
                     .yes("it is kept in Uptime Kuma's notification, which signs in with it");
             let Some(password) = secret(s, flags.email_key_file.as_ref(), &pass_q)? else {
-                return Ok(None);
+                return Ok(Branch::NotNow);
             };
             let Some(from) = value(s, flags.email_from.as_ref(), &from_q, None) else {
-                return Ok(None);
+                return Ok(Branch::NotNow);
             };
             let Some(to) = value(s, flags.email_to.as_ref(), &to_q, None) else {
-                return Ok(None);
+                return Ok(Branch::NotNow);
             };
             Mail { host, port, user, password, from, to }
         }
     };
     if !mail.from.contains('@') || !mail.to.contains('@') {
         s.say("That is not an email address (it has no @): no email is set up.");
-        return Ok(None);
+        return Ok(Branch::Failed);
     }
     let settings = alerts::email(alerts::EMAIL, &mail);
     let look = "look in the spam folder, and check that the sender is verified at the mail service";
@@ -928,7 +977,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
         if asking {
             s.say(&format!("No email set up: {look}."));
         }
-        return Ok(None);
+        return Ok(Branch::Failed);
     }
     let (_, _, db) = s.state()?;
     let had = alerts::made(&db).email.is_some();
@@ -942,7 +991,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
         change = change.before("moi's email notification, as it was");
     }
     s.changed(change);
-    Ok(Some(name))
+    Ok(Branch::Set(name))
 }
 
 /// The steps on the phone: the ntfy app, subscribed to this server's topic.
@@ -975,7 +1024,7 @@ fn phone_steps(server: &str, topic: &str, own_server: bool) -> Steps {
 
 /// The phone: a topic of moi's own at ntfy, shown as an address and a QR code to subscribe to; tested,
 /// then saved as moi's own notification. `None`: not set up.
-fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error> {
+fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     let none = Answers::default();
     let flags = if first_round { s.flags.alerts_flags.clone() } else { none };
     let question = Question::text(
@@ -985,12 +1034,12 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
     )
     .yes("the address of your own ntfy server, if you run one (it starts with https://)");
     let Some(server) = value(s, flags.ntfy_server.as_ref(), &question, Some(alerts::NTFY)) else {
-        return Ok(None);
+        return Ok(Branch::NotNow);
     };
     let server = server.trim_end_matches('/').to_string();
     if !(server.starts_with("https://") || server.starts_with("http://")) {
         s.say("That is not an address (it starts with https://): no phone alerts are set up.");
-        return Ok(None);
+        return Ok(Branch::Failed);
     }
     let own_server = server != alerts::NTFY;
     let token = if own_server {
@@ -1031,7 +1080,7 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
     }
     let settings = alerts::ntfy(alerts::PHONE, &server, &topic, token.as_deref());
     if !tested(s, &settings, "push", "the phone", "check the topic in the app and that ntfy may show notifications") {
-        return Ok(None);
+        return Ok(Branch::Failed);
     }
     let had = made.phone.is_some();
     let name =
@@ -1047,7 +1096,7 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Option<String>, Error
         change = change.before("moi's phone notification, as it was");
     }
     s.changed(change);
-    Ok(Some(name))
+    Ok(Branch::Set(name))
 }
 
 /// The steps at healthchecks.io, for a watchdog.
@@ -1082,25 +1131,22 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         decide(s, WATCHDOG, DECLINED);
         return Ok(false);
     }
-    // one that is there is the owner's: used as it is
-    let there = connect(s).and_then(|mut kuma| kuma.refresh()).is_ok_and(|inventory| {
-        inventory.monitors.iter().any(|m| m.is_watchdog() && m.whose() != monitors::Whose::Moi(monitors::WATCHDOG))
-    });
-    if there && !set {
-        s.say("Uptime Kuma already pings a watchdog at healthchecks.io (a monitor of yours): moi leaves it as it is and makes none.");
-        decide(s, WATCHDOG, "there");
-        s.set("monitors.healthchecks", "expect_watchdog", "true")?;
-        config_change(
-            s,
-            "[monitors.healthchecks] expect_watchdog",
-            None,
-            "true",
-            "Uptime Kuma has a watchdog monitor of yours: moi warns when it is paused or gone",
-        );
-        return Ok(false);
-    }
     let server = loaded.config.server.name.clone();
     let name = monitors::fixed_name(monitors::WATCHDOG).unwrap_or_default();
+    // one that is there pings healthchecks.io already: moi may take it over in place, with its history
+    // (the flag's address comes first: it says what the watchdog is)
+    if flags.watchdog_url_file.is_none() && !set {
+        let theirs = connect(s).and_then(|mut kuma| kuma.refresh()).ok().and_then(|inventory| {
+            inventory
+                .monitors
+                .iter()
+                .find(|m| m.is_watchdog() && m.whose() != monitors::Whose::Moi(monitors::WATCHDOG))
+                .map(|m| (m.id, m.name.clone(), m.url.clone().unwrap_or_default()))
+        });
+        if let Some((id, theirs, url)) = theirs {
+            return take_over_watchdog(s, id, &theirs, &url);
+        }
+    }
     let stored = if let Some(file) = &flags.watchdog_url_file {
         let Some(url) = secret(s, Some(file), &Question::secret("", "", ""))? else {
             return Err(Error::Usage(format!(
@@ -1193,6 +1239,111 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
     Ok(true)
 }
 
+/// A monitor of the owner's pings healthchecks.io already: asked whether moi takes it over in place,
+/// with its history (moi reads the address from it, keeps it as the secret, sets `ping_url` and marks
+/// the monitor as moi's), or leaves it the owner's. The default is to take it over.
+fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> Result<bool, Error> {
+    let name = monitors::fixed_name(monitors::WATCHDOG).unwrap_or_default();
+    let question = Question::yes_no(
+        format!("The monitor \"{theirs}\" in Uptime Kuma"),
+        "Let moi take it over?",
+        format!(
+            "\"{theirs}\" stays yours, as it is: moi does not keep it in sync and only warns when it is paused or gone. `sudo moi init monitors` asks again"
+        ),
+    )
+    .now(format!(
+        "\"{theirs}\" pings a check at healthchecks.io: the watchdog that tells you when this server or Uptime Kuma goes quiet. moi did not make it"
+    ))
+    .yes(format!(
+        "moi reads the ping address from it and keeps it in {} as {PING_SECRET}; the monitor becomes moi's in place, with its history, renamed \"{name}\", and moi keeps it right from then on",
+        s.paths.secrets.display()
+    ))
+    .undo(format!("`moi monitors manual {id}` gives it back to you"));
+    match s.confirm(&question, true) {
+        Some(true) => {}
+        answer => {
+            s.say(&format!(
+                "\"{theirs}\" stays yours: moi warns when it is paused or gone, and makes no watchdog of its own."
+            ));
+            decide(s, WATCHDOG, "there");
+            s.set("monitors.healthchecks", "expect_watchdog", "true")?;
+            config_change(
+                s,
+                "[monitors.healthchecks] expect_watchdog",
+                None,
+                "true",
+                "Uptime Kuma has a watchdog monitor of yours: moi warns when it is paused or gone",
+            );
+            if answer.is_none() {
+                s.leave_open(format!(
+                    "the watchdog \"{theirs}\" is yours, not kept in sync by moi: `sudo moi init monitors` at a terminal asks whether moi takes it over"
+                ));
+            }
+            return Ok(false);
+        }
+    }
+    if url.is_empty() {
+        s.leave_open(format!(
+            "\"{theirs}\" has no address moi could read: `sudo moi init monitors --watchdog-url-file F`"
+        ));
+        return Ok(false);
+    }
+    crate::secret::set(s.host.as_ref(), s.paths, PING_SECRET, url)?;
+    s.changed(
+        Change::new(
+            Place::Server,
+            format!("{} {PING_SECRET}", s.paths.secrets.display()),
+            format!("you said moi takes over \"{theirs}\": its ping address is the watchdog's"),
+        )
+        .after("the ping address (not shown)")
+        .undo(format!("`sudo moi secret unset {PING_SECRET}`")),
+    );
+    let host = Arc::clone(s.host);
+    super::edit::apply(host.as_ref(), s.paths, |text| {
+        let text =
+            super::edit::set(text, "monitors.healthchecks", "ping_url", &quoted(&format!("secret:{PING_SECRET}")));
+        super::edit::set(&text, "monitors.healthchecks", "expect_watchdog", "true")
+    })?;
+    config_change(
+        s,
+        "[monitors.healthchecks] ping_url and expect_watchdog",
+        None,
+        &format!("secret:{PING_SECRET}, true"),
+        "the watchdog moi took over: moi keeps its monitor right, and warns when it is paused or gone",
+    );
+    // the monitor is moi's from now on: its owner key in the description, moi's tag, no `manual`
+    let (_, _, db) = s.state()?;
+    let marked = connect(s).and_then(|mut kuma| {
+        let mut monitor = kuma.monitor(id)?;
+        monitor["description"] = serde_json::json!(monitors::description(monitors::WATCHDOG));
+        kuma.edit_monitor(&monitor)?;
+        let inventory = kuma.refresh()?;
+        monitors::apply::take_back(&mut kuma, &inventory, id, true)
+    });
+    match marked {
+        Ok(()) => {
+            let now = crate::routes::unix(s.host.as_ref());
+            monitors::apply::bind(&db, monitors::WATCHDOG, id, None, now)
+                .map_err(|e| Error::Monitors(e.to_string()))?;
+            s.changed(
+                Change::new(
+                    Place::Kuma,
+                    format!("the monitor \"{theirs}\" (id {id})"),
+                    "you said moi takes over the watchdog that was there",
+                )
+                .before("yours")
+                .after(format!("moi's, with its history; moi names it \"{name}\" and keeps it right"))
+                .undo(format!("`moi monitors manual {id}`")),
+            );
+        }
+        Err(why) => s.leave_open(format!(
+            "\"{theirs}\" could not be marked as moi's ({why}): `sudo moi init monitors` tries again"
+        )),
+    }
+    decide(s, WATCHDOG, "made");
+    Ok(true)
+}
+
 /// Step five: the monitors, with what was chosen on them. Run when moi has made none here yet, and
 /// when a choice changed.
 fn sync(s: &mut Session<'_>, changed: bool) -> Result<(), Error> {
@@ -1219,7 +1370,9 @@ fn sync(s: &mut Session<'_>, changed: bool) -> Result<(), Error> {
         monitors::put(host.as_ref(), question)
     };
     let task = crate::ui::current().task("monitors").explain("moi's monitors are made in Uptime Kuma and put right");
-    let synced = monitors::sync(s.host, config, &state, &db, &mut kuma, &|_| true, &mut ask);
+    let synced = monitors::sync(s.host, config, &state, &db, &mut kuma, &|_| true, &mut ask, &mut |gone| {
+        asking && monitors::put_gone(host.as_ref(), gone)
+    });
     task.end(synced.is_ok(), synced.as_ref().err().map(ToString::to_string).as_deref().unwrap_or_default());
     match synced {
         Ok(synced) => {
