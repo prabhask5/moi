@@ -470,8 +470,8 @@ fn the_firewall_is_never_applied_on_yes_alone() {
         "{out}"
     );
     assert!(firewall_commands(&host).is_empty(), "{:?}", firewall_commands(&host));
-    // nobody at the terminal: the question is not even put, and `--yes` does not answer it
-    assert!(host.asked().is_empty(), "{:?}", host.asked());
+    // asked also where stdin is no terminal (the word may come through a pipe); `--yes` does not answer it
+    assert_eq!(host.asked().len(), 1, "{:?}", host.asked());
 }
 
 #[test]
@@ -481,7 +481,7 @@ fn a_firewall_that_is_not_confirmed_over_ssh_is_rolled_back() {
     let (warnings, out) = run(&host, &only(&["firewall"]));
     assert_eq!(warnings, 1, "{out}");
     assert!(
-        out.contains("WARN: the firewall was not applied: not confirmed: the previous rules are back in place"),
+        out.contains("WARN: the firewall was not applied: not confirmed within 60 seconds: the firewall rules there were before are back in place"),
         "{out}"
     );
     let commands = firewall_commands(&host);
