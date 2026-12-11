@@ -560,7 +560,11 @@ fn a_step_that_fails_is_reported_and_the_others_still_happen() {
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 1);
     assert!(out.contains("failed: Jellyfin: cannot create monitor \"Jellyfin\": database is locked\n"), "{out}");
-    assert!(out.ends_with("35 created, 1 failed\n"), "{out}");
+    // the report's last line, then what changed in the run
+    assert!(
+        out.split("\nWhat changed in this run").next().unwrap().trim_end().ends_with("35 created, 1 failed"),
+        "{out}"
+    );
     assert!(
         !s.bindings().iter().any(|b| b.owner == "container:jellyfin"),
         "nothing is remembered of a monitor that does not exist"
@@ -783,8 +787,19 @@ fn sync_asks_for_a_login_that_is_missing_or_refused_and_keeps_the_one_that_works
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
     let asked = s.fixture.asked();
-    assert!(asked[0].starts_with("Changing monitors needs an Uptime Kuma login."), "{asked:?}");
-    assert!(asked[2].starts_with("That one does not work: login failed: Incorrect username or password."), "{asked:?}");
+    let flat = |q: &str| q.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat(&asked[0]).starts_with(
+            "Your Uptime Kuma login Now: moi has no Uptime Kuma login yet, and changing monitors needs one."
+        ),
+        "{asked:?}"
+    );
+    assert!(
+        flat(&asked[2]).starts_with(
+            "Your Uptime Kuma login Now: Uptime Kuma refused the login typed: login failed: Incorrect username or password. It is"
+        ),
+        "{asked:?}"
+    );
     assert_eq!(s.fixture.asked_secret().len(), 2, "passwords are not shown");
     let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(
@@ -796,7 +811,7 @@ fn sync_asks_for_a_login_that_is_missing_or_refused_and_keeps_the_one_that_works
     // and the next run needs nobody
     assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
     assert!(
-        s.fixture.asked()[asked.len()..].iter().all(|q| q.starts_with("Uptime Kuma already has ")),
+        s.fixture.asked()[asked.len()..].iter().all(|q| q.trim_start().starts_with("The monitor \"")),
         "only the monitors in the way are asked about again"
     );
 
@@ -807,7 +822,11 @@ fn sync_asks_for_a_login_that_is_missing_or_refused_and_keeps_the_one_that_works
     s.fixture.answer("FAKE-changed");
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
-    assert!(s.fixture.asked()[0].starts_with("Uptime Kuma refuses the login moi has"), "{:?}", s.fixture.asked());
+    assert!(
+        flat(&s.fixture.asked()[0]).starts_with("Your Uptime Kuma login Now: Uptime Kuma refuses the login moi has"),
+        "{:?}",
+        s.fixture.asked()
+    );
     let secrets = s.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
     assert!(secrets.contains("kuma_password = \"FAKE-changed\""), "stored in place of the old one");
 

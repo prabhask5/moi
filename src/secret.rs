@@ -537,7 +537,7 @@ pub fn kuma_login(
         Err(error) => error,
     };
     let mut said = if has_login {
-        format!("Uptime Kuma refuses the login moi has ({error}).")
+        format!("Uptime Kuma refuses the login moi has ({}).", error.to_string().trim_end_matches('.'))
     } else {
         "moi has no Uptime Kuma login yet, and changing monitors needs one.".to_string()
     };
@@ -587,7 +587,7 @@ pub fn kuma_login(
                 );
                 return Ok(kuma);
             }
-            Err(why) => said = format!("Uptime Kuma refused the login typed: {why}."),
+            Err(why) => said = format!("Uptime Kuma refused the login typed: {}.", why.trim_end_matches('.')),
         }
     }
     Err(error)
