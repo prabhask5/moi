@@ -61,6 +61,28 @@ impl Pinned {
         host.metadata(&self.path()).is_ok_and(|md| md.mode & 0o111 != 0)
     }
 
+    /// The environment variable that names a stand-in for this program: `MOI_PINNED_CLOUDFLARED`.
+    pub fn stand_in_variable(&self) -> String {
+        format!("MOI_PINNED_{}", self.name.to_uppercase().replace('-', "_"))
+    }
+
+    /// A stand-in for this program, where the variable holds `<url> <sha256>`: the end-to-end tests
+    /// put one in the real program's place where the real one cannot do its work (cloudflared has no
+    /// Cloudflare edge to reach from CI). It is downloaded and checked exactly as the real one is, and
+    /// is the file itself, never an archive. Like `MOI_CF_API_URL`, only whoever sets root's
+    /// environment can set it.
+    fn stand_in(&self, host: &dyn Host) -> Result<Option<(String, String)>, String> {
+        let variable = self.stand_in_variable();
+        let Some(value) = host.env(&variable).filter(|v| !v.trim().is_empty()) else { return Ok(None) };
+        let mut words = value.split_whitespace();
+        match (words.next(), words.next(), words.next()) {
+            (Some(url), Some(sum), None) if sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                Ok(Some((url.to_string(), sum.to_ascii_lowercase())))
+            }
+            _ => Err(format!("{variable} must be `<url> <sha256>`")),
+        }
+    }
+
     /// The other versions that are in moi's directory, the newest name last.
     pub fn others(&self, host: &dyn Host) -> Vec<PathBuf> {
         let prefix = format!("{}-", self.name);
@@ -119,15 +141,21 @@ impl Pinned {
             .filter(|o| o.status == 0)
             .map(|o| o.stdout_str().trim().to_string())
             .unwrap_or_default();
-        let Some((_, build, sum)) = self.builds.iter().find(|(machine, ..)| *machine == cpu) else {
-            return Err(format!(
-                "moi has no {} for this CPU ({}): it knows {}",
-                self.name,
-                if cpu.is_empty() { "`uname -m` did not say" } else { cpu.as_str() },
-                self.builds.iter().map(|b| b.0).collect::<Vec<_>>().join(", ")
-            ));
+        let stand_in = self.stand_in(host.as_ref())?;
+        let (url, sum, member) = match &stand_in {
+            Some((url, sum)) => (url.clone(), sum.as_str(), None),
+            None => {
+                let Some((_, build, sum)) = self.builds.iter().find(|(machine, ..)| *machine == cpu) else {
+                    return Err(format!(
+                        "moi has no {} for this CPU ({}): it knows {}",
+                        self.name,
+                        if cpu.is_empty() { "`uname -m` did not say" } else { cpu.as_str() },
+                        self.builds.iter().map(|b| b.0).collect::<Vec<_>>().join(", ")
+                    ));
+                };
+                (self.url.replace("{version}", self.version).replace("{cpu}", build), *sum, self.member)
+            }
         };
-        let url = self.url.replace("{version}", self.version).replace("{cpu}", build);
         let path = self.path();
         let fail = |why: String| {
             let _ = host.remove_file(&path);
@@ -151,7 +179,7 @@ impl Pinned {
                 "the file at {url} is not the one moi knows (sha256 {have}, expected {sum}); nothing of it was kept"
             )));
         }
-        if let Some(member) = self.member {
+        if let Some(member) = member {
             self.unpack(host.as_ref(), &path, member).map_err(&fail)?;
         }
         host.set_mode(&path, 0o755).map_err(|e| fail(format!("cannot make {} runnable: {e}", path.display())))?;
