@@ -177,14 +177,14 @@ fn moi_notes_opens_the_editor_and_records_what_changed() {
     let out = s.moi(&["notes"]).unwrap();
     assert!(out.starts_with("notes saved: recorded "), "{out}");
     let log = s.moi(&["log", "-n", "1"]).unwrap();
-    assert!(log.ends_with("  changed: NOTES.md\n"), "{log}");
+    assert!(log.ends_with("  snapshot: changed: NOTES.md\n"), "{log}");
 
     // $VISUAL wins over $EDITOR; an editor that fails records nothing
     s.fixture.set_env("VISUAL", "code --wait");
     s.fixture.add_command(&format!("code --wait {}", real.display()), 1, "");
     s.set_notes(&format!("{}\nmore\n", s.notes()));
     assert_eq!(s.moi(&["notes"]).unwrap_err(), "code exited with status 1: notes not recorded");
-    assert!(s.moi(&["log", "-n", "1"]).unwrap().ends_with("  changed: NOTES.md\n"));
+    assert!(s.moi(&["log", "-n", "1"]).unwrap().ends_with("  snapshot: changed: NOTES.md\n"));
     assert_eq!(s.moi(&["log"]).unwrap().lines().count(), 2);
 }
 
