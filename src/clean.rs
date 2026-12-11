@@ -564,6 +564,12 @@ pub fn run(
         Ok(()) => {
             done.freed += item.size.unwrap_or(0);
             done.removed.push(item.what.clone());
+            // a container moi removed is gone for good: its monitor goes in the same step
+            if let Action::Container(_) = &item.action
+                && let Some(change) = crate::monitors::container_removed(host, config, db, &item.what)
+            {
+                talk::changed(host.as_ref(), change);
+            }
             let gone = |what: &str, size: Option<u64>| {
                 let mut change = Change::new(
                     Place::Server,

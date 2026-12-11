@@ -73,11 +73,11 @@ const NAMES: [(&str, &str); 14] = [
     ("check:ssh", "SSH Tunnel"),
     ("devbox", "Devbox"),
     (DEVBOX_UPDATES, "Devbox Updates"),
-    (DEVBOX_DNS, "Cloudflare DDNS"),
+    (DEVBOX_DNS, "Devbox DNS Record"),
     (ADGUARD, "AdGuard DNS"),
     (WATCHDOG, "Server Watchdog: Healthchecks.io"),
-    ("service:dokploy", "Dokploy"),
-    ("service:dokploy-postgres", "Dokploy Postgres"),
+    ("service:dokploy", "Docker: Dokploy"),
+    ("service:dokploy-postgres", "Docker: Dokploy Postgres"),
 ];
 
 /// The owner key of a monitor as the snapshot describes it (`monitoring/kuma-monitors.json`), when it
@@ -125,6 +125,38 @@ pub fn capital_case(name: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Whether two names of monitors would be taken for one: equal when capitals and spaces are ignored
+/// ("Cloudflare Ddns" and "Cloudflare DDNS").
+pub fn same_name(a: &str, b: &str) -> bool {
+    let squeeze =
+        |name: &str| name.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect::<String>();
+    squeeze(a) == squeeze(b)
+}
+
+fn taken(name: &str, out: &[Desired]) -> bool {
+    out.iter().any(|d| same_name(&d.name, name))
+}
+
+/// The name of a container's monitor: `Docker: <App>`; where that would be taken for another of moi's,
+/// after the container (`Docker: Cloudflare DDNS container`), and last its name as Docker has it.
+fn container_title(app: &str, container: &str, out: &[Desired]) -> String {
+    [format!("Docker: {app}"), format!("Docker: {} container", capital_case(container)), format!("Docker: {container}")]
+        .into_iter()
+        .find(|title| !taken(title, out))
+        .unwrap_or_else(|| format!("Docker: {container}"))
+}
+
+/// The name of a public name's monitor: its first part in capital case (`media-requests.example.com`
+/// → "Media Requests"); where that would be taken for another of moi's, the next part is added, and
+/// last the whole name.
+pub fn public_title(name: &str, out: &[Desired]) -> String {
+    let parts: Vec<&str> = name.split('.').collect();
+    (1..parts.len())
+        .map(|n| capital_case(&parts[..n].join(" ")))
+        .find(|title| !taken(title, out))
+        .unwrap_or_else(|| name.to_string())
 }
 
 /// Letters and digits of `name`, in small letters: `AdGuard Home` and `adguardhome` are the same.
@@ -350,7 +382,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         // the daemon's job runs every five minutes and may miss one run
         if config.devbox.dns != crate::config::DevboxDns::Off {
             match crate::devbox::dns::kept(db) {
-                Some(_) => out.push(Desired::push(DEVBOX_DNS, "Cloudflare DDNS", 600)),
+                Some(_) => out.push(Desired::push(DEVBOX_DNS, "Devbox DNS Record", 600)),
                 // written down, and not understood: the record may well still be moi's
                 None if crate::devbox::dns::recorded(db) => wanted.unjudged.push(DEVBOX_DNS),
                 None => {}
@@ -373,10 +405,11 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
             continue;
         }
         let kind = if entry.keyword.is_some() { Kind::Keyword } else { Kind::Http };
+        let title = public_title(&entry.name, out);
         out.push(Desired {
             url: Some(format!("https://{}{path}", entry.name)),
             web: Some(Web { retry: 20, timeout: 48, keyword: entry.keyword.clone() }),
-            ..Desired::new(entry.monitor(), entry.name.clone(), kind, 60, 2)
+            ..Desired::new(entry.monitor(), title, kind, 60, 2)
         });
     }
     let containers = match docker.containers_inspect() {
@@ -443,11 +476,10 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         let named = crate::apps::part(&image, &name, &label(container, "com.docker.compose.project"))
             .or_else(|| app.map(|app| app.name.to_string()))
             .unwrap_or_else(|| capital_case(&name));
-        // `my-app` and `my_app` read the same in capital case: the second keeps its plain name
-        let title = Some(named).filter(|title| !out.iter().any(|d| d.name == *title));
+        let title = container_title(&named, &name, out);
         out.push(Desired {
             container: Some(name.clone()),
-            ..Desired::new(format!("container:{name}"), title.unwrap_or_else(|| name.clone()), Kind::Docker, 60, 1)
+            ..Desired::new(format!("container:{name}"), title, Kind::Docker, 60, 1)
         });
     }
     wanted
@@ -718,6 +750,77 @@ pub struct Plan {
     /// The monitors among the notes and warnings that only the owner can put right, for the screen.
     #[serde(skip)]
     pub left: Vec<String>,
+    /// The paused monitors of containers that are gone, which wait for their seven days: at a terminal
+    /// the owner may say the container is gone for good ([`Plan::forget`]).
+    #[serde(skip)]
+    pub gone: Vec<Gone>,
+}
+
+/// A paused monitor whose container has been gone for more than ten minutes, and not yet seven days.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gone {
+    pub owner: String,
+    pub monitor: String,
+    pub kind: String,
+    pub kuma_id: i64,
+    /// Seconds moi has seen it missing.
+    pub missing: i64,
+}
+
+impl Gone {
+    /// When it went, and when its monitor is deleted without a word, as unix seconds.
+    pub fn since_and_until(&self, now: i64) -> (i64, i64) {
+        (now - self.missing, now + (absent::DELETE_AFTER - self.missing).max(0))
+    }
+
+    /// The question at a terminal: the default is to wait for the seven days.
+    pub fn question(&self, host: &dyn Host) -> crate::talk::Question {
+        let zone = crate::daemon::zone::Zone::load(host);
+        let now = host::unix_seconds(host.now());
+        let (since, until) = self.since_and_until(now);
+        let it = what(&self.owner);
+        crate::talk::Question::yes_no(
+            format!("The monitor \"{}\" in Uptime Kuma", self.monitor),
+            format!(
+                "{} has been gone since {}. Delete its monitor now (its history goes), or wait until 7 days are up ({})?",
+                capitalised(&it),
+                clock(&zone, since),
+                day(&zone, until)
+            ),
+            format!(
+                "the monitor stays paused and keeps its history; it watches again when {it} is back, and moi deletes it on {} if it is not",
+                day(&zone, until)
+            ),
+        )
+        .now(format!(
+            "moi paused this monitor because {it} is gone. A container that goes may come back (an update, a `docker compose down`), so moi waits 7 days before it deletes the monitor"
+        ))
+        .yes(format!("{it} is gone for good: the monitor is deleted now, with its history"))
+        .undo(format!("moi makes a new monitor (without the history) when {it} is back"))
+    }
+}
+
+fn capitalised(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
+/// A moment as the local time of day: `08:31`.
+pub fn clock(zone: &crate::daemon::zone::Zone, at: i64) -> String {
+    let seconds = zone.to_local(at).rem_euclid(86_400);
+    format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
+}
+
+/// A moment as the local day: `Dec 18`.
+pub fn day(zone: &crate::daemon::zone::Zone, at: i64) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (_, month, day) = host::civil_from_days(zone.to_local(at).div_euclid(86_400));
+    format!("{} {day}", MONTHS[(month as usize).saturating_sub(1).min(11)])
+}
+
+/// Put a [`Gone`] to whoever is at the terminal: `true` deletes the monitor now. Enter waits.
+pub fn put_gone(host: &dyn Host, gone: &Gone) -> bool {
+    crate::talk::ask_yes_no(host, &gone.question(host), false).unwrap_or(false)
 }
 
 /// The monitors that are moi's, by owner key. A key that two monitors carry (Kuma's "Clone" copies
@@ -1096,8 +1199,17 @@ pub fn plan(
             let detail = format!("{it} has been gone for {days} days");
             let why =
                 format!("{it} has been gone for {days} days of moi looking: it was removed, not stopped for a while");
-            plan.steps.push(step(Action::Delete, m, owner, detail, None).said(why, state, None).undone(again));
-        } else if absence.pause() && m.active {
+            plan.steps.push(step(Action::Delete, m, owner, detail, None).said(why, state.clone(), None).undone(again));
+        } else if absence.pause() && (owner.starts_with("container:") || owner.starts_with("service:")) {
+            plan.gone.push(Gone {
+                owner: (*owner).to_string(),
+                monitor: m.name.clone(),
+                kind: m.kind.clone(),
+                kuma_id: m.id,
+                missing: absence.total,
+            });
+        }
+        if !absence.delete() && absence.pause() && m.active {
             let why = format!(
                 "{it} has been gone for {} minutes: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} is back, and is deleted after {} days",
                 absent::PAUSE_AFTER / 60,
@@ -1254,6 +1366,32 @@ impl Plan {
             }
         }
         self.questions = open;
+    }
+
+    /// Ask about each paused monitor of a container that is gone: a yes deletes it now, in place of a
+    /// pause still to come; the rest wait for their seven days.
+    pub fn forget(&mut self, ask: &mut dyn FnMut(&Gone) -> bool) {
+        for gone in std::mem::take(&mut self.gone) {
+            if !ask(&gone) {
+                self.gone.push(gone);
+                continue;
+            }
+            self.steps.retain(|s| s.owner != gone.owner);
+            let it = what(&gone.owner);
+            self.steps.push(Step {
+                action: Action::Delete,
+                monitor: gone.monitor.clone(),
+                kind: gone.kind.clone(),
+                detail: format!("{it} is gone for good"),
+                owner: gone.owner.clone(),
+                kuma_id: Some(gone.kuma_id),
+                desired: None,
+                why: format!("you said {it} is gone for good, so there is nothing to wait for"),
+                before: Some("paused".to_string()),
+                after: None,
+                undo: Some(format!("moi makes it again (without its history) when {it} is back")),
+            });
+        }
     }
 
     /// The monitors that wait for an answer, in one line each, with the command that asks.
@@ -1450,6 +1588,140 @@ pub fn url(host: &std::sync::Arc<dyn Host>, config: &Config) -> Option<String> {
         .or_else(|| settings.url.clone())
 }
 
+/// A container moi itself removed (its cleanup): there is nothing to wait for, so its monitor is
+/// deleted in the same step, and the change says so. Where Uptime Kuma cannot be reached now, the
+/// monitor is written down as gone for good and the daemon's next look deletes it. `None`: the
+/// container had no monitor of moi's.
+pub fn container_removed(
+    host: &std::sync::Arc<dyn Host>,
+    config: &Config,
+    db: &Db,
+    container: &str,
+) -> Option<crate::talk::Change> {
+    let owner = format!("container:{container}");
+    let id = bindings(db).ok()?.into_iter().find(|b| b.owner == owner)?.kuma_id?;
+    let it = what(&owner);
+    let now = host::unix_seconds(host.now());
+    let _ = absent::for_good(db, &owner, now, &boot(host.as_ref()));
+    let change = crate::talk::Change::new(
+        crate::talk::Place::Kuma,
+        format!("the monitor of {it} (id {id})"),
+        format!("moi removed {it} in this cleanup, so it is not coming back: there is nothing to wait 7 days for"),
+    )
+    .before("watching")
+    .undo(format!("none needed: moi makes a new monitor (without the history) if {it} is ever back"));
+    let deleted = connect(host, config).map_err(|e| e.to_string()).and_then(|mut kuma| kuma.delete(id));
+    Some(match deleted {
+        Ok(()) => {
+            let _ = apply::unbind(db, &owner);
+            absent::forget(db, &owner);
+            change
+        }
+        Err(e) => change.after(format!(
+            "to be deleted: Uptime Kuma cannot be reached now ({e}), so the daemon's next look deletes it"
+        )),
+    })
+}
+
+/// The monitors moi paused because their target is gone, with when each is deleted, for `moi status`:
+/// one line each.
+pub fn paused_lines(host: &dyn Host, db: &Db) -> Vec<String> {
+    let Ok(absences) = absent::read(db, &boot(host)) else { return Vec::new() };
+    let zone = crate::daemon::zone::Zone::load(host);
+    let now = host::unix_seconds(host.now());
+    bindings(db)
+        .unwrap_or_default()
+        .iter()
+        .filter(|b| b.paused_by_moi)
+        .filter_map(|b| {
+            let absence = absences.get(&b.owner)?;
+            let it = what(&b.owner);
+            let until = now + (absent::DELETE_AFTER - absence.total).max(0);
+            Some(format!(
+                "monitors: the monitor of {it} is paused while {it} is gone; it is deleted on {} unless {it} is back (`moi monitors sync` deletes it now)",
+                day(&zone, until)
+            ))
+        })
+        .collect()
+}
+
+/// What moi sent to its push monitors lately, by owner: how a report that is not moi's is told apart.
+const SENT: &str = "monitors.sent";
+/// The push monitors of moi's that got reports moi did not send, as the daemon's last look found.
+const FOREIGN: &str = "monitors.foreign";
+
+/// Since when moi writes down what it sends to a monitor, and the last twenty reports.
+fn sent(db: &Db) -> BTreeMap<String, (i64, Vec<String>)> {
+    db.setting(SENT).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// Write down a report moi sends: the last twenty of each monitor are kept.
+fn remember_sent(db: &Db, now: i64, owner: &str, message: &str) {
+    let mut all = sent(db);
+    let (_, mine) = all.entry(owner.to_string()).or_insert_with(|| (now, Vec::new()));
+    if !mine.iter().any(|m| m == message) {
+        mine.push(message.to_string());
+    }
+    let extra = mine.len().saturating_sub(20);
+    mine.drain(..extra);
+    db.set_setting(SENT, &serde_json::to_string(&all).unwrap_or_default());
+}
+
+/// What Uptime Kuma itself writes into a push monitor's heartbeats: not a report of anybody's.
+fn kumas_own(message: &str) -> bool {
+    message.is_empty() || message.starts_with("No heartbeat in the time window") || message == "OK"
+}
+
+/// Look at the latest reports of moi's push monitors in Kuma's own database: one moi did not send
+/// (an "up" or "down" of another program that was given the same push address) is a problem, with
+/// who probably sent it: a container whose settings hold the monitor's push token.
+pub fn look_for_foreign(host: &std::sync::Arc<dyn Host>, db: &Db, kuma_db: &str) {
+    let mine = sent(db);
+    let docker = Docker::new(std::sync::Arc::clone(host));
+    let mut found = Vec::new();
+    for binding in bindings(db).unwrap_or_default() {
+        let (Some(token), Some((since, said))) = (binding.push_token.as_deref(), mine.get(&binding.owner)) else {
+            continue;
+        };
+        // only what came after moi began to write down its own: older reports cannot be told apart
+        let beats = inventory::heartbeats(host.as_ref(), kuma_db, token, 10);
+        let Some(beat) = beats.iter().find(|b| b.at > *since && !kumas_own(&b.message) && !said.contains(&b.message))
+        else {
+            continue;
+        };
+        let who = docker
+            .containers_inspect()
+            .unwrap_or_default()
+            .iter()
+            .find(|c| {
+                c["Config"]["Env"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e.as_str())
+                    .any(|e| e.contains(token))
+            })
+            .and_then(|c| c["Name"].as_str().map(|n| format!("the container {}", n.trim_start_matches('/'))));
+        let monitor = fixed_name(&binding.owner).map_or_else(|| what(&binding.owner), |name| format!("\"{name}\""));
+        found.push(format!(
+            "the push monitor {monitor} gets reports moi did not send (\"{}: {}\"){}",
+            beat.status,
+            beat.message,
+            who.map(|who| format!(": probably {who}, which has its push address")).unwrap_or_default()
+        ));
+    }
+    if found.is_empty() {
+        db.unset_setting(FOREIGN);
+    } else {
+        db.set_setting(FOREIGN, &serde_json::to_string(&found).unwrap_or_default());
+    }
+}
+
+/// What [`look_for_foreign`] found last.
+pub fn foreign(db: &Db) -> Vec<String> {
+    db.setting(FOREIGN).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
 /// This boot's id, as the kernel gives it; empty where it cannot be read.
 fn boot(host: &dyn Host) -> String {
     crate::daemon::boot_id(host).unwrap_or_default()
@@ -1544,6 +1816,7 @@ pub struct Synced {
 /// One sync with a login: look, plan from what Kuma says now, put the questions to `ask`, and carry
 /// out the steps `keep` lets through. Before the first change on a server, Kuma's monitors are copied
 /// to the archive.
+#[allow(clippy::too_many_arguments)]
 pub fn sync(
     host: &std::sync::Arc<dyn Host>,
     config: &Config,
@@ -1552,6 +1825,7 @@ pub fn sync(
     kuma: &mut kuma::Kuma,
     keep: &dyn Fn(&str) -> bool,
     ask: &mut dyn FnMut(&Question) -> Option<Answer>,
+    forget: &mut dyn FnMut(&Gone) -> bool,
 ) -> Result<Synced, Error> {
     let docker = Docker::new(std::sync::Arc::clone(host));
     let mut inventory = kuma.inventory().map_err(Error::Monitors)?;
@@ -1566,6 +1840,8 @@ pub fn sync(
     let mut undecided: Vec<String> = plan.questions.iter().filter(|q| !keep(&q.owner)).map(asks).collect();
     plan.questions.retain(|q| keep(&q.owner));
     plan.answer(ask);
+    plan.gone.retain(|g| keep(&g.owner));
+    plan.forget(forget);
     undecided.extend(plan.questions.iter().map(asks).chain(plan.left.iter().cloned()));
     if plan.changes() > 0 {
         apply::export_once(host.as_ref(), state, db, kuma).map_err(Error::Monitors)?;
@@ -1626,6 +1902,7 @@ pub fn push(
     let Some(base) = bound_push_url(host, config, db, owner) else {
         return Err(format!("not pushed: no monitor for {owner} yet (`moi monitors sync` makes it)"));
     };
+    remember_sent(db, host::unix_seconds(host.now()), owner, message);
     let url = format!("{base}?status={status}&msg={}&ping=", crate::net::encode(message));
     let client = crate::net::Client::new(std::sync::Arc::clone(host)).with_timeout(std::time::Duration::from_secs(15));
     let mut last = String::new();
@@ -1698,6 +1975,9 @@ pub fn keep_in_sync(
     match local_inventory(host.as_ref(), config, &docker) {
         // look first without logging in: most of the time there is nothing to do
         Ok(local) => {
+            if !local.db.is_empty() {
+                look_for_foreign(host, db, &local.db);
+            }
             let look = look(host.as_ref(), config, &docker, db, &local, true)?;
             remember(db, &local, &look.wanted, now)?;
             let plan = plan_for(config, db, &look, &local)?;
@@ -1727,7 +2007,7 @@ pub fn keep_in_sync(
             return idle(&format!("not now ({e}): the next run does it"));
         }
     };
-    let synced = match sync(host, config, state, db, &mut kuma, &|_| true, &mut |_| None) {
+    let synced = match sync(host, config, state, db, &mut kuma, &|_| true, &mut |_| None, &mut |_| false) {
         Ok(synced) => synced,
         Err(Error::Monitors(e)) => {
             unreached(db, now);
