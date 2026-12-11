@@ -1,0 +1,206 @@
+$ moi init --yes
+atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
+
+  works     Record, checks, context
+  works     The service
+  works     Installed software
+  works     Uptime Kuma
+  works     Disk health
+  works     Off-site backup
+  off       Docker
+  off       Names of the apps
+  off       AdGuard Home
+  off       Homepage
+  off       Beszel
+  off       Firewall
+  off       Cloudflare Tunnel
+  not here  devbox                   this CPU has no virtualization (or it is off in the BIOS)
+  works     Rebuild on new hardware
+
+moi found on this server: 2 disks, 3 directories with data, Docker, Uptime Kuma at
+http://172.19.0.33:3001.
+
+── 1 of 11 · The server ────────────────────────────────────────────────────────────────────────────
+  atlas: moi checks processor, memory and temperature, disks, containers, public sites; 2 mounts
+    watched for space and 20 apps asked whether they are well
+· The server: nothing changed
+
+── 2 of 11 · The shared network ────────────────────────────────────────────────────────────────────
+  to do: no Docker network is chosen for your proxy and apps to share
+Left alone, because whoever set them up kept them private (they publish no port, and share a network
+only with their own compose project): supabase-studio. `moi route list` shows them, and how to give
+one a name at home.
+✓ The shared network: homelab: 14 containers with a web page on it, and the reverse proxy
+  dokploy-traefik
+
+── 3 of 11 · The names of your apps ────────────────────────────────────────────────────────────────
+  names at home end in .home
+  to do: whether you have a domain for names reached from outside your home (none is set)
+· The names of your apps: nothing changed
+
+── 4 of 11 · The copy off this server ──────────────────────────────────────────────────────────────
+· The copy off this server: nothing changed
+
+── 5 of 11 · Backups ───────────────────────────────────────────────────────────────────────────────
+  to do: nothing on this server is backed up
+· Backups: nothing changed
+
+── 6 of 11 · Notifications and Uptime Kuma ─────────────────────────────────────────────────────────
+  Uptime Kuma at in the container uptime-kuma
+  to do: no Uptime Kuma login: moi cannot make or keep its monitors
+· Notifications and Uptime Kuma: nothing changed
+
+── 7 of 11 · AdGuard Home ──────────────────────────────────────────────────────────────────────────
+  to do: AdGuard Home runs here (the container adguard) and moi does not use it yet
+✓ AdGuard Home: AdGuard Home in the container adguard
+
+── 8 of 11 · Homepage ──────────────────────────────────────────────────────────────────────────────
+  to do: whether you want Homepage, a page that shows your apps
+· Homepage: nothing changed
+
+── 9 of 11 · Beszel ────────────────────────────────────────────────────────────────────────────────
+  to do: whether Beszel shows this server over time
+✓ Beszel: no Beszel, as you chose
+
+These apps did not answer when moi asked them just now, so moi does not ask them whether they are
+well yet (their lines in [checks.services] of /etc/moi/moi.toml start with #; take it away once they
+answer):
+  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080
+
+── 10 of 11 · The screen at login ──────────────────────────────────────────────────────────────────
+  to do: whether moi's screen greets you when you log in
+· The screen at login: nothing changed
+
+── 11 of 11 · The cleanup ──────────────────────────────────────────────────────────────────────────
+  to do: whether moi may clear Docker's leftovers every week
+· The cleanup: nothing changed
+
+left open:
+  whether you have a domain for names reached from outside: `sudo moi init domain` at a terminal,
+    or `--domain example.com` (`--domain none` for none)
+  nothing on this server is backed up: `sudo moi init --backup-dir <directory>`, or `sudo moi init
+    backup` at a terminal
+  moi has no Uptime Kuma login, so it made no monitors: `sudo moi monitors sync` at a terminal
+    asks for it
+  AdGuard Home does not answer (fixture host has no network: cannot connect to 127.0.0.1:3000 (no
+    `tcp` or `http` line for it in a net file)): `moi init` once it does
+  whether you want Homepage, a page that shows your apps: `moi init --homepage` says yes,
+    `--no-homepage` no
+  whether moi's screen greets you at login: `sudo moi init --login-screen`, or `sudo moi init
+    login` at a terminal
+  3 things are left over on this server, nobody's (11.1 KB); nothing was removed: `sudo moi clean`
+    at a terminal shows them and asks
+  whether moi may clear Docker's leftovers every week: `sudo moi init --weekly-clean`, or `sudo
+    moi init cleanup` at a terminal
+
+next:
+  moi                                  how the server is, at a glance
+  moi audit                            what is not backed up, or would not survive a reboot
+  less /var/lib/moi/state/CONTEXT.md   this server, described for an AI assistant
+  moi monitors sync --dry-run          what Uptime Kuma would be given
+
+What changed in this run (7 changes):
+  This server
+    - /etc/moi/moi.toml: none → moi's configuration, written from what runs here; the questions that
+      follow change it; because the first `moi init` on this server writes what it found; undo:
+      delete /etc/moi/moi.toml: the next `moi init` writes it again
+    - /etc/moi/firewall/rules4.txt: none → the firewall's rules as they are now, so that moi's first
+      apply changes nothing; because the first `moi init` on this server writes what it found; undo:
+      delete /etc/moi/firewall/rules4.txt: the next `moi init` writes it again
+    - /etc/moi/firewall/rules6.txt: none → the firewall's rules as they are now, so that moi's first
+      apply changes nothing; because the first `moi init` on this server writes what it found; undo:
+      delete /etc/moi/firewall/rules6.txt: the next `moi init` writes it again
+    - /etc/moi/secrets.toml: none → a file only root can read, for the passwords and keys moi is
+      given; empty for now; because the first `moi init` on this server writes what it found; undo:
+      delete /etc/moi/secrets.toml: the next `moi init` writes it again
+    - the shared network (network.shared in /etc/moi/moi.toml): none → homelab; because `--yes`
+      takes what moi proposes; undo: `sudo moi init network` chooses again
+    - the history of this server in /var/lib/moi/state: none → a first snapshot: 161 files of its
+      setup; because the first `moi init`: every later change of the server is told from this one;
+      undo: `sudo moi uninstall` asks whether the history goes too
+    - the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot and running:
+      /usr/local/bin/moi daemon; because moi runs as a service: it checks the server every few
+      minutes, takes the backups and keeps the monitors; undo: `sudo moi uninstall` stops and
+      removes it
+Every change is kept: `moi log` shows them again, with what made each.
+
+$ moi init --yes
+atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
+
+  works     Record, checks, context
+  works     The service
+  works     Installed software
+  works     Uptime Kuma
+  works     Disk health
+  off       Off-site backup
+  off       Docker
+  off       Names of the apps
+  off       AdGuard Home
+  off       Homepage
+  off       Beszel
+  works     Firewall
+  off       Cloudflare Tunnel
+  not here  devbox                   this CPU has no virtualization (or it is off in the BIOS)
+  works     Rebuild on new hardware
+
+/etc/moi/moi.toml is there. Each group of it (the word in brackets is its name; ✓ set, • to do):
+  ✓ The server [server]: atlas: moi checks processor, memory and temperature, disks, containers, pu…
+  ✓ The shared network [network]: homelab: 14 containers with a web page on it, and the reverse pro…
+  • The names of your apps [domain]: whether you have a domain for names reached from outside your …
+  • Backups [backup]: nothing on this server is backed up
+  • Notifications and Uptime Kuma [monitors]: no Uptime Kuma login: moi cannot make or keep its mon…
+  • AdGuard Home [adguard]: AdGuard Home does not send names that end in .home to this server
+  • Homepage [homepage]: whether you want Homepage, a page that shows your apps
+  ✓ Beszel [beszel]: no Beszel, as you chose
+  • The screen at login [login]: whether moi's screen greets you when you log in
+  • The cleanup [cleanup]: whether moi may clear Docker's leftovers every week
+
+── 1 of 7 · The names of your apps ─────────────────────────────────────────────────────────────────
+  names at home end in .home
+  to do: whether you have a domain for names reached from outside your home (none is set)
+· The names of your apps: nothing changed
+
+── 2 of 7 · Backups ────────────────────────────────────────────────────────────────────────────────
+  to do: nothing on this server is backed up
+· Backups: nothing changed
+
+── 3 of 7 · Notifications and Uptime Kuma ──────────────────────────────────────────────────────────
+  Uptime Kuma at in the container uptime-kuma
+  to do: no Uptime Kuma login: moi cannot make or keep its monitors
+· Notifications and Uptime Kuma: nothing changed
+
+── 4 of 7 · AdGuard Home ───────────────────────────────────────────────────────────────────────────
+  AdGuard Home in the container adguard
+  to do: AdGuard Home does not send names that end in .home to this server
+  to do: how the devices in the house come to use AdGuard Home
+· AdGuard Home: nothing changed
+
+── 5 of 7 · Homepage ───────────────────────────────────────────────────────────────────────────────
+  to do: whether you want Homepage, a page that shows your apps
+· Homepage: nothing changed
+
+── 6 of 7 · The screen at login ────────────────────────────────────────────────────────────────────
+  to do: whether moi's screen greets you when you log in
+· The screen at login: nothing changed
+
+── 7 of 7 · The cleanup ────────────────────────────────────────────────────────────────────────────
+  to do: whether moi may clear Docker's leftovers every week
+· The cleanup: nothing changed
+
+left open:
+  whether you have a domain for names reached from outside: `sudo moi init domain` at a terminal,
+    or `--domain example.com` (`--domain none` for none)
+  nothing on this server is backed up: `sudo moi init --backup-dir <directory>`, or `sudo moi init
+    backup` at a terminal
+  moi has no Uptime Kuma login, so it made no monitors: `sudo moi monitors sync` at a terminal
+    asks for it
+  AdGuard Home does not answer (fixture host has no network: cannot connect to 127.0.0.1:3000 (no
+    `tcp` or `http` line for it in a net file)): `moi init` once it does
+  whether you want Homepage, a page that shows your apps: `moi init --homepage` says yes,
+    `--no-homepage` no
+  whether moi's screen greets you at login: `sudo moi init --login-screen`, or `sudo moi init
+    login` at a terminal
+  3 things are left over on this server, nobody's (11.1 KB); nothing was removed: `sudo moi clean`
+    at a terminal shows them and asks
+  whether moi may clear Docker's leftovers every week: `sudo moi init --weekly-clean`, or `sudo
+    moi init cleanup` at a terminal

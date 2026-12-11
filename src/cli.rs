@@ -51,7 +51,7 @@ pub enum Command {
     Init(InitArgs),
     /// Capture the full server state into the versioned state dir
     Snapshot(SnapshotArgs),
-    /// Show the change history of the server
+    /// Every change moi made (what, before → after, why, the copy and the undo) and the snapshots
     Log {
         /// Number of entries
         #[arg(short = 'n', default_value_t = 40)]
@@ -389,22 +389,28 @@ pub struct DevboxUpArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum RouteCommand {
-    /// Give an app a public name: the route, what it needs at Cloudflare, and its monitor
+    /// Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS
+    /// record and this server's tunnel at Cloudflare, a sign-in in front of it if only you may open
+    /// it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything
+    /// changes; what a flag leaves out is asked at a terminal
     Add(Box<RouteAddArgs>),
-    /// Every name, on the LAN and public, and why a container has none
+    /// Every name, at home and public, and why a container has none
     List {
         /// Also the containers on whose ports no web page was found
         #[arg(long)]
         all: bool,
     },
-    /// Change a name: its name, port, protection or health path; switch a LAN name off or on
+    /// Change a name: a public one's name, port, sign-in or paths; a name at home's first part or
+    /// port, switched off or on, shown on Homepage or not
     Edit(Box<RouteEditArgs>),
-    /// Take a public name away at once: its route, its Access applications and its monitor
+    /// Take a public name away at once: its route in the proxy first (nothing reaches the app
+    /// through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor
     Remove {
         /// The public name
         name: String,
     },
-    /// Follow a name from outside to its container and say where it stops
+    /// Follow a name from the internet (or the home network) to its container, step by step, and say
+    /// where it stops; changes nothing
     Test {
         /// The name
         name: String,
@@ -414,69 +420,90 @@ pub enum RouteCommand {
 /// What a public name is like; what is left out is asked at a terminal.
 #[derive(Debug, Args)]
 pub struct RouteSettings {
-    /// The name: `media`, or a whole one in your domain
+    /// Its public name: a word (`photos` becomes photos.<your domain>) or the whole name; default:
+    /// the app's usual name
     #[arg(long, value_name = "NAME")]
     pub name: Option<String>,
-    /// The port of the app's page inside its container
+    /// The port of the app's web page inside its container, when moi found none or another; default:
+    /// the port where moi found a web page
     #[arg(long, value_name = "PORT")]
     pub port: Option<u16>,
-    /// Who may open it: only you after a sign-in at Cloudflare, or anyone
+    /// Who may open it. `me`: only you; Cloudflare asks for a sign-in (a code e-mailed to you) before
+    /// anyone reaches the app. `anyone`: everybody on the internet; only the app's own login protects
+    /// it. Default: me
     #[arg(long, value_enum)]
     pub who: Option<crate::routes::Who>,
-    /// Your e-mail address, the only one the sign-in lets in (asked once)
+    /// With `--who me`: your e-mail address, the only one the sign-in lets in; Cloudflare sends the
+    /// codes there. Asked once, then remembered
     #[arg(long, value_name = "ADDRESS")]
     pub email: Option<String>,
-    /// The path that says whether the app is well; `none` for none
+    /// The path Uptime Kuma's monitor opens to see whether the app is well (like /health); with
+    /// `--who me` it is open to everybody so that the monitor reaches it. `none` for none; default: the
+    /// app's known one
     #[arg(long, value_name = "PATH")]
     pub health: Option<String>,
-    /// Paths anyone reaches without the sign-in, with commas between; `none` for none
+    /// With `--who me`: paths that phone apps or other servers must reach without the sign-in (like
+    /// /api/), commas or spaces between; each, and everything below it, is open to everybody.
+    /// `none` for none; default: what the app is known to need
     #[arg(long, value_name = "PATHS")]
     pub public: Option<String>,
-    /// Paths nobody reaches through this name
+    /// Paths the proxy refuses through this public name, however they are spelled (like /admin);
+    /// at home they still work. Commas or spaces between, `none` for none
     #[arg(long, value_name = "PATHS")]
     pub block: Option<String>,
-    /// The only paths this name lets through
+    /// The only paths this public name lets through; every other is refused. `/` alone is the first
+    /// page and nothing below it. Commas or spaces between, `none` for every path
     #[arg(long, value_name = "PATHS")]
     pub only: Option<String>,
-    /// A word the answer at the health path must hold
+    /// A word the page at the health path must hold for the monitor to say the app is well
     #[arg(long, value_name = "WORD")]
     pub keyword: Option<String>,
-    /// How a public name is reached at home: direct (AdGuard Home answers it with this server's own
-    /// address, with a certificate from Let's Encrypt) or through cloudflare like from anywhere else
+    /// How the public name is reached from your home network. `direct`: AdGuard Home answers it with
+    /// this server's own address, and the proxy gets a certificate from Let's Encrypt for it, so
+    /// nothing goes through Cloudflare at home. `cloudflare`: through Cloudflare, as from anywhere
     #[arg(long, value_name = "HOW", value_parser = ["direct", "cloudflare"])]
     pub at_home: Option<String>,
-    /// Ask nothing: what no flag says is the default. Never answers whether something of another's is replaced
+    /// Ask nothing: what no flag says takes its default, and the plan is made without asking. It never
+    /// answers whether something moi did not make (a route, a record, a sign-in) is replaced: then
+    /// nothing is made
     #[arg(long)]
     pub yes: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct RouteAddArgs {
-    /// The container; asked for when left out
+    /// The container whose app gets the name (`moi route list --all` shows them); asked for when
+    /// left out
     pub container: Option<String>,
     #[command(flatten)]
     pub settings: RouteSettings,
-    /// For an app that serves video: a public name all the same, or at home only
+    /// For an app that serves video (Jellyfin, Plex, …), which Cloudflare's terms do not let through
+    /// its network on the free plan: `public` makes the name all the same, `home` keeps the app at home
+    /// only. Default: home
     #[arg(long, value_enum)]
     pub video: Option<crate::routes::public::Video>,
-    /// Your domain at Cloudflare, when moi does not know it yet
+    /// Your domain at Cloudflare (example.com) for this name, when moi does not know it yet
+    /// (`sudo moi init domain` sets it for good)
     #[arg(long, value_name = "DOMAIN")]
     pub domain: Option<String>,
 }
 
 #[derive(Debug, Args)]
 pub struct RouteEditArgs {
-    /// The name as `moi route list` shows it (for a name on the LAN its first part or the container do too)
+    /// The name as `moi route list` shows it; for a name at home, its first part or the container
+    /// do too
     pub route: String,
     #[command(flatten)]
     pub settings: RouteSettings,
-    /// Give a container its name on the LAN (back)
+    /// A name at home: answer it again (after `--off`)
     #[arg(long, conflicts_with = "off")]
     pub on: bool,
-    /// Take a container's name on the LAN away
+    /// A name at home: stop answering it; its route goes from the proxy, and the daemon does not
+    /// make it again until `--on`
     #[arg(long)]
     pub off: bool,
-    /// Show on Homepage: whether moi keeps a card for this name at home (`no`: its card goes and none comes back)
+    /// A name at home: whether Homepage shows a card for it. `no`: its card goes and moi makes none
+    /// again; `yes`: moi makes it again
     #[arg(long, value_name = "yes|no", value_parser = ["yes", "no"])]
     pub homepage: Option<String>,
 }
@@ -598,6 +625,9 @@ pub struct InitArgs {
     /// Ask nothing: every question takes its default, and what has none is left open
     #[arg(long)]
     pub yes: bool,
+    /// At the start, every line of what each group holds, not one line for each
+    #[arg(long)]
+    pub verbose: bool,
     /// The Docker network the proxy and the containers with a web page share (made if it is not there)
     #[arg(long, value_name = "NAME")]
     pub network: Option<String>,
@@ -850,6 +880,9 @@ fn install_terminal(cli: &Cli) -> &'static crate::ui::Ui {
         style.live = false;
     }
     crate::ui::install(crate::ui::Ui::new(style, Box::new(std::io::stderr())));
+    // the width is asked at every redraw: a phone turned or a window resized is drawn at its new width
+    crate::ui::current()
+        .measure(|| rustix::termios::tcgetwinsize(std::io::stderr()).ok().map(|size| usize::from(size.ws_col)));
     crate::ui::current()
 }
 
@@ -1907,13 +1940,15 @@ fn pick_monitor<'a>(
         ))),
         [one] => Ok(one),
         several => {
-            let mut question = format!("Uptime Kuma has {} monitors named \"{name}\":\n", several.len());
-            for m in several {
-                question.push_str(&format!("  {}  {} ({})\n", m.id, m.name, m.kind));
-            }
-            question.push_str("Which one? Its id: ");
-            let said = host.ask(&question, std::time::Duration::from_secs(300)).ok().flatten();
-            let id = said.and_then(|id| id.trim().parse::<i64>().ok());
+            let options: Vec<String> = several.iter().map(|m| format!("id {}: a {} monitor", m.id, m.kind)).collect();
+            let question = crate::talk::Question::text(
+                format!("Uptime Kuma has {} monitors named \"{name}\"", several.len()),
+                "Which one?",
+                "the first",
+            )
+            .yes("the one chosen is the one this command changes");
+            let names: Vec<&str> = options.iter().map(String::as_str).collect();
+            let id = crate::talk::ask_choice(host, &question, &names, 0).map(|n| several[n].id);
             several.iter().find(|m| Some(m.id) == id).copied().ok_or_else(|| {
                 let ids: Vec<String> = several.iter().map(|m| m.id.to_string()).collect();
                 Error::Usage(format!(
@@ -1948,8 +1983,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     if cli.json {
                         return None;
                     }
-                    let said = host.ask(&question.text(), std::time::Duration::from_secs(300)).ok().flatten()?;
-                    Some(if matches!(said.trim(), "r" | "R" | "replace") { Answer::Replace } else { Answer::Keep })
+                    monitors::put(host.as_ref(), question)
                 };
                 let synced = monitors::sync(&host, config, &state, &db, &mut kuma, &|_| true, &mut ask)?;
                 // the screen says so at once, where a daemon keeps one
@@ -1973,19 +2007,28 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 }
                 print_json(out, &answer);
             } else {
-                let _ = write!(out, "{}", plan.render());
+                // what a sync changed is shown as it happens and summed up at the end (talk::changed);
+                // a dry run says the same lines as what it would change
+                if *dry_run {
+                    let _ = write!(out, "{}", plan.render());
+                }
                 for failure in done.iter().flat_map(|(report, _)| &report.failed) {
                     let _ = writeln!(out, "failed: {}: {}", failure.monitor, failure.error);
                 }
                 for question in &plan.questions {
                     let _ = writeln!(
                         out,
-                        "{}: \"{}\" ({}) is not moi's and {}: replace it, or keep it as yours? (for {})",
+                        "{}: \"{}\" ({}) is not moi's and {}: replace it with moi's monitor for {}, or keep it as yours?{}",
                         if *dry_run { "would ask" } else { "not asked" },
                         question.monitor,
                         question.kind,
                         question.why,
-                        question.owner
+                        monitors::what(&question.owner),
+                        if *dry_run {
+                            ""
+                        } else {
+                            " Nothing is made for it until `moi monitors sync` at a terminal has asked you."
+                        }
                     );
                 }
                 for note in &plan.notes {
@@ -2006,7 +2049,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             let names = &config.monitors.kuma.notifications;
             if names.is_empty() {
                 return Err(Error::Usage(format!(
-                    "{}: no notification is chosen for moi's monitors. `moi init` asks how this server should tell you",
+                    "{}: no place for alerts (an email address, a phone) is chosen for moi's monitors. `sudo moi init monitors` on this server asks how it should tell you",
                     monitors::NOBODY
                 )));
             }
@@ -2027,12 +2070,12 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 let _ = if failed == 0 {
                     writeln!(
                         out,
-                        "Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived"
+                        "Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `sudo moi init monitors` on this server sets it up again"
                     )
                 } else {
                     writeln!(
                         out,
-                        "{failed} of {} could not be sent: `sudo moi init monitors` on this server sets them up again",
+                        "{failed} of {} could not be sent, so alerts would not arrive that way either: `sudo moi init monitors` on this server sets them up again",
                         tested.len()
                     )
                 };
@@ -2067,12 +2110,12 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     .map(|r| {
                         let owner = r["owner"].as_str().unwrap_or_default();
                         let whose = match r["whose"].as_str().unwrap_or_default() {
-                            "moi" => format!("moi's ({owner})"),
-                            "copy" => format!("a copy of moi's ({owner}): left alone"),
-                            "manual" => "yours (manual)".to_string(),
+                            "moi" => format!("moi's, for {}", monitors::what(owner)),
+                            "copy" => format!("a copy of moi's for {}: moi leaves it alone", monitors::what(owner)),
+                            "manual" => "yours (tag `manual`)".to_string(),
                             _ if r["watchdog"] == true => "somebody else's (watchdog)".to_string(),
                             _ if r["asks"] == true => {
-                                "somebody else's, in the way of moi's: `moi monitors sync` asks".to_string()
+                                "somebody else's, where moi wants one: `moi monitors sync` asks".to_string()
                             }
                             _ => "somebody else's".to_string(),
                         };
@@ -2096,41 +2139,68 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             let said = if matches!(command, MonitorsCommand::Manual { .. }) {
                 let Whose::Moi(owner) = m.whose() else {
                     return Err(Error::Usage(format!(
-                        "\"{}\" is not a monitor of moi's: there is nothing to take over",
+                        "\"{}\" is not a monitor of moi's: it is yours already, and moi does not change it. `moi monitors list` shows whose each monitor is",
                         m.name
                     )));
                 };
                 let fed = owners.contains_key(&m.id);
                 if fed && m.kind == "push" {
                     return Err(Error::Usage(format!(
-                        "\"{}\" is a push monitor that only moi feeds ({owner}): taken over it would go silent, or moi would make it a second time. To be without it, pause it in Uptime Kuma: moi leaves a monitor you paused as it is",
-                        m.name
+                        "\"{}\" is a push monitor: only moi sends it reports (from {}), so as yours it would go silent, or moi would make a second one. To be without its alerts, pause it in Uptime Kuma (Pause, on the monitor's page): moi leaves a monitor you paused as it is",
+                        m.name,
+                        monitors::what(owner)
                     )));
                 }
                 monitors::apply::export_once(host.as_ref(), &state, &db, &mut kuma).map_err(Error::Monitors)?;
                 monitors::apply::hand_over(&mut kuma, &db, &inventory, m.id, fed.then_some(owner))
                     .map_err(Error::Monitors)?;
+                crate::talk::changed(
+                    host.as_ref(),
+                    crate::talk::Change::new(
+                        crate::talk::Place::Kuma,
+                        format!("monitor \"{}\"", m.name),
+                        format!("you ran `moi monitors manual {name}`"),
+                    )
+                    .before(format!("moi's, for {} (tag `moi`)", monitors::what(owner)))
+                    .after("yours (tag `manual`): moi no longer changes it")
+                    .undo(format!("`moi monitors managed {}`", m.id)),
+                );
                 format!(
-                    "\"{}\" is yours now (tag `manual`): moi no longer changes it and makes none for what it checks. `moi monitors managed {}` gives it back",
+                    "\"{}\" is yours now (tag `manual`): moi no longer changes it, and makes no other monitor for what it watches. Change or delete it in Uptime Kuma as you like. `moi monitors managed {}` gives it back to moi",
                     m.name, m.id
                 )
             } else {
                 if m.whose() != Whose::Manual {
                     return Err(Error::Usage(format!(
-                        "\"{}\" does not have the tag `manual`: there is nothing to give back",
+                        "\"{}\" does not have the tag `manual`, so there is nothing to give back to moi. `moi monitors list` shows whose each monitor is",
                         m.name
                     )));
                 }
                 monitors::apply::export_once(host.as_ref(), &state, &db, &mut kuma).map_err(Error::Monitors)?;
                 monitors::apply::take_back(&mut kuma, &inventory, m.id, m.owner_key().is_some())
                     .map_err(Error::Monitors)?;
+                crate::talk::changed(
+                    host.as_ref(),
+                    crate::talk::Change::new(
+                        crate::talk::Place::Kuma,
+                        format!("monitor \"{}\"", m.name),
+                        format!("you ran `moi monitors managed {name}`"),
+                    )
+                    .before("yours (tag `manual`)")
+                    .after(match m.owner_key() {
+                        Some(owner) => format!("moi's again, for {} (tag `moi`)", monitors::what(owner)),
+                        None => "without the tag `manual`".to_string(),
+                    })
+                    .undo(format!("`moi monitors manual {}`", m.id)),
+                );
                 match m.owner_key() {
                     Some(owner) => format!(
-                        "\"{}\" is moi's again ({owner}): the next `moi monitors sync` puts it right, with its history",
-                        m.name
+                        "\"{}\" is moi's again, for {}: the next `moi monitors sync` (or the service, within minutes) puts its settings back to moi's, and it keeps its history",
+                        m.name,
+                        monitors::what(owner)
                     ),
                     None => format!(
-                        "\"{}\" no longer has the tag `manual`. moi did not make it: where it is in the way of a monitor of moi's, `moi monitors sync` asks what to do with it",
+                        "\"{}\" no longer has the tag `manual`. moi did not make it, so it stays yours; if it watches the same thing as a monitor moi wants, `moi monitors sync` asks whether moi's replaces it",
                         m.name
                     ),
                 }
@@ -2619,6 +2689,7 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
 
 fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::init::{self, groups};
+    use crate::talk::{Change, Place};
     let paths = cli.paths();
     // what this system is and which parts of moi work on it, before anything else
     let system = crate::system::detect(host.as_ref());
@@ -2654,10 +2725,45 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         } else {
             let _ = writeln!(out, "{} would be:\n", paths.config.display());
             let _ = write!(out, "{text}");
-            for path in files {
-                let _ = writeln!(out, "\nand {} would be written", path.display());
+            let _ = writeln!(out);
+            let why = "the first `moi init` on this server writes what it found";
+            let mut would = Vec::new();
+            if first {
+                would.push(
+                    Change::new(Place::Server, paths.config.display().to_string(), why)
+                        .after("the configuration above"),
+                );
+                for path in &files {
+                    would.push(
+                        Change::new(Place::Server, path.display().to_string(), why)
+                            .after("the firewall's rules as they are now, so that moi's first apply changes nothing"),
+                    );
+                }
+                if !host.exists(&paths.secrets) {
+                    would.push(
+                        Change::new(Place::Server, paths.secrets.display().to_string(), why)
+                            .after("a file only root can read, for the passwords and keys moi is given"),
+                    );
+                }
+                would.push(
+                    Change::new(
+                        Place::Server,
+                        init::UNIT_PATH,
+                        "moi runs as a service: its checks, backups and monitors",
+                    )
+                    .after("enabled and running")
+                    .undo("`sudo moi uninstall`"),
+                );
             }
-            let _ = writeln!(out, "\nand `moi init` would then ask about: {}", asked.join(", "));
+            for change in &would {
+                let _ = writeln!(out, "{}", change.would());
+            }
+            if !first {
+                let _ = writeln!(out, "{} is there, and `moi init` never writes over it.", paths.config.display());
+            }
+            let _ = writeln!(out, "\nand `moi init` would then ask about:");
+            let _ =
+                writeln!(out, "{}", groups::menu().lines().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n"));
         }
         return Ok(());
     }
@@ -2686,17 +2792,37 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         host.create_dir_all(dir, 0o755).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
         host.write(&paths.config, text.as_bytes(), 0o644)
             .map_err(|e| Error::host(format!("cannot write {}", paths.config.display()), e))?;
+        let why = "the first `moi init` on this server writes what it found";
+        let delete = |path: &Path| format!("delete {}: the next `moi init` writes it again", path.display());
+        crate::talk::changed(
+            host.as_ref(),
+            Change::new(Place::Server, paths.config.display().to_string(), why)
+                .after("moi's configuration, written from what runs here; the questions that follow change it")
+                .undo(delete(&paths.config)),
+        );
         for (path, content, mode) in &observed.files {
             if let Some(parent) = path.parent() {
                 host.create_dir_all(parent, 0o755)
                     .map_err(|e| Error::host(format!("cannot create {}", parent.display()), e))?;
             }
             host.write(path, content, *mode).map_err(|e| Error::host(format!("cannot write {}", path.display()), e))?;
+            crate::talk::changed(
+                host.as_ref(),
+                Change::new(Place::Server, path.display().to_string(), why)
+                    .after("the firewall's rules as they are now, so that moi's first apply changes nothing")
+                    .undo(delete(path)),
+            );
         }
         if !host.exists(&paths.secrets) {
             let note = "# secrets.toml — the values behind the `secret:NAME` references in moi.toml, as NAME = \"value\".\n# Only root can read this file; moi never prints what is in it.\n";
             host.write(&paths.secrets, note.as_bytes(), 0o600)
                 .map_err(|e| Error::host(format!("cannot write {}", paths.secrets.display()), e))?;
+            crate::talk::changed(
+                host.as_ref(),
+                Change::new(Place::Server, paths.secrets.display().to_string(), why)
+                    .after("a file only root can read, for the passwords and keys moi is given; empty for now")
+                    .undo(delete(&paths.secrets)),
+            );
         }
         unanswered = observed.unanswered;
     } else if !args.yes {
@@ -2718,63 +2844,76 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     // a later run: what is set, what is missing, and the groups the owner wants to change
     let askable = groups::askable();
     if let Some(unknown) = args.groups.iter().find(|g| !askable.contains(&g.as_str())) {
-        return Err(Error::Usage(format!("`{unknown}` is not a group of moi init: {}", askable.join(", "))));
+        return Err(Error::Usage(format!(
+            "`{unknown}` is not a group of moi init, so nothing was asked. The groups:\n{}",
+            groups::menu().lines().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n")
+        )));
     }
     let mut chosen: Vec<String> = args.groups.clone();
     if !first && !cli.json {
-        session.say(&format!("{} is there. What it holds:", paths.config.display()));
-        let standings = groups::standings(&session);
-        for (group, standing) in &standings {
-            for line in &standing.set {
-                session.say(&format!("  {}: {line}", group.title));
+        session.tell(&format!(
+            "{} is there. Each group of it (the word in brackets is its name; ✓ set, • to do):",
+            paths.config.display()
+        ));
+        for line in groups::overview(&session, args.verbose) {
+            // a short line is cut to the width; every line of `--verbose` is wrapped
+            if args.verbose {
+                session.tell(&format!("  {line}"));
+            } else {
+                session.say(&format!("  {line}"));
             }
         }
-        let missing: Vec<String> = standings
-            .iter()
-            .flat_map(|(group, standing)| standing.missing.iter().map(move |m| format!("  {}: {m}", group.title)))
-            .collect();
-        if missing.is_empty() {
-            session.say("Nothing is missing.");
-        } else {
-            session.say("Missing:");
-            for line in &missing {
-                session.say(line);
-            }
+        let missing = groups::standings(&session).iter().any(|(_, standing)| !standing.missing.is_empty());
+        if !missing {
+            session.tell("Nothing is to do.");
         }
         if chosen.is_empty() && !args.yes && host.at_terminal() {
-            let prompt =
-                format!("Change a group as well? Its name ({}), or Enter to go on: ", groups::askable().join(", "));
-            if let groups::Reply::Said(answer) = session.ask(&prompt) {
+            let question = crate::talk::Question::text(
+                "Change a group as well?",
+                "Group names, or Enter to go on:",
+                if missing {
+                    "only the groups marked • are asked about".to_string()
+                } else {
+                    "nothing is asked, and nothing changes".to_string()
+                },
+            )
+            .now("each group is above; one you do not name is not asked about and does not change (`moi init --verbose` shows all each holds).")
+            .yes(format!(
+                "the groups you name (with spaces between them) are asked again, from the start:\n{}",
+                groups::menu()
+            ));
+            if let groups::Reply::Said(answer) = session.answer(&question) {
                 chosen =
                     answer.split([' ', ',']).filter(|w| groups::askable().contains(w)).map(str::to_string).collect();
             }
         }
     }
+    // each group this run asks is a step of it, numbered from the first to the last
+    let plan = groups::planned(&session, &chosen);
+    let of = plan.len();
     let run = |session: &mut groups::Session<'_>, stage: groups::Stage| -> Result<(), Error> {
-        for group in groups::GROUPS.iter().filter(|g| g.stage == stage) {
-            let (Some(look), Some(ask)) = (group.look, group.ask) else { continue };
-            session.change = chosen.iter().any(|c| c == group.key);
-            if first || session.change || !look(session).missing.is_empty() {
-                ask(session)?;
-            }
+        for (n, group) in plan.iter().enumerate().filter(|(_, g)| g.stage == stage) {
+            groups::step(session, group, n + 1, of, &chosen)?;
         }
         Ok(())
     };
     // what was written and found, before the first question about it
     if first && !cli.json {
-        session.say(&format!("wrote {} and {}", paths.config.display(), paths.secrets.display()));
-        let mut seen = vec![format!("{} disks", found.disks.len()), format!("{} data roots", found.data_roots.len())];
+        let mut seen = vec![
+            init::count(found.disks.len(), "disk", "disks"),
+            init::count(found.data_roots.len(), "directory with data", "directories with data"),
+        ];
         if found.docker {
             seen.push("Docker".to_string());
         }
         if let Some(url) = &found.kuma_url {
             seen.push(format!("Uptime Kuma at {url}"));
         }
-        session.say(&format!("found: {}", seen.join(", ")));
+        session.tell(&format!("moi found on this server: {}.", seen.join(", ")));
     }
     if !cli.json {
         for (device, why) in &found.disks_left_out {
-            session.say(&format!("no SMART check for {device}: {why}"));
+            session.tell(&format!("{device} is not checked for disk health (SMART): {why}."));
         }
     }
     run(&mut session, groups::Stage::Configuration)?;
@@ -2791,24 +2930,29 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             let (report, _) =
                 crate::snapshot::capture(&host, &Arc::new(loaded.config.clone()), &state, &db, &loaded.masker)?;
             snapshot_files = Some(report.stable_files);
+            crate::talk::changed(
+                host.as_ref(),
+                Change::new(
+                    Place::Server,
+                    format!("the history of this server in {}", state.state().display()),
+                    "the first `moi init`: every later change of the server is told from this one",
+                )
+                .after(format!("a first snapshot: {} files of its setup", report.stable_files))
+                .undo("`sudo moi uninstall` asks whether the history goes too"),
+            );
         }
         // the service last: its first act is a check cycle, and it should find the snapshot there; this
         // boot is on record first, so that the service's first start is not taken for one
         crate::daemon::record_boot(host.as_ref(), &db)?;
         service = Some(init::install_service(host.as_ref())?);
     }
-    if !cli.json {
-        if let Some(files) = snapshot_files {
-            session.say(&format!("first snapshot: {files} files in {}", state.state().display()));
-        }
-        if let Some(binary) = &service {
-            session.say(&format!("moi.service installed and started ({binary} daemon)"));
-        }
-        if !unanswered.is_empty() {
-            session.say("not checked, because they did not answer (their probes are comments in [checks.services]):");
-            for app in &unanswered {
-                session.say(&format!("  {app}"));
-            }
+    if !cli.json && !unanswered.is_empty() {
+        session.tell(&format!(
+            "\nThese apps did not answer when moi asked them just now, so moi does not ask them whether they are well yet (their lines in [checks.services] of {} start with #; take it away once they answer):",
+            paths.config.display()
+        ));
+        for app in &unanswered {
+            session.tell(&format!("  {app}"));
         }
     }
     // what needs the service: the screen at login, and at the very end the cleanup
@@ -2841,17 +2985,31 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         return Ok(());
     }
     if !open.is_empty() {
-        session.say("left open:");
+        session.say("\nleft open:");
         for line in &open {
-            session.say(&format!("  {line}"));
+            session.tell(&format!("  {line}"));
         }
     }
     if first {
-        session.say("next:");
-        session.say("  moi audit                      what is not backed up, or would not survive a reboot");
-        session.say(&format!("  less {}", state.context().display()));
+        session.say("\nnext:");
+        let mut next = vec![
+            ("moi".to_string(), "how the server is, at a glance"),
+            ("moi audit".to_string(), "what is not backed up, or would not survive a reboot"),
+            (format!("less {}", state.context().display()), "this server, described for an AI assistant"),
+        ];
         if found.kuma_url.is_some() {
-            session.say("  moi monitors sync --dry-run    what Uptime Kuma would be given");
+            next.push(("moi monitors sync --dry-run".to_string(), "what Uptime Kuma would be given"));
+        }
+        // side by side where both fit on the line, else what it does under the command
+        let column = next.iter().map(|(command, _)| command.chars().count()).max().unwrap_or(0) + 3;
+        let wide = next.iter().all(|(_, what)| 2 + column + what.chars().count() <= crate::talk::width());
+        for (command, what) in next {
+            if wide {
+                session.say(&format!("  {command:<column$}{what}"));
+            } else {
+                session.say(&format!("  {command}"));
+                session.tell(&format!("      {what}"));
+            }
         }
     }
     Ok(())
@@ -4005,19 +4163,31 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             }
             public::Planned::Stop(why, false) => return Err(Error::Usage(why)),
         };
-        for line in &plan.lines {
-            say(out, &format!("  {line}"));
-        }
-        if !asked.yes {
-            let answer = host.ask("Make it? [y/N] ", std::time::Duration::from_secs(600)).ok().flatten();
-            if !answer.unwrap_or_default().trim().starts_with(['y', 'Y']) {
-                say(out, "nothing was changed");
+        let name = plan.entry.name.clone();
+        if asked.yes {
+            for line in &plan.lines {
+                say(out, &format!("  {line}"));
+            }
+        } else {
+            let question = crate::talk::Question::yes_no(
+                format!("The public name {name}"),
+                "Make it?",
+                format!("nothing changes: {name} stays as it is."),
+            )
+            .now(match &asked.editing {
+                Some(entry) => format!("{} is a public name of moi's, as `moi route list` shows it.", entry.name),
+                None => format!("{name} does not lead to this server; {} is reached only at home.", plan.entry.app),
+            })
+            .yes(plan.lines.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"))
+            .undo(format!("`moi route remove {name}` takes it away again, the route in the proxy first."));
+            if crate::talk::ask_yes_no(host.as_ref(), &question, false) != Some(true) {
+                say(out, &format!("Nothing was changed: {name} was not made."));
                 return Ok(None);
             }
         }
         let opened = routes::open(&cx, &docker, true).map_err(Error::Usage)?;
         for line in public::apply(&cx, &opened, &plan).map_err(Error::Usage)? {
-            say(out, &format!("  done   {line}"));
+            say(out, &format!("  {line}"));
         }
         Ok(Some(plan.entry.name.clone()))
     };
@@ -4063,7 +4233,9 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             house(out);
             monitor(out, &name);
             homepage_names(out);
-            say(out, &format!("next: `moi route test {name}` follows the name from outside to the container"));
+            say(out, &format!(
+                "{name} is made. `moi route test {name}` follows it from the internet to the container and says where it stops, if it does."
+            ));
             Ok(())
         }
         RouteCommand::Edit(args) => {
@@ -4072,13 +4244,13 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             if let Some(entry) = book.entry(&args.route).filter(|e| e.public).cloned() {
                 if args.on || args.off {
                     return Err(Error::Usage(format!(
-                        "{} is a public name: `moi route remove {}` takes it away",
+                        "{} is a public name, which is there or not, never switched off; nothing was changed: `moi route remove {}` takes it away",
                         entry.name, entry.name
                     )));
                 }
                 if args.homepage.is_some() {
                     return Err(Error::Usage(format!(
-                        "{} is a public name, and a card in Homepage belongs to an app's name at home: `moi route list` shows those",
+                        "{} is a public name, and a card in Homepage belongs to an app's name at home; nothing was changed: `moi route list` shows the names at home, and `moi route edit <that name> --homepage yes|no` changes a card",
                         entry.name
                     )));
                 }
@@ -4088,7 +4260,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                     // a new name is a new route: the old one goes once the new one stands
                     let opened = routes::open(&cx, &docker, true).map_err(Error::Usage)?;
                     for line in public::remove(&cx, &opened, &entry.name, true)? {
-                        say(out, &format!("  done   {line}"));
+                        say(out, &format!("  {line}"));
                     }
                     monitor(out, &entry.name);
                 }
@@ -4098,13 +4270,18 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             }
             // a name on the LAN: its first part, its port, on or off
             let at_terminal = host.at_terminal() && !settings.yes;
-            let typed = |question: &str| -> Option<String> {
+            let typed = |question: &crate::talk::Question| -> Option<String> {
                 if !at_terminal {
                     return None;
                 }
-                let answer = host.ask(question, std::time::Duration::from_secs(600)).ok().flatten()?;
-                Some(answer.trim().to_string()).filter(|a| !a.is_empty())
+                crate::talk::ask_line(host.as_ref(), question).filter(|a| !a.is_empty())
             };
+            let ending = routes::ending(&loaded.config).to_string();
+            let lan_name = routes::Book::load(&db)
+                .names
+                .iter()
+                .find(|e| !e.public && (e.name == args.route || e.name.split('.').next() == Some(args.route.as_str()) || e.container == args.route))
+                .map(|e| (e.name.clone(), e.container.clone(), e.port()));
             let mut card = args.homepage.as_deref().map(|word| word == "yes");
             let nothing_said =
                 settings.name.is_none() && settings.port.is_none() && !args.on && !args.off && card.is_none();
@@ -4120,24 +4297,63 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                 },
             };
             if nothing_said {
-                change.label = typed("Its name on the LAN, the first part (Enter keeps it): ");
-                change.port = typed("The port of its page (Enter keeps it): ").and_then(|p| p.parse().ok());
-                change.on = match typed("Switch its name on or off? on/off (Enter keeps it): ").as_deref() {
-                    Some("on") => Some(true),
-                    Some("off") => Some(false),
+                use crate::talk::Question;
+                let (full, container, port) = lan_name
+                    .clone()
+                    .unwrap_or_else(|| (format!("{}.{ending}", args.route), args.route.clone(), 0));
+                let first = full.split('.').next().unwrap_or_default().to_string();
+                change.label = typed(
+                    &Question::text(format!("The name of {container} at home"), "Its first part:", format!("it stays {full}."))
+                        .now(format!("devices on your home network reach {container} as {full}."))
+                        .yes(format!("the name becomes <typed>.{ending}; {full} stops answering."))
+                        .undo(format!("`moi route edit <new name> --name {first}`")),
+                );
+                change.port = typed(
+                    &Question::text(format!("The port of {container}'s page"), "Port:", format!("it stays {port}."))
+                        .now(format!("the reverse proxy sends {full} to port {port} of {container}."))
+                        .yes("the reverse proxy sends it to the port typed instead."),
+                )
+                .and_then(|p| p.parse().ok());
+                let options = [
+                    "Keep it as it is".to_string(),
+                    format!("On: {full} answers at home"),
+                    format!("Off: {full} stops answering, and the daemon does not make it again"),
+                ];
+                let options: Vec<&str> = options.iter().map(String::as_str).collect();
+                change.on = match crate::talk::ask_choice(
+                    host.as_ref(),
+                    &Question::text(format!("The name {full}"), "Which?", "it stays as it is.")
+                        .undo(format!("`moi route edit {full} --on` or `--off` switches it back.")),
+                    &options,
+                    0,
+                ) {
+                    Some(1) => Some(true),
+                    Some(2) => Some(false),
                     _ => None,
                 };
                 if loaded.config.homepage.on() {
-                    card = match typed("Show it on Homepage? yes/no (Enter keeps it): ").as_deref() {
-                        Some("yes") => Some(true),
-                        Some("no") => Some(false),
+                    let options = [
+                        "Keep it as it is".to_string(),
+                        format!("Yes: Homepage shows a card for {full}"),
+                        "No: its card goes, and moi makes none again".to_string(),
+                    ];
+                    let options: Vec<&str> = options.iter().map(String::as_str).collect();
+                    card = match crate::talk::ask_choice(
+                        host.as_ref(),
+                        &Question::text(format!("{full} on Homepage"), "Which?", "its card stays as it is.")
+                            .undo(format!("`moi route edit {full} --homepage yes` or `no` switches it back.")),
+                        &options,
+                        0,
+                    ) {
+                        Some(1) => Some(true),
+                        Some(2) => Some(false),
                         _ => None,
                     };
                 }
             }
             if change == lan::Change::default() && card.is_none() {
                 return Err(Error::Usage(
-                    "nothing to change: `--name`, `--port`, `--on`, `--off` or `--homepage yes|no` (a name on the LAN has no protection or health path of its own)".to_string(),
+                    "nothing was said to change, so nothing was changed: give `--name`, `--port`, `--on`, `--off` or `--homepage yes|no` (a name at home has no sign-in or health path of its own)".to_string(),
                 ));
             }
             // the card first: it is found by the name the owner typed, which a change may replace
@@ -4165,7 +4381,9 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
                     crate::init::edit::apply(host.as_ref(), &cli.paths(), |text| {
                         crate::init::edit::append(text, "network", "connect", &crate::secret::quote(container))
                     })?;
-                    say(out, &format!("{container} is on {on} from now on ([network] connect)"));
+                    say(out, &format!(
+                        "{container} stays on {on}: the daemon connects it again whenever it is made anew (written as [network] connect)"
+                    ));
                 }
             }
             say(out, &kept.summary());
@@ -4175,12 +4393,12 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             let book = routes::Book::load(&db);
             if book.entry(name).is_some_and(|e| !e.public) {
                 return Err(Error::Usage(format!(
-                    "{name} is a name on the LAN, which its container has as long as it is there: `moi route edit {name} --off` switches it off"
+                    "{name} is a name at home, which its container has as long as it is there, so nothing was changed: `moi route edit {name} --off` switches it off"
                 )));
             }
             let opened = routes::open(&cx, &docker, true).map_err(Error::Usage)?;
             for line in public::remove(&cx, &opened, name, true)? {
-                say(out, &format!("  done   {line}"));
+                say(out, &format!("  {line}"));
             }
             house(out);
             monitor(out, name);
@@ -4191,7 +4409,9 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             let book = routes::Book::load(&db);
             let short = |e: &&routes::Entry| e.name.split('.').next() == Some(name.as_str());
             let Some(entry) = book.entry(name).or_else(|| book.names.iter().find(short)) else {
-                return Err(Error::Usage(format!("{name} is not a name of moi's (`moi route list` shows them)")));
+                return Err(Error::Usage(format!(
+                    "{name} is not a name of moi's, so there is nothing to follow: `moi route list` shows the names"
+                )));
             };
             let opened = routes::open(&cx, &docker, true);
             let way = routes::test::follow(&cx, &docker, opened.as_ref(), entry);

@@ -20,6 +20,7 @@ use crate::host::{Cmd, Host};
 use crate::proxy::{Paths as RoutePaths, Route, Scheme, To};
 use crate::routes::{Book, Cx};
 use crate::state::db::Db;
+use crate::talk::{Change, Place};
 
 const SETTING: &str = "house";
 /// The secret AdGuard Home's password is kept as.
@@ -222,7 +223,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
     };
     let address = IpAddr::V4(lan.address);
     let ending = crate::routes::ending(&cx.loaded.config).to_string();
-    let mut wanted = vec![format!("*.{ending}"), ending];
+    let mut wanted = vec![format!("*.{ending}"), ending.clone()];
     wanted.extend(names.iter().filter(|name| covered.contains(name)).cloned());
     // moi's own that are no longer wanted, or lead to an address this server no longer has
     let mut still = Vec::new();
@@ -232,7 +233,20 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
             continue;
         }
         match to.parse().map(|to| client.remove_rewrite(&name, to)) {
-            Ok(Ok(_)) => done.lines.push(format!("AdGuard Home no longer answers {name} with {to}")),
+            Ok(Ok(_)) => crate::talk::changed(
+                cx.host.as_ref(),
+                Change::new(
+                    Place::AdGuard,
+                    format!("DNS rewrite {name}"),
+                    if wanted.contains(&name) {
+                        format!("this server's address on the home network is no longer {to}")
+                    } else {
+                        format!("nothing of moi's is called {name} any more")
+                    },
+                )
+                .before(format!("devices at home that ask for {name} get {to}"))
+                .undo("none needed: moi makes it again when a name needs it"),
+            ),
             Ok(Err(e)) => {
                 done.problems.push(format!("{name} → {to} could not be taken out of AdGuard Home: {e}"));
                 still.push((name, to));
@@ -249,7 +263,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                     record.rewrites.push((name.clone(), address.to_string()));
                 }
                 record.theirs.retain(|n| n != name);
-                done.lines.push(format!("AdGuard Home answers {name} with {address}"));
+                crate::talk::changed(cx.host.as_ref(), rewrite_made(name, address, &ending));
             }
             Ok(Added::Already) => {}
             Ok(Added::SwitchedOff) => done.problems.push(format!(
@@ -260,12 +274,23 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                 let answer = ask.as_mut().and_then(|ask| ask(name, &to, &address.to_string()));
                 match answer {
                     Some(true) => match replace(cx, client, name, &to, address) {
-                        Ok(()) => {
+                        Ok(copy) => {
                             record.rewrites.push((name.clone(), address.to_string()));
-                            done.lines.push(format!(
-                                "AdGuard Home answers {name} with {address} (it said {} before; a copy is in the archive)",
-                                to.join(", ")
-                            ));
+                            crate::talk::changed(
+                                cx.host.as_ref(),
+                                Change::new(
+                                    Place::AdGuard,
+                                    format!("DNS rewrite {name}"),
+                                    "you said yes to moi's rewrite taking the place of the one that was there",
+                                )
+                                .before(format!("devices at home that ask for {name} get {}", to.join(", ")))
+                                .after(format!("they get {address}, this server"))
+                                .copy(copy.display().to_string())
+                                .undo(format!(
+                                    "in AdGuard Home, Filters → DNS rewrites: delete {name} → {address} and add {name} → {} again",
+                                    to.join(", ")
+                                )),
+                            );
                         }
                         Err(why) => done.problems.push(why),
                     },
@@ -296,8 +321,21 @@ fn keep_with(db: &Db, change: impl FnOnce(&mut Kept)) {
     keep(db, &now);
 }
 
-/// Somebody else's rewrite goes, after a yes: a copy into the archive, then moi's in its place.
-fn replace(cx: &Cx<'_>, client: &Client, name: &str, to: &[String], address: IpAddr) -> Result<(), String> {
+/// A rewrite moi made, as a change.
+fn rewrite_made(name: &str, address: IpAddr, ending: &str) -> Change {
+    let why = if name == ending || name == format!("*.{ending}") {
+        format!("names at home end in .{ending}, and every one of them is answered with this server")
+    } else {
+        format!("{name} stays at home on the way to this server: devices at home reach it without leaving the house")
+    };
+    Change::new(Place::AdGuard, format!("DNS rewrite {name}"), why)
+        .after(format!("devices at home that ask for {name} get {address}, this server"))
+        .undo("none needed while moi wants it; `sudo moi uninstall` asks about it")
+}
+
+/// Somebody else's rewrite goes, after a yes: a copy into the archive, then moi's in its place. The
+/// path of the copy.
+fn replace(cx: &Cx<'_>, client: &Client, name: &str, to: &[String], address: IpAddr) -> Result<PathBuf, String> {
     let now = crate::routes::unix(cx.host.as_ref());
     let dir = cx.state.archive().join("house");
     let file = dir.join(format!("{now}-rewrite-{}.json", name.replace('*', "any")));
@@ -310,7 +348,7 @@ fn replace(cx: &Cx<'_>, client: &Client, name: &str, to: &[String], address: IpA
         client.remove_rewrite_to(name, answer).map_err(|e| e.to_string())?;
     }
     match client.add_rewrite(name, address) {
-        Ok(Added::Added | Added::Already) => Ok(()),
+        Ok(Added::Added | Added::Already) => Ok(file),
         Ok(other) => Err(format!("AdGuard Home did not take {name} → {address}: {other:?}")),
         Err(e) => Err(e.to_string()),
     }
@@ -380,7 +418,8 @@ fn answers(host: &dyn Host) -> (bool, String) {
 // ------------------------------------------------------------------------------- the editor at home
 
 /// The editor's name in the house (`code.<ending>`), which sends the browser on to its public name.
-/// Made by `moi devbox up`; the route is moi's by its record in the proxy.
+/// Made by `moi devbox up`; the route is moi's by its record in the proxy. What it changed is
+/// recorded (`crate::talk`), so there is nothing left to say: `None`.
 ///
 /// # Errors
 /// The proxy cannot be written to, or somebody else answers for the name.
@@ -397,7 +436,19 @@ pub fn code_put(cx: &Cx<'_>, docker: &Docker, public: &str) -> Result<Option<Str
     };
     let applied = opened.proxy.put(&route).map_err(|e| e.to_string())?;
     keep_with(cx.db, |kept| kept.code = Some(name.clone()));
-    Ok(applied.changed.then(|| format!("{name} leads to https://{public}")))
+    if applied.changed {
+        crate::talk::changed(
+            cx.host.as_ref(),
+            Change::new(
+                Place::Proxy,
+                format!("route {name}"),
+                format!("the editor of this server's devbox is at https://{public}, and {name} is the short way to it at home"),
+            )
+            .after(format!("a browser at home that opens {name} is sent on to https://{public}"))
+            .undo("`sudo moi devbox down` removes it"),
+        );
+    }
+    Ok(None)
 }
 
 /// `moi uninstall`: the rewrites moi made go from the AdGuard Home that runs, and nothing else of it.
@@ -459,6 +510,9 @@ fn restart_resolved(host: &dyn Host) -> Result<(), String> {
 /// With `stub_off` its listener on port 53 goes too, and `/etc/resolv.conf`, where it led to that
 /// listener, leads to the servers systemd-resolved itself asks. What was there is written down.
 ///
+/// What it changed is recorded (`crate::talk`); the lines it returns are what is left to say, which
+/// is nothing since every change is in the record.
+///
 /// # Errors
 /// The file could not be written or systemd-resolved did not restart; what was changed is put back.
 pub fn own_dns(host: &dyn Host, db: &Db, stub_off: bool) -> Result<Vec<String>, String> {
@@ -477,7 +531,7 @@ pub fn own_dns(host: &dyn Host, db: &Db, stub_off: bool) -> Result<Vec<String>, 
     if before.as_deref() == Some(text.as_str()) {
         return Ok(Vec::new());
     }
-    let mut lines = Vec::new();
+    let mut linked = None;
     let parent = file.parent().unwrap_or(Path::new("/"));
     host.create_dir_all(parent, 0o755)
         .and_then(|()| host.write(file, text.as_bytes(), 0o644))
@@ -496,22 +550,47 @@ pub fn own_dns(host: &dyn Host, db: &Db, stub_off: bool) -> Result<Vec<String>, 
             };
             return Err(format!("cannot point {RESOLV_CONF} at {RESOLVED_UPSTREAM}: {e}"));
         }
+        linked = Some(
+            Change::new(
+                Place::Server,
+                format!("the link {RESOLV_CONF}"),
+                "systemd-resolved's listener on port 53 is off, and programs on this server asked it",
+            )
+            .before(format!("leads to {old}"))
+            .after(format!("leads to {RESOLVED_UPSTREAM}: the DNS servers systemd-resolved asks itself"))
+            .undo(format!("`sudo moi uninstall` points it at {old} again")),
+        );
         resolved.link = Some(old);
-        lines.push(format!("{RESOLV_CONF} leads to {RESOLVED_UPSTREAM}"));
     }
     resolved.stub_off = stub_off;
     record.resolved = Some(resolved);
     keep(db, &record);
     restart_resolved(host)?;
-    lines.insert(
-        0,
-        format!(
-            "this server asks {} itself{} ({RESOLVED_FILE})",
+    let mut why = String::from(
+        "this server starts, pulls images and reaches Cloudflare while AdGuard Home is down only if it does not ask AdGuard Home itself",
+    );
+    if stub_off {
+        why.push_str("; and AdGuard Home needs port 53, where systemd-resolved listened");
+    }
+    let mut file = Change::new(Place::Server, RESOLVED_FILE, why)
+        .after(format!(
+            "this server asks {} itself{}",
             OWN_DNS.join(" and "),
             if stub_off { ", and systemd-resolved no longer listens on port 53" } else { "" }
-        ),
-    );
-    Ok(lines)
+        ))
+        .undo("`sudo moi uninstall` removes the file and restarts systemd-resolved");
+    if let Some(before) = &before {
+        file = file.before(if before.contains("DNSStubListener=no") {
+            "moi's, with systemd-resolved's listener off"
+        } else {
+            "moi's, with systemd-resolved's listener on"
+        });
+    }
+    crate::talk::changed(host, file);
+    if let Some(linked) = linked {
+        crate::talk::changed(host, linked);
+    }
+    Ok(Vec::new())
 }
 
 /// `moi uninstall`: systemd-resolved is as it was before moi.

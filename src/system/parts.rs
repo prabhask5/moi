@@ -320,13 +320,22 @@ pub fn overview(server: &str, system: &System, findings: &[Finding]) -> String {
     }
     text.push('\n');
     let width = findings.iter().map(|f| f.title.chars().count()).max().unwrap_or(0);
+    let columns = crate::talk::width();
     for finding in findings {
         let line = match &finding.why {
             Some(why) => format!("  {:<9} {:<width$}  {why}", finding.state.word(), finding.title),
             None => format!("  {:<9} {}", finding.state.word(), finding.title),
         };
-        text.push_str(line.trim_end());
-        text.push('\n');
+        if line.trim_end().chars().count() <= columns {
+            text.push_str(line.trim_end());
+            text.push('\n');
+            continue;
+        }
+        // too wide for the terminal: the reason goes under the part, wrapped
+        text.push_str(&format!("  {:<9} {}\n", finding.state.word(), finding.title));
+        for part in crate::talk::wrap(finding.why.as_deref().unwrap_or_default(), columns.saturating_sub(12).max(16)) {
+            text.push_str(&format!("            {part}\n"));
+        }
     }
     text
 }

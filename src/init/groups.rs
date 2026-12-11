@@ -7,7 +7,6 @@
 
 use std::io::Write;
 use std::sync::Arc;
-use std::time::Duration;
 
 use super::{Found, edit};
 use crate::config::{Loaded, Paths};
@@ -17,8 +16,6 @@ use crate::host::Host;
 use crate::network;
 use crate::state::StateDir;
 use crate::talk::Question;
-
-const WAIT: Duration = Duration::from_secs(300);
 
 /// What `moi init` was told on its command line.
 #[derive(Debug, Clone, Default)]
@@ -74,6 +71,8 @@ pub struct Group {
     /// The name the owner types to change it.
     pub key: &'static str,
     pub title: &'static str,
+    /// What it is, in a few words, for the owner who chooses which group to change.
+    pub what: &'static str,
     /// Why it stands where it stands: what it needs of the groups before it.
     pub needs: &'static str,
     pub stage: Stage,
@@ -87,6 +86,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "system",
         title: "the system",
+        what: "which parts of moi work on this machine, and what they need installed",
         needs: "nothing; every other group needs to know which parts of moi work here",
         stage: Stage::Configuration,
         look: None,
@@ -95,6 +95,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "server",
         title: "the server",
+        what: "what moi checks on this machine: its disks, mounts and containers",
         needs: "the system: what the machine shows is what the other groups propose from",
         stage: Stage::Configuration,
         look: Some(server_look),
@@ -103,6 +104,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "network",
         title: "the shared network",
+        what: "the Docker network your proxy and your apps share, so the proxy reaches each app by name",
         needs: "the server's containers; the proxy and everything moi installs later join it",
         stage: Stage::Configuration,
         look: Some(network_look),
@@ -110,7 +112,8 @@ pub const GROUPS: &[Group] = &[
     },
     Group {
         key: "domain",
-        title: "the public domain and the ending of names in the house",
+        title: "the names of your apps",
+        what: "what names at home end in (like jellyfin.home), and your public domain for names reached from outside",
         needs: "the shared network, on which the proxy reaches what gets a name",
         stage: Stage::Configuration,
         look: Some(domain_look),
@@ -119,6 +122,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "cloudflare",
         title: "Cloudflare",
+        what: "moi's key to your Cloudflare account (an API token)",
         needs: "the domain, whose zone the token is for",
         stage: Stage::Configuration,
         look: None,
@@ -126,7 +130,8 @@ pub const GROUPS: &[Group] = &[
     },
     Group {
         key: "r2",
-        title: "the off-site repository",
+        title: "the copy off this server",
+        what: "a copy of the backups at Cloudflare R2, so they survive this server",
         needs: "Cloudflare's token, which makes the bucket",
         stage: Stage::Configuration,
         look: Some(r2_look),
@@ -135,6 +140,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "backup",
         title: "backups",
+        what: "the nightly backup: what is kept, and on which disk",
         needs: "the server's paths, and the off-site repository that a full backup ends in",
         stage: Stage::Configuration,
         look: Some(backup_look),
@@ -143,6 +149,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "monitors",
         title: "notifications and Uptime Kuma",
+        what: "Uptime Kuma's monitors of this server, and where alerts go (email, phone)",
         needs: "the checks and backups that get monitors",
         stage: Stage::Configuration,
         look: Some(super::monitors::look),
@@ -151,6 +158,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "adguard",
         title: "AdGuard Home",
+        what: "the DNS server that gives every device at home the names of your apps",
         needs: "the shared network, the ending of names, and monitors for what it installs",
         stage: Stage::Configuration,
         look: Some(super::adguard::look),
@@ -159,6 +167,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "homepage",
         title: "Homepage",
+        what: "a dashboard with a card for every app",
         needs: "the names, which its cards link to",
         stage: Stage::Configuration,
         look: Some(super::homepage::look),
@@ -167,6 +176,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "beszel",
         title: "Beszel",
+        what: "graphs of this server's processor, memory, disks and network",
         needs: "the shared network, a name and a card",
         stage: Stage::Configuration,
         look: Some(super::beszel::look),
@@ -175,6 +185,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "login",
         title: "the screen at login",
+        what: "whether moi's screen greets you when you log in",
         needs: "the service, whose facts the screen shows",
         stage: Stage::Running,
         look: Some(login_look),
@@ -183,6 +194,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         key: "cleanup",
         title: "the cleanup",
+        what: "what is left over on this server, and whether Docker's leftovers are cleared every week",
         needs: "everything before it: moi's own tools proven, and a full backup in this run",
         stage: Stage::Running,
         look: Some(cleanup_look),
@@ -230,6 +242,13 @@ impl Session<'_> {
     pub fn say(&mut self, text: &str) {
         if !self.flags.json {
             let _ = writeln!(self.out, "{text}");
+        }
+    }
+
+    /// Like [`Session::say`], each line wrapped to the terminal's width (`crate::talk::width`).
+    pub fn tell(&mut self, text: &str) {
+        if !self.flags.json {
+            let _ = write!(self.out, "{}", wrapped(text, crate::talk::width()));
         }
     }
 
@@ -323,6 +342,20 @@ fn names(items: &[String]) -> String {
     items.join(", ")
 }
 
+/// Why a question was answered as it was, for the record of the change it made.
+fn because(s: &Session<'_>, flag: Option<&str>) -> String {
+    match flag {
+        Some(flag) => format!("you said so on the command line ({flag})"),
+        None if s.flags.yes => "`--yes` takes what moi proposes".to_string(),
+        None => "you said so in `moi init`".to_string(),
+    }
+}
+
+/// The main file of the configuration, as a change names it.
+fn in_config(s: &Session<'_>, key: &str) -> String {
+    format!("{key} in {}", s.paths.config.display())
+}
+
 // ----------------------------------------------------------------------------------------------- r2
 
 fn r2_look(s: &Session<'_>) -> Standing {
@@ -341,12 +374,16 @@ fn r2_ask(s: &mut Session<'_>) -> Result<(), Error> {
     }
     let answers = setup::Answers { from_init: true, ..setup::Answers::default() };
     if let Err(e) = setup::group(s.host, s.paths, &mut *s.out, &answers) {
-        s.say(&format!("R2 was not set up: {e}\n`moi cloudflare r2` takes it up again."));
+        s.tell(&format!(
+            "The copy at Cloudflare R2 was not set up ({e}). The rest of `moi init` goes on; `sudo moi cloudflare r2` tries again."
+        ));
     }
     // the copy off the server is a part of the backups, which the next group switches on
     let loaded = s.loaded()?;
     if !loaded.config.backup.enabled && crate::cloudflare::token::stored(s.host.as_ref(), &loaded).is_some() {
-        s.leave_open("the copy of the backups off this server: `moi cloudflare r2`, once backups are on");
+        s.leave_open(
+            "no copy of the backups off this server: once backups are on (`sudo moi init backup`), `sudo moi cloudflare r2` keeps one at Cloudflare R2",
+        );
     }
     Ok(())
 }
@@ -357,20 +394,20 @@ fn server_look(s: &Session<'_>) -> Standing {
     let Ok(loaded) = s.loaded() else { return Standing::default() };
     let config = &loaded.config;
     let checks = [
-        (config.checks.resources.common.enabled, "resources"),
-        (config.checks.storage.common.enabled, "storage"),
-        (config.checks.services.common.enabled, "services"),
-        (config.checks.edge.enabled, "edge"),
+        (config.checks.resources.common.enabled, "processor, memory and temperature"),
+        (config.checks.storage.common.enabled, "disks"),
+        (config.checks.services.common.enabled, "containers"),
+        (config.checks.edge.enabled, "public sites"),
     ];
     let on: Vec<&str> = checks.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect();
     let probes = config.checks.services.http.len() + config.checks.services.exec.len();
     Standing {
         set: vec![format!(
-            "{}: checks {}; {} mounts and {} probes watched",
+            "{}: moi checks {}; {} and {} asked whether they are well",
             config.server.name,
-            if on.is_empty() { "none".to_string() } else { on.join(", ") },
-            config.checks.storage.mounts.len(),
-            probes
+            if on.is_empty() { "nothing".to_string() } else { on.join(", ") },
+            super::count(config.checks.storage.mounts.len(), "mount watched for space", "mounts watched for space"),
+            super::count(probes, "app", "apps")
         )],
         missing: super::additions(s.found, config).into_iter().map(|(text, _)| text).collect(),
     }
@@ -383,29 +420,45 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
     if additions.is_empty() {
         return Ok(());
     }
+    let listed: Vec<String> = additions.iter().map(|(text, _)| text.clone()).collect();
     if !s.answered() {
         s.leave_open(format!(
-            "{} of this server are not in moi.toml: `moi init` at a terminal shows them and asks",
-            super::count(additions.len(), "thing", "things")
+            "{} of this server not checked yet ({}): `sudo moi init server` at a terminal asks",
+            super::count(additions.len(), "thing", "things"),
+            listed.join("; ")
         ));
         return Ok(());
     }
-    s.say("This server has, and moi.toml does not:");
-    for (text, _) in &additions {
-        s.say(&format!("  {text}"));
-    }
-    match s.yes_no("Take them into moi.toml?", true) {
+    let config = s.paths.config.display().to_string();
+    let question = Question::yes_no(
+        "What this server has that moi does not check yet",
+        "Check them?",
+        "nothing changes, and these stay unchecked: a disk that fails or fills up, or a container that stops, is not noticed. The next `moi init` asks again.",
+    )
+    .now(listed.join("\n"))
+    .yes(format!(
+        "moi adds them to {config}, and checks them from its next round on (every few minutes): a problem shows on `moi`'s screen, and in Uptime Kuma once its monitors are made."
+    ))
+    .undo(format!("take the lines out of {config} again; `moi config check` says whether it still loads."));
+    match s.confirm(&question, true) {
         Some(true) => {
             let host = Arc::clone(s.host);
             edit::apply(host.as_ref(), s.paths, |text| {
                 additions.iter().fold(text.to_string(), |text, (_, change)| change.apply(&text))
             })?;
-            s.say(&format!("{} added", super::count(additions.len(), "setting", "settings")));
+            let why = because(s, None);
+            s.changed(
+                crate::talk::Change::new(crate::talk::Place::Server, format!("the checks in {config}"), why)
+                    .before(format!("not checked: {}", listed.join("; ")))
+                    .after("checked")
+                    .undo(format!("take the lines out of {config}")),
+            );
         }
         Some(false) => {}
         None => s.leave_open(format!(
-            "{} of this server are not in moi.toml: `moi init` shows them",
-            super::count(additions.len(), "thing", "things")
+            "{} of this server not checked yet ({}): `sudo moi init server` at a terminal asks",
+            super::count(additions.len(), "thing", "things"),
+            listed.join("; ")
         )),
     }
     Ok(())
@@ -415,6 +468,8 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
 
 /// The word for no public domain, as an answer and as `--domain`'s value.
 const NO_DOMAIN: &str = "none";
+/// The owner said there is no public domain: not asked again (the `settings` table).
+const NO_DOMAIN_CHOSEN: &str = "init.no_domain";
 
 fn domain_look(s: &Session<'_>) -> Standing {
     let mut standing = Standing::default();
@@ -431,16 +486,26 @@ fn domain_look(s: &Session<'_>) -> Standing {
         standing.missing.push(format!("the public domain is to be {wanted}"));
     }
     let Some(domain) = &loaded.config.cloudflare.domain else {
-        standing.set.push("no public domain".to_string());
+        if db.setting(NO_DOMAIN_CHOSEN).is_some() {
+            standing.set.push("no public domain, as you chose: your apps are reached at home only".to_string());
+        } else if s.flags.domain.is_none() {
+            standing
+                .missing
+                .push("whether you have a domain for names reached from outside your home (none is set)".to_string());
+        }
         return standing;
     };
-    standing.set.push(format!("public names are made in {domain}"));
+    standing.set.push(format!("public names are made in {domain}, one for each app you choose"));
     let wildcard = crate::routes::wildcard::name(domain);
     let pieces = crate::cloudflare::pieces::Pieces::load(&db);
     match pieces.wildcards.iter().find(|w| w.domain == *domain) {
-        Some(w) if w.theirs => standing.set.push(format!("{wildcard} is a record of somebody else's, kept")),
-        Some(w) if w.record.is_some() => standing.set.push(format!("{wildcard} leads to this server")),
-        _ => standing.missing.push(format!("{wildcard} has no record that leads to this server")),
+        Some(w) if w.theirs => {
+            standing.set.push(format!("the catch-all record {wildcard} is not moi's, and stays as it is"));
+        }
+        Some(w) if w.record.is_some() => {
+            standing.set.push(format!("the catch-all record {wildcard} leads to this server"));
+        }
+        _ => standing.missing.push(format!("the catch-all record {wildcard} does not lead to this server")),
     }
     standing
 }
@@ -448,38 +513,89 @@ fn domain_look(s: &Session<'_>) -> Standing {
 /// What names at home end in, whether there is a public domain, and with one its wildcard record.
 fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
     use crate::config::{HOME, lan_ending};
-    let loaded = s.loaded()?;
+    let (loaded, _, db) = s.state()?;
     let ending = crate::routes::ending(&loaded.config).to_string();
     let had = loaded.config.cloudflare.domain.clone();
+    let chose_none = db.setting(NO_DOMAIN_CHOSEN).is_some();
     let clean = |answer: &str| answer.trim().trim_start_matches('.').to_lowercase();
     // the ending: asked the first time, and when the owner names the group
     let typed = match &s.flags.ending {
         Some(flag) => Some(clean(flag)),
-        None if s.first || s.change => match s.ask(&format!(
-            "Every app with a web page gets a name on your home network, like jellyfin.{ending}. What should these names end in ({HOME}, lan, internal or a word of yours)? [{ending}]: "
-        )) {
-            Reply::Said(answer) => Some(clean(&answer)).filter(|a| !a.is_empty()),
-            _ => None,
-        },
+        None if s.first || s.change => {
+            let question = Question::text(
+                "What the names of your apps at home end in",
+                format!("Ending [{ending}]:"),
+                format!("they end in .{ending}"),
+            )
+            .now(format!(
+                "every app with a web page gets a name that works on your home network only, like jellyfin.{ending}. Today they end in .{ending}."
+            ))
+            .yes(format!(
+                "they end in what you type: {HOME}, lan, internal or a word of yours (letters and digits, not an ending of the public internet like com). moi gives every app the new name within a few minutes; the old names stop working, so bookmarks need the new one."
+            ))
+            .undo("`sudo moi init domain` asks again.");
+            match s.answer(&question) {
+                Reply::Said(answer) => Some(clean(&answer)).filter(|a| !a.is_empty()),
+                _ => None,
+            }
+        }
         None => None,
     };
     if let Some(typed) = typed.filter(|t| *t != ending) {
-        lan_ending(&typed).map_err(|why| Error::Usage(format!("the ending `{typed}` {why}")))?;
+        lan_ending(&typed).map_err(|why| {
+            Error::Usage(format!(
+                "the ending `{typed}` {why}: nothing was changed. Choose another, like {HOME} or lan: `sudo moi init domain`"
+            ))
+        })?;
         s.set("routes", "ending", &quoted(&typed))?;
-        s.say(&format!("names at home end in .{typed}"));
+        let why = because(s, s.flags.ending.as_ref().map(|_| "--ending"));
+        s.changed(
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                format!("the ending of names at home ({})", in_config(s, "routes.ending")),
+                why,
+            )
+            .before(format!(".{ending}"))
+            .after(format!(".{typed}: like jellyfin.{typed}"))
+            .undo(format!("`sudo moi init domain` and type {ending}")),
+        );
     }
-    // the domain
+    // the domain: asked the first time, when the owner names the group, and while it was never answered
     let typed = match &s.flags.domain {
         Some(flag) => Some(clean(flag)),
-        None if (s.first && had.is_none()) || s.change => {
-            let now = had
-                .as_deref()
-                .map_or_else(|| "Enter for none".to_string(), |d| format!("Enter keeps {d}, `{NO_DOMAIN}` for none"));
-            match s.ask(&format!(
-                "Is there a domain of yours at Cloudflare for names that are reached from outside? Type it (like example.org; {now}): "
-            )) {
+        None if s.first || s.change || (had.is_none() && !chose_none) => {
+            let question = Question::text(
+                "A domain for names reached from outside your home",
+                "Your domain:",
+                match &had {
+                    Some(d) => format!("{d} stays the public domain"),
+                    None => "no public domain: your apps are reached at home only, and this is not asked again (`sudo moi init domain` asks)".to_string(),
+                },
+            )
+            .now(match &had {
+                Some(d) => format!("public names are made in {d}."),
+                None => format!(
+                    "there is no public domain: your apps have names at home only (like jellyfin.{ending})."
+                ),
+            })
+            .yes(format!(
+                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `sudo moi route add <container>`, which asks who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
+            ))
+            .undo("`sudo moi init domain` and type another domain, or `none`.");
+            match s.answer(&question) {
+                Reply::Said(answer) if answer.is_empty() && had.is_none() => Some(NO_DOMAIN.to_string()),
+                Reply::Said(answer) if matches!(answer.to_lowercase().as_str(), "n" | "no") => {
+                    Some(NO_DOMAIN.to_string())
+                }
                 Reply::Said(answer) => Some(clean(&answer)).filter(|a| !a.is_empty()),
-                _ => None,
+                _ => {
+                    if had.is_none() && !chose_none {
+                        s.leave_open(
+                            "whether you have a domain for names reached from outside: `sudo moi init domain` at a terminal, or `--domain example.com` (`--domain none` for none)",
+                        );
+                    }
+                    None
+                }
             }
         }
         None => None,
@@ -487,13 +603,19 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let mut domain = had.clone();
     match typed.as_deref() {
         None => {}
-        Some(NO_DOMAIN) => domain = None,
+        Some(NO_DOMAIN) => {
+            domain = None;
+            db.set_setting(NO_DOMAIN_CHOSEN, "1");
+        }
         Some(typed) => {
             let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
             if !typed.contains('.') || !typed.split('.').all(label) {
-                return Err(Error::Usage(format!("`{typed}` is not a domain: write it like example.org")));
+                return Err(Error::Usage(format!(
+                    "`{typed}` is not a domain name, so nothing was changed: type it as it is at Cloudflare, like example.com (`sudo moi init domain`)"
+                )));
             }
             domain = Some(typed.to_string());
+            db.unset_setting(NO_DOMAIN_CHOSEN);
         }
     }
     // a domain that goes: its wildcard record with it, which moi made
@@ -508,8 +630,9 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
             .collect();
         if !names.is_empty() {
             return Err(Error::Usage(format!(
-                "{} public in {old}: take {} away first, on this server: {}",
+                "{} public in {old}, so the domain was not changed: people reach {} there. Take {} away first, on this server: {}",
                 if names.len() == 1 { format!("{} is", names[0]) } else { format!("{} are", self::names(&names)) },
+                if names.len() == 1 { "it" } else { "them" },
                 if names.len() == 1 { "it" } else { "them" },
                 names.iter().map(|n| format!("sudo moi route remove {n}")).collect::<Vec<_>>().join("; ")
             )));
@@ -520,15 +643,32 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
         }
     }
     if domain != had {
+        let why = because(s, s.flags.domain.as_ref().map(|_| "--domain"));
+        let what = format!("the public domain ({})", in_config(s, "cloudflare.domain"));
         match &domain {
             Some(domain) => {
                 s.set("cloudflare", "domain", &quoted(domain))?;
-                s.say(&format!("public names are made in {domain}: `moi route add <container>` gives an app one"));
+                let mut change = crate::talk::Change::new(crate::talk::Place::Server, what, why)
+                    .after(format!("{domain}: public names are made in it"))
+                    .undo("`sudo moi init domain` and type `none`, or another domain");
+                if let Some(had) = &had {
+                    change = change.before(had.clone());
+                }
+                s.changed(change);
+                s.tell(&format!(
+                    "Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was made for one. `sudo moi route add <container>` gives one app a public name, after asking who may open it."
+                ));
             }
             None => {
                 let host = Arc::clone(s.host);
                 edit::apply(host.as_ref(), s.paths, |text| edit::unset(text, "cloudflare", "domain"))?;
-                s.say("no public domain: nothing gets a public name");
+                let mut change = crate::talk::Change::new(crate::talk::Place::Server, what, why)
+                    .after("none: your apps are reached at home only")
+                    .undo("`sudo moi init domain` and type the domain");
+                if let Some(had) = &had {
+                    change = change.before(had.clone());
+                }
+                s.changed(change);
             }
         }
     }
@@ -546,13 +686,19 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
             }
         }
         crate::routes::wildcard::Outcome::Theirs(what) => {
-            s.say(&format!("kept: {wildcard} has a record that is not moi's ({what}). Names in {domain} without a record of their own go where it says, not to this server"));
+            s.tell(&format!(
+                "Kept as it is: the catch-all record {wildcard} at Cloudflare is not moi's ({what}). Every name in {domain} without a record of its own goes where that record says, not to this server."
+            ));
             if !person {
-                s.leave_open(format!("{wildcard} is not moi's: `sudo moi init domain` on this server, at a terminal, asks whether moi's record replaces it"));
+                s.leave_open(format!(
+                    "the catch-all record {wildcard} is not moi's: `sudo moi init domain` on this server, at a terminal, asks whether moi's takes its place"
+                ));
             }
         }
         crate::routes::wildcard::Outcome::Open(why) => {
-            s.leave_open(format!("{wildcard} has no record yet ({why}): `moi init` at a terminal makes it"));
+            s.leave_open(format!(
+                "the catch-all record {wildcard} is not made yet ({why}): `sudo moi init domain` on this server, at a terminal, makes it"
+            ));
         }
     }
     Ok(())
@@ -569,7 +715,7 @@ fn network_look(s: &Session<'_>) -> Standing {
     }
     let survey = network::survey(s.host, &docker);
     match &loaded.config.network.shared {
-        None => standing.missing.push("no shared network is chosen".to_string()),
+        None => standing.missing.push("no Docker network is chosen for your proxy and apps to share".to_string()),
         Some(name) => {
             let on = survey.members.iter().filter(|m| m.networks.contains(name));
             let pages = on.clone().filter(|m| m.page.is_some()).count();
@@ -577,17 +723,30 @@ fn network_look(s: &Session<'_>) -> Standing {
             standing.set.push(format!(
                 "{name}: {} on it{}",
                 super::count(pages, "container with a web page", "containers with a web page"),
-                if proxies.is_empty() { String::new() } else { format!(", and the proxy {}", names(&proxies)) }
+                if proxies.is_empty() { String::new() } else { format!(", and the reverse proxy {}", names(&proxies)) }
             ));
             let connect = &loaded.config.network.connect;
             let off: Vec<String> =
                 survey.off(name).into_iter().filter(|m| !connect.contains(&m.name)).map(|m| m.name.clone()).collect();
             if !off.is_empty() {
-                standing.missing.push(format!("not on {name}, with a web page: {}", names(&off)));
+                standing.missing.push(format!(
+                    "{} {} a web page and {} not on {name}, so the proxy does not reach {}",
+                    names(&off),
+                    if off.len() == 1 { "has" } else { "have" },
+                    if off.len() == 1 { "is" } else { "are" },
+                    if off.len() == 1 { "it" } else { "them" },
+                ));
             }
         }
     }
     standing
+}
+
+/// A candidate's containers, for the owner: the proxy first, then what is on it.
+fn listed(c: &network::Candidate) -> String {
+    let mut on: Vec<String> = c.pages.clone();
+    on.extend(c.others.iter().cloned());
+    format!("{}{}", if c.proxy { "the reverse proxy, " } else { "" }, names(&on))
 }
 
 fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
@@ -597,33 +756,50 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
     }
     let (loaded, _, db) = s.state()?;
     let survey = network::survey(s.host, &docker);
-    let mut shared = loaded.config.network.shared.clone().filter(|_| !s.change);
+    let had = loaded.config.network.shared.clone();
+    let mut shared = had.clone().filter(|_| !s.change);
     if shared.is_none() {
-        let listed = |c: &network::Candidate| {
-            let mut on: Vec<String> = c.pages.clone();
-            on.extend(c.others.iter().cloned());
-            format!("{}{}", if c.proxy { "the proxy, " } else { "" }, names(&on))
-        };
         let chosen: Option<(String, bool)> = if let Some(name) = &s.flags.network {
             // the owner named it: used where it is there, made where it is not
             Some((name.clone(), !survey.networks.contains_key(name)))
         } else {
             match survey.proposal() {
                 network::Proposal::Use(candidate) => {
-                    let question =
-                        format!("Your containers share `{}` ({}). Use it?", candidate.name, listed(&candidate));
-                    match s.yes_no(&question, true) {
+                    let question = Question::yes_no(
+                        format!("The Docker network your apps share: {}", candidate.name),
+                        format!("Use {}?", candidate.name),
+                        format!(
+                            "moi offers to make a network of its own, called {}, instead",
+                            network::OWN
+                        ),
+                    )
+                    .now(format!("{} are on the Docker network {}.", listed(&candidate), candidate.name))
+                    .yes(format!(
+                        "moi uses {}: the reverse proxy reaches every app on it by name, the apps with a web page get a name at home through it, and what moi installs later (AdGuard Home, Homepage, Beszel) joins it. Nothing on it changes now.",
+                        candidate.name
+                    ))
+                    .undo("`sudo moi init network` chooses again.");
+                    match s.confirm(&question, true) {
                         Some(true) => Some((candidate.name, false)),
                         Some(false) => create_question(s, &survey),
                         None => None,
                     }
                 }
                 network::Proposal::Choose(candidates) => {
-                    s.say("Several networks could be the one your containers share:");
+                    let mut now = String::from("several Docker networks could be the one your apps share:");
                     for (n, candidate) in candidates.iter().enumerate() {
-                        s.say(&format!("  {} {}: {}", n + 1, candidate.name, listed(candidate)));
+                        now.push_str(&format!("\n{} {}: {}", n + 1, candidate.name, listed(candidate)));
                     }
-                    match s.ask("Which one? Its number or name [1]: ") {
+                    let first = candidates.first().map(|c| c.name.clone()).unwrap_or_default();
+                    let question = Question::text(
+                        "Which Docker network your apps share",
+                        "Its number or name [1]:",
+                        format!("{first}, the first, is the one"),
+                    )
+                    .now(now)
+                    .yes("the network you choose is the shared one: the reverse proxy reaches every app on it by name, and what moi installs later joins it. Nothing on any network changes now.")
+                    .undo("`sudo moi init network` chooses again.");
+                    match s.answer(&question) {
                         // with nobody to choose, none is taken: the owner decides between them
                         Reply::Default | Reply::Nobody => None,
                         Reply::Said(answer) => {
@@ -643,19 +819,34 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
         };
         match chosen {
             Some((name, make)) => {
+                let why = because(s, s.flags.network.as_ref().map(|_| "--network"));
                 if make {
-                    network::create(&docker, &db, &name).map_err(Error::Usage)?;
-                    s.say(&format!("made the network {name}"));
+                    network::create(&docker, &db, &name, &why).map_err(Error::Usage)?;
                 } else if survey.networks.get(&name).is_some_and(|(driver, _)| driver != "bridge") {
                     return Err(Error::Usage(format!(
-                        "{name} is not a bridge network: the server cannot reach containers on it, so it cannot be the shared one"
+                        "{name} is not a bridge network: this server cannot reach containers on it, so it cannot be the one your apps share. `sudo moi init network` chooses another"
                     )));
                 }
-                s.set("network", "shared", &quoted(&name))?;
+                if had.as_ref() != Some(&name) {
+                    s.set("network", "shared", &quoted(&name))?;
+                    let mut change = crate::talk::Change::new(
+                        crate::talk::Place::Server,
+                        format!("the shared network ({})", in_config(s, "network.shared")),
+                        why,
+                    )
+                    .after(name.clone())
+                    .undo("`sudo moi init network` chooses again");
+                    if let Some(had) = &had {
+                        change = change.before(had.clone());
+                    }
+                    s.changed(change);
+                }
                 shared = Some(name);
             }
             None => {
-                s.leave_open("no shared network is chosen: `moi init` asks which");
+                s.leave_open(
+                    "no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `sudo moi init network` at a terminal asks which",
+                );
                 return Ok(());
             }
         }
@@ -664,11 +855,8 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
     // the proxy joins at once; the daemon keeps it there
     let loaded = s.loaded()?;
     if let Some(kept) = network::keep(s.host, &docker, &loaded.config, &db, true) {
-        for name in &kept.connected {
-            s.say(&format!("put {name} on {shared}"));
-        }
         for problem in &kept.standing.problems {
-            s.say(problem);
+            s.tell(problem);
         }
     }
     // the containers with a web page that are not on it
@@ -677,8 +865,8 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let off: Vec<&network::Member> = survey.off(&shared).into_iter().filter(|m| !connect.contains(&m.name)).collect();
     let apart: Vec<String> = survey.kept_apart(&shared).into_iter().map(|m| m.name.clone()).collect();
     if !apart.is_empty() {
-        s.say(&format!(
-            "Left as they are (they publish no port and are on their own project's network only): {}",
+        s.tell(&format!(
+            "Left alone, because whoever set them up kept them private (they publish no port, and share a network only with their own compose project): {}. `moi route list` shows them, and how to give one a name at home.",
             names(&apart)
         ));
     }
@@ -686,15 +874,45 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
         return Ok(());
     }
     let listed: Vec<String> = off.iter().map(|m| m.name.clone()).collect();
-    s.say(&format!("These have a web page and are not on {shared}: {}", names(&listed)));
-    let question = format!("Connect them to {shared}? moi connects them again whenever they are recreated.");
-    match s.yes_no(&question, true) {
+    let ending = crate::routes::ending(&loaded.config).to_string();
+    let now: Vec<String> = off
+        .iter()
+        .map(|m| {
+            let networks = if m.networks.is_empty() { "no network".to_string() } else { m.networks.join(", ") };
+            format!(
+                "{} ({}): a web page on port {}; on {networks}",
+                m.name,
+                m.what,
+                m.page.map(|p| p.to_string()).unwrap_or_default()
+            )
+        })
+        .collect();
+    let example = off.first().map(|m| m.name.clone()).unwrap_or_default();
+    let question = Question::yes_no(
+        format!("Apps with a web page that are not on {shared}"),
+        format!("Connect {} to {shared}?", if off.len() == 1 { "it" } else { "them" }),
+        "they stay as they are: the reverse proxy does not reach them, and they get no name at home. Say no for a container that serves only other programs (an API, an admin port), or that you keep private on purpose. `sudo moi init network` asks again.",
+    )
+    .now(now.join("\n"))
+    .yes(format!(
+        "moi connects each to {shared} as well; the networks it is on stay, and nothing in it restarts. The reverse proxy then reaches it, and it gets a name at home, like {example}.{ending}. moi connects it again whenever it is made again (an update of its compose project, a new image): its name goes into network.connect in {}.",
+        s.paths.config.display()
+    ))
+    .undo(format!(
+        "`docker network disconnect {shared} <container>`, and take its name out of network.connect in {}, or moi connects it again.",
+        s.paths.config.display()
+    ));
+    match s.confirm(&question, true) {
         Some(true) => {
+            let why = format!("{}: it has a web page, and the proxy reaches apps through {shared}", because(s, None));
             let mut done = Vec::new();
             for member in &off {
-                match docker.network_connect(&shared, &member.name) {
+                match network::connect(&docker, &shared, &member.name, &why) {
                     Ok(()) => done.push(member.name.clone()),
-                    Err(e) => s.say(&format!("{} could not be connected: {e}", member.name)),
+                    Err(e) => s.tell(&format!(
+                        "{} could not be connected to {shared} ({e}): the proxy does not reach it. `sudo moi init network` tries again.",
+                        member.name
+                    )),
                 }
             }
             let host = Arc::clone(s.host);
@@ -702,31 +920,65 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 done.iter()
                     .fold(text.to_string(), |text, name| edit::append(&text, "network", "connect", &quoted(name)))
             })?;
-            s.say(&format!("connected: {}", names(&done)));
-            s.say("To make it permanent without moi, add to each one's compose file:");
+            if !done.is_empty() {
+                let mut all = connect.clone();
+                all.extend(done.iter().cloned());
+                let mut change = crate::talk::Change::new(
+                    crate::talk::Place::Server,
+                    format!("the containers moi keeps on {shared} ({})", in_config(s, "network.connect")),
+                    "so that they are connected again when they are made again",
+                )
+                .after(names(&all))
+                .undo(format!("take a name out of network.connect in {}", s.paths.config.display()));
+                if !connect.is_empty() {
+                    change = change.before(names(connect));
+                }
+                s.changed(change);
+            }
+            s.tell("moi keeps them connected. To have Docker do it without moi, add these lines to each one's compose file:");
             for member in &off {
-                s.say(&format!("  {}", network::compose_lines(member, &shared).replace('\n', "\n  ").trim_end()));
+                s.tell(&format!("  {}", network::compose_lines(member, &shared).replace('\n', "\n  ").trim_end()));
             }
         }
         Some(false) => {}
-        None => s.leave_open(format!("not on {shared}, with a web page: {}: `moi init` connects them", names(&listed))),
+        None => s.leave_open(format!(
+            "{} {} a web page and {} not on {shared}, so the proxy does not reach {} and {} no name at home: `sudo moi init network` at a terminal asks to connect {}",
+            names(&listed),
+            if listed.len() == 1 { "has" } else { "have" },
+            if listed.len() == 1 { "is" } else { "are" },
+            if listed.len() == 1 { "it" } else { "them" },
+            if listed.len() == 1 { "it has" } else { "they have" },
+            if listed.len() == 1 { "it" } else { "them" },
+        )),
     }
     Ok(())
 }
 
 /// Offer to make moi's own network. `None`: nobody said yes.
 fn create_question(s: &mut Session<'_>, survey: &network::Survey) -> Option<(String, bool)> {
-    let mut why = String::from("No bridge network is shared by your containers");
+    let mut why = String::from("no Docker bridge network is shared by your containers");
     for (name, reason) in &survey.unfit {
         why.push_str(&format!(" ({name} is {reason})"));
     }
-    if survey.networks.contains_key(network::OWN) {
+    let own = network::OWN;
+    let no = "no network is shared: the reverse proxy reaches no app by name, and no app gets a name at home. `sudo moi init network` asks again.";
+    if survey.networks.contains_key(own) {
         // one of that name is there: moi's from an earlier run, or to be used as it is
-        return s
-            .yes_no(&format!("{why}. Use the network `{}` that is there?", network::OWN), true)?
-            .then(|| (network::OWN.to_string(), false));
+        let question = Question::yes_no(format!("The Docker network {own}, which is there"), format!("Use {own}?"), no)
+            .now(format!("{why}; a network called {own} is there."))
+            .yes(format!(
+                "moi uses {own} as the network your apps share: the reverse proxy joins it, and the apps with a web page are offered next. Nothing on it changes now."
+            ))
+            .undo("`sudo moi init network` chooses again.");
+        return s.confirm(&question, true)?.then(|| (own.to_string(), false));
     }
-    s.yes_no(&format!("{why}. Create one named `{}`?", network::OWN), true)?.then(|| (network::OWN.to_string(), true))
+    let question = Question::yes_no("A Docker network for your apps to share", format!("Make {own}?"), no)
+        .now(format!("{why}."))
+        .yes(format!(
+            "moi makes a Docker bridge network called {own}; the reverse proxy joins it, and the apps with a web page are offered next. No container restarts, and the networks they are on stay."
+        ))
+        .undo(format!("`docker network rm {own}` once nothing is on it, then `sudo moi init network`."));
+    s.confirm(&question, true)?.then(|| (own.to_string(), true))
 }
 
 // ------------------------------------------------------------------------------------------- backup
@@ -737,53 +989,89 @@ fn backup_look(s: &Session<'_>) -> Standing {
     let backup = &loaded.config.backup;
     if backup.enabled {
         standing.set.push(format!(
-            "every night at {} to {}: {}",
+            "every night at {} to {}: {} and every database",
             backup.schedule,
             backup.local_dir.clone().unwrap_or_default(),
             super::count(backup.paths.len(), "path", "paths")
         ));
     } else if !s.found.backup_paths.is_empty() {
-        standing.missing.push("backups are not switched on".to_string());
+        standing.missing.push("nothing on this server is backed up".to_string());
     }
     standing
 }
 
 fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let loaded = s.loaded()?;
-    if (loaded.config.backup.enabled && !s.change) || s.found.backup_paths.is_empty() {
+    let on = loaded.config.backup.enabled;
+    if (on && !s.change) || s.found.backup_paths.is_empty() {
         return Ok(());
     }
+    let open = "nothing on this server is backed up: `sudo moi init --backup-dir <directory>`, or `sudo moi init backup` at a terminal";
     if s.flags.backup_dir.is_none() && (s.flags.yes || !s.answered()) {
         // where archives go has no default that is right on any server
-        s.leave_open("backups are not switched on: `moi init --backup-dir <directory>`, or `moi init` at a terminal");
+        if !on {
+            s.leave_open(open);
+        }
         return Ok(());
     }
     let proposed = loaded.config.backup.local_dir.clone().unwrap_or_else(|| super::backup_dir(s.found));
-    s.say("What makes this server this server, to be kept every night:");
-    for path in &s.found.backup_paths {
-        s.say(&format!("  {path}"));
-    }
-    s.say("and a dump of every database. Media and downloads are never backed up.");
+    let schedule = loaded.config.backup.schedule.clone();
     let dir = match &s.flags.backup_dir {
         Some(dir) => Some(dir.clone()),
         // where archives go has no default that is right on any server: `--yes` leaves it open
         None if s.flags.yes => None,
-        None => match s.ask(&format!("Where does the nightly archive go? Enter for {proposed}, `no` for no backups: "))
-        {
-            Reply::Said(answer) if answer.is_empty() => Some(proposed),
-            Reply::Said(answer) if matches!(answer.to_lowercase().as_str(), "n" | "no") => {
-                return Ok(());
+        None => {
+            let question = Question::text(
+                "Nightly backups of this server",
+                format!("Where does the archive go? [{proposed}]:"),
+                format!("the archive goes to {proposed}. Type `no` for no backups: nothing is kept if this server's disk fails."),
+            )
+            .now(format!(
+                "{} What makes this server yours: {}, and a dump of every database. Media and downloads are never backed up.",
+                if on {
+                    format!("backups run every night to {}.", loaded.config.backup.local_dir.clone().unwrap_or_default())
+                } else {
+                    "nothing is backed up.".to_string()
+                },
+                names(&s.found.backup_paths)
+            ))
+            .yes(format!(
+                "a directory from the root, like /mnt/backup/moi: every night at {schedule} moi puts these into an archive there. Best on another disk than the one they are on; when that disk is not mounted, the backup waits for it rather than fill this one. With R2 (next), a copy goes off this server too."
+            ))
+            .undo("`sudo moi init backup` and type another directory, or `no` to stop them.");
+            match s.answer(&question) {
+                Reply::Said(answer) if answer.is_empty() => Some(proposed),
+                Reply::Said(answer) if matches!(answer.to_lowercase().as_str(), "n" | "no") => {
+                    if on {
+                        s.set("backup", "enabled", "false")?;
+                        s.changed(
+                            crate::talk::Change::new(
+                                crate::talk::Place::Server,
+                                format!("backups ({})", in_config(s, "backup.enabled")),
+                                because(s, None),
+                            )
+                            .before(format!("every night at {schedule}"))
+                            .after("off: nothing is backed up; the archives made so far stay where they are")
+                            .undo("`sudo moi init backup` and type a directory"),
+                        );
+                    }
+                    return Ok(());
+                }
+                Reply::Said(answer) => Some(answer),
+                _ => None,
             }
-            Reply::Said(answer) => Some(answer),
-            _ => None,
-        },
+        }
     };
     let Some(dir) = dir else {
-        s.leave_open("backups are not switched on: `moi init --backup-dir <directory>`, or `moi init` at a terminal");
+        if !on {
+            s.leave_open(open);
+        }
         return Ok(());
     };
     if !dir.starts_with('/') {
-        return Err(Error::Usage(format!("{dir} is not a path from the root: backups were not switched on")));
+        return Err(Error::Usage(format!(
+            "{dir} is not a directory from the root, so backups were not changed: type it like /mnt/backup/moi (`sudo moi init backup`)"
+        )));
     }
     // never onto the system disk by accident: the archive waits for the mount it is on
     let mount = crate::snapshot::mounts(s.host.as_ref())
@@ -796,6 +1084,9 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     edit::apply(host.as_ref(), s.paths, |text| {
         let mut text = edit::uncomment(text, "backup").unwrap_or_else(|| text.to_string());
         text = edit::set(&text, "backup", "local_dir", &quoted(&dir));
+        if edit::has(&text, "backup", "enabled").is_some() {
+            text = edit::set(&text, "backup", "enabled", "true");
+        }
         if edit::has(&text, "backup", "paths").is_none() {
             let paths: Vec<String> = found.backup_paths.iter().map(|p| quoted(p)).collect();
             text = edit::set(&text, "backup", "paths", &format!("[{}]", paths.join(", ")));
@@ -805,7 +1096,23 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         }
         text
     })?;
-    s.say(&format!("backups are on: every night to {dir}"));
+    let why = because(s, s.flags.backup_dir.as_ref().map(|_| "--backup-dir"));
+    let mut change = crate::talk::Change::new(
+        crate::talk::Place::Server,
+        format!("backups ([backup] in {})", s.paths.config.display()),
+        why,
+    )
+    .after(format!(
+        "every night at {schedule} to {dir}{}: {} and every database",
+        mount.as_ref().map(|m| format!(" (waits for {m} to be mounted)")).unwrap_or_default(),
+        names(&s.found.backup_paths)
+    ))
+    .undo("`sudo moi init backup` and type `no`");
+    if on {
+        change =
+            change.before(format!("every night to {}", loaded.config.backup.local_dir.clone().unwrap_or_default()));
+    }
+    s.changed(change);
     Ok(())
 }
 
@@ -818,13 +1125,44 @@ fn login_look(s: &Session<'_>) -> Standing {
     let mut standing = Standing::default();
     let declined = s.state().is_ok_and(|(_, _, db)| db.setting(LOGIN_DECLINED).is_some());
     if crate::screen::login::installed(s.host.as_ref()) {
-        standing.set.push("moi's screen".to_string());
+        standing.set.push("moi's screen greets you at login".to_string());
     } else if declined {
-        standing.set.push("the system's own text, as you chose".to_string());
+        standing.set.push("the system's own text at login, as you chose".to_string());
     } else {
-        standing.missing.push("whether moi's screen is shown at login".to_string());
+        standing.missing.push("whether moi's screen greets you when you log in".to_string());
     }
     standing
+}
+
+/// The question about moi's screen at login, with what it turns off on this system.
+fn login_question(host: &dyn Host) -> Question {
+    use crate::screen::login;
+    // what the screen's own module says it changes here: the lines between its first and its question
+    let said = login::question(host);
+    let lines: Vec<&str> = said.lines().collect();
+    let changes: Vec<&str> = lines
+        .iter()
+        .skip(1)
+        .take(lines.len().saturating_sub(2))
+        .copied()
+        .filter(|l| !l.starts_with("`moi uninstall`"))
+        .collect();
+    let mut yes = format!(
+        "moi writes {}: whoever logs in to this server (over SSH or at its screen) first sees moi's screen: how the server is, at a glance, and what needs you.",
+        login::SCRIPT
+    );
+    for line in &changes {
+        yes.push(' ');
+        yes.push_str(line);
+    }
+    Question::yes_no(
+        "moi's screen when you log in",
+        "Show it at login?",
+        "you keep the system's own text at login, and this is not asked again; `moi` shows the same screen whenever you type it.",
+    )
+    .now("when you log in, you see the text the system shows by itself.")
+    .yes(yes)
+    .undo("`sudo moi init login` and answer no; `sudo moi uninstall` puts the system's text back as well.")
 }
 
 fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
@@ -841,24 +1179,37 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
         // what the owner sees at every login changes only after their own yes
         None
     } else {
-        s.host
-            .ask(&login::question(host.as_ref()), WAIT)
-            .ok()
-            .flatten()
-            .map(|answer| matches!(answer.trim().to_lowercase().as_str(), "" | "y" | "yes"))
+        let question = login_question(host.as_ref());
+        s.confirm(&question, true)
     };
     match wanted {
         Some(true) => {
+            let was = login::installed(host.as_ref());
             login::install(host.as_ref(), binary)?;
             if let Ok((_, _, db)) = s.state() {
                 db.unset_setting(LOGIN_DECLINED);
             }
-            s.say("moi greets you at the next login; `moi` shows the same screen at any time");
+            if !was {
+                let why = because(s, s.flags.login_screen.then_some("--login-screen"));
+                s.changed(
+                    crate::talk::Change::new(crate::talk::Place::Server, login::SCRIPT, why)
+                        .before("the system's own text at login")
+                        .after("moi's screen at every login")
+                        .undo("`sudo moi init login` and answer no"),
+                );
+            }
         }
         Some(false) => {
             if login::installed(host.as_ref()) {
-                for line in login::remove(host.as_ref()) {
-                    s.say(&line);
+                let left = login::remove(host.as_ref());
+                s.changed(
+                    crate::talk::Change::new(crate::talk::Place::Server, login::SCRIPT, because(s, None))
+                        .before("moi's screen at every login")
+                        .after("the system's own text again")
+                        .undo("`sudo moi init login` and answer yes"),
+                );
+                for line in left {
+                    s.tell(&format!("not put back as it was: {line}"));
                 }
             }
             if let Ok((_, _, db)) = s.state() {
@@ -866,7 +1217,7 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
             }
         }
         None => s.leave_open(
-            "whether moi's screen is shown at login: `moi init --login-screen`, or `moi init` at a terminal",
+            "whether moi's screen greets you at login: `sudo moi init --login-screen`, or `sudo moi init login` at a terminal",
         ),
     }
     Ok(())
@@ -883,7 +1234,7 @@ fn cleanup_look(s: &Session<'_>) -> Standing {
     } else if edit::has(&s.text(), "clean", "weekly").is_some() {
         standing.set.push("nothing is cleared without you, as you chose".to_string());
     } else if docker {
-        standing.missing.push("whether the daemon may clear Docker's leftovers every week".to_string());
+        standing.missing.push("whether moi may clear Docker's leftovers every week".to_string());
     }
     standing
 }
@@ -900,18 +1251,23 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         let mut proven = true;
         for check in crate::checks::enabled(&config) {
             if let Err(e) = crate::checks::run(&host, &config, &db, &check, crate::checks::Mode::Dry) {
-                s.say(&format!("the check {} does not run: {e}", check.name()));
+                s.tell(&format!(
+                    "moi's check {} does not run yet ({e}), so nothing left over on this server is offered for removal now.",
+                    check.name()
+                ));
                 proven = false;
             }
         }
         if !proven {
-            s.leave_open("the cleanup was not offered, because a check of moi's does not run yet: `moi clean` later");
+            s.leave_open(
+                "what is left over on this server was not offered for removal, because a check of moi's does not run yet: `sudo moi clean` once `moi check` runs",
+            );
         } else {
             let backed_up = backup_now(s, &loaded, &state, &db);
             let (_, done) = crate::clean::run(&host, &config, &state, &db, backed_up, s.out);
             if !done.failed.is_empty() {
                 s.leave_open(format!(
-                    "{} could not be removed: `moi clean` says why",
+                    "{} could not be removed: `sudo moi clean` says why and asks again",
                     super::count(done.failed.len(), "thing", "things")
                 ));
             }
@@ -922,7 +1278,7 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         let marked = found.items.iter().filter(|i| i.class == crate::clean::Class::Marked).count();
         if marked > 0 {
             s.leave_open(format!(
-                "{} left over ({}): `moi clean` shows them and asks",
+                "{} left over on this server, nobody's ({}); nothing was removed: `sudo moi clean` at a terminal shows them and asks",
                 super::count(marked, "thing is", "things are"),
                 crate::audit::human(found.marked_bytes())
             ));
@@ -933,11 +1289,41 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     if (decided && !s.change) || !Docker::new(Arc::clone(s.host)).ping() {
         return Ok(());
     }
-    let question = "May the daemon clear Docker's build cache, untagged images and finished task containers every week? It never touches an image an app could go back to.";
-    let answer = if s.flags.weekly_clean { Some(true) } else { s.removal(question, true) };
+    let was = loaded.config.clean.weekly;
+    let schedule = loaded.config.clean.schedule.clone();
+    let question = Question::yes_no(
+        "Docker's leftovers, every week",
+        "Clear them every week?",
+        "nothing is cleared without you; `sudo moi clean` shows what is left over, with its size, and asks.",
+    )
+    .now("Docker keeps what builds leave behind (its build cache), images that no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.")
+    .yes(format!(
+        "moi removes them every week ({schedule}). Never an image a container could go back to (one with a tag, or one a container uses), never a volume, never a running container."
+    ))
+    .undo("`sudo moi init cleanup` and answer no. What was removed is not kept: an image is pulled again when it is needed.");
+    let answer = if s.flags.weekly_clean { Some(true) } else { s.remove(&question, true) };
     match answer {
-        Some(weekly) => s.set("clean", "weekly", if weekly { "true" } else { "false" })?,
-        None => s.leave_open("whether the daemon may clear Docker's leftovers every week: `moi init --weekly-clean`, or `moi init` at a terminal"),
+        Some(weekly) => {
+            s.set("clean", "weekly", if weekly { "true" } else { "false" })?;
+            if weekly != was || !decided {
+                let why = because(s, s.flags.weekly_clean.then_some("--weekly-clean"));
+                let state = |on: bool| if on { format!("cleared every week ({schedule})") } else { "cleared only when you say so".to_string() };
+                let mut change = crate::talk::Change::new(
+                    crate::talk::Place::Server,
+                    format!("Docker's leftovers ({})", in_config(s, "clean.weekly")),
+                    why,
+                )
+                .after(state(weekly))
+                .undo(format!("`sudo moi init cleanup` and answer {}", if weekly { "no" } else { "yes" }));
+                if decided {
+                    change = change.before(state(was));
+                }
+                s.changed(change);
+            }
+        }
+        None => s.leave_open(
+            "whether moi may clear Docker's leftovers every week: `sudo moi init --weekly-clean`, or `sudo moi init cleanup` at a terminal",
+        ),
     }
     Ok(())
 }
@@ -945,10 +1331,10 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
 /// A full backup, now. Whether it succeeded.
 fn backup_now(s: &mut Session<'_>, loaded: &Loaded, state: &StateDir, db: &crate::state::db::Db) -> bool {
     if !loaded.config.backup.enabled {
-        s.say("Backups are not switched on, so nothing that holds data is offered for removal.");
+        s.tell("Backups are off, so nothing left over that holds data is offered for removal: only what a backup has a copy of is.");
         return false;
     }
-    s.say("A full backup first: only what is backed up is offered for removal.");
+    s.tell("A full backup first: only what a backup has a copy of is offered for removal.");
     let config = Arc::new(loaded.config.clone());
     let task = crate::ui::current()
         .task("backup")
@@ -961,10 +1347,10 @@ fn backup_now(s: &mut Session<'_>, loaded: &Loaded, state: &StateDir, db: &crate
     };
     task.end(ok, why.as_deref().unwrap_or_default());
     if ok {
-        s.say("backup finished");
+        s.tell("The backup finished.");
     } else {
-        s.say(&format!(
-            "The backup did not succeed ({}), so nothing that holds data is offered for removal.",
+        s.tell(&format!(
+            "The backup did not succeed ({}), so nothing left over that holds data is offered for removal. `sudo moi backup` tries again and says more.",
             why.unwrap_or_default()
         ));
     }
@@ -979,4 +1365,133 @@ pub fn standings(session: &Session<'_>) -> Vec<(&'static Group, Standing)> {
 /// The groups the owner may name.
 pub fn askable() -> Vec<&'static str> {
     GROUPS.iter().filter(|g| g.ask.is_some()).map(|g| g.key).collect()
+}
+
+/// The groups the owner may name, each with what it is: the body of the question at the start of a
+/// later run.
+pub fn menu() -> String {
+    GROUPS.iter().filter(|g| g.ask.is_some()).map(|g| format!("{}: {}", g.key, g.what)).collect::<Vec<_>>().join("\n")
+}
+
+/// The groups this run asks, in their order, decided before the first is asked: on a first run every
+/// one, later those that miss something and those the owner named.
+pub fn planned(session: &Session<'_>, chosen: &[String]) -> Vec<&'static Group> {
+    GROUPS
+        .iter()
+        .filter(|g| g.ask.is_some())
+        .filter(|g| {
+            let Some(look) = g.look else { return false };
+            session.first || chosen.iter().any(|c| c == g.key) || !look(session).missing.is_empty()
+        })
+        .collect()
+}
+
+/// A group's title as a heading: its first letter capital.
+pub fn heading(group: &Group) -> String {
+    let mut chars = group.title.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// One group as a step of the run (ARCHITECTURE.md § Init): its header, what it holds now, its
+/// questions, and one line that closes it with what changed.
+pub fn step(session: &mut Session<'_>, group: &Group, n: usize, of: usize, chosen: &[String]) -> Result<(), Error> {
+    let (Some(look), Some(ask)) = (group.look, group.ask) else { return Ok(()) };
+    session.change = chosen.iter().any(|c| c == group.key);
+    let title = heading(group);
+    let before = look(session);
+    if !session.flags.json {
+        let _ = write!(session.out, "{}", crate::talk::step_header(n, of, &title));
+        for line in &before.set {
+            session.tell(&format!("  {line}"));
+        }
+        for line in &before.missing {
+            session.tell(&format!("  to do: {line}"));
+        }
+    }
+    let kept = session.host.changes().len();
+    ask(session)?;
+    if !session.flags.json {
+        let changed = session.host.changes().since(kept);
+        let after = look(session);
+        let new: Vec<&str> = after.set.iter().filter(|l| !before.set.contains(l)).map(String::as_str).collect();
+        let done: Vec<&str> =
+            before.missing.iter().filter(|l| !after.missing.contains(l)).map(String::as_str).collect();
+        let what = if !new.is_empty() {
+            Some(new.join("; "))
+        } else if !done.is_empty() {
+            Some(format!("done: {}", done.join("; ")))
+        } else if !changed.is_empty() {
+            // what the step did shows nowhere in what is set: a removal, say
+            let whats: Vec<String> = changed
+                .iter()
+                .map(|c| match &c.after {
+                    Some(after) => format!("{}: {after}", c.what),
+                    None => format!("{} removed", c.what),
+                })
+                .collect();
+            Some(whats.join("; "))
+        } else {
+            None
+        };
+        let _ = write!(session.out, "{}", crate::talk::step_done(&title, what.as_deref()));
+    }
+    Ok(())
+}
+
+/// The overview at the start of a later run: one line for each group, `✓` where it is set and `•`
+/// where something is to do, with a few words, cut to the width. With `verbose`, every line each
+/// group holds.
+pub fn overview(session: &Session<'_>, verbose: bool) -> Vec<String> {
+    let width = crate::talk::width();
+    let cut = |text: String| -> String {
+        // two columns of indent and two of the mark go before it
+        let room = width.saturating_sub(4).max(12);
+        if text.chars().count() <= room {
+            return text;
+        }
+        let mut short: String = text.chars().take(room - 1).collect();
+        short.push('…');
+        short
+    };
+    let mut lines = Vec::new();
+    for (group, standing) in standings(session) {
+        if standing.set.is_empty() && standing.missing.is_empty() {
+            continue;
+        }
+        let title = heading(group);
+        if verbose {
+            let mark = if standing.missing.is_empty() { crate::talk::tick() } else { "•".to_string() };
+            lines.push(format!("{mark} {title} [{}]", group.key));
+            lines.extend(standing.set.iter().map(|l| format!("    {l}")));
+            lines.extend(standing.missing.iter().map(|l| format!("    to do: {l}")));
+        } else if let Some(todo) = standing.missing.first() {
+            lines.push(format!("• {}", cut(format!("{title} [{}]: {todo}", group.key))));
+        } else {
+            let said = standing.set.first().cloned().unwrap_or_default();
+            lines.push(format!("{} {}", crate::talk::tick(), cut(format!("{title} [{}]: {said}", group.key))));
+        }
+    }
+    lines
+}
+
+/// `text` with each line wrapped to `width` columns: a paragraph goes on at the margin, an indented
+/// line (one of a list) two columns further in; every line ends with a line break.
+pub fn wrapped(text: &str, width: usize) -> String {
+    let mut out = String::new();
+    for line in text.split('\n') {
+        if line.trim().is_empty() {
+            out.push('\n');
+            continue;
+        }
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let room = width.saturating_sub(if indent == 0 { 0 } else { indent + 2 }).max(12);
+        for (n, part) in crate::talk::wrap(line.trim_start_matches(' '), room).into_iter().enumerate() {
+            // a paragraph goes on at its margin; a line of a list under its first word
+            let pad = if n == 0 || indent == 0 { indent } else { indent + 2 };
+            out.push_str(&" ".repeat(pad));
+            out.push_str(&part);
+            out.push('\n');
+        }
+    }
+    out
 }

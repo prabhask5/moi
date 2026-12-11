@@ -79,12 +79,24 @@ pub struct Api {
     client: Client,
     token: Secret,
     base: String,
+    /// Where the changes made through it are recorded (ARCHITECTURE.md § How moi talks).
+    host: Arc<dyn Host>,
 }
 
 impl Api {
     pub fn new(host: &Arc<dyn Host>, token: Secret) -> Self {
         let base = host.env("MOI_CF_API_URL").unwrap_or_else(|| API.to_string());
-        Self { client: Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(30)), token, base }
+        Self {
+            client: Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(30)),
+            token,
+            base,
+            host: Arc::clone(host),
+        }
+    }
+
+    /// The host the calls go out from, whose record keeps what they changed.
+    pub fn host(&self) -> &dyn Host {
+        self.host.as_ref()
     }
 
     pub(crate) fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, ApiError> {
@@ -174,6 +186,11 @@ impl Api {
 
     pub fn dns_records(&self, zone: &str, hostname: &str) -> Result<Vec<Value>, ApiError> {
         self.list(&format!("/zones/{zone}/dns_records?name={}", crate::net::encode(hostname)))
+    }
+
+    /// Every record of a zone (up to 5000), to tell which names have a record of their own.
+    pub fn zone_records(&self, zone: &str) -> Result<Vec<Value>, ApiError> {
+        self.list(&format!("/zones/{zone}/dns_records?per_page=5000"))
     }
 
     /// Any record, as Cloudflare takes it (`type`, `name`, `content`, `proxied`, `ttl`, `comment`). Returns it
@@ -393,7 +410,10 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
         if pieces != Pieces::default() {
             report
                 .problems
-                .push(format!("there is no API token (secret {}) to look at moi's pieces with", token::SECRET));
+                .push(format!(
+                    "moi has a tunnel, records or buckets at Cloudflare, and no API token (the secret {}) to look at them with: `sudo moi route add` or `sudo moi cloudflare r2` at a terminal asks for it",
+                    token::SECRET
+                ));
         }
         return report;
     };
@@ -537,9 +557,9 @@ fn tunnel_pieces(
 
 pub fn render(report: &Report) -> String {
     if report.account.is_empty() && report.problems.is_empty() {
-        return "moi has nothing at Cloudflare (`moi ssh up` makes this server's tunnel, `moi cloudflare r2` its buckets)\n".to_string();
+        return "moi has nothing at Cloudflare yet: `sudo moi ssh up` makes this server's tunnel for SSH, `sudo moi route add` a public name for an app, `sudo moi cloudflare r2` the buckets for backups and shared links\n".to_string();
     }
-    let mut out = format!("Cloudflare account {}\n", report.account);
+    let mut out = format!("What moi has in the Cloudflare account {}\n", report.account);
     for piece in &report.pieces {
         out.push_str(&format!(
             "  {} {:<12} {}{}\n",
@@ -553,7 +573,13 @@ pub fn render(report: &Report) -> String {
         out.push_str(&format!("  ✗ the API token lacks {lack}\n"));
     }
     for lack in &report.token_lacks_later {
-        out.push_str(&format!("  · the API token will need {lack} (moi's buckets)\n"));
+        out.push_str(&format!("  · the API token will need {lack} (for moi's R2 buckets)\n"));
+    }
+    if !report.token_lacks.is_empty() || !report.token_lacks_later.is_empty() {
+        out.push_str(&format!(
+            "  To add a permission and keep the token's value: {} → ⋯ next to the token → Edit → + Add more → Continue to summary → Update token\n",
+            token::TOKENS_PAGE
+        ));
     }
     if report.token_lacks.is_empty() && !report.account.is_empty() {
         out.push_str("  ✓ the API token may do what moi needs\n");

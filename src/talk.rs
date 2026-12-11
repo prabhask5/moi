@@ -231,6 +231,8 @@ pub struct Question {
     pub undo: Option<String>,
     pub prompt: String,
     pub kind: Kind,
+    /// What the owner does elsewhere before answering, shown under the subject.
+    pub steps: Option<Steps>,
 }
 
 impl Question {
@@ -245,6 +247,7 @@ impl Question {
             undo: None,
             prompt: prompt.into(),
             kind: Kind::YesNo,
+            steps: None,
         }
     }
 
@@ -273,6 +276,13 @@ impl Question {
         self
     }
 
+    /// What the owner does elsewhere first (at Cloudflare, on the router): shown before the answers.
+    #[must_use]
+    pub fn after_steps(mut self, steps: Steps) -> Self {
+        self.steps = Some(steps);
+        self
+    }
+
     /// How to undo it: the command, or the copy and how to put it back.
     #[must_use]
     pub fn undo(mut self, text: impl Into<String>) -> Self {
@@ -295,6 +305,10 @@ impl Question {
         let mut out = String::from("\n");
         for line in wrap(&self.subject, width) {
             let _ = writeln!(out, "{}", bold(&line));
+        }
+        if let Some(steps) = &self.steps {
+            out.push_str(&steps.render(width));
+            out.push('\n');
         }
         if let Some(now) = &self.now {
             labelled(&mut out, 2, "Now:", column, now, width);
@@ -752,6 +766,21 @@ impl Record {
         }
         crate::ui::current().note(crate::ui::Tone::Info, &change.line());
         self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(change);
+    }
+
+    /// How many changes are kept now: a step notes it when it begins, to say at its end what it changed.
+    pub fn len(&self) -> usize {
+        self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
+    }
+
+    /// Whether none is kept.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The changes kept since there were `count` (a copy: they stay kept for the end of the run).
+    pub fn since(&self, count: usize) -> Vec<Change> {
+        self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().skip(count).cloned().collect()
     }
 
     /// Everything kept so far, which is then no longer kept.

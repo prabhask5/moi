@@ -4,8 +4,10 @@ arch: Arch Linux, x86_64. Tested with moi.
   works     The service
   works     Installed software
   works     Uptime Kuma
-  missing   Disk health              smartctl is not installed (package smartmontools)
-  missing   Off-site backup          restic is not installed (package restic)
+  missing   Disk health
+            smartctl is not installed (package smartmontools)
+  missing   Off-site backup
+            restic is not installed (package restic)
   off       Docker
   off       Names of the apps
   off       AdGuard Home
@@ -13,7 +15,8 @@ arch: Arch Linux, x86_64. Tested with moi.
   off       Beszel
   off       Firewall
   off       Cloudflare Tunnel
-  not here  devbox                   this CPU has no virtualization (or it is off in the BIOS)
+  not here  devbox
+            this CPU has no virtualization (or it is off in the BIOS)
   works     Rebuild on new hardware
 
 To install what is missing, run this on this server: sudo moi doctor --fix

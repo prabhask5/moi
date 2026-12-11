@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use toml::de::{DeTable, DeValue};
 
-use super::{Buckets, Made, OVERVIEW, Old, PRICING, bucket_name, bucket_of, name_refused};
+use super::{Buckets, Made, Old, PRICING, bucket_name, bucket_of, name_refused};
 use crate::backup::offsite::Restic;
 use crate::cloudflare::{Api, ApiError, text, token};
 use crate::config::{Config, ContextShare, Dur, Loaded, Paths, Secret};
@@ -23,8 +23,8 @@ use crate::host::Host;
 use crate::secret;
 use crate::state::StateDir;
 use crate::state::db::Db;
+use crate::talk::{Change, Place, Question};
 
-const ASK_TIMEOUT: Duration = Duration::from_secs(600);
 /// The secrets moi keeps for its buckets. Their names begin with `moi_`, so that none is a name the
 /// owner gave the keys of a bucket of their own: those stay what they are.
 pub const KEY_ID: &str = "moi_r2_access_key_id";
@@ -83,6 +83,7 @@ fn offsite_now(config: &Config, buckets: &Buckets) -> Offsite {
 }
 
 struct Setup<'a> {
+    server: String,
     host: &'a Arc<dyn Host>,
     paths: &'a Paths,
     out: &'a mut dyn Write,
@@ -104,18 +105,24 @@ impl Setup<'_> {
         !self.answers.yes && self.host.at_terminal()
     }
 
-    /// A question whose answer may be shown; `None` when nobody answers.
-    fn ask(&self, question: &str) -> Option<String> {
+    /// A question answered with a line; `None` when nobody answers.
+    fn typed(&self, question: &Question) -> Option<String> {
         if !self.asking() {
             return None;
         }
-        self.host.ask(question, ASK_TIMEOUT).ok().flatten().map(|a| a.trim().to_string())
+        crate::talk::ask_line(self.host.as_ref(), question)
     }
 
-    fn yes_no(&self, flag: Option<bool>, question: &str) -> bool {
+    /// The flag's answer, else the owner's at a terminal; nobody there is a no.
+    fn agreed(&self, flag: Option<bool>, question: &Question) -> bool {
         flag.unwrap_or_else(|| {
-            self.ask(&format!("{question} [y/N] ")).is_some_and(|a| matches!(a.to_lowercase().as_str(), "y" | "yes"))
+            self.asking() && crate::talk::ask_yes_no(self.host.as_ref(), question, false) == Some(true)
         })
+    }
+
+    /// Record a change.
+    fn changed(&self, change: Change) {
+        crate::talk::changed(self.host.as_ref(), change);
     }
 }
 
@@ -150,7 +157,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     state.ensure(host.as_ref())?;
     let db = state.open_db(host.as_ref())?;
-    let mut setup = Setup { host, paths, out, answers, db: &db };
+    let mut setup = Setup { server: loaded.config.server.name.clone(), host, paths, out, answers, db: &db };
     let mut buckets = Buckets::load(&db);
     let offsite = offsite_now(&loaded.config, &buckets);
     let share = &loaded.config.context.share;
@@ -168,22 +175,24 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
     let secret = match stored {
         Some(secret) => secret,
         None if answers.from_init || !setup.asking() => {
-            let what = "Back up off this server to Cloudflare R2, or share context through it?";
-            let first = "moi's Cloudflare token comes first";
             if answers.from_init {
-                setup.say(&format!("{what} {first}: `moi cloudflare r2` asks for it and then for these two."));
+                setup.say(
+                    "A copy of the backups off this server, and links to its description for AI chats, are kept in Cloudflare R2, which moi reaches with a Cloudflare API token it does not have yet: `sudo moi cloudflare r2` on this server asks for the token, shows how to make it, then asks about these two. Nothing was changed.",
+                );
                 return Ok(loaded);
             }
-            return Err(usage(format!(
-                "{first}, and nobody is here to be asked for it: run `moi cloudflare r2` at a terminal"
-            )));
+            return Err(usage(
+                "moi's R2 buckets are made with a Cloudflare API token, which moi does not have yet, and nobody is at a terminal to be asked for it. Nothing was changed: run `sudo moi cloudflare r2` at a terminal on this server",
+            ));
         }
         None => {
             let server = loaded.config.server.name.clone();
             let domain = loaded.config.cloudflare.domain.clone();
-            let why = "moi makes its R2 buckets with one Cloudflare API token, which this server does not have yet";
-            let Some((secret, trial)) = token::ask(host, paths, &server, domain.as_deref(), why)? else {
-                return Err(usage("no Cloudflare API token that works was typed: nothing was changed"));
+            let why = "moi makes its R2 buckets with a Cloudflare API token, which this server does not have yet";
+            let Some((secret, trial)) = token::request(host, paths, &server, domain.as_deref(), why)? else {
+                return Err(usage(
+                    "no Cloudflare API token that works was typed, so nothing was changed: `sudo moi cloudflare r2` asks again",
+                ));
             };
             let zone = trial.zone.map(|zone| zone.name).or(domain).unwrap_or_default();
             token::write_section(host.as_ref(), paths, &zone).map_err(usage)?;
@@ -192,35 +201,68 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         }
     };
     // ---- the two questions
+    let server = loaded.config.server.name.clone();
+    let backup_bucket = answers.backup_bucket.clone().unwrap_or_else(|| bucket_name(&server, "backup"));
+    let context_bucket = answers.context_bucket.clone().unwrap_or_else(|| bucket_name(&server, "context"));
     let want_backup = match &offsite {
-        Offsite::None => setup.yes_no(
+        Offsite::None => setup.agreed(
             answers.backup,
-            &format!(
-                "Back up off this server to Cloudflare R2? moi makes a private bucket in your account for it and refuses to upload before the account reaches Cloudflare's free limits ({PRICING})."
-            ),
+            &Question::yes_no(
+                "A copy of the backups off this server, in Cloudflare R2",
+                "Copy the backups there?",
+                "the backups stay on this server only; `sudo moi cloudflare r2` asks again.",
+            )
+            .now(format!(
+                "the backups of this server are kept in {} on this server only: a broken disk or a lost server takes them with it.",
+                loaded.config.backup.local_dir.as_deref().unwrap_or("the backup directory")
+            ))
+            .yes(format!(
+                "moi makes the private bucket {backup_bucket} in your Cloudflare account and copies every backup there with restic, encrypted with a password moi makes. Uploads are refused before the account reaches Cloudflare's free limits ({PRICING})."
+            ))
+            .undo("`sudo moi uninstall` asks, one by one, whether the bucket and what is in it go."),
         ),
-        Offsite::OldBucket(old) => setup.yes_no(
+        Offsite::OldBucket(old) => setup.agreed(
             answers.backup,
-            &format!(
-                "This server backs up to the R2 bucket {old}, which moi did not make. Back up to a bucket of moi's own instead? moi makes it, runs a whole backup into it and reads it back; only then it asks what becomes of {old}."
-            ),
+            &Question::yes_no(
+                format!("The copy of the backups off this server, in the R2 bucket {old}"),
+                "Copy them into a bucket of moi's own instead?",
+                format!("the backups go on into {old}, as now."),
+            )
+            .now(format!("the backups are copied into {old}, which moi did not make."))
+            .yes(format!(
+                "moi makes its own bucket {backup_bucket}, runs a whole backup into it and reads all of it back; only then does it ask what becomes of {old} (kept unless you type its name). [backup.offsite] in {} then points at {backup_bucket}.",
+                paths.config.display()
+            ))
+            .undo(format!(
+                "what [backup.offsite] said before is kept, word for word, under [backup.offsite.previous] in {}: copy it back over [backup.offsite] to go back.",
+                paths.config.display()
+            )),
         ),
         Offsite::NoBackup if answers.backup == Some(true) => {
             return Err(usage(
-                "backups are not switched on on this server ([backup] in moi.toml), and the copy off the server is a part of them: nothing was changed",
+                "backups are not switched on on this server, and the copy off the server is a copy of them, so nothing was changed: `sudo moi init backup` switches them on",
             ));
         }
         Offsite::Elsewhere if answers.backup == Some(true) => {
             return Err(usage(
-                "this server backs up off-site to a repository that is not on R2: moi leaves it as it is, and nothing was changed",
+                "this server already copies its backups off-site, to a repository that is not on Cloudflare R2 ([backup.offsite] in moi.toml): moi leaves it as it is, and nothing was changed",
             ));
         }
         _ => false,
     };
     let want_context = !shares
-        && setup.yes_no(
+        && setup.agreed(
             answers.context,
-            "Share context through R2? `moi context share` then gives a link to CONTEXT.md that expires, from a private bucket moi makes.",
+            &Question::yes_no(
+                "Links to this server's description for AI chats (`moi context share`)",
+                "Make the bucket for them?",
+                "`moi context share` stays off; `sudo moi cloudflare r2` asks again.",
+            )
+            .now("moi writes CONTEXT.md, the description of this server for AI assistants, on this server only.")
+            .yes(format!(
+                "moi makes the private bucket {context_bucket}; `moi context share` then uploads CONTEXT.md there and gives a link that expires (in an hour unless you say otherwise), to paste into an AI chat."
+            ))
+            .undo("`sudo moi uninstall` asks, one by one, whether the bucket goes."),
         );
     if !want_backup && !want_context && !old_waits {
         return Ok(loaded);
@@ -240,7 +282,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             let copy = view.buckets.get(old).copied().unwrap_or(0);
             if view.stored.saturating_add(copy) >= view.max_storage {
                 return Err(usage(format!(
-                    "there is no room for a second copy inside the guard's limit: the account stores {}, {old} is {} of it, and the limit is {}. Nothing was changed: this server goes on backing up to {old}",
+                    "there is no room for a second copy within the limit moi keeps under Cloudflare's free amount: the account stores {}, {old} is {} of it, and the limit is {}. Nothing was changed: this server goes on backing up to {old}",
                     crate::audit::human(view.stored),
                     crate::audit::human(copy),
                     crate::audit::human(view.max_storage)
@@ -303,7 +345,38 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
                 buckets.old = Some(Old { bucket: old.clone(), verified: false, kept: false });
             }
         }
+        for key in [KEY_ID, KEY_SECRET] {
+            setup.changed(
+                Change::new(
+                    Place::Server,
+                    format!("secret {key} in {}", paths.secrets.display()),
+                    "the S3 keys you made wrote and deleted a file in every bucket of moi's",
+                )
+                .after("the key typed (not shown)")
+                .undo(format!("`sudo moi secret unset {key}`")),
+            );
+        }
         loaded = write_config(host.as_ref(), paths, &before, &after)?;
+        let mut sections = Vec::new();
+        if want_backup {
+            sections.push("[backup.offsite] (the copy off this server goes into moi's bucket)");
+        }
+        if want_context {
+            sections.push("[context.share] (`moi context share` uses moi's bucket)");
+        }
+        setup.changed(
+            Change::new(
+                Place::Server,
+                format!("{} in {}", sections.join(" and "), paths.config.display()),
+                "you said yes to moi's R2 buckets",
+            )
+            .before(if matches!(offsite, Offsite::OldBucket(_)) && want_backup {
+                "the backups went to the bucket moi did not make (kept under [backup.offsite.previous])"
+            } else {
+                "not there"
+            })
+            .after("moi's buckets, with the keys above"),
+        );
         buckets.save(&db);
         if want_backup {
             // what the last upload and the last bundle were belongs to the repository before
@@ -311,13 +384,13 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             db.unset_setting("bundle.pushed");
             new_repository(host, &loaded.config)?;
             setup.say(&format!(
-                "Backups go off this server into {}. Its password was made by moi and is the secret {PASSWORD}: `moi recovery-card` says what to keep somewhere that is not this server.",
+                "From the next backup on, a copy goes off this server into {}. Its password was made by moi and is kept as the secret {PASSWORD}: without it the copy cannot be read, so `moi recovery-card` shows what to keep somewhere that is not this server.",
                 buckets.backup.as_ref().map_or("", |made| made.name.as_str())
             ));
         }
         if want_context {
             setup.say(&format!(
-                "`moi context share` gives links from {}.",
+                "`moi context share` now gives a link to this server's description that expires, from {}.",
                 buckets.context.as_ref().map_or("", |made| made.name.as_str())
             ));
         }
@@ -332,16 +405,21 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
 fn standing_line(offsite: &Offsite, buckets: &Buckets) -> String {
     let made: Vec<String> = buckets.made().iter().map(|(role, made)| format!("{} ({role})", made.name)).collect();
     let backup = match offsite {
-        Offsite::NoBackup => "backups are not switched on, so there is nothing to copy off this server yet",
+        Offsite::NoBackup => {
+            "backups are not switched on, so there is nothing to copy off this server yet (`sudo moi init backup` switches them on)"
+        }
         Offsite::Elsewhere => {
-            "the copy off this server goes to a repository that is not on R2, which moi leaves as it is"
+            "the copy of the backups off this server goes to a repository that is not on R2, which moi leaves as it is"
         }
         _ => "nothing is left to set up",
     };
     if made.is_empty() {
-        format!("moi has no R2 buckets: {backup}.")
+        format!("moi has no R2 buckets, and nothing was changed: {backup}.")
     } else {
-        format!("moi's R2 buckets: {}; {backup} (`moi cloudflare status` shows them).", made.join(", "))
+        format!(
+            "moi's R2 buckets: {}; {backup}. Nothing was changed (`moi cloudflare status` shows how they stand).",
+            made.join(", ")
+        )
     }
 }
 
@@ -350,19 +428,31 @@ impl Setup<'_> {
     /// is shown the page; at a terminal moi waits and looks again.
     fn switched_on(&mut self, api: &Api, account: &str) -> Result<(), Error> {
         let path = format!("/accounts/{account}/r2/buckets");
-        let how = format!(
-            "R2 is not switched on for this Cloudflare account, and only you can do that:\n  {OVERVIEW}\nThere, go through Cloudflare's checkout for R2 (Storage & databases → R2 → Overview). What it costs and what is free is on {PRICING}; moi keeps the account under the free limits by refusing uploads before they are reached."
-        );
+        let how = super::switch_on().render(crate::talk::width());
         for attempt in 0.. {
-            match api.r2_buckets(account) {
+            let task = crate::ui::current().task("Asking Cloudflare for the account's buckets");
+            let buckets = api.r2_buckets(account);
+            task.end(!matches!(buckets, Err(ApiError::Unreachable(_))), "Cloudflare did not answer");
+            match buckets {
                 Ok(_) => break,
                 Err(ApiError::R2NotEnabled) if attempt < secret::TRIES && self.asking() => {
-                    if self.ask(&format!("{how}\nPress Enter when it is on: ")).is_none() {
-                        return Err(usage(format!("{how}\nThen run this again. Nothing was changed.")));
+                    let question = Question::text(
+                        "R2 for your Cloudflare account",
+                        format!("{how}Press Enter when R2 is on (`stop` stops here):"),
+                        "moi asks Cloudflare again.",
+                    )
+                    .now("R2, where moi keeps its buckets, is not switched on for this Cloudflare account, and only you can switch it on.")
+                    .yes("anything typed stops here, and nothing is changed.");
+                    if self.typed(&question).is_none_or(|a| !a.is_empty()) {
+                        return Err(usage(format!(
+                            "R2 is not switched on for this Cloudflare account, and only you can switch it on, so nothing was changed.\n{how}"
+                        )));
                     }
                 }
                 Err(ApiError::R2NotEnabled) => {
-                    return Err(usage(format!("{how}\nThen run this again. Nothing was changed.")));
+                    return Err(usage(format!(
+                        "R2 is not switched on for this Cloudflare account, and only you can switch it on, so nothing was changed.\n{how}"
+                    )));
                 }
                 Err(ApiError::Forbidden) => break,
                 Err(e) => return Err(usage(format!("Cloudflare cannot be asked for the account's buckets: {e}"))),
@@ -370,10 +460,16 @@ impl Setup<'_> {
         }
         match api.may_write(&path) {
             Ok(true) => Ok(()),
-            Ok(false) => Err(usage(format!(
-                "the API token lacks {}: add it to the token (Cloudflare dashboard → My Profile → API Tokens → Edit) and run this again. Nothing was changed",
-                token::R2.name
-            ))),
+            Ok(false) => {
+                let which =
+                    format!("moi's token (made from moi's link it is called \u{201c}moi ({})\u{201d})", self.server);
+                let steps = token::add_permissions(&self.server, &which, &[token::R2.name], None);
+                Err(usage(format!(
+                    "the API token lacks {}, so it cannot make buckets. Nothing was changed.\n{}Then run `sudo moi cloudflare r2` again: moi tries the token again",
+                    token::R2.name,
+                    steps.render(crate::talk::width())
+                )))
+            }
             Err(e) => Err(usage(format!("Cloudflare cannot be asked what the token may do: {e}"))),
         }
     }
@@ -404,15 +500,28 @@ impl Setup<'_> {
             let taken = match name_refused(&name) {
                 Some(why) => format!("{name:?} cannot be a bucket's name: {why}."),
                 None => match api.r2_bucket(account, &name) {
-                    Err(ApiError::NotFound) => match api.create_r2_bucket(account, &name) {
+                    Err(ApiError::NotFound) => match {
+                        let task = crate::ui::current().task(&format!("Making the bucket {name}"));
+                        let made = api.create_r2_bucket(account, &name);
+                        task.end(made.is_ok(), "Cloudflare did not make it");
+                        made
+                    } {
                         Ok(made) => {
-                            self.say(&format!("made the bucket {name}"));
+                            self.changed(
+                                Change::new(
+                                    Place::Cloudflare,
+                                    format!("R2 bucket {name}"),
+                                    format!("you said yes to moi's {role} bucket"),
+                                )
+                                .after("made, private, empty")
+                                .undo("`sudo moi uninstall` asks whether it goes, with its size"),
+                            );
                             return Ok(Made { name, created: text(&made["creation_date"]).to_string() });
                         }
                         Err(e) => return Err(usage(format!("the bucket {name} could not be made: {e}"))),
                     },
                     Ok(_) => format!(
-                        "The account already has a bucket {name}, and moi did not make it: moi leaves it alone."
+                        "The account already has a bucket called {name}, and moi did not make it: moi leaves it and what is in it alone."
                     ),
                     Err(e) => return Err(usage(format!("Cloudflare cannot be asked about the bucket {name}: {e}"))),
                 },
@@ -420,7 +529,13 @@ impl Setup<'_> {
             tries += 1;
             let other = format!("{usual}-{}", tries + 1);
             let answer = if tries <= secret::TRIES {
-                self.ask(&format!("{taken}\nAnother name for moi's bucket [{other}]: "))
+                let question =
+                    Question::text(format!("A name for moi's {role} bucket"), "Its name:", format!("it is {other}."))
+                        .now(taken.clone())
+                        .yes(
+                            "moi makes its bucket with that name (lower-case letters, digits and -, 3 to 63 of them).",
+                        );
+                self.typed(&question)
             } else {
                 None
             };
@@ -429,7 +544,7 @@ impl Setup<'_> {
                 Some(typed) => typed,
                 None => {
                     return Err(usage(format!(
-                        "{taken} Give moi's bucket another name with {flag} NAME. No bucket was made"
+                        "{taken} No bucket was made: give moi's bucket another name with {flag} NAME"
                     )));
                 }
             };
@@ -448,10 +563,7 @@ impl Setup<'_> {
                 Some(refused) => why = format!("The keys moi has do not work for every bucket: {refused}.\n"),
             }
         }
-        let guide = format!(
-            "Keys for the buckets cannot be made with moi's token: this once, you make them (moi asks again when they stop working).\n{}",
-            super::key_steps(&names.join(" and "))
-        );
+        let guide = super::key_steps(&names.join(" and "));
         if let Some(file) = &self.answers.keys_from {
             let content =
                 self.host.read_to_string(file).map_err(|e| Error::host(format!("read {}", file.display()), e))?;
@@ -473,27 +585,44 @@ impl Setup<'_> {
         }
         if !self.asking() {
             return Err(usage(format!(
-                "{why}{guide}Nobody is here to type them: run `moi cloudflare r2` at a terminal, or give them with --keys-from FILE (the Access Key ID on the first line, the Secret Access Key on the second). Nothing was written to moi.toml"
+                "{why}{guide}Nobody is at a terminal to type them, so nothing was written to moi.toml: run `sudo moi cloudflare r2` at a terminal on this server, or give them with --keys-from FILE (the Access Key ID on the first line, the Secret Access Key on the second)"
             )));
         }
-        let mut said = format!("{why}{guide}");
+        let not_typed = || {
+            usage("the keys were not typed, so nothing was written to moi.toml: `sudo moi cloudflare r2` asks again")
+        };
+        let mut said = why.trim_end().to_string();
         for _ in 0..secret::TRIES {
-            let typed = |question: &str| {
-                secret::ask(self.host.as_ref(), question)
-                    .map(Secret::new)
-                    .ok_or_else(|| usage("the keys were not typed: nothing was written to moi.toml"))
-            };
-            let id = typed(&format!("{said}Access Key ID (not shown as you type): "))?;
-            let key = typed("Secret Access Key (not shown as you type): ")?;
-            match try_keys(self.host, account, &names, &id, &key)? {
+            let mut question = Question::text(
+                format!("The S3 keys of {}", names.join(" and ")),
+                format!("{guide}Access Key ID:"),
+                "nothing is written to moi.toml, and the buckets stay empty.",
+            )
+            .yes(format!(
+                "moi asks for the Secret Access Key next, tries the pair on every bucket, and keeps them as the secrets {KEY_ID} and {KEY_SECRET} in {}.",
+                self.paths.secrets.display()
+            ));
+            if !said.is_empty() {
+                question = question.now(said.clone());
+            }
+            let id = self.typed(&question).filter(|a| !a.is_empty()).map(Secret::new).ok_or_else(not_typed)?;
+            let question = Question::secret("Its Secret Access Key", "Secret Access Key:", "nothing is written to moi.toml.")
+                .yes("moi writes a small file into each bucket with the pair and deletes it again; only then does it keep them.");
+            let key = self.typed(&question).filter(|a| !a.is_empty()).map(Secret::new).ok_or_else(not_typed)?;
+            let task = crate::ui::current().task("Trying the keys on every bucket");
+            let tried = try_keys(self.host, account, &names, &id, &key)?;
+            task.end(tried.is_none(), "a bucket refused them");
+            match tried {
                 None => return Ok((id, key)),
                 Some(refused) => {
                     why = refused;
-                    said = format!("These do not work: {why}.\n");
+                    said = format!("These do not work: {why}.");
                 }
             }
         }
-        Err(usage(format!("the keys do not work ({why}): nothing was written to moi.toml")))
+        Err(usage(format!(
+            "the keys do not work ({why}), so nothing was written to moi.toml: make them again as above, then `sudo moi cloudflare r2`"
+        )))
     }
 
     /// The bucket the backups went to before: a whole backup into moi's own and a read of all of it
@@ -515,7 +644,10 @@ impl Setup<'_> {
                     old.bucket
                 ))
             };
-            self.say(&format!("A whole backup into {mine}:"));
+            self.say(&format!(
+                "A whole backup into {mine} first, then all of it is read back; only then is {} asked about:",
+                old.bucket
+            ));
             let task = crate::ui::current().task("Backing up into moi's bucket").explain("Everything is uploaded once");
             let report = crate::backup::run::run(self.host, &config, state, self.db, &loaded.masker, &mut |line| {
                 let _ = writeln!(self.out, "  {line}");
@@ -547,13 +679,29 @@ impl Setup<'_> {
                 super::usage(self.host, &buckets.account, secret.expose()).ok()?.buckets.get(&old.bucket).copied()
             })
             .map_or_else(|| "an unknown amount".to_string(), crate::audit::human);
-        let question = format!(
-            "The bucket {} holds {size}: the backups of this server from before today. moi did not make it and no longer writes to it. Deleting it deletes that history; what it stores counts against the account's free limits while it stays.\nType its name to delete it, or press Enter to keep it: ",
+        let question = Question::text(
+            format!("The old bucket {}", old.bucket),
+            "Type its name to delete it (Enter keeps it):",
+            format!(
+                "{} is kept: `moi restore` can still read it, and what it holds counts against the account's free limits while it stays.",
+                old.bucket
+            ),
+        )
+        .now(format!(
+            "{} holds {size}: the backups of this server from before today. moi did not make it and no longer writes to it; the backups now go into {mine}.",
             old.bucket
-        );
-        match self.ask(&question) {
+        ))
+        .yes(format!(
+            "{} and everything in it are deleted (with its own keys), and [backup.offsite.previous] goes from moi.toml. That history of backups is gone.",
+            old.bucket
+        ))
+        .undo("none: a deleted bucket cannot be brought back.");
+        match self.typed(&question) {
             None => {
-                self.say(&format!("{} was kept (`moi cloudflare r2` asks about it at a terminal).", old.bucket));
+                self.say(&format!(
+                    "{} was kept, and nothing was changed: `sudo moi cloudflare r2` at a terminal asks about it again.",
+                    old.bucket
+                ));
                 Ok(loaded)
             }
             Some(typed) if typed == old.bucket => {
@@ -565,9 +713,24 @@ impl Setup<'_> {
                 let loaded = write_config(self.host.as_ref(), self.paths, &text, &without_previous(&text))?;
                 buckets.old = None;
                 buckets.save(self.db);
+                self.changed(
+                    Change::new(
+                        Place::Cloudflare,
+                        format!("R2 bucket {}", old.bucket),
+                        "you typed its name to delete it",
+                    )
+                    .before(format!("{size} in {deleted} objects: the backups from before moi's bucket")),
+                );
+                self.changed(
+                    Change::new(
+                        Place::Server,
+                        format!("[backup.offsite.previous] in {}", self.paths.config.display()),
+                        format!("it described {}, which is gone", old.bucket),
+                    )
+                    .before(format!("the repository in {}", old.bucket)),
+                );
                 self.say(&format!(
-                    "{} and the {deleted} objects in it were deleted. Its secrets are still in {}: `moi secret list` shows them as unused, `moi secret unset` removes one.",
-                    old.bucket,
+                    "Its keys are still among the secrets in {}: `sudo moi secret list` shows them as unused, `sudo moi secret unset <name>` removes one.",
                     self.paths.secrets.display()
                 ));
                 Ok(loaded)
@@ -578,7 +741,7 @@ impl Setup<'_> {
                     buckets.old = Some(old.clone());
                     buckets.save(self.db);
                 } else {
-                    self.say("That is not its name.");
+                    self.say(&format!("That is not its name ({}), so nothing was deleted.", old.bucket));
                 }
                 self.say(&format!("{} was kept: `moi restore` can still read it.", old.bucket));
                 Ok(loaded)

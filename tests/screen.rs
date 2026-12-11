@@ -536,8 +536,10 @@ fn the_login_is_changed_only_after_a_yes() {
         assert_eq!(s.moi(args).0, 0);
         assert!(!login::installed(s.host.as_ref()) && s.mode(HEADER) == 0o755, "{args:?}: nobody answered");
     }
-    // Enter for the question before it (no group to change; `--yes` took the shared network and said
-    // no to Beszel, which is not asked again), no to Homepage, which `--yes` left open, then no
+    // Enter for the questions before it (no group to change; no public domain, which nobody answered
+    // yet; `--yes` took the shared network and said no to Beszel, which is not asked again), no to
+    // Homepage, which `--yes` left open, then no
+    s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("n");
     s.fixture.answer("n");
@@ -556,14 +558,21 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let s = ubuntu("screen-login-yes");
     let zprofile = s.host.read_to_string(Path::new(ZPROFILE)).unwrap();
     s.put(login::MESSAGE, "moi: verify FAILED: 1 of 25 checks\n", 0o644);
-    // Enter: no group to change, the shared network as proposed; no to AdGuard Home's names; no to
-    // Homepage; Enter to no Beszel and to the screen at login
-    for answer in ["", "", "n", "n", "", ""] {
+    // Enter: no group to change, the shared network as proposed, no public domain; no to AdGuard
+    // Home's names; no to Homepage; Enter to no Beszel and to the screen at login
+    for answer in ["", "", "", "n", "n", "", ""] {
         s.fixture.answer(answer);
     }
     let (code, out) = s.moi(&["init"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("moi greets you at the next login"), "{:#?}\n{out}", s.fixture.asked());
+    assert!(
+        out.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("- /etc/profile.d/moi.sh: the system's own text at login → moi's screen at every login"),
+        "{:#?}\n{out}",
+        s.fixture.asked()
+    );
     assert_eq!((s.mode(HEADER), s.mode(RESTART)), (0o644, 0o755), "a needed restart is still said");
     assert!(s.host.symlink_metadata(Path::new(SYSINFO)).is_err());
     assert_eq!(s.mode("/usr/share/landscape/landscape-sysinfo.wrapper"), 0o755, "the package's file is left alone");

@@ -260,7 +260,7 @@ pub fn caa(host: &Arc<dyn Host>, name: &str) -> Result<(), String> {
         }
         let allowed: Vec<&str> = issuers.into_iter().filter(|i| !i.is_empty()).collect();
         return Err(format!(
-            "{asked}'s CAA records let {} make certificates, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name {asked}, Flags 0, Tag \"Only allow specific hostnames\", CA domain name {ISSUER}, then Save. The daemon tries again within a day; on this server, sudo moi certificate renew tries at once",
+            "{asked}'s CAA records (which say who may make certificates for it) let {} make them, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name {asked}, Flags 0, Tag \"Only allow specific hostnames\", CA domain name {ISSUER}, then Save. The daemon tries again within a day; on this server, sudo moi certificate renew tries at once",
             if allowed.is_empty() { "nobody".to_string() } else { format!("only {}", allowed.join(", ")) }
         ));
     }
@@ -497,14 +497,16 @@ fn make(
     let host = cx.host;
     let Some(token) = crate::cloudflare::token::stored(host.as_ref(), cx.loaded) else {
         return Err(format!(
-            "a certificate for {} needs the Cloudflare API token, for the proof in DNS: `sudo moi init domain` on this server, at a terminal, asks for it with the link that fills in its permissions, and tries it",
+            "a certificate for {} is proved with a record at Cloudflare, made with moi's API token, which is not there: `sudo moi init domain` on this server, at a terminal, asks for it, shows how to make it, and tries it",
             wanted.join(", ")
         ));
     };
     let api = Api::new(host, token);
     for name in wanted {
         if let Ok(Some(why)) = api.lacks_dns(name) {
-            return Err(format!("the Cloudflare API token cannot make the proof for {name}: {why}"));
+            return Err(format!(
+                "the Cloudflare API token cannot make the record that proves {name} is yours: {why}. `sudo moi init domain` at a terminal shows how to give the token what it lacks"
+            ));
         }
         caa(host, name)?;
     }
@@ -527,13 +529,29 @@ fn make(
         }
         let _ = opened.proxy.certificate_remove(old);
     }
-    let lines = vec![format!(
-        "a certificate from Let's Encrypt for {}, until {}, in {}",
+    let why = if fresh {
+        format!("the names answered at home with this server changed: {}", wanted.join(", "))
+    } else if force {
+        "you asked for a new one (`moi certificate renew`)".to_string()
+    } else {
+        format!("it was due: the one there ends on {}", date(record.not_after))
+    };
+    let mut change = crate::talk::Change::new(
+        crate::talk::Place::Proxy,
+        format!("certificate in {} ({})", crate::routes::kind_name(opened.found.kind), opened.found.container),
+        why,
+    )
+    .after(format!(
+        "from Let's Encrypt for {}, until {} (proved with a TXT record _acme-challenge at Cloudflare, removed again)",
         certificate.names.join(", "),
-        date(certificate.not_after),
-        crate::routes::kind_name(opened.found.kind)
-    )];
-    Ok((certificate, place, lines))
+        date(certificate.not_after)
+    ))
+    .undo("the daemon renews it; it goes by itself with the last name that needs it");
+    if !record.names.is_empty() {
+        change = change.before(format!("for {}, until {}", record.names.join(", "), date(record.not_after)));
+    }
+    crate::talk::changed(host.as_ref(), change);
+    Ok((certificate, place, Vec::new()))
 }
 
 /// The certificate goes: out of the proxy, then its files. Only what moi made.
@@ -545,7 +563,15 @@ pub fn remove(cx: &Cx<'_>, docker: &Docker) -> Vec<String> {
         match crate::routes::open(cx, docker, false)
             .and_then(|opened| opened.proxy.certificate_remove(&place).map_err(|e| e.to_string()))
         {
-            Ok(_) => lines.push(format!("the certificate for {} taken out of the proxy", record.names.join(", "))),
+            Ok(()) => crate::talk::changed(
+                cx.host.as_ref(),
+                crate::talk::Change::new(
+                    crate::talk::Place::Proxy,
+                    "certificate from Let's Encrypt",
+                    "no name is answered at home with this server any more",
+                )
+                .before(format!("for {}, until {}", record.names.join(", "), date(record.not_after))),
+            ),
             Err(why) => {
                 lines.push(format!("NOT removed from the proxy: {why}"));
                 return lines;
@@ -565,19 +591,24 @@ pub fn status(db: &Db, now: i64) -> Vec<String> {
     let record = kept(db);
     let mut lines = Vec::new();
     match record.days_left(now) {
-        None => lines.push("no certificate: no name is answered inside the house".to_string()),
+        None => lines.push(
+            "no certificate: no name is answered at home with this server's own address (`moi route edit <name> --at-home direct` makes one that is)".to_string(),
+        ),
         Some(days) => lines.push(format!(
-            "certificate for {}: until {} ({days} days), from Let's Encrypt, renewed by the daemon",
+            "certificate for {}: until {} ({days} days), from Let's Encrypt; the daemon renews it before it ends",
             record.names.join(", "),
             date(record.not_after)
         )),
     }
     let missing: Vec<&String> = record.wanted.iter().filter(|name| !record.names.contains(name)).collect();
     if !missing.is_empty() {
-        lines.push(format!("not in it yet: {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
+        lines.push(format!(
+            "not in it yet (the daemon tries again; `sudo moi certificate renew` tries now): {}",
+            missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+        ));
     }
     if let Some(why) = &record.problem {
-        lines.push(format!("the last try failed: {why}"));
+        lines.push(format!("the last try failed, and the certificate there stays: {why}"));
     }
     lines
 }

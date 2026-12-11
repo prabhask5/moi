@@ -14,6 +14,7 @@ use crate::config::Config;
 use crate::docker::Docker;
 use crate::host::Host;
 use crate::state::db::Db;
+use crate::talk::{Change, Place};
 
 /// The name of the network moi makes where there is none to use.
 pub const OWN: &str = "moi";
@@ -29,6 +30,8 @@ const MADE: &str = "network.made";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Member {
     pub name: String,
+    /// What it is, for the owner: the app's name, the store's, else its image.
+    pub what: String,
     /// The port of its web page, if it has one.
     pub page: Option<u16>,
     pub proxy: bool,
@@ -89,19 +92,16 @@ fn name_of(container: &Value) -> String {
     text(&container["Name"]).trim_start_matches('/').to_string()
 }
 
-/// A store of data and nothing to look at: never put on the shared network.
-fn database(container: &Value) -> bool {
-    let image = text(&container["Config"]["Image"]);
-    let base = crate::apps::repository(image).rsplit('/').next().unwrap_or_default().to_string();
-    crate::backup::database_engine(image, &container["Config"]["Env"]).is_some()
-        || ["redis", "valkey", "keydb", "memcached", "mongo", "mongodb", "influxdb", "clickhouse-server", "etcd"]
-            .contains(&base.as_str())
+/// A store of data and nothing to look at (a database, a pooler, a cache: the stores of the table of
+/// apps): never put on the shared network.
+fn store(container: &Value) -> bool {
+    crate::apps::store(text(&container["Config"]["Image"]), &container["Config"]["Env"]).is_some()
 }
 
 /// The port of a container's web page: the app's own where moi knows the app, else the lowest TCP
-/// port it exposes, as `moi init`'s probes take it. A database has none, whatever it exposes.
+/// port it exposes, as `moi init`'s probes take it. A store of data has none, whatever its ports answer.
 pub fn page(container: &Value) -> Option<u16> {
-    if database(container) {
+    if store(container) {
         return None;
     }
     if let Some(app) = crate::apps::lookup(text(&container["Config"]["Image"])) {
@@ -154,6 +154,7 @@ fn member(container: &Value, proxies: &[String]) -> Member {
         fixed,
         compose,
         mois: labels[MARK].is_string(),
+        what: crate::apps::described(text(&container["Config"]["Image"]), &container["Config"]["Env"]),
         name,
     }
 }
@@ -263,17 +264,40 @@ pub fn compose_lines(member: &Member, network: &str) -> String {
             )
         }
         None => {
-            format!("{}: started without compose; give it `--network {network}` where it is started\n", member.name)
+            format!(
+                "{}: started without compose: add `--network {network}` to the `docker run` that starts it\n",
+                member.name
+            )
         }
     }
 }
 
-/// Make the network called `name`, marked as moi's.
-pub fn create(docker: &Docker, db: &Db, name: &str) -> Result<(), String> {
+/// Make the network called `name`, marked as moi's, and record it (because `why`).
+pub fn create(docker: &Docker, db: &Db, name: &str, why: &str) -> Result<(), String> {
     docker
         .network_create(&json!({ "Name": name, "Driver": "bridge", "Labels": { MARK: "shared-network" } }))
         .map_err(|e| format!("cannot create the network {name}: {e}"))?;
     db.set_setting(MADE, name);
+    crate::talk::changed(
+        docker.host().as_ref(),
+        Change::new(Place::Server, format!("Docker network {name}"), why)
+            .after("a bridge network, marked as moi's, that the proxy and the apps share")
+            .undo(format!("docker network rm {name} (once nothing is on it)")),
+    );
+    Ok(())
+}
+
+/// Put `container` on `network` and record it: it then reaches, and is reached by, the proxy and the
+/// other apps on the network by name; the networks it was on stay.
+pub fn connect(docker: &Docker, network: &str, container: &str, why: &str) -> Result<(), String> {
+    docker.network_connect(network, container).map_err(|e| e.to_string())?;
+    crate::talk::changed(
+        docker.host().as_ref(),
+        Change::new(Place::Server, format!("container {container}"), why)
+            .before(format!("not on {network}"))
+            .after(format!("on {network} as well"))
+            .undo(format!("docker network disconnect {network} {container}")),
+    );
     Ok(())
 }
 
@@ -318,8 +342,12 @@ pub fn keep(host: &Arc<dyn Host>, docker: &Docker, config: &Config, db: &Db, act
     if !survey.networks.contains_key(network) {
         // gone: moi makes its own again; another's is for whoever made it
         if db.setting(MADE).as_deref() != Some(network) {
-            kept.standing.problems.push(format!("the shared network {network} is gone, and moi did not make it"));
-        } else if act && let Err(why) = create(docker, db, network) {
+            kept.standing.problems.push(format!(
+                "the shared network {network} is gone, and moi did not make it, so it does not make it again: the proxy no longer reaches the apps on it by name. `sudo moi init network` chooses or makes another"
+            ));
+        } else if act
+            && let Err(why) = create(docker, db, network, "moi made it for the shared network, and it was gone")
+        {
             kept.standing.problems.push(why);
         }
     }
@@ -332,9 +360,21 @@ pub fn keep(host: &Arc<dyn Host>, docker: &Docker, config: &Config, db: &Db, act
             if !act {
                 continue;
             }
-            match docker.network_connect(network, &member.name) {
+            let why = if member.proxy {
+                format!("the reverse proxy reaches the apps through {network}, and it had been made again without it")
+            } else if member.mois {
+                format!("moi installed it on {network}, and it had been made again without it")
+            } else {
+                format!(
+                    "you said yes to connecting it in `moi init` (network.connect), and it had been made again without {network}"
+                )
+            };
+            match connect(docker, network, &member.name, &why) {
                 Ok(()) => kept.connected.push(member.name.clone()),
-                Err(e) => kept.standing.problems.push(format!("{} could not be put on {network}: {e}", member.name)),
+                Err(e) => kept.standing.problems.push(format!(
+                    "{} could not be put back on {network} ({e}): the proxy does not reach it until it is; `sudo moi init network` tries again",
+                    member.name
+                )),
             }
         }
         kept.standing.off = survey

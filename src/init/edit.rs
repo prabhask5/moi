@@ -189,7 +189,7 @@ pub fn write(host: &dyn Host, paths: &Paths, before: &str, after: &str) -> Resul
     if let Err(e) = crate::config::load(host, paths) {
         put(before)?;
         return Err(Error::Usage(format!(
-            "{} was left as it was: with the change moi would not accept it ({e})",
+            "{} was left as it was, because with this change it would not load ({e}); nothing else changed. `moi config check` says what the file holds now",
             path.display()
         )));
     }

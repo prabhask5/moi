@@ -272,11 +272,15 @@ fn a_name_at_home_gets_a_certificate_and_adguard_answers_it_only_once_the_proxy_
     let s = Server::open("house-certificate");
     let (code, out) = s.add();
     assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("  done   a certificate from Let's Encrypt for code.example.com, video.example.com, until 2027-04-01, in Traefik\n"),
-        "{out}"
-    );
-    assert!(out.contains(&format!("  done   AdGuard Home answers {NAME} with {ADDRESS}\n")), "{out}");
+    // both are recorded as changes, the certificate before AdGuard Home's answer
+    let said = flat(&out);
+    let certificate = said
+        .find("- certificate in Traefik (dokploy-traefik): none → from Let's Encrypt for code.example.com, video.example.com, until 2027-04-01")
+        .unwrap_or_else(|| panic!("{out}"));
+    let answer = said
+        .find(&format!("- DNS rewrite {NAME}: none → devices at home that ask for {NAME} get {ADDRESS}, this server"))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(certificate < answer, "{out}");
     // Traefik: moi's own file beside the routes, the key for root only
     let file = s.read(&format!("{DYNAMIC}/moi-certificate.yml"));
     assert!(file.starts_with("# Written by moi"), "{file}");
@@ -390,7 +394,12 @@ fn the_certificate_goes_with_the_last_name_and_nobody_elses_is_touched() {
     // switched off for a TV that does not take it: AdGuard Home's answer goes at once
     let (code, out) = s.moi(&["route", "edit", NAME, "--at-home", "cloudflare", "--yes"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains(&format!("  done   AdGuard Home no longer answers {NAME} with {ADDRESS}\n")), "{out}");
+    assert!(
+        flat(&out).contains(&format!(
+            "- DNS rewrite {NAME}: devices at home that ask for {NAME} get {ADDRESS} → gone; because nothing of moi's is called {NAME} any more"
+        )),
+        "{out}"
+    );
     assert_eq!(s.adguard.rewrites(), [pair("*.home"), pair("home")]);
     for file in ["moi-certificate.yml", "moi-certificate.crt", "moi-certificate.key"] {
         assert!(!s.there(&format!("{DYNAMIC}/{file}")), "{file}");
@@ -408,7 +417,7 @@ fn caa_records_that_shut_lets_encrypt_out_are_said_before_it_is_asked() {
     let (code, out) = s.add();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("example.com's CAA records let only ca.example.net make certificates, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name example.com, Flags 0, Tag \"Only allow specific hostnames\", CA domain name letsencrypt.org, then Save."),
+        flat(&out).contains("NOT done: example.com's CAA records (which say who may make certificates for it) let only ca.example.net make them, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name example.com, Flags 0, Tag \"Only allow specific hostnames\""),
         "{out}"
     );
     assert_eq!(s.lego_runs(), Vec::<String>::new());
@@ -593,4 +602,9 @@ fn the_server_keeps_public_dns_servers_and_uninstall_puts_systemd_resolved_back(
     assert_eq!((house::kept(&s.db()).resolved, restarts(&s)), (None, 3));
     // nothing of moi's there: nothing done
     assert_eq!(house::resolved_back(s.host.as_ref(), &s.db()), Vec::<String>::new());
+}
+
+/// The text with every run of white space one space: a change's line is wrapped to the terminal.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

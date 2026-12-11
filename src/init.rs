@@ -263,6 +263,8 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                         found.http_examples.push(known.line(&name, port));
                         found.known.insert(name.clone(), known);
                     }
+                    // a database, a pooler or a cache: its ports are for programs, never a page
+                    (None, _) if crate::apps::store(image, env).is_some() => {}
                     (None, Some(target)) => {
                         if let Some(port) = ports.first() {
                             found
@@ -383,30 +385,36 @@ pub fn additions(found: &Found, existing: &crate::config::Config) -> Vec<(String
     let mut out = Vec::new();
     let checks = &existing.checks;
     if !checks.resources.common.enabled {
-        out.push(("[checks.resources] is not enabled".to_string(), Change::Section("checks.resources")));
+        out.push((
+            "the check of processor, memory and temperature is off ([checks.resources])".to_string(),
+            Change::Section("checks.resources"),
+        ));
     }
     if !checks.storage.common.enabled {
-        out.push(("[checks.storage] is not enabled".to_string(), Change::Section("checks.storage")));
+        out.push((
+            "the check of disks and how full they are is off ([checks.storage])".to_string(),
+            Change::Section("checks.storage"),
+        ));
     } else {
         if let crate::config::AutoOr::List(disks) = &checks.storage.disks {
             for (device, kind) in found.disks.iter().filter(|(device, _)| !disks.iter().any(|d| d.device == *device)) {
                 let item = format!("{{ device = {device:?}, type = {kind:?} }}");
                 out.push((
-                    format!("checks.storage.disks: {item} is not checked"),
+                    format!("the disk {device} is not checked for health (SMART)"),
                     Change::Append("checks.storage", "disks", item),
                 ));
             }
         }
         for mount in found.mounts.iter().filter(|m| !checks.storage.mounts.contains(m)) {
             out.push((
-                format!("checks.storage.mounts: {mount:?} is not checked"),
+                format!("the mount {mount} is not watched for space"),
                 Change::Append("checks.storage", "mounts", format!("{mount:?}")),
             ));
         }
     }
     if found.docker && !checks.services.common.enabled {
         out.push((
-            "[checks.services] is not enabled (containers are running here)".to_string(),
+            "containers run here, and the check that they keep running is off ([checks.services])".to_string(),
             Change::Section("checks.services"),
         ));
     }
@@ -548,16 +556,30 @@ pub fn binary(host: &dyn Host) -> Result<&'static str, Error> {
     })
 }
 
-/// Write the unit and start the service.
+/// Write the unit and start the service, and record it.
 pub fn install_service(host: &dyn Host) -> Result<String, Error> {
     let binary = binary(host)?;
     // a package brought the unit with it: it is the package's file, only switched on here
-    if !(host.exists(Path::new(PACKAGED_UNIT)) && binary == "/usr/bin/moi") {
+    let packaged = host.exists(Path::new(PACKAGED_UNIT)) && binary == "/usr/bin/moi";
+    let unit = if packaged { PACKAGED_UNIT } else { UNIT_PATH };
+    let before = host.exists(Path::new(unit)).then_some("there, not running");
+    if !packaged {
         host.write(Path::new(UNIT_PATH), unit_text(binary).as_bytes(), 0o644)
             .map_err(|e| Error::host(format!("cannot write {UNIT_PATH}"), e))?;
     }
     systemctl(host, &["daemon-reload"])?;
     systemctl(host, &["enable", "--now", "moi.service"])?;
+    let mut change = crate::talk::Change::new(
+        crate::talk::Place::Server,
+        format!("the service moi.service ({unit})"),
+        "moi runs as a service: it checks the server every few minutes, takes the backups and keeps the monitors",
+    )
+    .after(format!("enabled at boot and running: {binary} daemon"))
+    .undo("`sudo moi uninstall` stops and removes it");
+    if let Some(before) = before {
+        change = change.before(before);
+    }
+    crate::talk::changed(host, change);
     Ok(binary.to_string())
 }
 
@@ -609,37 +631,6 @@ pub fn remove_tree(host: &dyn Host, dir: &Path) -> std::io::Result<()> {
         }
     }
     host.remove_dir(dir)
-}
-
-/// Ask for the Kuma login at the terminal and try it. `None` when nobody answers or it does not work:
-/// `moi monitors sync` asks again.
-pub fn ask_kuma_login(host: &Arc<dyn Host>, url: &str) -> Option<(String, String)> {
-    let wait = std::time::Duration::from_secs(300);
-    let mut refused: Option<String> = None;
-    for _ in 0..crate::secret::TRIES {
-        let said = refused.as_ref().map(|why| format!("That one does not work: {why}.\n")).unwrap_or_default();
-        let username = host
-            .ask(
-                &format!(
-                    "{said}The login you sign in to Uptime Kuma's web page with (a user without two-factor sign-in: moi signs in unattended).\nUptime Kuma username (Enter to skip): "
-                ),
-                wait,
-            )
-            .ok()
-            .flatten()
-            .filter(|u| !u.trim().is_empty());
-        let Some(username) = username else { break };
-        let Some(password) = crate::secret::ask(host.as_ref(), "Uptime Kuma password (not shown as you type): ") else {
-            break;
-        };
-        let tried =
-            crate::monitors::kuma::Kuma::connect(host, url).and_then(|mut kuma| kuma.login(username.trim(), &password));
-        match tried {
-            Ok(()) => return Some((username.trim().to_string(), password)),
-            Err(e) => refused = Some(e),
-        }
-    }
-    None
 }
 
 pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<String> {

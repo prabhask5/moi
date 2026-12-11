@@ -467,7 +467,7 @@ struct Doors {
 
 /// Ask the proxy for `path` of a name on every scheme the route answers, and say whether each answer
 /// was `wanted`; the reason is what was answered instead.
-fn asked(
+fn probed(
     host: &Arc<dyn Host>,
     doors: &Doors,
     route: &Route,

@@ -92,6 +92,11 @@ fn toml(server: &Server) -> String {
     server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap()
 }
 
+/// `text` with every run of white space one space: what a question says, however it is wrapped.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// A server with everything the cleanup could want to remove, and nothing configured.
 fn cluttered(test: &str) -> Server {
     let mut build = server::named("cron");
@@ -126,8 +131,8 @@ fn init_yes_without_a_terminal_removes_nothing_moi_did_not_make() {
     let text = toml(&server);
     assert!(!text.lines().any(|l| l.trim() == "weekly = true"), "{text}");
     assert!(out.contains("left open:\n"), "{out}");
-    assert!(out.contains("`moi clean` shows them and asks"), "{out}");
-    assert!(out.contains("whether the daemon may clear Docker's leftovers every week"), "{out}");
+    assert!(flat(&out).contains("nothing was removed: `sudo moi clean` at a terminal shows them and asks"), "{out}");
+    assert!(flat(&out).contains("whether moi may clear Docker's leftovers every week"), "{out}");
     // what has a default was taken: the one network the proxy and the apps share
     assert!(text.contains("[network]\nshared = \"web\"\n"), "{text}");
 }
@@ -141,15 +146,28 @@ fn init_asks_for_the_network_connects_what_is_off_it_and_prints_the_compose_line
     let (code, out) = moi(&server, &["init"]);
     assert_eq!(code, 0, "{out}");
     let asked = server.fixture.asked();
+    assert!(asked[0].trim_start().starts_with("The Docker network your apps share: web\n"), "{asked:#?}");
     assert!(
-        asked[0].starts_with("Your containers share `web` (the proxy, whoami, gitea, gitea-db). Use it?"),
+        flat(&asked[0]).contains("the reverse proxy, whoami, gitea, gitea-db are on the Docker network web.")
+            && asked[0].ends_with("Use web? [Y/n] "),
         "{asked:#?}"
     );
-    assert!(asked[1].starts_with("Connect them to web?"), "{asked:#?}");
+    // what connecting does, what each container is, and why someone would say no
+    let connect = &flat(&asked[1]);
+    assert!(connect.starts_with("Apps with a web page that are not on web Now: "), "{asked:#?}");
+    assert!(connect.contains("wiki (image requarks/wiki): a web page on port 3000; on wiki_default"), "{connect}");
+    assert!(connect.contains("it gets a name at home, like wiki.home"), "{connect}");
+    assert!(connect.contains("Say no for a container that serves only other programs"), "{connect}");
+    assert!(connect.contains("docker network disconnect web <container>"), "{connect}");
+    assert!(connect.ends_with("Connect it to web? [Y/n]"), "{connect}");
     let text = toml(&server);
     assert!(text.ends_with("\n[network]\nshared = \"web\"\nconnect = [\"wiki\"]\n"), "{text}");
     assert!(server.fixture.docker_requests().iter().any(|r| r.starts_with("POST /networks/web/connect")), "{out}");
-    assert!(out.contains("These have a web page and are not on web: wiki\n"), "{out}");
+    // the connection is a change of the server's, shown with how to undo it
+    assert!(
+        flat(&out).contains("container wiki: not on web → on web as well; because you said so in `moi init`"),
+        "{out}"
+    );
     assert!(out.contains("        wiki:\n          networks: [default, web]\n"), "{out}");
     // the database was never offered
     assert!(!asked.iter().skip(1).any(|q| q.contains("gitea-db")), "{asked:#?}");
@@ -161,7 +179,10 @@ fn with_yes_two_candidate_networks_are_left_to_the_owner_and_a_flag_names_one() 
     let (code, out) = moi(&server, &["init", "--yes"]);
     assert_eq!(code, 0, "{out}");
     assert!(!toml(&server).contains("shared ="), "{}", toml(&server));
-    assert!(out.contains("  no shared network is chosen: `moi init` asks which\n"), "{out}");
+    assert!(
+        flat(&out).contains("no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `sudo moi init network` at a terminal asks which"),
+        "{out}"
+    );
     // the flag is how a run without a terminal says which
     let (code, out) = moi(&server, &["init", "--yes", "--network", "apps"]);
     assert_eq!(code, 0, "{out}");
@@ -175,7 +196,8 @@ fn with_no_shared_network_one_named_moi_is_made_after_a_yes() {
     let (code, out) = moi(&server, &["init"]);
     assert_eq!(code, 0, "{out}");
     let asked = server.fixture.asked();
-    assert!(asked[0].contains("dokploy-network is") && asked[0].contains("Create one named `moi`?"), "{asked:#?}");
+    assert!(asked[0].contains("dokploy-network is") && asked[0].ends_with("Make moi? [Y/n] "), "{asked:#?}");
+    assert!(flat(&out).contains("Docker network moi: none → a bridge network, marked as moi's"), "{out}");
     assert!(server.fixture.docker_requests().iter().any(|r| r.starts_with("POST /networks/create")), "{out}");
     assert!(toml(&server).contains("shared = \"moi\"\n"));
 }
@@ -189,8 +211,8 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
     // again, with nobody there: shown, and nothing changes
     let (code, out) = moi(&server, &["init"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("/etc/moi/moi.toml is there. What it holds:\n"), "{out}");
-    assert!(out.contains("  the shared network: web: "), "{out}");
+    assert!(out.contains("/etc/moi/moi.toml is there. Each group of it"), "{out}");
+    assert!(out.contains("  ✓ The shared network [network]: web: "), "{out}");
     assert_eq!(toml(&server), first);
     // again, at a terminal: the owner names the network group, and only its key changes
     server.fixture.set_docker(
@@ -208,12 +230,16 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
     let (code, out) = moi(&server, &["init"]);
     assert_eq!(code, 0, "{out}");
     let asked = server.fixture.asked();
-    assert!(
-        asked.iter().any(|q| q.starts_with(
-            "Change a group as well? Its name (server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, cleanup)"
-        )),
-        "{asked:#?}"
-    );
-    assert!(asked.iter().any(|q| q.starts_with("Your containers share `web`")), "{asked:#?}");
+    let change = &flat(asked.iter().find(|q| q.trim_start().starts_with("Change a group as well?\n")).expect("the question"));
+    // each group with what it is, in a few words
+    for line in [
+        "server: what moi checks on this machine",
+        "network: the Docker network your proxy and your apps share",
+        "domain: what names at home end in",
+        "cleanup: what is left over on this server",
+    ] {
+        assert!(change.contains(line), "{change}");
+    }
+    assert!(asked.iter().any(|q| q.trim_start().starts_with("The Docker network your apps share: web\n")), "{asked:#?}");
     assert_eq!(toml(&server), first, "the owner said no, and nothing else was asked");
 }

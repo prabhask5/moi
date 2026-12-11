@@ -17,12 +17,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Paths, Secret};
+use crate::config::Paths;
 use crate::docker::Docker;
 use crate::host::Host;
 use crate::proxy::{self, Found, Kind, Login, Paths as RoutePaths, Proxy, Route, Scheme, To, Write};
 pub use crate::ssh::Cx;
 use crate::state::db::Db;
+use crate::talk::{Change, Place, Question, Steps};
 
 /// The setting of `moi.db` that holds the [`Book`].
 pub const KEY: &str = "routes";
@@ -273,39 +274,82 @@ fn stored_login(host: &dyn Host, loaded: &crate::config::Loaded) -> Option<Login
     Some(Login { email: routes.npm_user.clone()?, password: password.expose().to_string() })
 }
 
+/// What the owner does in Nginx Proxy Manager so that moi has a login of its own there.
+fn npm_steps(api: &str) -> Steps {
+    Steps::new(
+        "In Nginx Proxy Manager: a user of its own for moi",
+        "moi signs in with the address and the password you type below, and keeps them only when Nginx Proxy Manager lets it in.",
+        "moi says what Nginx Proxy Manager answered and asks again: check the address and the password, and that the user's Proxy Hosts permission is Manage.",
+    )
+    .why(format!("moi writes the routes of your apps' names into Nginx Proxy Manager through its API ({api}), signed in as a user of it."))
+    .step("Open Nginx Proxy Manager's page in a browser (its admin port, usually 81 on this server) and sign in as its administrator.")
+    .step("Click Users at the top, then Add User. Full Name: moi. Email: any address, it is only the login's name (like moi@example.com). Leave Administrator off.")
+    .careful(
+        "In the user's Permissions choose: Proxy Hosts → Manage; Redirection Hosts → View; 404 Hosts → View (so that moi sees which names are taken). Save.",
+        "no second factor (2FA) for this user: moi signs in without one, and would be refused.",
+    )
+    .step("Give it a password: ⋮ at the end of the user's row → Change Password.")
+}
+
 /// Ask for the login of Nginx Proxy Manager until it lets moi in, and keep it: the password among the
 /// secrets, the user and the reference to the password under `[routes]`.
-fn ask_login(cx: &Cx<'_>, docker: &Docker, api: &str, why: &str) -> Result<Option<Login>, crate::error::Error> {
+fn npm_login(cx: &Cx<'_>, docker: &Docker, api: &str, why: &str) -> Result<Option<Login>, crate::error::Error> {
     let host = cx.host;
-    let said = format!(
-        "{why}\nmoi writes its routes into Nginx Proxy Manager through its API, at {api}, as a user of it.\nGive it a user of its own: in Nginx Proxy Manager, Users → Add User, with the permission \"Proxy Hosts: Manage\" (and \"Redirection Hosts\" and \"404 Hosts\": View, so that moi sees which names are taken). No second factor.\n"
-    );
-    let Some(email) = host
-        .ask(&format!("{said}That user's e-mail address (Enter to stop): "), Duration::from_secs(600))
-        .ok()
-        .flatten()
-        .map(|a| a.trim().to_string())
-        .filter(|a| !a.is_empty())
-    else {
-        return Ok(None);
-    };
-    let refused = |password: &Secret| {
-        let login = Login { email: email.clone(), password: password.expose().to_string() };
-        proxy::open(host, docker, Kind::NginxProxyManager, Some(&login)).err().map(|e| e.to_string())
-    };
     let name = crate::secret::name_for(host.as_ref(), &cx.loaded.paths, "routes.npm_password", NPM_SECRET);
-    let question = "Its password (not shown as you type): ";
-    let Some(password) = crate::secret::ask_until_it_works(host.as_ref(), &cx.loaded.paths, &name, question, &refused)?
-    else {
+    let steps = npm_steps(api).render(crate::talk::width());
+    let question = Question::text(
+        "The user moi signs in to Nginx Proxy Manager as",
+        format!("{steps}That user's e-mail address:"),
+        "nothing is written into Nginx Proxy Manager, and the command stops here.",
+    )
+    .now(why.to_string())
+    .yes(format!(
+        "moi asks for its password next, signs in with both, and keeps them: the address as npm_user under [routes] in {}, the password as the secret {name}.",
+        cx.loaded.paths.config.display()
+    ));
+    let Some(email) = crate::talk::ask_line(host.as_ref(), &question).filter(|a| !a.is_empty()) else {
         return Ok(None);
     };
-    write_section(
-        host.as_ref(),
-        &cx.loaded.paths,
-        &[("npm_user", email.clone()), ("npm_password", format!("secret:{name}"))],
-    )
-    .map_err(crate::error::Error::Usage)?;
-    Ok(Some(Login { email, password: password.expose().to_string() }))
+    let mut said = None;
+    for _ in 0..crate::secret::TRIES {
+        let mut question = Question::secret(
+            format!("The password of {email} in Nginx Proxy Manager"),
+            "Password:",
+            "nothing is kept, and the command stops here.",
+        )
+        .yes(format!("moi signs in with it, and keeps it as the secret {name} only when it is let in."))
+        .undo(format!("`sudo moi secret unset {name}` forgets it."));
+        if let Some(said) = &said {
+            question = question.now(format!("That one does not work: {said}."));
+        }
+        let Some(typed) = crate::talk::ask_line(host.as_ref(), &question).filter(|a| !a.is_empty()) else {
+            return Ok(None);
+        };
+        let login = Login { email: email.clone(), password: typed };
+        match proxy::open(host, docker, Kind::NginxProxyManager, Some(&login)) {
+            Err(e) => said = Some(e.to_string()),
+            Ok(_) => {
+                crate::secret::set(host.as_ref(), &cx.loaded.paths, &name, &login.password)?;
+                crate::talk::changed(
+                    host.as_ref(),
+                    Change::new(
+                        Place::Server,
+                        format!("secret {name} in {}", cx.loaded.paths.secrets.display()),
+                        format!("Nginx Proxy Manager let moi in as {email}"),
+                    )
+                    .after("the password typed (not shown)"),
+                );
+                write_section(
+                    host.as_ref(),
+                    &cx.loaded.paths,
+                    &[("npm_user", email.clone()), ("npm_password", format!("secret:{name}"))],
+                )
+                .map_err(crate::error::Error::Usage)?;
+                return Ok(Some(login));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// The proxy moi writes into: the first one found that it can write to. `ask`: a login that is
@@ -315,7 +359,7 @@ pub fn open(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Result<Opened, String> {
     let found = proxy::find(host, docker);
     let Some(first) = found.iter().find(|f| !matches!(f.write, Write::No(_))).or(found.first()).cloned() else {
         return Err(
-            "no reverse proxy runs on this server (moi writes routes into Traefik or Nginx Proxy Manager)".to_string()
+            "no reverse proxy runs on this server, so no app can get a name: moi writes the names of apps into Traefik or Nginx Proxy Manager, and neither was found among the containers".to_string()
         );
     };
     match &first.write {
@@ -336,12 +380,14 @@ pub fn open(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Result<Opened, String> {
                 }
             }
             let asked = if ask && host.at_terminal() {
-                ask_login(cx, docker, api, &why).map_err(|e| e.to_string())?
+                npm_login(cx, docker, api, &why).map_err(|e| e.to_string())?
             } else {
                 None
             };
             let Some(login) = asked else {
-                return Err(format!("{why} `moi route list` at a terminal asks for it"));
+                return Err(format!(
+                    "{why} Nothing was changed: `moi route list` at a terminal on this server asks for a login and shows how to make one"
+                ));
             };
             match proxy::open(host, docker, first.kind, Some(&login)) {
                 Ok(proxy) => Ok(Opened { found: first, proxy }),
@@ -394,7 +440,18 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
             text
         }
     };
-    host.write(path, text.as_bytes(), mode).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    host.write(path, text.as_bytes(), mode).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let set: Vec<String> = keys.iter().map(|(k, v)| format!("{k} = {}", quote(v))).collect();
+    crate::talk::changed(
+        host,
+        Change::new(
+            Place::Server,
+            format!("[routes] in {}", path.display()),
+            "where moi keeps how it reaches the reverse proxy",
+        )
+        .after(set.join(", ")),
+    );
+    Ok(())
 }
 
 /// One line of `moi route list`.
@@ -487,7 +544,7 @@ impl Listing {
     pub fn render(&self) -> String {
         let mut out = String::new();
         if let Some(why) = &self.stopped {
-            let _ = writeln!(out, "no name can be written: {why}\n");
+            let _ = writeln!(out, "no name can be written into the reverse proxy: {why}\n");
         }
         let dash = |s: &str| if s.is_empty() { "-".to_string() } else { s.to_string() };
         let paths = |p: &[String]| if p.is_empty() { "-".to_string() } else { p.join(" ") };
@@ -506,7 +563,7 @@ impl Listing {
             ]);
         }
         if table.is_empty() {
-            out.push_str("no names yet\n");
+            out.push_str("no names yet: the daemon gives every container with a web page a name at home within five minutes, and `moi route add <container>` gives one a public name\n");
         } else {
             let widths: Vec<usize> = (0..8)
                 .map(|i| table.iter().map(|r| r[i].chars().count()).chain([header[i].len()]).max().unwrap_or(0))
@@ -536,7 +593,7 @@ impl Listing {
         }
         let open: Vec<&Row> = self.rows.iter().filter(|r| !r.open.is_empty()).collect();
         if !open.is_empty() {
-            out.push_str("\nopen to everybody, without Access in front and without a line in its log:\n");
+            out.push_str("\nopen to everybody, with no sign-in in front (Cloudflare Access) and no line in its log:\n");
             for row in open {
                 for path in &row.open {
                     let _ = writeln!(out, "  https://{}{path}", row.name);

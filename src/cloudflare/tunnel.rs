@@ -13,6 +13,7 @@ use crate::config::Secret;
 use crate::host::{Cmd, Host};
 use crate::net::Client;
 use crate::pinned::Pinned;
+use crate::talk::{Change, Place};
 
 /// Cloudflare's release binary, as published on GitHub with its checksums (release notes of the tag).
 pub const PROGRAM: Pinned = Pinned {
@@ -141,15 +142,39 @@ pub fn todo(host: &dyn Host, metrics: &str, token: Option<&Secret>) -> Vec<Strin
     todo
 }
 
-/// The connector in place and connected: the program, the secret, the unit. Returns what was done.
-/// A unit that changes (a new version of the program, another metrics address) is tried and, when
-/// it does not connect, replaced by the one before, which is started again.
+/// Record a change to the connector on this server (ARCHITECTURE.md § How moi talks).
+fn changed(host: &dyn Host, what: String, why: &str, before: Option<String>, after: Option<String>) {
+    let mut change = Change::new(Place::Server, what, why)
+        .undo("`moi uninstall` removes the connector once nothing of moi's uses the tunnel");
+    if let Some(before) = before {
+        change = change.before(before);
+    }
+    if let Some(after) = after {
+        change = change.after(after);
+    }
+    crate::talk::changed(host, change);
+}
+
+/// The connector in place and connected: the program, the secret, the unit. Each change is recorded
+/// as it is made; what is returned is left to say (nothing, today). A unit that changes (a new
+/// version of the program, another metrics address) is tried and, when it does not connect,
+/// replaced by the one before, which is started again.
 pub fn up(host: &Arc<dyn Host>, metrics: &str, token: &Secret) -> Result<Vec<String>, String> {
     let h = host.as_ref();
-    let mut done = Vec::new();
+    let done = Vec::new();
+    let why = "moi's names at Cloudflare reach this server through its tunnel, and this program connects it";
     if !PROGRAM.installed(h) {
         PROGRAM.install(host)?;
-        done.push(format!("cloudflared {} installed in {}", PROGRAM.version, PROGRAM.dir().display()));
+        changed(
+            h,
+            format!("program cloudflared {}", PROGRAM.version),
+            why,
+            None,
+            Some(format!(
+                "in {} (Cloudflare's release, checked against the checksum moi knows)",
+                PROGRAM.dir().display()
+            )),
+        );
     }
     let token_file = Path::new(TOKEN_FILE);
     let new_token = h.read_to_string(token_file).ok().as_deref().map(str::trim) != Some(token.expose());
@@ -157,6 +182,13 @@ pub fn up(host: &Arc<dyn Host>, metrics: &str, token: &Secret) -> Result<Vec<Str
         h.write(token_file, format!("{}\n", token.expose()).as_bytes(), 0o600)
             .and_then(|()| h.set_mode(token_file, 0o600))
             .map_err(|e| format!("cannot write {TOKEN_FILE}: {e}"))?;
+        changed(
+            h,
+            format!("file {TOKEN_FILE}"),
+            "the tunnel's secret, which the connector runs with",
+            None,
+            Some("the tunnel's secret (root only)".to_string()),
+        );
     }
     let wanted = unit(&PROGRAM.path(), metrics);
     let before = h.read_to_string(Path::new(UNIT)).ok();
@@ -168,10 +200,16 @@ pub fn up(host: &Arc<dyn Host>, metrics: &str, token: &Secret) -> Result<Vec<Str
         systemctl(h, &["enable", SERVICE])?;
         systemctl(h, &["restart", SERVICE])?;
         match (connected(host, metrics), before) {
-            (Ok(n), was) => done.push(format!(
-                "{SERVICE} {} with {n} edge connections",
-                if was.is_some() { "restarted" } else { "started" }
-            )),
+            (Ok(n), was) => changed(
+                h,
+                format!("service {SERVICE} ({UNIT})"),
+                why,
+                was.map(|_| "another version or setting".to_string()),
+                Some(format!(
+                    "cloudflared {} enabled at boot and running, {n} connections to Cloudflare",
+                    PROGRAM.version
+                )),
+            ),
             // the one that worked, again
             (Err(why), Some(old)) => {
                 write(&old)?;
@@ -187,12 +225,24 @@ pub fn up(host: &Arc<dyn Host>, metrics: &str, token: &Secret) -> Result<Vec<Str
         systemctl(h, &["enable", SERVICE])?;
         systemctl(h, &["restart", SERVICE])?;
         let n = connected(host, metrics).map_err(|why| no_connection(&why))?;
-        done.push(format!("{SERVICE} started with {n} edge connections"));
+        changed(
+            h,
+            format!("service {SERVICE}"),
+            if new_token { "the tunnel's secret changed" } else { "it was not running" },
+            Some("stopped, or on the secret before".to_string()),
+            Some(format!("running, {n} connections to Cloudflare")),
+        );
     }
     // a version that is no longer run has nothing to go back to
     for old in PROGRAM.others(h) {
         PROGRAM.remove(h, &old);
-        done.push(format!("{} removed", old.display()));
+        changed(
+            h,
+            format!("directory {}", old.display()),
+            "a version of cloudflared that is no longer run",
+            Some("an older cloudflared".to_string()),
+            None,
+        );
     }
     Ok(done)
 }
@@ -210,17 +260,29 @@ pub fn there(host: &dyn Host) -> bool {
 
 /// The connector gone: the service, its unit, the secret, every version of the program.
 pub fn down(host: &dyn Host) -> Result<(), String> {
+    let why = "nothing of moi's goes through this server's tunnel any more";
     if host.exists(Path::new(UNIT)) {
         systemctl(host, &["disable", "--now", SERVICE])?;
         host.remove_file(Path::new(UNIT)).map_err(|e| format!("cannot remove {UNIT}: {e}"))?;
         systemctl(host, &["daemon-reload"])?;
+        crate::talk::changed(
+            host,
+            Change::new(Place::Server, format!("service {SERVICE} ({UNIT})"), why).before("running, enabled at boot"),
+        );
     }
     match host.remove_file(Path::new(TOKEN_FILE)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("cannot remove {TOKEN_FILE}: {e}")),
         _ => {}
     }
     for dir in PROGRAM.others(host).into_iter().chain([PROGRAM.dir()]) {
-        PROGRAM.remove(host, &dir);
+        if host.exists(&dir) {
+            PROGRAM.remove(host, &dir);
+            crate::talk::changed(
+                host,
+                Change::new(Place::Server, format!("directory {}", dir.display()), why)
+                    .before("the program cloudflared"),
+            );
+        }
     }
     // the directory was moi's too if nothing else is in it
     if host.read_dir(Path::new(crate::pinned::DIR)).is_ok_and(|names| names.is_empty()) {

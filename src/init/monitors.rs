@@ -168,12 +168,15 @@ pub fn look(s: &Session<'_>) -> Standing {
         }
         return standing;
     }
-    let place =
-        kuma.url.clone().unwrap_or_else(|| format!("in the container {}", kuma.container.clone().unwrap_or_default()));
+    // where Kuma is: its address, or the container it runs in when moi knows no address
+    let place = kuma.url.clone().filter(|url| !url.trim().is_empty()).map_or_else(
+        || format!("in the container {}", kuma.container.clone().unwrap_or_default()),
+        |url| format!("at {url}"),
+    );
     match &kuma.username {
-        Some(user) => standing.set.push(format!("Uptime Kuma at {place}, signed in as {user}")),
+        Some(user) => standing.set.push(format!("Uptime Kuma {place}, signed in as {user}")),
         None => {
-            standing.set.push(format!("Uptime Kuma at {place}"));
+            standing.set.push(format!("Uptime Kuma {place}"));
             standing.missing.push("no Uptime Kuma login: moi cannot make or keep its monitors".to_string());
             return standing;
         }

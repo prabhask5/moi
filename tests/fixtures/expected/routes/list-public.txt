@@ -24,7 +24,7 @@ seerr.home                  seerr                                5055   lan     
 sonarr.home                 sonarr                               8989   lan      /ping                            -                                                                                          -        -
 supabase.home               supabase-envoy                       8000   lan      /storage/v1/status               -                                                                                          -        -
 
-open to everybody, without Access in front and without a line in its log:
+open to everybody, with no sign-in in front (Cloudflare Access) and no line in its log:
   https://code.example.com/__devbox/health
   https://database.example.com/auth/v1/
   https://database.example.com/rest/v1/
