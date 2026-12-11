@@ -480,6 +480,95 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
     assert_eq!(other.systemctl(), Vec::<String>::new());
 }
 
+/// `systemctl show` for moi's unit, as `init::daemon` asks it.
+const SHOW_MOI: &str = "systemctl show moi.service --property=LoadState,ActiveState,InactiveEnterTimestamp";
+
+/// A server init ran on before, whose service is installed: `moi init` again.
+fn installed(test: &str) -> Server {
+    let s = fresh(test);
+    s.host.create_dir_all(Path::new("/etc/moi"), 0o755).unwrap();
+    s.host.write(Path::new("/etc/moi/moi.toml"), b"[checks.resources]\n", 0o644).unwrap();
+    assert_eq!(s.moi(&["init"]).0, 0);
+    s
+}
+
+#[test]
+fn init_ends_with_the_daemon_running_unless_it_is_masked_or_told_not_to_start_it() {
+    // stopped since an earlier day: init starts it and says what that changes
+    let s = installed("init-daemon-stopped");
+    s.fixture.add_command(
+        SHOW_MOI,
+        0,
+        "LoadState=loaded\nActiveState=inactive\nInactiveEnterTimestamp=Tue 2026-12-08 23:37:01 UTC\n",
+    );
+    s.fixture.add_command("systemctl start moi.service", 0, "");
+    let (code, out) = s.moi(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
+    assert!(
+        flat(&out).contains(
+            "moi's daemon was stopped since 2026-12-08 23:37; it runs again: checks report to Uptime Kuma from now on."
+        ),
+        "{out}"
+    );
+    assert!(flat(&out).contains("moi's daemon (moi.service)"), "the change is shown: {out}");
+    // the overview it starts with says so, and what it means
+    assert!(
+        flat(&out).contains(
+            "moi's daemon is stopped since 2026-12-08 23:37: nothing reports to Uptime Kuma, and no backups run"
+        ),
+        "{out}"
+    );
+
+    // --no-start: stays stopped, and init says what stays undone
+    let s = installed("init-daemon-no-start");
+    s.fixture.add_command(SHOW_MOI, 0, "LoadState=loaded\nActiveState=failed\nInactiveEnterTimestamp=\n");
+    let (code, out) = s.moi(&["init", "--no-start"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
+    assert!(
+        flat(&out).contains("moi's daemon stays stopped, as --no-start said: nothing reports to Uptime Kuma, and no backups run. `sudo systemctl start moi` starts it"),
+        "{out}"
+    );
+
+    // masked: the owner's choice, never started
+    let s = installed("init-daemon-masked");
+    s.fixture.add_command(SHOW_MOI, 0, "LoadState=masked\nActiveState=inactive\n");
+    let (code, out) = s.moi(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
+    assert!(flat(&out).contains("moi's daemon is masked, so init leaves it stopped"), "{out}");
+
+    // running: nothing to say
+    let s = installed("init-daemon-runs");
+    s.fixture.add_command(SHOW_MOI, 0, "LoadState=loaded\nActiveState=active\n");
+    let (_, out) = s.moi(&["init"]);
+    assert!(!out.contains("moi's daemon"), "{out}");
+}
+
+#[test]
+fn a_cleanup_that_did_not_run_is_said_in_one_sentence_with_the_command_that_runs_it_later() {
+    // nobody at a terminal: nothing is offered for removal, and the run says so last
+    let s = installed("init-cleanup-said");
+    let (code, out) = s.moi(&["init", "cleanup"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        flat(&out).contains("The cleanup: nobody was at a terminal to ask, so nothing was offered for removal: `sudo moi clean` at a terminal shows what is left over."),
+        "{out}"
+    );
+    // without the binary where a service can start it, the cleanup does not run, and that is why
+    let other = fresh("init-cleanup-no-binary");
+    other.host.remove_file(Path::new("/usr/local/bin/moi")).unwrap();
+    other.host.create_dir_all(Path::new("/etc/moi"), 0o755).unwrap();
+    other.host.write(Path::new("/etc/moi/moi.toml"), b"[checks.resources]\n", 0o644).unwrap();
+    let (code, out) = other.moi(&["init", "cleanup"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        flat(&out).contains("The cleanup: moi is not installed where a service can start it, so the cleanup did not run: `sudo moi clean` once it is."),
+        "{out}"
+    );
+}
+
 #[test]
 fn nothing_is_written_when_the_service_could_not_be_installed() {
     let s = fresh("init-no-binary");

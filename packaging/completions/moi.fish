@@ -113,6 +113,7 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l yes -d 'Ask nothing: ev
 complete -c moi -n "__fish_moi_using_subcommand init" -l verbose -d 'At the start, every line of what each group holds, not one line for each'
 complete -c moi -n "__fish_moi_using_subcommand init" -l weekly-clean -d 'Let the daemon clear Docker\'s build cache, untagged images and finished task containers every week'
 complete -c moi -n "__fish_moi_using_subcommand init" -l login-screen -d 'Show moi\'s screen at login, in place of the system\'s text'
+complete -c moi -n "__fish_moi_using_subcommand init" -l no-start -d 'Leave moi\'s daemon stopped where it is stopped (init says what stays undone)'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-kuma -d 'Do not install Uptime Kuma where none runs'
 complete -c moi -n "__fish_moi_using_subcommand init" -l default-notifications -d 'Give moi\'s notifications to every monitor made in Uptime Kuma from now on, also by other tools'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-watchdog -d 'No watchdog'

@@ -304,7 +304,13 @@ fn old_facts_never_look_current() {
     assert!(say(&facts, &live).contains("All is well. I've been up 3 days."));
     let stopped = say(&facts, &Live { running: false, ..live.clone() });
     assert!(
-        stopped.contains("I stopped looking at 20:24.") && stopped.contains("sudo systemctl start moi"),
+        stopped.contains("I stopped looking at 20:24.")
+            && stopped
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .contains("moi's service is stopped: nothing reports to Uptime Kuma")
+            && stopped.contains("sudo systemctl start moi"),
         "{stopped}"
     );
     let stuck = say(&facts, &Live { now: NOW + 3600, ..live.clone() });

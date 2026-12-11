@@ -73,6 +73,7 @@ _arguments "${_arguments_options[@]}" : \
 '--verbose[At the start, every line of what each group holds, not one line for each]' \
 '--weekly-clean[Let the daemon clear Docker'\''s build cache, untagged images and finished task containers every week]' \
 '--login-screen[Show moi'\''s screen at login, in place of the system'\''s text]' \
+'--no-start[Leave moi'\''s daemon stopped where it is stopped (init says what stays undone)]' \
 '--no-kuma[Do not install Uptime Kuma where none runs]' \
 '--default-notifications[Give moi'\''s notifications to every monitor made in Uptime Kuma from now on, also by other tools]' \
 '--no-watchdog[No watchdog]' \

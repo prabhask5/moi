@@ -369,6 +369,45 @@ fn an_adguard_home_that_runs_is_used_where_it_is_and_its_login_is_asked_once() {
 }
 
 #[test]
+fn a_standing_that_rests_on_the_daemons_last_look_says_how_old_it_is() {
+    let (server, _adguard) = with("init-adguard-age");
+    run(&server, Answers::default(), false, &["", fake::USERNAME, fake::PASSWORD, "3"]);
+    // the daemon's last look at the rewrites was three hours ago
+    let db = db(&server);
+    let now = cestmoi::routes::unix(server.host.as_ref());
+    let mut record: serde_json::Value = serde_json::from_str(&db.setting("house").unwrap()).unwrap();
+    record["synced"] = json!(now - 3 * 3600);
+    db.set_setting("house", &record.to_string());
+    let set = look(&server).set;
+    assert!(
+        set.contains(&"names that end in .home lead to this server (as moi saw it 3 hours ago)".to_string()),
+        "{set:?}"
+    );
+    // one just now says nothing of its age
+    record["synced"] = json!(now - 60);
+    db.set_setting("house", &record.to_string());
+    let set = look(&server).set;
+    assert!(set.contains(&"names that end in .home lead to this server".to_string()), "{set:?}");
+}
+
+#[test]
+fn the_groups_step_puts_the_rewrites_right_before_it_judges_them() {
+    let (server, fake) = with("init-adguard-fresh");
+    run(&server, Answers::default(), false, &["", fake::USERNAME, fake::PASSWORD, "3"]);
+    // AdGuard Home lost moi's rewrites since the daemon's last look
+    fake.state().rewrites.clear();
+    let group = cestmoi::init::groups::GROUPS.iter().find(|g| g.key == "adguard").unwrap();
+    let planned = cestmoi::init::groups::Planned { group, only: None };
+    let flags = Flags { yes: true, ..Flags::default() };
+    let (result, out) = session(&server, &flags, false, |s| cestmoi::init::groups::step(s, &planned, 1, 1, &[]));
+    result.unwrap();
+    // put back first, so that the step judges what is there now
+    assert_eq!(fake.rewrites(), [pair("*.home"), pair("home")], "{out}");
+    assert!(flat(&out).contains("names that end in .home lead to this server"), "{out}");
+    assert!(!out.contains("to do: AdGuard Home does not send names"), "{out}");
+}
+
+#[test]
 fn a_wrong_login_is_tried_once_said_and_asked_again_only_by_init() {
     let (server, fake) = with("init-adguard-wrong-login");
     let (out, open) = run(&server, Answers::default(), false, &["", fake::USERNAME, "FAKEwrong", "3"]);

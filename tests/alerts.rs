@@ -447,8 +447,9 @@ fn the_phone_gets_a_topic_of_its_own_with_its_address_and_a_qr_code() {
     );
     assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
     assert_eq!(monitors::who_is_told(&config(&server), &db(&server)).places, ["phone"]);
-    // changed later, the topic stays: the phone that subscribed goes on hearing
-    answers(&server, &["2", "", "", "y", "n", "n"]);
+    // changed later, the topic stays: the phone that subscribed goes on hearing (the alerts that work
+    // come first, as the default: the phone is the third way now)
+    answers(&server, &["3", "", "", "y", "n", "n"]);
     run(&server, flags, false, true);
     assert_eq!(settings_of(&kuma, "Phone (moi)").unwrap()["ntfytopic"], topic.as_str());
     assert_eq!(kuma.state().notifications.len(), 1, "changed in place, not made a second time");
@@ -477,6 +478,35 @@ fn the_owners_own_ntfy_server_is_used_with_its_token() {
     assert!(out.contains("Tick \"Use another server\" and type this server:"), "{out}");
     assert!(out.lines().any(|line| line.trim() == "https://ntfy.example.com"), "{out}");
     assert!(!out.contains("tk_FAKEtoken"), "{out}");
+}
+
+#[test]
+fn alerts_that_work_are_kept_by_default_and_an_empty_answer_is_not_now_for_that_way() {
+    let (server, kuma) = with_kuma("alerts-keep");
+    let flags = Answers { no_watchdog: true, no_status_page: true, ..Answers::default() };
+    // the phone, set up and seen to arrive
+    answers(&server, &["2", "", "", "y", "n"]);
+    run(&server, flags.clone(), false, false);
+    assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
+    let made = events(&kuma, "addNotification");
+    // asked again: Enter keeps what works, and nothing new is made
+    answers(&server, &[""]);
+    let (out, open) = run(&server, flags.clone(), false, true);
+    let asked = server.fixture.asked();
+    let menu = asked.iter().rev().find(|q| q.contains("How should this server tell you")).unwrap();
+    assert!(menu.contains("Keep them as they are: Phone (moi)"), "{menu}");
+    let flat = menu.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("If empty: they keep going through Phone (moi), which work: nothing new is made"), "{menu}");
+    assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
+    assert_eq!(events(&kuma, "addNotification"), made, "{out}");
+    assert!(!open.iter().any(|line| line.contains("alert")), "{open:?}");
+    // both, then an empty answer for the email: not now for it, said in one line, and the phone that
+    // works goes on alerting; that is no failure, and the question is not asked again
+    answers(&server, &["4", "", "", "", "", "y", "n"]);
+    let (out, open) = run(&server, flags, false, true);
+    assert!(out.contains("Not now for email.\n"), "{out}");
+    assert_eq!(config(&server).monitors.kuma.notifications, ["Phone (moi)"]);
+    assert!(!open.iter().any(|line| line.contains("could not be set up")), "{open:?}");
 }
 
 #[test]
@@ -707,20 +737,74 @@ fn a_ping_address_that_does_not_answer_is_not_kept_and_enter_means_no_watchdog()
     assert_eq!(config(&server).monitors.healthchecks.ping_url.clone().unwrap().expose(), PING);
 }
 
-#[test]
-fn a_watchdog_that_is_there_is_left_as_it_is() {
-    let (server, kuma) = with_kuma("alerts-watchdog-there");
+/// A watchdog monitor of the owner's that pings healthchecks.io, made by hand before moi.
+fn their_watchdog(kuma: &FakeKuma) -> Value {
     let theirs = json!({
         "id": 5, "name": "Healthchecks", "type": "http", "active": true, "interval": 60, "maxretries": 2,
         "url": "https://hc-ping.com/FAKE9999", "notificationIDList": {}, "accepted_statuscodes": ["200-299"],
     });
     kuma.state().monitors.insert(5, theirs.clone());
+    theirs
+}
+
+#[test]
+fn a_watchdog_that_is_there_is_taken_over_in_place_with_its_history() {
+    let (server, kuma) = with_kuma("alerts-watchdog-there");
+    their_watchdog(&kuma);
+    // --yes takes the default: moi takes it over
     let (out, open) = run(&server, Answers { no_status_page: true, ..Answers::default() }, true, false);
-    assert!(out.contains("Uptime Kuma already pings a watchdog at healthchecks.io (a monitor of yours): moi leaves it as it is and makes none.\n"), "{out}");
     assert!(!open.iter().any(|line| line.contains("watchdog")), "{open:?}");
-    assert_eq!(kuma.state().monitors[&5], theirs);
-    assert!(config(&server).monitors.healthchecks.expect_watchdog);
-    assert!(monitors::who_is_told(&config(&server), &db(&server)).watchdog);
+    // the same monitor, kept: its address is the secret, and it is moi's from now on
+    let monitor = kuma.state().monitors[&5].clone();
+    assert_eq!(monitor["url"], "https://hc-ping.com/FAKE9999");
+    assert_eq!(monitor["description"], json!(monitors::description(monitors::WATCHDOG)), "{monitor}");
+    assert!(kuma.tags_of(5).contains(&"moi".to_string()), "{:?}", kuma.tags_of(5));
+    let config = config(&server);
+    assert_eq!(config.monitors.healthchecks.ping_url.clone().unwrap().expose(), "https://hc-ping.com/FAKE9999");
+    assert!(config.monitors.healthchecks.expect_watchdog);
+    let secrets = server.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
+    assert!(secrets.contains("healthchecks_ping_url = \"https://hc-ping.com/FAKE9999\""), "{secrets}");
+    let bound = monitors::bindings(&db(&server)).unwrap();
+    assert!(bound.iter().any(|b| b.owner == monitors::WATCHDOG && b.kuma_id == Some(5)), "{bound:?}");
+    assert!(out.contains("the monitor \"Healthchecks\" (id 5)"), "{out}");
+    assert!(monitors::who_is_told(&config, &db(&server)).watchdog);
+}
+
+#[test]
+fn a_watchdog_that_is_there_stays_the_owners_when_they_say_so() {
+    let (server, kuma) = with_kuma("alerts-watchdog-theirs");
+    let theirs = their_watchdog(&kuma);
+    // not now for alerts; "no" to the takeover: leave it yours
+    answers(&server, &["4", "n"]);
+    let (out, _) = run(&server, Answers { no_status_page: true, ..Answers::default() }, false, false);
+    let asked = server.fixture.asked();
+    assert!(asked.iter().any(|q| q.contains("Let moi take it over?")), "{asked:?}");
+    assert!(
+        out.contains(
+            "\"Healthchecks\" stays yours: moi warns when it is paused or gone, and makes no watchdog of its own."
+        ),
+        "{out}"
+    );
+    assert_eq!(kuma.state().monitors[&5], theirs, "not touched");
+    let config = config(&server);
+    assert!(config.monitors.healthchecks.ping_url.is_none());
+    assert!(config.monitors.healthchecks.expect_watchdog, "moi warns when it is paused or gone");
+}
+
+#[test]
+fn the_watchdog_flag_comes_before_the_one_that_is_there() {
+    let (server, kuma) = with_kuma("alerts-watchdog-flag-first");
+    their_watchdog(&kuma);
+    healthchecks(&server, "200 OK");
+    let file = "/etc/moi/ping-url";
+    server.host.write(Path::new(file), format!("{PING}\n").as_bytes(), 0o600).unwrap();
+    let flags = Answers { no_status_page: true, watchdog_url_file: Some(file.into()), ..Answers::default() };
+    run(&server, flags, true, false);
+    assert_eq!(
+        config(&server).monitors.healthchecks.ping_url.clone().unwrap().expose(),
+        PING,
+        "the address the flag gave, not the monitor's"
+    );
 }
 
 // -------------------------------------------------------------------------------------- status page
