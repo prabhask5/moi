@@ -92,8 +92,8 @@ pub fn look(s: &Session<'_>) -> Standing {
         return standing;
     }
     let container = config.beszel.container.clone().unwrap_or_default();
-    match &config.beszel.email {
-        Some(email) if config.beszel.password.is_some() => {
+    match beszel::login(config).map(|(email, _)| email) {
+        Some(email) => {
             standing.set.push(format!("Beszel's hub in the container {container}, signed in as {email}"));
         }
         _ => {
@@ -396,25 +396,23 @@ fn email(s: &mut Session<'_>, question: &Question) -> Option<String> {
 }
 
 fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Result<(), Error> {
-    crate::secret::set(s.host.as_ref(), s.paths, beszel::SECRET, password)?;
+    let name = crate::secret::name_for(s.host.as_ref(), s.paths, "beszel.password", beszel::SECRET);
+    crate::secret::set(s.host.as_ref(), s.paths, &name, password)?;
     s.set("beszel", "email", &quoted(email))?;
-    s.set("beszel", "password", &quoted(&format!("secret:{}", beszel::SECRET)))?;
+    s.set("beszel", "password", &quoted(&format!("secret:{name}")))?;
     s.changed(
         Change::new(
             Place::Server,
             format!(
                 "moi's login to Beszel's hub (beszel.email in {}, {} in {})",
                 s.paths.config.display(),
-                beszel::SECRET,
+                name,
                 s.paths.secrets.display()
             ),
             why,
         )
         .after(format!("{email}, and its password, which only root can read"))
-        .undo(format!(
-            "`sudo moi init beszel` asks for another; `sudo moi secret unset {}` forgets the password",
-            beszel::SECRET
-        )),
+        .undo(format!("`sudo moi init beszel` asks for another; `sudo moi secret unset {name}` forgets the password")),
     );
     Ok(())
 }
@@ -492,7 +490,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
             return Ok(false);
         }
     }
-    let has = config.beszel.email.clone().zip(config.beszel.password.clone());
+    let has = beszel::login(config);
     let refused = match &has {
         Some((address, password)) => match Hub::open(s.host, &url, address, password.expose()) {
             Ok(_) => return Ok(true),

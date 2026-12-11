@@ -1498,7 +1498,7 @@ pub(super) fn verify(run: &mut Run<'_>) {
     }
     let _ = expect.save(run.host.as_ref(), &state);
     router_steps(run, &db);
-    match super::verify::verify(run.host, &config, &state, &db) {
+    match super::verify::verify(run.host, &config, &loaded.paths, &state, &db) {
         Ok(items) => {
             for line in super::verify::render(&items).lines() {
                 run.say(&format!("  {line}"));

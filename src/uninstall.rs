@@ -349,7 +349,7 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
         ))
         .undo("`sudo moi ssh up` makes it again (once moi is installed again).");
         if ask(h, &question, None) {
-            match crate::ssh::down(cx, cx.loaded.config.cloudflare.api_token.clone(), false) {
+            match crate::ssh::down(cx, crate::cloudflare::token::stored(h, cx.loaded), false) {
                 Ok(lines) => out.did(lines),
                 Err(why) => out.failed(&hostname, why),
             }

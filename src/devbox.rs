@@ -538,12 +538,7 @@ impl Cx<'_> {
             Some(token) => refused(token).unwrap_or_default(),
         };
         if let Some(reason) = why.clone().filter(|_| !args.flags.dry_run && !args.flags.yes) {
-            let key = crate::secret::name_for(
-                self.host.as_ref(),
-                self.paths,
-                "cloudflare.api_token",
-                crate::cloudflare::token::SECRET,
-            );
+            let key = crate::cloudflare::token::secret_name(self.host.as_ref(), self.paths);
             let check = |token: &crate::config::Secret| refused(token).unwrap_or_else(|e| Some(e.to_string()));
             let server = &self.config.server.name;
             let typed = match &token {
@@ -558,6 +553,7 @@ impl Cx<'_> {
                 )?,
             };
             if let Some(typed) = typed {
+                crate::cloudflare::token::kept(self.host.as_ref(), self.paths)?;
                 token = Some(typed);
                 why = None;
             }

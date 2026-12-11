@@ -87,7 +87,7 @@ one a name at home.
 · Backups: nothing changed
 
 ── 7 of 12 · Notifications and Uptime Kuma ─────────────────────────────────────────────────────────
-  Uptime Kuma in the container uptime-kuma
+  Uptime Kuma at http://172.19.0.33:3001
   to do: no Uptime Kuma login: moi cannot make or keep its monitors
 · Notifications and Uptime Kuma: nothing changed
 
@@ -250,7 +250,7 @@ The mail service's key
 · Backups: nothing changed
 
 ── 4 of 8 · Notifications and Uptime Kuma ──────────────────────────────────────────────────────────
-  Uptime Kuma in the container uptime-kuma
+  Uptime Kuma at http://172.19.0.33:3001
   to do: no Uptime Kuma login: moi cannot make or keep its monitors
 · Notifications and Uptime Kuma: nothing changed
 

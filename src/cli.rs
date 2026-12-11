@@ -1703,7 +1703,9 @@ fn clean(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
             let _ = writeln!(out, "A full backup first: only what is backed up is offered for removal.");
             let mut phases = BackupPhases::default();
             let report =
-                crate::backup::run::run(&host, &config, &state, &db, &loaded.masker, &mut |line| phases.see(line));
+                crate::backup::run::run(&host, &config, &loaded.paths, &state, &db, &loaded.masker, &mut |line| {
+                    phases.see(line)
+                });
             backed_up = report.as_ref().is_ok_and(|report| report.ok);
             phases.end(backed_up);
             if !backed_up {
@@ -3283,7 +3285,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
     if !args.dry_run {
         let json = cli.json;
         let mut phases = BackupPhases::default();
-        let report = run::run(&host, &config, &state, &db, &loaded.masker, &mut |line| {
+        let report = run::run(&host, &config, &loaded.paths, &state, &db, &loaded.masker, &mut |line| {
             phases.see(line);
             if !json {
                 let _ = writeln!(out, "{line}");
@@ -3985,7 +3987,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             state.ensure(host.as_ref())?;
             let mut token = devbox::dns::token(host.as_ref(), &loaded);
             if token.is_none() && !*dry_run && devbox::dns::kept(&state.open_db(host.as_ref())?).is_some() {
-                let key = crate::cloudflare::token::SECRET;
+                let key = &crate::cloudflare::token::secret_name(host.as_ref(), &loaded.paths);
                 let question = crate::talk::Question::secret(
                     "The Cloudflare API token, to delete devbox's DNS record",
                     "Cloudflare API token",
@@ -4000,6 +4002,9 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 .undo(format!("`sudo moi secret unset {key}` forgets the token; `sudo moi devbox up` makes the record again."));
                 let what = "to delete devbox's DNS record at Cloudflare";
                 token = crate::secret::ask_and_store(host.as_ref(), &cli.paths(), (key, what), &question)?;
+                if token.is_some() {
+                    crate::cloudflare::token::kept(host.as_ref(), &cli.paths())?;
+                }
             }
             devbox::down(&cx, (*dry_run, *yes), token, out)?
         }
@@ -4354,7 +4359,7 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     if !host.exists(&state.snapshot()) {
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
-    let items = verify::verify(&host, &config, &state, &db)?;
+    let items = verify::verify(&host, &config, &loaded.paths, &state, &db)?;
     verify::record(host.as_ref(), &db, &items);
     // the screen says so at once, where a daemon keeps one
     if host.exists(Path::new(crate::screen::FACTS)) {
@@ -4479,7 +4484,8 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             let Some(name) = make(out, &asked)? else { return Ok(()) };
             if let Some(domain) = name.split_once('.').map(|(_, domain)| domain) {
                 let zone = args.domain.clone().unwrap_or_else(|| domain.to_string());
-                crate::cloudflare::token::write_section(host.as_ref(), &loaded.paths, &zone).map_err(Error::Usage)?;
+                crate::cloudflare::token::write_section(host.as_ref(), &loaded.paths, Some(&zone))
+                    .map_err(Error::Usage)?;
             }
             house(out);
             monitor(out, &name);

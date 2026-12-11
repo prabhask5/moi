@@ -1421,7 +1421,7 @@ fn backup_now(s: &mut Session<'_>, loaded: &Loaded, state: &StateDir, db: &crate
     let task = crate::ui::current()
         .task("backup")
         .explain("everything that makes this server this server is copied before anything is offered for removal");
-    let report = crate::backup::run::run(s.host, &config, state, db, &loaded.masker, &mut |_| {});
+    let report = crate::backup::run::run(s.host, &config, &loaded.paths, state, db, &loaded.masker, &mut |_| {});
     let ok = report.as_ref().is_ok_and(|r| r.ok);
     let why = match &report {
         Ok(r) => r.error.clone(),

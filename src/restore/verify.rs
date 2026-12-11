@@ -304,7 +304,13 @@ fn started_on_demand(host: &dyn Host, units: &[String]) -> BTreeSet<String> {
 }
 
 /// Compare the machine with the expectations and with what the configuration promises.
-pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: &Db) -> Result<Vec<Item>, Error> {
+pub fn verify(
+    host: &Arc<dyn Host>,
+    config: &Arc<Config>,
+    paths: &crate::config::Paths,
+    state: &StateDir,
+    db: &Db,
+) -> Result<Vec<Item>, Error> {
     let h = host.as_ref();
     let expect = Expect::load(h, state).unwrap_or_else(|| Expect::for_here(h, state));
     let mut items = Vec::new();
@@ -634,12 +640,12 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
                 ),
                 Err(e) => bad(format!("backups: restic cannot run: {e}"), "install restic"),
             });
-            if let Some(token) = &config.cloudflare.api_token
+            if let Some(token) = crate::cloudflare::token::of(h, config, paths)
                 && crate::cloudflare::r2::guarded(config, db)
             {
                 let api = crate::cloudflare::Api::new(host, token.clone());
                 let seen = crate::cloudflare::r2::account(&api, config, db).and_then(|account| {
-                    crate::cloudflare::r2::look(host, &api, token, &account, &backup.offsite.r2_guard)
+                    crate::cloudflare::r2::look(host, &api, &token, &account, &backup.offsite.r2_guard)
                 });
                 items.push(match seen {
                     Ok(_) => good("backups: R2 usage can be read"),

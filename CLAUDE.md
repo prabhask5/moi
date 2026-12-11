@@ -79,6 +79,7 @@ Toolchain: Rust stable, MSRV in `Cargo.toml` (`rust-version`, built in CI). Form
 ### Hard rules
 
 - **Never run moi, tests or scripts against the real system of the machine you are on** (no real `/etc`, `/proc`, Docker socket, `systemctl`, `iptables`). Tests use `FixtureHost`; what needs a real machine runs in CI containers and VMs.
+- **Every fact moi reads has one source and one function that reads it** (docs/sources.md).
 - **Only `src/system*` knows the distribution** (ARCHITECTURE.md § The system). No other file looks for `apt-get`, `rpm` or `/var/lib/dpkg`, names a package, or runs a package manager: it asks `system::detect`, the names table (`system/names.rs`) and the parts table (`system/parts.rs`). A file whose ownership is unknown or in doubt counts as the system's. Never `pacman -Sy <package>`; never a package manager's command in a snapshot.
 - **Every OS interaction goes through `host::Host`** (§ 3). A new kind of access is a new trait method with a `RealHost` and a `FixtureHost` implementation, never a direct call.
 - **Never weaken a check case** to make it pass: the messages of `resources`, `storage` and `services` are a contract with monitors and people (ARCHITECTURE.md § Checks; `tests/check-cases/`). An `expected` file changes only with a change of the message that the pull request names as breaking.

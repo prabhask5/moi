@@ -534,6 +534,48 @@ fn enter_keeps_the_old_bucket_for_good_and_two_copies_must_fit_under_the_limit()
     assert_eq!(s.api.buckets().len(), 2);
 }
 
+#[test]
+fn a_token_kept_only_as_a_secret_is_the_one_the_guard_verify_and_uninstall_use() {
+    // as `moi init domain` once left a server: the token the secret by its usual name, and no
+    // `[cloudflare]` line in moi.toml
+    let s = Server::atlas("r2-token-secret-only", GB);
+    let config = s.text(CONFIG).replace("\n[cloudflare]\napi_token = \"secret:cf_api_token\"\n", "");
+    assert!(!config.contains("[cloudflare]"), "{config}");
+    s.host.write(Path::new(CONFIG), config.as_bytes(), 0o644).unwrap();
+    let secrets = format!(
+        "{}cloudflare_api_token = \"FAKE-cf_api_token-value\"\n{} = \"{KEY}\"\n{} = \"{SECRET}\"\n",
+        s.text("/etc/moi/secrets.toml"),
+        r2::setup::KEY_ID,
+        r2::setup::KEY_SECRET
+    );
+    s.host.write(Path::new("/etc/moi/secrets.toml"), secrets.as_bytes(), 0o600).unwrap();
+    // the guard asks Cloudflare with it, and the backup goes up
+    let out = s.moi(&["backup"]).unwrap();
+    assert!(out.contains("offsite: R2 usage, last 30 days: Class A 0/500000"), "{out}");
+    assert_eq!(s.uploads(), 1, "{out}");
+    // verify reads R2's usage with it
+    let out = s.moi(&["verify"]).unwrap_or_else(|out| out);
+    assert!(out.contains("backups: R2 usage can be read"), "{out}");
+    // uninstall deletes moi's own bucket with it, and asks for no token
+    s.api.add_bucket("moi-atlas-backup", 0);
+    s.s3.lock().unwrap().held.insert(("moi-atlas-backup".to_string(), "config".to_string()), b"FAKE".to_vec());
+    let state = StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let mut buckets = Buckets::load(&db);
+    buckets.backup = Some(Made { name: "moi-atlas-backup".to_string(), created: "2025-01-01".to_string() });
+    buckets.save(&db);
+    s.fixture.add_command("systemctl daemon-reload", 0, "");
+    s.fixture.add_command("systemctl disable --now moi.service", 0, "");
+    let before = s.fixture.asked().len();
+    s.answers(&["moi-atlas-backup", ""]);
+    let out = s.moi(&["uninstall"]).unwrap();
+    let asked = s.fixture.asked()[before..].to_vec();
+    assert!(!asked.iter().any(|q| q.contains("API token")), "{asked:#?}");
+    assert!(!s.api.buckets().contains(&"moi-atlas-backup".to_string()), "{out}");
+    // reading the token wrote nothing
+    assert!(!s.text(CONFIG).contains("[cloudflare]"));
+}
+
 /// The text as one line: the words of a question, without where the screen's width broke them.
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")

@@ -197,7 +197,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
                 ));
             };
             let zone = trial.zone.map(|zone| zone.name).or(domain).unwrap_or_default();
-            token::write_section(host.as_ref(), paths, &zone).map_err(usage)?;
+            token::write_section(host.as_ref(), paths, Some(&zone)).map_err(usage)?;
             loaded = crate::config::load(host.as_ref(), paths)?;
             secret
         }
@@ -652,9 +652,17 @@ impl Setup<'_> {
                 old.bucket
             ));
             let task = crate::ui::current().task("Backing up into moi's bucket").explain("Everything is uploaded once");
-            let report = crate::backup::run::run(self.host, &config, state, self.db, &loaded.masker, &mut |line| {
-                let _ = writeln!(self.out, "  {line}");
-            });
+            let report = crate::backup::run::run(
+                self.host,
+                &config,
+                &loaded.paths,
+                state,
+                self.db,
+                &loaded.masker,
+                &mut |line| {
+                    let _ = writeln!(self.out, "  {line}");
+                },
+            );
             let ok = report.as_ref().is_ok_and(|report| report.ok);
             task.end(ok, "the backup did not finish");
             report?;
@@ -839,7 +847,7 @@ pub fn delete_made(host: &Arc<dyn Host>, loaded: &Loaded, db: &Db, name: &str) -
     let config = &loaded.config;
     let nothing = |why: String| format!("{name} was not deleted: {why}");
     let token =
-        config.cloudflare.api_token.clone().ok_or_else(|| nothing("there is no Cloudflare API token".to_string()))?;
+        token::stored(host.as_ref(), loaded).ok_or_else(|| nothing("there is no Cloudflare API token".to_string()))?;
     let api = Api::new(host, token);
     let mut buckets = Buckets::load(db);
     let account = if buckets.account.is_empty() { super::account(&api, config, db)? } else { buckets.account.clone() };

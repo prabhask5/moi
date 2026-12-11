@@ -1229,6 +1229,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                         "{why}. The route in the reverse proxy is gone, so nothing reaches the app through {name}; its DNS record and sign-in at Cloudflare are still there: `moi route remove {name}` at a terminal on this server asks for the token and takes them away"
                     )));
                 };
+                token::kept(host.as_ref(), &cx.loaded.paths)?;
                 secret
             }
         };

@@ -21,7 +21,7 @@ pub use inventory::{Inventory, KumaMonitor, Whose};
 use crate::config::Config;
 use crate::docker::Docker;
 use crate::error::Error;
-use crate::host::{self, Cmd, Host};
+use crate::host::{self, Host};
 use crate::state::StateDir;
 use crate::state::db::Db;
 
@@ -305,21 +305,6 @@ fn wanted_for(want: &Desired) -> String {
     }
 }
 
-/// This server's address on its LAN: the source address of the interface the default route leaves by.
-fn lan_address(host: &dyn Host) -> Option<String> {
-    let out = host.run(&Cmd::new("ip").args(["route"]).timeout(Duration::from_secs(10))).ok()?;
-    let routes = out.stdout_str().into_owned();
-    let field = |line: &str, key: &str| {
-        let mut words = line.split_whitespace();
-        words.find(|w| *w == key).and_then(|_| words.next()).map(str::to_string)
-    };
-    let device = routes.lines().find(|l| l.starts_with("default ")).and_then(|l| field(l, "dev"))?;
-    routes
-        .lines()
-        .filter(|l| !l.starts_with("default ") && field(l, "dev").as_deref() == Some(device.as_str()))
-        .find_map(|l| field(l, "src"))
-}
-
 /// What moi wants monitored (ARCHITECTURE.md § Monitors, "What moi wants").
 pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wanted {
     let kuma = &config.monitors.kuma;
@@ -404,7 +389,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     let name_of = |c: &serde_json::Value| c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
     let label = |c: &serde_json::Value, key: &str| c["Config"]["Labels"][key].as_str().unwrap_or_default().to_string();
     if containers.iter().any(|c| c["Config"]["Image"].as_str().is_some_and(|image| image.contains("adguardhome"))) {
-        match lan_address(host) {
+        match crate::lan::look(host).map(|lan| lan.address.to_string()) {
             Some(address) => out.push(Desired {
                 hostname: Some("google.com".to_string()),
                 dns_server: Some(address),

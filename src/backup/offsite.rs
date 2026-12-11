@@ -161,6 +161,7 @@ pub struct Upload {
 pub fn run(
     host: &Arc<dyn Host>,
     config: &Config,
+    files: &crate::config::Paths,
     state: &StateDir,
     db: &Db,
     upload: &Upload,
@@ -192,7 +193,7 @@ pub fn run(
     // ---- 2. the free tier: real usage of the account, and no upload if it cannot be read
     let guard = &offsite.r2_guard;
     if crate::cloudflare::r2::guarded(config, db) {
-        match crate::cloudflare::r2::before_upload(host, config, db) {
+        match crate::cloudflare::r2::before_upload(host, config, files, db) {
             Err(why) => return fail(log, &why),
             Ok(view) => {
                 let (storage_gb, max_gb) = (view.stored / GB, guard.max_storage.bytes() / GB);

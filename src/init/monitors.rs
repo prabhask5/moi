@@ -168,8 +168,8 @@ pub fn look(s: &Session<'_>) -> Standing {
         }
         return standing;
     }
-    // where Kuma is: its address, or the container it runs in when moi knows no address
-    let place = kuma.url.clone().filter(|url| !url.trim().is_empty()).map_or_else(
+    // where Kuma is: its address as moi reaches it, or the container it runs in when that has none
+    let place = monitors::url(s.host, config).filter(|url| !url.trim().is_empty()).map_or_else(
         || format!("in the container {}", kuma.container.clone().unwrap_or_default()),
         |url| format!("at {url}"),
     );

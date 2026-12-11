@@ -41,8 +41,15 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
         Work::Snapshot => snapshot(core).map(|message| ("ok".to_string(), message)),
         Work::Backup => {
             let db = core.state.open_db(core.host.as_ref())?;
-            let report =
-                crate::backup::run::run(&core.host, &core.config, &core.state, &db, &core.masker, &mut |_| {})?;
+            let report = crate::backup::run::run(
+                &core.host,
+                &core.config,
+                &core.paths,
+                &core.state,
+                &db,
+                &core.masker,
+                &mut |_| {},
+            )?;
             let message = report.error.clone().or(report.dir.clone()).unwrap_or_default();
             Ok((if report.ok { "ok" } else { "failed" }.to_string(), message))
         }
@@ -636,7 +643,7 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     use crate::screen::login;
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
-    let items = verify::verify(host, &core.config, &core.state, &db)?;
+    let items = verify::verify(host, &core.config, &core.paths, &core.state, &db)?;
     let failed: Vec<&verify::Item> = items.iter().filter(|i| !i.ok).collect();
     let log = Logger::new(Arc::clone(host), "moi").with_masker(core.masker.clone());
     for item in &failed {

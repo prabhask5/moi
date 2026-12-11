@@ -319,6 +319,8 @@ pub fn section(s: &mut Session<'_>, plan: &[Planned], named: bool, n: usize, of:
         s.tell(&format!("Left out, and what stays open because of it: {}.", left.join("; ")));
     }
     let stored = s.host.changes().len() > before;
+    // a token that is stored is named in moi.toml, so that the file says where it is
+    token::kept(s.host.as_ref(), s.paths)?;
     let done = stored.then(|| "what was typed is stored".to_string());
     let _ = write!(s.out, "{}", crate::talk::step_done(title, done.as_deref()));
     Ok(())

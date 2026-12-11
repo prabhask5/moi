@@ -403,7 +403,12 @@ pub fn look(host: &Arc<dyn Host>, api: &Api, token: &Secret, account: &str, guar
 
 /// The guard before an upload: the account's usage, or why nothing may be uploaded. What it saw is
 /// stored for the screen, a refusal with the time it began.
-pub fn before_upload(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<View, String> {
+pub fn before_upload(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    paths: &crate::config::Paths,
+    db: &Db,
+) -> Result<View, String> {
     let before = standing(db).unwrap_or_default();
     let now = host::unix_seconds(host.now());
     let refuse = |mut view: View, why: String| {
@@ -412,7 +417,7 @@ pub fn before_upload(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<V
         store(db, &view);
         why
     };
-    let Some(token) = config.cloudflare.api_token.clone() else {
+    let Some(token) = super::token::of(host.as_ref(), config, paths) else {
         let why = "the R2 guard has no Cloudflare API token to ask with (refusing to upload): `moi cloudflare r2` asks for it";
         return Err(refuse(before.clone(), why.to_string()));
     };

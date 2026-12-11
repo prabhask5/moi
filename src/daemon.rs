@@ -151,6 +151,8 @@ pub struct Job {
 pub struct Core {
     pub host: Arc<dyn Host>,
     pub config: Arc<Config>,
+    /// Where `config` was read from: the secrets a setting does not name are found there.
+    pub paths: crate::config::Paths,
     pub masker: Masker,
     pub state: StateDir,
     pub zone: Zone,
@@ -265,7 +267,14 @@ impl Daemon {
         let state = StateDir::new(loaded.config.state.dir.clone());
         state.ensure(host.as_ref())?;
         let config = Arc::new(loaded.config);
-        let core = Arc::new(Core { zone: Zone::load(host.as_ref()), host, config, masker: loaded.masker, state });
+        let core = Arc::new(Core {
+            zone: Zone::load(host.as_ref()),
+            host,
+            config,
+            paths: loaded.paths.clone(),
+            masker: loaded.masker,
+            state,
+        });
         let started = host::unix_seconds(core.host.now());
         let mut daemon = Self {
             core,
@@ -293,6 +302,7 @@ impl Daemon {
             zone: Zone::load(host.as_ref()),
             host,
             config: Arc::new(loaded.config),
+            paths: loaded.paths,
             masker: loaded.masker,
             state,
         });
@@ -369,9 +379,7 @@ impl Daemon {
         // devbox's SSH host record, where moi keeps one (the job finds out quickly when it does not)
         if crate::devbox::enabled(core.host.as_ref(), &core.config)
             && core.config.devbox.dns != crate::config::DevboxDns::Off
-            && let Some(token) = core.config.cloudflare.api_token.clone().or_else(|| {
-                crate::config::secret_named(core.host.as_ref(), &self.paths, crate::cloudflare::token::SECRET)
-            })
+            && let Some(token) = crate::cloudflare::token::of(core.host.as_ref(), &core.config, &core.paths)
         {
             self.jobs.push(Job {
                 name: "devbox:dns".to_string(),
@@ -384,7 +392,9 @@ impl Daemon {
         }
         // what moi has at Cloudflare, looked at once a day and put right (the job ends at once on a
         // server that has nothing there)
-        if core.config.ssh.enabled || core.config.cloudflare.api_token.is_some() {
+        if core.config.ssh.enabled
+            || crate::cloudflare::token::of(core.host.as_ref(), &core.config, &core.paths).is_some()
+        {
             self.jobs.push(Job {
                 name: "cloudflare".to_string(),
                 schedule: Schedule::Every(Duration::from_secs(86_400)),

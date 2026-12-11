@@ -87,7 +87,7 @@ one a name at home.
 · Backups: nothing changed
 
 [bold]── 7 of 12 · Notifications and Uptime Kuma ─────────────────────────────────────────────────────────[/]
-  Uptime Kuma in the container uptime-kuma
+  Uptime Kuma at http://172.19.0.33:3001
   to do: no Uptime Kuma login: moi cannot make or keep its monitors
 · Notifications and Uptime Kuma: nothing changed
 
@@ -250,7 +250,7 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
 · Backups: nothing changed
 
 [bold]── 4 of 8 · Notifications and Uptime Kuma ──────────────────────────────────────────────────────────[/]
-  Uptime Kuma in the container uptime-kuma
+  Uptime Kuma at http://172.19.0.33:3001
   to do: no Uptime Kuma login: moi cannot make or keep its monitors
 · Notifications and Uptime Kuma: nothing changed
 

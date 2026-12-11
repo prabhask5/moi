@@ -239,6 +239,7 @@ fn save_redis(host: &dyn Host, docker: &Docker) -> Vec<String> {
 pub fn run(
     host: &Arc<dyn Host>,
     config: &Arc<Config>,
+    files: &crate::config::Paths,
     state: &StateDir,
     db: &Db,
     masker: &Masker,
@@ -395,8 +396,10 @@ pub fn run(
             ]);
         }
         let upload = super::offsite::Upload { paths: super::offsite::existing(host.as_ref(), paths), excludes };
-        if super::offsite::run(host, config, state, db, &upload, &mut |line| log.line(&format!("offsite: {line}")))
-            .is_err()
+        if super::offsite::run(host, config, files, state, db, &upload, &mut |line| {
+            log.line(&format!("offsite: {line}"))
+        })
+        .is_err()
         {
             log.line("ERROR: off-site backup failed");
             fail = true;

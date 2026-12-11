@@ -121,7 +121,7 @@ const PARTS: [Part; 15] = [
         key: "homepage",
         title: "Homepage",
         needs: &[Need::Program(Tool::Docker)],
-        used: Use::Config { on: |_, config| config.homepage.enabled, before: false },
+        used: Use::Config { on: |_, config| config.homepage.on(), before: false },
     },
     Part {
         key: "beszel",
@@ -227,9 +227,10 @@ pub fn survey_knowing(
                     (there, there)
                 }
                 Use::Devbox => {
-                    let there = config
-                        .and_then(|config| config.devbox.enabled)
-                        .unwrap_or_else(|| host.exists(Path::new(crate::devbox::CONFIG)));
+                    let there = config.map_or_else(
+                        || host.exists(Path::new(crate::devbox::CONFIG)),
+                        |config| crate::devbox::enabled(host, config),
+                    );
                     (there, there)
                 }
             };

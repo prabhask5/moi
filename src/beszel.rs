@@ -127,6 +127,11 @@ pub fn place(host: &Arc<dyn Host>, config: &Config) -> Result<install::Found, St
     Ok(found)
 }
 
+/// moi's login to the hub: `[beszel] email` and `password` (docs/sources.md).
+pub fn login(config: &Config) -> Option<(String, crate::config::Secret)> {
+    config.beszel.email.clone().zip(config.beszel.password.clone())
+}
+
 /// The hub, signed in.
 ///
 /// # Errors
@@ -134,10 +139,10 @@ pub fn place(host: &Arc<dyn Host>, config: &Config) -> Result<install::Found, St
 pub fn open(host: &Arc<dyn Host>, config: &Config) -> Result<Open, Trouble> {
     let found = place(host, config).map_err(Trouble::Other)?;
     let url = found.url.clone().unwrap_or_default();
-    let (Some(email), Some(password)) = (&config.beszel.email, &config.beszel.password) else {
+    let Some((email, password)) = login(config) else {
         return Err(Trouble::Refused("moi has no login for it".to_string()));
     };
-    let (hub, info) = Hub::open(host, &url, email, password.expose())?;
+    let (hub, info) = Hub::open(host, &url, &email, password.expose())?;
     Ok(Open { found, hub, info })
 }
 

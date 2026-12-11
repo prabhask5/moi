@@ -1059,7 +1059,7 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
     let host = cx.host.as_ref();
     let settings = &plan.settings;
     let paths = &cx.loaded.paths;
-    token::write_section(host, paths, &plan.zone.name)?;
+    token::write_section(host, paths, Some(&plan.zone.name))?;
     if settings.recorded {
         return Ok(Vec::new());
     }

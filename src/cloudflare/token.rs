@@ -472,9 +472,29 @@ pub fn try_it(host: &Arc<dyn Host>, api: &Api, token: &Secret, name: Option<&str
     Ok(trial)
 }
 
-/// The token that is stored: `[cloudflare] api_token`, else the secret by its usual name.
+/// The token that is stored: `[cloudflare] api_token`, else the secret by its usual name. The one
+/// place moi reads the token (docs/sources.md): a server whose token is a stored secret with no
+/// `[cloudflare]` line, as `moi init domain` once left it, has its token everywhere.
 pub fn stored(host: &dyn Host, loaded: &Loaded) -> Option<Secret> {
-    loaded.config.cloudflare.api_token.clone().or_else(|| crate::config::secret_named(host, &loaded.paths, SECRET))
+    of(host, &loaded.config, &loaded.paths)
+}
+
+/// [`stored`], where the configuration and its files are held apart (the daemon, a backup, verify).
+pub fn of(host: &dyn Host, config: &crate::config::Config, paths: &Paths) -> Option<Secret> {
+    config.cloudflare.api_token.clone().or_else(|| crate::config::secret_named(host, paths, SECRET))
+}
+
+/// Where the token is stored as a secret, `moi.toml` says so ([`write_section`]): called where moi
+/// stored it or found it stored, and nothing writes the section after. Nothing is written without a
+/// `moi.toml` or without the secret.
+///
+/// # Errors
+/// `moi.toml` could not be changed.
+pub fn kept(host: &dyn Host, paths: &Paths) -> Result<(), Error> {
+    if !host.exists(&paths.config) || crate::config::secret_named(host, paths, &secret_name(host, paths)).is_none() {
+        return Ok(());
+    }
+    write_section(host, paths, None).map_err(Error::Usage)
 }
 
 /// What the token is called among the secrets.
@@ -634,37 +654,64 @@ fn stored_question(
     .undo(format!("`sudo moi secret set {key}` puts another value in its place."))
 }
 
-/// `[cloudflare]` in `moi.toml`, once: the domain and the reference to the token. A section that is
-/// there is the owner's and stays as it is.
-pub fn write_section(host: &dyn Host, paths: &Paths, domain: &str) -> Result<(), String> {
+/// `[cloudflare]` in `moi.toml`: the domain and the reference to the token. A section that is there
+/// is the owner's and keeps what it holds; it gains only the lines it lacks (`domain` where one is
+/// given, `api_token = "secret:cloudflare_api_token"`), so that the file says where the token is
+/// (docs/sources.md). Called wherever moi stores the token, and by what makes a domain moi's.
+pub fn write_section(host: &dyn Host, paths: &Paths, domain: Option<&str>) -> Result<(), String> {
+    use crate::init::edit;
     let before =
         host.read_to_string(&paths.config).map_err(|e| format!("cannot read {}: {e}", paths.config.display()))?;
-    if before.lines().any(|l| l.trim() == "[cloudflare]") {
-        return Ok(());
-    }
-    let mode = host.metadata(&paths.config).map_or(0o644, |m| m.mode & 0o777);
-    let gap = if before.is_empty() || before.ends_with("\n\n") {
-        ""
-    } else if before.ends_with('\n') {
-        "\n"
+    let key = secret_name(host, paths);
+    let reference = toml::Value::String(format!("secret:{key}")).to_string();
+    let domain = domain.filter(|d| !d.is_empty());
+    let (after, what) = if edit::section(&before, "cloudflare") == before {
+        let mut after = before.clone();
+        let mut what = Vec::new();
+        if let Some(d) = domain.filter(|_| edit::has(&before, "cloudflare", "domain").is_none()) {
+            after = edit::set(&after, "cloudflare", "domain", &toml::Value::String(d.to_string()).to_string());
+            what.push(format!("domain = {d}"));
+        }
+        if edit::has(&before, "cloudflare", "api_token").is_none() {
+            after = edit::set(&after, "cloudflare", "api_token", &reference);
+            what.push(format!("the token as the secret {key}"));
+        }
+        if what.is_empty() {
+            return Ok(());
+        }
+        (after, what.join(", "))
     } else {
-        "\n\n"
+        let gap = if before.is_empty() || before.ends_with("\n\n") {
+            ""
+        } else if before.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        let domain_line =
+            domain.map(|d| format!("domain = {}\n", toml::Value::String(d.to_string()))).unwrap_or_default();
+        (
+            format!(
+                "{before}{gap}# Written by moi: the Cloudflare account this server uses (`moi cloudflare status`).\n[cloudflare]\n{domain_line}api_token = {reference}\n"
+            ),
+            match domain {
+                Some(d) => format!("domain = {d}, the token as the secret {key}"),
+                None => format!("the token as the secret {key}"),
+            },
+        )
     };
-    let section = format!(
-        "{before}{gap}# Written by moi: the Cloudflare account this server uses (`moi cloudflare status`).\n[cloudflare]\ndomain = {}\napi_token = \"secret:{}\"\n",
-        toml::Value::String(domain.to_string()),
-        secret_name(host, paths)
-    );
-    host.write(&paths.config, section.as_bytes(), mode)
-        .map_err(|e| format!("cannot write {}: {e}", paths.config.display()))?;
+    edit::write(host, paths, &before, &after).map_err(|e| e.to_string())?;
     crate::talk::changed(
         host,
         crate::talk::Change::new(
             crate::talk::Place::Server,
             format!("[cloudflare] in {}", paths.config.display()),
-            format!("the API token works for {domain}"),
+            match domain {
+                Some(d) => format!("the API token works for {d}"),
+                None => "moi keeps the Cloudflare API token: the file now says where it is".to_string(),
+            },
         )
-        .after(format!("domain = {domain}, the token as the secret {}", secret_name(host, paths))),
+        .after(what),
     );
     Ok(())
 }

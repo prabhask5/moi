@@ -268,16 +268,13 @@ impl Collector for Monitoring {
             .get("docker/containers.json")
             .and_then(|b| serde_json::from_slice(b).ok())
             .unwrap_or(Value::Null);
-        let kuma_db = containers
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|c| c["image"].as_str().is_some_and(|i| i.contains("uptime-kuma")))
-            .flat_map(|c| c["mounts"].as_array().into_iter().flatten())
-            .filter(|m| m["destination"] == "/app/data")
-            .filter_map(|m| m["source"].as_str())
-            .map(|source| format!("{}/kuma.db", source.trim_end_matches('/')))
-            .find(|db| cx.host.exists(Path::new(db)));
+        let mounts = containers.as_array().into_iter().flatten().flat_map(|c| {
+            let image = c["image"].as_str().unwrap_or_default();
+            c["mounts"].as_array().into_iter().flatten().map(move |m| {
+                (image, m["destination"].as_str().unwrap_or_default(), m["source"].as_str().unwrap_or_default())
+            })
+        });
+        let kuma_db = crate::monitors::inventory::database_in(cx.host.as_ref(), mounts);
         if let Some(db) = kuma_db {
             match kuma_inventory(cx.host.as_ref(), &db) {
                 Some((monitors, last)) => {
