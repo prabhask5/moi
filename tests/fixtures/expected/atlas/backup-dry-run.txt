@@ -17,7 +17,7 @@ paths:
   /var/lib/docker/volumes/dokploy-docker-config/_data       14 B       1 files  volume dokploy-docker-config of service dokploy
   /var/lib/docker/volumes/shelfmark-redis-m3n4-data/_data      18 B       1 files  volume shelfmark-redis-m3n4-data of service shelfmark-redis-m3n4
   /var/lib/docker/volumes/stencil-data/_data                13 B       1 files  volume stencil-data of service stencil-planner-x7k2
-  /var/lib/moi                                            387 KB     431 files  moi's state
+  /var/lib/moi                                            395 KB     431 files  moi's state
 not on this machine (skipped):
   /etc/iptables
   /mnt/storage/database/storage
@@ -39,3 +39,6 @@ left out:
 guards:
   ok   /mnt/storage is mounted
   ok   local backups use 0 B of 20.0 GB allowed
+a real run (`sudo moi backup`):
+  would change a new backup in /mnt/storage/backups: none → 4 database dumps and about 498 files; because a run keeps a copy of what makes this server itself; undo: none needed: it goes by itself once it is older than how long backups are kept here
+  would change the backups in the off-site backup repository: none → one more snapshot; because a run copies what changed off this server

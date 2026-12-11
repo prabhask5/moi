@@ -140,7 +140,7 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
         );
     }
     assert!(
-        out.ends_with("guards:\n  ok   /mnt/storage is mounted\n  ok   local backups use 0 B of 20.0 GB allowed\n"),
+        out.contains("guards:\n  ok   /mnt/storage is mounted\n  ok   local backups use 0 B of 20.0 GB allowed\na real run (`sudo moi backup`):\n  would change a new backup in /mnt/storage/backups: none → 4 database dumps"),
         "{out}"
     );
     // nothing was written where backups go, no dump was run, no password is shown
@@ -162,7 +162,10 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
     let (code, out) = s.moi(&["backup"]);
     assert_eq!(code, 0, "{out}");
     // the log, in its format
-    let lines: Vec<&str> = out.lines().collect();
+    // the backup's own log, then what it changed
+    let (log, changed) = out.split_once("\nWhat changed in this run").expect("the summary of what changed");
+    assert!(changed.contains(&format!("- the backup {RUN}: none → 4 database")), "{out}");
+    let lines: Vec<&str> = log.lines().collect();
     assert_eq!(lines[0], "[2026-11-26 12:00:00] Dumping Postgres: bookorbit-db (user bookorbit)");
     assert!(lines.contains(&"[2026-11-26 12:00:00] Dumping Postgres: supabase-db (user supabase_admin)"));
     assert!(
@@ -328,7 +331,8 @@ fn a_failing_dump_fails_the_run_and_the_monitor_hears_the_last_error() {
     assert_eq!(code, 1);
     let error = "ERROR: dump failed for outline-postgres (exit 2: pg_dumpall: error: connection to server failed: FATAL:  password authentication failed for user \"outline\")";
     assert!(out.contains(&format!("[2026-11-26 12:00:00] {error}\n")), "{out}");
-    assert!(out.ends_with(&format!("[2026-11-26 12:00:00] Backup finished WITH ERRORS: {RUN}\n")));
+    let log = out.split("\nWhat changed in this run").next().unwrap_or_default();
+    assert!(log.ends_with(&format!("[2026-11-26 12:00:00] Backup finished WITH ERRORS: {RUN}\n")), "{out}");
     // the other databases and the files are still backed up
     assert!(
         s.host.exists(Path::new(&format!("{RUN}/db/supabase-db.sql.gz")))

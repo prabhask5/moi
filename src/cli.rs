@@ -828,7 +828,7 @@ pub fn run() -> ExitCode {
     let result = select_host().and_then(|host| match elevate(&cli, host.as_ref())? {
         crate::elevate::Decision::Run => {
             let activity = cli.command.activity().map(|(title, why)| ui.command(title, why));
-            let done = dispatch(&cli, host, &mut out);
+            let done = execute(&cli, host, &mut out);
             if let Some(activity) = activity {
                 activity.finish(done.is_ok() || matches!(done, Err(Error::ProblemsFound)));
             }
@@ -3368,7 +3368,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                 crate::talk::Change::new(
                     crate::talk::Place::Server,
                     format!("a new backup in {dir}"),
-                    "`moi backup --dry-run`: a run keeps a copy of what makes this server itself",
+                    "a run keeps a copy of what makes this server itself",
                 )
                 .after(format!("{} database dumps and about {files} files", plan.dumps.len()))
                 .undo("none needed: it goes by itself once it is older than how long backups are kept here"),
@@ -3395,7 +3395,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                 crate::talk::Change::new(
                     place,
                     format!("the backups in {there}"),
-                    "`moi backup --dry-run`: a run copies what changed off this server",
+                    "a run copies what changed off this server",
                 )
                 .after("one more snapshot"),
             );
