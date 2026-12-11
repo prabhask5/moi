@@ -239,7 +239,7 @@ fn desired_monitors_follow_the_config() {
         |container: &str| containers.iter().find(|d| d.container.as_deref() == Some(container)).unwrap().name.as_str();
     assert_eq!(
         (name("uptime-kuma"), name("jellyfin"), name("supabase-db")),
-        ("Uptime Kuma", "Jellyfin", "Supabase Db")
+        ("Uptime Kuma", "Jellyfin", "Supabase Database")
     );
 
     // switches
@@ -312,6 +312,49 @@ fn inspect_of(name: &str) -> (String, serde_json::Value) {
     )
     .unwrap();
     (id, inspect)
+}
+
+#[test]
+fn a_container_monitor_is_named_after_the_known_app_or_the_part_and_keeps_known_words_in_capitals() {
+    let s = server("monitors-names-of-apps");
+    // atlas as the owner's server had it: AdGuard Home and the DDNS updater under longer names
+    for (old, new) in [("adguard", "adguardhome"), ("ddns", "cloudflare-ddns")] {
+        let (id, mut inspect) = inspect_of(old);
+        inspect["Name"] = format!("/{new}").into();
+        s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
+    }
+    let wanted = s.wanted();
+    let name = |container: &str| {
+        wanted
+            .rows
+            .iter()
+            .find(|d| d.owner == format!("container:{container}"))
+            .unwrap_or_else(|| panic!("no monitor for {container}"))
+            .name
+            .clone()
+    };
+    let names: Vec<String> =
+        ["adguardhome", "qbittorrent", "sabnzbd", "bookorbit", "supabase-db", "cloudflare-ddns"].map(name).to_vec();
+    assert_eq!(names, ["AdGuard Home", "qBittorrent", "SABnzbd", "BookOrbit", "Supabase Database", "Cloudflare DDNS"]);
+    // Supabase's containers are named after Supabase's parts, where the image tells which
+    assert_eq!(
+        ["supabase-auth", "supabase-rest", "supabase-storage", "supabase-studio", "supabase-pooler", "supabase-envoy"]
+            .map(name),
+        [
+            "Supabase Auth",
+            "Supabase REST",
+            "Supabase Storage",
+            "Supabase Studio",
+            "Supabase Pooler",
+            "Supabase API Gateway"
+        ]
+    );
+    // a second container of one app keeps its own name; known words stay in capitals
+    assert_eq!(
+        (name("dozzle"), name("host-logs"), name("bookorbit-db")),
+        ("Dozzle".into(), "Host Logs".into(), "BookOrbit DB".into())
+    );
+    assert_eq!(monitors::capital_case("my-vpn-ui"), "My VPN UI");
 }
 
 #[test]
@@ -581,11 +624,20 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
             ("Code", "devbox", "asks https://code.example.com/__devbox/health, as moi's would"),
         ]
     );
-    assert_eq!(
-        plan.questions[0].text(),
-        "Uptime Kuma already has \"Media server\", which moi did not make. It checks the container jellyfin, as moi's would.\nReplace it (its history goes), or keep it as yours? [r/K] "
+    // the question names the monitor, what it has in common with moi's, and what each answer does
+    let first = plan.questions[0].question().render("[y/N]", 1000).trim_start().to_string();
+    assert!(first.starts_with("The monitor \"Media server\" in Uptime Kuma\n"), "{first}");
+    assert!(
+        first.contains(
+            "it is a docker monitor that moi did not make, and it checks the container jellyfin, as moi's would"
+        ),
+        "{first}"
     );
-    assert!(plan.questions[2].text().contains("moi makes its own in any case, because only moi can feed it."));
+    assert!(first.contains("If no:    \"Media server\" stays as it is and gets the tag `manual`"), "{first}");
+    assert!(first.contains("Undo:     after a no: `moi monitors managed "), "{first}");
+    assert!(first.ends_with("Keep it, or replace it with moi's? [y/N] "), "{first}");
+    let push = plan.questions[2].question().render("[y/N]", 1000);
+    assert!(push.contains("is made beside it all the same, because only moi sends it reports"), "{push}");
     assert_eq!(plan.waiting().len(), 4);
 
     // nobody answers: nothing is made and nothing changed for these
@@ -654,8 +706,8 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
     assert_eq!(
         brief(&plan),
         [
-            (Action::Delete, "Server Storage", "check:storage is switched off"),
-            (Action::Delete, "Devbox", "devbox is switched off"),
+            (Action::Delete, "Server Storage", "the check storage is switched off"),
+            (Action::Delete, "Devbox", "the devbox is switched off"),
         ],
         "a container that was just seen missing is left as it is"
     );
@@ -667,9 +719,9 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
         brief(&plan),
         [
             (Action::Delete, "AdGuard DNS", "AdGuard Home has been gone for 7 days"),
-            (Action::Delete, "Server Storage", "check:storage is switched off"),
+            (Action::Delete, "Server Storage", "the check storage is switched off"),
             (Action::Pause, "Portainer", "the container portainer is gone"),
-            (Action::Delete, "Devbox", "devbox is switched off"),
+            (Action::Delete, "Devbox", "the devbox is switched off"),
         ]
     );
     // paused already: nothing more to do until the seven days are over
@@ -749,8 +801,8 @@ fn the_plan_leaves_the_devbox_monitor_alone_while_its_file_cannot_be_read_and_de
     assert_eq!(
         brief(&case.plan(monitors)),
         [
-            (Action::Delete, "Devbox", "devbox is switched off"),
-            (Action::Delete, "Cloudflare DDNS", "devbox:dns is switched off")
+            (Action::Delete, "Devbox", "the devbox is switched off"),
+            (Action::Delete, "Cloudflare DDNS", "the devbox's DNS record is switched off")
         ]
     );
 }
@@ -974,7 +1026,7 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
     assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(36)));
     assert_eq!(
         v["plan"][0],
-        serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects a push every 691200s", "owner": "backup:drill", "kuma_id": null })
+        serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects a push every 691200s", "owner": "backup:drill", "kuma_id": null, "why": "the weekly backup drill (a test restore) reports here" })
     );
     // the monitors somebody made are in no step: each is a question, or not mentioned at all
     let theirs: Vec<i64> = (1..=21).collect();
@@ -1011,13 +1063,13 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     assert_eq!(lines[0], "MONITOR                   TYPE     STATUS   WHOSE");
     assert_eq!(
         lines[1],
-        "Server Resources          push     up       somebody else's, in the way of moi's: `moi monitors sync` asks"
+        "Server Resources          push     up       somebody else's, where moi wants one: `moi monitors sync` asks"
     );
     assert!(lines.contains(&"Notes                     http     up       somebody else's"), "{out}");
-    assert!(lines.contains(&"Media                     http     up       yours (manual)"), "{out}");
+    assert!(lines.contains(&"Media                     http     up       yours (tag `manual`)"), "{out}");
     assert!(lines.contains(&"devbox                    ping     paused   somebody else's"), "{out}");
     assert!(lines.contains(&"healthchecks.io watchdog  http     up       somebody else's (watchdog)"), "{out}");
-    assert!(lines.contains(&"Jellyfin                  docker   no data  moi's (container:jellyfin)"), "{out}");
+    assert!(lines.contains(&"Jellyfin                  docker   no data  moi's, for the container jellyfin"), "{out}");
     let (_, json) = s.moi(&["monitors", "list", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(v["db"], KUMA_DB);
@@ -1043,7 +1095,7 @@ fn errors_say_what_to_do() {
         (err.exit_code(), err.to_string().as_str()),
         (
             2,
-            "monitors are not configured: on this server, sudo moi init monitors sets up Uptime Kuma (it uses the one that runs, or installs one)"
+            "monitors are not configured: `sudo moi init monitors` on this server sets up Uptime Kuma (it uses the one that runs, or installs one)"
         )
     );
     // configured, but no Kuma container on this machine

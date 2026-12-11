@@ -102,16 +102,42 @@ pub fn check_monitor(config: &Config, check: &str) -> Option<String> {
     fixed_name(&format!("check:{check}")).filter(|_| config.monitors.kuma.enabled).map(str::to_string)
 }
 
-/// `uptime-kuma` → `Uptime Kuma`.
+/// Words written in capitals, whatever case a container's name has them in.
+const WORDS: [&str; 6] = ["DB", "DNS", "DDNS", "API", "UI", "VPN"];
+
+/// `uptime-kuma` → `Uptime Kuma`, `supabase-db` → `Supabase DB`, `bookorbit-db` → `BookOrbit DB`: each
+/// word with a capital, except the words written in capitals ([`WORDS`]) and the names of known apps
+/// of one word, which are written as the app writes them.
 pub fn capital_case(name: &str) -> String {
     name.split(['-', '_', '.', ' '])
         .filter(|word| !word.is_empty())
         .map(|word| {
+            if let Some(known) = WORDS.iter().find(|w| w.eq_ignore_ascii_case(word)) {
+                return (*known).to_string();
+            }
+            let app =
+                crate::apps::APPS.iter().find(|a| !a.name.contains([' ', '-']) && a.name.eq_ignore_ascii_case(word));
+            if let Some(app) = app {
+                return app.name.to_string();
+            }
             let mut letters = word.chars();
             letters.next().map(|first| first.to_uppercase().chain(letters).collect::<String>()).unwrap_or_default()
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Letters and digits of `name`, in small letters: `AdGuard Home` and `adguardhome` are the same.
+fn plain(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
+}
+
+/// Whether a container is called after the app it runs: its name is the app's, its short name on the
+/// LAN, or the last part of its image.
+fn called_after(container: &str, app: &crate::apps::App, image: &str) -> bool {
+    let name = plain(container);
+    let last = crate::apps::repository(image).rsplit('/').next().unwrap_or_default();
+    name == plain(app.name) || app.lan.is_some_and(|lan| name == plain(lan)) || name == plain(last)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -224,13 +250,58 @@ fn ends_by_itself(owner: &str) -> bool {
     owner.starts_with("container:") || owner.starts_with("service:") || owner == ADGUARD
 }
 
-/// What an owner key stands for, in words.
-fn what(owner: &str) -> String {
+/// What an owner key (what a monitor of moi's is for, kept in its description) stands for, in words.
+pub fn what(owner: &str) -> String {
     match owner.split_once(':') {
         Some(("container", name)) => format!("the container {name}"),
         Some(("service", name)) => format!("the service {name}"),
+        Some(("check", "backup")) => "the backup".to_string(),
+        Some(("check", name)) => format!("the check {name}"),
+        Some(("route", name)) => format!("the public name {name}"),
         _ if owner == ADGUARD => "AdGuard Home".to_string(),
+        _ if owner == DEVBOX_UPDATES => "devbox's updates".to_string(),
+        _ if owner == DEVBOX_DNS => "the devbox's DNS record".to_string(),
+        _ if owner == WATCHDOG => "the watchdog".to_string(),
+        _ if owner == "backup:drill" => "the backup drill".to_string(),
+        _ if owner == "freshness:snapshot" => "the snapshot".to_string(),
+        _ if owner == "boot:verify" => "the check after each boot".to_string(),
+        _ if owner == "devbox" => "the devbox".to_string(),
         _ => owner.to_string(),
+    }
+}
+
+/// Why moi wants a monitor of this kind, in the owner's words: the reason a new one is made.
+fn wanted_for(want: &Desired) -> String {
+    let owner = want.owner.as_str();
+    match owner.split_once(':') {
+        Some(("container", name)) => {
+            format!("the container {name} is set to restart when it stops, so it should always run: this tells you when it does not")
+        }
+        Some(("service", name)) => format!("Dokploy's service {name} runs here: this monitor tells you when it is not running"),
+        Some(("check", "backup")) => {
+            "every backup reports here: without this monitor nobody hears when backups fail or stop".to_string()
+        }
+        Some(("check", name)) => {
+            format!("the check {name} reports here: without this monitor nobody hears when it finds a problem or stops")
+        }
+        _ if owner == ADGUARD => {
+            "AdGuard Home runs here: this monitor asks it for a name every minute and tells you when it does not answer".to_string()
+        }
+        _ if owner == DEVBOX_UPDATES => "every `devbox update` reports here, once a day".to_string(),
+        _ if owner == DEVBOX_DNS => {
+            "the daemon's job that keeps the devbox's DNS record right reports here every few minutes".to_string()
+        }
+        _ if owner == WATCHDOG => "you gave moi a healthchecks.io ping address: Uptime Kuma pings it every minute, and healthchecks.io tells you when the pings stop (this server or Uptime Kuma is down)".to_string(),
+        _ if owner == "backup:drill" => "the weekly backup drill (a test restore) reports here".to_string(),
+        _ if owner == "freshness:snapshot" => {
+            "every snapshot reports here, so a server whose snapshots stopped is noticed".to_string()
+        }
+        _ if owner == "boot:verify" => "`moi verify` reports here after each boot".to_string(),
+        _ if owner == "devbox" => "the devbox runs on this server: this monitor asks its health address".to_string(),
+        _ => match &want.url {
+            Some(url) => format!("{} is a public name of moi's: this monitor asks {url} from outside, as a visitor would", want.name),
+            None => format!("moi watches {}", what(owner)),
+        },
     }
 }
 
@@ -365,16 +436,30 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         }
         Err(_) => wanted.unjudged.push("service:"),
     }
+    let watched = |c: &serde_json::Value| {
+        label(c, "com.docker.swarm.task.id").is_empty()
+            && !matches!(c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default(), "" | "no")
+            && !name_of(c).is_empty()
+    };
+    let image_of = |c: &serde_json::Value| c["Config"]["Image"].as_str().unwrap_or_default().to_string();
     for container in &containers {
-        let swarm_task = !label(container, "com.docker.swarm.task.id").is_empty();
-        let restarts =
-            !matches!(container["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default(), "" | "no");
-        let name = name_of(container);
-        if swarm_task || !restarts || name.is_empty() {
+        if !watched(container) {
             continue;
         }
+        let name = name_of(container);
+        let image = image_of(container);
+        // the part of an app it is, else the app it runs (when it is called after the app, or the only
+        // container of it), else its own name in capital case
+        let app = crate::apps::lookup(&image).filter(|app| {
+            called_after(&name, app, &image)
+                || containers.iter().filter(|c| watched(c) && crate::apps::lookup(&image_of(c)) == Some(*app)).count()
+                    == 1
+        });
+        let named = crate::apps::part(&image, &name, &label(container, "com.docker.compose.project"))
+            .or_else(|| app.map(|app| app.name.to_string()))
+            .unwrap_or_else(|| capital_case(&name));
         // `my-app` and `my_app` read the same in capital case: the second keeps its plain name
-        let title = Some(capital_case(&name)).filter(|title| !out.iter().any(|d| d.name == *title));
+        let title = Some(named).filter(|title| !out.iter().any(|d| d.name == *title));
         out.push(Desired {
             container: Some(name.clone()),
             ..Desired::new(format!("container:{name}"), title.unwrap_or_else(|| name.clone()), Kind::Docker, 60, 1)
@@ -461,6 +546,48 @@ pub struct Step {
     /// What to create, or to put right.
     #[serde(skip)]
     pub desired: Option<Desired>,
+    /// Why, in the owner's words.
+    pub why: String,
+    /// How the monitor is before the step (`None`: it is not there yet).
+    #[serde(skip)]
+    pub before: Option<String>,
+    /// How it is after (`None`: gone).
+    #[serde(skip)]
+    pub after: Option<String>,
+    /// How to undo it.
+    #[serde(skip)]
+    pub undo: Option<String>,
+}
+
+impl Step {
+    /// The step with why it is taken, and the monitor before and after it.
+    #[must_use]
+    fn said(mut self, why: impl Into<String>, before: Option<String>, after: Option<String>) -> Self {
+        self.why = why.into();
+        self.before = before;
+        self.after = after;
+        self
+    }
+
+    #[must_use]
+    fn undone(mut self, undo: impl Into<String>) -> Self {
+        self.undo = Some(undo.into());
+        self
+    }
+
+    /// The step as a change in Uptime Kuma (ARCHITECTURE.md § How moi talks): what it was made or done
+    /// to, before → after, and why.
+    pub fn change(&self) -> crate::talk::Change {
+        let mut change = crate::talk::Change::new(
+            crate::talk::Place::Kuma,
+            format!("monitor \"{}\"", self.monitor),
+            self.why.clone(),
+        );
+        change.before.clone_from(&self.before);
+        change.after.clone_from(&self.after);
+        change.undo.clone_from(&self.undo);
+        change
+    }
 }
 
 /// A monitor moi did not make stands where moi wants to make one: only the owner decides.
@@ -478,6 +605,73 @@ pub struct Question {
     pub desired: Desired,
 }
 
+/// Put a [`Question`] to whoever is at the terminal: replace the monitor with moi's, or keep it as
+/// the owner's (Enter); `None` when nobody is there, and then nothing happens to it.
+pub fn put(host: &dyn Host, question: &Question) -> Option<Answer> {
+    let options = ["Keep it as yours", "Replace it with moi's"];
+    crate::talk::ask_choice(host, &question.question(), &options, 0)
+        .map(|chosen| if chosen == 1 { Answer::Replace } else { Answer::Keep })
+}
+
+/// What the owner does when the Uptime Kuma login is not at hand: the password reset that Uptime
+/// Kuma's own documentation gives, and a user without two-factor sign-in.
+pub fn login_steps(url: &str, container: &str) -> crate::talk::Steps {
+    crate::talk::Steps::new(
+        "If you do not have Uptime Kuma's login at hand",
+        "moi signs in with what you type, at once",
+        "Uptime Kuma says why it refused (shown with the question); you have three tries, and Enter alone stops",
+    )
+    .why("moi signs in to Uptime Kuma by itself each time it changes a monitor, with the login you sign in to its page with")
+    .at("Try the login first where you sign in to Uptime Kuma:", url)
+    .step(format!("A forgotten password: on this server, `docker exec -it {container} bash`, then in it `npm run reset-password` (it asks for the new one), then `exit`."))
+    .careful(
+        "A user with two-factor sign-in cannot be used: moi signs in when nobody is there to type a code. Use a user without it, or turn it off for this user in Uptime Kuma's Settings, under Security.",
+        "turning two-factor sign-in off makes that login a password alone: keep the password long",
+    )
+}
+
+/// Ask for the Uptime Kuma login at the terminal and try it: the username and password Kuma
+/// accepted, or `None` when nobody answered or three did not work. `refused` is why the one moi has
+/// no longer works.
+pub fn sign_in(
+    host: &std::sync::Arc<dyn Host>,
+    url: &str,
+    container: &str,
+    refused: Option<&str>,
+) -> Option<(String, String)> {
+    use crate::talk::Question;
+    let note = crate::ui::current();
+    note.note(crate::ui::Tone::Info, &login_steps(url, container).render(crate::talk::width()));
+    let mut why = refused.map(|why| format!("Uptime Kuma refuses the login moi has: {why}"));
+    for _ in 0..crate::secret::TRIES {
+        let mut user = Question::text(
+            format!("Uptime Kuma's login, at {url}"),
+            "Uptime Kuma username (Enter to skip):",
+            "moi makes and changes no monitors until it has a login; `sudo moi monitors sync` asks again",
+        )
+        .yes("moi tries it at once, then keeps the username in moi.toml and the password in secrets.toml (readable by root only)")
+        .undo("`sudo moi secret unset kuma_password`");
+        if let Some(why) = &why {
+            user = user.now(why.clone());
+        }
+        let username = crate::talk::ask_line(host.as_ref(), &user).filter(|u| !u.is_empty())?;
+        let password =
+            Question::secret(format!("The password of {username}"), "Uptime Kuma password:", "nothing is kept");
+        let password = crate::talk::ask_line(host.as_ref(), &password).filter(|p| !p.is_empty())?;
+        let task = crate::ui::current()
+            .task("signing in to Uptime Kuma")
+            .explain("moi tries the login you typed")
+            .expect(Duration::from_secs(5));
+        let tried = kuma::Kuma::connect(host, url).and_then(|mut kuma| kuma.login(&username, &password));
+        task.end(tried.is_ok(), tried.as_ref().err().map(String::as_str).unwrap_or_default());
+        match tried {
+            Ok(()) => return Some((username, password)),
+            Err(e) => why = Some(format!("the last one does not work: {e}")),
+        }
+    }
+    None
+}
+
 /// What the owner said to a [`Question`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
@@ -491,19 +685,40 @@ impl Question {
         self.desired.kind == Kind::Push
     }
 
-    /// The question as it is asked.
-    pub fn text(&self) -> String {
-        if self.beside() {
+    /// The question as it is asked: a yes replaces the monitor somebody made with moi's.
+    pub fn question(&self) -> crate::talk::Question {
+        let it = what(&self.owner);
+        let mine = format!("moi's monitor \"{}\" for {it}", self.desired.name);
+        let no = if self.beside() {
             format!(
-                "Uptime Kuma already has \"{}\", which moi did not make. It {}. moi makes its own in any case, because only moi can feed it.\nReplace it (its history goes), or keep it as yours beside moi's? [r/K] ",
-                self.monitor, self.why
+                "\"{}\" stays as it is and gets the tag `{MANUAL_TAG}`: it is yours, and moi never changes it or asks again. {mine} is made beside it all the same, because only moi sends it reports",
+                self.monitor
             )
         } else {
             format!(
-                "Uptime Kuma already has \"{}\", which moi did not make. It {}.\nReplace it (its history goes), or keep it as yours? [r/K] ",
-                self.monitor, self.why
+                "\"{}\" stays as it is and gets the tag `{MANUAL_TAG}`: it is yours, moi never changes it or asks again, and makes no monitor of its own for {it}",
+                self.monitor
             )
-        }
+        };
+        crate::talk::Question::yes_no(
+            format!("The monitor \"{}\" in Uptime Kuma", self.monitor),
+            "Keep it, or replace it with moi's?",
+            no,
+        )
+        .now(format!(
+            "it is a {} monitor that moi did not make, and it {}. moi wants {mine}, because {}",
+            self.kind,
+            self.why,
+            wanted_for(&self.desired)
+        ))
+        .yes(format!(
+            "a copy of \"{}\" with all its settings goes to the archive (/var/lib/moi/archive/kuma), then it is deleted with its history, and {mine} takes its place; moi keeps that one right from then on",
+            self.monitor
+        ))
+        .undo(format!(
+            "after a no: `moi monitors managed {}` takes the tag `{MANUAL_TAG}` off, and the next `moi monitors sync` asks again. After a yes: the copy in the archive has every setting to make it again in Uptime Kuma",
+            self.kuma_id
+        ))
     }
 }
 
@@ -587,57 +802,112 @@ fn in_the_way(m: &KumaMonitor, want: &Desired, local: &BTreeSet<i64>) -> Option<
     same.or_else(|| (m.name == want.name).then(|| "has the name moi's would have".to_string()))
 }
 
-/// What a monitor does differently from what moi wants, as `what: have → want` (empty: it is right).
-fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inventory) -> Vec<String> {
+/// One setting of a monitor that is not what moi wants: the setting, how it is, how moi wants it, and
+/// why, in the owner's words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Differs {
+    what: String,
+    have: String,
+    want: String,
+    why: String,
+}
+
+/// What a monitor does differently from what moi wants (empty: it is right).
+fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inventory) -> Vec<Differs> {
     let mut differs = Vec::new();
-    let mut number = |what: &str, have: Option<i64>, want: u64| {
-        if have.and_then(|h| u64::try_from(h).ok()) != Some(want) {
-            differs.push(format!("{what} {} → {want}", have.map_or_else(|| "none".to_string(), |h| h.to_string())));
-        }
+    let yours = format!(
+        "a change made in Uptime Kuma to a monitor of moi's is put back (`moi monitors manual {}` makes it yours to change)",
+        m.id
+    );
+    let mut add = |what: &str, have: String, wanted: String, why: String| {
+        differs.push(Differs { what: what.to_string(), have, want: wanted, why });
     };
-    number("interval", m.interval, want.interval);
-    number("retries", m.retries, want.retries);
-    if want.kind == Kind::Dns {
-        number("port", m.port, 53);
+    let timing = format!(
+        "moi's monitors {} and alert after {} failed {}; {yours}",
+        if want.kind == Kind::Push {
+            format!("expect a report every {} seconds", want.interval)
+        } else {
+            format!("look every {} seconds", want.interval)
+        },
+        want.retries + 1,
+        if want.retries == 0 { "try" } else { "tries" }
+    );
+    let numbers = [("interval", m.interval, want.interval), ("retries", m.retries, want.retries)];
+    for (what, have, wanted) in numbers {
+        if have.and_then(|h| u64::try_from(h).ok()) != Some(wanted) {
+            add(what, have.map_or_else(|| "none".to_string(), |h| h.to_string()), wanted.to_string(), timing.clone());
+        }
     }
-    let mut text = |what: &str, have: &Option<String>, want: &Option<String>| {
-        if want.is_some() && have != want {
-            differs.push(format!(
-                "{what} {} → {}",
-                have.as_deref().unwrap_or("none"),
-                want.as_deref().unwrap_or_default()
-            ));
+    let adguard =
+        "AdGuard Home is asked the way moi asks it: at this server's address on the LAN, port 53, for an A record"
+            .to_string();
+    if want.kind == Kind::Dns && m.port != Some(53) {
+        add("port", m.port.map_or_else(|| "none".to_string(), |p| p.to_string()), "53".to_string(), adguard.clone());
+    }
+    let mut text = |what: &str, have: &Option<String>, wanted: &Option<String>, why: String| {
+        if wanted.is_some() && have != wanted {
+            add(what, have.clone().unwrap_or_else(|| "none".to_string()), wanted.clone().unwrap_or_default(), why);
         }
     };
-    text("name", &Some(m.name.clone()), &Some(want.name.clone()));
-    text("container", &m.docker_container, &want.container);
+    let server = config.server.name.to_lowercase();
+    let named = if m.name.to_lowercase().starts_with(&format!("{server}: "))
+        || m.name.to_lowercase().starts_with(&format!("{server} "))
+    {
+        "moi's names have no server name in them: every monitor moi makes is this server's".to_string()
+    } else if want.owner.starts_with("container:") {
+        format!("moi names a container's monitor after the app it runs, else after the container; {yours}")
+    } else {
+        format!("moi names its monitors itself; {yours}")
+    };
+    text("name", &Some(m.name.clone()), &Some(want.name.clone()), named);
+    text(
+        "container",
+        &m.docker_container,
+        &want.container,
+        format!("{} runs as the container {} now", what(&want.owner), want.container.as_deref().unwrap_or_default()),
+    );
     if want.owner == WATCHDOG {
         // whoever has a watchdog's address can keep it quiet: it is never printed
         let shown = |url: &Option<String>| url.as_ref().map(|_| "the address it pings (not shown)".to_string());
         if m.url != want.url {
-            text("url", &shown(&m.url), &shown(&want.url).map(|s| s.replace("it pings", "moi was given")));
+            text(
+                "url",
+                &shown(&m.url),
+                &shown(&want.url).map(|s| s.replace("it pings", "moi was given")),
+                "the watchdog's ping address is the one you gave moi in `moi init`".to_string(),
+            );
         }
     } else {
-        text("url", &m.url, &want.url);
+        let asked = format!("{} is asked at {}", want.name, want.url.as_deref().unwrap_or_default());
+        text("url", &m.url, &want.url, asked);
     }
-    text("asks for", &m.hostname, &want.hostname);
-    text("dns server", &m.dns_server, &want.dns_server);
+    text("asks for", &m.hostname, &want.hostname, adguard.clone());
+    text("dns server", &m.dns_server, &want.dns_server, adguard.clone());
     if want.kind == Kind::Dns {
-        text("record type", &m.dns_type, &Some("A".to_string()));
+        text("record type", &m.dns_type, &Some("A".to_string()), adguard);
     }
     if want.kind == Kind::Docker
         && let Some(host) = inventory.docker_hosts.iter().find(|h| h.name == config.monitors.kuma.docker_host)
         && m.docker_host != Some(host.id)
     {
-        differs.push(format!("docker host → {}", host.name));
+        let have = m
+            .docker_host
+            .and_then(|id| inventory.docker_hosts.iter().find(|h| h.id == id))
+            .map_or_else(|| "none".to_string(), |h| h.name.clone());
+        add(
+            "docker host",
+            have,
+            host.name.clone(),
+            format!("\"{}\" is how Uptime Kuma reaches this server's Docker", host.name),
+        );
     }
     // an empty list means: leave the notifications as they are
     let configured = &config.monitors.kuma.notifications;
     if !configured.is_empty() {
         let known = |name: &&String| inventory.notifications.iter().any(|(_, have)| have == *name);
-        let want: BTreeSet<&String> = configured.iter().filter(known).collect();
+        let wanted: BTreeSet<&String> = configured.iter().filter(known).collect();
         let have: BTreeSet<&String> = m.notifications.iter().collect();
-        if want != have {
+        if wanted != have {
             let list = |set: &BTreeSet<&String>| {
                 if set.is_empty() {
                     "none".to_string()
@@ -645,7 +915,12 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
                     set.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")
                 }
             };
-            differs.push(format!("notifications {} → {}", list(&have), list(&want)));
+            add(
+                "notifications",
+                list(&have),
+                list(&wanted),
+                format!("moi's monitors alert where you chose in `moi init`: {}", list(&wanted)),
+            );
         }
     }
     differs
@@ -695,6 +970,10 @@ pub fn plan(
         owner: owner.to_string(),
         kuma_id: Some(m.id),
         desired: desired.cloned(),
+        why: String::new(),
+        before: None,
+        after: None,
+        undo: None,
     };
     for want in &wanted.rows {
         if let Some(m) = chosen.get(want.owner.as_str()) {
@@ -709,11 +988,31 @@ pub fn plan(
             }
             let differs = differences(config, m, want, inventory);
             if !differs.is_empty() {
-                plan.steps.push(step(Action::Update, m, &want.owner, differs.join(", "), Some(want)));
+                let join = |part: &dyn Fn(&Differs) -> String| differs.iter().map(part).collect::<Vec<_>>().join(", ");
+                let mut why: Vec<&str> = Vec::new();
+                for d in &differs {
+                    if !why.contains(&d.why.as_str()) {
+                        why.push(&d.why);
+                    }
+                }
+                let detail = join(&|d| format!("{} {} → {}", d.what, d.have, d.want));
+                let made = step(Action::Update, m, &want.owner, detail, Some(want)).said(
+                    why.join("; "),
+                    Some(join(&|d| format!("{} {}", d.what, d.have))),
+                    Some(join(&|d| format!("{} {}", d.what, d.want))),
+                );
+                plan.steps.push(made.undone(
+                    "in Uptime Kuma, Edit on the monitor; first `moi monitors manual` with its id, or moi puts it back",
+                ));
             }
             // paused by the owner stays paused: moi resumes only what it paused itself
             if !m.active && bindings.iter().any(|b| b.owner == want.owner && b.paused_by_moi) {
-                plan.steps.push(step(Action::Resume, m, &want.owner, format!("{} is back", what(&want.owner)), None));
+                let it = what(&want.owner);
+                plan.steps.push(step(Action::Resume, m, &want.owner, format!("{it} is back"), None).said(
+                    format!("{it} is back; moi had paused this monitor while it was gone"),
+                    Some("paused by moi".to_string()),
+                    Some("watching".to_string()),
+                ));
             }
             continue;
         }
@@ -729,6 +1028,10 @@ pub fn plan(
             owner: want.owner.clone(),
             kuma_id,
             desired: Some(want.clone()),
+            why: wanted_for(want),
+            before: Some("no monitor".to_string()),
+            after: Some(format!("{} monitor: {}", want.kind.as_str(), creation(config, want))),
+            undo: None,
         };
         // made before, and Kuma's answer was lost before it got its tag: finished, not made twice
         let half_made = inventory.monitors.iter().find(|m| {
@@ -738,10 +1041,14 @@ pub fn plan(
                 && m.tags.is_empty()
         });
         if let Some(m) = half_made {
-            plan.steps.push(create(
-                "made in an earlier run that lost Uptime Kuma's answer: finished now".to_string(),
-                Some(m.id),
-            ));
+            plan.steps.push(
+                create("made in an earlier run that lost Uptime Kuma's answer: finished now".to_string(), Some(m.id))
+                    .said(
+                        "an earlier run made it and lost Uptime Kuma's answer before it could mark it as moi's",
+                        Some("without moi's tag".to_string()),
+                        Some("tagged `moi`: moi's".to_string()),
+                    ),
+            );
             continue;
         }
         let others: Vec<(&KumaMonitor, String)> = inventory
@@ -770,16 +1077,40 @@ pub fn plan(
     // moi's monitors for what moi no longer wants
     for (owner, m) in chosen.iter().filter(|(owner, _)| !wanted.has(owner) && wanted.judged(owner)) {
         let switched_off = !ends_by_itself(owner) || (!config.monitors.kuma.containers && *owner != ADGUARD);
+        let it = what(owner);
+        let state = Some(if m.active { "watching" } else { "paused" }.to_string());
+        let again = format!("moi makes it again (without its history) when {it} is back or switched on");
         if switched_off {
-            plan.steps.push(step(Action::Delete, m, owner, format!("{} is switched off", what(owner)), None));
+            let why = if owner.starts_with("container:") || owner.starts_with("service:") {
+                format!("{it} is no longer watched: container monitors are switched off (monitors.kuma.containers)")
+            } else {
+                format!("{it} is switched off, so nothing reports to this monitor any more")
+            };
+            plan.steps.push(
+                step(Action::Delete, m, owner, format!("{it} is switched off"), None)
+                    .said(why, state, None)
+                    .undone(again),
+            );
             continue;
         }
         let absence = absences.get(*owner).copied().unwrap_or_default();
         if absence.delete() {
-            let detail = format!("{} has been gone for {} days", what(owner), absent::DELETE_AFTER / 86_400);
-            plan.steps.push(step(Action::Delete, m, owner, detail, None));
+            let days = absent::DELETE_AFTER / 86_400;
+            let detail = format!("{it} has been gone for {days} days");
+            let why =
+                format!("{it} has been gone for {days} days of moi looking: it was removed, not stopped for a while");
+            plan.steps.push(step(Action::Delete, m, owner, detail, None).said(why, state, None).undone(again));
         } else if absence.pause() && m.active {
-            plan.steps.push(step(Action::Pause, m, owner, format!("{} is gone", what(owner)), None));
+            let why = format!(
+                "{it} has been gone for {} minutes: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} is back, and is deleted after {} days",
+                absent::PAUSE_AFTER / 60,
+                absent::DELETE_AFTER / 86_400
+            );
+            plan.steps.push(
+                step(Action::Pause, m, owner, format!("{it} is gone"), None)
+                    .said(why, state, Some("paused".to_string()))
+                    .undone(format!("nothing to do: it watches again by itself when {it} is back")),
+            );
         }
     }
     for (copy, original) in copies {
@@ -833,17 +1164,10 @@ pub fn table(header: [&str; 4], rows: &[[String; 4]]) -> String {
 }
 
 impl Plan {
-    /// The plan as the table `moi monitors sync` prints: one line for each change.
+    /// The plan as `moi monitors sync --dry-run` prints it: one line for each change it would make,
+    /// before → after and why, as the changes of a real sync are shown.
     pub fn render(&self) -> String {
-        if self.steps.is_empty() {
-            return String::new();
-        }
-        let rows: Vec<[String; 4]> = self
-            .steps
-            .iter()
-            .map(|s| [s.action.as_str().to_string(), s.monitor.clone(), s.kind.clone(), s.detail.clone()])
-            .collect();
-        table(["ACTION", "MONITOR", "TYPE", "DETAIL"], &rows)
+        self.steps.iter().map(|s| format!("{}\n", s.change().would())).collect()
     }
 
     /// How many things applying it would change in Uptime Kuma.
@@ -879,6 +1203,12 @@ impl Plan {
                     owner: question.owner.clone(),
                     kuma_id: Some(question.kuma_id),
                     desired: None,
+                    why: format!(
+                        "you said keep it: with the tag `{MANUAL_TAG}` it is yours, moi never changes it and asks about it no more"
+                    ),
+                    before: Some("not moi's, never asked about".to_string()),
+                    after: Some(format!("tagged `{MANUAL_TAG}`: yours")),
+                    undo: Some(format!("`moi monitors managed {}` takes the tag off", question.kuma_id)),
                 });
             }
             if answers.len() < group.len() {
@@ -897,6 +1227,13 @@ impl Plan {
                     kuma_id: Some(question.kuma_id),
                     // moi's own is made once, with the first one replaced
                     desired: (!made).then(|| want.clone()),
+                    why: format!("you said replace it: moi's \"{}\" takes its place, and {}", want.name, wanted_for(&want)),
+                    before: Some(format!("a {} monitor somebody made", question.kind)),
+                    after: Some(format!("deleted; moi's \"{}\" in its place", want.name)),
+                    undo: Some(
+                        "the copy has all its settings: make it again in Uptime Kuma from them (its history is not restored)"
+                            .to_string(),
+                    ),
                 });
                 made = true;
             }
@@ -908,6 +1245,13 @@ impl Plan {
                     detail: "beside the one of that name you keep".to_string(),
                     owner: want.owner.clone(),
                     kuma_id: None,
+                    why: format!(
+                        "only moi can send its reports to a monitor, so moi's is made beside the one you keep; {}",
+                        wanted_for(&want)
+                    ),
+                    before: Some("no monitor".to_string()),
+                    after: Some(format!("{} monitor: {}", want.kind.as_str(), "beside the one of that name you keep")),
+                    undo: None,
                     desired: Some(want),
                 });
             }
@@ -1055,7 +1399,7 @@ fn unreached(db: &Db, now: i64) {
 pub fn local_inventory(host: &dyn Host, config: &Config, docker: &Docker) -> Result<Inventory, Error> {
     if !config.monitors.kuma.enabled {
         return Err(Error::Usage(
-            "monitors are not configured: on this server, sudo moi init monitors sets up Uptime Kuma (it uses the one that runs, or installs one)"
+            "monitors are not configured: `sudo moi init monitors` on this server sets up Uptime Kuma (it uses the one that runs, or installs one)"
                 .to_string(),
         ));
     }
@@ -1074,7 +1418,7 @@ pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma:
     let settings = &config.monitors.kuma;
     if !settings.enabled {
         return Err(Error::Usage(
-            "monitors are not configured: `moi init` sets Uptime Kuma up (its group is `monitors`)".to_string(),
+            "monitors are not configured: `sudo moi init monitors` on this server sets up Uptime Kuma".to_string(),
         ));
     }
     let url = url(host, config).ok_or_else(|| {
@@ -1085,7 +1429,7 @@ pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma:
     })?;
     let (Some(username), Some(password)) = (&settings.username, &settings.password) else {
         return Err(Error::Usage(
-            "changing monitors needs an Uptime Kuma login: on this server, at a terminal, sudo moi init monitors asks for it and tries it (`moi monitors sync --dry-run` works without)".to_string(),
+            "changing monitors needs an Uptime Kuma login: `sudo moi init monitors` on this server, at a terminal, asks for it and tries it (`moi monitors sync --dry-run` works without)".to_string(),
         ));
     };
     let mut kuma = kuma::Kuma::connect(host, &url).map_err(Error::Monitors)?;

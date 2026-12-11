@@ -4,7 +4,8 @@
 //! owner wrote in `moi.toml` wins over the table.
 //!
 //! Spec: ARCHITECTURE.md § Config (The apps moi knows), which also says how to add one. Used by
-//! `moi init` for the probes of `[checks.services]`.
+//! `moi init` for the probes of `[checks.services]`. The same table knows the stores of data
+//! ([`STORES`]: databases, poolers, caches), which never count as having a web page.
 
 use serde_json::Value;
 
@@ -425,6 +426,111 @@ pub static APPS: &[App] = &[
         ..APP
     },
 ];
+
+/// What a known image is, as far as a web page goes: an app with one ([`App`]), or a store of data
+/// that other containers talk to and that has no page for people ([`Store`]): a database, a pooler in
+/// front of one, a cache. A store never counts as having a web page, whatever its ports answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    App(&'static App),
+    Store(&'static Store),
+}
+
+/// A store of data: a database, a pooler in front of one, a cache. Data only, like [`App`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Store {
+    /// The last part of the images it is recognised by (`postgres` for `postgres`, `supabase/postgres`
+    /// and `bitnami/postgres`; `supavisor` for `supabase/supavisor`): the same software under another
+    /// publisher is the same store.
+    pub images: &'static [&'static str],
+    /// Its name for people.
+    pub name: &'static str,
+    /// What it is, in a few words, for the owner who does not know the name.
+    pub what: &'static str,
+}
+
+/// The stores, by name. Some answer HTTP on a port of their own (Supavisor's and PgBouncer's admin
+/// ports, ClickHouse's, CouchDB's): that is for programs, and none of them gets a name at home or a
+/// place on the shared network.
+pub static STORES: &[Store] = &[
+    Store { images: &["clickhouse-server", "clickhouse"], name: "ClickHouse", what: "a database" },
+    Store { images: &["dragonfly"], name: "Dragonfly", what: "a cache, like Redis" },
+    Store { images: &["etcd"], name: "etcd", what: "a store of settings for other programs" },
+    Store { images: &["influxdb"], name: "InfluxDB", what: "a database of measurements" },
+    Store { images: &["keydb"], name: "KeyDB", what: "a cache, like Redis" },
+    Store { images: &["mariadb"], name: "MariaDB", what: "a database" },
+    Store { images: &["memcached"], name: "Memcached", what: "a cache" },
+    Store { images: &["mongo", "mongodb", "mongodb-community-server"], name: "MongoDB", what: "a database" },
+    Store { images: &["mysql", "percona-server"], name: "MySQL", what: "a database" },
+    Store { images: &["pgbouncer"], name: "PgBouncer", what: "a pooler in front of a PostgreSQL database" },
+    Store { images: &["pgpool", "pgpool2"], name: "Pgpool-II", what: "a pooler in front of a PostgreSQL database" },
+    Store {
+        images: &["postgres", "postgresql", "pgvector", "postgis", "timescaledb", "timescaledb-ha"],
+        name: "PostgreSQL",
+        what: "a database",
+    },
+    Store { images: &["redis", "redis-stack-server"], name: "Redis", what: "a cache" },
+    Store { images: &["supavisor"], name: "Supavisor", what: "Supabase's pooler in front of its database" },
+    Store { images: &["valkey"], name: "Valkey", what: "a cache, like Redis" },
+];
+
+/// The store an image is, if it is one: by the last part of its name, or, for an image of its own
+/// that carries a database, by the database's variables (`PGDATA`, `MYSQL_ROOT_PASSWORD`, as the
+/// backup recognises them).
+pub fn store(image: &str, env: &Value) -> Option<&'static Store> {
+    let base = repository(image).rsplit('/').next().unwrap_or_default().to_lowercase();
+    STORES.iter().find(|s| s.images.contains(&base.as_str())).or_else(|| {
+        let engine = crate::backup::database_engine(image, env)?;
+        let name = if engine == "postgres" { "PostgreSQL" } else { "MySQL" };
+        STORES.iter().find(|s| s.name == name)
+    })
+}
+
+/// What an image is, where moi knows: an app with a page, or a store that has none.
+pub fn kind(image: &str, env: &Value) -> Option<Kind> {
+    lookup(image).map(Kind::App).or_else(|| store(image, env).map(Kind::Store))
+}
+
+/// What a container is, in a few words for the owner: the app's name, the store's name and what it
+/// is, else its image as Docker names it.
+pub fn described(image: &str, env: &Value) -> String {
+    match kind(image, env) {
+        Some(Kind::App(app)) => app.name.to_string(),
+        Some(Kind::Store(store)) => format!("{}, {}", store.name, store.what),
+        None => format!("image {}", repository(image)),
+    }
+}
+
+/// The parts of an app that runs as several containers, by image, as the app itself names them: a
+/// monitor of such a container is called after the part ("Supabase Database"), not after the
+/// container. `(images, app, part, only in the app's own containers)`: an image that other apps use
+/// too (PostgREST, Envoy) tells the part only in a container whose name or compose project starts with
+/// the app's name.
+pub static PARTS: &[(&[&str], &str, &str, bool)] = &[
+    (&["supabase/postgres"], "Supabase", "Database", false),
+    (&["supabase/gotrue"], "Supabase", "Auth", false),
+    (&["supabase/storage-api"], "Supabase", "Storage", false),
+    (&["supabase/realtime"], "Supabase", "Realtime", false),
+    (&["supabase/studio"], "Supabase", "Studio", false),
+    (&["supabase/supavisor"], "Supabase", "Pooler", false),
+    (&["supabase/postgres-meta"], "Supabase", "Meta", false),
+    (&["supabase/edge-runtime"], "Supabase", "Edge Functions", false),
+    (&["supabase/logflare"], "Supabase", "Analytics", false),
+    (&["postgrest/postgrest"], "Supabase", "REST", true),
+    (&["kong", "envoyproxy/envoy"], "Supabase", "API Gateway", true),
+    (&["darthsim/imgproxy"], "Supabase", "Image Proxy", true),
+    (&["timberio/vector"], "Supabase", "Vector", true),
+];
+
+/// The name of the part a container is (`Supabase Database`), where its image tells: `container`
+/// and `project` (its compose project, empty for none) decide for an image other apps use too.
+pub fn part(image: &str, container: &str, project: &str) -> Option<String> {
+    let image = repository(image);
+    PARTS.iter().find_map(|(images, app, part, own)| {
+        let app_s = |name: &str| name.to_lowercase().starts_with(&app.to_lowercase());
+        (images.contains(&image) && (!own || app_s(container) || app_s(project))).then(|| format!("{app} {part}"))
+    })
+}
 
 /// An image without what does not say which app it is: the registry, the tag and the digest go, and
 /// so does Docker Hub's `library/` for its official images. `lscr.io/linuxserver/jellyfin:10.11.3`
