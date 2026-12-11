@@ -42,6 +42,9 @@ pub struct Seen {
     pub health: Option<&'static str>,
     /// A swarm service's task: its name changes with every update.
     pub task: bool,
+    /// What the owner does first, where only they can make the name work (an app that answers only
+    /// to the names it lists).
+    pub steps: Option<crate::talk::Steps>,
 }
 
 fn name_of(container: &Value) -> String {
@@ -116,6 +119,56 @@ fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -> bool {
     }
 }
 
+/// What the owner does so that an app that answers only to the names it lists answers to `name`:
+/// the line to change in its compose file, and the command that makes the container again. moi never
+/// edits that file itself.
+fn allow_steps(c: &Value, app: &str, key: &str, listed: &[String], name: &str) -> crate::talk::Steps {
+    let labels = &c["Config"]["Labels"];
+    let files = labels["com.docker.compose.project.config_files"].as_str().unwrap_or_default();
+    let file = files.split(',').next().unwrap_or_default().trim().to_string();
+    let service = labels["com.docker.compose.service"].as_str().unwrap_or_default();
+    let value = listed.iter().map(String::as_str).chain([name]).collect::<Vec<_>>().join(",");
+    let steps = crate::talk::Steps::new(
+        format!("Let {app} answer to {name}"),
+        format!(
+            "moi asks {app} under {name} at its next look (within five minutes) and makes the name once it answers"
+        ),
+        format!(
+            "`moi route list` still shows {name} without a name: the container was not made again with the new line"
+        ),
+    )
+    .why(format!("{app} refuses every name that is not in {key} (HTTP 400), and its list does not hold {name}"));
+    if file.is_empty() {
+        steps
+            .at(format!("In the settings {app}'s container is made from, set {key} to:"), format!("{key}={value}"))
+            .step("Make the container again with that setting (docker compose up -d, or the way you made it)")
+    } else {
+        let dir = std::path::Path::new(&file).parent().map(|d| d.display().to_string()).unwrap_or_default();
+        let up = if service.is_empty() {
+            format!("docker compose --project-directory {dir} up -d")
+        } else {
+            format!("docker compose --project-directory {dir} up -d {service}")
+        };
+        steps
+            .at(format!("In {file}, under environment, set {key} to:"), format!("{key}: {value}"))
+            .at("Make the container again with it, on this server:", format!("sudo {up}"))
+    }
+}
+
+/// Why a name of moi's is answered with HTTP 400, where the app behind it keeps a list of the names
+/// it answers to (Homepage's `HOMEPAGE_ALLOWED_HOSTS`) and the name is not on it: for the services
+/// check, which then says so instead of a bare status.
+pub fn refused(db: &crate::state::db::Db, docker: &Docker, site: &str) -> Option<String> {
+    let book = Book::load(db);
+    let entry = book.names.iter().find(|e| e.name.eq_ignore_ascii_case(site))?;
+    let c = docker.container(&entry.container).ok()?;
+    let app = apps::lookup(text(&c, &["Config", "Image"]))?;
+    let key = app.hosts_env?;
+    let listed = app.hosts_listed(&c["Config"]["Env"])?;
+    let on = listed.iter().any(|n| n.split(':').next().unwrap_or_default().eq_ignore_ascii_case(site));
+    (!on).then(|| format!("{} answers only to the names in {key}, and {site} is not among them", app.name))
+}
+
 /// The container whose network one lives in: itself, or the one its `container:<id>` names.
 fn home_of<'a>(containers: &'a [Value], c: &'a Value) -> Option<&'a Value> {
     let Some(id) = text(c, &["HostConfig", "NetworkMode"]).strip_prefix("container:") else { return Some(c) };
@@ -186,6 +239,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             connect: None,
             health: None,
             task: !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty(),
+            steps: None,
         };
         let no = |mut one: Seen, quiet: bool, why: String| {
             one.quiet = quiet;
@@ -225,12 +279,47 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             .get(&container)
             .cloned()
             .or_else(|| one.app.and_then(|app| app.lan).map(str::to_string))
-            .unwrap_or_else(|| label(&container));
+            .unwrap_or_else(|| {
+                // a task's name changes with every update; its service's does not
+                let service = text(c, &["Config", "Labels", "com.docker.swarm.service.name"]);
+                label(if one.task && !service.is_empty() { service } else { &container })
+            });
         if short.is_empty() {
             seen.push(no(one, true, "its name has no letter a host name could hold".to_string()));
             continue;
         }
-        let name = format!("{short}.{ending}");
+        let mut name = format!("{short}.{ending}");
+        // an app that answers only to the names it lists (Homepage) gets one of those, or none: a name
+        // it is not given could only be refused. moi's own Homepage has its list kept by moi
+        let own = container == crate::homepage::first::CONTAINER && crate::homepage::install::installed(host.as_ref());
+        if !own
+            && !book.labels.contains_key(&container)
+            && let Some(app) = one.app
+            && let Some(key) = app.hosts_env
+            && let Some(listed) = app.hosts_listed(&c["Config"]["Env"])
+        {
+            let bare: Vec<String> =
+                listed.iter().map(|n| n.split(':').next().unwrap_or_default().to_lowercase()).collect();
+            let fits = bare
+                .iter()
+                .find(|n| n.ends_with(&format!(".{ending}")))
+                .or_else(|| bare.iter().find(|n| *n == ending))
+                .cloned();
+            match fits {
+                Some(fit) => name = fit,
+                None => {
+                    one.name = Some(name.clone());
+                    one.steps = Some(allow_steps(c, app.name, key, &listed, &name));
+                    let why = format!(
+                        "{} answers only to the names in {key} ({}), and {name} is not among them: moi makes no name it would refuse (`moi route list` shows the line to add)",
+                        app.name,
+                        if listed.is_empty() { "none set".to_string() } else { listed.join(", ") }
+                    );
+                    seen.push(no(one, false, why));
+                    continue;
+                }
+            }
+        }
         one.name = Some(name.clone());
         if book.off.contains(&container) {
             seen.push(no(one, false, format!("switched off (`moi route edit {name} --on`)")));
@@ -326,8 +415,14 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             };
             match published(home, port).or_else(by_service) {
                 Some(port) => one.to = Some(To::Host { port }),
+                // a service keeps its name through every update, and Docker's DNS answers it on each
+                // overlay network the service is on: the proxy that shares one reaches it by that name
+                None if swarm && !service.is_empty() && shared.is_some() && !on_host_network(proxy) => {
+                    one.container = service.to_string();
+                    one.to = Some(To::Container { name: service.to_string(), port });
+                }
                 None if swarm => {
-                    seen.push(no(one, false, "it is a swarm service's container, whose name changes with every update, and its port is not published on the server".to_string()));
+                    seen.push(no(one, false, "it is a swarm service's container, whose name changes with every update, its port is not published on the server, and the proxy shares no network with the service".to_string()));
                     continue;
                 }
                 None => {
@@ -493,6 +588,10 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                 Err(e) => kept.problems.push(format!("{file} stops Traefik's reloads ({}): {e}", broken.error)),
             }
         }
+    }
+    // an app that refuses the name it would get waits for the owner's line in its settings
+    for one in looked.seen.iter().filter(|s| s.steps.is_some()) {
+        kept.problems.extend(one.why_not.clone());
     }
     let mut wanted: Vec<String> = Vec::new();
     for one in looked.seen.iter().filter(|s| s.why_not.is_none()) {

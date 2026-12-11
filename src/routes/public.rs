@@ -201,11 +201,14 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                 crate::talk::ask_line(host.as_ref(), &question).unwrap_or_default()
             }
         };
+        // a swarm task's name (`dokploy.1.…`) stands for its service, which the route goes to
+        let service = wanted.split('.').next().unwrap_or_default();
         let found = seen.iter().find(|s| {
             s.container == wanted
                 || s.name.as_deref() == Some(wanted.as_str())
                 || s.name.as_deref().and_then(|n| n.split('.').next()) == Some(wanted.as_str())
         });
+        let found = found.or_else(|| seen.iter().find(|s| s.task && s.container == service));
         let Some(one) = found else {
             return stop(format!(
                 "there is no container called {wanted} on this server: `moi route list --all` shows every container and why one has no name"
@@ -625,6 +628,34 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     };
     if let Err(e) = entry.route().check() {
         return stop(e.to_string());
+    }
+    // the monitor asks the health path through moi's route, which passes the path on as it is: a
+    // path that only another proxy's rewrite made work would leave a monitor that can only be down
+    if !entry.health.is_empty()
+        && let Err(why) = super::health_answers(host, docker, &entry.to, &name, &entry.health, entry.keyword.as_deref())
+    {
+        let table = table.map(|app| app.health).filter(|path| *path != entry.health && *path != "/");
+        let instead = match table {
+            Some(path) => format!(" {}'s own health path is {path}: `--health {path}`", entry.app),
+            None => " Give the path the app itself answers on with `--health`, or `--health none`".to_string(),
+        };
+        return stop(format!(
+            "the health path {} does not work through moi's route, so nothing was saved: {why}. moi's route passes a path on as it is, without another proxy's rewrites, and a monitor that asks it could only be down.{instead}",
+            entry.health
+        ));
+    }
+
+    // another program that keeps the same DNS record would undo moi's: asked about first
+    if editing.is_none()
+        && let Err(why) = crate::cloudflare::rivals::settle(
+            host,
+            docker,
+            &cx.state.archive(),
+            &name,
+            !asked.yes && host.at_terminal(),
+        )
+    {
+        return stop(why);
     }
 
     // what answers for the name in the proxy already

@@ -600,6 +600,23 @@ impl App {
         Some(names.next().map_or_else(|| format!("localhost:{port}"), str::to_string))
     }
 
+    /// The names the app accepts in a container with this environment, where it keeps a list of them
+    /// (`hosts_env`, names with commas, a port allowed after each). `None` where it keeps none, or
+    /// accepts every name (`*`).
+    pub fn hosts_listed(&self, env: &Value) -> Option<Vec<String>> {
+        let key = self.hosts_env?;
+        let listed = env
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find_map(|e| e.strip_prefix(key)?.strip_prefix('='))
+            .unwrap_or_default();
+        let names: Vec<String> =
+            listed.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_string).collect();
+        (!names.iter().any(|name| name == "*")).then_some(names)
+    }
+
     /// The port of its page in a container with this environment (`Config.Env` of the Docker API):
     /// the table's, unless the owner moved it through one of the app's own variables.
     pub fn port_in(&self, env: &Value) -> u16 {

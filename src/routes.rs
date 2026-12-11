@@ -243,6 +243,59 @@ impl Book {
     }
 }
 
+/// Where a route's container is reached from this server: the container's address, or for a swarm
+/// service (a route by its name) the address of its running task.
+pub fn address_of(docker: &Docker, name: &str) -> Option<String> {
+    crate::heal::on_network(docker, name, None).or_else(|| {
+        let task = docker.containers_inspect().ok()?.into_iter().find(|c| {
+            c["Config"]["Labels"]["com.docker.swarm.service.name"] == name && c["State"]["Running"] == true
+        })?;
+        task["NetworkSettings"]["Networks"]
+            .as_object()?
+            .values()
+            .find_map(|n| n["IPAddress"].as_str().filter(|ip| !ip.is_empty()).map(str::to_string))
+    })
+}
+
+/// Ask a name's health path the way moi's own route passes it on: the same path, unchanged, at the
+/// container's port (or the server's), with the name as the `Host`. Moi's route rewrites nothing, so
+/// what another proxy's router once did to a path (`/status` → `/api/health`) does not count. Success
+/// is a 2xx, holding `keyword` where there is one. `Err` says what the app answered.
+pub fn health_answers(
+    host: &std::sync::Arc<dyn Host>,
+    docker: &Docker,
+    to: &To,
+    name: &str,
+    health: &str,
+    keyword: Option<&str>,
+) -> Result<String, String> {
+    let (at, port, what) = match to {
+        To::Container { name: container, port } => {
+            let at =
+                address_of(docker, container).ok_or_else(|| format!("{container} has no address: is it running?"))?;
+            (at, *port, container.clone())
+        }
+        To::Host { port } => ("127.0.0.1".to_string(), *port, "this server".to_string()),
+        To::Redirect(_) => return Ok("a redirect: nothing behind it".to_string()),
+    };
+    let client = crate::net::Client::new(std::sync::Arc::clone(host)).with_timeout(Duration::from_secs(10));
+    let answer = client
+        .send_as("GET", &format!("http://{at}:{port}{health}"), Some(name), &[], None)
+        .map_err(|e| format!("{what} does not answer on port {port}: {e}"))?;
+    let text = answer.text();
+    let start: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
+    let said = if start.is_empty() { String::new() } else { format!(": \"{start}\"") };
+    if !answer.is_success() {
+        return Err(format!("{what} answers HTTP {} at {health}{said}", answer.status));
+    }
+    match keyword {
+        Some(word) if !text.contains(word) => {
+            Err(format!("{what} answers HTTP {} at {health} without \"{word}\"{said}", answer.status))
+        }
+        _ => Ok(format!("{what} answers HTTP {} at {health}", answer.status)),
+    }
+}
+
 pub fn unix(host: &dyn Host) -> i64 {
     host.now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
@@ -483,6 +536,9 @@ pub struct Listing {
     /// Why no name can be written at all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
+    /// What only the owner can do for a container to get its name.
+    #[serde(skip)]
+    pub steps: Vec<Steps>,
 }
 
 /// What `moi route list` shows. `all`: also the containers on whose ports no page was found.
@@ -522,6 +578,7 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
         if one.quiet && !all {
             continue;
         }
+        listing.steps.extend(one.steps.clone());
         let named = one.why_not.is_none() && one.name.is_some();
         let problem = book.entry(one.name.as_deref().unwrap_or_default()).and_then(|e| e.problem.clone());
         listing.rows.push(Row {
@@ -606,6 +663,9 @@ impl Listing {
             for row in without {
                 let _ = writeln!(out, "  {}: {}", row.container, row.why.as_deref().unwrap_or("no reason found"));
             }
+        }
+        for steps in &self.steps {
+            out.push_str(&steps.render(crate::talk::width()));
         }
         out
     }

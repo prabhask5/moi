@@ -353,6 +353,7 @@ impl Server {
             first,
             out: &mut out,
             open: Vec::new(),
+            cleanup: None,
         };
         let group = groups::GROUPS.iter().find(|g| g.key == "domain").unwrap();
         let ended = (group.ask.unwrap())(&mut session).map_err(|e| e.to_string());
@@ -373,6 +374,7 @@ impl Server {
             first: false,
             out: &mut out,
             open: Vec::new(),
+            cleanup: None,
         };
         (groups::GROUPS.iter().find(|g| g.key == "domain").unwrap().look.unwrap())(&session)
     }

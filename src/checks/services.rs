@@ -280,7 +280,14 @@ impl Services {
         });
         for ((site, _), code) in lan.iter().zip(codes) {
             if !status_ok(&edge.ok_status, &code) {
-                bad.entry(&format!("traefik-lan:{site}"), &format!("HTTP {code}"));
+                // an app that refuses a name it was not given says 400: the check names that reason
+                let why = (code == "400" && host.exists(&cx.state.db()))
+                    .then(|| {
+                        cx.state.open_db(host).ok().and_then(|db| crate::routes::lan::refused(&db, &cx.docker, site))
+                    })
+                    .flatten();
+                let said = why.map_or_else(|| format!("HTTP {code}"), |why| format!("HTTP 400: {why}"));
+                bad.entry(&format!("traefik-lan:{site}"), &said);
             }
         }
         // 4c. public routing end to end

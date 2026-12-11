@@ -167,8 +167,8 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
     run("container", &mut || {
         let (at, port, what) = match &entry.to {
             To::Container { name, port } => {
-                let at = crate::heal::on_network(docker, name, None)
-                    .ok_or_else(|| format!("{name} has no address: is it running?"))?;
+                let at =
+                    super::address_of(docker, name).ok_or_else(|| format!("{name} has no address: is it running?"))?;
                 (at, *port, name.clone())
             }
             To::Host { port } => ("127.0.0.1".to_string(), *port, "this server".to_string()),
