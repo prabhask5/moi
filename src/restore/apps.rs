@@ -174,7 +174,7 @@ pub(super) fn data(run: &mut Run<'_>) {
         match restic.restore(&snapshot, "/", None) {
             Ok(out) if out.status == 0 => {
                 run.ok("data restored");
-                databases_back(run, &config.state.dir, &config.backup.paths);
+                databases_back(run, &config.state.dir);
                 relabel(run, &config.backup.paths);
             }
             Ok(out) => {
@@ -187,7 +187,7 @@ pub(super) fn data(run: &mut Run<'_>) {
                     first.join("\n  ")
                 ));
                 // what did come back still needs its databases and the labels of this machine
-                databases_back(run, &config.state.dir, &config.backup.paths);
+                databases_back(run, &config.state.dir);
                 relabel(run, &config.backup.paths);
             }
             Err(e) => run.warn(&format!("cannot run restic: {e}")),
@@ -204,9 +204,10 @@ pub(super) fn data(run: &mut Run<'_>) {
 /// A live SQLite database is not uploaded as it lies but as its consistent copy, which the backup
 /// stages under `<state>/staging/sqlite/<its path>` with the owner and mode of the original
 /// (`backup::archive`). The repository brings the copies back there; each goes to its own path, in
-/// place of whatever lies there with its write-ahead files, before any application starts. Only a path
-/// inside the data that came back is written.
-fn databases_back(run: &mut Run<'_>, state: &str, roots: &[String]) {
+/// place of whatever lies there with its write-ahead files, before any application starts: the
+/// apps' and moi's own `moi.db`, whose state directory the backup takes without its being among the
+/// configured paths. A copy is only ever of a file the old server's backup took.
+fn databases_back(run: &mut Run<'_>, state: &str) {
     let staged = Path::new(state).join("staging/sqlite");
     let mut found = Vec::new();
     collect_files(run.host.as_ref(), &staged, &mut found);
@@ -214,9 +215,22 @@ fn databases_back(run: &mut Run<'_>, state: &str, roots: &[String]) {
     for copy in &found {
         let Ok(relative) = copy.strip_prefix(&staged) else { continue };
         let target = Path::new("/").join(relative);
-        let inside = roots.iter().any(|root| target.starts_with(Path::new(root)));
-        if !inside {
+        if target.starts_with(&staged) {
             continue;
+        }
+        // a daemon that runs already (`moi doctor --fix` starts one) would go on writing to the file
+        // it has open over the old server's record; the moi phase starts it again
+        if target == Path::new(state).join("moi.db")
+            && run
+                .host
+                .run(
+                    &Cmd::new("systemctl")
+                        .args(["is-active", "--quiet", "moi.service"])
+                        .timeout(Duration::from_secs(20)),
+                )
+                .is_ok_and(|out| out.status == 0)
+        {
+            run.act(&["systemctl", "stop", "moi.service"]);
         }
         match database_back(run.host.as_ref(), copy, &target) {
             Ok(()) => back.push(target.display().to_string()),

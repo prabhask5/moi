@@ -765,7 +765,8 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
 
 /// A live SQLite database goes off-site as its consistent copy, staged with the original's owner and
 /// mode under `/var/lib/moi/staging/sqlite/<its path>`. The restore puts each copy in its original's
-/// place, where stale write-ahead files would spoil it, and keeps nothing outside the data that came back.
+/// place, where stale write-ahead files would spoil it: the apps' and moi's own `moi.db`, whose state
+/// directory the backup takes without its being among the configured paths.
 #[test]
 fn sqlite_databases_come_back_to_their_place_from_their_consistent_copies() {
     let host = new_machine("restore-sqlite");
@@ -790,23 +791,29 @@ fn sqlite_databases_come_back_to_their_place_from_their_consistent_copies() {
                 0o640,
             )
             .unwrap();
-            h.create_dir_all(Path::new(&format!("{staged}/srv/elsewhere")), 0o700).unwrap();
-            h.write(Path::new(&format!("{staged}/srv/elsewhere/other.db")), b"SQLite format 3\0", 0o600).unwrap();
+            h.create_dir_all(Path::new(&format!("{staged}/var/lib/moi")), 0o700).unwrap();
+            h.write(Path::new(&format!("{staged}/var/lib/moi/moi.db")), b"SQLite format 3\0house", 0o600).unwrap();
         }),
     );
+    // moi's daemon runs already: `moi doctor --fix` on the recovery card starts it
+    host.add_command("systemctl is-active --quiet moi.service", 0, "");
+    host.add_command("systemctl stop moi.service", 0, "");
     let h: &dyn Host = host.as_ref();
     h.create_dir_all(Path::new("/opt/services/kuma/data"), 0o755).unwrap();
     h.write(Path::new("/opt/services/kuma/data/kuma.db-wal"), b"stale", 0o644).unwrap();
     let (warnings, out) = run(&host, &only(&["data"]));
     assert_eq!(warnings, 0, "{out}");
     assert!(
-        out.contains("✓ 1 SQLite database put in place from the consistent copies the backup took\n      /opt/services/kuma/data/kuma.db\n"),
+        out.contains("✓ 2 SQLite databases put in place from the consistent copies the backup took\n      /opt/services/kuma/data/kuma.db\n      /var/lib/moi/moi.db\n"),
         "{out}"
     );
     assert_eq!(h.read(Path::new("/opt/services/kuma/data/kuma.db")).unwrap(), b"SQLite format 3\0monitors");
     assert_eq!(h.metadata(Path::new("/opt/services/kuma/data/kuma.db")).unwrap().mode, 0o640);
     assert!(!h.exists(Path::new("/opt/services/kuma/data/kuma.db-wal")), "a stale write-ahead file stays");
-    // outside the data that came back nothing is written, and the staging goes
-    assert!(!h.exists(Path::new("/srv/elsewhere/other.db")));
+    // moi's own record of what it made, outside the configured paths, comes back too; the staging goes
+    assert_eq!(h.read(Path::new("/var/lib/moi/moi.db")).unwrap(), b"SQLite format 3\0house");
+    // … after the daemon that had the file open was stopped
+    let ran = host.commands_run();
+    assert!(ran.iter().any(|c| c == "systemctl stop moi.service"), "{ran:?}");
     assert!(!h.exists(Path::new(staged)));
 }
