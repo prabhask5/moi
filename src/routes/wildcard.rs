@@ -217,18 +217,9 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Out
     let tunnel_secret = api
         .tunnel_token(account.id, &tunnel_id)
         .map_err(|e| Error::Usage(format!("the tunnel's secret cannot be read: {e}")))?;
-    for line in tunnel::up(host, &cx.loaded.config.cloudflare.metrics, &tunnel_secret).map_err(usage)? {
-        crate::talk::changed(
-            host.as_ref(),
-            Change::new(
-                Place::Server,
-                format!("the tunnel's connector ({})", tunnel::SERVICE),
-                format!("{wildcard} goes through the tunnel {tunnel_name}"),
-            )
-            .after(line)
-            .undo("`moi uninstall` removes it once nothing of moi's uses the tunnel"),
-        );
-    }
+    tunnel::connect(host, &tunnel_secret).map_err(usage)?;
+    // started is not connected: nothing points at the tunnel before it is
+    tunnel::wait_connected(host).map_err(usage)?;
 
     // the domain's two rules, to the proxy: before the record, so that a name leads somewhere the
     // moment it resolves

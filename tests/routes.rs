@@ -1580,3 +1580,119 @@ fn moi_s_own_beszel_hub_gets_a_name_at_home_and_a_card_though_it_publishes_no_po
         "{text}"
     );
 }
+
+// ------------------------------------------------------------------ the connector before the names
+
+/// What the journal shows of a connector that does not connect.
+const JOURNAL: &str = "Dec 11 03:00:01 atlas cloudflared[901]: ERR Failed to serve tunnel connection error=\"connection refused\"\nDec 11 03:00:06 atlas cloudflared[901]: INF Retrying connection in up to 2s";
+
+impl Server {
+    /// The owner's own cloudflared, installed the usual way, on cloudflared's usual metrics port: it
+    /// answers there with connections of its own tunnel.
+    fn another_cloudflared(&self) {
+        self.fixture.add_command(
+            "ss -ltnpH",
+            0,
+            "LISTEN 0      4096       127.0.0.1:20241      0.0.0.0:*    users:((\"cloudflared\",pid=812,fd=7))\n",
+        );
+        self.write("/proc/812/cgroup", "0::/system.slice/cloudflared.service\n", 0o444);
+        cloudflare::serve_metrics(&self.fixture, METRICS, 4);
+    }
+
+    fn unit(&self) -> String {
+        self.read(tunnel::UNIT)
+    }
+
+    /// Nothing for the catch-all at Cloudflare: no record, and no rule for the domain in moi's tunnel.
+    fn nothing_for_the_domain(&self) -> bool {
+        let rules = self.api.tunnel("moi-atlas").map(|t| t.config.to_string()).unwrap_or_default();
+        self.api.records_of(WILDCARD).is_empty() && !rules.contains(DOMAIN)
+    }
+}
+
+#[test]
+fn another_cloudflared_on_the_usual_port_moves_moi_s_connector_to_the_next_free_one() {
+    let s = Server::open("routes-tunnel-port-held");
+    s.public();
+    s.another_cloudflared();
+    cloudflare::serve_metrics(&s.fixture, "127.0.0.1:20242", 2);
+    s.host.changes().take();
+    let (ended, said, open) = s.domain_group(&flags(None, None, true), false, false);
+    assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
+    // the connector reports on the next port, the record stands, and the move is said
+    assert!(s.unit().contains("--metrics 127.0.0.1:20242 run"), "{}", s.unit());
+    assert_eq!(tunnel::metrics(s.host.as_ref()), "127.0.0.1:20242");
+    assert_eq!(s.api.records_of(WILDCARD).len(), 1);
+    let changes = s.host.changes().take();
+    let moved = changes.iter().find(|c| c.what.starts_with("the port moi-tunnel.service reports on")).unwrap();
+    assert_eq!(
+        (moved.why.as_str(), moved.transition()),
+        (
+            "another cloudflared on this server holds the port moi's connector reports on: cloudflared.service, so moi's connector could not start there",
+            "127.0.0.1:20241 → 127.0.0.1:20242: the next free port".to_string()
+        )
+    );
+    // what `moi check ssh` reads is that port: the owner's connector on 20241 is not taken for moi's
+    let config = format!("{}\n[ssh]\nhostname = \"ssh.example.com\"\n", s.read("/etc/moi/moi.toml"));
+    s.write("/etc/moi/moi.toml", &config, 0o644);
+    let settings = cestmoi::ssh::settings_of(s.host.as_ref(), &s.loaded().config).unwrap();
+    assert_eq!(settings.metrics, "127.0.0.1:20242");
+    assert_eq!(
+        cestmoi::ssh::health(&s.host, &settings, false),
+        (true, "SSH tunnel up: 2 edge connections (ssh.example.com)".to_string())
+    );
+    // the overview has nothing to say about it
+    assert!(s.domain_standing(&flags(None, None, true)).missing.is_empty());
+}
+
+#[test]
+fn a_connector_whose_port_another_cloudflared_holds_changes_no_record() {
+    let s = Server::open("routes-tunnel-port-taken-later");
+    s.public();
+    // moi's connector reported on 20241 before the owner's cloudflared took it
+    let unit = tunnel::unit(&tunnel::PROGRAM.path(), METRICS);
+    s.write(tunnel::UNIT, &unit, 0o644);
+    s.another_cloudflared();
+    s.fixture.add_command("journalctl -u moi-tunnel.service -n 15", 0, JOURNAL);
+    // moi moves it, and it does not connect on the new port either: nothing is pointed at it
+    let (ended, said, _) = s.domain_group(&flags(None, None, true), false, false);
+    let why = ended.unwrap_err();
+    assert!(
+        why.contains("another cloudflared on this server holds the port moi's connector reports on: cloudflared.service; moi moved it from port 20241 to 20242"),
+        "{why}\n{said}"
+    );
+    assert!(why.contains("so moi changed no DNS record, tunnel rule or sign-in at Cloudflare"), "{why}");
+    assert!(
+        why.contains("What moi-tunnel.service wrote last (journalctl -u moi-tunnel.service -n 15):\n  Dec 11 03:00:01"),
+        "{why}"
+    );
+    assert!(s.nothing_for_the_domain(), "{:#?}", s.api.changes());
+    // the overview says so, before anything else of the group
+    let missing = s.domain_standing(&flags(None, None, true)).missing;
+    assert!(
+        missing[0].starts_with("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare, so no public name reaches this server: "),
+        "{missing:#?}"
+    );
+}
+
+#[test]
+fn a_connector_that_never_connects_changes_no_record_and_route_add_makes_nothing() {
+    let s = Server::open("routes-tunnel-never-connects");
+    s.public();
+    cloudflare::serve_metrics(&s.fixture, METRICS, 0);
+    s.fixture.add_command("journalctl -u moi-tunnel.service -n 15", 0, JOURNAL);
+    let (ended, said, _) = s.domain_group(&flags(None, None, true), false, false);
+    let why = ended.unwrap_err();
+    assert!(
+        why.starts_with("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare after 60 seconds, so moi changed no DNS record, tunnel rule or sign-in at Cloudflare: your names lead where they did before.\nWhy: it runs, but has no connection to Cloudflare"),
+        "{why}\n{said}"
+    );
+    assert!(why.contains("  Dec 11 03:00:06 atlas cloudflared[901]: INF Retrying connection in up to 2s\n"), "{why}");
+    assert!(s.nothing_for_the_domain(), "{:#?}", s.api.changes());
+    // a public name waits for it too: no sign-in, rule or record for it
+    let (code, out) = s.add();
+    assert!(code != 0 && out.contains("Why: it runs, but has no connection to Cloudflare"), "{code}: {out}");
+    assert!(s.api.records_of(NAME).is_empty());
+    assert!(!s.api.state().apps.iter().any(|a| a["domain"] == NAME));
+    assert!(s.nothing_for_the_domain());
+}

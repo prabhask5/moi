@@ -33,7 +33,7 @@ code=$?
 set -e
 cat /root/ssh-up.txt
 test "$code" = 2
-grep -q 'moi-tunnel.service has no connection to Cloudflare after 60 s' /root/ssh-up.txt
+grep -q 'moi-tunnel.service) is not connected to Cloudflare after 60 seconds' /root/ssh-up.txt
 grep -q '`moi ssh down` removes what was made so far' /root/ssh-up.txt
 secret=$(cat /etc/moi/tunnel-token)
 if grep -q "$secret" /root/ssh-up.txt; then echo "the tunnel's secret was printed" >&2; exit 1; fi

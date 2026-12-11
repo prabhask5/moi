@@ -66,7 +66,7 @@ impl Config {
             clean: Clean::read(root.table(cx, "clean"), cx),
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
-            cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
+            cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx, host),
             routes: Routes::read(root.table(cx, "routes"), cx),
             homepage: Homepage::read(root.table(cx, "homepage"), cx),
             adguard: Adguard::read(root.table(cx, "adguard"), cx),
@@ -1365,11 +1365,12 @@ pub struct Cloudflare {
     /// The zone moi's names are in: `ssh.<domain>` is where `moi ssh up` goes without a name.
     pub domain: Option<String>,
     pub api_token: Option<Secret>,
-    /// Where the tunnel connector's metrics listen.
+    /// Where the tunnel connector's metrics listen, as `cloudflare::tunnel::metrics` reads it from the
+    /// connector's unit when the file is loaded; not a setting. It goes once nothing reads it here.
+    #[deprecated(note = "the port is moi's to choose: read it live with `cloudflare::tunnel::metrics(host)`")]
+    #[serde(skip)]
     pub metrics: String,
 }
-
-pub const TUNNEL_METRICS: &str = "127.0.0.1:20241";
 
 fn host_name(s: &str) -> Result<(), String> {
     let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
@@ -1381,16 +1382,20 @@ fn host_name(s: &str) -> Result<(), String> {
 }
 
 impl Cloudflare {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, host: &dyn Host) -> Self {
+        // the connector's port was a setting once: a file that still names it loads, and is told
+        if t.has("metrics") {
+            cx.warn(
+                &t.span_of("metrics"),
+                &t.key("metrics"),
+                "is not used any more: moi picks a free port for its tunnel connector by itself (this line can go)",
+            );
+        }
+        #[allow(deprecated)]
         let this = Self {
             domain: t.checked(cx, "domain", host_name),
             api_token: t.secret(cx, "api_token", true),
-            metrics: t
-                .checked(cx, "metrics", |s| match s.rsplit_once(':') {
-                    Some((host, port)) if !host.is_empty() && port.parse::<u16>().is_ok() => Ok(()),
-                    _ => Err("must be address:port, like 127.0.0.1:20241".to_string()),
-                })
-                .unwrap_or_else(|| TUNNEL_METRICS.to_string()),
+            metrics: crate::cloudflare::tunnel::metrics(host),
         };
         t.finish(cx);
         this

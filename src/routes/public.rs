@@ -398,9 +398,9 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                     "Cloudflare's Zero Trust (where the sign-in in front of a name lives) cannot be looked at, and nothing was changed: {e}"
                 ));
             }
-            return stop(format!(
-                "{}Then `moi route add` again (or `--who anyone` for a name without a sign-in)",
-                crate::ssh::organisation_steps(server)
+            return stop(crate::ssh::organisation_steps(
+                server,
+                "`sudo moi route add` (or with `--who anyone`, for a name without a sign-in)",
             ));
         }
         let known = match pieces.email.clone() {
@@ -1006,7 +1006,9 @@ fn make(
     let tunnel_id = pieces.tunnel.clone().unwrap_or_default();
     let tunnel_secret =
         api.tunnel_token(account.id, &tunnel_id).map_err(|e| format!("the tunnel's secret cannot be read: {e}"))?;
-    done.extend(tunnel::up(host, &cx.loaded.config.cloudflare.metrics, &tunnel_secret)?);
+    done.extend(tunnel::connect(host, &tunnel_secret)?);
+    // started is not connected: no sign-in, rule or record before it is
+    tunnel::wait_connected(host)?;
 
     // the sign-in and the applications: in force before anything leads to the app
     let wanted = open_apps(entry);
