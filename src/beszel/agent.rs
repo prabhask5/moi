@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::host::{Cmd, Host};
 use crate::pinned::Pinned;
+use crate::talk::{Change, Place, changed};
 
 /// Beszel's release archive of the agent, as published on GitHub with its checksums.
 pub const PROGRAM: Pinned = Pinned {
@@ -202,7 +203,8 @@ pub fn socket_dir(shared: &Path) -> PathBuf {
 }
 
 /// The agent in place and running: the program, the user, the directory of the sockets, the unit
-/// with the hub's `key`. Returns what was done; nothing when all is as it should be.
+/// with the hub's `key`. What it changes is recorded (`crate::talk`) as it happens; the lines it returns
+/// are what is left to say (none today).
 ///
 /// # Errors
 /// What stands in the way, in words for the owner.
@@ -211,14 +213,33 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>,
     if !is_key(key) {
         return Err("what the hub gave as its public key is not one: the agent was not changed".to_string());
     }
-    let mut done = Vec::new();
+    let done = Vec::new();
+    let undo = "`sudo moi init beszel --no-beszel` removes the agent, its service and its user";
     if !PROGRAM.installed(h) {
         PROGRAM.install(host)?;
-        done.push(format!("Beszel's agent {} installed in {}", PROGRAM.version, PROGRAM.dir().display()));
+        changed(
+            h,
+            Change::new(
+                Place::Server,
+                format!("Beszel's agent in {}", PROGRAM.dir().display()),
+                "Beszel's hub reads this server's processor, memory, disks and containers through it",
+            )
+            .after(format!("release {}, downloaded from Beszel's releases on GitHub and checked", PROGRAM.version))
+            .undo(undo),
+        );
     }
     let (uid, gid, made) = ensure_user(h)?;
     if made {
-        done.push(format!("the user {USER} made: the agent runs as it"));
+        changed(
+            h,
+            Change::new(
+                Place::Server,
+                format!("the user {USER}"),
+                "Beszel's agent runs as a user of its own, not as root",
+            )
+            .after("a user without a login or a password, for the agent alone")
+            .undo(undo),
+        );
     }
     let dir = socket_dir(shared);
     if !h.exists(&dir) {
@@ -236,15 +257,47 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>,
         systemctl(h, &["daemon-reload"])?;
         systemctl(h, &["enable", SERVICE])?;
         systemctl(h, &["restart", SERVICE])?;
-        done.push(format!("{SERVICE} {}", if before.is_some() { "changed and restarted" } else { "started" }));
+        let mut change = Change::new(
+            Place::Server,
+            format!("the service {SERVICE} ({UNIT})"),
+            if before.is_some() {
+                "the hub's key, or the drives and groups the agent reads, are not what the service had"
+            } else {
+                "Beszel is on, and its hub asks this server's agent every minute"
+            },
+        )
+        .after(format!(
+            "enabled at boot and running: Beszel's agent, answering the hub at {} and nowhere else",
+            dir.join(SOCKET).display()
+        ))
+        .undo(undo);
+        if before.is_some() {
+            change = change.before("running with other settings");
+        }
+        changed(h, change);
     } else if !running(h) {
         systemctl(h, &["enable", SERVICE])?;
         systemctl(h, &["restart", SERVICE])?;
-        done.push(format!("{SERVICE} started"));
+        changed(
+            h,
+            Change::new(Place::Server, format!("the service {SERVICE}"), "it should run, and did not")
+                .before("stopped")
+                .after("running")
+                .undo(undo),
+        );
     }
     for old in PROGRAM.others(h) {
         PROGRAM.remove(h, &old);
-        done.push(format!("{} removed", old.display()));
+        changed(
+            h,
+            Change::new(
+                Place::Server,
+                old.display().to_string(),
+                format!("the agent runs release {} now", PROGRAM.version),
+            )
+            .before("an older release of Beszel's agent")
+            .undo("none needed: nothing uses it"),
+        );
     }
     Ok(done)
 }

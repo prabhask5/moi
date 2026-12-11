@@ -264,8 +264,10 @@ fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_whi
     let seen = record(&server.host, &url, SERVER_SOCKET);
     assert_eq!(seen["info"]["v"], install::VERSION, "{seen}");
     // a second look changes nothing
+    server.host.changes().take();
     let again = beszel::keep(&server.host, &loaded.config, &db);
     assert!(again.done.is_empty(), "{again:?}");
+    assert!(server.host.changes().take().is_empty());
     assert_eq!(open.hub.systems().unwrap().len(), 2);
 
     // asleep is not down: the VM's agent answers nothing (its container frozen, as a VM that sleeps
@@ -281,13 +283,20 @@ fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_whi
     // awake again: `pending` is how the hub dials again
     docker(&["unpause", "moi-it-beszel-vm"]);
     *vm.lock().unwrap() = "running";
-    let awake = beszel::keep(&server.host, &loaded.config, &db);
-    assert_eq!(awake.done, ["the devbox is awake: its system devbox resumed in the hub"]);
+    server.host.changes().take();
+    beszel::keep(&server.host, &loaded.config, &db);
+    let awake = server.host.changes().take();
+    assert_eq!(awake.len(), 1, "{awake:#?}");
+    assert_eq!(
+        (awake[0].what.as_str(), awake[0].before.as_deref()),
+        ("system devbox", Some("paused while the devbox slept"))
+    );
     wait_status(&open.hub, DEVBOX_SOCKET, "up", Duration::from_secs(120));
 
     // the devbox goes: its system goes from the hub, the server's stays
-    let gone = beszel::without_devbox(&server.host, &loaded.config, &db).unwrap();
-    assert_eq!(gone.len(), 2, "{gone:?}");
+    beszel::without_devbox(&server.host, &loaded.config, &db).unwrap();
+    let gone = server.host.changes().take();
+    assert_eq!(gone.len(), 2, "{gone:#?}");
     let left: Vec<String> = open.hub.systems().unwrap().into_iter().map(|s| s.host).collect();
     assert_eq!(left, [SERVER_SOCKET]);
 }

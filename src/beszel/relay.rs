@@ -10,6 +10,7 @@ use std::path::Path;
 
 use super::agent::{active, systemctl};
 use crate::host::Host;
+use crate::talk::{Change, Place, changed};
 
 pub const SOCKET_UNIT: &str = "moi-metrics-relay.socket";
 pub const SERVICE: &str = "moi-metrics-relay.service";
@@ -68,8 +69,8 @@ pub fn listening(host: &dyn Host) -> bool {
     active(host, SOCKET_UNIT)
 }
 
-/// The relay in place: `socket` listens, and what comes in goes to `address`, the VM's. Returns what
-/// was done; nothing when all is as it should be.
+/// The relay in place: `socket` listens, and what comes in goes to `address`, the VM's. What it changes
+/// is recorded (`crate::talk`) as it happens; the lines it returns are what is left to say (none today).
 ///
 /// # Errors
 /// What stands in the way, in words for the owner.
@@ -80,28 +81,49 @@ pub fn up(host: &dyn Host, socket: &Path, address: &str) -> Result<Vec<String>, 
     if !host.exists(Path::new(PROXY)) {
         return Err(format!("{PROXY} is not on this system: the relay to the devbox's agent cannot run"));
     }
+    let there_before = there(host);
     let wanted = [(SOCKET_FILE, socket_unit(socket)), (SERVICE_FILE, service_unit(address))];
-    let mut changed = false;
+    let mut rewritten = false;
     for (file, text) in &wanted {
         if host.read_to_string(Path::new(file)).ok().as_deref() != Some(text.as_str()) {
             host.write(Path::new(file), text.as_bytes(), 0o644).map_err(|e| format!("cannot write {file}: {e}"))?;
-            changed = true;
+            rewritten = true;
         }
     }
-    let mut done = Vec::new();
-    if changed {
+    let undo = "none needed: moi removes it when the devbox goes; `sudo moi init beszel --no-beszel` removes it too";
+    if rewritten {
         systemctl(host, &["daemon-reload"])?;
         systemctl(host, &["enable", SOCKET_UNIT])?;
         // the service too: one that runs holds the address it was started with
         let _ = systemctl(host, &["stop", SERVICE]);
         systemctl(host, &["restart", SOCKET_UNIT])?;
-        done.push(format!("{SOCKET_UNIT} listens for the hub and passes it on to {address}"));
+        let was = there_before.then_some("listening, with another address or socket");
+        let mut change = Change::new(
+            Place::Server,
+            format!("the relay {SOCKET_UNIT} ({SOCKET_FILE}, {SERVICE_FILE})"),
+            "there is a devbox, and Beszel's hub reaches the agent in it only through this relay",
+        )
+        .after(format!(
+            "listening at {} and passing the hub's questions on to the devbox's agent at {address}; no port is opened",
+            socket.display()
+        ))
+        .undo(undo);
+        if let Some(was) = was {
+            change = change.before(was);
+        }
+        changed(host, change);
     } else if !listening(host) {
         systemctl(host, &["enable", SOCKET_UNIT])?;
         systemctl(host, &["restart", SOCKET_UNIT])?;
-        done.push(format!("{SOCKET_UNIT} started"));
+        changed(
+            host,
+            Change::new(Place::Server, format!("the relay {SOCKET_UNIT}"), "it should listen for the hub, and did not")
+                .before("stopped")
+                .after("listening")
+                .undo(undo),
+        );
     }
-    Ok(done)
+    Ok(Vec::new())
 }
 
 /// The relay gone: both units and the socket.

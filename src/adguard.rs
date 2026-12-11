@@ -8,7 +8,9 @@
 
 mod dns;
 
-pub use dns::{Answer, ask_at};
+/// The old name of [`query_at`], for the callers that still use it: a query to a DNS server, not a
+/// question to the owner.
+pub use dns::{Answer, query_at};
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr};
@@ -866,7 +868,7 @@ impl Client {
     /// [`Error::DnsNotAnswering`]: the web page answers and the DNS server does not.
     pub fn ask(&self, name: &str) -> Result<Answer> {
         let (server, port) = &self.dns;
-        ask_at(self.host.as_ref(), server, *port, name, Duration::from_secs(5))
+        query_at(self.host.as_ref(), server, *port, name, Duration::from_secs(5))
             .map_err(|e| Error::DnsNotAnswering { server: format!("{server}:{port}"), reason: e.to_string() })
     }
 

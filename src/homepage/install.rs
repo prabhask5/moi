@@ -57,7 +57,8 @@ pub fn names(book: &crate::routes::Book) -> Vec<String> {
 /// Keep the one line of moi's compose file that moi goes on keeping: `HOMEPAGE_ALLOWED_HOSTS`, the
 /// names moi gives this Homepage, and nothing else. Homepage refuses a request under any other name
 /// (its guard against DNS rebinding), so the line follows the names: changed, the file is written
-/// and Homepage made again with it. Returns what changed, in words, or `None` when nothing did.
+/// and Homepage made again with it. The change is recorded (`crate::talk`), so there is nothing
+/// left to say: always `Ok(None)` (the return stays for the callers that print what is left).
 ///
 /// A Homepage moi did not install keeps its own setting: nothing is read or written there. A
 /// compose file of moi's whose owner took the line out is left as it is.
@@ -72,7 +73,7 @@ pub fn allow(host: &dyn Host, names: &[String]) -> Result<Option<String>, String
     let path = compose_file();
     let text = host.read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let value = super::first::quoted(&names.join(","));
-    let mut changed = false;
+    let mut was = None;
     let lines: Vec<String> = text
         .split_inclusive('\n')
         .map(|line| {
@@ -83,20 +84,30 @@ pub fn allow(host: &dyn Host, names: &[String]) -> Result<Option<String>, String
             let indent = &line[..line.len() - body.len()];
             let end = if line.ends_with('\n') { "\n" } else { "" };
             let new = format!("{indent}{ALLOWED} {value}{end}");
-            changed |= new != line;
+            if new != line {
+                was = Some(body[ALLOWED.len()..].trim().trim_matches('"').to_string());
+            }
             new
         })
         .collect();
-    if !changed {
-        return Ok(None);
-    }
+    let Some(was) = was else { return Ok(None) };
     host.write(&path, lines.concat().as_bytes(), 0o644).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     compose(host, &["up", "-d", CONTAINER])?;
-    Ok(Some(if names.is_empty() {
-        "Homepage answers to no name now, only to localhost: it has no name moi gave it".to_string()
-    } else {
-        format!("Homepage answers to {} now, and to no other name", names.join(", "))
-    }))
+    let words = |list: &str| {
+        if list.is_empty() { "no name but localhost".to_string() } else { list.replace(',', ", ") }
+    };
+    crate::talk::changed(
+        host,
+        crate::talk::Change::new(
+            crate::talk::Place::Homepage,
+            format!("the names Homepage answers to (HOMEPAGE_ALLOWED_HOSTS in {})", path.display()),
+            "Homepage refuses to open under a name it was not given, and its names changed",
+        )
+        .before(words(&was))
+        .after(format!("{}; Homepage started again with them", words(&names.join(","))))
+        .undo("none needed: the line follows Homepage's names (`moi route list`), and moi keeps it so"),
+    );
+    Ok(None)
 }
 
 /// Where the container answers, on the shared network.
@@ -122,7 +133,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, from: &First) -> Result<()
     if !installed(host.as_ref()) {
         if !host.read_dir(dir).unwrap_or_default().is_empty() {
             return Err(format!(
-                "{DIR} is there and holds something moi did not write: moi installs nothing over it. Start the Homepage that belongs to it, or move the directory away, and run `moi init` again"
+                "{DIR} is there and holds files moi did not write, so moi installs nothing over them. Start the Homepage they belong to, or move the directory away; then `sudo moi init homepage`"
             ));
         }
         for (path, text) in first(from) {
@@ -150,7 +161,9 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, from: &First) -> Result<()
         }
         host.sleep(Duration::from_secs(3));
     }
-    Err(format!("Homepage was started and does not answer yet ({last}): `moi init` goes on from here once it does"))
+    Err(format!(
+        "Homepage was started and does not answer yet ({last}): `sudo moi init homepage` goes on from here once it does"
+    ))
 }
 
 /// Take moi's own Homepage away: its containers, and its directory into `keep`, because the

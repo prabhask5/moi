@@ -21,6 +21,7 @@ use crate::config::Config;
 use crate::docker::Docker;
 use crate::host::{self, Host};
 use crate::state::db::Db;
+use crate::talk::{Change, Place, changed};
 use hub::{Hub, Trouble};
 
 /// How often the daemon looks: the hub asks its agents once a minute, so a devbox that fell asleep
@@ -80,7 +81,8 @@ pub fn standing(db: &Db) -> Option<Standing> {
     serde_json::from_str(&db.setting(STANDING)?).ok()
 }
 
-/// A look, and what it did.
+/// A look, and what it did. What it changed is recorded (`crate::talk`) as it happens, by whichever
+/// command or job looked; `done` is what is left to say besides.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Kept {
     pub standing: Standing,
@@ -223,7 +225,10 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
         db.set_setting(KEY, &key);
         if before.is_some() {
             kept.new_key = true;
-            kept.done.push("the hub has another key than before: the server's agent gets it".to_string());
+            kept.done.push(
+                "Beszel's hub has another key than before (its key file was made again): the agent on this server gets the new one now"
+                    .to_string(),
+            );
         }
     }
     let Some(shared) = open.found.sockets.clone() else {
@@ -251,7 +256,7 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
     let (server, vm) = (seen_by_hub(agent::SOCKET), seen_by_hub(relay::SOCKET));
     if blocked.is_none() && !systems.iter().any(|system| system.host == server) {
         match open.hub.add(&config.server.name, &server) {
-            Ok(_) => kept.done.push(format!("the system {} added to the hub", config.server.name)),
+            Ok(_) => changed(h, system_added(&config.server.name, &server, "Beszel is on, and shows this server")),
             Err(why) => kept.standing.hub = Some(why),
         }
     }
@@ -283,7 +288,10 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
             match theirs {
                 Some(system) => sleep_or_wake(host, config, db, &open.hub, system, kept),
                 None if fits && blocked.is_none() => match open.hub.add(&name, &vm) {
-                    Ok(_) => kept.done.push(format!("the system {name} added to the hub")),
+                    Ok(_) => changed(
+                        h,
+                        system_added(&name, &vm, "there is a devbox, and Beszel shows it beside this server"),
+                    ),
                     Err(why) => kept.standing.hub = Some(why),
                 },
                 None => {}
@@ -293,15 +301,17 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
         None if !h.exists(Path::new(crate::devbox::CONFIG)) => {
             if relay::there(h) {
                 match relay::down(h) {
-                    Ok(()) => kept.done.push("the relay to the devbox's agent removed: there is no devbox".to_string()),
+                    Ok(()) => changed(h, relay_removed("there is no devbox on this server any more")),
                     Err(why) => kept.standing.relay = Some(why),
                 }
             }
             if let Some(system) = theirs {
                 match open.hub.remove(&system.id) {
-                    Ok(()) => {
-                        kept.done.push(format!("the system {} removed from the hub: there is no devbox", system.name))
-                    }
+                    Ok(()) => changed(
+                        h,
+                        system_removed(&system.name, "there is no devbox on this server any more")
+                            .undo("none needed: `moi devbox up` adds it again when there is a devbox"),
+                    ),
                     Err(why) => kept.standing.hub = Some(why),
                 }
                 db.unset_setting(PAUSED);
@@ -332,7 +342,17 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
                     Ok(()) => {
                         db.set_setting(PAUSED, &system.id);
                         kept.standing.asleep = true;
-                        kept.done.push(format!("the devbox sleeps: its system {} paused in the hub", system.name));
+                        changed(
+                            host.as_ref(),
+                            Change::new(
+                                Place::Beszel,
+                                format!("system {}", system.name),
+                                "the devbox sleeps, and the hub would call it down while it does",
+                            )
+                            .before(format!("{}: the hub asks it every minute", system.status))
+                            .after("paused: the hub does not ask it")
+                            .undo("none needed: moi resumes it when the devbox wakes"),
+                        );
                     }
                     Err(why) => kept.standing.hub = Some(why),
                 }
@@ -343,7 +363,17 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
                 match hub.set_status(&system.id, "pending") {
                     Ok(()) => {
                         db.unset_setting(PAUSED);
-                        kept.done.push(format!("the devbox is awake: its system {} resumed in the hub", system.name));
+                        changed(
+                            host.as_ref(),
+                            Change::new(
+                                Place::Beszel,
+                                format!("system {}", system.name),
+                                "the devbox is awake again, and moi was the one who paused it",
+                            )
+                            .before("paused while the devbox slept")
+                            .after("pending: the hub asks it again from its next round")
+                            .undo("none needed: moi pauses it again when the devbox sleeps"),
+                        );
                     }
                     Err(why) => kept.standing.hub = Some(why),
                 }
@@ -376,15 +406,17 @@ pub fn with_devbox(host: &Arc<dyn Host>, config: &Config) -> Option<String> {
     }
 }
 
-/// The devbox is gone: its relay and its system go, the system with its history. Returns what was done.
+/// The devbox is gone: its relay and its system go, the system with its history. What it changes is
+/// recorded (`crate::talk`); the lines it returns are what is left to say (none today).
 ///
 /// # Errors
 /// What could not be removed.
 pub fn without_devbox(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<Vec<String>, String> {
-    let mut done = Vec::new();
+    let done = Vec::new();
+    let why = "the devbox is taken down (`moi devbox down`)";
     if relay::there(host.as_ref()) {
         relay::down(host.as_ref())?;
-        done.push("the relay to the devbox's agent removed".to_string());
+        changed(host.as_ref(), relay_removed(why));
     }
     if !config.beszel.enabled {
         return Ok(done);
@@ -394,39 +426,72 @@ pub fn without_devbox(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<
     })?;
     for system in open.hub.systems()?.into_iter().filter(|system| system.host == seen_by_hub(relay::SOCKET)) {
         open.hub.remove(&system.id)?;
-        done.push(format!("the system {} removed from Beszel, with its history", system.name));
+        changed(
+            host.as_ref(),
+            system_removed(&system.name, why)
+                .undo("none needed: `moi devbox up` adds it again; the history before is gone"),
+        );
     }
     db.unset_setting(PAUSED);
     Ok(done)
 }
 
 /// Beszel turned off: the agent and the relay go; with `systems`, moi's systems go from the hub too,
-/// with their history. The hub itself is [`install::remove`]'s. Returns what was done.
+/// with their history. The hub itself is [`install::remove`]'s. What it changes is recorded
+/// (`crate::talk`); the lines it returns are what is left to say (none today).
 ///
 /// # Errors
 /// What could not be removed; what came before it is gone.
 pub fn off(host: &Arc<dyn Host>, config: &Config, db: &Db, systems: bool) -> Result<Vec<String>, String> {
     let h = host.as_ref();
-    let mut done = Vec::new();
+    let done = Vec::new();
+    let why = "Beszel is turned off";
     let shared = place(host, config).ok().and_then(|found| found.sockets);
     if systems {
         let open = open(host, config).map_err(|why| format!("the hub could not be asked ({why})"))?;
         let mine = [seen_by_hub(agent::SOCKET), seen_by_hub(relay::SOCKET)];
         for system in open.hub.systems()?.into_iter().filter(|system| mine.contains(&system.host)) {
             open.hub.remove(&system.id)?;
-            done.push(format!("the system {} removed from the hub, with its history", system.name));
+            changed(h, system_removed(&system.name, "Beszel is turned off, and you said its systems go too"));
         }
     }
     if relay::there(h) {
         relay::down(h)?;
-        done.push("the relay to the devbox's agent removed".to_string());
+        changed(h, relay_removed(why));
     }
     if agent::there(h) {
         agent::down(h, shared.as_deref())?;
-        done.push(format!("{} removed, with its program and its user", agent::SERVICE));
+        changed(
+            h,
+            Change::new(Place::Server, format!("the service {} ({})", agent::SERVICE, agent::UNIT), why)
+                .before(format!("Beszel's agent running as the user {}", agent::USER))
+                .after("gone, with its program and its user")
+                .undo("`sudo moi init beszel` installs it again"),
+        );
     }
     for key in [STANDING, PAUSED, KEY] {
         db.unset_setting(key);
     }
     Ok(done)
+}
+
+/// A system moi added to the hub, as a change.
+fn system_added(name: &str, socket: &str, why: &str) -> Change {
+    Change::new(Place::Beszel, format!("system {name}"), why)
+        .after(format!("in the hub, asked every minute through {socket}"))
+        .undo("`sudo moi init beszel --no-beszel --beszel-remove systems` removes it, with its history")
+}
+
+/// A system moi took out of the hub, as a change: its history goes with it.
+fn system_removed(name: &str, why: &str) -> Change {
+    Change::new(Place::Beszel, format!("system {name}"), why)
+        .before("in the hub, with everything it recorded")
+        .undo("`sudo moi init beszel` adds it again; what it recorded before is gone")
+}
+
+/// The relay to the devbox's agent, removed, as a change.
+fn relay_removed(why: &str) -> Change {
+    Change::new(Place::Server, format!("the relay {}", relay::SOCKET_UNIT), why)
+        .before("listening for the hub, and passing it on to the devbox's agent")
+        .undo("none needed: `moi devbox up` makes it again")
 }

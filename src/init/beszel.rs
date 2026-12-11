@@ -11,6 +11,7 @@ use crate::beszel::hub::{self, Hub, Trouble};
 use crate::beszel::{self, install};
 use crate::docker::Docker;
 use crate::error::Error;
+use crate::talk::{Change, Place, Question, Steps};
 
 /// The answers to this group's questions, given on the command line.
 #[derive(Debug, Clone, Default, clap::Args)]
@@ -45,8 +46,14 @@ const BESZEL: &str = "init.beszel";
 const OUTSIDE: &str = "init.beszel_outside";
 const DECLINED: &str = "declined";
 
-const QUESTION: &str =
-    "Would you like Beszel, which shows this server's processor, memory, disks and containers over time?";
+/// Why something was done, for the record of the change: the flag, `--yes`, or the answer.
+fn because(s: &Session<'_>, flag: Option<&str>) -> String {
+    match flag {
+        Some(flag) => format!("you said so on the command line ({flag})"),
+        None if s.flags.yes => "`--yes` takes what moi proposes".to_string(),
+        None => "you said so in `moi init`".to_string(),
+    }
+}
 
 fn decided(s: &Session<'_>, key: &str) -> Option<String> {
     s.state().ok().and_then(|(_, _, db)| db.setting(key))
@@ -77,7 +84,10 @@ pub fn look(s: &Session<'_>) -> Standing {
         if db.setting(BESZEL).as_deref() == Some(DECLINED) {
             standing.set.push("no Beszel, as you chose".to_string());
         } else if s.found.docker {
-            standing.missing.push("whether Beszel shows this server over time".to_string());
+            standing.missing.push(
+                "whether you want Beszel, graphs of this server's processor, memory, disks and containers over time"
+                    .to_string(),
+            );
         }
         return standing;
     }
@@ -88,7 +98,7 @@ pub fn look(s: &Session<'_>) -> Standing {
         }
         _ => {
             standing.set.push(format!("Beszel's hub in the container {container}"));
-            standing.missing.push("no login in Beszel's hub: moi cannot add this server to it".to_string());
+            standing.missing.push("no login to Beszel's hub: moi cannot add this server to it".to_string());
         }
     }
     if let Some(last) = beszel::standing(&db) {
@@ -113,7 +123,22 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     let flags = s.flags.beszel_flags.clone();
     if on {
         let off = flags.no_beszel
-            || (s.change && typing(s) && !flags.beszel && s.yes_no("Beszel is on. Keep it?", true) == Some(false));
+            || (s.change
+                && typing(s)
+                && !flags.beszel
+                && {
+                    let loaded = s.loaded()?;
+                    let container = loaded.config.beszel.container.clone().unwrap_or_default();
+                    let question = Question::yes_no("Beszel", "Turn it off?", "Beszel stays as it is.")
+                .now(format!(
+                    "Beszel's hub runs in the container {container} and shows this server{}; moi runs its agent here, as the service {}.",
+                    if crate::devbox::host_config(s.host.as_ref(), &loaded.config).is_some() { " and the devbox" } else { "" },
+                    beszel::agent::SERVICE
+                ))
+                .yes("moi removes the agent on this server and the relay to the devbox, then asks whether this server and the devbox leave the hub, and whether the hub goes too where moi installed it.")
+                .undo("`sudo moi init beszel` sets it up again; the history of a system taken out of the hub is gone.");
+                    s.confirm(&question, false) == Some(true)
+                });
         if off {
             return turn_off(s);
         }
@@ -144,22 +169,50 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
     let network = loaded.config.network.shared.clone();
     let hubs = install::existing(&docker, network.as_deref());
     let usable = hubs.iter().find(|hub| hub.sockets.is_some()).or(hubs.first()).cloned();
-    let how = match &usable {
-        Some(hub) if hub.sockets.is_some() => format!(
-            "A hub runs here (the container {}): moi uses it where it is, adds this server to it, and runs Beszel's agent on this server.",
-            hub.container
+    let agent = format!(
+        "installs Beszel's agent {} on this server as the service {} (a program of Beszel's, under a user of its own, reached by the hub through a shared folder, with no port open)",
+        install::VERSION,
+        beszel::agent::SERVICE
+    );
+    let devbox = if crate::devbox::host_config(s.host.as_ref(), &loaded.config).is_some() {
+        ", and the devbox beside it (its agent comes with `moi devbox up`)"
+    } else {
+        ""
+    };
+    let (now, yes) = match &usable {
+        Some(hub) if hub.sockets.is_some() => (
+            format!("Beszel's hub runs here, in the container {}; this server is not in it.", hub.container),
+            format!(
+                "moi uses that hub where it is: it {agent}, signs in to the hub (asking for your login) and adds this server to it{devbox}. Nothing else of the hub changes."
+            ),
         ),
-        Some(hub) => {
-            format!("A hub runs here (the container {}); moi says next what it takes to use it.", hub.container)
-        }
-        None => format!(
-            "moi installs its hub ({}:{}, in {}) and runs Beszel's agent on this server.",
-            install::IMAGE,
-            install::VERSION,
-            install::DIR
+        Some(hub) => (
+            format!(
+                "Beszel's hub runs here, in the container {}, and shares no folder with this server, which is how it reaches an agent that has no port.",
+                hub.container
+            ),
+            "moi says next what using that hub takes, and offers a hub of its own instead.".to_string(),
+        ),
+        None => (
+            "no Beszel runs on this server.".to_string(),
+            format!(
+                "moi installs Beszel's hub {}:{} in {} (a Docker Compose project{}), makes its first user (your email address, a password moi makes), {agent}, and adds this server to the hub{devbox}.",
+                install::IMAGE,
+                install::VERSION,
+                install::DIR,
+                network.as_deref().map(|n| format!(" on the network {n}")).unwrap_or_default()
+            ),
         ),
     };
-    let wanted = if flags.beszel { Some(true) } else { s.yes_no(&format!("{QUESTION}\n{how}\nSet it up?"), false) };
+    let question = Question::yes_no(
+        "Beszel, graphs of this server over time",
+        "Set it up?",
+        "nothing is installed or changed. `sudo moi init beszel` asks again.",
+    )
+    .now(format!("{now} Beszel shows a server's processor, memory, disks, network and containers over time, in its own page."))
+    .yes(yes)
+    .undo("`sudo moi init beszel --no-beszel` removes the agent and the relay, and asks whether the systems and the hub go.");
+    let wanted = if flags.beszel { Some(true) } else { s.confirm(&question, false) };
     match wanted {
         Some(true) => {}
         Some(false) => {
@@ -167,17 +220,20 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
             return Ok(false);
         }
         None => {
-            s.leave_open("whether Beszel shows this server over time: `moi init beszel` at a terminal asks");
+            s.leave_open("whether you want Beszel, graphs of this server over time: `sudo moi init beszel` at a terminal asks (or `--beszel`)");
             return Ok(false);
         }
     }
     let container = match usable {
         Some(hub) if hub.sockets.is_some() => {
             if !hub.running {
-                s.say(&format!("The hub in the container {} does not run: moi installs no second one.", hub.container));
+                s.tell(&format!(
+                    "The hub in the container {} does not run, so moi installs no second one. Start it (`docker start {}`), then `sudo moi init beszel`.",
+                    hub.container, hub.container
+                ));
                 s.leave_open(format!(
-                    "Beszel's hub in the container {} does not run: start it, then `moi init beszel`",
-                    hub.container
+                    "Beszel's hub in the container {} does not run: `docker start {}`, then `sudo moi init beszel`",
+                    hub.container, hub.container
                 ));
                 return Ok(false);
             }
@@ -185,37 +241,69 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
             hub.container
         }
         Some(hub) => {
-            s.say(&format!(
-                "The hub in the container {} shares no folder with this server (a volume at {}, as in Beszel's own example), and through such a folder is how it reaches an agent that has no port. To give it one, moi would have to edit its compose file, which moi never does.",
-                hub.container,
-                install::SOCKETS
-            ));
             let own = if flags.beszel_own_hub {
                 Some(true)
             } else {
-                s.yes_no("Install a hub of moi's own beside it instead?", false)
+                let question = Question::yes_no(
+                    format!("A hub of moi's own beside the one in the container {}", hub.container),
+                    "Install one?",
+                    format!(
+                        "nothing is installed. To use the hub in {} instead, give it the volume `./beszel_socket:{}` in its compose file, start it again, then `sudo moi init beszel`.",
+                        hub.container,
+                        install::SOCKETS
+                    ),
+                )
+                .now(format!(
+                    "the hub in the container {} shares no folder with this server (a volume at {}, as in Beszel's own example), and through such a folder is how it reaches an agent that has no port. moi does not edit a compose file of yours to give it one.",
+                    hub.container,
+                    install::SOCKETS
+                ))
+                .yes(format!(
+                    "moi installs its own hub {}:{} in {}, with its own first user, and puts this server into it. The hub in {} keeps running with what it recorded, unless you say next that it goes.",
+                    install::IMAGE,
+                    install::VERSION,
+                    install::DIR,
+                    hub.container
+                ))
+                .undo("`sudo moi init beszel --no-beszel --beszel-remove all` removes moi's hub again.");
+                s.confirm(&question, false)
             };
             if own != Some(true) {
                 s.leave_open(format!(
-                    "Beszel: give the hub in the container {} the volume `./beszel_socket:{}` and start it again, or take a hub of moi's own (`--beszel-own-hub`); then `moi init beszel`",
+                    "Beszel: give the hub in the container {} the volume `./beszel_socket:{}` in its compose file and start it again, then `sudo moi init beszel`; or a hub of moi's own: `sudo moi init beszel --beszel-own-hub`",
                     hub.container,
                     install::SOCKETS
                 ));
                 return Ok(false);
             }
             // moi did not make the old one: only its owner, at a terminal, says that it goes
-            let question = format!(
-                "Remove the old hub's container {}? Its data directory stays where it is; what it recorded is not moved into the new hub.",
+            let question = Question::yes_no(
+                format!("The old hub's container {}", hub.container),
+                "Remove it?",
+                "it stays as it is, beside moi's own: two hubs, each with its own systems.",
+            )
+            .now(format!("Beszel's hub runs in the container {}; moi did not make it.", hub.container))
+            .yes(format!(
+                "moi stops and removes the container {}. Its data directory stays where it is; what it recorded is not moved into the new hub.",
                 hub.container
-            );
-            if s.removal(&question, false) == Some(true) {
+            ))
+            .undo("start it again from its compose file: `docker compose up -d` in its directory.");
+            if s.remove(&question, false) == Some(true) {
                 let gone = docker.stop(&hub.container).and_then(|()| docker.remove_container(&hub.container));
                 match gone {
-                    Ok(()) => s.say(&format!("removed the container {}", hub.container)),
-                    Err(e) => s.say(&format!("the container {} could not be removed ({e}): it stays", hub.container)),
+                    Ok(()) => s.changed(
+                        Change::new(
+                            Place::Server,
+                            format!("the container {}", hub.container),
+                            "you said the old hub goes",
+                        )
+                        .before("Beszel's hub, not moi's")
+                        .undo("`docker compose up -d` in the directory of its compose file; its data is where it was"),
+                    ),
+                    Err(e) => s.tell(&format!("The container {} could not be removed ({e}): it stays.", hub.container)),
                 }
             } else {
-                s.say(&format!("The hub in the container {} stays as it is.", hub.container));
+                s.tell(&format!("The hub in the container {} stays as it is.", hub.container));
             }
             match installed(s, &docker, network.as_deref())? {
                 Some(container) => container,
@@ -229,6 +317,15 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
     };
     s.set("beszel", "container", &quoted(&container))?;
     s.set("beszel", "enabled", "true")?;
+    let why = because(s, flags.beszel.then_some("--beszel"));
+    s.changed(
+        Change::new(Place::Server, format!("beszel.enabled in {}", s.paths.config.display()), why)
+            .before("off")
+            .after(format!(
+                "on: moi keeps Beszel's agent, the relay and the systems, with the hub in the container {container}"
+            ))
+            .undo("`sudo moi init beszel --no-beszel`"),
+    );
     Ok(true)
 }
 
@@ -236,7 +333,7 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
 fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Result<Option<String>, Error> {
     let Some(network) = network else {
         s.leave_open(
-            "Beszel's hub is installed on the shared network, which `moi init` asks for first: then `moi init beszel`",
+            "no Beszel yet: moi installs its hub on the Docker network your proxy and apps share, and none is chosen. `sudo moi init network` chooses one, then `sudo moi init beszel`",
         );
         return Ok(None);
     };
@@ -248,12 +345,23 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
     let done = install::install(s.host, docker, network, container);
     task.end(done.is_ok(), done.as_ref().err().map(String::as_str).unwrap_or_default());
     if let Err(why) = done {
-        s.say(&why);
-        s.leave_open(format!("Beszel: {why}"));
+        s.tell(&why);
+        s.leave_open(format!("no Beszel yet: {why}. `sudo moi init beszel` tries again"));
         return Ok(None);
     }
     decide(s, BESZEL, "installed");
-    s.say(&format!("installed Beszel's hub {} in {}", install::VERSION, install::DIR));
+    let why = because(s, s.flags.beszel_flags.beszel.then_some("--beszel"));
+    s.changed(
+        Change::new(Place::Server, format!("Beszel's hub in {}", install::DIR), why)
+            .after(format!(
+                "the container {container} runs {}:{} on the network {network}, from {}/compose.yaml; what it records is in {}",
+                install::IMAGE,
+                install::VERSION,
+                install::DIR,
+                install::DIR
+            ))
+            .undo("`sudo moi init beszel --no-beszel --beszel-remove all` removes it, with what it recorded"),
+    );
     // the hub's key and what it recorded are this server's now
     let loaded = s.loaded()?;
     let backup = &loaded.config.backup;
@@ -262,16 +370,24 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
         super::edit::apply(host.as_ref(), s.paths, |text| {
             super::edit::append(text, "backup", "paths", &quoted(install::DIR))
         })?;
-        s.say(&format!("{} is backed up with the rest every night", install::DIR));
+        s.changed(
+            Change::new(
+                Place::Server,
+                format!("backup.paths in {}", s.paths.config.display()),
+                "the hub's key and what it recorded are part of this server, and a rebuild needs them",
+            )
+            .after(format!("{} is backed up with the rest every night", install::DIR))
+            .undo(format!("take {} out of backup.paths in {}", install::DIR, s.paths.config.display())),
+        );
     }
     Ok(Some(container.to_string()))
 }
 
 /// An email address, from the flag or asked for; it has no default.
-fn email(s: &mut Session<'_>, prompt: &str) -> Option<String> {
+fn email(s: &mut Session<'_>, question: &Question) -> Option<String> {
     let given = match s.flags.beszel_flags.beszel_email.clone() {
         Some(given) => Some(given),
-        None => match s.ask(prompt) {
+        None => match s.answer(question) {
             Reply::Said(answer) => Some(answer),
             Reply::Default | Reply::Nobody => None,
         },
@@ -279,10 +395,48 @@ fn email(s: &mut Session<'_>, prompt: &str) -> Option<String> {
     given.map(|address| address.trim().to_string()).filter(|address| address.contains('@') && !address.contains(' '))
 }
 
-fn keep_login(s: &mut Session<'_>, email: &str, password: &str) -> Result<(), Error> {
+fn keep_login(s: &mut Session<'_>, email: &str, password: &str, why: &str) -> Result<(), Error> {
     crate::secret::set(s.host.as_ref(), s.paths, beszel::SECRET, password)?;
     s.set("beszel", "email", &quoted(email))?;
-    s.set("beszel", "password", &quoted(&format!("secret:{}", beszel::SECRET)))
+    s.set("beszel", "password", &quoted(&format!("secret:{}", beszel::SECRET)))?;
+    s.changed(
+        Change::new(
+            Place::Server,
+            format!(
+                "moi's login to Beszel's hub (beszel.email in {}, {} in {})",
+                s.paths.config.display(),
+                beszel::SECRET,
+                s.paths.secrets.display()
+            ),
+            why,
+        )
+        .after(format!("{email}, and its password, which only root can read"))
+        .undo(format!(
+            "`sudo moi init beszel` asks for another; `sudo moi secret unset {}` forgets the password",
+            beszel::SECRET
+        )),
+    );
+    Ok(())
+}
+
+/// What the owner does when the login to the hub is not at hand: a superuser of the hub's database,
+/// made from this server, sets a new password (Beszel's documentation, User accounts).
+fn login_steps(container: &str, ending: &str) -> Steps {
+    Steps::new(
+        "If you do not have your login to Beszel's hub at hand",
+        "moi signs in with what you type, at once, and keeps it only if the hub takes it",
+        "the hub says why it refused; nothing is kept, and `sudo moi init beszel` asks again",
+    )
+    .why("moi signs in to the hub by itself each time it adds or pauses a system, with the login you sign in to its page with")
+    .step(format!(
+        "On this server, make yourself a superuser of the hub's database: `docker exec {container} /beszel superuser upsert you@example.com <a new password>` (your address, and a password of your choice)."
+    ))
+    .at("Open the hub's admin page, its address followed by /_/, and sign in as that superuser:", format!("http://{container}.{ending}/_/"))
+    .careful(
+        "Open the collection users, open your own user, set a new password, and save.",
+        "the superuser and your login to Beszel's page are separate: change the password of your user in users, not the superuser's",
+    )
+    .step("Come back here and type your email address and that new password.")
 }
 
 /// Step two: a login. A new hub gets its first user here, through the call its own first page makes,
@@ -293,26 +447,40 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     let url = match beszel::place(s.host, config) {
         Ok(found) => found.url.unwrap_or_default(),
         Err(why) => {
-            s.leave_open(format!("Beszel's hub: {why}: `moi init beszel` once it runs"));
+            s.leave_open(format!("Beszel's hub: {why}: `sudo moi init beszel` once it runs"));
             return Ok(false);
         }
     };
+    let container = config.beszel.container.clone().unwrap_or_default();
+    let ending = crate::routes::ending(config).to_string();
     match hub::first_run(s.host, &url) {
         Ok(true) => {
-            let prompt = "Beszel's hub is new and needs its first user. moi makes the password. Your email address, which is the login: ";
-            let Some(address) = email(s, prompt) else {
-                s.leave_open("Beszel's hub has no user yet: `sudo moi init beszel` on this server, at a terminal, asks for your email address and makes it (a script gives it with --beszel-email)");
+            let question = Question::text("The first user of Beszel's new hub", "Your email address:", "the hub has no user yet, and moi cannot add this server to it. `sudo moi init beszel` asks again.")
+                .now(format!("the hub in the container {container} is new and has no user: until it has one, anybody at home who opens its page could make one."))
+                .yes(format!("your email address becomes the hub's first user, its admin, and your login to its page (at home: http://{container}.{ending}). moi makes the password and shows it once."))
+                .undo("change the address or the password on the hub's admin page, its address followed by /_/.");
+            let Some(address) = email(s, &question) else {
+                s.leave_open("Beszel's hub has no user yet, so anybody at home who opens its page could make one: `sudo moi init beszel` at a terminal asks for your email address (or `--beszel-email`)");
                 return Ok(false);
             };
             let password = crate::monitors::alerts::password(s.host.as_ref()).map_err(Error::Usage)?;
             if let Err(why) = hub::create_user(s.host, &url, &address, &password) {
-                s.say(&format!("Beszel's hub did not make the user ({why})."));
-                s.leave_open("Beszel's hub has no user yet: `moi init beszel`");
+                s.tell(&format!("Beszel's hub did not make the user ({why})."));
+                s.leave_open("Beszel's hub has no user yet: `sudo moi init beszel` tries again");
                 return Ok(false);
             }
-            keep_login(s, &address, &password)?;
-            s.say(&format!(
-                "Beszel's login is {address}. Its password, shown this once (it is kept in {} as {}):\n  {password}",
+            s.changed(
+                Change::new(
+                    Place::Beszel,
+                    format!("the hub's first user {address}"),
+                    "the hub was new and had no user",
+                )
+                .after("its admin, with a password moi made")
+                .undo("change the address or the password on the hub's admin page, its address followed by /_/"),
+            );
+            keep_login(s, &address, &password, "moi made this user when it set the hub up")?;
+            s.tell(&format!(
+                "Sign in to Beszel (at home: http://{container}.{ending}) as {address} with this password, shown this once (moi keeps it in {} as {}):\n  {password}",
                 s.paths.secrets.display(),
                 beszel::SECRET
             ));
@@ -320,7 +488,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
         }
         Ok(false) => {}
         Err(why) => {
-            s.leave_open(format!("Beszel's hub does not answer as one ({why}): `moi init beszel` once it does"));
+            s.leave_open(format!("Beszel's hub does not answer as one ({why}): `sudo moi init beszel` once it does"));
             return Ok(false);
         }
     }
@@ -330,28 +498,40 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
             Ok(_) => return Ok(true),
             Err(Trouble::Refused(why)) => Some(why),
             Err(Trouble::Other(why)) => {
-                s.leave_open(format!("Beszel's hub could not be asked ({why}): `moi init beszel` once it answers"));
+                s.leave_open(format!(
+                    "Beszel's hub could not be asked ({why}): `sudo moi init beszel` once it answers"
+                ));
                 return Ok(false);
             }
         },
         None => None,
     };
-    if let Some(why) = &refused {
-        s.say(&format!("Beszel's hub does not take the login moi has ({why})."));
-    }
+
     // a password has no default: `--yes` gives one only with the file that holds it
     let file = s.flags.beszel_flags.beszel_password_file.clone();
     if file.is_none() && !typing(s) {
         s.leave_open(match refused {
-            Some(_) => "Beszel's hub does not take the login moi has: `moi init beszel` at a terminal asks for the new one",
-            None => "no login in Beszel's hub: `moi init beszel` at a terminal asks for it (or `--beszel-email` with `--beszel-password-file`)",
+            Some(_) => "Beszel's hub does not take the login moi has, so moi cannot keep this server in it: `sudo moi init beszel` at a terminal asks for the new one",
+            None => "no login to Beszel's hub, so moi cannot add this server to it: `sudo moi init beszel` at a terminal asks for it (or `--beszel-email` with `--beszel-password-file`)",
         });
         return Ok(false);
     }
-    let prompt = "The hub has users already: moi signs in as one of them, to add this server. The email address of your login in Beszel: ";
-    let Some(address) = email(s, prompt).or_else(|| has.as_ref().filter(|_| file.is_some()).map(|(a, _)| a.clone()))
+    if typing(s) && file.is_none() {
+        s.tell(&login_steps(&container, &ending).render(crate::talk::width()));
+    }
+    let now = match &refused {
+        Some(why) => format!("the hub in the container {container} does not take the login moi has ({why})."),
+        None => format!("the hub in the container {container} has users already, and moi has no login to it."),
+    };
+    let question = Question::text("Your login to Beszel's hub", "Email address:", "no login is kept, and moi cannot add this server to the hub. `sudo moi init beszel` asks again.")
+        .now(now)
+        .yes("the email address you sign in to Beszel with; its password is asked next. moi tries the login and keeps it only if the hub takes it: the address in moi.toml, the password in secrets.toml, which only root can read. moi uses it to add, pause and resume its systems, nothing else.")
+        .undo("`sudo moi init beszel` asks for another.");
+    let Some(address) = email(s, &question).or_else(|| has.as_ref().filter(|_| file.is_some()).map(|(a, _)| a.clone()))
     else {
-        s.leave_open("no login in Beszel's hub: `moi init beszel`");
+        s.leave_open(
+            "no login to Beszel's hub, so moi cannot add this server to it: `sudo moi init beszel` at a terminal asks",
+        );
         return Ok(false);
     };
     let password = match &file {
@@ -360,22 +540,36 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                 s.host.read_to_string(file).map_err(|e| Error::host(format!("cannot read {}", file.display()), e))?;
             Some(text.trim().to_string()).filter(|text| !text.is_empty())
         }
-        None => crate::secret::ask(s.host.as_ref(), "Its password (not shown as you type; kept in secrets.toml): "),
+        None => {
+            let question = Question::secret(
+                format!("The password of {address} in Beszel"),
+                "Password:",
+                "no login is kept, and moi cannot add this server to the hub. `sudo moi init beszel` asks again.",
+            )
+            .yes("moi signs in with it once, and keeps it in secrets.toml if the hub takes it.");
+            match s.answer(&question) {
+                Reply::Said(answer) => Some(answer).filter(|a| !a.is_empty()),
+                _ => None,
+            }
+        }
     };
     let Some(password) = password else {
-        s.leave_open("no login in Beszel's hub: `moi init beszel`");
+        s.leave_open(
+            "no login to Beszel's hub, so moi cannot add this server to it: `sudo moi init beszel` at a terminal asks",
+        );
         return Ok(false);
     };
     // tried before it is kept
     match Hub::open(s.host, &url, &address, &password) {
         Ok(_) => {
-            keep_login(s, &address, &password)?;
-            s.say("Beszel's login kept: the address in moi.toml, the password in secrets.toml");
+            keep_login(s, &address, &password, "you typed it, and the hub took it")?;
             Ok(true)
         }
         Err(why) => {
-            s.say(&format!("That login does not work ({why}): nothing was kept."));
-            s.leave_open("no login in Beszel's hub: `moi init beszel`");
+            s.tell(&format!("That login does not work ({why}): nothing was kept."));
+            s.leave_open(
+                "no login to Beszel's hub, so moi cannot add this server to it: `sudo moi init beszel` asks again",
+            );
             Ok(false)
         }
     }
@@ -413,32 +607,32 @@ fn settle(s: &mut Session<'_>) -> Result<(), Error> {
     };
     let mut kept = look(s)?;
     if let Some(pool) = pools(s.host.as_ref()) {
-        s.say(&format!(
-            "Beszel's agent asks about {pool} every minute (ZFS: `zpool list`, and `zfs list` every five minutes; btrfs: its own questions to the kernel). The kernel answers them from memory while the pool is in use; whether disks that are spun down stay asleep was not proven. If they should sleep, look at them after a day (`moi` shows a disk that is asleep)."
+        s.tell(&format!(
+            "Beszel's agent asks about {pool} every minute (ZFS: `zpool list`, and `zfs list` every five minutes; btrfs: its own questions to the kernel). The kernel answers them from memory while the pool is in use; whether disks that are spun down stay asleep was not proven. If they should sleep, look at them after a day: `moi` shows a disk that is asleep."
         ));
     }
     // both orders work: a devbox that was there first gets its agent now
     let needs_up = |kept: &beszel::Kept| kept.standing.waiting.iter().any(|(_, command)| command == "moi devbox up");
     if needs_up(&kept) && kept.standing.problem().is_none() && s.answered() {
-        s.say("The devbox gets Beszel's agent now, with the hub's key (`moi devbox up`). This wakes the VM.");
+        s.tell("The devbox gets Beszel's agent now, with the hub's key: moi runs `moi devbox up`, which wakes the devbox if it sleeps.");
         let yes = !typing(s);
         match crate::cli::devbox_up(s.host, s.paths, yes, s.out) {
             Ok(()) => kept = look(s)?,
-            Err(e) => s.say(&format!("`moi devbox up` did not go through ({e}): the devbox is not in Beszel yet.")),
+            Err(e) => s.tell(&format!("`moi devbox up` did not go through ({e}): the devbox is not in Beszel yet.")),
         }
     }
     if let Some(problem) = kept.standing.problem() {
-        s.say(&format!("Beszel is not whole yet: {problem}."));
-        s.leave_open(format!("Beszel: {problem}: `moi init beszel` goes on from here"));
+        s.tell(&format!("Beszel does not work yet: {problem}."));
+        s.leave_open(format!("Beszel does not work yet: {problem}. `sudo moi init beszel` goes on from here"));
     }
     for (what, command) in &kept.standing.waiting {
         if command == beszel::INIT {
-            s.say(&format!("{what} `{command}`."));
+            s.tell(&format!("{what} `{command}`."));
         }
         s.leave_open(format!("{what} `{command}`"));
     }
     if kept.standing.problem().is_none() && kept.standing.waiting.is_empty() {
-        s.say(&format!("Beszel shows this server now ({}).", kept.standing.parts()));
+        s.tell(&format!("Beszel shows this server now ({} work).", kept.standing.parts()));
     }
     Ok(())
 }
@@ -453,8 +647,8 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
     let loaded = s.loaded()?;
     let Some(domain) = loaded.config.cloudflare.domain.clone() else {
         if let Some(name) = flags.beszel_name.as_deref().filter(|name| *name != "none") {
-            s.say(&format!(
-                "{name} was not made: a public name takes a public domain (`sudo moi init domain` on this server)."
+            s.tell(&format!(
+                "{name} was not made: a public name needs a public domain, and none is set. `sudo moi init domain` sets one."
             ));
         }
         return Ok(());
@@ -463,16 +657,34 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
         Some("none") => None,
         Some(name) => Some(name.to_string()),
         None => {
-            let question = "Also reach it from outside your home? Under a public name, behind Cloudflare's sign-in, for you alone.";
-            match s.yes_no(question, false) {
+            let container = loaded.config.beszel.container.clone().unwrap_or_default();
+            let ending = crate::routes::ending(&loaded.config).to_string();
+            let question = Question::yes_no(
+                "Beszel from outside your home",
+                "Reach it from outside?",
+                format!("Beszel is reached at home only (http://{container}.{ending}). `sudo moi init beszel` asks again."),
+            )
+            .now(format!("Beszel's hub is reached at home only, at http://{container}.{ending}."))
+            .yes(format!(
+                "moi gives it a public name in {domain} (asked next, like metrics.{domain}): first Cloudflare's sign-in, which lets in your email address alone, then the record at Cloudflare and the route in your proxy to the container {container}. Nobody else can open it."
+            ))
+            .undo("`sudo moi route remove <the name>` takes it away at once.");
+            match s.confirm(&question, false) {
                 None => {
-                    s.leave_open("whether Beszel is reached from outside your home: `moi init beszel`");
+                    s.leave_open("whether Beszel is reached from outside your home: `sudo moi init beszel` at a terminal asks (or `--beszel-name`)");
                     return Ok(());
                 }
                 Some(false) => None,
                 Some(true) => {
                     let proposed = format!("metrics.{domain}");
-                    match s.ask(&format!("The name [{proposed}]: ")) {
+                    let question = Question::text(
+                        "Beszel's public name",
+                        format!("Name [{proposed}]:"),
+                        format!("it is {proposed}"),
+                    )
+                    .yes(format!("a name in {domain}, for Beszel alone"))
+                    .undo("`sudo moi route remove <the name>`.");
+                    match s.answer(&question) {
                         Reply::Said(answer) if !answer.is_empty() => Some(answer),
                         Reply::Said(_) | Reply::Default => Some(proposed),
                         Reply::Nobody => None,
@@ -519,13 +731,15 @@ fn route(s: &mut Session<'_>, name: &str) -> Result<(), Error> {
     match made {
         Ok(()) => {
             db.set_setting(OUTSIDE, name);
-            s.say(&format!("https://{name} is Beszel, for you alone (`moi route test {name}`)."));
+            s.tell(&format!(
+                "Open https://{name}: Cloudflare asks for your email address first, then Beszel for its login. `sudo moi route test {name}` follows the name to Beszel and says where it stops."
+            ));
         }
         Err(why) => {
             let why = loaded.masker.mask(&why);
-            s.say(&format!("{name} has no route yet: {why}"));
+            s.tell(&format!("{name} was not made: {why}"));
             s.leave_open(format!(
-                "Beszel's public name: `moi route add {container} --name {name} --who me --health /api/health`"
+                "Beszel's public name {name} was not made: `sudo moi route add {container} --name {name} --who me --health /api/health`"
             ));
         }
     }
@@ -543,12 +757,11 @@ fn unroute(s: &mut Session<'_>, name: &str) -> Result<(), Error> {
     match gone {
         Ok(_) => {
             db.unset_setting(OUTSIDE);
-            s.say(&format!("{name} is gone: Beszel is no longer reached under it."));
         }
         Err(why) => {
             let why = loaded.masker.mask(&why);
-            s.say(&format!("{name} is still there ({why})."));
-            s.leave_open(format!("Beszel's old public name: `moi route remove {name}`"));
+            s.tell(&format!("{name} still leads to Beszel ({why})."));
+            s.leave_open(format!("Beszel's old public name {name} still leads to it: `sudo moi route remove {name}`"));
         }
     }
     Ok(())
@@ -561,27 +774,39 @@ fn turn_off(s: &mut Session<'_>) -> Result<(), Error> {
     let (loaded, _, db) = s.state()?;
     let config = &loaded.config;
     let ours = install::installed(s.host.as_ref());
-    let systems =
-        match flags.beszel_remove.as_deref() {
-            Some(_) => true,
-            None => s.removal(
-                "Remove this server and the devbox from the hub? Everything the hub recorded of them goes with them.",
-                false,
-            ) == Some(true),
-        };
+    let container = config.beszel.container.clone().unwrap_or_default();
+    let systems = match flags.beszel_remove.as_deref() {
+        Some(_) => true,
+        None => {
+            let devbox = crate::devbox::host_config(s.host.as_ref(), config).is_some();
+            let question = Question::yes_no(
+                format!("This server{} in Beszel's hub", if devbox { " and the devbox" } else { "" }),
+                "Remove them from the hub?",
+                "they stay in the hub with what it recorded, and show as down from now on: nothing answers for them.",
+            )
+            .now(format!(
+                "the hub in the container {container} shows {}{}, with everything it recorded of them.",
+                config.server.name,
+                if devbox { " and the devbox" } else { "" }
+            ))
+            .yes("moi removes their systems from the hub; everything it recorded of them goes with them.")
+            .undo("none for what was recorded: it is gone. `sudo moi init beszel` adds them again, from then on.");
+            s.remove(&question, false) == Some(true)
+        }
+    };
     let done = beszel::off(s.host, config, &db, systems).or_else(|why| {
-        s.say(&format!("{why}: the systems stay in the hub."));
+        s.tell(&format!("{why}: the systems stay in the hub."));
         beszel::off(s.host, config, &db, false)
     });
     match done {
         Ok(lines) => {
             for line in lines {
-                s.say(&line);
+                s.tell(&line);
             }
         }
         Err(why) => {
-            s.say(&why);
-            s.leave_open(format!("Beszel is not turned off yet ({why}): `moi init beszel --no-beszel`"));
+            s.tell(&why);
+            s.leave_open(format!("Beszel is not turned off yet ({why}): `sudo moi init beszel --no-beszel`"));
             return Ok(());
         }
     }
@@ -592,26 +817,50 @@ fn turn_off(s: &mut Session<'_>) -> Result<(), Error> {
         let hub = match flags.beszel_remove.as_deref() {
             Some(what) => what == "all",
             None => {
-                let question =
-                    format!("moi installed this hub ({}). Remove it too, with everything it recorded?", install::DIR);
-                s.removal(&question, false) == Some(true)
+                let question = Question::yes_no(
+                    format!("The hub moi installed in {}", install::DIR),
+                    "Remove it too?",
+                    format!("it stays, with what it recorded, and is yours from now on: moi no longer touches {}.", install::DIR),
+                )
+                .now(format!("Beszel's hub runs in the container {container}, from {}.", install::DIR))
+                .yes(format!(
+                    "moi stops and removes its container and deletes {}, with everything the hub recorded and its users.",
+                    install::DIR
+                ))
+                .undo("none for what it recorded: it is gone. `sudo moi init beszel` installs a new, empty hub.");
+                s.remove(&question, false) == Some(true)
             }
         };
         if hub {
             match install::remove(s.host.as_ref()) {
-                Ok(()) => s.say(&format!("removed Beszel's hub and {}", install::DIR)),
+                Ok(()) => {
+                    let why = because(s, flags.beszel_remove.as_ref().map(|_| "--beszel-remove all"));
+                    s.changed(
+                        Change::new(Place::Server, format!("Beszel's hub in {}", install::DIR), why)
+                            .before(format!("the container {container}, with everything it recorded"))
+                            .undo("none for what it recorded; `sudo moi init beszel` installs a new, empty hub"),
+                    );
+                }
                 Err(why) => {
-                    s.say(&why);
-                    s.leave_open(format!("Beszel's hub is still there ({why})"));
+                    s.tell(&why);
+                    s.leave_open(format!(
+                        "Beszel's hub is still there ({why}): `sudo moi init beszel --no-beszel --beszel-remove all`"
+                    ));
                 }
             }
         } else {
-            s.say(&format!("Beszel's hub stays, with what it recorded ({}): it is yours from now on.", install::DIR));
+            s.tell(&format!("Beszel's hub stays, with what it recorded ({}): it is yours from now on.", install::DIR));
         }
     }
     s.set("beszel", "enabled", "false")?;
+    let why = because(s, flags.no_beszel.then_some("--no-beszel"));
+    s.changed(
+        Change::new(Place::Server, format!("beszel.enabled in {}", s.paths.config.display()), why)
+            .before("on")
+            .after("off: moi runs no agent and no relay for Beszel")
+            .undo("`sudo moi init beszel`"),
+    );
     db.set_setting(BESZEL, DECLINED);
     db.unset_setting(OUTSIDE);
-    s.say("Beszel is off: moi runs no agent and no relay for it any more.");
     Ok(())
 }

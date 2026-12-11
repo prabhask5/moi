@@ -400,7 +400,7 @@ fn answers(host: &dyn Host) -> (bool, String) {
         return (false, "this server's address on the home network could not be read".to_string());
     };
     let server = lan.address.to_string();
-    match adguard::ask_at(host, &server, 53, PROBE, Duration::from_secs(5)) {
+    match adguard::query_at(host, &server, 53, PROBE, Duration::from_secs(5)) {
         Ok(answer) if answer.code == "NOERROR" && !answer.addresses.is_empty() => {
             (true, format!("AdGuard Home answers on {server}"))
         }

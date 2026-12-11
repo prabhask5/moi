@@ -22,6 +22,11 @@ use common::server::{self, Server};
 use fake::FakeAdGuard;
 use serde_json::json;
 
+/// Text as it reads, whatever the width it was wrapped to.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 const WEB: &str = "127.0.0.1:8085";
 const ADDRESS: &str = "192.168.1.10";
 const ROUTES: &str = "default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.10 metric 100\n192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.10 metric 100\n";
@@ -129,21 +134,37 @@ fn read(server: &Server, path: &str) -> String {
 #[test]
 fn adguard_home_is_installed_where_none_runs_with_its_user_its_defaults_and_the_two_names() {
     let (server, fake) = without("init-adguard-install");
-    assert_eq!(look(&server).missing, ["no AdGuard Home: names like jellyfin.home lead nowhere in the house"]);
+    assert_eq!(
+        look(&server).missing,
+        ["no AdGuard Home: names like jellyfin.home lead nowhere on the devices at home"]
+    );
     // yes to the install, Enter for the user's name, and not now for the devices
     let (out, open) = run(&server, Answers::default(), false, &["", "", "3"]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
     let asked = server.fixture.asked();
     assert_eq!(asked.len(), 3, "{asked:#?}");
-    assert!(asked[0].starts_with("No AdGuard Home runs here. It is the DNS server for your house"), "{asked:#?}");
+    // each question says what is there, what a yes does with the owner's own things, a no, and the undo
+    assert!(asked[0].starts_with("\nAdGuard Home, the DNS server for your home\n  Now:"), "{asked:#?}");
+    let install = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(install.contains("moi installs AdGuard Home v1.0.2 (adguard/adguardhome) as a Docker Compose project in /opt/services/adguard"), "{install}");
     assert!(
-        asked[0].ends_with("Install it (adguard/adguardhome:v1.0.2, in /opt/services/adguard)? [Y/n] "),
-        "{asked:#?}"
+        install.contains("answer DNS on 192.168.1.10, port 53, with its page at http://192.168.1.10:8085"),
+        "{install}"
     );
-    assert!(asked[1].ends_with("The user's name [admin]: "), "{asked:#?}");
-    assert!(asked[2].starts_with("How shall the devices in the house come to use it?"), "{asked:#?}");
-    assert!(asked[2].contains("  1  The router hands out 192.168.1.10 as the DNS server (recommended"), "{asked:#?}");
-    assert!(asked[2].ends_with("[1/2/3] (1): "), "{asked:#?}");
+    assert!(install.contains("If no:"), "{install}");
+    assert!(install.contains("Undo: `sudo moi uninstall` asks whether it goes"), "{install}");
+    assert!(asked[0].ends_with("Install it? [Y/n] "), "{asked:#?}");
+    assert!(asked[1].ends_with("User name [admin]: "), "{asked:#?}");
+    let devices = asked[2].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        devices.starts_with(
+            "How the devices at home come to use AdGuard Home Now: AdGuard Home answers on 192.168.1.10, port 53."
+        ),
+        "{devices}"
+    );
+    assert!(devices.contains("Give them no second, public DNS server beside it: they ask whichever answers first, and names that end in .home then fail at random."), "{devices}");
+    assert!(asked[2].contains("  1. The router hands out 192.168.1.10 (best) (Enter)\n  2. AdGuard Home hands out the addresses\n  3. Not now\n"), "{asked:#?}");
+    assert!(asked[2].ends_with("Which way? [1] "), "{asked:#?}");
     // moi's compose project, pinned, kept away from Watchtower
     let compose = read(&server, "/opt/services/adguard/compose.yaml");
     assert_eq!(compose, adguard::compose());
@@ -158,14 +179,29 @@ fn adguard_home_is_installed_where_none_runs_with_its_user_its_defaults_and_the_
     drop(state);
     assert_eq!(fake.rewrites(), [pair("*.home"), pair("home")]);
     // the password is shown once and kept as a secret; moi.toml names it
-    assert!(out.contains(&format!("Its user is admin. Its password, shown this once (it is kept in /etc/moi/secrets.toml as adguard_password):\n  {password}\n")), "{out}");
+    assert!(flat(&out).contains(&format!("as adguard_password): {password} ")), "{out}");
+    assert!(flat(&out).contains("Sign in as admin with this password, shown this once"), "{out}");
+    // every change is recorded, before → after and why
+    let changes = server.host.changes().take();
+    let whats: Vec<&str> = changes.iter().map(|c| c.what.as_str()).collect();
+    for what in [
+        "AdGuard Home in /opt/services/adguard",
+        "AdGuard Home's first-time setup",
+        "AdGuard Home's settings",
+        "DNS rewrite *.home",
+        "DNS rewrite home",
+    ] {
+        assert!(whats.contains(&what), "{what}: {whats:#?}");
+    }
+    assert!(changes.iter().all(|c| c.undo.is_some()), "{changes:#?}");
     assert!(read(&server, "/etc/moi/secrets.toml").contains(&format!("adguard_password = \"{password}\"")));
     let config = read(&server, "/etc/moi/moi.toml");
     assert!(config.contains("[adguard]\nusername = \"admin\"\npassword = \"secret:adguard_password\"\n"), "{config}");
     // what the house is told
-    assert!(out.contains("From now on the house depends on this server for DNS"), "{out}");
-    assert!(out.contains("Give devices no second, public DNS server beside it (on the router or by hand): they ask whichever answers first, and names that end in .home then fail at random."), "{out}");
-    assert!(out.contains("Only devices whose DNS server you set to 192.168.1.10 by hand use AdGuard Home."), "{out}");
+    assert!(
+        flat(&out).contains("Only devices whose DNS server you set to 192.168.1.10 by hand use AdGuard Home."),
+        "{out}"
+    );
     let standing = look(&server);
     assert_eq!(standing.missing, Vec::<String>::new(), "{standing:?}");
     assert_eq!(
@@ -173,7 +209,7 @@ fn adguard_home_is_installed_where_none_runs_with_its_user_its_defaults_and_the_
         [
             "AdGuard Home in the container moi-adguard",
             "names that end in .home lead to this server",
-            "only devices set by hand use it, as you chose"
+            "only devices whose DNS server you set to 192.168.1.10 by hand use AdGuard Home, as you chose"
         ]
     );
     // run again: nothing is asked, nothing installed, no login sent
@@ -224,8 +260,8 @@ fn a_directory_moi_did_not_write_is_never_installed_over() {
     server.host.write(Path::new("/opt/services/adguard/compose.yaml"), b"services: {}\n", 0o644).unwrap();
     let (out, open) = run(&server, Answers::default(), true, &[]);
     assert!(
-        out.contains(
-            "/opt/services/adguard is there and holds something moi did not write: moi installs nothing over it."
+        flat(&out).contains(
+            "/opt/services/adguard is there and holds files moi did not write, so moi installs nothing over them."
         ),
         "{out}"
     );
@@ -251,7 +287,7 @@ fn systemd_resolveds_listener_is_switched_off_only_after_a_yes_and_never_by_yes_
     assert_eq!(
         open,
         [
-            "AdGuard Home is installed and not set up: systemd-resolved holds port 53 (`moi init --free-port-53`, or `moi init` at a terminal, switches its listener off)"
+            "AdGuard Home is installed and answers no DNS: systemd-resolved holds port 53. `sudo moi init adguard --free-port-53` (or `sudo moi init adguard` at a terminal) switches its listener off"
         ],
         "{out}"
     );
@@ -265,8 +301,20 @@ fn systemd_resolveds_listener_is_switched_off_only_after_a_yes_and_never_by_yes_
     let (out, open) = run(&server, Answers::default(), false, &["", "", "y", "3"]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
     let asked = server.fixture.asked();
-    let question = asked.iter().find(|q| q.starts_with("systemd-resolved holds port 53")).expect("asked");
-    assert!(question.contains("Shall moi switch its listener off? The server then asks 9.9.9.9 and 1.1.1.1 itself; `moi uninstall` puts it back."), "{question}");
+    let question =
+        asked.iter().find(|q| q.starts_with("\nPort 53 on this server, which AdGuard Home needs")).expect("asked");
+    let question = question.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        question.contains("systemd-resolved, this system's own service for names, listens on port 53"),
+        "{question}"
+    );
+    assert!(question.contains("so this server asks 9.9.9.9 and 1.1.1.1 itself"), "{question}");
+    assert!(
+        question
+            .contains("Undo: `sudo moi uninstall` puts it back; by hand: delete /etc/systemd/resolved.conf.d/moi.conf"),
+        "{question}"
+    );
+    assert!(question.ends_with("Switch systemd-resolved's listener off? [Y/n]"), "{question}");
     assert!(read(&server, house::RESOLVED_FILE).contains("DNSStubListener=no\n"));
     assert!(fake.state().set_up);
     assert_eq!(fake.state().logins, 1);
@@ -278,20 +326,31 @@ fn systemd_resolveds_listener_is_switched_off_only_after_a_yes_and_never_by_yes_
 fn an_adguard_home_that_runs_is_used_where_it_is_and_its_login_is_asked_once() {
     let (server, fake) = with("init-adguard-existing");
     fake.add_rewrite("nas.lan", "192.168.1.50");
-    assert_eq!(look(&server).missing, ["AdGuard Home runs here (the container adguard) and moi does not use it yet"]);
+    assert_eq!(
+        look(&server).missing,
+        ["AdGuard Home runs here (the container adguard), and moi has not put your apps' names into it yet"]
+    );
     // yes, the user's name, the password, and not now for the devices
     let (out, open) = run(&server, Answers::default(), false, &["", fake::USERNAME, fake::PASSWORD, "3"]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
     let asked = server.fixture.asked();
+    assert!(asked[0].starts_with("\nAdGuard Home in the container adguard\n"), "{asked:#?}");
+    let used = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(used.contains("*.home and home answer with 192.168.1.10, this server"), "{used}");
+    assert!(used.contains("Its block lists, its settings and the rewrites that are there stay as they are."), "{used}");
+    assert!(asked[1].starts_with("\nYour login to AdGuard Home (the container adguard)\n"), "{asked:#?}");
+    let secret = server.fixture.asked_secret();
+    assert_eq!(secret.len(), 1, "{secret:#?}");
+    assert!(secret[0].starts_with("\nThe password of owner in AdGuard Home\n"), "{secret:#?}");
+    assert!(secret[0].ends_with("Password: (not shown as you type) "), "{secret:#?}");
+    let changes = server.host.changes().take();
     assert!(
-        asked[0].starts_with(
-            "AdGuard Home runs here (the container adguard). May moi put the names of this server into it"
-        ),
-        "{asked:#?}"
+        changes
+            .iter()
+            .any(|c| c.what.starts_with("moi's login to AdGuard Home (adguard.username in /etc/moi/moi.toml")
+                && c.why == "you typed it, and AdGuard Home took it"),
+        "{changes:#?}"
     );
-    assert!(asked[0].contains("Nothing else of it is changed."), "{asked:#?}");
-    assert_eq!(server.fixture.asked_secret(), ["Its password (not shown as you type): "]);
-    assert!(out.contains("AdGuard Home login kept: the username in moi.toml, the password in secrets.toml\n"), "{out}");
     assert!(read(&server, "/etc/moi/secrets.toml").contains(&format!("adguard_password = \"{}\"", fake::PASSWORD)));
     // nothing installed, nothing of its settings sent; its own rewrite is as it was
     assert!(!server.host.exists(Path::new("/opt/services/adguard")));
@@ -314,7 +373,7 @@ fn a_wrong_login_is_tried_once_said_and_asked_again_only_by_init() {
     let (out, open) = run(&server, Answers::default(), false, &["", fake::USERNAME, "FAKEwrong", "3"]);
     assert_eq!(fake.state().logins, 1, "{out}");
     assert_eq!(open.len(), 1, "{open:?}");
-    assert!(open[0].ends_with("`moi init` asks again"), "{open:?}");
+    assert!(open[0].ends_with("`sudo moi init adguard` asks again"), "{open:?}");
     assert!(!read(&server, "/etc/moi/secrets.toml").contains("FAKEwrong"), "a login that does not work is not kept");
     assert_eq!(fake.rewrites(), Vec::<(String, String)>::new());
     // without a terminal nobody is asked and nothing is tried
@@ -323,7 +382,7 @@ fn a_wrong_login_is_tried_once_said_and_asked_again_only_by_init() {
     assert_eq!(
         open,
         [
-            "no login for AdGuard Home: `moi init` at a terminal asks for it (or `--adguard-user` and `--adguard-password-file`)"
+            "no login to AdGuard Home, so moi cannot keep your apps' names in it: `sudo moi init adguard` at a terminal asks (or `--adguard-user` with `--adguard-password-file`)"
         ]
     );
     // the flags of a script
@@ -360,12 +419,11 @@ fn a_rewrite_for_the_ending_that_moi_did_not_make_is_asked_about_and_yes_alone_l
     let (out, open) = run(&server, flags(), false, &["y"]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
     let asked = server.fixture.asked();
-    assert_eq!(
-        asked.last().map(String::as_str),
-        Some(
-            "AdGuard Home answers *.home with 192.168.1.77, and moi did not make that rewrite. Shall 192.168.1.10 (this server) take its place? A copy is kept in the archive. [y/N] "
-        )
-    );
+    let question = asked.last().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    assert!(question.starts_with("The DNS rewrite *.home in AdGuard Home Now: AdGuard Home answers *.home with 192.168.1.77. moi did not make that rewrite."), "{question}");
+    assert!(question.contains("adds *.home → 192.168.1.10 in its place"), "{question}");
+    assert!(question.contains("add *.home → 192.168.1.77 again"), "{question}");
+    assert!(question.ends_with("Put this server in its place? [y/N]"), "{question}");
     let mut rewrites = fake.rewrites();
     rewrites.sort();
     assert_eq!(rewrites, [pair("*.home"), pair("home")]);
@@ -391,13 +449,25 @@ fn the_router_way_shows_the_exact_value_and_is_tested_by_a_device_that_asks() {
     // yes, way 1 by Enter, Enter once the router is set; one more answer keeps the terminal there
     let (out, open) = run(&server, flags, false, &["", "", "", "unused"]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
-    // where the router's page is, then what to set there, with the value written out
-    assert!(out.contains("On your router's page: open http://"), "{out}");
-    assert!(out.contains("There, in the DHCP settings of the home network (often under LAN or Network), set the DNS server to\n    192.168.1.10\nand no second one, and save."), "{out}");
-    assert!(out.contains("It works: 192.168.1.23 asks AdGuard Home.\n"), "{out}");
+    // numbered steps: the router's page on a line of its own, the exact value, how moi checks
+    assert!(out.contains("On your router: hand out AdGuard Home as the DNS server\n"), "{out}");
+    assert!(out.contains("\n     http://192.168.1.1\n"), "{out}");
+    let steps = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        steps.contains("3. Type 192.168.1.10 as the DNS server, and leave the second one (Secondary DNS, DNS 2) empty"),
+        "{steps}"
+    );
+    assert!(steps.contains("Then: moi waits up to a minute for a device at home to ask AdGuard Home."), "{steps}");
+    assert!(
+        steps.contains("If not: a device takes the new DNS server only when it joins the network again"),
+        "{steps}"
+    );
+    assert!(flat(&out).contains("It works: 192.168.1.23 asks AdGuard Home."), "{out}");
     assert_eq!(house::kept(&db(&server)).devices.as_deref(), Some("router"));
     assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);
-    assert!(look(&server).set.contains(&"the router hands out 192.168.1.10 as the DNS server".to_string()));
+    assert!(look(&server).set.contains(
+        &"your router hands out 192.168.1.10 as the DNS server, so every device at home uses AdGuard Home".to_string()
+    ));
 }
 
 #[test]
@@ -407,11 +477,11 @@ fn adguard_hands_out_addresses_only_when_no_other_dhcp_server_answers() {
     fake::network(&server.fixture, "eth0", "192.168.1.10/24", &[]);
     fake.state().other_dhcp = json!({ "found": "yes" });
     let (out, open) = run(&server, flags.clone(), true, &[]);
-    assert!(out.contains("Another DHCP server answers on eth0, so AdGuard Home's was not switched on. Switch DHCP off first, on your router's page: open "), "{out}");
+    assert!(flat(&out).contains("Another DHCP server still answers on eth0, so AdGuard Home's was not switched on: two of them hand out addresses that clash. Switch the router's DHCP server off first (on your router's page: open "), "{out}");
     assert_eq!(
         open,
         [
-            "AdGuard Home does not hand out addresses: another DHCP server answers. `moi init --adguard-devices dhcp` once the router's is off"
+            "AdGuard Home hands out no addresses: another DHCP server answers. `sudo moi init adguard --adguard-devices dhcp` once the router's is off"
         ]
     );
     assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);
@@ -421,15 +491,21 @@ fn adguard_hands_out_addresses_only_when_no_other_dhcp_server_answers() {
     let (out, open) = run(&server, flags, false, &[""]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
     let asked = server.fixture.asked();
-    assert_eq!(
-        asked.last().map(String::as_str),
-        Some(
-            "AdGuard Home would hand out 192.168.1.102 to 192.168.1.250 on eth0 (router 192.168.1.1, mask 255.255.255.0, for a day each), and 192.168.1.10 as the DNS server. Switch it on? [Y/n] "
-        )
-    );
+    let question = asked.last().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    assert!(question.contains("If yes: AdGuard Home hands out 192.168.1.102 to 192.168.1.250 on eth0, each for a day, with 192.168.1.1 as the router, mask 255.255.255.0, and itself (192.168.1.10) as the DNS server."), "{question}");
     assert!(
-        out.contains("AdGuard Home hands out 192.168.1.102 to 192.168.1.250, and itself as the DNS server.\n"),
-        "{out}"
+        question.contains(
+            "Undo: in AdGuard Home's page (http://192.168.1.10:8085), Settings → DHCP settings, Disable DHCP"
+        ),
+        "{question}"
+    );
+    assert!(question.ends_with("Switch it on? [Y/n]"), "{question}");
+    let changes = server.host.changes().take();
+    let dhcp = changes.iter().find(|c| c.what == "AdGuard Home's DHCP server on eth0").expect("recorded");
+    assert_eq!(dhcp.before.as_deref(), Some("off"));
+    assert!(
+        dhcp.after.as_deref().is_some_and(|a| a.starts_with("on: it hands out 192.168.1.102 to 192.168.1.250")),
+        "{dhcp:?}"
     );
     assert_eq!(fake.asked("POST /control/dhcp/set_config"), 1);
     assert_eq!(house::kept(&db(&server)).devices.as_deref(), Some("dhcp"));
@@ -441,7 +517,12 @@ fn an_adguard_home_that_hands_out_addresses_already_is_left_as_it_is() {
     fake.state().dhcp["enabled"] = json!(true);
     let (out, open) = run(&server, flags, true, &[]);
     assert_eq!(open, Vec::<String>::new(), "{out}");
-    assert!(out.contains("AdGuard Home hands out the addresses in the house already: left as it is.\n"), "{out}");
+    assert!(
+        flat(&out).contains(
+            "AdGuard Home hands out the addresses at home already, and itself as the DNS server: nothing to change."
+        ),
+        "{out}"
+    );
     assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);
     assert_eq!(fake.asked("POST /control/dhcp/find_active_dhcp"), 0);
     assert_eq!(house::kept(&db(&server)).devices.as_deref(), Some("dhcp"));

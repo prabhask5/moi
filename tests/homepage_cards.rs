@@ -20,6 +20,11 @@ use common::server::{self, Build, Server};
 use serde_json::json;
 
 /// A file of an owner's: two groups, a card with a widget and its key, a comment.
+/// Text as it reads, whatever the width it was wrapped to.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 const OWNERS: &str = "# my page\n- Media:\n    - Films:\n        icon: jellyfin.png\n        href: https://films.example.com/\n        server: my-docker\n        container: jellyfin\n        widget:\n          type: jellyfin\n          key: FAKE-key-of-a-widget\n\n- Links:\n    - Wiki:\n        href: http://wiki.example.com/\n";
 
 fn container(name: &str, at: &str) -> Want {
@@ -527,13 +532,20 @@ fn the_question_is_asked_and_yes_without_a_word_about_it_leaves_it_open() {
     let (_, open) = init(&server, Answers::default(), true, false);
     assert_eq!(
         open,
-        ["whether you want Homepage, a page that shows your apps: `moi init --homepage` says yes, `--no-homepage` no"]
+        [
+            "whether you want Homepage, a page that shows your apps: `sudo moi init homepage` at a terminal asks; `--homepage` says yes, `--no-homepage` no"
+        ]
     );
     assert_eq!((enabled(&server), file(&server).as_str()), (None, OWNERS));
     // at a terminal it is the question of the step, and Enter is yes
     server.fixture.answer("");
     let (out, open) = init(&server, Answers::default(), false, false);
-    assert_eq!(server.fixture.asked(), ["Would you like Homepage, a page that shows your apps? [Y/n] "]);
+    let asked = server.fixture.asked();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    let question = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(question.starts_with("Homepage, a page that shows your apps Now: Homepage runs here, in the container dash; moi has not touched it."), "{question}");
+    assert!(question.contains("No other card of yours changes"), "{question}");
+    assert!(question.ends_with("Would you like it? [Y/n]"), "{question}");
     assert_eq!((enabled(&server), open.len()), (Some(true), 0), "{out}");
 }
 
@@ -544,10 +556,10 @@ fn a_homepage_that_runs_is_used_where_it_is_and_gets_moi_s_cards_at_once() {
     let (out, open) = init(&server, Answers { homepage: true, ..Answers::default() }, true, false);
     assert!(open.is_empty(), "{open:?}");
     assert!(
-        out.contains("Homepage runs here (the container dash): it is used where it is, with its own setup."),
+        flat(&out).contains("Homepage runs here (the container dash): moi uses it where it is, with its own settings"),
         "{out}"
     );
-    assert!(out.contains("Homepage (the container dash) shows 3 apps"), "{out}");
+    assert!(flat(&out).contains("Homepage (the container dash) shows 3 apps"), "{out}");
     // nothing was installed, and nothing of Homepage's but its cards was written
     assert!(!server.fixture.commands_run().iter().any(|c| c.starts_with("docker compose")));
     assert!(!server.host.exists(Path::new("/opt/services/homepage")));
@@ -588,7 +600,9 @@ fn where_none_runs_moi_s_own_is_installed_pinned_on_the_shared_network_with_weat
         "{}",
         read("config/widgets.yaml")
     );
-    assert!(out.contains("installed Homepage in /opt/services/homepage, on the network web"), "{out}");
+    let changes = server.host.changes().take();
+    let installed = changes.iter().find(|c| c.what == "Homepage in /opt/services/homepage").expect("recorded");
+    assert!(installed.after.as_deref().is_some_and(|a| a.contains("on the network web")), "{installed:?}");
     assert_eq!(enabled(&server), Some(true));
     assert!(homepage::install::installed(server.host.as_ref()));
     // it answers to its name at home and to no other: no "*", which would turn off Homepage's guard
@@ -616,7 +630,7 @@ fn a_directory_that_is_somebody_s_is_never_installed_over() {
     server.host.write(Path::new("/opt/services/homepage/compose.yaml"), b"services: {}\n", 0o644).unwrap();
     let (_, open) = init(&server, Answers { homepage: true, ..Answers::default() }, true, false);
     assert!(
-        open[0].starts_with("no Homepage yet: /opt/services/homepage is there and holds something moi did not write"),
+        open[0].starts_with("no Homepage yet: /opt/services/homepage is there and holds files moi did not write"),
         "{open:?}"
     );
     assert_eq!(server.host.read_to_string(Path::new("/opt/services/homepage/compose.yaml")).unwrap(), "services: {}\n");
@@ -631,8 +645,8 @@ fn a_no_installs_nothing_touches_nothing_and_is_kept() {
     let (out, open) = init(&server, Answers { no_homepage: true, ..Answers::default() }, true, false);
     assert!(open.is_empty());
     assert!(
-        out.contains(
-            "no Homepage: moi installs none, adds no card and touches none that is there. Names at home work the same."
+        flat(&out).contains(
+            "No Homepage: moi installs none, adds no card and touches none that is here. Names at home work the same."
         ),
         "{out}"
     );
@@ -646,7 +660,7 @@ fn a_no_installs_nothing_touches_nothing_and_is_kept() {
     // the flag in a later run is this group's to do
     assert_eq!(
         standing(&server, Answers { homepage: true, ..Answers::default() }).missing,
-        ["Homepage is to be switched on"]
+        ["Homepage is to be switched on (--homepage)"]
     );
 }
 
@@ -662,11 +676,20 @@ fn turning_it_off_asks_about_the_cards_moi_wrote_and_leaves_the_owner_s() {
         server.fixture.answer(answer);
     }
     let (out, _) = init(&server, Answers::default(), false, true);
-    assert_eq!(
-        server.fixture.asked()[1],
-        "moi wrote 2 cards into Homepage (notes.home, sonarr.home). Remove them? (The file as it is now is kept in moi's archive.) [Y/n] "
+    let question = server.fixture.asked()[1].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        question.starts_with(
+            "The cards moi wrote into Homepage Now: Homepage shows 2 cards of moi's: notes.home, sonarr.home."
+        ),
+        "{question}"
     );
-    assert!(out.contains("removed from Homepage: the cards of notes.home, sonarr.home"), "{out}");
+    assert!(question.ends_with("Remove them? [Y/n]"), "{question}");
+    let changes = server.host.changes().take();
+    for card in ["card notes.home", "card sonarr.home"] {
+        let removed = changes.iter().find(|c| c.what == card && c.after.is_none()).expect(card);
+        assert!(removed.copy.as_deref().is_some_and(|c| c.starts_with("/var/lib/moi/archive/homepage")), "{removed:?}");
+    }
+    assert!(!flat(&out).contains("card notes.home"), "a change is recorded, not said again: {out}");
     // the card the owner wrote stays, with the address moi gave it; moi's group went with its last card
     assert_eq!(file(&server), OWNERS.replace("https://films.example.com/", "http://jellyfin.home"));
     assert_eq!((enabled(&server), Record::load(&run.db)), (Some(false), Record::default()));
@@ -681,7 +704,7 @@ fn turning_it_off_asks_about_the_cards_moi_wrote_and_leaves_the_owner_s() {
     run.keep().unwrap();
     let answers = Answers { no_homepage: true, homepage_cards: Some("keep".into()), ..Answers::default() };
     let (out, _) = init(&other, answers, true, false);
-    assert!(out.contains("the cards moi wrote stay in Homepage, and are yours from now on"), "{out}");
+    assert!(flat(&out).contains("The cards moi wrote stay in Homepage, and are yours from now on."), "{out}");
     assert_eq!(file(&other), with_cards);
     assert_eq!(Record::load(&run.db), Record::default());
 }
@@ -693,7 +716,10 @@ fn a_homepage_moi_installed_is_removed_only_after_a_yes_and_its_files_are_kept()
     server.fixture.add_command(DOWN, 0, "");
     // `--yes` alone keeps the install: the default
     let (out, _) = init(&server, Answers { no_homepage: true, ..Answers::default() }, true, false);
-    assert!(out.contains("Homepage stays installed in /opt/services/homepage, and is yours from now on"), "{out}");
+    assert!(
+        flat(&out).contains("Homepage stays installed in /opt/services/homepage, and is yours from now on."),
+        "{out}"
+    );
     assert!(!server.fixture.commands_run().contains(&DOWN.to_string()));
     assert_eq!(enabled(&server), Some(false));
 
@@ -703,7 +729,10 @@ fn a_homepage_moi_installed_is_removed_only_after_a_yes_and_its_files_are_kept()
     let (out, _) = init(&server, answers, true, false);
     assert!(server.fixture.commands_run().contains(&DOWN.to_string()), "{out}");
     assert!(!server.host.exists(Path::new("/opt/services/homepage")), "{out}");
-    let kept = out.lines().find_map(|l| l.strip_prefix("moved /opt/services/homepage to ")).expect("where it went");
+    let changes = server.host.changes().take();
+    let gone =
+        changes.iter().find(|c| c.what == "Homepage in /opt/services/homepage" && c.after.is_none()).expect("recorded");
+    let kept = gone.copy.as_deref().expect("where it went");
     assert!(kept.starts_with("/var/lib/moi/archive/homepage/"), "{kept}");
     assert!(
         server
@@ -730,10 +759,17 @@ fn moi_keeps_the_names_its_own_homepage_answers_to_and_never_touches_another_s()
     run.names(vec![public.clone(), home.clone(), entry("sonarr", "sonarr.home", "Sonarr", 8989)]);
     let names = homepage::install::names(&Book::load(&run.db));
     assert_eq!(names, ["homepage.home", "dash.example.com"]);
+    server.host.changes().take();
+    // the change is recorded, before → after, so nothing is left to say
+    assert_eq!(homepage::install::allow(server.host.as_ref(), &names).unwrap(), None);
+    let changes = server.host.changes().take();
+    assert_eq!(changes.len(), 1, "{changes:#?}");
     assert_eq!(
-        homepage::install::allow(server.host.as_ref(), &names).unwrap().as_deref(),
-        Some("Homepage answers to homepage.home, dash.example.com now, and to no other name")
+        changes[0].what,
+        "the names Homepage answers to (HOMEPAGE_ALLOWED_HOSTS in /opt/services/homepage/compose.yaml)"
     );
+    assert_eq!(changes[0].before.as_deref(), Some("homepage.home"));
+    assert_eq!(changes[0].after.as_deref(), Some("homepage.home, dash.example.com; Homepage started again with them"));
     // that one line, and nothing else of the file; and Homepage is made again with it
     let after = compose();
     assert_eq!(

@@ -13,6 +13,7 @@ use crate::error::Error;
 use crate::homepage::{self, Drive, First, Weather, cards, install};
 use crate::net::Client;
 use crate::routes;
+use crate::talk::{Change, Place, Question};
 
 /// What the command line says about Homepage.
 #[derive(Debug, Clone, Default, clap::Args)]
@@ -43,8 +44,64 @@ pub fn answer(config: &crate::config::Config, db: &crate::state::db::Db) -> Opti
     if config.homepage.on() { Some(true) } else { db.setting(ASKED).map(|_| false) }
 }
 
-const QUESTION: &str = "Would you like Homepage, a page that shows your apps?";
-const HOW: &str = "`moi init --homepage` says yes, `--no-homepage` no";
+const HOW: &str = "`sudo moi init homepage` at a terminal asks; `--homepage` says yes, `--no-homepage` no";
+
+/// Why something was done, for the record of the change: the flag, `--yes`, or the answer.
+fn because(s: &Session<'_>, flag: Option<&str>) -> String {
+    match flag {
+        Some(flag) => format!("you said so on the command line ({flag})"),
+        None if s.flags.yes => "`--yes` takes what moi proposes".to_string(),
+        None => "you said so in `moi init`".to_string(),
+    }
+}
+
+/// The question whether the owner wants Homepage, in the words of what runs here.
+fn question(s: &Session<'_>, was: Option<bool>) -> Question {
+    let docker = Docker::new(Arc::clone(s.host));
+    let ending = s.loaded().map(|l| routes::ending(&l.config).to_string()).unwrap_or_else(|_| "home".to_string());
+    let running = cards::find(&docker).ok().flatten();
+    let stopped = homepage::existing(&docker);
+    let cards = format!(
+        "a card for each app with a name at home (like jellyfin.{ending}), in a group called {}, that comes and goes with its app's name; a copy of the file is kept in moi's archive before a card is taken out",
+        homepage::GROUP
+    );
+    let (now, yes) = match (&running, &stopped) {
+        (Some(found), _) => (
+            format!(
+                "Homepage runs here, in the container {}{}.",
+                found.container,
+                if was == Some(true) {
+                    ", and moi keeps a card in it for each of your apps"
+                } else {
+                    "; moi has not touched it"
+                }
+            ),
+            format!(
+                "moi adds to its services.yaml {cards}. No other card of yours changes, and its other settings stay as they are."
+            ),
+        ),
+        (None, Some(container)) => (
+            format!("a Homepage is here, in the container {container}, and does not run."),
+            format!("moi installs no second one; once you start it, moi adds {cards}."),
+        ),
+        (None, None) => (
+            "no Homepage runs on this server.".to_string(),
+            format!(
+                "moi installs Homepage in {} (a Docker Compose project, its page at http://homepage.{ending} at home), with the weather if you give a place, and {cards}. Its files are yours to edit.",
+                homepage::DIR
+            ),
+        ),
+    };
+    let no = if was == Some(true) {
+        "moi stops keeping cards in Homepage: it asks next whether the cards it wrote go, and (where moi installed it) whether Homepage goes too."
+    } else {
+        "moi installs no Homepage, reads none and adds no card; names at home work the same. `sudo moi init homepage` asks again."
+    };
+    Question::yes_no("Homepage, a page that shows your apps", "Would you like it?", no)
+        .now(now)
+        .yes(yes)
+        .undo("`sudo moi init homepage` and answer no: moi asks whether its cards go, and Homepage itself where moi installed it.")
+}
 
 pub fn look(s: &Session<'_>) -> Standing {
     let mut standing = Standing::default();
@@ -59,18 +116,20 @@ pub fn look(s: &Session<'_>) -> Standing {
                     .push(format!("Homepage (the container {container}) shows {}", count(record.cards.len(), "app"))),
                 (Some(container), Some(why)) => {
                     standing.set.push(format!("Homepage (the container {container})"));
-                    standing.missing.push(format!("moi cannot write its cards into Homepage: {why}"));
+                    standing.missing.push(format!(
+                        "moi cannot write its cards into Homepage, so it does not follow your apps: {why}"
+                    ));
                 }
                 (None, _) => standing.set.push("Homepage is wanted, and none runs at the moment".to_string()),
             }
             if flags.no_homepage {
-                standing.missing.push("Homepage is to be switched off".to_string());
+                standing.missing.push("Homepage is to be switched off (--no-homepage)".to_string());
             }
         }
         Some(false) => {
             standing.set.push("no Homepage, as you chose".to_string());
             if flags.homepage {
-                standing.missing.push("Homepage is to be switched on".to_string());
+                standing.missing.push("Homepage is to be switched on (--homepage)".to_string());
             }
         }
         None if s.found.docker => {
@@ -96,7 +155,8 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
     } else if was.is_none() || s.change {
         // no default that is right on any server: a dashboard is a matter of taste, and with a
         // Homepage that is there a yes means writing into a file of the owner's. `--yes` leaves it open
-        s.removal(QUESTION, was.unwrap_or(true))
+        let question = question(s, was);
+        s.remove(&question, was.unwrap_or(true))
     } else {
         was
     };
@@ -116,23 +176,23 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
 fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
     let docker = Docker::new(Arc::clone(s.host));
     if !s.found.docker || !docker.ping() {
-        s.leave_open("Homepage runs in Docker, which does not answer here: `moi init` once it does");
+        s.leave_open("Homepage runs in Docker, which does not answer here: `sudo moi init homepage` once it does");
         return Ok(());
     }
     let running = cards::find(&docker).map_err(Error::Usage)?;
     match (&running, homepage::existing(&docker)) {
         (Some(found), _) => {
             if was != Some(true) {
-                s.say(&format!(
-                    "Homepage runs here (the container {}): it is used where it is, with its own setup. moi adds a card for every app with a name at home and changes no other card.",
+                s.tell(&format!(
+                    "Homepage runs here (the container {}): moi uses it where it is, with its own settings, and adds a card for every app with a name at home. No other card changes.",
                     found.container
                 ));
             }
         }
         (None, Some(container)) => {
             // one that is there is used, never installed a second time: stopped, it is the owner's to start
-            s.say(&format!(
-                "A Homepage is there (the container {container}) and does not run: moi installs no second one. Its cards come once it runs."
+            s.tell(&format!(
+                "A Homepage is here (the container {container}) and does not run, so moi installs no second one. Your apps' cards come once you start it (`docker start {container}`)."
             ));
         }
         (None, None) => {
@@ -142,6 +202,15 @@ fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
         }
     }
     s.set("homepage", "enabled", "true")?;
+    let why = because(s, s.flags.homepage_flags.homepage.then_some("--homepage"));
+    if was != Some(true) {
+        s.changed(
+            Change::new(Place::Server, format!("homepage.enabled in {}", s.paths.config.display()), why)
+                .before("off")
+                .after("on: moi keeps a card in Homepage for each app with a name at home")
+                .undo("`sudo moi init homepage` and answer no"),
+        );
+    }
     if let Ok((_, _, db)) = s.state() {
         db.set_setting(ASKED, "yes");
     }
@@ -153,7 +222,7 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
     let loaded = s.loaded()?;
     let Some(network) = loaded.config.network.shared.clone() else {
         s.leave_open(
-            "no Homepage yet: it is installed on the shared network, which `moi init` asks for first (`moi init`, then `network`)",
+            "no Homepage yet: moi installs it on the Docker network your proxy and apps share, and none is chosen. `sudo moi init network` chooses one, then `sudo moi init homepage`",
         );
         return Ok(false);
     };
@@ -195,11 +264,21 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
     let installed = install::install(s.host, docker, &from);
     task.end(installed.is_ok(), installed.as_ref().err().map(String::as_str).unwrap_or_default());
     if let Err(why) = installed {
-        s.say(&why);
+        s.tell(&why);
         s.leave_open(format!("no Homepage yet: {why}"));
         return Ok(false);
     }
-    s.say(&format!("installed Homepage in {}, on the network {network}; its files are yours to edit", homepage::DIR));
+    let why = because(s, s.flags.homepage_flags.homepage.then_some("--homepage"));
+    s.changed(
+        Change::new(Place::Server, format!("Homepage in {}", homepage::DIR), why)
+            .after(format!(
+                "the container {} runs, on the network {network}, from {}/compose.yaml; its settings are in {}/config, yours to edit",
+                homepage::CONTAINER,
+                homepage::DIR,
+                homepage::DIR
+            ))
+            .undo("`sudo moi init homepage` and answer no: moi asks whether it goes (its files into moi's archive); `sudo moi uninstall` asks too"),
+    );
     // its configuration is part of what makes this server this server
     let backup = &loaded.config.backup;
     if backup.enabled && !backup.paths.iter().any(|path| crate::backup::under(homepage::DIR, path)) {
@@ -207,7 +286,15 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
         super::edit::apply(host.as_ref(), s.paths, |text| {
             super::edit::append(text, "backup", "paths", &crate::secret::quote(homepage::DIR))
         })?;
-        s.say(&format!("{} is backed up with the rest every night", homepage::DIR));
+        s.changed(
+            Change::new(
+                Place::Server,
+                format!("backup.paths in {}", s.paths.config.display()),
+                "Homepage's settings are yours to edit, and a rebuild needs them",
+            )
+            .after(format!("{} is backed up with the rest every night", homepage::DIR))
+            .undo(format!("take {} out of backup.paths in {}", homepage::DIR, s.paths.config.display())),
+        );
     }
     Ok(true)
 }
@@ -241,12 +328,19 @@ fn weather(s: &mut Session<'_>) -> Option<Weather> {
     for _ in 0..3 {
         let typed = match flag.take() {
             Some(flag) => flag,
-            None => match s.ask(
-                "Weather on the page? Type a town's name (moi asks open-meteo.com for where it is, and Homepage asks it for the weather), or `name,latitude,longitude`. Enter for none: ",
-            ) {
-                Reply::Said(answer) => answer,
-                _ => return None,
-            },
+            None => {
+                let question = Question::text(
+                    "The weather on the new Homepage",
+                    "Town, or Enter for none:",
+                    "no weather on the page",
+                )
+                .yes("a town's name: moi asks open-meteo.com once where it is, and Homepage then asks open-meteo.com for its weather. Or `name,latitude,longitude`, which asks nobody.")
+                .undo(format!("edit or delete the openmeteo widget in {}/config/widgets.yaml", homepage::DIR));
+                match s.answer(&question) {
+                    Reply::Said(answer) => answer,
+                    _ => return None,
+                }
+            }
         };
         let typed = typed.trim();
         if typed.is_empty() || typed == "none" {
@@ -254,10 +348,13 @@ fn weather(s: &mut Session<'_>) -> Option<Weather> {
         }
         match place(s.host, typed) {
             Ok(weather) => {
-                s.say(&format!("weather for {} ({}, {})", weather.place, weather.latitude, weather.longitude));
+                s.tell(&format!(
+                    "The page shows the weather for {} ({}, {}).",
+                    weather.place, weather.latitude, weather.longitude
+                ));
                 return Some(weather);
             }
-            Err(why) => s.say(&format!("{why}: no weather for it")),
+            Err(why) => s.tell(&format!("{why}: no weather for it. Type another, or Enter for none.")),
         }
     }
     None
@@ -301,21 +398,20 @@ fn sync(s: &mut Session<'_>, docker: &Docker) -> Result<(), Error> {
     let (loaded, state, db) = s.state()?;
     let cx = routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
     if let Some(line) = routes::lan::keep(&cx, docker, false).homepage {
-        s.say(&line);
+        s.tell(&line);
     }
     let Some(synced) = cards::keep(&cx, docker) else { return Ok(()) };
     match (&synced.problem, &synced.homepage) {
         (Some(why), _) => {
-            s.say(&format!("moi cannot write its cards into Homepage: {why}"));
-            s.leave_open(format!("moi cannot write its cards into Homepage: {why}"));
+            s.tell(&format!("moi cannot write its cards into Homepage: {why}"));
+            s.leave_open(format!(
+                "moi cannot write its cards into Homepage: {why}. `sudo moi init homepage` tries again"
+            ));
         }
         (None, None) => {}
         (None, Some(container)) => {
-            if let Some(summary) = synced.summary() {
-                s.say(&summary);
-            }
-            s.say(&format!(
-                "Homepage (the container {container}) shows {}; a card follows its app's name at home, and `moi route edit <name> --homepage no` is how an app gets none",
+            s.tell(&format!(
+                "Homepage (the container {container}) shows {}. A card follows its app's name at home; `sudo moi route edit <name> --homepage no` takes one away for good.",
                 count(synced.cards, "app")
             ));
         }
@@ -335,56 +431,91 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
         let remove = match flags.homepage_cards.as_deref() {
             Some(word) => Some(word == "remove"),
             None if written.is_empty() => Some(false),
-            None => s.yes_no(
-                &format!(
-                    "moi wrote {} into Homepage ({}). Remove {}? (The file as it is now is kept in moi's archive.)",
-                    count(written.len(), "card"),
-                    written.join(", "),
-                    if written.len() == 1 { "it" } else { "them" }
-                ),
-                true,
-            ),
+            None => {
+                let archive = state.archive().join("homepage");
+                let question = Question::yes_no(
+                    "The cards moi wrote into Homepage",
+                    "Remove them?",
+                    "they stay as they are, and are yours from now on: moi no longer adds, changes or removes a card.",
+                )
+                .now(format!("Homepage shows {} of moi's: {}.", count(written.len(), "card"), written.join(", ")))
+                .yes(format!(
+                    "moi keeps a copy of services.yaml in {}, then takes these cards out of it. Your own cards stay.",
+                    archive.display()
+                ))
+                .undo(format!("copy the cards from the copy in {} back into services.yaml, or `sudo moi init homepage` and answer yes", archive.display()));
+                s.confirm(&question, true)
+            }
         };
         let Some(remove) = remove else {
-            s.leave_open("Homepage stays on: whether the cards moi wrote go was not answered (`--homepage-cards remove` or `keep`)");
+            s.leave_open("Homepage stays on, because whether the cards moi wrote go was not answered: `sudo moi init --no-homepage --homepage-cards remove` (or `keep`)");
             return Ok(());
         };
         let removed = cards::give_up(&cx, &docker, remove).map_err(Error::Usage)?;
-        if !removed.is_empty() {
-            s.say(&format!("removed from Homepage: the cards of {}", removed.join(", ")));
-        } else if !written.is_empty() {
-            s.say("the cards moi wrote stay in Homepage, and are yours from now on");
+        if removed.is_empty() && !written.is_empty() {
+            s.tell("The cards moi wrote stay in Homepage, and are yours from now on.");
         }
         if install::installed(s.host.as_ref()) {
             let gone = match flags.homepage_install.as_deref() {
                 Some(word) => Some(word == "remove"),
-                None => s.yes_no(
-                    &format!(
-                        "moi installed this Homepage ({}). Remove it too? (Its files go into moi's archive, not away.)",
+                None => {
+                    let keep = state.archive().join("homepage");
+                    let question = Question::yes_no(
+                        format!("The Homepage moi installed in {}", homepage::DIR),
+                        "Remove it too?",
+                        format!("it stays installed and running, and is yours from now on: moi no longer touches {}.", homepage::DIR),
+                    )
+                    .now(format!("Homepage runs in the container {}, from {}.", homepage::CONTAINER, homepage::DIR))
+                    .yes(format!(
+                        "moi stops and removes its containers (`docker compose down`), and moves {} with your edits into {}: nothing is deleted. Its page at home stops working.",
+                        homepage::DIR,
+                        keep.display()
+                    ))
+                    .undo(format!(
+                        "move the directory from {} back to {}, then `docker compose --project-directory {} up -d`",
+                        keep.display(),
+                        homepage::DIR,
                         homepage::DIR
-                    ),
-                    false,
-                ),
+                    ));
+                    s.confirm(&question, false)
+                }
             };
             if gone == Some(true) {
                 let keep = state.archive().join("homepage").join(format!("{}-install", routes::unix(s.host.as_ref())));
-                for line in install::remove(s.host.as_ref(), &keep).map_err(Error::Usage)? {
-                    s.say(&line);
-                }
+                install::remove(s.host.as_ref(), &keep).map_err(Error::Usage)?;
+                let why = because(s, flags.homepage_install.as_ref().map(|_| "--homepage-install remove"));
+                s.changed(
+                    Change::new(Place::Server, format!("Homepage in {}", homepage::DIR), why)
+                        .before(format!("the container {} ran from {}", homepage::CONTAINER, homepage::DIR))
+                        .copy(keep.display().to_string())
+                        .undo(format!(
+                            "move {} back to {}, then `docker compose --project-directory {} up -d`",
+                            keep.display(),
+                            homepage::DIR,
+                            homepage::DIR
+                        )),
+                );
             } else {
-                s.say(&format!("Homepage stays installed in {}, and is yours from now on", homepage::DIR));
+                s.tell(&format!("Homepage stays installed in {}, and is yours from now on.", homepage::DIR));
             }
         }
     }
     if was != Some(false) {
         if was == Some(true) {
             s.set("homepage", "enabled", "false")?;
+            let why = because(s, flags.no_homepage.then_some("--no-homepage"));
+            s.changed(
+                Change::new(Place::Server, format!("homepage.enabled in {}", s.paths.config.display()), why)
+                    .before("on: moi kept a card in Homepage for each app")
+                    .after("off: moi reads and touches no Homepage")
+                    .undo("`sudo moi init homepage` and answer yes"),
+            );
         }
         if let Ok((_, _, db)) = s.state() {
             db.set_setting(ASKED, "no");
         }
-        s.say(
-            "no Homepage: moi installs none, adds no card and touches none that is there. Names at home work the same.",
+        s.tell(
+            "No Homepage: moi installs none, adds no card and touches none that is here. Names at home work the same.",
         );
     }
     Ok(())
