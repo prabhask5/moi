@@ -1469,7 +1469,7 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `clean` | `weekly` | asked (cleanup) | may the daemon clear Docker's leftovers every week |
 | `cloudflare` | `api_token` | `moi ssh up`, `moi devbox up` | asked for, tried and kept as a secret |
 | `cloudflare` | `domain` | asked (domain) | the domain public names are made in; `moi ssh up` sets it too |
-| `cloudflare` | `metrics` | default |  |
+| `cloudflare` | `metrics` | default | no longer read: moi takes a free port for its connector |
 | `context` | `claude_pointer` | default |  |
 | `context` | `copies` | nothing by default; no question yet | a copy of CONTEXT.md another user can read |
 | `context.share` | `access_key_id`, `endpoint`, `secret_access_key` | `moi context share` | asked for, tried and kept as a secret |

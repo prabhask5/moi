@@ -384,7 +384,7 @@ fn the_guard_at_its_limit_refuses_the_upload_and_the_screen_says_so() {
     assert_eq!(s.uploads(), 0, "nothing may be uploaded");
     let facts = s.screen();
     let refused =
-        facts.problems.iter().find(|p| p.what.starts_with("the R2 guard refused the upload")).expect("a problem");
+        facts.problems.iter().find(|p| p.what.starts_with("the backup was not copied to R2: moi checks R2's usage")).expect("a problem");
     assert_eq!(refused.command, "moi cloudflare status");
     assert!(refused.what.ends_with(": storage"), "{}", refused.what);
     let close: Vec<_> = facts.waiting.iter().filter(|w| w.what.starts_with("R2 close to the free limit")).collect();

@@ -1401,7 +1401,7 @@ fn up_creates_or_repoints_the_monitor_in_kuma() {
     let updates = kuma.monitor_named("Devbox Updates").expect("the updates monitor exists in Kuma");
     assert_eq!((updates["type"].as_str(), updates["interval"].as_u64()), (Some("push"), Some(26 * 3600)));
     let token = updates["pushToken"].as_str().unwrap();
-    assert!(out.contains("moi: monitor \"Devbox Updates\": create (expects a push every 93600s)\n"), "{out}");
+    assert!(out.contains("moi: monitor \"Devbox Updates\": create (expects word from moi every 26 hours)\n"), "{out}");
     let config = s.read("/etc/devbox/devbox.toml");
     assert!(
         config.contains(&format!("[monitor]\nupdates_url = \"http://uptime.home/api/push/{token}\"\n")),

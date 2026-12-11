@@ -926,10 +926,21 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     differs
 }
 
+/// A number of seconds as people say it: `26 hours`, `8 days`, `90 seconds`.
+fn every(seconds: u64) -> String {
+    let unit = |n: u64, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+    match seconds {
+        s if s >= 86_400 && s % 86_400 == 0 => unit(s / 86_400, "day"),
+        s if s >= 3_600 && s % 3_600 == 0 => unit(s / 3_600, "hour"),
+        s if s >= 60 && s % 60 == 0 => unit(s / 60, "minute"),
+        s => unit(s, "second"),
+    }
+}
+
 /// What creating a monitor would make, in a few words.
 fn creation(config: &Config, want: &Desired) -> String {
     match want.kind {
-        Kind::Push => format!("expects a push every {}s", want.interval),
+        Kind::Push => format!("expects word from moi every {}", every(want.interval)),
         Kind::Docker => format!(
             "container {} on docker host {}",
             want.container.as_deref().unwrap_or_default(),

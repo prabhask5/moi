@@ -673,7 +673,7 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
     assert_eq!(
         brief(&plan),
         [
-            (Action::Create, "Server Backup", "expects a push every 90000s"),
+            (Action::Create, "Server Backup", "expects word from moi every 25 hours"),
             (Action::Create, "Radarr", "container radarr on docker host local"),
         ]
     );
@@ -1026,7 +1026,7 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
     assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(36)));
     assert_eq!(
         v["plan"][0],
-        serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects a push every 691200s", "owner": "backup:drill", "kuma_id": null, "why": "the weekly backup drill (a test restore) reports here" })
+        serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects word from moi every 8 days", "owner": "backup:drill", "kuma_id": null, "why": "the weekly backup drill (a test restore) reports here" })
     );
     // the monitors somebody made are in no step: each is a question, or not mentioned at all
     let theirs: Vec<i64> = (1..=21).collect();

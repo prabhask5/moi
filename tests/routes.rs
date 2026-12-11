@@ -1470,7 +1470,7 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
     let (code, out) = s.moi(&["route", "edit", "sonarr", "--homepage", "no"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("sonarr.home is not to be shown on Homepage: moi takes its card away now and makes none again (`moi route edit sonarr.home --homepage yes` brings it back)\n"), "{out}");
-    assert!(out.contains("Homepage cards: removed sonarr.home\n"), "{out}");
+    assert!(card_changed(&out, "sonarr.home", "→ gone"), "{out}");
     assert!(!s.read(SERVICES).contains("sonarr"));
     // the name itself stays, and the card does not come back
     assert!(s.file().contains("Host(`sonarr.home`)"));
@@ -1478,18 +1478,33 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
     assert_eq!(s.cards().summary(), None);
     // and yes again
     let (_, out) = s.moi(&["route", "edit", "sonarr.home", "--homepage", "yes"]);
-    assert!(out.contains("Homepage cards: added sonarr.home\n"), "{out}");
+    assert!(card_changed(&out, "sonarr.home", "none → a card"), "{out}");
     assert!(s.read(SERVICES).contains("container: sonarr\n"));
 
     // a name that is switched off loses its card with it, at once
     let (_, out) = s.moi(&["route", "edit", "radarr", "--off"]);
-    assert!(out.contains("Homepage cards: removed radarr.home\n"), "{out}");
+    assert!(card_changed(&out, "radarr.home", "→ gone"), "{out}");
     // a renamed one keeps its card, where it is, with the new address
     let (_, out) = s.moi(&["route", "edit", "bazarr", "--name", "subtitles"]);
-    assert!(out.contains("Homepage cards: gave its name's address to subtitles.home\n"), "{out}");
+    assert!(card_changed(&out, "subtitles.home", "subtitles.home"), "{out}");
     assert!(s.read(SERVICES).contains(
         "    - Bazarr:\n        icon: bazarr.png\n        href: http://subtitles.home\n        container: bazarr\n"
     ));
+}
+
+/// Whether the summary at the end of `out` has a change of the card `name` whose line holds `holds`
+/// (the summary's lines are wrapped: each change is joined back into one).
+fn card_changed(out: &str, name: &str, holds: &str) -> bool {
+    let mut changes: Vec<String> = Vec::new();
+    for line in out.lines() {
+        if let Some(first) = line.strip_prefix("    - ") {
+            changes.push(first.to_string());
+        } else if let (Some(rest), Some(last)) = (line.strip_prefix("      "), changes.last_mut()) {
+            last.push(' ');
+            last.push_str(rest.trim());
+        }
+    }
+    changes.iter().any(|c| c.starts_with(&format!("card {name}: ")) && c.contains(holds))
 }
 
 #[test]
@@ -1527,11 +1542,11 @@ fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_
 
     // show on Homepage: no, for the editor too, by its name or its first part
     let (_, out) = s.moi(&["route", "edit", "code.home", "--homepage", "no"]);
-    assert!(out.contains("Homepage cards: removed code.home\n"), "{out}");
+    assert!(card_changed(&out, "code.home", "→ gone"), "{out}");
     s.keep();
     assert_eq!(s.cards().summary(), None, "and it does not come back");
     let (_, out) = s.moi(&["route", "edit", "code", "--homepage", "yes"]);
-    assert!(out.contains("Homepage cards: added code.home\n"), "{out}");
+    assert!(card_changed(&out, "code.home", "none → a card"), "{out}");
 
     // what `moi devbox down` does: the name goes, and the card with it; nothing else changed
     with(&s, &|cx, docker| {

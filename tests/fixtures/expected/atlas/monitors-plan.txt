@@ -1,5 +1,5 @@
-would change monitor "Server Backup Drill": no monitor → push monitor: expects a push every 691200s; because the weekly backup drill (a test restore) reports here
-would change monitor "Server Snapshot": no monitor → push monitor: expects a push every 93600s; because every snapshot reports here, so a server whose snapshots stopped is noticed
+would change monitor "Server Backup Drill": no monitor → push monitor: expects word from moi every 8 days; because the weekly backup drill (a test restore) reports here
+would change monitor "Server Snapshot": no monitor → push monitor: expects word from moi every 26 hours; because every snapshot reports here, so a server whose snapshots stopped is noticed
 would change monitor "Dokploy Postgres": no monitor → docker monitor: container dokploy-postgres.1.70129bcd5327002b39f022e98 on docker host local; because Dokploy's service dokploy-postgres runs here: this monitor tells you when it is not running
 would change monitor "AdGuard Home": no monitor → docker monitor: container adguard on docker host local; because the container adguard is set to restart when it stops, so it should always run: this tells you when it does not
 would change monitor "Cloudflared": no monitor → docker monitor: container cloudflared on docker host local; because the container cloudflared is set to restart when it stops, so it should always run: this tells you when it does not

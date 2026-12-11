@@ -586,7 +586,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     // an upload the R2 guard refused, as the backup that met it stored it
     if let Some((since, why)) = crate::cloudflare::r2::standing(db).and_then(|view| view.refused) {
         out.push(Problem {
-            what: format!("the R2 guard refused the upload: {why}"),
+            what: format!("the backup was not copied to R2: moi checks R2's usage before each upload to stay within the free plan, and that check stopped it: {why}"),
             since: Some(since),
             command: "moi cloudflare status".to_string(),
         });

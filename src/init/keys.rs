@@ -183,7 +183,7 @@ pub const KEYS: &[Key] = &[
     key("clean.weekly", Asked("cleanup"), "may the daemon clear Docker's leftovers every week"),
     key("cloudflare.api_token", Command("moi ssh up`, `moi devbox up"), KEPT),
     key("cloudflare.domain", Asked("domain"), "the domain public names are made in; `moi ssh up` sets it too"),
-    key("cloudflare.metrics", Default, ""),
+    key("cloudflare.metrics", Default, "no longer read: moi takes a free port for its connector"),
     key("context.claude_pointer", Default, ""),
     key("context.copies", Extra, "a copy of CONTEXT.md another user can read"),
     key("context.share.access_key_id", Command("moi context share"), KEPT),
