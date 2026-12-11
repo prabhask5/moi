@@ -28,6 +28,7 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 - [The tunnel connector](#the-tunnel-connector)
 - [moi ssh, moi devbox (moi's part), moi firewall and moi secret](#moi-ssh-moi-devbox-mois-part-moi-firewall-and-moi-secret)
 - [Backup, restore, uninstall, clean, audit, doctor, status and the screen](#backup-restore-uninstall-clean-audit-doctor-status-and-the-screen)
+- [From the later QA pass](#from-the-later-qa-pass)
 
 ## moi init: the start, the overview and the steps
 
@@ -316,7 +317,7 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 
 | Where | Before | Fails | Now |
 |---|---|---|---|
-| src/init/monitors.rs:800 | `Uptime Kuma already pings a watchdog at healthchecks.io: it is left as it is.` | 1 | `Uptime Kuma already pings a watchdog at healthchecks.io (a monitor of yours): moi leaves it as it is and makes none.` |
+| src/init/monitors.rs:800 | `Uptime Kuma already pings a watchdog at healthchecks.io: it is left as it is.` | 1 | Question "The monitor "{theirs}" in Uptime Kuma" / `Let moi take it over?` (default yes; see [From the later QA pass](#from-the-later-qa-pass)) |
 | src/init/monitors.rs:802 | (silent `s.set` expect_watchdog) | 3 | Change (Server) `[monitors.healthchecks] expect_watchdog`; why "Uptime Kuma has a watchdog monitor of yours: moi warns when it is paused or gone" |
 | src/init/monitors.rs:809 | `{file} is empty: no watchdog was set up` | 2 | ``{file} is empty: no watchdog was set up. Put the ping address of your healthchecks.io check in it (https://hc-ping.com/…), or run `sudo moi init monitors` at a terminal`` |
 | src/init/monitors.rs:812 | `the watchdog's ping address does not work: {why}` | 2 | `the watchdog's ping address in {file} does not work: {why}. Copy it again from the check at healthchecks.io` |
@@ -1061,3 +1062,37 @@ Every question now has an "If no" and an "Undo"; the default is always to keep. 
 ### Not changed, read
 
 The screen's lines (src/screen.rs) were read for requirement 1: they meet it, except `the R2 guard refused the upload: {why}` (jargon), whose test is in tests/r2.rs (cloudflare's area): left for the coordinator. `moi status`, `moi verify`, `moi recovery-card`, `moi context`, `moi notes`, `moi config check` and `moi completions` print reports and data, not questions or changes; their text was not changed.
+
+## From the later QA pass
+
+Strings that are new or changed by the fixes of the later QA pass (all new unless **Before** says).
+
+| Where | Before | Fails | Now |
+|---|---|---|---|
+| src/monitors.rs `NAMES`, `container_title`, `public_title` | `Cloudflare DDNS`, `Dokploy`, `Dokploy Postgres`, a container's name in capital case | 1 | `Devbox DNS Record`; `Docker: Dokploy`, `Docker: Dokploy Postgres`; `Docker: <App>`, on a clash `Docker: <Container> container`; a public name's first part in capital case, the next part added on a clash |
+| src/monitors.rs `Gone::question` | — | — | Question "The monitor "{monitor}" in Uptime Kuma": prompt `The container cloudflare-ddns has been gone since 08:31. Delete its monitor now (its history goes), or wait until 7 days are up (Dec 18)?`; Now `moi paused this monitor because {it} is gone. A container that goes may come back …, so moi waits 7 days before it deletes the monitor`; If yes `{it} is gone for good: the monitor is deleted now, with its history`; If no `the monitor stays paused and keeps its history; …`; Enter waits |
+| src/monitors.rs `Plan::forget` | — | — | plan step `delete` `{it} is gone for good`, why `you said {it} is gone for good, so there is nothing to wait for` |
+| src/monitors.rs `paused_lines` (moi status) | — | — | ``monitors: the monitor of {it} is paused while {it} is gone; it is deleted on {day} unless {it} is back (`moi monitors sync` deletes it now)`` |
+| src/monitors.rs `container_removed` (moi clean) | — | — | Change (Uptime Kuma) `the monitor of {it} (id {id})`; why `moi removed {it} in this cleanup, so it is not coming back: there is nothing to wait 7 days for`; where Kuma is out of reach, after `to be deleted: Uptime Kuma cannot be reached now ({e}), so the daemon's next look deletes it` |
+| src/monitors.rs `look_for_foreign` | — | — | `monitors: the push monitor "{monitor}" gets reports moi did not send ("{status}: {message}"): probably the container {c}, which has its push address` |
+| src/cli.rs status, src/screen/draw.rs | `daemon: not running` | 1 | ``daemon: not running: nothing reports to Uptime Kuma, and no backups run. `sudo systemctl start moi` starts it``; on the screen `moi's service is stopped: nothing reports to Uptime Kuma, no backups run, and what is below may be old` with `sudo systemctl start moi` |
+| src/system/parts.rs (doctor, init overview) | `works` | 1 | `stopped` with `moi's daemon is stopped since {when}: nothing reports to Uptime Kuma, and no backups run` |
+| src/init.rs `start_daemon` | — | — | `moi's daemon was stopped{ since …}; it runs again: checks report to Uptime Kuma from now on.`; Change (Server) `moi's daemon (moi.service)` stopped → running; open with `--no-start` or masked |
+| src/cli.rs init | — | — | `The cleanup: {why}.` before `still missing` |
+| src/init/groups.rs `cleanup_ask` | open: `the cleanup: …` | 1 | the reason in one sentence, ending ``… `sudo moi clean` runs it later`` |
+| src/init/adguard.rs | — | — | ` (as moi saw it {age} ago)` after a standing from the daemon's record |
+| src/routes/public.rs | — | — | ``the health path {h} does not work through moi's route, so nothing was saved: {what the app answered}. moi's route passes a path on as it is, without another proxy's rewrites, and a monitor that asks it could only be down. {app}'s own health path is {path}: `--health {path}` `` |
+| src/routes/lan.rs | — | — | why not: ``{app} answers only to the names in {KEY} ({list}), and {name} is not among them: moi makes no name it would refuse (`moi route list` shows the line to add)``; Steps "In {compose file}: let {app} answer to {name}": the line `{KEY}={list},{name}`, `sudo docker compose --project-directory {dir} up -d {service}`, check: the next look makes the name |
+| src/checks/services.rs | `HTTP 400` | 1 | `HTTP 400: {reason}` (breaking: a check message) |
+| src/routes/lan.rs swarm | `it is a swarm service's container, whose name changes with every update, and its port is not published on the server` | 1 | `… its port is not published on the server, and the proxy shares no network with the service` |
+| src/cloudflare/rivals.rs `question` | — | — | Question "{name}, kept also by {what}" / `Stop and remove {what}, or leave {name} to it?`: Now `{what} keeps {names}, and moi is about to take {name}. The two would undo each other …`; If yes `moi copies its settings to {archive} first, then stops and removes {what}; from then on moi alone keeps {name}`; If no `{name} is left to {what}: moi does not take it, and says so where it would have …`; default no |
+| src/cloudflare/rivals.rs `remove` | — | — | Change (Server) `{keeper}` running → stopped and removed, copy in the archive |
+| src/cloudflare/rivals.rs `fights` | — | — | `dns: something else changes {name}: probably {who}` / `dns: something else changes {name}, and moi cannot tell what` |
+| src/devbox/dns.rs | — | — | `devbox dns: {name} had been changed to {old} by {who}: put back to {address}` |
+| src/init/monitors.rs where alerts go | — | — | option `Keep them as they are: {names}` first (default); If no `they keep going through {names}, which work: nothing new is made`; `Not now for email: "Email (moi)" stays as it is and goes on alerting.` |
+| src/init/monitors.rs `take_over_watchdog` | `Uptime Kuma already pings a watchdog at healthchecks.io (a monitor of yours): moi leaves it as it is and makes none.` | 1 | Question "The monitor "{theirs}" in Uptime Kuma" / `Let moi take it over?`: Now `"{theirs}" pings a check at healthchecks.io: the watchdog … moi did not make it`; If yes `moi reads the ping address from it and keeps it … renamed "Server Watchdog: Healthchecks.io"`; If no `"{theirs}" stays yours, as it is …`; Undo ``moi monitors manual {id}``; Changes (Server) the secret and `[monitors.healthchecks]`, (Uptime Kuma) yours → moi's, with its history |
+| src/devbox/router.rs `Proved::line` | — | — | `port 22 is reached from outside your home: {banner} answers (tried from Cloudflare)`; `port 22: opened on the router, not yet proven ({why})`; `the router took moi's forwarding of port 22 over UPnP, but from outside nothing answers ({why}), so moi removed its forwarding: forward TCP port 22 to {client}:{port} on the router by hand; moi tries it from outside every day` (with devbox's router Steps); `port 22 is forwarded to devbox by a forwarding of yours, which is the one to keep, but from outside nothing answers ({why}): …` |
+| src/cloudflare/reach.rs | — | — | Change (Cloudflare) `the Worker moi-{server}-reach`; why `it tries devbox's SSH port from outside your home: a try from inside proves nothing`; `the Cloudflare token lacks Account → Workers Scripts → Edit (for devbox): add it to the token, then sudo moi devbox up` |
+| src/cloudflare/token.rs | — | — | permission row `Account → Workers Scripts → Edit` (for `a small Worker that tries devbox's SSH port from outside your home`), group devbox |
+| src/uninstall.rs `worker` | — | — | Question "The Worker moi-{server}-reach at Cloudflare" / `Delete it?` |
+| src/cli.rs doctor | — | — | `Router: {line}.` |

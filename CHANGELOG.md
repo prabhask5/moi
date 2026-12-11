@@ -36,11 +36,67 @@ the end of the run and in `moi log`.
   VPN kept as they are written. The next sync renames moi's monitors in place: their history stays.
   `moi monitors sync --dry-run` prints one line per change with its reason, and the `--json` plan has
   `why` for each step.
+- **Monitors are renamed again** (from the later QA pass): a container's or swarm service's monitor
+  is `Docker: <App>` (`Docker: Dokploy`, `Docker: Dokploy Postgres`); a public name's is named after
+  the name's first part in capital case (`media-requests.example.com` → Media Requests), with the next
+  part added where that is taken; the push monitor of devbox's record is `Devbox DNS Record` (it was
+  `Cloudflare DDNS`). No two of moi's monitors have names that are equal once capitals and spaces are
+  left out: a container whose name would be taken is `Docker: <Container> container`. Renames are
+  updates in place, history kept. Alerts and status pages matched by name see the new names.
+- **The `services` check names why a name at home answers 400**: `HTTP 400: Homepage answers only to
+  the names in HOMEPAGE_ALLOWED_HOSTS (…)` where it was `HTTP 400`. Monitors read this message.
+- **`moi status` exits 1** when a record is fought over (put back twice within an hour), when a push
+  monitor of moi's gets reports moi did not send, and when the router's port is not reached from
+  outside. `--json` adds `paused_monitors` and `fights`.
 - **`[cloudflare] metrics` is no longer read**: moi takes a free port for its connector itself
   (20241, else the next free one up to 20260) and keeps it in `moi-tunnel.service`. A file that still
   has the line loads with a warning. `moi config check --json` no longer has `cloudflare.metrics`.
 
 ### Changed
+
+From the later QA pass:
+
+- **A gone container's monitor**: `moi monitors sync` at a terminal asks about each one paused while
+  its container is gone ("The container cloudflare-ddns has been gone since 08:31. Delete its monitor
+  now (its history goes), or wait until 7 days are up (Dec 18)?"; Enter waits). The daemon never asks.
+  `moi status` lists each paused monitor with the day it is deleted. A container `moi clean` removes
+  has its monitor deleted in the same step.
+- **A public name's health path is proven before it is saved**: `route add`, `route edit` and init's
+  public-name step ask it through moi's route (a 2xx, and the keyword where there is one), and on a
+  failure say what the app answered and save nothing. The path comes from the table of known apps or
+  from the app itself, never from another proxy's file or an old monitor.
+- **The router's port is proven from outside.** After opening it over UPnP, moi asks a small Worker in
+  your own Cloudflare account to connect to it (a try from inside proves nothing). Until then it is
+  "opened on the router, not yet proven". When nothing answers from outside, moi removes its own
+  forwarding and shows the one to make by hand, with its exact values; a forwarding of yours is never
+  removed. The daemon and `moi doctor` try again once a day; nothing answering is a problem on the
+  screen and in `moi status`. The token gains one permission for it: Account → Workers Scripts → Edit
+  (`moi devbox up` asks for it). `moi uninstall` asks about the Worker.
+- **`moi init` ends with the daemon running**: its overview says `works` or `stopped since …` and what
+  that means; a stopped daemon is started (not a masked one, and not with the new `--no-start`). The
+  screen and `moi status` show a stopped daemon as a problem with `sudo systemctl start moi`. Each
+  group syncs before it is judged (AdGuard Home's rewrites, Homepage's cards, Beszel's systems), and a
+  standing that rests on the daemon's record says how old it is. When the cleanup does not run, init
+  says why in one sentence, and that `moi clean` runs it later.
+- **Homepage's allowed hosts choose its name**: moi reads `HOMEPAGE_ALLOWED_HOSTS` from the running
+  container and takes a listed name in the house's ending. Where none fits it makes no name and shows
+  the line to add, with its exact value, the compose file and the command that recreates the
+  container; moi never edits that file.
+- **Another DNS record keeper is asked about first**: before moi takes a record (the catch-all,
+  `devbox.`, `ssh.`, a public name), DDNS containers (by image, with the names in their settings), the
+  host's ddclient and inadyn, and `cloudflared tunnel route dns` in cron are looked for; the question
+  offers to stop and remove it (its settings copied to the archive first) or to leave the name to it.
+  The daemon puts back a record somebody else changed and says who; twice within an hour is a problem.
+  A push monitor of moi's that gets reports moi did not send is a problem.
+- **`moi init monitors` on a server whose alerts already work**: Enter keeps the notifications that
+  work; an empty answer is "not now" for that way and no failure; a healthchecks.io watchdog that is
+  there can be taken over in place, with its history (the default), or left yours.
+  `--watchdog-url-file` is read before that question.
+- **Swarm services get names**: a service whose port is not published is routed to
+  `http://<service>:<port>` where the proxy shares an overlay network with it; `moi route add dokploy`
+  takes a service's name, and a task's container name stands for its service.
+
+From before:
 
 - **Nothing moves to the tunnel before the connector is connected.** The catch-all record, `moi route
   add` and `moi ssh up` wait up to 60 s for moi's connector to report a connection to Cloudflare, and
