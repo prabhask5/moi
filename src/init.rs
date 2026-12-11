@@ -681,12 +681,16 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
         done.removed.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
     }
     match crate::screen::login::remove(host) {
-        Ok(Some(line)) => removed(
-            &mut done,
-            "moi's screen at login".to_string(),
-            "shown when you log in, in place of the system's own text",
-            line,
-        ),
+        Ok(Some(line)) => {
+            changed(
+                host,
+                Change::new(Place::Server, "moi's screen at login", why)
+                    .before("shown when you log in, in place of the system's own text")
+                    .after("the system's own text at login is back, as it was before moi")
+                    .undo("install moi again and run `sudo moi init`"),
+            );
+            done.removed.push(line);
+        }
         Ok(None) => {}
         Err(problem) => done.said.push(problem),
     }

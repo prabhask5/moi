@@ -560,9 +560,10 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let s = ubuntu("screen-login-yes");
     let zprofile = s.host.read_to_string(Path::new(ZPROFILE)).unwrap();
     s.put(login::MESSAGE, "moi: verify FAILED: 1 of 25 checks\n", 0o644);
-    // Enter: no group to change, the shared network as proposed, no public domain; no to AdGuard
-    // Home's names; no to Homepage; Enter to no Beszel and to the screen at login
-    for answer in ["", "", "", "n", "n", "", ""] {
+    // Enter: no group to change, no Cloudflare token (the credentials step), the shared network as
+    // proposed, no public domain; no to AdGuard Home's names; no to Homepage; Enter to no Beszel and
+    // to the screen at login
+    for answer in ["", "", "", "", "n", "n", "", ""] {
         s.fixture.answer(answer);
     }
     let (code, out) = s.moi(&["init"]);
@@ -591,7 +592,11 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
 
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("the system's own text is back"), "{out}");
+    let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("- moi's screen at login: shown when you log in, in place of the system's own text → the system's own text at login is back, as it was before moi;"),
+        "{out}"
+    );
     assert_eq!(s.mode(HEADER), 0o755);
     assert_eq!(
         s.host.read_link(Path::new(SYSINFO)).unwrap(),
