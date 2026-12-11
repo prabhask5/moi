@@ -57,7 +57,7 @@ pub enum Scope {
 
 const NAMES: [&Permission; 5] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG];
 const BUCKETS: [&Permission; 2] = [&R2, &ANALYTICS];
-const RECORD: [&Permission; 2] = [&ZONE, &DNS];
+const RECORD: [&Permission; 3] = [&ZONE, &DNS, &WORKERS];
 
 impl Scope {
     /// The permissions it needs.
@@ -102,7 +102,13 @@ pub fn needed(scopes: &[Scope]) -> Vec<&'static Permission> {
 
 /// The group of `moi init` a permission is for: what a lack is marked with.
 pub fn group_of(permission: &Permission) -> &'static str {
-    if permission.now { "domain" } else { "r2" }
+    if permission == &WORKERS {
+        "devbox"
+    } else if permission.now {
+        "domain"
+    } else {
+        "r2"
+    }
 }
 
 /// The name a token for `scopes` gets: `moi (atlas)` for everything, `moi (atlas): r2` for one part.
@@ -147,7 +153,14 @@ pub const ANALYTICS: Permission = permission(
     "R2's usage, to stay inside the free limits",
     false,
 );
-pub const PERMISSIONS: [&Permission; 7] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG, &R2, &ANALYTICS];
+pub const WORKERS: Permission = permission(
+    "Account → Workers Scripts → Edit",
+    "workers_scripts",
+    "edit",
+    "a small Worker that tries devbox's SSH port from outside your home",
+    false,
+);
+pub const PERMISSIONS: [&Permission; 8] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG, &R2, &ANALYTICS, &WORKERS];
 
 /// Cloudflare's "create token" page with every permission filled in (its documented template
 /// link: developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/). A key
@@ -463,6 +476,12 @@ pub fn try_it(host: &Arc<dyn Host>, api: &Api, token: &Secret, name: Option<&str
     lacking(&ACCESS, format!("/accounts/{account}/access/policies"))?;
     lacking(&ACCESS_ORG, format!("/accounts/{account}/access/identity_providers"))?;
     lacking(&R2, format!("/accounts/{account}/r2/buckets"))?;
+    // Workers are made with a PUT, which an empty body cannot try: reading the list is the trial
+    match api.call("GET", &format!("/accounts/{account}/workers/scripts"), None) {
+        Err(ApiError::Forbidden) => trial.later.push(WORKERS.name),
+        Err(ApiError::Unauthorized) => return Err(ApiError::Unauthorized),
+        _ => trial.has.push(WORKERS.name),
+    }
     // a read cannot be asked for with a write: the usage query itself is the trial
     if super::r2::usage(host, &account, token.expose()).is_err_and(|why| why.contains("query failed")) {
         trial.later.push(ANALYTICS.name);

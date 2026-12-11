@@ -357,6 +357,36 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
     } else {
         tunnel(cx, out);
     }
+    worker(cx, out);
+}
+
+/// The small Worker that tries devbox's SSH port from outside the home.
+fn worker(cx: &Cx<'_>, out: &mut Outside) {
+    let h = cx.host.as_ref();
+    let Some(worker) = crate::cloudflare::reach::kept(cx.db) else { return };
+    let question = Question::yes_no(
+        format!("The Worker {} at Cloudflare", worker.script),
+        "Delete it?",
+        "it stays in your Cloudflare account and does nothing unless asked with moi's key.",
+    )
+    .now("moi tries devbox's SSH port from outside your home through it, once a day.")
+    .yes("moi deletes it at Cloudflare.")
+    .undo("`sudo moi devbox up` makes it again (once moi is installed again).");
+    if !ask(h, &question, None) {
+        out.kept.push(format!("the Worker {} at Cloudflare", worker.script));
+        return;
+    }
+    let Some(token) = crate::cloudflare::token::stored(h, cx.loaded) else {
+        out.failed(
+            &worker.script,
+            "moi has no Cloudflare token: delete it under Workers & Pages at Cloudflare".to_string(),
+        );
+        return;
+    };
+    match crate::cloudflare::reach::remove(&crate::cloudflare::Api::new(cx.host, token), cx.db) {
+        Ok(_) => {}
+        Err(why) => out.failed(&worker.script, why.to_string()),
+    }
 }
 
 /// moi's tunnel with no SSH name: made for the public names (`moi init` with a domain), it goes with

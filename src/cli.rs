@@ -640,6 +640,9 @@ pub struct InitArgs {
     /// Show moi's screen at login, in place of the system's text
     #[arg(long)]
     pub login_screen: bool,
+    /// Leave moi's daemon stopped where it is stopped (init says what stays undone)
+    #[arg(long)]
+    pub no_start: bool,
     /// What names on the home network end in (`home`, `lan`, `internal`, …); asked when left out
     #[arg(long, value_name = "WORD")]
     pub ending: Option<String>,
@@ -2019,7 +2022,9 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     }
                     monitors::put(host.as_ref(), question)
                 };
-                let synced = monitors::sync(&host, config, &state, &db, &mut kuma, &|_| true, &mut ask)?;
+                let synced = monitors::sync(&host, config, &state, &db, &mut kuma, &|_| true, &mut ask, &mut |gone| {
+                    !cli.json && monitors::put_gone(host.as_ref(), gone)
+                })?;
                 // the screen says so at once, where a daemon keeps one
                 if host.exists(Path::new(crate::screen::FACTS)) {
                     let _ = crate::screen::write(&host, config, &state, &loaded.masker, false);
@@ -2294,8 +2299,11 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         let told = told(&host, Some(&loaded.config));
         if cli.json {
             let not_working = not_working(host.as_ref(), Some(&loaded.config));
-            let mut status =
-                json!({ "ok": true, "running": false, "jobs": last, "not_working": not_working, "alerts": told });
+            let mut status = json!({
+                "ok": true, "running": false, "jobs": last, "not_working": not_working, "alerts": told,
+                "paused_monitors": paused_monitors(&host, Some(&loaded.config)),
+                "fights": fought(&host, Some(&loaded.config)),
+            });
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
             }
@@ -2304,7 +2312,11 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
             print_json(out, &status);
         } else {
-            let _ = writeln!(out, "daemon: not running (systemctl status moi)");
+            let _ = writeln!(
+                out,
+                "daemon: not running: {}. `sudo systemctl start moi` starts it",
+                crate::init::STOPPED_MEANS
+            );
             if let Some(told) = &told {
                 let _ = writeln!(out, "{}", alerts_line(told));
             }
@@ -2313,6 +2325,11 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
+            }
+            for line in
+                paused_monitors(&host, Some(&loaded.config)).into_iter().chain(fought(&host, Some(&loaded.config)))
+            {
+                let _ = writeln!(out, "{line}");
             }
             if let Some(line) = host_shell_line(host.as_ref(), Some(&loaded.config)) {
                 let _ = writeln!(out, "{line}");
@@ -2339,6 +2356,8 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         status["ok"] = json!(true);
         status["not_working"] = json!(not_working);
         status["alerts"] = json!(told);
+        status["paused_monitors"] = json!(paused_monitors(&host, config.as_ref()));
+        status["fights"] = json!(fought(&host, config.as_ref()));
         if let Some(problems) = &devbox {
             status["devbox_problems"] = json!(problems);
         }
@@ -2381,10 +2400,49 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     for problem in devbox.iter().flatten() {
         let _ = writeln!(out, "devbox: {problem}");
     }
+    let fights = fought(&host, config.as_ref());
+    for line in paused_monitors(&host, config.as_ref()).into_iter().chain(fights.iter().cloned()) {
+        let _ = writeln!(out, "{line}");
+    }
     if let Some(line) = host_shell_line(host.as_ref(), config.as_ref()) {
         let _ = writeln!(out, "{line}");
     }
-    if down > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
+    if down > 0 || !fights.is_empty() { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi status`'s lines for the monitors moi paused because what they watch is gone.
+fn paused_monitors(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Vec<String> {
+    with_db(host, config, |db| crate::monitors::paused_lines(host.as_ref(), db))
+}
+
+/// `moi status`'s lines for what something else keeps changing: moi's DNS records, and the reports
+/// of a push monitor of moi's.
+fn fought(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Vec<String> {
+    with_db(host, config, |db| {
+        let now = crate::routes::unix(host.as_ref());
+        let mut lines: Vec<String> =
+            crate::cloudflare::rivals::fights(db, now).into_iter().map(|line| format!("dns: {line}")).collect();
+        lines.extend(crate::monitors::foreign(db).into_iter().map(|line| format!("monitors: {line}")));
+        // the router's port, as the last try from outside found it
+        let router = crate::devbox::router::kept(db);
+        if let Some((why, _)) = router.problem {
+            lines.push(format!("router: {why}"));
+        }
+        lines
+    })
+}
+
+fn with_db(
+    host: &Arc<dyn Host>,
+    config: Option<&crate::config::Config>,
+    read: impl FnOnce(&crate::state::db::Db) -> Vec<String>,
+) -> Vec<String> {
+    let Some(config) = config else { return Vec::new() };
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    if !host.exists(&state.db()) {
+        return Vec::new();
+    }
+    state.open_db(host.as_ref()).map(|db| read(&db)).unwrap_or_default()
 }
 
 /// Who is told when something breaks, as the last look at Uptime Kuma stored it. `None` where there is
@@ -2477,6 +2535,21 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
+        // the router's port for devbox, tried from outside the home once a day
+        if let Some(config) = &config {
+            let state = StateDir::new(PathBuf::from(&config.state.dir));
+            if host.exists(&state.db())
+                && let Ok(db) = state.open_db(host.as_ref())
+            {
+                let now = crate::routes::unix(host.as_ref());
+                let said = crate::devbox::router::prove_daily(&host, config, &paths, &db, now)
+                    .map(|proved| proved.line())
+                    .or_else(|| crate::devbox::router::kept(&db).problem.map(|(why, _)| why));
+                if let Some(said) = said {
+                    let _ = writeln!(out, "\nRouter: {said}.");
+                }
+            }
+        }
         let mut fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
         // moi's tunnel connector: said first, as nothing that leads a name to this server works without it
         if let crate::cloudflare::tunnel::Standing::NotConnected(why) = crate::cloudflare::tunnel::standing(&host) {
@@ -2951,6 +3024,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         first,
         out,
         open: Vec::new(),
+        cleanup: None,
     };
     // a later run: what is set, what is missing, and the groups the owner wants to change
     let askable = groups::askable();
@@ -3069,6 +3143,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             session.tell(&format!("  {app}"));
         }
     }
+    // init ends with the daemon running: one stopped before an upgrade (or by hand) is started again,
+    // unless the owner masked it or said --no-start
+    if service.is_none() {
+        init::start_daemon(&mut session, args.no_start);
+    }
     // what needs the service: the screen at login, and at the very end the cleanup
     if let Ok(binary) = init::binary(host.as_ref()) {
         // a screen at login that is there is kept as it is, with this binary, without a question: an
@@ -3077,8 +3156,13 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             crate::screen::login::install(host.as_ref(), binary)?;
         }
         run(&mut session, groups::Stage::Running)?;
+    } else if plan.iter().any(|p| p.group.key == "cleanup") {
+        session.cleanup = Some(
+            "moi is not installed where a service can start it, so the cleanup did not run: `sudo moi clean` once it is".to_string(),
+        );
     }
     let open = std::mem::take(&mut session.open);
+    let cleanup = session.cleanup.take();
     // what a run that named its groups did not ask about, with the command that does
     let still: Vec<&str> = if named { groups::still_missing(&session, &plan) } else { Vec::new() };
     if cli.json {
@@ -3104,6 +3188,9 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         for line in &open {
             session.tell(&format!("  {line}"));
         }
+    }
+    if let Some(cleanup) = &cleanup {
+        session.tell(&format!("\nThe cleanup: {cleanup}."));
     }
     if !still.is_empty() {
         session.tell(&format!("\nstill missing: {}: sudo moi init", still.join(", ")));
@@ -3695,7 +3782,7 @@ fn devbox_monitors(
         return;
     }
     let applied = crate::secret::kuma_login(host, config, paths, may_ask)
-        .and_then(|mut kuma| monitors::sync(host, config, state, &db, &mut kuma, keep, &mut |_| None));
+        .and_then(|mut kuma| monitors::sync(host, config, state, &db, &mut kuma, keep, &mut |_| None, &mut |_| false));
     let _ = match applied {
         Ok(synced) if synced.report.failed.is_empty() => {
             writeln!(out, "moi: monitor done ({})", synced.report.summary())

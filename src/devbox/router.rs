@@ -35,7 +35,25 @@ pub struct Kept {
     /// Why the port could not be kept at the last look, and since when (seconds since 1970).
     #[serde(default)]
     pub problem: Option<(String, i64)>,
+    /// The last try from outside the home: when, and what it found.
+    #[serde(default)]
+    pub proof: Option<Proof>,
 }
+
+/// A try of port [`EXTERNAL`] from outside the home ([`crate::cloudflare::reach`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proof {
+    pub at: i64,
+    /// `Some(true)`: reached; `Some(false)`: nothing answered from outside; `None`: no try could be had.
+    pub reached: Option<bool>,
+    pub said: String,
+    /// devbox's gateway port the forwarding leads to.
+    #[serde(default)]
+    pub port: u16,
+}
+
+/// How often the daemon tries the port from outside.
+pub const PROVE_EVERY: i64 = 86_400;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
@@ -261,4 +279,118 @@ pub fn close(host: &Arc<dyn Host>, db: &Db, dry_run: bool) -> Vec<String> {
         db.unset_setting(SETTING);
     }
     vec![line]
+}
+
+/// What a try from outside found, in words for the owner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Proved {
+    /// Reached from outside: what answered.
+    Reached(String),
+    /// Opened on the router, and no try from outside could be had: why.
+    NotYet(String),
+    /// moi's forwarding was accepted and nothing answered from outside: it was removed, and the
+    /// forwarding to make by hand leads to `client`:`port`.
+    Removed { why: String, client: String, port: u16 },
+    /// A forwarding that is not moi's, and nothing answers from outside.
+    Unreached(String),
+}
+
+impl Proved {
+    /// The line said after `moi devbox up` and by the daemon.
+    pub fn line(&self) -> String {
+        match self {
+            Proved::Reached(banner) if banner.is_empty() => {
+                format!("port {EXTERNAL} is reached from outside your home (tried from Cloudflare)")
+            }
+            Proved::Reached(banner) => {
+                format!("port {EXTERNAL} is reached from outside your home: {banner} answers (tried from Cloudflare)")
+            }
+            Proved::NotYet(why) => format!("port {EXTERNAL}: opened on the router, not yet proven ({why})"),
+            Proved::Removed { why, client, port } => format!(
+                "the router took moi's forwarding of port {EXTERNAL} over UPnP, but from outside nothing answers ({why}), so moi removed its forwarding: forward TCP port {EXTERNAL} to {client}:{port} on the router by hand; moi tries it from outside every day"
+            ),
+            Proved::Unreached(why) => format!(
+                "port {EXTERNAL} is forwarded to devbox by a forwarding of yours, which is the one to keep, but from outside nothing answers ({why}): check that it leads to this server and is switched on; moi tries it from outside every day"
+            ),
+        }
+    }
+}
+
+/// Try port [`EXTERNAL`] from outside the home, where it is meant to reach devbox: moi opened it, or
+/// the owner forwards it. `None` where nothing is meant to reach it. What was found is written down;
+/// nothing answering is a problem until it does, and moi's own forwarding is removed then, never a
+/// forwarding of somebody else's.
+pub fn prove(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    paths: &crate::config::Paths,
+    db: &Db,
+    gateway_port: u16,
+    now: i64,
+) -> Option<Proved> {
+    let record = kept(db);
+    let port = record.made.as_ref().map_or(gateway_port, |m| m.port);
+    let looked = look(host, db, port);
+    let theirs = matches!(looked.standing, Standing::Already(_));
+    if record.made.is_none() && record.agreed != Some(false) && !theirs {
+        return None;
+    }
+    // the address the router has on the internet; without UPnP the Worker uses the one asking
+    let address = looked.router.as_ref().and_then(|r| r.external_address().ok()).unwrap_or_default();
+    let reach = crate::cloudflare::reach::try_from_outside(host, config, paths, db, &address, EXTERNAL);
+    use crate::cloudflare::reach::Reach;
+    let proved = match reach {
+        Reach::Reached(banner) => Proved::Reached(banner),
+        Reach::Cannot(why) => Proved::NotYet(why),
+        Reach::Unreached(why) if record.made.is_some() => {
+            let client = record.made.as_ref().map(|m| m.client.clone()).unwrap_or_default();
+            // only moi's own forwarding goes: one of the owner's stays where it is
+            close(host, db, false);
+            Proved::Removed { why, client, port }
+        }
+        Reach::Unreached(why) => Proved::Unreached(why),
+    };
+    let mut after = kept(db);
+    after.proof = Some(Proof {
+        at: now,
+        reached: match &proved {
+            Proved::Reached(_) => Some(true),
+            Proved::NotYet(_) => None,
+            _ => Some(false),
+        },
+        said: proved.line(),
+        port,
+    });
+    match &proved {
+        Proved::Removed { .. } => {
+            // the owner forwards it from now on: moi does not open it again, and tries it daily
+            after.agreed = Some(false);
+            after.problem = Some((proved.line(), now));
+        }
+        Proved::Unreached(_) => {
+            let since = after.problem.as_ref().map_or(now, |(_, since)| *since);
+            after.problem = Some((proved.line(), since));
+        }
+        Proved::Reached(_) => after.problem = None,
+        Proved::NotYet(_) => {}
+    }
+    keep(db, &after);
+    Some(proved)
+}
+
+/// The daemon's try from outside, once a day ([`PROVE_EVERY`]); `None` until the day is up, or where
+/// nothing is meant to reach devbox.
+pub fn prove_daily(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    paths: &crate::config::Paths,
+    db: &Db,
+    now: i64,
+) -> Option<Proved> {
+    let record = kept(db);
+    if record.proof.as_ref().is_some_and(|p| now - p.at < PROVE_EVERY) {
+        return None;
+    }
+    let port = record.made.as_ref().map(|m| m.port).or(record.proof.as_ref().map(|p| p.port).filter(|p| *p > 0))?;
+    prove(host, config, paths, db, port, now)
 }

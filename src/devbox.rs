@@ -828,6 +828,30 @@ struct MoiUp<'a, 'u> {
     router_asked: Option<bool>,
 }
 
+impl MoiUp<'_, '_> {
+    /// Try the router's port from outside the home, and say what was found: until a try from
+    /// outside reached it, the port is "opened on the router, not yet proven".
+    fn prove(&self, port: u16, out: &mut dyn Write) {
+        let task = crate::ui::current()
+            .task("Trying devbox's SSH port from outside your home")
+            .explain("through a small Worker at Cloudflare: a try from inside proves nothing");
+        let now = crate::host::unix_seconds(self.cx.host.now());
+        let Some(proved) = router::prove(self.cx.host, self.cx.config, self.cx.paths, &self.db, port, now) else {
+            task.end(true, "");
+            return;
+        };
+        task.end(!matches!(proved, router::Proved::Removed { .. } | router::Proved::Unreached(_)), "nothing answers");
+        let _ = writeln!(out, "Router: {}", proved.line());
+        if let router::Proved::Removed { client, port, .. } = &proved {
+            let _ = write!(
+                out,
+                "{}",
+                router_steps(self.cx.host.as_ref(), Some(client), *port).render(crate::talk::width())
+            );
+        }
+    }
+}
+
 impl UpExtras for MoiUp<'_, '_> {
     fn prepare(&mut self, options: &mut UpOptions, agreed: bool, out: &mut dyn Write) {
         if self.mine && options.kuma_updates_url.is_none() {
@@ -849,6 +873,15 @@ impl UpExtras for MoiUp<'_, '_> {
 
     /// devbox is in place: now the record that names it.
     fn applied(&mut self, _: &setup::UpReport, out: &mut dyn Write) -> Result<bool, String> {
+        // a forwarding that was there already is tried from outside too
+        let opening = self.router.as_ref().is_some_and(|r| r.open.is_some());
+        if !opening && self.args.router_port != Some(false) && !self.args.flags.dry_run {
+            let record = router::kept(&self.db);
+            let port = record.made.as_ref().map(|m| m.port).or(record.proof.as_ref().map(|p| p.port));
+            if let Some(port) = port.filter(|p| *p > 0) {
+                self.prove(port, out);
+            }
+        }
         let mut changed = false;
         if self.args.router_port == Some(false) {
             // the owner forwards it: what moi opened goes, and the question is not asked again
@@ -872,6 +905,7 @@ impl UpExtras for MoiUp<'_, '_> {
                 Ok(_) => {
                     task.end(true, "");
                     changed = true;
+                    self.prove(*port, out);
                 }
                 Err(why) => {
                     task.end(false, "the router refused");
