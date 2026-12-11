@@ -385,7 +385,8 @@ impl Trial {
         };
         let missing = self.missing();
         let (now, other): (Vec<&&Permission>, Vec<&&Permission>) = missing.iter().partition(|p| wanted.contains(p));
-        let mut said = format!("the token lacks {}{zone}", now.iter().map(|p| marked(p)).collect::<Vec<_>>().join(", and "));
+        let mut said =
+            format!("the token lacks {}{zone}", now.iter().map(|p| marked(p)).collect::<Vec<_>>().join(", and "));
         if !other.is_empty() {
             said.push_str(&format!(
                 "; it also lacks {}, which this run does not need",
@@ -479,19 +480,6 @@ pub fn stored(host: &dyn Host, loaded: &Loaded) -> Option<Secret> {
 /// What the token is called among the secrets.
 pub fn secret_name(host: &dyn Host, paths: &Paths) -> String {
     crate::secret::name_for(host, paths, "cloudflare.api_token", SECRET)
-}
-
-/// Ask for the token at the terminal until one passes the trial, and store it (ARCHITECTURE.md §
-/// How moi talks). What public names need ([`Scope::Domain`]): [`request_for`] with the scope of
-/// the command that asks.
-pub fn request(
-    host: &Arc<dyn Host>,
-    paths: &Paths,
-    server: &str,
-    name: Option<&str>,
-    why: &str,
-) -> Result<Option<(Secret, Trial)>, Error> {
-    request_for(host, paths, server, name, why, &[Scope::Domain])
 }
 
 /// What the owner types to leave the token as it is for now.
@@ -596,7 +584,9 @@ fn missing_question(paths: &Paths, server: &str, key: &str, said: &str, scopes: 
     .after_steps(new_token_for(server, scopes))
     .now(format!("{said} moi has no Cloudflare API token on this server."))
     .yes(format!("moi tests the token, and only when it works keeps it as the secret {key} in {place}."))
-    .undo(format!("`sudo moi secret unset {key}` forgets it; the token itself is deleted at {TOKENS_PAGE} (⋯ → Delete)."))
+    .undo(format!(
+        "`sudo moi secret unset {key}` forgets it; the token itself is deleted at {TOKENS_PAGE} (⋯ → Delete)."
+    ))
 }
 
 /// The question when the stored token is not good enough: what it is and what it may do, the steps

@@ -132,10 +132,11 @@ fn apply_saves_what_was_there_and_touches_nothing_but_the_owned_chains() {
     let looked = s.firewall_commands().len();
     let (code, out) = s.moi(&["firewall", "apply"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(
-        out,
-        "applied 6 rules (v4), 2 rules (v6) to INPUT, DOCKER-USER\nprevious rules saved in /var/lib/moi/archive/firewall\n"
-    );
+    // the change is shown by its record: what, before → after, why, where the rules there were are kept
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.starts_with("What changed in this run (1 change): This server - the firewall's chains INPUT, DOCKER-USER: the rules that were in force (saved) → 6 rules (v4), 2 rules (v6); because you ran `moi firewall apply`"), "{out}");
+    assert!(flat.contains("the old one is in /var/lib/moi/archive/firewall/"), "{out}");
+    assert!(flat.contains("undo: `sudo iptables-restore /var/lib/moi/archive/firewall/"), "{out}");
     // saved first, then one transaction per family; no flush of anything else, no rollback machinery at the console
     assert_eq!(
         s.firewall_commands()[looked..],
@@ -204,10 +205,13 @@ fn status_and_diff_tell_a_changed_file_from_changed_live_rules() {
     let (code, out) = s.moi(&["firewall", "status"]);
     assert_eq!(
         (code, out.lines().nth(1).unwrap()),
-        (1, "v4: rules file changed since it was applied (moi firewall apply)")
+        (
+            1,
+            "v4: the rules file changed since moi applied it: `sudo moi firewall diff` shows how, `sudo moi firewall apply` puts it in force"
+        )
     );
     let (_, out) = s.moi(&["firewall", "diff"]);
-    assert!(out.starts_with("v4: /etc/moi/firewall/rules4.txt changed since it was applied; `moi firewall apply` replaces the chains with:\n  -A INPUT -i lo -j ACCEPT\n"), "{out}");
+    assert!(out.starts_with("v4: /etc/moi/firewall/rules4.txt changed since it was applied; `sudo moi firewall apply` replaces the chains with:\n  -A INPUT -i lo -j ACCEPT\n"), "{out}");
     assert!(out.contains("  -A INPUT -p tcp --dport 2222 -j ACCEPT\n"));
     s.edit("/etc/moi/firewall/rules4.txt", |t| t.replace("--dport 2222", "--dport 22"));
     assert_eq!(s.moi(&["firewall", "status"]).0, 0);
@@ -269,11 +273,13 @@ fn over_ssh_the_way_back_is_arranged_before_anything_changes() {
         "confirmed: the timer is disarmed"
     );
     assert!(!commands.iter().any(|c| c == &format!("iptables-restore {SAVED_V4}")), "nothing was rolled back");
-    assert_eq!(
-        s.fixture.asked(),
-        [
-            "Rules applied. If you can still read this, type yes within 60 seconds to keep them; otherwise they are rolled back: "
-        ]
+    let asked = s.fixture.asked();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(
+        asked[0].starts_with("\nThe firewall rules just applied, while you are connected over SSH\n")
+            && asked[0].contains("the timer moi-firewall-rollback")
+            && asked[0].ends_with("Can you still reach the server, and keep the rules? [y/N] "),
+        "{asked:?}"
     );
     assert_eq!(s.moi(&["firewall", "status"]).0, 0);
 }
@@ -289,7 +295,11 @@ fn unconfirmed_rules_are_rolled_back() {
         }
         let before = s.host.now();
         let (code, err) = s.moi(&["firewall", "apply"]);
-        assert_eq!((code, err.as_str()), (2, "not confirmed: the previous rules are back in place"));
+        assert_eq!(code, 2, "{err}");
+        assert!(
+            err.starts_with("not confirmed within 60 seconds: the firewall rules there were before are back in place"),
+            "{err}"
+        );
         let commands = s.firewall_commands();
         let tail: Vec<&str> = commands.iter().rev().take(3).rev().map(String::as_str).collect();
         assert_eq!(
@@ -301,10 +311,10 @@ fn unconfirmed_rules_are_rolled_back() {
             ]
         );
         if answer.is_none() {
-            assert_eq!(
-                s.host.now().duration_since(before).unwrap(),
-                Duration::from_secs(60),
-                "it waited the full minute for an answer"
+            // nobody at a terminal to answer: the rules go back at once, without waiting for the timer
+            assert!(
+                s.host.now().duration_since(before).unwrap() < Duration::from_secs(60),
+                "no wait without a terminal"
             );
         }
     }
@@ -318,7 +328,7 @@ fn without_a_way_back_nothing_is_applied_over_ssh() {
     let (code, err) = s.moi(&["firewall", "apply"]);
     assert_eq!(code, 2);
     assert!(
-        err.starts_with("not applying over SSH without a way back: systemd-run could not schedule the rollback"),
+        err.starts_with("nothing was applied: over SSH moi applies rules only with a way back, and systemd-run could not schedule the automatic rollback"),
         "{err}"
     );
     assert!(s.restored("iptables").is_empty() && s.restored("ip6tables").is_empty());
@@ -350,10 +360,20 @@ fn a_firewall_moi_does_not_manage_is_left_alone() {
     s.edit("/etc/moi/moi.toml", |t| t.replace("manage = true", "manage = false"));
     assert_eq!(
         s.moi(&["firewall", "status"]),
-        (0, "the firewall is not managed by moi (firewall.manage = false in moi.toml)\n".to_string())
+        (
+            0,
+            "no firewall is in charge of this server: firewalld and ufw do not run, and moi does not manage one (firewall.manage is off)\n"
+                .to_string()
+        )
     );
     let (code, err) = s.moi(&["firewall", "apply"]);
-    assert_eq!((code, err.as_str()), (2, "set firewall.manage = true and the rules files in moi.toml first"));
+    assert_eq!(
+        (code, err.as_str()),
+        (
+            2,
+            "moi does not manage this server's firewall (firewall.manage is off), so it has no rules to apply or compare. `sudo moi init` writes the rules files from the rules in force when it first runs; then set firewall.manage = true in moi.toml"
+        )
+    );
     assert_eq!(s.firewall_commands(), Vec::<String>::new());
     assert!(!s.daemon().jobs().iter().any(|j| j.name == "firewall"));
 }

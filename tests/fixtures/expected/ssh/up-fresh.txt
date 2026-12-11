@@ -1,21 +1,62 @@
 moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
-  ok      token        the API token may do what moi needs in example.com
-  change  tunnel       create the tunnel moi-myserver, this server's own, beside whatever else the account has
-  change  connector    the tunnel's secret in /etc/moi/tunnel-token (root only); moi-tunnel.service: a host service, started at boot, under a user of its own; then wait for its connection to Cloudflare
-  change  access       the Access application "ssh.example.com (moi)" in front of the name, before anything leads to it; the policy "Only me (moi)"; sshd trusts its short-lived certificates (/etc/ssh/sshd_config.d/00-moi-access.conf; sshd is reloaded, open sessions stay): only owner@example.com signs in, by a one-time PIN sent there, for a month; https://ssh.example.com/ opens a terminal in the browser
-  change  rule         moi-myserver: ssh.example.com → ssh://localhost:22 (exact names before wildcards, the catch-all last; every other rule stays)
-  change  dns          a proxied CNAME ssh.example.com → moi-myserver, last: the name leads nowhere before the sign-in stands
-  ok      sshd         public keys only, no root login with a password
-  note    verify       afterwards: the tunnel is asked for https://ssh.example.com/ from outside
-  change  records      write [ssh] to moi.toml; snapshot, CONTEXT.md, the `ssh` check
-  done   tunnel moi-myserver created
-  done   moi-tunnel.service started with 4 edge connections
-  done   policy "Only me (moi)": owner@example.com
-  done   Access application "ssh.example.com (moi)" in front of the name
-  done   rule ssh.example.com → ssh://localhost:22
-  done   CNAME ssh.example.com → moi-myserver
-  done   [ssh] written to /etc/moi/moi.toml
-  done   a terminal in the browser: https://ssh.example.com/ (sign in with the one-time PIN; a short-lived certificate logs you in)
+  ok      token        the Cloudflare API token may do what moi needs in example.com
+  change  tunnel       create the tunnel moi-myserver: a connection this server makes out to Cloudflare, so that SSH reaches it with no port open on your router; other tunnels of the account stay as they are
+  change  connector    the tunnel's secret in /etc/moi/tunnel-token (root only); moi-tunnel.service: a host service, started at boot, under a user of its own; then wait until it is connected to Cloudflare
+  change  access       the Access application "ssh.example.com (moi)" in front of the name, before anything leads to it; the policy "Only me (moi)"; sshd trusts the short-lived certificates of the terminal in the browser (/etc/ssh/sshd_config.d/00-moi-access.conf; sshd is reloaded, open sessions stay): only owner@example.com passes, with a code Cloudflare e-mails there at each sign-in (once a month); https://ssh.example.com/ opens a terminal in the browser
+  change  rule         the tunnel's rule ssh.example.com → ssh://localhost:22: connections for ssh.example.com go to this server's SSH (the tunnel's other rules stay)
+  change  dns          the DNS record ssh.example.com → the tunnel moi-myserver (a proxied CNAME), made last: the name leads nowhere before the sign-in stands
+  ok      sshd         keys only: no password logins, no root login with a password
+  note    verify       afterwards: moi connects to https://ssh.example.com/ from outside, as a computer would
+  change  records      write [ssh] into moi.toml; snapshot and CONTEXT.md, the `ssh` check
+  a terminal in the browser: open https://ssh.example.com/ and sign in with the code Cloudflare e-mails you
 snapshot and CONTEXT.md updated
   ✓ an SSH server answers at https://ssh.example.com/ (0 ms)
-next: `moi ssh connect` prints the command for your computers
+next: `sudo moi ssh connect` prints the command that sets up a computer to reach this server
+
+What changed in this run (11 changes):
+  This server
+    - file /etc/moi/tunnel-token: none → the tunnel's secret (root only);
+      because the tunnel's secret, which the connector runs with; undo: `moi
+      uninstall` removes the connector once nothing of moi's uses the tunnel
+    - service moi-tunnel.service (/etc/systemd/system/moi-tunnel.service):
+      none → cloudflared 2026.12.0 enabled at boot and running, 4
+      connections to Cloudflare; because moi's names at Cloudflare reach
+      this server through its tunnel, and this program connects it; undo:
+      `moi uninstall` removes the connector once nothing of moi's uses the
+      tunnel
+    - [cloudflare] in /etc/moi/moi.toml: none → domain = example.com, the
+      token as the secret cloudflare_api_token; because the API token works
+      for example.com
+    - [ssh] in /etc/moi/moi.toml: none → hostname ssh.example.com, alias
+      myserver, user owner; because moi's daemon, check and monitor follow
+      what is set up for SSH; undo: `sudo moi ssh down` takes it out with
+      the rest
+    - sshd: /etc/ssh/sshd_config.d/00-moi-access.conf and
+      /etc/ssh/moi-access-ca.pub: none → sshd trusts certificates from
+      Cloudflare Access for this name (reloaded; open sessions stayed);
+      because the terminal in the browser at https://ssh.example.com/ logs
+      in with a short-lived certificate Cloudflare Access signs; undo: `sudo
+      moi ssh down`, or `[ssh] browser = false` in moi.toml and `sudo moi
+      ssh up`
+  Cloudflare
+    - tunnel moi-myserver: none → made (id FAKEtunn-moi-0007); Cloudflare
+      keeps its rules, and this server connects to it; because you ran `moi
+      ssh up` for ssh.example.com; undo: `moi uninstall` deletes it once
+      nothing of moi's uses it
+    - Access policy "Only me (moi)" (who may pass the sign-in in front of
+      moi's names): none → only owner@example.com, signed in for 720h;
+      because you ran `moi ssh up` for ssh.example.com
+    - Access application "ssh.example.com (moi)" (the sign-in in front of
+      ssh.example.com): none → a visitor of ssh.example.com signs in first,
+      with a code e-mailed to the allowed address; because you ran `moi ssh
+      up` for ssh.example.com
+    - rule for ssh.example.com in the tunnel moi-myserver (where the tunnel
+      sends a visitor of that name): none → ssh.example.com →
+      ssh://localhost:22; because you ran `moi ssh up` for ssh.example.com
+    - rule for every other name in the tunnel moi-myserver (where the tunnel
+      sends a visitor of that name): none → every other name →
+      http_status:404; because you ran `moi ssh up` for ssh.example.com
+    - DNS record ssh.example.com: none → CNAME → the tunnel moi-myserver
+      (proxied through Cloudflare); because you ran `moi ssh up` for
+      ssh.example.com
+Every change is kept: `moi log` shows them again, with what made each.

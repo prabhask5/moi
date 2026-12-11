@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::host::Host;
 use crate::state::db::Db;
+use crate::talk::{Change, Place};
 use crate::upnp::{self, Mapping, Router};
 
 const SETTING: &str = "devbox.router";
@@ -128,11 +129,13 @@ pub fn theirs(mapping: &Mapping) -> String {
     format!("{}:{}{what}", mapping.client, mapping.port)
 }
 
-/// Open the port (it is free, or moi's own and to be made again) and write it down.
+/// Open the port (it is free, or moi's own and to be made again) and write it down. `why` is
+/// recorded as the reason of the change; `None` for a lease that is only renewed, which changes
+/// nothing the owner sees.
 ///
 /// # Errors
 /// The router refused, in its words. Nothing is written down then.
-pub fn open(db: &Db, looked: &Looked, gateway_port: u16) -> Result<String, String> {
+pub fn open(host: &dyn Host, db: &Db, looked: &Looked, gateway_port: u16, why: Option<&str>) -> Result<String, String> {
     let Some(router) = &looked.router else { return Err("no router here offers UPnP".to_string()) };
     if !matches!(looked.standing, Standing::Free | Standing::Ours(_)) {
         return Err(format!("port {EXTERNAL} on the router is not moi's to open"));
@@ -147,6 +150,18 @@ pub fn open(db: &Db, looked: &Looked, gateway_port: u16) -> Result<String, Strin
     });
     record.problem = None;
     keep(db, &record);
+    if let Some(why) = why {
+        crate::talk::changed(
+            host,
+            Change::new(Place::Router, format!("port {EXTERNAL} on the router ({})", router.address), why)
+                .before("not forwarded")
+                .after(format!(
+                    "forwarded to this server ({}) port {gateway_port}, devbox's SSH, as \"{DESCRIPTION}\"; kept open by moi's daemon",
+                    looked.client
+                ))
+                .undo("`sudo moi devbox up --no-router-port` closes it and stops keeping it"),
+        );
+    }
     Ok(format!(
         "the router ({}) forwards port {EXTERNAL} to this server's port {gateway_port}{}",
         router.address,
@@ -164,7 +179,17 @@ pub fn keep_open(host: &Arc<dyn Host>, db: &Db, now: i64) -> Result<Option<Strin
         Standing::Ours(mapping) if mapping.lease == 0 || mapping.lease >= RENEW_BELOW => {
             Ok(format!("the router forwards port {EXTERNAL} to devbox"))
         }
-        Standing::Ours(_) | Standing::Free => open(db, &looked, made.port).map(|said| format!("opened again: {said}")),
+        Standing::Ours(_) => {
+            open(host.as_ref(), db, &looked, made.port, None).map(|said| format!("opened again: {said}"))
+        }
+        Standing::Free => open(
+            host.as_ref(),
+            db,
+            &looked,
+            made.port,
+            Some("the router had dropped the forwarding moi made (after a restart, or a lease that ran out)"),
+        )
+        .map(|said| format!("opened again: {said}")),
         Standing::Already(_) => {
             Ok(format!("the router forwards port {EXTERNAL} to devbox (a mapping that is not moi's)"))
         }
@@ -174,7 +199,7 @@ pub fn keep_open(host: &Arc<dyn Host>, db: &Db, now: i64) -> Result<Option<Strin
             crate::lan::router_page(host.as_ref())
         )),
         Standing::NoUpnp => Err(format!(
-            "the router no longer offers UPnP, so moi cannot keep port {EXTERNAL} open: forward TCP port {EXTERNAL} to {}:{} yourself, {}, then on this server: sudo moi devbox up --no-router-port",
+            "the router no longer lets programs open ports (UPnP), so moi cannot keep port {EXTERNAL} open: forward TCP port {EXTERNAL} to {}:{} yourself, {}, then on this server: sudo moi devbox up --no-router-port",
             made.client,
             made.port,
             crate::lan::router_page(host.as_ref())
@@ -201,12 +226,26 @@ pub fn close(host: &Arc<dyn Host>, db: &Db, dry_run: bool) -> Vec<String> {
         return Vec::new();
     };
     let looked = look(host, db, made.port);
+    let change = |router: &Router| {
+        Change::new(
+            Place::Router,
+            format!("port {EXTERNAL} on the router ({})", router.address),
+            "moi no longer keeps it: devbox was taken down, or you said you forward it yourself",
+        )
+        .before(format!("forwarded to this server ({}) port {}, by moi", made.client, made.port))
+        .after("not forwarded")
+        .undo("`sudo moi devbox up --router-port` opens it again")
+    };
     let line = match (&looked.standing, &looked.router) {
-        (Standing::Ours(_), Some(router)) if dry_run => {
-            return vec![format!("port {EXTERNAL} on the router ({}) closed", router.address)];
-        }
+        (Standing::Ours(_), Some(router)) if dry_run => return vec![change(router).would()],
         (Standing::Ours(_), Some(router)) => match router.unmap(EXTERNAL) {
-            Ok(()) => format!("port {EXTERNAL} on the router ({}) closed", router.address),
+            Ok(()) => {
+                crate::talk::changed(host.as_ref(), change(router));
+                if !dry_run {
+                    db.unset_setting(SETTING);
+                }
+                return Vec::new();
+            }
             Err(why) => format!("NOT closed: {why}"),
         },
         (Standing::Free, _) => format!("port {EXTERNAL} on the router was closed already"),
@@ -214,7 +253,7 @@ pub fn close(host: &Arc<dyn Host>, db: &Db, dry_run: bool) -> Vec<String> {
             format!("port {EXTERNAL} on the router leads to {}, which is not moi's mapping: left as it is", theirs(m))
         }
         _ => format!(
-            "the router does not answer over UPnP: if it still forwards port {EXTERNAL} to {}:{}, the mapping ends by itself within a day",
+            "the router does not answer over UPnP: if it still forwards port {EXTERNAL} to {}:{}, that forwarding ends by itself within a day",
             made.client, made.port
         ),
     };

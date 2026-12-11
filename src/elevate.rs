@@ -47,10 +47,15 @@ pub fn decide(host: &dyn Host, cli: &Cli, exe: &Path, args: &[String], env: &[St
         return Ok(Decision::Run);
     }
     if host.env(ELEVATED).is_some() {
-        return Err(Error::Usage("needs root: sudo ran moi, but not as root; run it as root".into()));
+        return Err(Error::Usage(
+            "needs root: sudo ran moi, but not as root (sudo may be set up to run commands as another user): log in as root (`su -`), then run it again".into(),
+        ));
     }
     let Some(sudo) = SUDO.iter().find(|path| host.exists(Path::new(path))) else {
-        return Err(Error::Usage("needs root: run it as root (there is no sudo on this machine)".into()));
+        return Err(Error::Usage(
+            "needs root: run it as root (there is no sudo on this machine): log in as root (`su -`), then run it again"
+                .into(),
+        ));
     };
     let mut keep: Vec<&str> = env
         .iter()

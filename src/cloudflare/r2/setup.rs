@@ -189,7 +189,9 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             let server = loaded.config.server.name.clone();
             let domain = loaded.config.cloudflare.domain.clone();
             let why = "moi makes its R2 buckets with a Cloudflare API token, which this server does not have yet";
-            let Some((secret, trial)) = token::request_for(host, paths, &server, domain.as_deref(), why, &[token::Scope::R2])? else {
+            let Some((secret, trial)) =
+                token::request_for(host, paths, &server, domain.as_deref(), why, &[token::Scope::R2])?
+            else {
                 return Err(usage(
                     "no Cloudflare API token that works was typed, so nothing was changed: `sudo moi cloudflare r2` asks again",
                 ));
@@ -463,7 +465,8 @@ impl Setup<'_> {
             Ok(false) => {
                 let which =
                     format!("moi's token (made from moi's link it is called \u{201c}moi ({})\u{201d})", self.server);
-                let steps = token::add_permissions_for(&self.server, &which, &[token::R2.name], None, &[token::Scope::R2]);
+                let steps =
+                    token::add_permissions_for(&self.server, &which, &[token::R2.name], None, &[token::Scope::R2]);
                 Err(usage(format!(
                     "the API token lacks {}, so it cannot make buckets. Nothing was changed.\n{}Then run `sudo moi cloudflare r2` again: moi tries the token again",
                     token::R2.name,

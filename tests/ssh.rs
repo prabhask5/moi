@@ -219,7 +219,7 @@ fn a_dry_run_on_a_fresh_account_says_everything_and_changes_nothing() {
     let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("moi ssh up — ssh.example.com ("), "the name is ssh.<the one zone>: {out}");
-    assert!(out.contains("  STOP    access       moi does not know yet whose email address may sign in"), "{out}");
+    assert!(out.contains("  STOP    access       moi does not know yet whose e-mail address may pass the sign-in: `sudo moi ssh up` at a terminal asks for it once"), "{out}");
     assert!(s.api.changes().is_empty() && s.fixture.asked().is_empty());
     assert!(!s.host.exists(Path::new(tunnel::UNIT)));
     // what is not a host name is refused before Cloudflare is asked anything
@@ -236,7 +236,7 @@ fn a_dry_run_on_a_fresh_account_says_everything_and_changes_nothing() {
     s.write("/etc/moi/secrets.toml", "[secrets]\n", 0o600);
     let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 1, "{out}");
-    assert!(out.starts_with("moi ssh up — the name is not known yet (Cloudflare Tunnel, behind Cloudflare Access)\n  STOP    token        `moi ssh up` needs a Cloudflare API token."), "{out}");
+    assert!(out.starts_with("moi ssh up — the name is not known yet (Cloudflare Tunnel, behind Cloudflare Access)\n  STOP    token        `moi ssh up` needs a Cloudflare API token"), "{out}");
 }
 
 #[test]
@@ -326,18 +326,18 @@ fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
     let (code, out) = s.moi(&["ssh", "status"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("  ingress    ssh.example.com → ssh://localhost:22\n")
+        out.contains("  rule       ssh.example.com → ssh://localhost:22\n")
             && out.contains(&format!("  dns        CNAME → {name}\n")),
         "{out}"
     );
-    assert!(out.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"), "{out}");
+    assert!(out.ends_with("  everything moi has at Cloudflare: `sudo moi cloudflare status`\n"), "{out}");
 
     // down: what would go, then gone, in the reverse order
     let (code, out) = s.moi(&["ssh", "down", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("  would delete the DNS record of ssh.example.com\n")
-            && out.contains(&format!("  would delete the tunnel {name}\n")),
+        out.contains("  would change DNS record ssh.example.com: CNAME → the tunnel ")
+            && out.contains(&format!("  would change tunnel {name}: there (id ")),
         "{out}"
     );
     assert_eq!(s.api.changes().len(), 6);
@@ -415,13 +415,20 @@ fn what_the_token_lacks_is_named_in_cloudflare_s_words_and_nothing_is_made() {
         let s = fresh(&format!("ssh-token-lacks-{lacks}"));
         s.world();
         s.api.state().lacks = vec![lacks];
+        // at a terminal the token is asked for again, nothing is typed, and the plan stops on it
+        s.fixture.answer("");
         let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
         assert_eq!(code, 1, "{lacks}: {out}");
         assert!(out.contains("  STOP    token        ") && out.contains(named), "{lacks}: {out}");
         assert!(s.api.changes().is_empty(), "{lacks}: {:?}", s.api.changes());
-        // at a terminal the token is asked for, with the link that fills the permissions in
+        // the question names what is missing in Cloudflare's words, and where to add it
         let asked = s.fixture.asked_secret();
-        assert!(asked[0].contains("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys="), "{asked:?}");
+        let flat = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains(&format!("But the token lacks {named} (for ssh)"))
+                && flat.contains("https://dash.cloudflare.com/profile/api-tokens"),
+            "{asked:?}"
+        );
     }
     // what only the backups' bucket will need stops nothing
     let s = fresh("ssh-token-lacks-later");
@@ -470,11 +477,13 @@ fn a_fresh_account_is_led_through_its_zero_trust_organisation() {
     // nobody to ask: the steps, with the values, and that a payment method is asked for
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--dry-run"]);
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("  STOP    access       This Cloudflare account has no Zero Trust organisation yet"), "{out}");
+    assert!(out.contains("  STOP    access       This Cloudflare account has no Zero Trust organisation yet: make it, then run `sudo moi ssh up` again.\n"), "{out}");
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        out.contains("https://one.dash.cloudflare.com/")
-            && out.contains("Plan: Free ($0, up to 50 users)")
-            && out.contains("asks for a payment method there even for the Free plan"),
+        flat.contains("https://dash.cloudflare.com/")
+            && flat.contains("Choose the Zero Trust Free plan")
+            && flat.contains("Cloudflare asks for them even for the Free plan and charges nothing for it")
+            && !flat.contains("press Enter"),
         "{out}"
     );
     assert!(s.api.changes().is_empty());
@@ -484,8 +493,8 @@ fn a_fresh_account_is_led_through_its_zero_trust_organisation() {
     assert_eq!(code, 1, "{out}");
     assert_eq!(
         s.fixture.asked().iter().filter(|q| q.contains("Press Enter when it is done")).count(),
-        2,
-        "asked again, then nobody answered"
+        1,
+        "Enter looked again; with nobody left at the terminal it is not asked a second time"
     );
     assert!(out.contains("no Zero Trust organisation yet: nothing was changed") && s.api.changes().is_empty(), "{out}");
     s.api.state().organisation = true;
@@ -497,15 +506,19 @@ fn a_fresh_account_is_led_through_its_zero_trust_organisation() {
     s.api.state().sign_ins.clear();
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        out.contains("the one-time PIN switched on as a way to sign in")
-            && out.contains("  done   the one-time PIN is a way to sign in to this account now\n"),
+        out.contains("sign-in by a code sent by e-mail (one-time PIN) switched on for the account")
+            && flat.contains("- Zero Trust sign-in method One-time PIN: none → switched on"),
         "{out}"
     );
     let pin = s.api.state().sign_ins[0]["id"].clone();
     assert_eq!(s.api.app("ssh.example.com (moi)").unwrap()["allowed_idps"], json!([pin]));
     let (_, out) = s.moi(&["ssh", "down"]);
-    assert!(out.contains("the one-time PIN stays a way to sign in to the account"), "{out}");
+    assert!(
+        out.contains("sign-in by a code sent by e-mail (one-time PIN) stays switched on for the Cloudflare account"),
+        "{out}"
+    );
     assert_eq!(s.api.state().sign_ins.len(), 1);
 }
 
@@ -521,7 +534,7 @@ fn with_an_empty_moi_db_moi_finds_its_own_again_and_makes_nothing_twice() {
     // nobody is asked for the address: the policy at Cloudflare has it
     let (code, out) = s.moi(&["ssh", "up", "--yes"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("everything already up to date"), "{out}");
+    assert!(out.contains("everything is already as it should be: nothing to change"), "{out}");
     assert_eq!((s.api.changes().len(), s.api.everything()), (made, after_up));
     assert_eq!(s.fixture.asked().len(), 1, "only the first run asked for the address");
     // and `down` with an empty moi.db removes all of it
@@ -560,22 +573,28 @@ fn in_use(test: &str) -> (Server, Value) {
 fn what_sits_on_the_name_is_shown_and_replaced_only_after_a_yes() {
     let (s, before) = in_use("ssh-name-in-use");
     let shown = "ssh.example.com is in use, by something moi did not make:\n    the DNS record CNAME ssh.example.com → FAKEtunn-0001.cfargotunnel.com (proxied)\n    the Access application \"ssh\" (self_hosted)\n    the rule ssh.example.com → ssh://172.17.0.1:22 in the tunnel homelab\n";
-    let other = format!("`moi ssh up --hostname ssh-{}.example.com`", s.loaded().config.server.name);
-    // no terminal: `--yes` does not answer this
+    let other = format!("`sudo moi ssh up --hostname ssh-{}.example.com`", s.loaded().config.server.name);
+    // no terminal: `--yes` does not answer this, and nobody is asked
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains(&format!("  STOP    name         {shown}")), "{out}");
     assert!(out.contains("nothing was changed. Another name works at once: ") && out.contains(&other), "{out}");
-    assert!(
-        s.fixture.asked()[0].starts_with(shown) && s.fixture.asked()[0].ends_with("[y/N] "),
-        "{:?}",
-        s.fixture.asked()
-    );
+    assert!(s.fixture.asked().is_empty(), "{:?}", s.fixture.asked());
     assert_eq!((s.api.changes(), s.api.everything()), (Vec::new(), before.clone()));
-    // no
+    // no: the question names what is there, what a yes does, and how it is undone
     s.fixture.answer("n");
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
     assert!(code == 1 && out.contains(&other), "{out}");
+    let asked = s.fixture.asked();
+    assert!(
+        asked[0].starts_with("\nssh.example.com is in use at Cloudflare, by something moi did not make\n")
+            && asked[0].split_whitespace().collect::<Vec<_>>().join(" ").contains(
+                "the DNS record CNAME ssh.example.com → FAKEtunn-0001.cfargotunnel.com (proxied); the Access application \"ssh\""
+            )
+            && asked[0].contains("record.json")
+            && asked[0].ends_with("Replace it with moi's? [y/N] "),
+        "{asked:?}"
+    );
     assert_eq!((s.api.changes(), s.api.everything()), (Vec::new(), before.clone()));
     assert!(!s.host.exists(Path::new(tunnel::UNIT)));
     // a dry run asks nobody
@@ -589,7 +608,7 @@ fn what_sits_on_the_name_is_shown_and_replaced_only_after_a_yes() {
     assert_eq!(code, 0, "{out}");
     assert!(
         out.contains(
-            "  change  name         ssh.example.com is in use; replaced, as you said, once moi's own works:\n"
+            "  change  name         ssh.example.com is in use; replaced, as you said, once moi's own way in works:\n"
         ),
         "{out}"
     );
@@ -637,7 +656,7 @@ fn a_failure_at_any_step_is_finished_by_the_next_up_and_down_leaves_nothing() {
             let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
             assert_eq!(code, 2, "{step}: {out}");
             assert!(
-                out.contains("`moi ssh up` again goes on from here; `moi ssh down` removes what was made so far"),
+                out.contains("`sudo moi ssh up` again goes on from where this stopped; `sudo moi ssh down` removes what was made so far"),
                 "{step}: {out}"
             );
             assert!(s.api.state().fail.is_none(), "{step}: the failure happened");
@@ -671,7 +690,11 @@ fn a_connector_that_does_not_connect_stops_the_run_before_anything_leads_to_it()
     cloudflare::serve_metrics(&s.fixture, METRICS, 0);
     let (code, out) = s.up();
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("moi-tunnel.service has no connection to Cloudflare after 60 s (no edge connections): journalctl -u moi-tunnel.service"), "{out}");
+    assert!(
+        out.contains("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare after 60 seconds")
+            && out.contains("journalctl -u moi-tunnel.service"),
+        "{out}"
+    );
     // the tunnel exists; no sign-in, no rule, no record
     assert_eq!(s.api.changes().len(), 1, "{:?}", s.api.changes());
     assert!(s.api.records_of(HOSTNAME).is_empty());
@@ -762,17 +785,26 @@ fn over_the_tunnel_the_way_back_is_armed_first_and_confirm_keeps_the_change() {
     // what the unit does, with nobody to ask: the way in, into the same record
     let asked = s.fixture.asked().len();
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes", "--inner", &dir]);
-    assert_eq!((code, out.as_str()), (0, ""));
+    // its output goes to the journal: only the changes, which `moi log` keeps too
+    assert!(code == 0 && out.starts_with("\nWhat changed in this run (10 changes):\n"), "{out}");
+    assert!(
+        out.split_whitespace().collect::<Vec<_>>().join(" ").contains(
+            "the Access application \"ssh\" (self_hosted): there, and not moi's → gone; because you said yes to replacing what was on ssh.example.com; the old one is in /var/lib/moi/archive/ssh/"
+        ),
+        "{out}"
+    );
     assert_eq!(s.fixture.asked().len(), asked);
     let own = s.api.tunnel(&s.tunnel()).unwrap().id;
     assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{own}.cfargotunnel.com"));
     let (_, status) = s.moi(&["ssh", "status"]);
-    assert!(status.contains("waits for `moi ssh confirm`"), "{status}");
+    assert!(status.contains("waits for `sudo moi ssh confirm`"), "{status}");
 
     // from a new connection
-    assert_eq!(s.moi(&["ssh", "confirm"]).1, format!("kept: the change is permanent (its record is in {dir})\n"));
+    let (_, out) = s.moi(&["ssh", "confirm"]);
+    assert!(out.starts_with("kept: the change stays as it is\n"), "{out}");
+    assert!(out.contains("moi-ssh-rollback"), "the timer's end is a change too: {out}");
     assert_eq!(s.ran("systemctl stop moi-ssh-rollback.timer").len(), 1);
-    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation\n");
+    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation: no change made over SSH is pending\n");
     assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], format!("{own}.cfargotunnel.com"));
 }
 
@@ -788,11 +820,13 @@ fn without_a_confirmation_the_timer_puts_back_what_was_replaced_and_removes_what
     // the timer fires
     let (code, out) = s.moi(&["ssh", "down", "--rollback", &dir]);
     assert_eq!(code, 0, "{out}");
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let why = "because a change made over SSH was not confirmed in time (`moi ssh confirm`), so it is undone";
     assert!(
-        out.contains("  put back the DNS record CNAME ssh.example.com → FAKEtunn-0001.cfargotunnel.com (proxied)\n"),
+        flat.contains(&format!("- the DNS record CNAME ssh.example.com → FAKEtunn-0001.cfargotunnel.com (proxied): moi's, for ssh.example.com → put back as it was; {why}")),
         "{out}"
     );
-    assert!(out.contains("  put back the rule ssh.example.com → ssh://172.17.0.1:22 in the tunnel homelab\n"), "{out}");
+    assert!(flat.contains(&format!("ssh.example.com → ssh://172.17.0.1:22; {why}")), "{out}");
     let after = s.api.everything();
     let record = &after["records"][0];
     assert_eq!(
@@ -808,7 +842,7 @@ fn without_a_confirmation_the_timer_puts_back_what_was_replaced_and_removes_what
     );
     assert_eq!(after["apps"].as_array().unwrap().len(), 1);
     assert!(!s.host.exists(Path::new(tunnel::UNIT)) && !s.host.exists(Path::new(cestmoi::ssh::ACCESS_CA)));
-    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation\n");
+    assert_eq!(s.moi(&["ssh", "confirm"]).1, "nothing waits for confirmation: no change made over SSH is pending\n");
     // a second firing does nothing
     let changes = s.api.changes().len();
     assert_eq!(s.moi(&["ssh", "down", "--rollback", &dir]).0, 0);
@@ -824,7 +858,7 @@ fn when_the_way_back_cannot_be_armed_nothing_is_changed() {
     s.fixture.answer("y");
     let (code, out) = s.up();
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("not changing the way in through itself without a way back: systemd-run could not schedule the rollback. Nothing was changed"), "{out}");
+    assert!(out.contains("nothing was changed: you are connected through the way in this changes, and moi changes it only with a way back, but systemd-run could not schedule the automatic rollback"), "{out}");
     assert_eq!((s.api.changes(), s.api.everything()), (Vec::new(), before));
 }
 
@@ -840,10 +874,19 @@ fn at_the_console_or_for_a_first_setup_no_timer_is_needed() {
     s.fixture.set_env("SSH_CONNECTION", "127.0.0.1 50000 127.0.0.1 22");
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 2, "{out}");
+    assert!(out.contains("nothing was removed: this session came in through ssh.example.com"), "{out}");
+    assert_eq!(s.api.records_of(HOSTNAME).len(), 1);
+    // at a terminal the name is typed
+    s.fixture.answer("no");
+    assert_eq!(s.moi(&["ssh", "down"]).0, 2);
     assert!(
-        out.contains("nothing was removed")
-            && s.fixture.asked().last().unwrap().contains("You are connected through this tunnel"),
-        "{out}"
+        s.fixture
+            .asked()
+            .last()
+            .unwrap()
+            .contains("You are connected through ssh.example.com, the way in this removes"),
+        "{:?}",
+        s.fixture.asked()
     );
     assert_eq!(s.api.records_of(HOSTNAME).len(), 1);
     s.fixture.answer(HOSTNAME);
@@ -886,7 +929,7 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_un
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("  note    sshd         sshd accepts passwords (PasswordAuthentication is not `no`) — not turned off: no key may log in as owner yet: on this server, sudo moi ssh connect prints the lines for your computer"),
+        out.contains("  note    sshd         sshd accepts passwords (PasswordAuthentication is not `no`) — not turned off: no key may log in as owner yet, and without passwords nobody could: on this server, sudo moi ssh connect prints the command for your computer"),
         "{out}"
     );
     assert!(!s.host.exists(Path::new(KEYS_ONLY)));
@@ -898,25 +941,32 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_un
     assert_eq!(s.moi(&["ssh", "authorize", LAPTOP_KEY]).0, 0);
     let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("  change  sshd         turn password logins off, for every user (/etc/ssh/sshd_config.d/00-moi-keys-only.conf; "), "{out}");
+    assert!(out.contains("  change  sshd         turn password logins off for every user (/etc/ssh/sshd_config.d/00-moi-keys-only.conf; "), "{out}");
     assert!(!s.host.exists(Path::new(KEYS_ONLY)), "a dry run writes nothing");
     let before = reloads(&s);
     let (code, out) = s.moi(&["ssh", "up", "--yes"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("  done   password logins are off: keys only\n"), "{out}");
+    assert!(
+        out.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("- sshd: password logins (/etc/ssh/sshd_config.d/00-moi-keys-only.conf):"),
+        "{out}"
+    );
     let text = s.read(KEYS_ONLY);
     assert!(text.ends_with("\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"), "{text}");
     assert_eq!(reloads(&s), before + 1);
     // again: nothing to do
     let (code, out) = s.moi(&["ssh", "up", "--yes"]);
-    assert!(code == 0 && out.contains("  ok      sshd         public keys only"), "{out}");
+    assert!(code == 0 && out.contains("  ok      sshd         keys only: no password logins"), "{out}");
     assert_eq!(reloads(&s), before + 1);
 
     // down removes the way in; passwords stay off unless the owner says otherwise
+    s.fixture.answer("");
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.fixture.asked().last().unwrap().ends_with("Turn password logins on again? [y/N] "));
-    assert!(out.contains("sshd stays on keys only: delete /etc/ssh/sshd_config.d/00-moi-keys-only.conf and reload sshd if passwords are to work again"), "{out}");
+    assert!(out.contains("sshd stays on keys only: `sudo rm /etc/ssh/sshd_config.d/00-moi-keys-only.conf`, then `sudo systemctl reload ssh` (sshd on some systems), turn passwords on again"), "{out}");
     assert!(s.host.exists(Path::new(KEYS_ONLY)));
     // … and with a yes they are on again (cloudflared went with the tunnel: in place again)
     s.write(&tunnel::PROGRAM.path().to_string_lossy(), "", 0o755);
@@ -924,7 +974,12 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_un
     s.fixture.answer("y");
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("remove /etc/ssh/sshd_config.d/00-moi-keys-only.conf and reload sshd"), "{out}");
+    assert!(
+        out.split_whitespace().collect::<Vec<_>>().join(" ").contains(
+            "- sshd: password logins (/etc/ssh/sshd_config.d/00-moi-keys-only.conf): keys only → passwords accepted"
+        ),
+        "{out}"
+    );
     assert!(!s.host.exists(Path::new(KEYS_ONLY)));
 }
 
@@ -985,7 +1040,13 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     s.fixture.answer("me@example.com");
     let (code, out) = s.moi(&["ssh", "up", "--hostname", HOSTNAME, "--yes"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("where me@example.com signs in as me, a second name of owner (created)"), "{out}");
+    assert!(out.contains("where me@example.com logs in as me, a second name made for the account owner"), "{out}");
+    assert!(
+        out.split_whitespace().collect::<Vec<_>>().join(" ").contains(
+            "- user name me (a second name of owner: the same account, the same home): none → me, with owner's id 1000, its password locked"
+        ),
+        "{out}"
+    );
     assert_eq!(s.ran("useradd").len(), 1);
     assert_eq!(s.api.app("ssh.example.com (moi)").unwrap()["type"], "ssh");
     // sshd trusts another certificate authority already: the sign-in stands, without a terminal
@@ -1096,7 +1157,13 @@ fn connect_prints_the_one_command_for_a_computer() {
 fn authorize_appends_a_valid_key_once_with_the_right_modes_and_owner() {
     let s = fresh("ssh-authorize");
     let (code, out) = s.moi(&["ssh", "authorize", LAPTOP_KEY, "--name", "work laptop"]);
-    assert_eq!((code, out.as_str()), (0, "work laptop may now log in as owner\n"));
+    // the change is shown by its record: whose keys, what was added, and how to undo it
+    assert_eq!(code, 0, "{out}");
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("- the keys that may log in as owner (~owner/.ssh/authorized_keys): the keys already there → the key work laptop may log in too; because you ran `moi ssh authorize`; undo:"),
+        "{out}"
+    );
     let file = Path::new("/home/owner/.ssh/authorized_keys");
     assert_eq!(
         s.read("/home/owner/.ssh/authorized_keys"),
@@ -1111,7 +1178,7 @@ fn authorize_appends_a_valid_key_once_with_the_right_modes_and_owner() {
     assert_eq!(s.read("/home/owner/.ssh/authorized_keys").lines().count(), 1);
     // from a file, keeping its comment; next to a key that was there
     s.write("/home/owner/second.pub", "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE0= phone\n", 0o644);
-    assert_eq!(s.moi(&["ssh", "authorize", "/home/owner/second.pub"]).1, "phone may now log in as owner\n");
+    assert!(s.moi(&["ssh", "authorize", "/home/owner/second.pub"]).1.contains("→ the key phone may log in too;"));
     assert_eq!(s.read("/home/owner/.ssh/authorized_keys").lines().count(), 2);
     // what is not a key is refused, and says why
     // (put together here so that the repository's secret scan has nothing to find)
@@ -1387,7 +1454,7 @@ fn a_rebuild_connects_the_tunnel_from_the_new_machine_and_says_when_the_old_one_
     assert!(out.contains(&format!("the tunnel {name} is still served from 198.51.100.7 (cloudflared 2026.12.0): that is the old server. Switch it off")), "{out}");
     assert!(
         out.contains(&format!("    ok      tunnel       {name} ("))
-            && out.contains("    ok      dns          CNAME ssh.example.com"),
+            && out.contains("    ok      dns          DNS record ssh.example.com → the tunnel"),
         "{out}"
     );
     assert!(
@@ -1401,8 +1468,9 @@ fn a_rebuild_connects_the_tunnel_from_the_new_machine_and_says_when_the_old_one_
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("still served from"), "{out}");
     assert!(
-        out.contains("moi-tunnel.service started with 4 edge connections")
-            && out.contains("an SSH server answers at https://ssh.example.com/"),
+        out.split_whitespace().collect::<Vec<_>>().join(" ").contains(
+            "- service moi-tunnel.service (/etc/systemd/system/moi-tunnel.service): none → cloudflared 2026.12.0 enabled at boot and running, 4 connections to Cloudflare"
+        ) && out.contains("an SSH server answers at https://ssh.example.com/"),
         "{out}"
     );
     assert!(out.contains("` works again"), "{out}");

@@ -395,20 +395,6 @@ pub fn needs(host: &dyn Host, token: Option<&Secret>) -> Vec<String> {
     todo
 }
 
-/// What [`connect`] would have to do. The metrics address is moi's to choose now: `metrics` is not
-/// read.
-#[deprecated(note = "moi chooses the metrics port: call `tunnel::needs(host, token)`")]
-pub fn todo(host: &dyn Host, _metrics: &str, token: Option<&Secret>) -> Vec<String> {
-    needs(host, token)
-}
-
-/// The connector in place, connected. The metrics address is moi's to choose now: `metrics` is not
-/// read.
-#[deprecated(note = "moi chooses the metrics port: call `tunnel::connect(host, token)`")]
-pub fn up(host: &Arc<dyn Host>, _metrics: &str, token: &Secret) -> Result<Vec<String>, String> {
-    connect(host, token)
-}
-
 /// Record a change to the connector on this server (ARCHITECTURE.md § How moi talks).
 fn changed(host: &dyn Host, what: String, why: &str, before: Option<String>, after: Option<String>) {
     let mut change = Change::new(Place::Server, what, why)

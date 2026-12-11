@@ -29,8 +29,56 @@ echo "  sudo moi ssh authorize '$(cat "$pub")'"
 fi
 )
 
-Run this on each computer (macOS or Linux) that should reach the server with `ssh atlas`.
-It needs Cloudflare's `cloudflared` there, which carries SSH through the tunnel (`cloudflared access ssh`),
-and writes one block at the top of ~/.ssh/config and the server's host key to ~/.ssh/known_hosts_atlas, so the first
-connection already checks it; a computer without an SSH key gets one (~/.ssh/id_ed25519). Undo: delete
-that block and ~/.ssh/known_hosts_atlas. Its last line is the command that lets this computer in, to run on the server.
+On each computer that should reach the server with `ssh atlas`
+  Why:  SSH reaches this server only through its Cloudflare tunnel, behind
+        Cloudflare's sign-in; Cloudflare's program cloudflared carries it
+        there from the computer.
+  1. Install cloudflared. macOS: `brew install cloudflared`. Linux: add
+     Cloudflare's package repository as its page shows for your
+     distribution, then install the package cloudflared:
+     https://pkg.cloudflare.com/
+  2. Open a terminal and paste the whole command above, from its first ( to
+     its last ), then Enter.
+  3. It writes one block at the top of ~/.ssh/config (between `# >>> moi ssh
+     atlas` and `# <<< moi ssh atlas`) and the server's key to
+     ~/.ssh/known_hosts_atlas; a computer without an SSH key gets one
+     (~/.ssh/id_ed25519). To undo: delete that block and
+     ~/.ssh/known_hosts_atlas.
+  4. If this computer is not let in yet, its last line is a `sudo moi ssh
+     authorize '…'`: run that on the server.
+  5. Then type `ssh atlas`.
+  Then:       the command ends with `Done. Connect with: ssh atlas`. Then
+              `ssh atlas` opens a browser at Cloudflare's sign-in for
+              ssh.example.com (the first time, then once a month): type your
+              e-mail address, select Send login code, and type the code
+              Cloudflare e-mails you (from noreply@notify.cloudflare.com),
+              then Sign in.
+  If not:     `cloudflared: command not found`: step 1 is missing, or the
+              terminal was open before it (open a new one). `Permission
+              denied (publickey)`: run on the server the line the command
+              printed last, then `ssh atlas` again. `That account does not
+              have access.` at the sign-in: the address typed is not the one
+              let in (`sudo moi ssh status` on the server names it).
+
+Or, instead:
+
+On Windows
+  1. The command is for a Unix shell: open WSL (Windows Subsystem for
+     Linux), install cloudflared there the way for Linux above, and run the
+     command in it.
+  2. Or, for cloudflared on Windows itself (to use with an SSH program of
+     your own, its ProxyCommand `cloudflared access ssh --hostname %h`),
+     Cloudflare's installer:
+     https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.msi
+  Then:       the command ends with `Done. Connect with: ssh atlas`. Then
+              `ssh atlas` opens a browser at Cloudflare's sign-in for
+              ssh.example.com (the first time, then once a month): type your
+              e-mail address, select Send login code, and type the code
+              Cloudflare e-mails you (from noreply@notify.cloudflare.com),
+              then Sign in.
+  If not:     `cloudflared: command not found`: step 1 is missing, or the
+              terminal was open before it (open a new one). `Permission
+              denied (publickey)`: run on the server the line the command
+              printed last, then `ssh atlas` again. `That account does not
+              have access.` at the sign-in: the address typed is not the one
+              let in (`sudo moi ssh status` on the server names it).

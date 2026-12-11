@@ -423,7 +423,11 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
     // taken away is said before it is needed
     if !act || !pieces.account.is_empty() || buckets {
         match token::try_it(host, &api, &secret, loaded.config.cloudflare.domain.as_deref()) {
-            Ok(trial) => (report.token_lacks, report.token_lacks_later) = (trial.lacks, trial.later),
+            Ok(trial) => {
+                // what public names need first; what only other parts of moi need (the buckets) after
+                let later = trial.missing().into_iter().map(|p| p.name).filter(|n| !trial.lacks.contains(n)).collect();
+                (report.token_lacks, report.token_lacks_later) = (trial.lacks, later);
+            }
             Err(e) => report.problems.push(format!("the API token cannot be tried: {e}")),
         }
         report.problems.extend(report.token_lacks.iter().map(|p| format!("the API token lacks {p}")));
@@ -448,7 +452,6 @@ fn tunnel_pieces(
     use pieces::{Account, Was};
     let server = loaded.config.server.name.clone();
     let account = Account { api, id: &pieces.account.clone(), server: &server };
-    let metrics = &loaded.config.cloudflare.metrics;
     let note = |report: &mut Report, kind: &'static str, name: String, was: Result<Was, String>| {
         let (ok, state) = match was {
             Ok(Was::Right) => (true, "ok".to_string()),
@@ -476,14 +479,14 @@ fn tunnel_pieces(
         .tunnel_token(account.id, &id)
         .map_err(|e| format!("the tunnel's secret cannot be read: {e}"))
         .and_then(|secret| {
-            let todo = tunnel::todo(host.as_ref(), metrics, Some(&secret));
+            let todo = tunnel::needs(host.as_ref(), Some(&secret));
             match (todo.is_empty(), act) {
-                (true, _) => match tunnel::ready(host, metrics) {
-                    Ok(n) if n > 0 => Ok(Was::Right),
-                    Ok(_) => Err("no edge connections".to_string()),
-                    Err(why) => Err(format!("metrics not answering ({why})")),
+                (true, _) => match tunnel::standing(host) {
+                    tunnel::Standing::Connected(_) => Ok(Was::Right),
+                    tunnel::Standing::NotConnected(why) => Err(why),
+                    tunnel::Standing::Absent => Err(format!("{} is not on this server", tunnel::SERVICE)),
                 },
-                (false, true) => tunnel::up(host, metrics, &secret).map(|_| Was::Wrong(todo.join("; "))),
+                (false, true) => tunnel::connect(host, &secret).map(|_| Was::Wrong(todo.join("; "))),
                 (false, false) => Ok(Was::Wrong(todo.join("; "))),
             }
         });

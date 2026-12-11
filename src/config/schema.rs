@@ -66,7 +66,7 @@ impl Config {
             clean: Clean::read(root.table(cx, "clean"), cx),
             backup: Backup::read(root.table(cx, "backup"), cx),
             restore: Restore::read(root.table(cx, "restore"), cx),
-            cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx, host),
+            cloudflare: Cloudflare::read(root.table(cx, "cloudflare"), cx),
             routes: Routes::read(root.table(cx, "routes"), cx),
             homepage: Homepage::read(root.table(cx, "homepage"), cx),
             adguard: Adguard::read(root.table(cx, "adguard"), cx),
@@ -1365,11 +1365,6 @@ pub struct Cloudflare {
     /// The zone moi's names are in: `ssh.<domain>` is where `moi ssh up` goes without a name.
     pub domain: Option<String>,
     pub api_token: Option<Secret>,
-    /// Where the tunnel connector's metrics listen, as `cloudflare::tunnel::metrics` reads it from the
-    /// connector's unit when the file is loaded; not a setting. It goes once nothing reads it here.
-    #[deprecated(note = "the port is moi's to choose: read it live with `cloudflare::tunnel::metrics(host)`")]
-    #[serde(skip)]
-    pub metrics: String,
 }
 
 fn host_name(s: &str) -> Result<(), String> {
@@ -1382,7 +1377,7 @@ fn host_name(s: &str) -> Result<(), String> {
 }
 
 impl Cloudflare {
-    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>, host: &dyn Host) -> Self {
+    fn read(mut t: Tbl<'_, '_>, cx: &mut Ctx<'_>) -> Self {
         // the connector's port was a setting once: a file that still names it loads, and is told
         if t.has("metrics") {
             cx.warn(
@@ -1391,12 +1386,7 @@ impl Cloudflare {
                 "is not used any more: moi picks a free port for its tunnel connector by itself (this line can go)",
             );
         }
-        #[allow(deprecated)]
-        let this = Self {
-            domain: t.checked(cx, "domain", host_name),
-            api_token: t.secret(cx, "api_token", true),
-            metrics: crate::cloudflare::tunnel::metrics(host),
-        };
+        let this = Self { domain: t.checked(cx, "domain", host_name), api_token: t.secret(cx, "api_token", true) };
         t.finish(cx);
         this
     }

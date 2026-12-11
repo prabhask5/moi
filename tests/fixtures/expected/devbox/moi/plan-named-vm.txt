@@ -40,8 +40,37 @@
     + moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)
 12. From the internet
     left to you: on your router's port forwarding page, forward TCP port 22 (external) to this server's port 2222 (`hostname -I` on the server shows its address)
+    On your router: forward TCP port 22 to this server's port 2222
+      Why:  devbox's SSH (`ssh devbox`, the Rex app) comes in at your home
+            address on port 22; the router must pass it on to this server,
+            where devbox's gateway listens on port 2222. Your router does
+            not let programs open ports (UPnP), so this is done once by
+            hand.
+      1. On a computer or phone at home, open the router's page and sign in
+         (its address and login are often on a sticker on the router):
+         http://192.168.7.1
+      2. Find the page for port forwarding. Routers call it Port Forwarding,
+         Virtual Server, NAT or Port Mapping, often under Advanced, Firewall
+         or Security.
+      3. Add a rule: protocol TCP; external (public, WAN) port 22; internal
+         (private, LAN) address 192.168.7.10; internal port 2222; name, if
+         asked: devbox SSH. Save it (some routers need Apply too).
+         Careful:  the internal address must be this server's: a port
+                   forwarded elsewhere opens that device to the internet.
+      4. So that this server keeps 192.168.7.10, reserve it in the router's
+         DHCP settings (DHCP Reservation, Address Reservation or Static
+         Lease).
+      Then:       from a phone on mobile data (not your Wi-Fi), `ssh devbox`
+                  or the Rex app reaches devbox; moi cannot look at a router
+                  without UPnP itself.
+      If not:     check the rule's internal address (192.168.7.10) and port
+                  (2222), and that it is switched on; some routers need a
+                  restart. If the router's own internet (WAN) address
+                  differs from your public address, your provider shares one
+                  address among customers (CGNAT) and no forwarding can
+                  work: ask the provider for a public address.
     left to you: at your DNS provider: an A record for devbox.example.com with the address 203.0.113.7, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current
-      moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `moi devbox up` asks for one ([devbox] dns = "off" in moi.toml: never)
+      moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `sudo moi devbox up` at a terminal asks for one ([devbox] dns = "off" in moi.toml: never)
     then `devbox doctor` checks both from outside, and `devbox ssh status` shows the host key your computers pin
 13. Monitors
     the health URL for a monitor is https://code.example.com/__devbox/health

@@ -33,7 +33,7 @@ fn server(test: &str) -> (Arc<FixtureHost>, Arc<dyn Host>, Db, FakeIgd) {
 fn opened(host: &Arc<dyn Host>, db: &Db) -> String {
     let looked = router::look(host, db, GATEWAY_PORT);
     assert_eq!(looked.standing, Standing::Free);
-    router::open(db, &looked, GATEWAY_PORT).unwrap()
+    router::open(host.as_ref(), db, &looked, GATEWAY_PORT, Some("you said yes")).unwrap()
 }
 
 #[test]
@@ -117,7 +117,10 @@ fn a_port_somebody_else_mapped_is_never_changed_and_the_owner_is_told_what_to_do
     igd.map(EXTERNAL, "192.168.1.50", 22, "nas");
     let looked = router::look(&host, &db, GATEWAY_PORT);
     assert!(matches!(looked.standing, Standing::Theirs(_)));
-    assert_eq!(router::open(&db, &looked, GATEWAY_PORT).unwrap_err(), "port 22 on the router is not moi's to open");
+    assert_eq!(
+        router::open(host.as_ref(), &db, &looked, GATEWAY_PORT, Some("you said yes")).unwrap_err(),
+        "port 22 on the router is not moi's to open"
+    );
     assert_eq!(igd.asked("AddPortMapping"), 0);
     assert_eq!(router::kept(&db).made, None);
 
@@ -158,9 +161,17 @@ fn a_mapping_to_the_gateway_that_moi_did_not_make_works_and_stays_the_owners() {
 fn down_closes_the_port_moi_opened_and_a_dry_run_only_says_so() {
     let (_fixture, host, db, igd) = server("upnp-close");
     opened(&host, &db);
-    assert_eq!(router::close(&host, &db, true), ["port 22 on the router (192.168.1.1) closed"]);
+    // the dry run says what would change; the close itself is a change on record
+    let would = router::close(&host, &db, true);
+    assert!(
+        would.len() == 1
+            && would[0].starts_with("would change port 22 on the router (192.168.1.1): forwarded to this server"),
+        "{would:?}"
+    );
     assert_eq!(igd.state().mappings.len(), 1);
-    assert_eq!(router::close(&host, &db, false), ["port 22 on the router (192.168.1.1) closed"]);
+    let before = host.changes().len();
+    assert!(router::close(&host, &db, false).is_empty());
+    assert_eq!(host.changes().len(), before + 1, "the close is recorded");
     assert!(igd.state().mappings.is_empty());
     assert_eq!(router::kept(&db).made, None);
 }

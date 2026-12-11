@@ -277,6 +277,40 @@ pub struct Guarded {
     pub saved: Vec<(Family, String)>,
 }
 
+/// Where the rules there were are kept: the files [`save`] wrote, as one phrase.
+pub fn saved_in(saved: &[(Family, String)]) -> String {
+    saved.iter().map(|(_, file)| file.as_str()).collect::<Vec<_>>().join(" and ")
+}
+
+/// The command that puts the saved rules back, for every family.
+pub fn put_back(saved: &[(Family, String)]) -> String {
+    saved
+        .iter()
+        .map(|(family, file)| format!("`sudo {}-restore {file}`", family.tool()))
+        .collect::<Vec<_>>()
+        .join(" and ")
+}
+
+/// The question over SSH, once the rules are in force: can the owner still reach the server?
+fn confirmation(config: &Config, saved: &[(Family, String)]) -> crate::talk::Question {
+    crate::talk::Question::yes_no(
+        "The firewall rules just applied, while you are connected over SSH",
+        "Can you still reach the server, and keep the rules?",
+        format!(
+            "the rules there were before are put back at once. Without any answer, the timer {ROLLBACK_UNIT} puts them back after {} seconds, so a rule that cut you off undoes itself.",
+            CONFIRM.as_secs() + 30
+        ),
+    )
+    .now(format!(
+        "the rules of {} and {} are in force in the chains {}. If one of them cut off your SSH connection, you cannot read this, and nobody answers.",
+        config.firewall.rules_v4,
+        config.firewall.rules_v6,
+        config.firewall.chains.join(", ")
+    ))
+    .yes(format!("the rules stay, and the timer {ROLLBACK_UNIT} that would put the old ones back is stopped. Answer within {} seconds.", CONFIRM.as_secs()))
+    .undo(format!("the rules there were are saved: {} puts them back.", put_back(saved)))
+}
+
 /// Apply both families with the way back arranged first: the rules in place are saved, and over SSH —
 /// where a wrong rule locks the person out, and their shell with this very process — a systemd timer
 /// outside the session puts them back unless the person confirms that they can still reach the machine.
@@ -324,16 +358,20 @@ pub fn apply_guarded(
             host.run(&timer).map_err(|e| Error::host("cannot schedule the automatic rollback (systemd-run)", e))?;
         if scheduled.status != 0 {
             return Err(Error::Usage(format!(
-                "not applying over SSH without a way back: systemd-run could not schedule the rollback ({}). Run this at the console instead",
+                "nothing was applied: over SSH moi applies rules only with a way back, and systemd-run could not schedule the automatic rollback ({}). Run `sudo moi firewall apply` at the server's own console instead",
                 scheduled.stderr_str().trim()
             )));
         }
     }
     let mut applied = Vec::new();
+    let task = crate::ui::current()
+        .task("Applying the firewall rules")
+        .explain("each family (IPv4, IPv6) is replaced in one step, so there is no moment with half the rules");
     for family in Family::ALL {
         match apply(host.as_ref(), config, db, family, &config.firewall.chains) {
             Ok(done) => applied.push(done),
             Err(e) => {
+                task.end(false, "refused: the rules there were are back");
                 // one family must not stay applied alone: put back what was there
                 for (family, file) in &saved {
                     let _ = restore(host.as_ref(), *family, file);
@@ -345,25 +383,27 @@ pub fn apply_guarded(
             }
         }
     }
+    task.end(true, "");
     if remote {
-        let prompt = format!(
-            "Rules applied. If you can still read this, type yes within {} seconds to keep them; otherwise they are rolled back: ",
-            CONFIRM.as_secs()
-        );
-        let kept =
-            host.ask(&prompt, CONFIRM).ok().flatten().is_some_and(|answer| answer.trim().eq_ignore_ascii_case("yes"));
+        let asked_at = host.monotonic();
+        let answered = crate::talk::ask_yes_no(host.as_ref(), &confirmation(config, &saved), false);
+        // an answer after the timer fired comes too late: the rules there were are back already
+        let kept = answered == Some(true) && host.monotonic().saturating_sub(asked_at) <= CONFIRM;
         if !kept {
             // not confirmed: put everything back now rather than leave it to the timer
             for (family, file) in &saved {
                 restore(host.as_ref(), *family, file)?;
             }
             let _ = stop_timer();
-            return Err(Error::Usage("not confirmed: the previous rules are back in place".to_string()));
+            return Err(Error::Usage(format!(
+                "not confirmed within {} seconds: the firewall rules there were before are back in place, as they were. `sudo moi firewall diff` shows what the rules files would change; `sudo moi firewall apply` tries again",
+                CONFIRM.as_secs()
+            )));
         }
         // tried twice before the owner is told: it is urgent, and stopping it loses nothing
         if !(stop_timer().is_ok_and(|o| o.status == 0) || stop_timer().is_ok_and(|o| o.status == 0)) {
             return Err(Error::Usage(format!(
-                "the rules are applied, but the rollback timer could not be stopped: on this server, now, sudo systemctl stop {ROLLBACK_UNIT}.timer, or they are rolled back in a minute"
+                "the rules are applied, but the timer that would put the old ones back could not be stopped: on this server, now, sudo systemctl stop {ROLLBACK_UNIT}.timer, or the old rules come back within a minute"
             )));
         }
     }
@@ -391,9 +431,13 @@ impl State {
         match self {
             State::InSync => "in sync",
             State::NeverApplied => "never applied by moi",
-            State::Pending => "rules file changed since it was applied (moi firewall apply)",
-            State::Drifted => "live rules differ from what moi applied (moi firewall diff)",
-            State::Unavailable => "not available (tool not installed)",
+            State::Pending => {
+                "the rules file changed since moi applied it: `sudo moi firewall diff` shows how, `sudo moi firewall apply` puts it in force"
+            }
+            State::Drifted => {
+                "something else changed the rules in force since moi applied them: `sudo moi firewall diff` shows how"
+            }
+            State::Unavailable => "cannot be read here (iptables is not installed)",
         }
     }
 }
@@ -429,7 +473,7 @@ pub fn diff(host: &dyn Host, config: &Config, db: &Db, family: Family) -> Result
             let wanted = rules(host, config, family)?;
             if Some(digest(&wanted)) != setting(db, &format!("firewall.{name}.file")) {
                 out.push_str(&format!(
-                    "{name}: {} changed since it was applied; `moi firewall apply` replaces the chains with:\n",
+                    "{name}: {} changed since it was applied; `sudo moi firewall apply` replaces the chains with:\n",
                     family.rules_file(config)
                 ));
                 for rule in wanted {

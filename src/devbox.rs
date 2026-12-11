@@ -29,6 +29,7 @@ use crate::config::Config;
 use crate::error::Error;
 use crate::host::{self, Cmd, Host};
 use crate::state::StateDir;
+use crate::talk::{Question, Steps};
 
 /// What devbox's editor is called among moi's names: the app of its name on the LAN.
 pub const APP: &str = "devbox";
@@ -387,10 +388,13 @@ impl Manager for MoiFirewall {
 // run as `moi devbox`; what is here is moi's part around it: the firewall manager, the SSH host's
 // DNS record, the "Devbox updates" monitor, and the errors in moi's terms.
 
-/// How moi puts devbox's questions: through its own host, which pauses the terminal while it asks.
-fn ask(host: &dyn Host, question: &str, secret: bool) -> Option<String> {
+/// How moi puts devbox's own questions: through its host, which pauses the terminal while it asks.
+/// Their text, layout and answers are devbox's (`devbox_core::commands`, ARCHITECTURE.md § devbox),
+/// which shapes them itself; moi only carries them, so they do not go through `talk::Question`.
+fn devbox_question(host: &dyn Host, text: &str, secret: bool) -> Option<String> {
     let limit = Duration::from_secs(600);
-    if secret { host.ask_secret(question, limit) } else { host.ask(question, limit) }.ok().flatten()
+    let answer = if secret { Host::ask_secret(host, text, limit) } else { Host::ask(host, text, limit) };
+    answer.ok().flatten()
 }
 
 /// Runs one of devbox's commands as `moi devbox`, on moi's host.
@@ -400,7 +404,7 @@ fn ask(host: &dyn Host, question: &str, secret: bool) -> Option<String> {
 /// [`Error::Usage`] with devbox's message when the command stopped.
 pub fn run<T>(host: &dyn Host, command: impl FnOnce(&Front<'_>) -> Result<T, Failed>) -> Result<T, Error> {
     let system = DevboxHost(host);
-    let ask = |question: &str, secret: bool| ask(host, question, secret);
+    let ask = |question: &str, secret: bool| devbox_question(host, question, secret);
     let front = Front { system: &system, program: "moi devbox", ask: &ask };
     command(&front).map_err(|failed| Error::Usage(failed.message))
 }
@@ -426,6 +430,15 @@ const LEFT_TO_YOU_ROUTER: &str = "left to you: on your router's port forwarding 
 fn router_line_port(line: &str) -> Option<u16> {
     let (_, after) = line.rsplit_once(" port ")?;
     after.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+
+/// This server's address in devbox's router line, where it names one: an address right after " to ".
+fn router_line_address(line: &str) -> Option<String> {
+    line.split(" to ")
+        .skip(1)
+        .filter_map(|after| after.split_whitespace().next())
+        .find(|word| word.parse::<std::net::IpAddr>().is_ok())
+        .map(str::to_string)
 }
 
 /// What moi does about the router's port, as the plan shows it.
@@ -525,10 +538,6 @@ impl Cx<'_> {
             Some(token) => refused(token).unwrap_or_default(),
         };
         if let Some(reason) = why.clone().filter(|_| !args.flags.dry_run && !args.flags.yes) {
-            let question = format!(
-                "moi can make the DNS record {name} and keep it on this server's address, with a Cloudflare API token: {reason}.\n{}(Changing the permissions of a token you have works too: then type the same one.)\nCloudflare API token (not shown as you type; Enter to keep the record yourself): ",
-                crate::cloudflare::token::howto(&self.config.server.name)
-            );
             let key = crate::secret::name_for(
                 self.host.as_ref(),
                 self.paths,
@@ -536,9 +545,19 @@ impl Cx<'_> {
                 crate::cloudflare::token::SECRET,
             );
             let check = |token: &crate::config::Secret| refused(token).unwrap_or_else(|e| Some(e.to_string()));
-            if let Some(typed) =
-                crate::secret::ask_until_it_works(self.host.as_ref(), self.paths, &key, &question, &check)?
-            {
+            let server = &self.config.server.name;
+            let typed = match &token {
+                // the token moi has: the permission added to it keeps its value, so it is tried again
+                Some(stored) => self.retry_token(name, &reason, stored, &key, &check)?,
+                None => crate::secret::ask_until_it_works(
+                    self.host.as_ref(),
+                    self.paths,
+                    &key,
+                    &dns_token_question(server, name, &reason, None),
+                    &check,
+                )?,
+            };
+            if let Some(typed) = typed {
                 token = Some(typed);
                 why = None;
             }
@@ -548,25 +567,26 @@ impl Cx<'_> {
             let mut plan = dns::Plan { host: name.to_string(), ..dns::Plan::default() };
             if explicit {
                 let why = format!(
-                    "[devbox] dns = \"cloudflare\" needs a Cloudflare API token with Zone → DNS → Edit: {why}. `moi devbox up` at a terminal asks for one"
+                    "[devbox] dns = \"cloudflare\" needs a Cloudflare API token with Zone → DNS → Edit: {why}. `sudo moi devbox up` at a terminal asks for one"
                 );
                 plan.lines.push(format!("STOP: {why}"));
                 plan.stop = Some(why);
             } else {
                 plan.lines.push(left.to_string());
-                plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `moi devbox up` asks for one ([devbox] dns = \"off\" in moi.toml: never)"));
+                plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `sudo moi devbox up` at a terminal asks for one ([devbox] dns = \"off\" in moi.toml: never)"));
             }
             return Ok(Some((api, plan)));
         }
+        let task = crate::ui::current().task("Asking for this server's public address").explain("from api.ipify.org");
         let public = dns::public(self.host.as_ref());
+        task.end(public.v4.is_some() || public.v6.is_some(), "no answer");
         let writers = dns::ddns_containers(self.host, name);
         // never agreed to by a flag: `--yes`, a dry run and nobody at a terminal leave the record alone
-        let mut may = |question: &str| {
+        let mut may = |question: &Question| {
             *replace.get_or_insert_with(|| {
                 !args.flags.dry_run
                     && !args.flags.yes
-                    && ask(self.host.as_ref(), question, false)
-                        .is_some_and(|answer| matches!(answer.trim(), "y" | "Y" | "yes"))
+                    && crate::talk::ask_yes_no(self.host.as_ref(), question, false) == Some(true)
             })
         };
         let plan = dns::plan(&api, name, &public, (explicit, &writers), db, &mut may);
@@ -591,34 +611,59 @@ impl Cx<'_> {
         if agreed == Some(false) {
             return None;
         }
+        let task = crate::ui::current()
+            .task("Asking the router whether programs may open its ports (UPnP)")
+            .expect(Duration::from_secs(3));
         let looked = router::look(self.host, db, port);
+        task.end(true, "");
         let external = router::EXTERNAL;
         let said = |line: String| Some(RouterPlan { lines: vec![line], open: None });
+        let by_hand = |note: &str| {
+            let mut lines = vec![format!("{left}{note}")];
+            lines.extend(
+                router_steps(self.host.as_ref(), router_line_address(left).as_deref(), port)
+                    .render(crate::talk::width().saturating_sub(4))
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_string),
+            );
+            Some(RouterPlan { lines, open: None })
+        };
         match &looked.standing {
-            Standing::NoUpnp => None,
-            Standing::Unknown(why) => said(format!("{left}\n      (moi could not ask the router over UPnP: {why})")),
+            Standing::NoUpnp => by_hand(""),
+            Standing::Unknown(why) => by_hand(&format!("\n      (moi could not ask the router over UPnP: {why})")),
             Standing::Ours(_) => said(format!(
                 "the router forwards port {external} to this host's port {port}: opened by moi through UPnP, kept open by the daemon"
             )),
             Standing::Already(_) => said(format!("the router forwards port {external} to this host's port {port}")),
-            Standing::Theirs(mapping) => said(format!(
-                "{left}\n      (the router forwards port {external} to {} today: moi changes no forwarding it did not make)",
+            Standing::Theirs(mapping) => by_hand(&format!(
+                "\n      (the router forwards port {external} to {} today: moi changes no forwarding it did not make; change that one on the router)",
                 router::theirs(mapping)
             )),
             Standing::Free => {
                 let address = looked.router.as_ref().map(|r| r.address.clone()).unwrap_or_default();
+                let question = Question::yes_no(
+                    format!("Port {external} on your router ({address}), for devbox's SSH"),
+                    "Open it, and keep it open?",
+                    format!(
+                        "the router stays as it is, and moi does not ask again: `ssh devbox` from outside your home works once you forward TCP port {external} to {}:{port} yourself.",
+                        looked.client
+                    ),
+                )
+                .now(format!(
+                    "your router lets programs on the home network open ports (UPnP), and nothing is forwarded on its port {external}: from outside, `ssh devbox` and the Rex app do not reach this server."
+                ))
+                .yes(format!(
+                    "moi asks the router to forward its port {external} to this server ({}) port {port}, where devbox's gateway answers SSH, named \"{}\" on the router's page. moi's daemon looks every 10 minutes and opens it again when the router dropped it.",
+                    looked.client,
+                    router::DESCRIPTION
+                ))
+                .undo("`sudo moi devbox up --no-router-port` closes it and stops keeping it; `sudo moi devbox down` closes it too.");
                 let yes = agreed == Some(true)
                     || *asked.get_or_insert_with(|| {
                         args.flags.yes
                             || (!args.flags.dry_run
-                                && ask(
-                                    self.host.as_ref(),
-                                    &format!(
-                                        "Your router ({address}) lets programs open ports (UPnP). Shall moi open port {external} on it for devbox's SSH (to this server's port {port}) and keep it open? [Y/n] "
-                                    ),
-                                    false,
-                                )
-                                .is_some_and(|answer| !matches!(answer.trim(), "n" | "N" | "no")))
+                                && crate::talk::ask_yes_no(self.host.as_ref(), &question, true) == Some(true))
                     });
                 if !yes {
                     if !args.flags.dry_run {
@@ -641,18 +686,132 @@ impl Cx<'_> {
         match ports::in_charge(self.host.as_ref(), Some(self.config)) {
             Charge::Nobody => {
                 return Err(Error::Usage(
-                    "moi does not manage this server's firewall (firewall.manage is off), and neither firewalld nor ufw runs, so it cannot place devbox's rules.\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or let devbox use the firewall that is there: `devbox up --firewall <ufw|nftables|none>`".to_string(),
+                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `sudo moi devbox up` again. Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw|nftables|none>`".to_string(),
                 ));
             }
             Charge::Moi if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") => {
                 return Err(Error::Usage(format!(
-                    "devbox's rules go into the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, or let devbox use another firewall: `devbox up --firewall <ufw|nftables|none>`",
+                    "devbox's ports are let in by rules in the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, then `sudo moi devbox up` again. Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw|nftables|none>`",
                     self.config.firewall.chains, self.config.firewall.rules_v4
                 )));
             }
             _ => {}
         }
         Ok(Arc::new(MoiFirewall { ports: ports::ports(self.host, self.config, self.state, true)? }))
+    }
+}
+
+/// The question for a Cloudflare API token that may edit the DNS record of devbox's SSH host `name`:
+/// `why` says what is wrong with the one there is, `steps` how to fix it at Cloudflare (by default,
+/// how to make a token for moi).
+pub fn dns_token_question(server: &str, name: &str, why: &str, steps: Option<Steps>) -> Question {
+    Question::secret(
+        format!("A Cloudflare API token, for the DNS record {name}"),
+        "Cloudflare API token (Enter: keep the record yourself)",
+        format!(
+            "moi leaves the record {name} to you, and devbox is set up all the same: the plan says what it should be. `sudo moi devbox up` asks again."
+        ),
+    )
+    .after_steps(steps.unwrap_or_else(|| crate::cloudflare::token::new_token_for(server, &[crate::cloudflare::token::Scope::Devbox])))
+    .now(format!(
+        "computers reach devbox's SSH as {name}, which must lead to this server's public address. moi can make that DNS record and keep it current, with a token: {why}."
+    ))
+    .yes(format!(
+        "moi tries the token on {name}'s domain; when it may edit DNS there, moi keeps it (secret {} in secrets.toml) and makes the record, DNS only, which its daemon keeps on this server's address.",
+        crate::cloudflare::token::SECRET
+    ))
+    .undo(format!(
+        "`sudo moi devbox down` deletes the record; `sudo moi secret unset {}` forgets the token.",
+        crate::cloudflare::token::SECRET
+    ))
+}
+
+/// The steps on the router when moi cannot open its port: forwarding TCP port 22 to the gateway's
+/// `port` on this server (at `client`, where it is known) by hand, on whatever router it is.
+pub fn router_steps(host: &dyn Host, client: Option<&str>, port: u16) -> Steps {
+    let lan = crate::lan::look(host);
+    let client = client
+        .map(str::to_string)
+        .or_else(|| lan.as_ref().map(|l| l.address.to_string()))
+        .unwrap_or_else(|| "this server's address (`hostname -I` shows it)".to_string());
+    let page = lan
+        .as_ref()
+        .and_then(|l| l.gateway)
+        .map_or_else(|| "http://192.168.1.1".to_string(), |g| format!("http://{g}"));
+    let external = router::EXTERNAL;
+    Steps::new(
+        format!("On your router: forward TCP port {external} to this server's port {port}"),
+        "from a phone on mobile data (not your Wi-Fi), `ssh devbox` or the Rex app reaches devbox; moi cannot look at a router without UPnP itself.",
+        format!(
+            "check the rule's internal address ({client}) and port ({port}), and that it is switched on; some routers need a restart. If the router's own internet (WAN) address differs from your public address, your provider shares one address among customers (CGNAT) and no forwarding can work: ask the provider for a public address."
+        ),
+    )
+    .why(format!(
+        "devbox's SSH (`ssh devbox`, the Rex app) comes in at your home address on port {external}; the router must pass it on to this server, where devbox's gateway listens on port {port}. Your router does not let programs open ports (UPnP), so this is done once by hand."
+    ))
+    .at("On a computer or phone at home, open the router's page and sign in (its address and login are often on a sticker on the router):", page)
+    .step("Find the page for port forwarding. Routers call it Port Forwarding, Virtual Server, NAT or Port Mapping, often under Advanced, Firewall or Security.")
+    .careful(
+        format!(
+            "Add a rule: protocol TCP; external (public, WAN) port {external}; internal (private, LAN) address {client}; internal port {port}; name, if asked: devbox SSH. Save it (some routers need Apply too)."
+        ),
+        "the internal address must be this server's: a port forwarded elsewhere opens that device to the internet.",
+    )
+    .step(format!(
+        "So that this server keeps {client}, reserve it in the router's DHCP settings (DHCP Reservation, Address Reservation or Static Lease)."
+    ))
+}
+
+impl Cx<'_> {
+    /// The stored token cannot edit the record: the steps that give it the permission (its value
+    /// stays), then a choice: try it again, type another, or leave the record to the owner.
+    fn retry_token(
+        &self,
+        name: &str,
+        reason: &str,
+        stored: &crate::config::Secret,
+        key: &str,
+        check: &dyn Fn(&crate::config::Secret) -> Option<String>,
+    ) -> Result<Option<crate::config::Secret>, Error> {
+        use crate::cloudflare::{Api, token};
+        let server = &self.config.server.name;
+        let api = Api::new(self.host, stored.clone());
+        let which = match (token::identity(&api), token::try_it(self.host, &api, stored, Some(name))) {
+            (Ok(identity), Ok(trial)) => token::recognise(&identity, &trial, server),
+            _ => format!("moi's token (made from moi's link it is called “moi ({server})”)"),
+        };
+        let zone = name.split_once('.').map(|(_, zone)| zone);
+        let steps = token::add_permissions_for(server, &which, &[token::DNS.name], zone, &[token::Scope::Devbox]);
+        let mut why = reason.to_string();
+        for _ in 0..crate::secret::TRIES {
+            let question = Question::yes_no(
+                format!("The Cloudflare API token moi has, for the DNS record {name}"),
+                "What now?",
+                format!("moi leaves the record {name} to you, and devbox is set up all the same."),
+            )
+            .after_steps(steps.clone())
+            .now(format!("moi has {which}, and it cannot edit {name}: {why}."))
+            .yes("after the edit at Cloudflare the token keeps its value: moi tries the one it has again. Or type another token.")
+            .undo(format!("`sudo moi devbox down` deletes the record; `sudo moi secret unset {key}` forgets the token."));
+            let options = ["Try the token again (I edited it)", "Type another token", "Leave the record to me"];
+            match crate::talk::ask_choice(self.host.as_ref(), &question, &options, 0) {
+                Some(0) => match check(stored) {
+                    None => return Ok(Some(stored.clone())),
+                    Some(still) => why = format!("it still cannot: {still}"),
+                },
+                Some(1) => {
+                    let question = dns_token_question(
+                        server,
+                        name,
+                        &why,
+                        Some(token::new_token_for(server, &[token::Scope::Devbox])),
+                    );
+                    return crate::secret::ask_until_it_works(self.host.as_ref(), self.paths, key, &question, check);
+                }
+                _ => return Ok(None),
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -705,18 +864,26 @@ impl UpExtras for MoiUp<'_, '_> {
         if let Some((looked, port)) = self.router.as_ref().and_then(|r| r.open.as_ref()) {
             router::answer(&self.db, true);
             // a router that refuses leaves devbox as it is: the step is the owner's again, and said
-            match router::open(&self.db, looked, *port) {
-                Ok(said) => {
-                    let _ = writeln!(out, "Router: {said}");
+            let task = crate::ui::current()
+                .task("Asking the router to open its port")
+                .explain("over UPnP, on the home network");
+            let why = if self.args.router_port == Some(true) {
+                "you passed --router-port"
+            } else {
+                "you said yes to opening it, at `moi devbox up`"
+            };
+            match router::open(self.cx.host.as_ref(), &self.db, looked, *port, Some(why)) {
+                Ok(_) => {
+                    task.end(true, "");
                     changed = true;
                 }
                 Err(why) => {
-                    let _ = writeln!(
+                    task.end(false, "the router refused");
+                    let _ = writeln!(out, "Router: it refused to open the port ({why}).");
+                    let _ = write!(
                         out,
-                        "Router: {why}. Forward TCP port {} to {}:{port} (this server) yourself, {}",
-                        router::EXTERNAL,
-                        looked.client,
-                        crate::lan::router_page(self.cx.host.as_ref())
+                        "{}",
+                        router_steps(self.cx.host.as_ref(), Some(&looked.client), *port).render(crate::talk::width())
                     );
                 }
             }
@@ -725,7 +892,10 @@ impl UpExtras for MoiUp<'_, '_> {
         if plan.changes.is_empty() {
             return Ok(changed);
         }
-        for line in dns::apply(api, plan, &self.db)? {
+        let task = crate::ui::current().task(&format!("Writing the DNS record of {} at Cloudflare", plan.host));
+        let done = dns::apply(api, plan, &self.db);
+        task.end(done.is_ok(), "Cloudflare refused");
+        for line in done? {
             let _ = writeln!(out, "{line}");
         }
         Ok(true)
@@ -784,16 +954,15 @@ pub fn down(
             }
         }
     }
-    let would = if dry_run { "would be: " } else { "" };
     for line in router::close(cx.host, &db, dry_run) {
-        let _ = writeln!(out, "Router: {would}{line}");
+        let _ = writeln!(out, "Router: {line}");
     }
     if let Some(kept) = dns::kept(&db) {
         let Some(token) = dns_token else {
             return Err(failed(
                 "down",
                 format!(
-                    "moi keeps the DNS record of {} and has no Cloudflare API token to take it away with ({} in secrets.toml)",
+                    "moi keeps the DNS record of {} and has no Cloudflare API token to delete it with (the secret {}): `sudo moi devbox down` at a terminal asks for it",
                     kept.host,
                     crate::cloudflare::token::SECRET
                 ),
@@ -801,7 +970,7 @@ pub fn down(
         };
         let api = crate::cloudflare::Api::new(cx.host, token);
         for line in dns::undo(&api, &db, dry_run).map_err(|why| failed("down", why))? {
-            let _ = writeln!(out, "DNS: {would}{line}");
+            let _ = writeln!(out, "DNS: {line}");
         }
     }
     Ok(done)

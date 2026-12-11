@@ -17,6 +17,7 @@ use crate::cloudflare::{Api, ApiError};
 use crate::config::{Loaded, Secret};
 use crate::host::{Cmd, Host};
 use crate::state::db::Db;
+use crate::talk::{Change as Changed, Place, Question};
 
 /// The comment on every record moi keeps for devbox; the only records it ever changes.
 pub const COMMENT: &str = "managed by moi (devbox)";
@@ -195,13 +196,22 @@ pub fn ddns_containers(host: &Arc<dyn Host>, name: &str) -> Vec<String> {
 
 /// What the owner is asked about records on `name` that are not moi's: `theirs` is each in words,
 /// `would` what moi would do to each.
-fn question(name: &str, theirs: &[String], would: &[String]) -> String {
+pub fn question(name: &str, theirs: &[String], would: &[String]) -> Question {
     let (it, record) = if theirs.len() == 1 { ("it", "a DNS record") } else { ("them", "DNS records") };
-    format!(
-        "\n{name} has {record} that moi did not make: {}.\n  moi can replace {it} with its own, which the daemon keeps on this server's address:\n{}  Nothing of what is there now is kept, and `moi devbox down` deletes moi's record.\nReplace {it}? [y/N] ",
-        theirs.join("; "),
-        would.iter().fold(String::new(), |all, line| all + "    " + line + "\n")
+    Question::yes_no(
+        format!("{name} has {record} that moi did not make"),
+        format!("Replace {it}?"),
+        "the record stays yours, as it is, and devbox is set up all the same: keep it on this server's address yourself (the plan says what it should be). `sudo moi devbox up` asks again.",
     )
+    .now(format!("{name} answers with {} today: computers that `ssh devbox` go where it points.", theirs.join("; ")))
+    .yes(format!(
+        "moi changes {it} at Cloudflare, and the daemon keeps it on this server's public address from then on:\n{}",
+        would.join("\n")
+    ))
+    .undo(format!(
+        "what is there now is not kept: its value is shown here and in `moi log`, and can be typed back at Cloudflare (https://dash.cloudflare.com → {} → DNS → Records). `sudo moi devbox down` deletes moi's record.",
+        name.split_once('.').map_or(name, |(_, zone)| zone)
+    ))
 }
 
 /// What `up` would do about the record of `name`, with a token that may edit its zone
@@ -215,12 +225,16 @@ pub fn plan(
     public: &Public,
     (explicit, writers): (bool, &[String]),
     db: &Db,
-    replace: &mut dyn FnMut(&str) -> bool,
+    replace: &mut dyn FnMut(&Question) -> bool,
 ) -> Plan {
     let mut plan = Plan { host: name.to_string(), ..Plan::default() };
     let zone = match api.zone(name) {
         Ok(Some(zone)) => zone,
-        Ok(None) => return plan.stop(format!("{name} is in no zone the Cloudflare API token can see")),
+        Ok(None) => {
+            return plan.stop(format!(
+                "{name} is in no domain the Cloudflare API token can see: include it in the token's Zone Resources (https://dash.cloudflare.com/profile/api-tokens → ⋯ → Edit)"
+            ));
+        }
         Err(e) => return plan.stop(format!("Cloudflare: {e}")),
     };
     plan.zone = Some(zone.id.clone());
@@ -231,7 +245,7 @@ pub fn plan(
     let wanted = wanted(public);
     if wanted.is_empty() {
         return plan.stop(
-            "this server's public address could not be found (https://api.ipify.org does not answer)".to_string(),
+            "this server's public address could not be found (https://api.ipify.org does not answer): is the server online? `sudo moi devbox up` again tries again".to_string(),
         );
     }
     let kept = kept(db).filter(|k| k.host == name);
@@ -285,11 +299,11 @@ pub fn plan(
             let (is, should) = (all_theirs.join("; "), should.join(" and "));
             if explicit {
                 return plan.stop(format!(
-                    "{name} has a record that is not moi's ({is}), and [devbox] dns = \"cloudflare\" says that moi keeps it ({should}, DNS only): `moi devbox up` at a terminal asks whether moi may replace it; or set [devbox] dns = \"off\""
+                    "{name} has a record that is not moi's ({is}), and [devbox] dns = \"cloudflare\" says that moi keeps it ({should}, DNS only): `sudo moi devbox up` at a terminal asks whether moi may replace it; or set [devbox] dns = \"off\""
                 ));
             }
             plan.say(format!("left to you: the DNS record of {name} stays yours, because moi did not make it: it is {is}; it should be {should}, DNS only (not proxied), and follow this server's address"));
-            plan.say("  moi keeps it for you once it may replace it: `moi devbox up` at a terminal asks ([devbox] dns = \"off\" in moi.toml: never)");
+            plan.say("  moi keeps it for you once it may replace it: `sudo moi devbox up` at a terminal asks ([devbox] dns = \"off\" in moi.toml: never)");
             return plan;
         }
     }
@@ -306,7 +320,7 @@ pub fn plan(
         plan.say(format!("  the proxied wildcard *.{parent} ({}) answers for {name} now; the record of its own overrides it for {name} alone", shown(w)));
     }
     for container in writers {
-        plan.say(format!("warning: the DDNS container {container} also writes {name}: two writers fight over the record; take {name} out of its settings"));
+        plan.say(format!("warning: the DDNS container {container} also writes {name}: two programs would change the same record back and forth; take {name} out of {container}'s settings (its DOMAINS)"));
     }
     plan
 }
@@ -314,12 +328,17 @@ pub fn plan(
 /// Make the plan's changes and write down what moi keeps.
 pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
     let Some(zone) = &plan.zone else { return Ok(Vec::new()) };
+    let host = api.host();
+    let why = format!("`moi devbox up`: devbox's SSH ({}) is reached at this server's public address", plan.host);
+    let undo = "`sudo moi devbox down` deletes moi's record".to_string();
+    let before: Vec<Value> = api.dns_records(zone, &plan.host).unwrap_or_default();
+    let was = |id: &str| before.iter().find(|r| text(&r["id"]) == id).map(shown);
     let mut kept = kept(db).filter(|k| k.host == plan.host && &k.zone == zone).unwrap_or(Kept {
         zone: zone.clone(),
         host: plan.host.clone(),
         records: Vec::new(),
     });
-    let mut done = Vec::new();
+    let done = Vec::new();
     for change in &plan.changes {
         match change {
             Change::Create { kind, content } => {
@@ -328,7 +347,12 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
                     api.create_record(zone, &record).map_err(|e| format!("cannot create {kind} {}: {e}", plan.host))?;
                 kept.records.retain(|r| r.kind != *kind);
                 kept.records.push(KeptRecord { id: text(&made["id"]).to_string(), kind: kind.clone() });
-                done.push(format!("created {kind} {} → {content}, DNS only", plan.host));
+                crate::talk::changed(
+                    host,
+                    Changed::new(Place::Cloudflare, format!("DNS record {kind} {}", plan.host), why.clone())
+                        .after(format!("{kind} {content}, DNS only (not proxied), kept current by moi's daemon"))
+                        .undo(undo.clone()),
+                );
             }
             Change::Patch { id, kind, content } => {
                 let change = json!({ "content": content, "proxied": false, "comment": COMMENT });
@@ -337,14 +361,37 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
                     kept.records.retain(|r| r.kind != *kind);
                     kept.records.push(KeptRecord { id: id.clone(), kind: kind.clone() });
                 }
-                done.push(format!("pointed {kind} {} at {content}, DNS only", plan.host));
+                let mut change =
+                    Changed::new(Place::Cloudflare, format!("DNS record {kind} {}", plan.host), why.clone())
+                        .after(format!("{kind} {content}, DNS only (not proxied), moi's, kept current by its daemon"))
+                        .undo(undo.clone());
+                if let Some(was) = was(id) {
+                    change = change.before(was);
+                }
+                crate::talk::changed(host, change);
             }
             Change::Delete { id, what } => {
                 match api.delete_record(zone, id) {
                     Ok(()) | Err(ApiError::NotFound) => {}
                     Err(e) => return Err(format!("cannot delete {what} of {}: {e}", plan.host)),
                 }
-                done.push(format!("deleted {what} of {}, as you agreed", plan.host));
+                crate::talk::changed(
+                    host,
+                    Changed::new(
+                        Place::Cloudflare,
+                        format!("DNS record {}", plan.host),
+                        format!(
+                            "you agreed to moi's record in its place: {}",
+                            if what.starts_with("CNAME") {
+                                "an address record cannot stand next to a CNAME"
+                            } else {
+                                "the name would still answer with it"
+                            }
+                        ),
+                    )
+                    .before(what.clone())
+                    .undo(format!("make it again at Cloudflare: {what}")),
+                );
             }
         }
         keep(db, &kept);
@@ -394,6 +441,17 @@ pub fn keep_current(host: &dyn Host, api: &Api, db: &Db) -> Result<String, Strin
         }
         api.patch_record(&kept.zone, &mine.id, &json!({ "content": address, "proxied": false }))
             .map_err(|e| format!("devbox dns: cannot point {} at {address}: {e}", kept.host))?;
+        crate::talk::changed(
+            host,
+            Changed::new(
+                Place::Cloudflare,
+                format!("DNS record {} {}", mine.kind, kept.host),
+                "this server's public address changed, and moi keeps devbox's SSH host on it",
+            )
+            .before(shown(record))
+            .after(format!("{} {address}, DNS only", mine.kind))
+            .undo("none needed: it follows the address; `sudo moi devbox down` deletes it"),
+        );
         said.push(format!("devbox dns: {old} → {address}"));
     }
     Ok(if said.is_empty() { format!("{} points at this server", kept.host) } else { said.join("; ") })
@@ -404,13 +462,22 @@ pub fn undo(api: &Api, db: &Db, dry_run: bool) -> Result<Vec<String>, String> {
     let Some(kept) = kept(db) else { return Ok(Vec::new()) };
     let mut done = Vec::new();
     for record in &kept.records {
-        if !dry_run {
-            match api.delete_record(&kept.zone, &record.id) {
-                Ok(()) | Err(ApiError::NotFound) => {}
-                Err(e) => return Err(format!("cannot delete {} {}: {e}", record.kind, kept.host)),
-            }
+        let change = Changed::new(
+            Place::Cloudflare,
+            format!("DNS record {} {}", record.kind, kept.host),
+            "you took devbox down (`moi devbox down`): its SSH host has no address of moi's any more",
+        )
+        .before("moi's, on this server's public address")
+        .undo("`sudo moi devbox up` makes it again");
+        if dry_run {
+            done.push(change.would());
+            continue;
         }
-        done.push(format!("deleted {} {}, moi's record", record.kind, kept.host));
+        match api.delete_record(&kept.zone, &record.id) {
+            Ok(()) | Err(ApiError::NotFound) => {}
+            Err(e) => return Err(format!("cannot delete {} {}: {e}", record.kind, kept.host)),
+        }
+        crate::talk::changed(api.host(), change);
     }
     if !dry_run {
         db.unset_setting(SETTING);

@@ -109,7 +109,11 @@ fn firewalld_gets_a_port_for_good_and_at_once_without_a_reload() {
     firewalld_has(&host, "public", "port=2222/tcp", false, false);
     let (code, said) = moi(&host, &["firewall", "open", "2222"]);
     assert_eq!(code, 0, "{said}");
-    assert!(said.contains("allow tcp 2222 from anywhere in firewalld (zone public)"), "{said}");
+    let flat = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("- the firewall (firewalld, zone public): the ports moi opened for you: nothing let in → lets in tcp 2222 from anywhere; because you asked for it"),
+        "{said}"
+    );
     assert_eq!(
         firewall_cmd(&host),
         [
