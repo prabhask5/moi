@@ -411,11 +411,15 @@ fn doctor_fix_turns_manage_off_where_another_firewall_is_in_charge() {
     let before = host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(before.contains("manage = true"), "{before}");
     let (_, said) = moi(&host, &["doctor", "--fix"]);
-    assert!(said.contains("firewall.manage = false in /etc/moi/moi.toml: firewalld is in charge here"), "{said}");
+    let flat = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("- firewall.manage in /etc/moi/moi.toml: true → false: firewalld keeps the rules; because"),
+        "{said}"
+    );
     let after = host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert_eq!(after, before.replacen("manage = true", "manage = false", 1));
     let (_, audit) = moi(&host, &["audit"]);
     assert!(!audit.contains("firewall.manage is on in moi.toml"), "{audit}");
     // run again, nothing more to do
-    assert!(!moi(&host, &["doctor", "--fix"]).1.contains("firewall.manage = false"));
+    assert!(!moi(&host, &["doctor", "--fix"]).1.contains("firewall.manage in"));
 }
