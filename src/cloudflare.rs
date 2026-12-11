@@ -7,6 +7,10 @@
 //! Nothing here looks for something to reuse: moi makes its own pieces, knows them again by their
 //! mark and by the ids in `moi.db`, and touches nothing else in the account.
 
+/// What a request that found no way to Cloudflare says first: the daemon's daily look that ends so
+/// tries again a minute later (a server that has just started may not reach the internet yet).
+pub const UNREACHABLE: &str = "Cloudflare's API cannot be reached";
+
 pub mod pieces;
 pub mod r2;
 pub mod token;
@@ -108,7 +112,7 @@ impl Api {
         let response = self
             .client
             .send(method, &format!("{}{path}", self.base), &headers, raw.as_deref().map(str::as_bytes))
-            .map_err(|e| ApiError::Unreachable(format!("Cloudflare's API cannot be reached: {e}")))?;
+            .map_err(|e| ApiError::Unreachable(format!("{UNREACHABLE}: {e}")))?;
         let answer: Value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
         let errors = || answer["errors"].as_array().into_iter().flatten();
         match response.status {

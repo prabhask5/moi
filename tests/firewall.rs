@@ -311,11 +311,14 @@ fn unconfirmed_rules_are_rolled_back() {
             ]
         );
         if answer.is_none() {
-            // nobody at a terminal to answer: the rules go back at once, without waiting for the timer
-            assert!(
-                s.host.now().duration_since(before).unwrap() < Duration::from_secs(60),
-                "no wait without a terminal"
+            // asked also where stdin is no terminal (a session over SSH may be piped), and the full
+            // minute is waited for: the rules must stay in force while somebody may still answer
+            assert_eq!(
+                s.host.now().duration_since(before).unwrap(),
+                Duration::from_secs(60),
+                "it waited the full minute for an answer"
             );
+            assert_eq!(s.fixture.asked().len(), 1);
         }
     }
 }

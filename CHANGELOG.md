@@ -38,7 +38,7 @@ the end of the run and in `moi log`.
   `why` for each step.
 - **`[cloudflare] metrics` is no longer read**: moi takes a free port for its connector itself
   (20241, else the next free one up to 20260) and keeps it in `moi-tunnel.service`. A file that still
-  has the line loads with a warning.
+  has the line loads with a warning. `moi config check --json` no longer has `cloudflare.metrics`.
 
 ### Changed
 

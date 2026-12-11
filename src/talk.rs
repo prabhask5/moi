@@ -355,17 +355,28 @@ pub fn ask_yes_no(host: &dyn Host, question: &Question, default: bool) -> Option
     if !host.at_terminal() {
         return None;
     }
+    yes_no_within(host, question, default, WAIT)
+}
+
+/// A yes or no that must come within `limit`, asked also where stdin is no terminal: what is in force
+/// now undoes itself unless somebody answers yes in time (the firewall applied over SSH, whose session
+/// may be cut off by the rules themselves). No answer, an empty line or the time running out is a no.
+pub fn confirm_within(host: &dyn Host, question: &Question, limit: Duration) -> Option<bool> {
+    yes_no_within(host, question, false, limit)
+}
+
+fn yes_no_within(host: &dyn Host, question: &Question, default: bool, limit: Duration) -> Option<bool> {
     if host.can_choose() {
         let options = ["Yes".to_string(), "No".to_string()];
         let body = format!("{}{}", question.body(width()), question.prompt_line(""));
-        return match host.choose(&body, &options, usize::from(!default), WAIT) {
+        return match host.choose(&body, &options, usize::from(!default), limit) {
             Ok(Some(index)) => Some(index == 0),
             _ => None,
         };
     }
     let text = question.render(hint(default), width());
     for _ in 0..3 {
-        let answer = host.ask(&text, WAIT).ok().flatten()?;
+        let answer = host.ask(&text, limit).ok().flatten()?;
         match answer.trim().to_lowercase().as_str() {
             "" => return Some(default),
             "y" | "yes" => return Some(true),

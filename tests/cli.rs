@@ -325,7 +325,13 @@ fn moi_with_overlay(overlay: &std::path::Path, args: &[&str]) -> std::process::O
 fn log_and_diff_before_the_first_snapshot_say_so() {
     let overlay = common::scratch("cli-no-history");
     let out = moi_with_overlay(&overlay, &["log"]);
-    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "no history yet: run `moi snapshot`\n"));
+    assert_eq!(
+        (out.status.code(), text(&out.stdout).as_str()),
+        (
+            Some(0),
+            "no history yet: `moi snapshot` records how the server is, and every change moi makes is kept here\n"
+        )
+    );
     let out = moi_with_overlay(&overlay, &["diff", "--json"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(!overlay.join("var/lib/moi/state/.git").exists(), "looking at history must not create it");
@@ -355,7 +361,7 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     let log = moi_with_overlay(&overlay, &["log"]);
     assert_eq!(
         text(&log.stdout),
-        "2026-11-26 17:00  changed: /opt/services/outline/.env\n2026-11-26 17:00  initial snapshot of atlas\n"
+        "2026-11-26 17:00  snapshot: changed: /opt/services/outline/.env\n2026-11-26 17:00  snapshot: initial snapshot of atlas\n"
     );
     let log = moi_with_overlay(&overlay, &["log", "-n", "1", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&log.stdout).unwrap_or_else(|e| panic!("{e}"));

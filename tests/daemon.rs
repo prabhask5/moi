@@ -1192,3 +1192,17 @@ fn a_kuma_on_another_machine_is_asked_once_an_hour_and_after_a_change() {
     }
     assert_eq!((asked[10], asked[12]), (2, 3), "{asked:?}");
 }
+
+#[test]
+fn a_look_at_cloudflare_that_found_no_way_there_is_tried_again_a_minute_later() {
+    // at boot the network may not be up yet: Cloudflare's API answers nowhere here
+    let s = server("daemon-cloudflare-unreachable");
+    common::with_cloudflare_token(s.host.as_ref());
+    s.fixture.set_env("MOI_CF_API_URL", "http://127.0.0.1:9/client/v4");
+    let mut daemon = s.daemon();
+    let ran = daemon.tick().unwrap();
+    let look = &ran.iter().find(|(name, _)| name == "cloudflare").expect("the look at start").1;
+    assert_eq!(look.status, "failed", "{}", look.message);
+    assert!(look.message.contains(cestmoi::cloudflare::UNREACHABLE), "{}", look.message);
+    assert_eq!(next(&daemon, "cloudflare"), at(START) + 60, "not left for a day");
+}

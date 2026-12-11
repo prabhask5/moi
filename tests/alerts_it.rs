@@ -196,7 +196,7 @@ fn against_a_real_kuma(test: &str, url: &str) {
     // ---- again, with other words: nothing is made twice, the page is not written to
     let again = Answers { status_title: Some("Another title".to_string()), ..flags };
     let (out, _) = run(&server, again);
-    assert!(out.contains("it is left as it is"), "{out}");
+    assert!(out.contains("moi leaves it as it is"), "{out}");
     let after = read(&real, &format!("{url}/api/status-page/{}", page::SLUG));
     assert_eq!(after["config"], public["config"]);
     let mut kuma = login();

@@ -44,6 +44,8 @@ const CATCH_UP: i64 = 300;
 const MAX_SLEEP: Duration = Duration::from_secs(60);
 /// How long after a container started the shared network is looked at.
 const NETWORK_SETTLE: i64 = 5;
+/// Seconds before a look at Cloudflare that could not reach it is tried again.
+const CLOUDFLARE_AGAIN: i64 = 60;
 /// How long a network card that a heal rule watches may send nothing before the rule has a look.
 const SILENCE: i64 = 30;
 
@@ -625,6 +627,14 @@ impl Daemon {
             }
             Schedule::At(calendar) => job.next = calendar.next_after(now, &core.zone).unwrap_or(i64::MAX),
             Schedule::OnDemand => job.next = i64::MAX,
+        }
+        // a look at Cloudflare that found no way there (at boot, before the network is up) is not
+        // left for a day: it is tried again a minute later
+        if job.name == "cloudflare"
+            && outcome.status == "failed"
+            && outcome.message.contains(crate::cloudflare::UNREACHABLE)
+        {
+            job.next = job.next.min(now + CLOUDFLARE_AGAIN);
         }
         // changes seen while the snapshot was being taken want another one
         if job.name == "snapshot" {

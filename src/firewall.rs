@@ -386,7 +386,7 @@ pub fn apply_guarded(
     task.end(true, "");
     if remote {
         let asked_at = host.monotonic();
-        let answered = crate::talk::ask_yes_no(host.as_ref(), &confirmation(config, &saved), false);
+        let answered = crate::talk::confirm_within(host.as_ref(), &confirmation(config, &saved), CONFIRM);
         // an answer after the timer fired comes too late: the rules there were are back already
         let kept = answered == Some(true) && host.monotonic().saturating_sub(asked_at) <= CONFIRM;
         if !kept {
