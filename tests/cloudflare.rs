@@ -340,7 +340,7 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
     assert_eq!(
         report.problems,
         [
-            "connector moi-tunnel.service (cloudflared 2026.12.0): no edge connections",
+            "connector moi-tunnel.service (cloudflared 2026.12.0): it runs, but has no connection to Cloudflare: this server may not reach Cloudflare (outgoing port 7844), or the tunnel's secret is no longer the tunnel's",
             "record CNAME ssh.example.com: ssh.example.com has a record that is not moi's (A 203.0.113.7)",
         ]
     );

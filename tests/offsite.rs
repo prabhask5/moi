@@ -371,7 +371,8 @@ fn a_repository_at_its_ceiling_fails_the_run() {
 // ------------------------------------------------------------------ the state bundle
 
 /// What `moi push` says when it uploaded.
-const SAVED: &str = "moi's state (configuration, history and records) is saved off this server, for `moi pull` on a new one\n";
+const SAVED: &str =
+    "moi's state (configuration, history and records) is saved off this server, for `moi pull` on a new one\n";
 
 #[test]
 fn push_stores_the_bundle_only_when_something_changed() {
@@ -564,7 +565,9 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     let (code, err) = s4.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
     assert_eq!(code, 2);
     assert!(
-        err.starts_with("the backups cannot be opened without their password, and nothing was downloaded: run `sudo moi pull` again"),
+        err.starts_with(
+            "the backups cannot be opened without their password, and nothing was downloaded: run `sudo moi pull` again"
+        ),
         "{err}"
     );
     assert_eq!(s4.restic(), Vec::<String>::new());

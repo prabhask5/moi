@@ -330,15 +330,22 @@ impl Account<'_> {
             self.api
                 .put_configuration(self.id, tunnel, &config)
                 .map_err(|e| format!("the tunnel's rules cannot be written: {e}"))?;
-            self.rules_changed(&rules, &new);
+            self.rules_changed(tunnel, &rules, &new);
             written = true;
         }
         Err("the tunnel's rules keep being replaced by another writer: try again when it is done".to_string())
     }
 
     /// Record each rule that differs between `old` and `new`, by the name it answers for.
-    fn rules_changed(&self, old: &[Value], new: &[Value]) {
-        let tunnel = tunnel_name(self.server);
+    fn rules_changed(&self, id: &str, old: &[Value], new: &[Value]) {
+        // the tunnel by its own name at Cloudflare: the rules changed may be another tunnel's
+        let tunnel = self
+            .api
+            .tunnel(self.id, id)
+            .ok()
+            .map(|t| text(&t["name"]).to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| id.to_string());
         let find = |rules: &[Value], name: &str| rules.iter().find(|r| text(&r["hostname"]) == name).cloned();
         let mut names: Vec<String> = old.iter().chain(new).map(|r| text(&r["hostname"]).to_string()).collect();
         names.dedup();

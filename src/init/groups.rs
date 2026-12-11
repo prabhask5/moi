@@ -327,21 +327,6 @@ impl Session<'_> {
         crate::talk::ask_yes_no(self.host.as_ref(), question, default)
     }
 
-    #[deprecated(note = "ask through a talk::Question: Session::answer")]
-    pub fn ask(&mut self, prompt: &str) -> Reply {
-        self.answer(&Question::text(prompt, "", "nothing changes"))
-    }
-
-    #[deprecated(note = "ask through a talk::Question: Session::confirm")]
-    pub fn yes_no(&mut self, question: &str, default: bool) -> Option<bool> {
-        self.confirm(&Question::yes_no(question, "", "nothing changes"), default)
-    }
-
-    #[deprecated(note = "ask through a talk::Question: Session::remove")]
-    pub fn removal(&mut self, question: &str, default: bool) -> Option<bool> {
-        self.remove(&Question::yes_no(question, "", "nothing changes"), default)
-    }
-
     /// Record a change this group made (ARCHITECTURE.md § How moi talks).
     pub fn changed(&mut self, change: crate::talk::Change) {
         crate::talk::changed(self.host.as_ref(), change);

@@ -264,8 +264,11 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     let (secret, trial) = match found {
         Ok(found) => found,
         Err(why) => {
-            let typed =
-                if asked.yes { None } else { token::request_for(host, &cx.loaded.paths, server, Some(&domain), &why, &[token::Scope::Route])? };
+            let typed = if asked.yes {
+                None
+            } else {
+                token::request_for(host, &cx.loaded.paths, server, Some(&domain), &why, &[token::Scope::Route])?
+            };
             match typed {
                 Some(found) => found,
                 None => {
@@ -1216,7 +1219,11 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
             Some(secret) => secret,
             None => {
                 let why = format!("{name} has pieces at Cloudflare, and the API token is gone");
-                let typed = if may_ask { token::request_for(host, &cx.loaded.paths, server, None, &why, &[token::Scope::Route])? } else { None };
+                let typed = if may_ask {
+                    token::request_for(host, &cx.loaded.paths, server, None, &why, &[token::Scope::Route])?
+                } else {
+                    None
+                };
                 let Some((secret, _)) = typed else {
                     return Err(Error::Usage(format!(
                         "{why}. The route in the reverse proxy is gone, so nothing reaches the app through {name}; its DNS record and sign-in at Cloudflare are still there: `moi route remove {name}` at a terminal on this server asks for the token and takes them away"

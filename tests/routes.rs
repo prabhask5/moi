@@ -553,8 +553,8 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
     s.host.changes().take();
     let (ended, said, _) = s.domain_group(&flags(None, Some("none"), true), false, false);
     assert_eq!(ended, Ok(()), "{said}");
-    assert!(said.contains("delete the tunnel moi-atlas\n"), "{said}");
     let gone = s.host.changes().take();
+    assert!(gone.iter().any(|c| c.what == "tunnel moi-atlas" && c.after.is_none()), "{said}\n{gone:#?}");
     assert!(
         gone.iter().any(|c| c.what == "DNS record *.example.com" && c.before.is_some() && c.after.is_none()),
         "{gone:#?}"
@@ -1673,6 +1673,30 @@ fn a_connector_whose_port_another_cloudflared_holds_changes_no_record() {
         missing[0].starts_with("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare, so no public name reaches this server: "),
         "{missing:#?}"
     );
+}
+
+#[test]
+fn doctor_says_the_connector_is_not_connected_and_fix_moves_it_to_a_free_port() {
+    let s = Server::open("routes-tunnel-doctor");
+    s.public();
+    // moi's connector was set up on 20241, and the owner's cloudflared took that port since
+    let unit = tunnel::unit(&tunnel::PROGRAM.path(), METRICS);
+    s.write(tunnel::UNIT, &unit, 0o644);
+    s.write(tunnel::TOKEN_FILE, "FAKEtunnelsecret-of-doctor", 0o600);
+    s.another_cloudflared();
+    let (_, out) = s.moi(&["doctor"]);
+    assert!(
+        out.contains("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare, so no public name of moi's reaches this server: another cloudflared on this server holds the port moi's connector reports on: cloudflared.service"),
+        "{out}"
+    );
+    assert!(out.contains("`sudo moi doctor --fix` takes a free port for it"), "{out}");
+    assert!(s.unit().contains("--metrics 127.0.0.1:20241 run"), "doctor alone changes nothing: {}", s.unit());
+    // --fix takes the next free port, starts it again and waits until it connects
+    cloudflare::serve_metrics(&s.fixture, "127.0.0.1:20242", 3);
+    let (_, out) = s.moi(&["doctor", "--fix"]);
+    assert!(out.contains("It is connected again (3 connections to Cloudflare)."), "{out}");
+    assert!(s.unit().contains("--metrics 127.0.0.1:20242 run"), "{}", s.unit());
+    assert!(out.contains("the port moi-tunnel.service reports on"), "the move is in the summary: {out}");
 }
 
 #[test]

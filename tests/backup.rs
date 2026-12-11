@@ -394,7 +394,10 @@ fn one_backup_at_a_time_and_none_without_a_configuration() {
     let held = s.host.lock(Path::new("/run/moi-backup.lock")).unwrap().expect("free");
     let (code, err) = s.moi(&["backup"]);
     assert_eq!(code, 2, "{err}");
-    assert!(err.starts_with("another backup is running now, and only one runs at a time: nothing was changed."), "{err}");
+    assert!(
+        err.starts_with("another backup is running now, and only one runs at a time: nothing was changed."),
+        "{err}"
+    );
     drop(held);
     assert_eq!(s.moi(&["backup"]).0, 0);
 
@@ -410,7 +413,10 @@ fn one_backup_at_a_time_and_none_without_a_configuration() {
     let mut out = Vec::new();
     let dry = cli::execute(&cli::parse(&["backup", "--dry-run"]).unwrap(), host, &mut out);
     let out = String::from_utf8(out).unwrap();
-    assert!(dry.is_err() && out.contains("FAIL backups are not switched on yet: `sudo moi init backup` sets them up"), "{out}");
+    assert!(
+        dry.is_err() && out.contains("FAIL backups are not switched on yet: `sudo moi init backup` sets them up"),
+        "{out}"
+    );
 }
 
 #[test]

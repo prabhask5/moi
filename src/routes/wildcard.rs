@@ -135,7 +135,8 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Out
         None => Err(format!("the record {wildcard} is made with a Cloudflare API token, and moi has none yet")),
     };
     if let (Err(why), true) = (&found, ask)
-        && let Some(typed) = token::request_for(host, &cx.loaded.paths, server, Some(domain), why, &[token::Scope::Domain])?
+        && let Some(typed) =
+            token::request_for(host, &cx.loaded.paths, server, Some(domain), why, &[token::Scope::Domain])?
     {
         found = Ok(typed);
     }
@@ -338,7 +339,8 @@ pub fn remove(cx: &Cx<'_>, domain: &str) -> Result<Vec<String>, String> {
         if let Some(tunnel) = pieces.tunnel.clone()
             && pieces.domains.iter().any(|d| d.name == domain)
         {
-            say.act(format!("the tunnel's rules for {domain} and {} removed", name(domain)), || {
+            // the rules' removal is recorded where they are written (pieces::change_rules)
+            say.records_itself(format!("remove the tunnel's rules for {domain} and {}", name(domain)), || {
                 account.remove_domain(host.as_ref(), &tunnel, domain, true).map(|_| ())
             })?;
         }

@@ -79,7 +79,11 @@ pub const CREDENTIALS: &[Credential] = &[
         title: "The Uptime Kuma login",
         settings: &["monitors.kuma.username", "monitors.kuma.password"],
         uses: &[
-            used("making and keeping Uptime Kuma's monitors of your apps, checks and backups", "monitors", "moi monitors sync"),
+            used(
+                "making and keeping Uptime Kuma's monitors of your apps, checks and backups",
+                "monitors",
+                "moi monitors sync",
+            ),
             used("where alerts go, the watchdog and the status page in Uptime Kuma", "monitors", "moi monitors test"),
         ],
     },
@@ -109,7 +113,11 @@ pub const CREDENTIALS: &[Credential] = &[
     Credential {
         title: "The mail service's key",
         settings: &[],
-        uses: &[used("sending alerts by email, through Uptime Kuma's email notification", "monitors", "moi monitors test")],
+        uses: &[used(
+            "sending alerts by email, through Uptime Kuma's email notification",
+            "monitors",
+            "moi monitors test",
+        )],
     },
 ];
 
@@ -174,15 +182,10 @@ pub fn section(s: &mut Session<'_>, plan: &[Planned], named: bool, n: usize, of:
     let entries = crate::secret::list(s.host.as_ref(), s.paths).unwrap_or_default();
     let mut token_tested: Option<token::Tested> = None;
     for credential in CREDENTIALS {
-        let refs: Vec<&crate::secret::Entry> = entries
-            .iter()
-            .filter(|e| e.used_by.iter().any(|u| credential.settings.contains(&u.as_str())))
-            .collect();
-        let missing: Vec<&str> = refs
-            .iter()
-            .filter(|e| e.state == crate::secret::State::Missing)
-            .map(|e| e.name.as_str())
-            .collect();
+        let refs: Vec<&crate::secret::Entry> =
+            entries.iter().filter(|e| e.used_by.iter().any(|u| credential.settings.contains(&u.as_str()))).collect();
+        let missing: Vec<&str> =
+            refs.iter().filter(|e| e.state == crate::secret::State::Missing).map(|e| e.name.as_str()).collect();
         let groups: Vec<&str> = credential.uses.iter().map(|u| u.group).collect();
         let asked_in = groups.iter().find_map(|g| step_of(g).map(|at| format!("step {at} ({g})")));
         let state = if credential.settings == ["cloudflare.api_token"] {
@@ -230,7 +233,11 @@ pub fn section(s: &mut Session<'_>, plan: &[Planned], named: bool, n: usize, of:
                 None => State::Unused("not used on this server".to_string()),
             }
         } else if !missing.is_empty() {
-            State::Wanting(format!("{} refers to {}, which is not stored", credential.settings[0], missing.join(" and ")))
+            State::Wanting(format!(
+                "{} refers to {}, which is not stored",
+                credential.settings[0],
+                missing.join(" and ")
+            ))
         } else {
             tested_state(s.host, &loaded.config, credential, asked_in.as_deref())
         };
@@ -288,12 +295,21 @@ pub fn section(s: &mut Session<'_>, plan: &[Planned], named: bool, n: usize, of:
                 s.paths,
                 &entry.name,
                 Some(&what),
-                &format!("nothing is stored, and {} stay open: what uses it cannot work without it.", groups.join(", ")),
+                &format!(
+                    "nothing is stored, and {} stay open: what uses it cannot work without it.",
+                    groups.join(", ")
+                ),
             );
             match crate::secret::typed(s.host.as_ref(), &question) {
                 Some(value) => {
                     crate::secret::set(s.host.as_ref(), s.paths, &entry.name, &value)?;
-                    crate::secret::stored(s.host.as_ref(), s.paths, &entry.name, false, "you typed it when moi init asked");
+                    crate::secret::stored(
+                        s.host.as_ref(),
+                        s.paths,
+                        &entry.name,
+                        false,
+                        "you typed it when moi init asked",
+                    );
                 }
                 None => left.push(format!("{}: {}", entry.name, groups.join(", "))),
             }

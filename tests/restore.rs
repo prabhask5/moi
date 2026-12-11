@@ -243,9 +243,8 @@ fn a_disk_is_formatted_only_for_someone_who_types_format_and_its_name() {
     host.answer("yes");
     let (_, out) = run(&host, &only(&["storage"]));
     assert!(
-        host.asked()
-            .iter()
-            .any(|q| q.starts_with("\nFormat /dev/sdb1 for /mnt/storage\n") && q.ends_with("Type FORMAT /dev/sdb1 to format it: ")),
+        host.asked().iter().any(|q| q.starts_with("\nFormat /dev/sdb1 for /mnt/storage\n")
+            && q.ends_with("Type FORMAT /dev/sdb1 to format it: ")),
         "{:?}",
         host.asked()
     );
@@ -466,7 +465,10 @@ fn the_firewall_is_never_applied_on_yes_alone() {
     // `--yes` is on; nobody types the confirmation
     let host = over_ssh("restore-firewall-unasked");
     let (_, out) = run(&host, &only(&["firewall"]));
-    assert!(out.contains("the firewall was not changed: on this server, `sudo moi firewall apply` when you are ready"), "{out}");
+    assert!(
+        out.contains("the firewall was not changed: on this server, `sudo moi firewall apply` when you are ready"),
+        "{out}"
+    );
     assert!(firewall_commands(&host).is_empty(), "{:?}", firewall_commands(&host));
     // nobody at the terminal: the question is not even put, and `--yes` does not answer it
     assert!(host.asked().is_empty(), "{:?}", host.asked());
@@ -612,7 +614,10 @@ fn a_rebuild_on_another_family_says_what_that_means_first_and_asks() {
     assert_eq!(fstab(&host), before);
     assert!(!host.exists(Path::new(restore::LOG).parent().unwrap().join("network-old").as_path()));
     let asked = host.asked();
-    assert!(asked.last().is_some_and(|q| q.ends_with("Rebuild the old server on this other system? [Y/n] ")), "{asked:#?}");
+    assert!(
+        asked.last().is_some_and(|q| q.ends_with("Rebuild the old server on this other system? [Y/n] ")),
+        "{asked:#?}"
+    );
 }
 
 #[test]
@@ -701,7 +706,9 @@ fn the_screen_at_login_comes_back_set_up_for_this_machine() {
     run(&host, &only(&["config", "moi"]));
     let changes = host.changes().since(0);
     assert!(
-        changes.iter().any(|c| c.what == "/etc/profile.d/moi.sh" && c.why == "the old server showed moi's screen at login"),
+        changes
+            .iter()
+            .any(|c| c.what == "/etc/profile.d/moi.sh" && c.why == "the old server showed moi's screen at login"),
         "{changes:#?}"
     );
     let script = host.read_to_string(Path::new("/etc/profile.d/moi.sh")).unwrap();
@@ -753,7 +760,10 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     // nobody types yes: nothing opened, each command written out
     let host = same_machine("restore-firewall-theirs-unasked", Some(&case));
     let (_, out) = run(&host, &only(&["firewall"]));
-    assert!(out.contains("the ports stay closed. To open them later, on this server: sudo moi firewall open 22/tcp"), "{out}");
+    assert!(
+        out.contains("the ports stay closed. To open them later, on this server: sudo moi firewall open 22/tcp"),
+        "{out}"
+    );
     assert_eq!(added(&host), 0);
 
     let host = same_machine("restore-firewall-theirs", Some(&case));

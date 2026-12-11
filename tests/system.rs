@@ -436,7 +436,9 @@ fn doctor_fix_installs_what_a_part_in_use_lacks_without_a_question() {
     // nobody at a terminal: what loses nothing and is decided by using the part is done all the same
     let (_, out) = moi(&host, &["doctor", "--fix"]);
     assert!(
-        out.contains("\nmoi runs, for the parts you use:\n  apt-get update -q\n  apt-get install -y -q smartmontools\n"),
+        out.contains(
+            "\nmoi runs, for the parts you use:\n  apt-get update -q\n  apt-get install -y -q smartmontools\n"
+        ),
         "{out}"
     );
     assert!(host.asked().is_empty(), "{:?}", host.asked());

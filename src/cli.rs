@@ -2475,7 +2475,31 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
-        let fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
+        let mut fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
+        // moi's tunnel connector: said first, as nothing that leads a name to this server works without it
+        if let crate::cloudflare::tunnel::Standing::NotConnected(why) = crate::cloudflare::tunnel::standing(&host) {
+            let _ = writeln!(
+                out,
+                "\nmoi's tunnel connector ({}) is not connected to Cloudflare, so no public name of moi's reaches this server: {why}",
+                crate::cloudflare::tunnel::SERVICE
+            );
+            if fix {
+                match crate::cloudflare::tunnel::repair(&host) {
+                    Ok(connections) => {
+                        let _ = writeln!(out, "It is connected again ({connections} connections to Cloudflare).");
+                        fixed = true;
+                    }
+                    Err(why) => {
+                        let _ = writeln!(out, "{why}");
+                    }
+                }
+            } else {
+                let _ = writeln!(
+                    out,
+                    "`sudo moi doctor --fix` takes a free port for it, starts it again and waits until it connects."
+                );
+            }
+        }
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
@@ -3060,8 +3084,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             .into_iter()
             .map(|(group, standing)| (group.key.to_string(), json!(standing)))
             .collect();
-        let mut document =
-            json!({ "ok": true, "written": first, "config": paths.config, "groups": standings, "open": open, "still_missing": still });
+        let mut document = json!({ "ok": true, "written": first, "config": paths.config, "groups": standings, "open": open, "still_missing": still });
         if first {
             document["secrets"] = json!(paths.secrets);
             document["found"] = json!(found);
@@ -3181,8 +3204,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
         done.extend(back);
     }
     let config_dir = cli.paths().config.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    let mut kept =
-        vec![format!("{config_dir} (your configuration and secrets)")];
+    let mut kept = vec![format!("{config_dir} (your configuration and secrets)")];
     kept.extend(outside.kept);
     if host.exists(state.root()) {
         // history, archive and bindings cannot be brought back: the one who answers must mean this
@@ -3613,7 +3635,11 @@ fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Wri
         ));
     };
     if newest.is_some() && !cli.json {
-        let _ = writeln!(out, "rebuilding from the newest copy of the old server's moi state on this machine: {}", bundle.display());
+        let _ = writeln!(
+            out,
+            "rebuilding from the newest copy of the old server's moi state on this machine: {}",
+            bundle.display()
+        );
     }
     let options = Options {
         dry_run: args.dry_run,

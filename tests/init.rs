@@ -1185,7 +1185,10 @@ fn lacking_two(test: &str) -> Server {
         let before = s.host.read_to_string(Path::new(path)).unwrap();
         s.host.write(Path::new(path), format!("{before}{text}").as_bytes(), 0o600).unwrap();
     };
-    append("/etc/moi/moi.toml", "\n[cloudflare]\ndomain = \"example.com\"\napi_token = \"secret:cloudflare_api_token\"\n");
+    append(
+        "/etc/moi/moi.toml",
+        "\n[cloudflare]\ndomain = \"example.com\"\napi_token = \"secret:cloudflare_api_token\"\n",
+    );
     append("/etc/moi/secrets.toml", &format!("cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN));
     for command in ["systemctl daemon-reload", "systemctl enable --now moi.service"] {
         s.fixture.add_command(command, 0, "");
@@ -1225,7 +1228,10 @@ fn the_token_is_asked_for_once_with_exactly_what_the_run_needs() {
     for title in ["The Cloudflare API token", "The R2 access keys", "The Uptime Kuma login", "The mail service's key"] {
         assert!(out.contains(title), "{title}: {out}");
     }
-    assert!(flat_out.contains("Left out, and what stays open because of it: the Cloudflare API token: domain, r2."), "{out}");
+    assert!(
+        flat_out.contains("Left out, and what stays open because of it: the Cloudflare API token: domain, r2."),
+        "{out}"
+    );
 
     let s = lacking_two("init-token-domain");
     s.fixture.answer("skip");
