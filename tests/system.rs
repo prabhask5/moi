@@ -494,7 +494,7 @@ fn init_stops_with_one_sentence_where_systemd_does_not_run() {
     let started = host.commands_run().iter().any(|c| c.starts_with("systemctl"));
     assert!(!host.exists(Path::new("/etc/moi")) && !started, "nothing was started or written");
     let (_, out) = moi(&host, &["doctor"]);
-    assert!(out.contains("\n  not here  The service              this system does not run systemd"), "{out}");
+    assert!(out.contains("\n  not here  The service\n            this system does not run systemd"), "{out}");
 }
 
 /// apt writes a package that has no architecture of its own (`Architecture: all`) into its record of
