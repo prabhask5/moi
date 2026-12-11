@@ -503,12 +503,7 @@ impl Setup<'_> {
             let taken = match name_refused(&name) {
                 Some(why) => format!("{name:?} cannot be a bucket's name: {why}."),
                 None => match api.r2_bucket(account, &name) {
-                    Err(ApiError::NotFound) => match {
-                        let task = crate::ui::current().task(&format!("Making the bucket {name}"));
-                        let made = api.create_r2_bucket(account, &name);
-                        task.end(made.is_ok(), "Cloudflare did not make it");
-                        made
-                    } {
+                    Err(ApiError::NotFound) => match make_bucket(api, account, &name) {
                         Ok(made) => {
                             self.changed(
                                 Change::new(
@@ -762,6 +757,14 @@ impl Setup<'_> {
 }
 
 /// Where the account's buckets are reached (`MOI_R2_S3_URL` overrides it; tests use that).
+/// Make a bucket, shown while Cloudflare makes it.
+fn make_bucket(api: &Api, account: &str, name: &str) -> Result<serde_json::Value, ApiError> {
+    let task = crate::ui::current().task(&format!("Making the bucket {name}"));
+    let made = api.create_r2_bucket(account, name);
+    task.end(made.is_ok(), "Cloudflare did not make it");
+    made
+}
+
 fn endpoint(host: &dyn Host, account: &str) -> String {
     host.env("MOI_R2_S3_URL").unwrap_or_else(|| super::s3_endpoint(account))
 }

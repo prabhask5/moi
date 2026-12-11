@@ -431,11 +431,11 @@ pub(super) fn dirs(run: &mut Run<'_>) {
         let question = Question::yes_no(
             format!("{} directories of the old server's under {root}", missing.len()),
             "Make them?",
-            format!("they are not made; the data phase makes what it puts back, with other owners where users differ."),
+            "they are not made; the data phase makes what it puts back, with other owners where users differ.".to_string(),
         )
         .now(format!("the old server had them, with their owners and modes; they are not under {root} here."))
         .yes("moi makes them, empty, with the old owners and modes, so that the data and the apps find them as they were.")
-        .undo(format!("they are empty until the data phase: `rmdir` takes one away."));
+        .undo("they are empty until the data phase: `rmdir` takes one away.".to_string());
         if !run.confirm(&question, true) {
             continue;
         }

@@ -3235,7 +3235,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
             // it is shown here, and only here
             let changes = host.changes().take_by(&cli.command.label());
             if !cli.json && !changes.is_empty() {
-                let _ = write!(out, "{}\n", crate::talk::summary(&changes, crate::talk::width()));
+                let _ = writeln!(out, "{}", crate::talk::summary(&changes, crate::talk::width()));
             }
         } else {
             kept.push(format!("{root} (history and archive)"));

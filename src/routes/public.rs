@@ -1211,7 +1211,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                 why.clone(),
             )
             .before(format!("{name} → the app, over HTTPS"))
-            .undo(format!("`moi route add` makes it again")),
+            .undo("`moi route add` makes it again".to_string()),
         );
     }
     if let Some(route) = pieces.route(name).cloned() {

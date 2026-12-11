@@ -196,7 +196,7 @@ pub(super) fn storage(run: &mut Run<'_>) {
                 "Add it to /etc/fstab as it was?",
                 format!("{target} is not mounted here; the old line is in the bundle's etc/fstab."),
             )
-            .now(format!("it is a network or pooled filesystem: it names no disk of this machine, so its line can stay as it was."))
+            .now("it is a network or pooled filesystem: it names no disk of this machine, so its line can stay as it was.".to_string())
             .yes(format!("moi makes the directory {target} and adds the old line to /etc/fstab: it is mounted at every boot."))
             .undo("take the line out of /etc/fstab; the fstab as it was is next to it as /etc/fstab.pre-moi.<time>.");
             if run.confirm(&question, true) {

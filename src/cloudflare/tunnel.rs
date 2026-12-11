@@ -190,8 +190,7 @@ fn unit_of(host: &dyn Host, pid: u32) -> Option<String> {
         .lines()
         .filter_map(|line| line.rsplit_once(':'))
         .flat_map(|(_, path)| path.split('/'))
-        .filter(|part| part.ends_with(".service") || part.ends_with(".scope"))
-        .last()
+        .rfind(|part| part.ends_with(".service") || part.ends_with(".scope"))
         .map(str::to_string)
 }
 

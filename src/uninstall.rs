@@ -243,9 +243,7 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
             "the names stay in the proxy and keep working at home; nothing adds or removes them any more.",
         )
         .now(format!("{} lead devices at home to their apps, through the reverse proxy {proxy}.", some(&home)))
-        .yes(format!(
-            "these names stop answering at home. The apps keep running, and their own addresses (this server's address and their ports) still work."
-        ))
+        .yes("these names stop answering at home. The apps keep running, and their own addresses (this server's address and their ports) still work.".to_string())
         .undo("installing moi again and `sudo moi init` make them again.");
         if ask(h, &question, None) {
             let mut book = Book::load(cx.db);
@@ -443,9 +441,7 @@ fn buckets(cx: &Cx<'_>, out: &mut Outside) {
             "the bucket stays at Cloudflare with all it holds.".to_string(),
         )
         .now(format!("{name} holds this server's {role} ({size})."))
-        .yes(format!(
-            "moi deletes the bucket and everything in it, the backups' whole history included. Keep it if you may want to rebuild this server from it."
-        ))
+        .yes("moi deletes the bucket and everything in it, the backups' whole history included. Keep it if you may want to rebuild this server from it.".to_string())
         .undo("none: what is deleted at Cloudflare cannot be brought back.");
         if !ask(h, &question, Some(&name)) {
             out.kept.push(format!("{name} (moi's bucket for {role})"));
@@ -457,7 +453,7 @@ fn buckets(cx: &Cx<'_>, out: &mut Outside) {
                 Change::new(
                     Place::Cloudflare,
                     format!("the R2 bucket {name}"),
-                    format!("you typed its name in `moi uninstall`"),
+                    "you typed its name in `moi uninstall`".to_string(),
                 )
                 .before(format!("{role}, {objects} files ({size})"))
                 .undo("none: it cannot be brought back"),

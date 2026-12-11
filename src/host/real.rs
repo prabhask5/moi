@@ -723,8 +723,7 @@ mod choose {
         let mut interrupted = false;
         let drawn = draw(&mut err, options, selected, true);
         if drawn.is_ok() {
-            loop {
-                let Some(key) = byte(deadline) else { break };
+            while let Some(key) = byte(deadline) {
                 match key {
                     b'\r' | b'\n' => {
                         answer = Some(selected);
