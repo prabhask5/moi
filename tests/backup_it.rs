@@ -321,7 +321,7 @@ fn backup_drill_push_and_pull_with_a_real_database_and_a_real_repository() {
             && out.contains("offsite: done"),
         "{out}"
     );
-    let run = out.lines().last().unwrap().split("Backup OK: ").nth(1).expect("the run's directory").to_string();
+    let run = out.lines().find_map(|l| l.split("Backup OK: ").nth(1)).expect("the run's directory").to_string();
     // the dump is a real pg_dumpall, compressed, and has the row
     let mut dump = String::new();
     io::Read::read_to_string(

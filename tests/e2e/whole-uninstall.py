@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""`moi uninstall` at a terminal, with every question answered "remove": a yes to each [y/N], and
-the word each "Type … to delete" asks for (tests/e2e/whole-after.sh). Prints the whole conversation
-and exits with moi's code.
+"""`moi uninstall` at a terminal, with every question answered "remove": a yes to each [y/N] (at a
+terminal a list chosen with the arrow keys, `❯ Yes` or `> Yes` without colour, where a typed y
+picks Yes), and the word each "Type … to delete" asks for (tests/e2e/whole-after.sh). Prints the
+whole conversation and exits with moi's code.
 """
 import os
 import pty
@@ -33,6 +34,8 @@ while True:
         os.write(fd, name.group(1).encode() + b"\n")
     elif text.endswith("[y/N] "):
         os.write(fd, b"y\n")
+    elif re.search(r"(?m)^\s*(\x1b\[[0-9;]*[A-Za-z])*(❯|>) (\x1b\[[0-9;]*m)*(Yes|No)", text) and re.search(r"(Yes|No)(\x1b\[0m)?$", text):
+        os.write(fd, b"y")
     else:
         continue
     answered += 1

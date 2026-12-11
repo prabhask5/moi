@@ -252,7 +252,7 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
     let (code, out) = s.moi(&["cloudflare", "status"]);
     assert_eq!(code, 1, "{out}");
     for line in [
-        "  ✗ connector    moi-tunnel.service (cloudflared 2026.12.0): no edge connections\n",
+        "  ✗ connector    moi-tunnel.service (cloudflared 2026.12.0): it runs, but has no connection to Cloudflare: this server may not reach Cloudflare (outgoing port 7844), or the tunnel's secret is no longer the tunnel's\n",
         "  ✗ application  ssh.example.com (moi): wrong (session_duration)\n",
         "  ✗ record       CNAME ssh.example.com: gone\n",
         "  · the API token will need Account → Workers R2 Storage → Edit (for moi's R2 buckets)\n",
@@ -268,7 +268,8 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
     assert_eq!((&doc["ok"], &doc["cloudflare"]["token_lacks"]), (&json!(false), &json!(["Zone → DNS → Edit"])));
     assert_eq!(s.api.changes().len(), made, "status only looks");
     // and `moi ssh status` points here
-    assert!(s.moi(&["ssh", "status"]).1.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"));
+    let (_, out) = s.moi(&["ssh", "status"]);
+    assert!(out.ends_with("  everything moi has at Cloudflare: `sudo moi cloudflare status`\n"), "{out}");
 }
 
 #[test]
