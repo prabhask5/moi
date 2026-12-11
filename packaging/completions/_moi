@@ -92,7 +92,7 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
-'*::groups -- Groups to ask about again, also what is set\: server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, cleanup (what `moi init` asks for at a terminal, typed here):_default' \
+'*::groups -- Groups to set up, and nothing else (also what is set is asked again)\: server, network, domain, r2, backup, monitors, adguard, homepage, beszel, login, cleanup; without any, everything missing:_default' \
 && ret=0
 ;;
 (snapshot)
