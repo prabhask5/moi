@@ -170,6 +170,12 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Out
     let mut kept_dir = None;
     let mut replaced: Vec<Value> = Vec::new();
     let _because = pieces::because(format!("the catch-all record {wildcard} leads to this server"));
+    // another program that keeps the same record would undo moi's all night: asked about first
+    if record.is_none()
+        && let Err(why) = crate::cloudflare::rivals::settle(host, docker, &cx.state.archive(), &wildcard, ask)
+    {
+        return Ok(Outcome::Open(why));
+    }
     if record.is_none() && !theirs.is_empty() {
         let what = theirs.iter().map(|r| pieces::describe_record(r)).collect::<Vec<_>>().join(", ");
         let kept = cx.state.archive().join("routes").join(format!("{}-wildcard", unix(host.as_ref())));

@@ -543,6 +543,13 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
             });
         }
     }
+    // something else keeps changing what moi keeps: a DNS record, or the reports of a push monitor
+    for what in crate::cloudflare::rivals::fights(db, now) {
+        out.push(Problem { what, since: None, command: "moi status".to_string() });
+    }
+    for what in crate::monitors::foreign(db) {
+        out.push(Problem { what, since: None, command: "moi monitors list".to_string() });
+    }
     if let Some(boot) = verify::last(db)
         && !boot.failed.is_empty()
     {

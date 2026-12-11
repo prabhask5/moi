@@ -847,6 +847,11 @@ pub fn apply_path(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String
     let account = Account { api: &api, id: &plan.zone.account, server: cx.server() };
     let hostname = plan.settings.hostname.as_str();
     let mut pieces = Pieces::load(cx.db);
+    // another program that keeps the same record would undo moi's: asked about before anything changes
+    if pieces.route(hostname).and_then(|r| r.record.as_ref()).is_none() {
+        let docker = crate::docker::Docker::new(Arc::clone(host));
+        crate::cloudflare::rivals::settle(host, &docker, &cx.state.archive(), hostname, host.at_terminal())?;
+    }
     let mut record = load(host.as_ref(), archive).unwrap_or_default();
     record.hostname = hostname.to_string();
     record.made_route |= pieces.route(hostname).is_none();

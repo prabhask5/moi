@@ -1783,7 +1783,7 @@ impl Server {
     fn dns_job(&self) -> Result<String, String> {
         let api =
             cestmoi::cloudflare::Api::new(&self.host, cestmoi::config::Secret::new(cloudflare::API_TOKEN.to_string()));
-        devbox::dns::keep_current(self.host.as_ref(), &api, &self.db())
+        devbox::dns::keep_current(&self.host, &api, &self.db())
     }
 }
 

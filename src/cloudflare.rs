@@ -13,6 +13,8 @@ pub const UNREACHABLE: &str = "Cloudflare's API cannot be reached";
 
 pub mod pieces;
 pub mod r2;
+pub mod reach;
+pub mod rivals;
 pub mod token;
 pub mod tunnel;
 
@@ -132,6 +134,32 @@ impl Api {
                     if said.is_empty() { "no explanation".to_string() } else { said.join("; ") }
                 )))
             }
+        }
+    }
+
+    /// Upload a Worker as one ES module, with its metadata (Cloudflare's multipart form).
+    pub(crate) fn put_module(&self, path: &str, metadata: &Value, name: &str, script: &str) -> Result<Value, ApiError> {
+        const BOUNDARY: &str = "moi-worker-upload";
+        let body = format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"metadata\"\r\nContent-Type: application/json\r\n\r\n{metadata}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{name}\"\r\nContent-Type: application/javascript+module\r\n\r\n{script}\r\n--{BOUNDARY}--\r\n"
+        );
+        let headers = vec![
+            ("Authorization".to_string(), format!("Bearer {}", self.token.expose())),
+            ("Content-Type".to_string(), format!("multipart/form-data; boundary={BOUNDARY}")),
+        ];
+        let response = self
+            .client
+            .send("PUT", &format!("{}{path}", self.base), &headers, Some(body.as_bytes()))
+            .map_err(|e| ApiError::Unreachable(format!("{UNREACHABLE}: {e}")))?;
+        let answer: Value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
+        match response.status {
+            200..=299 if answer["success"] != false => Ok(answer["result"].clone()),
+            401 => Err(ApiError::Unauthorized),
+            403 => Err(ApiError::Forbidden),
+            _ if answer["errors"].as_array().into_iter().flatten().any(|e| e["code"] == 10000) => {
+                Err(ApiError::Forbidden)
+            }
+            status => Err(ApiError::Other(format!("Cloudflare answered {status} to the Worker's upload"))),
         }
     }
 
@@ -388,6 +416,55 @@ pub fn keep(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::st
         db.set_setting(STANDING, &serde_json::to_string(&found).unwrap_or_default());
     }
     report
+}
+
+/// What the daemon's look at moi's DNS records did.
+#[derive(Debug, Clone, Default)]
+pub struct Records {
+    pub looked: usize,
+    /// Each record something else had changed, put back: the name, how it was, who probably did it.
+    pub put_back: Vec<String>,
+    pub problem: Option<String>,
+}
+
+/// The daemon's look at moi's DNS records (the catch-all and every public name), every ten minutes:
+/// a record something else changed is put back, and that is written down with who probably did it
+/// (`rivals::overwritten`). Twice within the hour is a problem on the screen and in `moi status`.
+pub fn keep_records(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state::db::Db) -> Records {
+    use pieces::{Account, Pieces, Route, Was};
+    let mut done = Records::default();
+    let pieces = Pieces::load(db);
+    let Some(tunnel) = pieces.tunnel.clone() else { return done };
+    let Some(secret) = token::stored(host.as_ref(), loaded) else { return done };
+    let api = Api::new(host, secret);
+    let server = loaded.config.server.name.clone();
+    let account = Account { api: &api, id: &pieces.account, server: &server };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let mut routes: Vec<Route> = pieces.routes.iter().filter(|r| r.record.is_some()).cloned().collect();
+    routes.extend(pieces.wildcards.iter().filter(|w| !w.theirs && w.record.is_some()).map(|w| Route {
+        hostname: format!("*.{}", w.domain),
+        zone: w.zone.clone(),
+        record: w.record.clone(),
+        ..Route::default()
+    }));
+    for mut route in routes {
+        done.looked += 1;
+        match account.ensure_record(&mut route, &tunnel, true) {
+            Ok(Was::Right) => {}
+            Ok(Was::Wrong(how)) => {
+                let who = rivals::overwritten(host.as_ref(), &docker, db, &route.hostname, &how);
+                done.put_back.push(match who {
+                    Some(who) => format!("{} had been changed to {how}, probably by {who}: put back", route.hostname),
+                    None => format!("{} had been changed to {how} by something else: put back", route.hostname),
+                });
+            }
+            Ok(Was::Missing) => done.put_back.push(format!("{} had been deleted: made again", route.hostname)),
+            Err(why) => {
+                done.problem.get_or_insert(why);
+            }
+        }
+    }
+    done
 }
 
 /// The setting in `moi.db` that holds what the last look found.

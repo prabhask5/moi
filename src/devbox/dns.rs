@@ -148,50 +148,33 @@ impl Plan {
     }
 }
 
-/// A DDNS tool also writing `name`: a container (running or not) whose image is a DDNS client and
-/// whose settings name it explicitly (favonia's `DOMAINS`/`IP4_DOMAINS`/`IP6_DOMAINS`, oznu's
-/// `SUBDOMAIN` + `ZONE`, a plain `DOMAIN`). `containers` are `(name, image, env)`.
+/// A DDNS tool also writing `name`: a container whose image keeps DNS records and whose settings
+/// name it explicitly (`cloudflare::rivals::names_in`, the one reader of them). `containers` are
+/// `(name, image, env)`.
 pub fn other_writers<'a>(
     containers: impl IntoIterator<Item = (&'a str, &'a str, Vec<&'a str>)>,
     name: &str,
 ) -> Vec<String> {
-    let mut out = Vec::new();
-    for (container, image, env) in containers {
-        if !image.to_lowercase().contains("ddns") {
-            continue;
-        }
-        let get = |key: &str| env.iter().find_map(|e| e.strip_prefix(key)?.strip_prefix('=')).unwrap_or_default();
-        let mut names: Vec<String> = ["DOMAINS", "IP4_DOMAINS", "IP6_DOMAINS", "DOMAIN"]
-            .iter()
-            .flat_map(|key| get(key).split([',', ' ']).map(|n| n.trim().to_lowercase()).collect::<Vec<_>>())
-            .collect();
-        let (sub, zone) = (get("SUBDOMAIN"), get("ZONE"));
-        if !zone.is_empty() {
-            names.push(if sub.is_empty() { zone.to_lowercase() } else { format!("{sub}.{zone}").to_lowercase() });
-        }
-        if names.iter().any(|n| n == &name.to_lowercase()) {
-            out.push(container.trim_start_matches('/').to_string());
-        }
-    }
-    out
+    containers
+        .into_iter()
+        .filter(|(_, image, env)| {
+            crate::cloudflare::rivals::names_in(image, env).is_some_and(|names| names.contains(&name.to_lowercase()))
+        })
+        .map(|(container, ..)| container.trim_start_matches('/').to_string())
+        .collect()
 }
 
 /// The DDNS containers on this machine that write `name`, from Docker.
 pub fn ddns_containers(host: &Arc<dyn Host>, name: &str) -> Vec<String> {
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let inspected: Vec<Value> = docker
-        .containers(true)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|c| c["Id"].as_str().and_then(|id| docker.container(id).ok()))
-        .collect();
-    other_writers(
-        inspected.iter().map(|c| {
-            let env = c["Config"]["Env"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            (text(&c["Name"]), text(&c["Config"]["Image"]), env)
-        }),
-        name,
-    )
+    crate::cloudflare::rivals::keepers(host.as_ref(), &docker)
+        .into_iter()
+        .filter(|k| k.names.contains(&name.to_lowercase()))
+        .filter_map(|k| match k.kind {
+            crate::cloudflare::rivals::Kind::Container(name) => Some(name),
+            _ => None,
+        })
+        .collect()
 }
 
 /// What the owner is asked about records on `name` that are not moi's: `theirs` is each in words,
@@ -401,7 +384,8 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
 
 /// The daemon's `devbox:dns`: the records moi keeps follow the public address. The message says
 /// what changed (`devbox dns: <old> → <new>`); `Err` when a record could not be read or changed.
-pub fn keep_current(host: &dyn Host, api: &Api, db: &Db) -> Result<String, String> {
+pub fn keep_current(shared: &Arc<dyn Host>, api: &Api, db: &Db) -> Result<String, String> {
+    let host = shared.as_ref();
     let Some(kept) = kept(db) else { return Ok("no record of devbox's is moi's to keep".to_string()) };
     let public = public(host);
     let records = api.dns_records(&kept.zone, &kept.host).map_err(|e| match e {
@@ -436,9 +420,14 @@ pub fn keep_current(host: &dyn Host, api: &Api, db: &Db) -> Result<String, Strin
             ));
         }
         let old = text(&record["content"]).to_string();
+        let last = format!("devbox.dns.wrote.{}", mine.id);
         if old == address && record["proxied"] != true {
+            db.set_setting(&last, &address);
             continue;
         }
+        // the address moi wrote last is still this server's: somebody else changed the record
+        let overwritten = db.setting(&last).is_some_and(|wrote| wrote == address);
+        db.set_setting(&last, &address);
         api.patch_record(&kept.zone, &mine.id, &json!({ "content": address, "proxied": false }))
             .map_err(|e| format!("devbox dns: cannot point {} at {address}: {e}", kept.host))?;
         crate::talk::changed(
@@ -452,6 +441,16 @@ pub fn keep_current(host: &dyn Host, api: &Api, db: &Db) -> Result<String, Strin
             .after(format!("{} {address}, DNS only", mine.kind))
             .undo("none needed: it follows the address; `sudo moi devbox down` deletes it"),
         );
+        if overwritten {
+            let docker = crate::docker::Docker::new(Arc::clone(shared));
+            let who = crate::cloudflare::rivals::overwritten(host, &docker, db, &kept.host, &shown(record));
+            said.push(format!(
+                "devbox dns: {} had been changed to {old} by {}: put back to {address}",
+                kept.host,
+                who.unwrap_or_else(|| "something else".to_string())
+            ));
+            continue;
+        }
         said.push(format!("devbox dns: {old} → {address}"));
     }
     Ok(if said.is_empty() { format!("{} points at this server", kept.host) } else { said.join("; ") })

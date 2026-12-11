@@ -86,6 +86,9 @@ pub enum Work {
     DevboxDns(crate::config::Secret),
     /// The daily look at what moi has at Cloudflare; what is moi's own is put right.
     Cloudflare(Paths),
+    /// moi's DNS records alone, every ten minutes: one something else changed is put back, and who
+    /// probably did it written down.
+    Records(Paths),
     /// Keep moi's monitors in Uptime Kuma as moi wants them.
     Monitors,
     /// Keep the names of the apps: on the LAN for every container with a page, and the public ones.
@@ -116,6 +119,7 @@ impl std::fmt::Debug for Work {
             Work::SelfTest(kind) => write!(f, "SelfTest({kind})"),
             Work::DevboxDns(_) => f.write_str("DevboxDns"),
             Work::Cloudflare(_) => f.write_str("Cloudflare"),
+            Work::Records(_) => f.write_str("Records"),
             Work::Monitors => f.write_str("Monitors"),
             Work::Routes(_) => f.write_str("Routes"),
             Work::House(_) => f.write_str("House"),
@@ -231,6 +235,7 @@ impl Work {
             Work::SelfTest(_) => minutes(10),
             Work::DevboxDns(_) => minutes(2),
             Work::Cloudflare(_) => minutes(10),
+            Work::Records(_) => minutes(5),
             Work::Monitors => minutes(10),
             Work::Routes(_) => minutes(10),
             // a new certificate waits for its proof to reach Cloudflare's name servers
@@ -404,6 +409,15 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::Cloudflare(self.paths.clone()),
+            });
+            // moi's records, more often: another program that changes one is noticed within the hour
+            self.jobs.push(Job {
+                name: "dns-records".to_string(),
+                schedule: Schedule::Every(Duration::from_secs(600)),
+                next: self.started,
+                running: false,
+                last: None,
+                work: Work::Records(self.paths.clone()),
             });
         }
         // the names of the apps, where Docker is: looked at every five minutes, and a minute after

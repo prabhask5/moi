@@ -68,7 +68,7 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             let db = core.state.open_db(core.host.as_ref())?;
             let api = crate::cloudflare::Api::new(&core.host, token.clone());
             let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
-            let kept = crate::devbox::dns::keep_current(core.host.as_ref(), &api, &db);
+            let kept = crate::devbox::dns::keep_current(&core.host, &api, &db);
             // the monitor exists only while moi keeps a record: without one this push goes nowhere
             let (status, said) = match &kept {
                 Ok(message) => ("up", message),
@@ -111,6 +111,25 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
                     ("ok".to_string(), format!("{} pieces as they should be", report.pieces.len()))
                 }
                 None => ("ok".to_string(), format!("put right: {}", report.fixed.join("; "))),
+            })
+        }
+        Work::Records(paths) => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let loaded = crate::config::load(core.host.as_ref(), paths)?;
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            let kept = crate::cloudflare::keep_records(&core.host, &loaded, &db);
+            for line in &kept.put_back {
+                log.warn(&format!("dns: {line}"), &[("job", "dns-records")]);
+            }
+            Ok(match kept.problem {
+                Some(why) => {
+                    log.error(&format!("dns: {why}"), &[("job", "dns-records")]);
+                    ("failed".to_string(), why)
+                }
+                None if kept.put_back.is_empty() => {
+                    ("ok".to_string(), format!("{} records as moi made them", kept.looked))
+                }
+                None => ("ok".to_string(), format!("put back: {}", kept.put_back.join("; "))),
             })
         }
         Work::Routes(paths) => {
