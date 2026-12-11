@@ -2,7 +2,12 @@
 # What the scripts of the whole run share (tests/e2e/whole.sh pushes it next to them): the services
 # moi talks to outside the server, faked on the machine itself, and the owner's own apps.
 #
-#   fake Cloudflare  127.0.0.1:8787 (tests/e2e/fake-cloudflare.py): one zone, moi-e2e.test
+#   fake Cloudflare  127.0.0.1:8787 (tests/e2e/fake-cloudflare.py): one zone, moi-e2e.test, and the
+#                    edge the connector connects to
+#   the connector    tests/e2e/stand-in-cloudflared.py in cloudflared's place: moi downloads it from
+#                    the fake and checks it as it checks cloudflared (MOI_PINNED_CLOUDFLARED), and it
+#                    reports the connections the fake's edge says it has. The real cloudflared against
+#                    the real edge is not tested here: that is the QA pass's, with a real account.
 #   Mailpit          on the shared network as `mailpit`, its API on 127.0.0.1:8025
 #   ntfy             on the shared network as `ntfy`, on 127.0.0.1:8090
 #
@@ -13,11 +18,14 @@ account=FAKEaccount0000000000000000000001
 zone=moi-e2e.test
 owner_email=owner@moi-e2e.test
 export MOI_CF_API_URL=http://127.0.0.1:8787/client/v4
+MOI_PINNED_CLOUDFLARED="http://127.0.0.1:8787/downloads/cloudflared $(sha256sum /root/stand-in-cloudflared.py | cut -d' ' -f1)"
+export MOI_PINNED_CLOUDFLARED
 
 # the daemon talks to the same fakes as the commands
 fakes_for_the_daemon() {
   mkdir -p /etc/systemd/system/moi.service.d
-  printf '[Service]\nEnvironment=MOI_CF_API_URL=%s\n' "$MOI_CF_API_URL" > /etc/systemd/system/moi.service.d/e2e.conf
+  printf '[Service]\nEnvironment=MOI_CF_API_URL=%s\nEnvironment="MOI_PINNED_CLOUDFLARED=%s"\n' \
+    "$MOI_CF_API_URL" "$MOI_PINNED_CLOUDFLARED" > /etc/systemd/system/moi.service.d/e2e.conf
   systemctl daemon-reload
 }
 
@@ -83,9 +91,9 @@ owners() {
   cloudflare_state | python3 -c 'import json, sys; print(sorted((r["name"], r["content"]) for r in json.load(sys.stdin)["result"]["records"] if r["name"] == "www.moi-e2e.test"))'
 }
 
-# `moi verify`, where one line can only fail: the fake Cloudflare has no edge, so moi's tunnel connector
-# never connects (ARCHITECTURE.md § The whole, not verified). Every other line must pass.
-verify_but_the_edge() {
+# `moi verify`, every line of it: the connector is the stand-in, connected through the fake's edge.
+# Where a line fails, what a service that does not run says of itself.
+verify_whole() {
   if moi verify | tee /root/verify.txt; then return 0; fi
   moi cloudflare status || true
   # what a service that does not run says of itself
@@ -94,13 +102,5 @@ verify_but_the_edge() {
     systemctl status "$unit" --no-pager 2>&1 | head -n 15 || true
     journalctl -u "$unit" -b --no-pager 2>&1 | tail -n 30 || true
   done
-  # with no Cloudflare behind the stand-in the connector finds no edge, exits and is started again
-  # five seconds later: its unit and its metrics port may be caught in between
-  if grep '^✗' /root/verify.txt \
-    | grep -v '^✗ Cloudflare: connector moi-tunnel.service (.*): no edge connections' \
-    | grep -v '^✗ services running: moi-tunnel.service$' \
-    | grep -qv '^✗ listening ports: tcp 20241$'; then
-    echo "moi verify failed on more than the tunnel's connector" >&2
-    return 1
-  fi
+  return 1
 }

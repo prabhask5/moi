@@ -26,7 +26,7 @@ vm_host_ready
 
 whole_in() {
     local vm=$1 script=$2
-    for file in whole-lib.sh fake-cloudflare.py whole-uninstall.py; do
+    for file in whole-lib.sh fake-cloudflare.py stand-in-cloudflared.py whole-uninstall.py; do
         sudo incus file push "$here/$file" "$vm/root/$file" --mode 0755
     done
     run_in "$vm" "$script"

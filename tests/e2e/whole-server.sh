@@ -92,10 +92,11 @@ if grep -q 'does not answer yet' /root/init.txt; then
 fi
 # the public domain: its token as the owner gives it, then the group named again
 printf 'FAKEe2eapitoken' | moi secret set cloudflare_api_token --stdin
-# not 0: moi's tunnel finds no Cloudflare behind the stand-in to connect to, and says so; the rest of the
-# group is made all the same
-moi init --yes --domain "$zone" 2>&1 | tee /root/init-domain.txt || true
-grep -q 'has no connection to Cloudflare' /root/init-domain.txt
+# the tunnel, its connector (the stand-in, checked as cloudflared is, connected through the fake's
+# edge), and the wildcard record that leads every name to it
+moi init --yes --domain "$zone" 2>&1 | tee /root/init-domain.txt
+grep -q 'moi-tunnel.service started with 4 edge connections' /root/init-domain.txt
+grep -q "DNS record \*.$zone → the tunnel (proxied)" /root/init-domain.txt
 # the backups' repository: a local one stands in for R2, which has no fake here
 cat >> /etc/moi/moi.toml <<'TOML'
 
@@ -149,7 +150,8 @@ for _ in $(seq 30); do moi status > /root/status.txt 2>&1 && grep -qi 'beszel' /
 cat /root/status.txt
 # Cloudflare: what the domain group made, and the owner's record untouched
 cloudflare_state | tee /root/cf-state-old.json
-moi cloudflare status | tee /root/cloudflare-status.txt || true
+cloudflare_state | python3 -c 'import json, sys; records = json.load(sys.stdin)["result"]["records"]; assert [r for r in records if r["type"] == "CNAME" and r["name"] == "*.'"$zone"'"], records'
+moi cloudflare status | tee /root/cloudflare-status.txt
 # exit 1 says a part in use does not work; the lines say which
 moi doctor | tee /root/doctor.txt || [ "${PIPESTATUS[0]}" -eq 1 ]
 for part in 'Names of the apps' 'AdGuard Home' 'Homepage' 'Beszel'; do grep -qE "^ *works +$part" /root/doctor.txt; done
@@ -172,4 +174,4 @@ moi snapshot
 moi backup
 moi push
 sleep 20
-verify_but_the_edge
+verify_whole

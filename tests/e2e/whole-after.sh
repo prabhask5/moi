@@ -9,7 +9,7 @@ set -euxo pipefail
 
 start_cloudflare /root/cf-state-now.json
 versions
-verify_but_the_edge
+verify_whole
 systemctl is-active moi.service
 for container in uptime-kuma moi-adguard homepage beszel traefik notes; do
   test "$(docker inspect -f '{{.State.Running}}' "$container")" = true
