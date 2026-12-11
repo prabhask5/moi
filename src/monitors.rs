@@ -985,10 +985,11 @@ pub fn plan(
             let differs = differences(config, m, want, inventory);
             if !differs.is_empty() {
                 let join = |part: &dyn Fn(&Differs) -> String| differs.iter().map(part).collect::<Vec<_>>().join(", ");
+                // reasons share clauses (what happens to a change made in Kuma): each is said once
                 let mut why: Vec<&str> = Vec::new();
-                for d in &differs {
-                    if !why.contains(&d.why.as_str()) {
-                        why.push(&d.why);
+                for part in differs.iter().flat_map(|d| d.why.split("; ")) {
+                    if !why.contains(&part) {
+                        why.push(part);
                     }
                 }
                 let detail = join(&|d| format!("{} {} → {}", d.what, d.have, d.want));

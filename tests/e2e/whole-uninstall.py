@@ -27,7 +27,7 @@ while True:
     seen += chunk
     text = seen.decode(errors="replace")
     word = re.search(r"Type (\S+) to delete it, or Enter to keep it: $", text)
-    name = re.search(r"Type the server's name \((\S+)\), or Enter to keep them: $", text)
+    name = re.search(r"Type the server's name \((\S+)\),? (?:to delete them, )?or Enter to keep them: $", text)
     if word:
         os.write(fd, word.group(1).encode() + b"\n")
     elif name:

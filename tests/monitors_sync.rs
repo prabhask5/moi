@@ -1000,7 +1000,13 @@ fn against_a_real_kuma(test: &str, url: &str) {
     watch.edit_monitor(&fields).unwrap();
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, report(&out)), (0, "1 updated"), "{out}");
-    assert!(out.contains("interval 300 → 360, name storage, renamed → Server Storage"), "{out}");
+    // in the run's summary: before → after, and each reason once
+    let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("interval 300, name storage, renamed → interval 360, name Server Storage; because moi's monitors expect a report every 360 seconds and alert after 2 failed tries; a change made in Uptime Kuma to a monitor of moi's is put back"),
+        "{out}"
+    );
+    assert_eq!(said.matches("is put back (`moi monitors manual").count(), 1, "{out}");
     let live = watch.refresh().unwrap();
     let updated = of(&live, "check:storage");
     assert_eq!(

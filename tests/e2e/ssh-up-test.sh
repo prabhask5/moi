@@ -20,7 +20,7 @@ config_before=$(sha256sum /etc/moi/moi.toml)
 moi ssh up --hostname ssh.moi-e2e.test --dry-run | tee /root/ssh-plan.txt
 grep -q 'change  tunnel       create the tunnel moi-' /root/ssh-plan.txt
 grep -q 'change  connector    download cloudflared ' /root/ssh-plan.txt
-grep -q 'change  dns          a proxied CNAME ssh.moi-e2e.test' /root/ssh-plan.txt
+grep -q 'change  dns          the DNS record ssh.moi-e2e.test → the tunnel moi-' /root/ssh-plan.txt
 test ! -e /usr/local/lib/moi
 test ! -e /etc/systemd/system/moi-tunnel.service
 
@@ -34,7 +34,7 @@ set -e
 cat /root/ssh-up.txt
 test "$code" = 2
 grep -q 'moi-tunnel.service) is not connected to Cloudflare after 60 seconds' /root/ssh-up.txt
-grep -q '`moi ssh down` removes what was made so far' /root/ssh-up.txt
+grep -q 'moi ssh down` removes what was made so far' /root/ssh-up.txt
 secret=$(cat /etc/moi/tunnel-token)
 if grep -q "$secret" /root/ssh-up.txt; then echo "the tunnel's secret was printed" >&2; exit 1; fi
 
@@ -49,9 +49,12 @@ if grep -q "$secret" /etc/systemd/system/moi-tunnel.service; then echo "the secr
 # shape moi reads, with no edge connection
 systemctl is-enabled moi-tunnel.service
 systemctl cat moi-tunnel.service
+# the metrics address is the free port moi took, kept in the unit's --metrics
+metrics=$(grep -o -- '--metrics [0-9.]*:[0-9]*' /etc/systemd/system/moi-tunnel.service | cut -d' ' -f2)
+test -n "$metrics"
 ready=""
 for _ in $(seq 150); do
-  if curl -s -o /root/ready.json -w '%{http_code}' http://127.0.0.1:20241/ready > /root/ready.code 2>/dev/null && [ -s /root/ready.json ]; then ready=1; break; fi
+  if curl -s -o /root/ready.json -w '%{http_code}' "http://$metrics/ready" > /root/ready.code 2>/dev/null && [ -s /root/ready.json ]; then ready=1; break; fi
   sleep 0.2
 done
 if [ -z "$ready" ]; then journalctl -u moi-tunnel.service --no-pager | tail -30; echo "the connector did not answer on its metrics address" >&2; exit 1; fi
