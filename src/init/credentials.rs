@@ -1,5 +1,5 @@
-//! The passwords and keys moi keeps, as the first step of `moi init` (ARCHITECTURE.md § Init (Passwords
-//! and keys first)): every one, with everything it is used for across moi and the group each use
+//! The passwords and keys moi keeps, as the first step of `moi init`
+//! (ARCHITECTURE.md § Init (Passwords and keys first)): every one, with everything it is used for across moi and the group each use
 //! belongs to, tested before anything is set up. The Cloudflare token is tested for what this run
 //! needs and nothing else ([`crate::cloudflare::token::Scope`]); what it lacks is fixed here, in one
 //! go, before a group needs it.

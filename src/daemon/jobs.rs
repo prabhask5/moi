@@ -10,8 +10,8 @@ use crate::log::Logger;
 use crate::monitors;
 
 /// Run a job to its end. Never fails: a job that could not do its work says so in its outcome. What it
-/// changed is written to the journal and kept for `moi log` under the job's name (ARCHITECTURE.md § How
-/// moi talks), with what the daemon's other threads changed since the last job.
+/// changed is written to the journal and kept for `moi log` under the job's name, with what the
+/// daemon's other threads changed since the last job (ARCHITECTURE.md § How moi talks).
 pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
     let by = format!("the daemon's job {}", work.label());
     let outcome = {

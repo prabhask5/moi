@@ -83,8 +83,8 @@ pub struct Group {
     pub ask: Option<Ask>,
 }
 
-/// What a group needs of another before it can be asked (ARCHITECTURE.md § Init (A group named on
-/// the command line)): when `moi init <group>` names it and this is missing, the other group is a
+/// What a group needs of another before it can be asked
+/// (ARCHITECTURE.md § Init (A group named on the command line)): when `moi init <group>` names it and this is missing, the other group is a
 /// step of the run too, and asks only this.
 #[derive(Debug, Clone, Copy)]
 pub struct First {

@@ -351,8 +351,8 @@ pub trait Host: fmt::Debug + Send + Sync {
 
     fn now(&self) -> SystemTime;
 
-    /// The changes moi made through this host in the running command or job (ARCHITECTURE.md § How moi
-    /// talks): shown as they happen, summed up at the end, stored for `moi log`.
+    /// The changes moi made through this host in the running command or job, shown as they happen,
+    /// summed up at the end and stored for `moi log` (ARCHITECTURE.md § How moi talks).
     fn changes(&self) -> &crate::talk::Record {
         &crate::talk::NOWHERE
     }
