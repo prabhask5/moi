@@ -1414,3 +1414,44 @@ fn a_rebuild_connects_the_tunnel_from_the_new_machine_and_says_when_the_old_one_
     let at = |name: &str| phases.iter().position(|p| *p == name).unwrap();
     assert!(at("config") < at("ssh") && at("ssh") < at("docker"));
 }
+
+/// Without `[ssh]`, moi's tunnel for the public names alone: the moi.db that came back with the data
+/// names it, and the rebuild brings its connector back at once rather than at the daemon's daily look.
+#[test]
+fn a_rebuild_brings_back_the_connector_of_a_tunnel_made_for_the_public_names_alone() {
+    let old = fresh("ssh-restore-names-old");
+    old.world();
+    assert_eq!(old.up().0, 0);
+    let name = old.tunnel();
+    let mut kept = pieces::Pieces::load(&old.db());
+    kept.routes.clear();
+    // the new machine: the bundle with a configuration without [ssh], and the old moi.db's tunnel
+    let s = Server { api: old.api.clone(), ..fresh("ssh-restore-names") };
+    s.api.serve(&s.fixture);
+    // cloudflared is in place, as in the other tests: its download is `tests/cloudflare.rs`'s
+    s.world();
+    let bundle = "/root/moi-bundle";
+    s.host.create_dir_all(&Path::new(bundle).join("var/lib/moi/state/snapshot"), 0o700).unwrap();
+    s.write(&format!("{bundle}/etc/moi/moi.toml"), &s.read("/etc/moi/moi.toml"), 0o644);
+    s.write(&format!("{bundle}/etc/moi/secrets.toml"), &s.read("/etc/moi/secrets.toml"), 0o600);
+    kept.save(&s.db());
+    let made = s.api.changes().len();
+
+    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "ssh", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains(&format!("    [dry-run] the tunnel {name}'s connector here, with its secret and cloudflared ")),
+        "{out}"
+    );
+    assert!(!s.host.exists(Path::new(tunnel::UNIT)));
+
+    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "ssh", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains(&format!("✓ the tunnel {name} and its connector moi-tunnel.service as on the old server")),
+        "{out}"
+    );
+    assert!(s.host.exists(Path::new(tunnel::UNIT)) && tunnel::PROGRAM.installed(s.host.as_ref()), "{out}");
+    assert_eq!(s.read(tunnel::TOKEN_FILE).trim(), format!("FAKEtunnelsecret-of-{}", kept.tunnel.unwrap()));
+    assert_eq!(s.api.changes().len(), made, "nothing at Cloudflare is made twice: {:?}", s.api.changes());
+}

@@ -941,18 +941,54 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         run.info("the bundle holds no moi.toml: `moi ssh up` by hand once moi is configured");
         return;
     };
-    let Some(settings) = crate::ssh::settings_of(run.host.as_ref(), &old.config) else {
+    let settings = crate::ssh::settings_of(run.host.as_ref(), &old.config);
+    let state = StateDir::new(old.config.state.dir.clone());
+    // without [ssh] only a moi.db that came back with the data says whether there is a tunnel; none is made
+    if settings.is_none() && !run.host.exists(&state.root().join("moi.db")) {
         run.info("the old server had no [ssh]");
         return;
-    };
-    let state = StateDir::new(old.config.state.dir.clone());
+    }
     let opened = state.ensure(run.host.as_ref()).and_then(|()| state.open_db(run.host.as_ref()));
     let db = match opened {
         Ok(db) => db,
-        Err(e) => {
+        Err(e) if settings.is_some() => {
             run.warn(&format!("SSH from anywhere: {e}"));
             return;
         }
+        Err(_) => {
+            run.info("the old server had no [ssh]");
+            return;
+        }
+    };
+    if settings.is_none() && pieces::Pieces::load(&db).tunnel.is_none() {
+        run.info("the old server had no [ssh]");
+        return;
+    }
+    let Some(settings) = settings else {
+        // moi's tunnel for the public names alone: its connector comes back as the daemon's daily
+        // look would bring it, but now, so that the names lead here from the start
+        let name = pieces::tunnel_name(&old.config.server.name);
+        if run.dry() {
+            run.say(&format!(
+                "    [dry-run] the tunnel {name}'s connector here, with its secret and cloudflared {}",
+                crate::cloudflare::tunnel::PROGRAM.version
+            ));
+            return;
+        }
+        let report = crate::cloudflare::keep(run.host, &old, &db, true);
+        for line in &report.fixed {
+            run.info(line);
+        }
+        for problem in &report.problems {
+            run.warn(&format!("Cloudflare: {problem}: `moi cloudflare status` once it is solved"));
+        }
+        if report.problems.is_empty() {
+            run.ok(&format!(
+                "the tunnel {name} and its connector {} as on the old server",
+                crate::cloudflare::tunnel::SERVICE
+            ));
+        }
+        return;
     };
     let cx = crate::ssh::Cx { host: run.host, loaded: &old, state: &state, db: &db };
     // a rebuild can run while the old server is still on: both would serve the tunnel, and

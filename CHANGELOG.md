@@ -86,6 +86,9 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 
 ### Better
 
+- `moi restore` brings back the connector of moi's tunnel made for the public names alone, as `[ssh]`'s
+  was: the unit came back without cloudflared and its secret, and the names led nowhere until the
+  daemon's daily look.
 - `moi uninstall` asks about moi's Cloudflare Tunnel and its connector where they were made for the
   public names alone: they were left behind, the connector restarting for ever.
 - `moi restore` puts every SQLite database back in its place (Uptime Kuma's, Beszel's, any app's that
