@@ -56,6 +56,7 @@ fn session<T>(server: &Server, flags: &Flags, change: bool, work: impl FnOnce(&m
         first: false,
         out: &mut out,
         open: Vec::new(),
+        cleanup: None,
     };
     let result = work(&mut session);
     (result, String::from_utf8(out).unwrap())

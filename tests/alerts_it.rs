@@ -66,6 +66,7 @@ fn run(server: &server::Server, answers: Answers) -> (String, Vec<String>) {
         first: false,
         out: &mut out,
         open: Vec::new(),
+        cleanup: None,
     };
     let result = group::ask(&mut session);
     let open = session.open.clone();

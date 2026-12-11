@@ -458,6 +458,7 @@ fn init(server: &Server, answers: Answers, yes: bool, change: bool) -> (String, 
         first: false,
         out: &mut out,
         open: Vec::new(),
+        cleanup: None,
     };
     let result = group::ask(&mut session);
     let open = session.open.clone();
@@ -481,6 +482,7 @@ fn standing(server: &Server, answers: Answers) -> cestmoi::init::groups::Standin
         first: false,
         out: &mut out,
         open: Vec::new(),
+        cleanup: None,
     };
     group::look(&session)
 }

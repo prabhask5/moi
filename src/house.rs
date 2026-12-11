@@ -62,6 +62,9 @@ pub struct Kept {
     pub resolved: Option<Resolved>,
     /// The name in the house that leads to the editor.
     pub code: Option<String>,
+    /// When the rewrites were last looked at in AdGuard Home (unix seconds; 0: not known).
+    #[serde(default)]
+    pub synced: i64,
     /// How AdGuard Home's DNS stood at the last look.
     pub dns: Option<Dns>,
 }
@@ -307,9 +310,11 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
             Err(e) => done.problems.push(format!("{name} → {address} could not be put into AdGuard Home: {e}")),
         }
     }
+    let at = crate::routes::unix(cx.host.as_ref());
     keep_with(cx.db, |now| {
         now.rewrites.clone_from(&record.rewrites);
         now.theirs.clone_from(&record.theirs);
+        now.synced = at;
     });
     done
 }
@@ -390,6 +395,13 @@ pub fn look(cx: &Cx<'_>, docker: &Docker) -> Looked {
         Ok(Some(said)) => looked.said.push(said),
         Ok(None) => {}
         Err(why) => looked.problems.push(why),
+    }
+    // once a day the port is tried from outside the home
+    use crate::devbox::router::{Proved, prove_daily};
+    match prove_daily(cx.host, &cx.loaded.config, &cx.loaded.paths, cx.db, now) {
+        Some(proved @ (Proved::Removed { .. } | Proved::Unreached(_))) => looked.problems.push(proved.line()),
+        Some(proved) => looked.said.push(proved.line()),
+        None => {}
     }
     looked
 }

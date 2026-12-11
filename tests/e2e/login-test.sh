@@ -53,10 +53,10 @@ test -s /etc/profile.d/moi.sh
 # `moi init` started the service again: the screen says so until the daemon has looked once more
 for _ in $(seq 30); do
   moi > /root/screen.txt
-  grep -q 'not doing its work' /root/screen.txt || break
+  grep -Eq 'not doing its work|service is stopped' /root/screen.txt || break
   sleep 5
 done
-if grep -q 'not doing its work' /root/screen.txt; then cat /root/screen.txt; systemctl status moi.service --no-pager || true; exit 1; fi
+if grep -Eq 'not doing its work|service is stopped' /root/screen.txt; then cat /root/screen.txt; systemctl status moi.service --no-pager || true; exit 1; fi
 
 id alice >/dev/null 2>&1 || useradd -m -s /bin/bash alice
 home=$(getent passwd alice | cut -d: -f6)

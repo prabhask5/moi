@@ -557,6 +557,93 @@ pub fn binary(host: &dyn Host) -> Result<&'static str, Error> {
     })
 }
 
+/// Whether moi's daemon runs, as systemd says (`systemctl show moi.service`): the one source for
+/// init's end, `moi status`, the overview and `moi doctor` (docs/sources.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Daemon {
+    Runs,
+    /// Installed and not running; since when, as the local time systemd gives.
+    Stopped(Option<String>),
+    /// The owner masked it: nothing starts it.
+    Masked,
+    /// No unit, or systemd could not be asked.
+    Unknown,
+}
+
+pub fn daemon(host: &dyn Host) -> Daemon {
+    let asked = host.run(
+        &Cmd::new("systemctl")
+            .args(["show", "moi.service", "--property=LoadState,ActiveState,InactiveEnterTimestamp"])
+            .timeout(std::time::Duration::from_secs(10)),
+    );
+    let Some(done) = asked.ok().filter(|done| done.status == 0) else { return Daemon::Unknown };
+    let text = done.stdout_str().to_string();
+    let prop = |key: &str| {
+        text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix('=')).map(str::trim).unwrap_or_default()
+    };
+    match (prop("LoadState"), prop("ActiveState")) {
+        ("masked", _) => Daemon::Masked,
+        ("loaded", "active" | "activating" | "reloading") => Daemon::Runs,
+        ("loaded", _) => {
+            // `Thu 2026-12-10 23:37:01 UTC`: the time of day, with the day when it is not today's
+            let stamp: Vec<&str> = prop("InactiveEnterTimestamp").split_whitespace().collect();
+            let since = match stamp.as_slice() {
+                [_, day, time, ..] => {
+                    let clock: String = time.chars().take(5).collect();
+                    let today = crate::daemon::zone::Zone::load(host);
+                    let now = crate::host::unix_seconds(host.now());
+                    let (y, m, d) = crate::host::civil_from_days(today.to_local(now).div_euclid(86_400));
+                    Some(if *day == format!("{y:04}-{m:02}-{d:02}") { clock } else { format!("{day} {clock}") })
+                }
+                _ => None,
+            };
+            Daemon::Stopped(since)
+        }
+        _ => Daemon::Unknown,
+    }
+}
+
+/// What a stopped daemon means, in the owner's words.
+pub const STOPPED_MEANS: &str = "nothing reports to Uptime Kuma, and no backups run";
+
+/// The end of `moi init`: the daemon runs, or init says why not and what stays undone.
+pub fn start_daemon(s: &mut groups::Session<'_>, no_start: bool) {
+    let host = s.host.as_ref();
+    match daemon(host) {
+        Daemon::Runs | Daemon::Unknown => {}
+        Daemon::Masked => s.leave_open(format!(
+            "moi's daemon is masked, so init leaves it stopped: {STOPPED_MEANS}. `sudo systemctl unmask moi && sudo systemctl start moi` starts it"
+        )),
+        Daemon::Stopped(_) if no_start => s.leave_open(format!(
+            "moi's daemon stays stopped, as --no-start said: {STOPPED_MEANS}. `sudo systemctl start moi` starts it"
+        )),
+        Daemon::Stopped(since) => {
+            let since = since.map(|at| format!(" since {at}")).unwrap_or_default();
+            match systemctl(host, &["start", "moi.service"]) {
+                Ok(()) => {
+                    crate::talk::changed(
+                        host,
+                        crate::talk::Change::new(
+                            crate::talk::Place::Server,
+                            "moi's daemon (moi.service)",
+                            "`moi init` ends with the daemon running: without it the checks, the monitors and the backups stop",
+                        )
+                        .before(format!("stopped{since}"))
+                        .after("running")
+                        .undo("`sudo systemctl stop moi` (or `moi init --no-start` next time)"),
+                    );
+                    s.tell(&format!(
+                        "moi's daemon was stopped{since}; it runs again: checks report to Uptime Kuma from now on."
+                    ));
+                }
+                Err(why) => s.leave_open(format!(
+                    "moi's daemon is stopped{since} and could not be started ({why}): {STOPPED_MEANS}. `journalctl -u moi.service` says why"
+                )),
+            }
+        }
+    }
+}
+
 /// Write the unit and start the service, and record it.
 pub fn install_service(host: &dyn Host) -> Result<String, Error> {
     let binary = binary(host)?;

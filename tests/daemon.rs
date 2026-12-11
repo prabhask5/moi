@@ -452,7 +452,13 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     let s = server("daemon-ipc");
     // no daemon: exit 1, and what the last one left behind
     let (code, out) = s.moi(&["status"]);
-    assert_eq!((code, out.as_str()), (1, "daemon: not running (systemctl status moi)\n"));
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            1,
+            "daemon: not running: nothing reports to Uptime Kuma, and no backups run. `sudo systemctl start moi` starts it\n"
+        )
+    );
     s.daemon().tick().unwrap();
     let (code, out) = s.moi(&["status"]);
     assert_eq!(code, 1);

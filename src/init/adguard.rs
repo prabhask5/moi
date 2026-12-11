@@ -125,12 +125,19 @@ pub fn look(s: &Session<'_>) -> Standing {
             .push("no login to AdGuard Home that works: moi cannot keep your apps' names in it".to_string());
     }
     let has = |name: &str| record.rewrites.iter().any(|(n, _)| n == name) || record.theirs.iter().any(|n| n == name);
-    if has(&format!("*.{ending}")) && has(ending) {
-        standing.set.push(format!("names that end in .{ending} lead to this server"));
+    // the record is the daemon's last look: an old one says how old it is
+    let now = crate::routes::unix(s.host.as_ref());
+    let age = if record.synced > 0 && now - record.synced > 900 {
+        format!(" (as moi saw it {} ago)", crate::screen::draw::uptime(u64::try_from(now - record.synced).unwrap_or(0)))
     } else {
-        standing
-            .missing
-            .push(format!("AdGuard Home does not send names that end in .{ending} to this server (its DNS rewrites)"));
+        String::new()
+    };
+    if has(&format!("*.{ending}")) && has(ending) {
+        standing.set.push(format!("names that end in .{ending} lead to this server{age}"));
+    } else {
+        standing.missing.push(format!(
+            "AdGuard Home does not send names that end in .{ending} to this server (its DNS rewrites){age}"
+        ));
     }
     let address = crate::lan::look(s.host.as_ref()).map(|lan| lan.address.to_string()).unwrap_or_default();
     match &record.devices {

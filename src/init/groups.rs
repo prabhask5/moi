@@ -256,6 +256,9 @@ pub struct Session<'a> {
     pub out: &'a mut dyn Write,
     /// What no default and no answer settled, for the end of the run.
     pub open: Vec<String>,
+    /// Why the cleanup at the end offered nothing for removal, when it did not: one sentence at the
+    /// end of the run, never a skip without a word.
+    pub cleanup: Option<String>,
 }
 
 impl std::fmt::Debug for Session<'_> {
@@ -1341,11 +1344,18 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
             }
         }
         if !proven {
-            s.leave_open(
-                "what is left over on this server was not offered for removal, because a check of moi's does not run yet: `sudo moi clean` once `moi check` runs",
+            s.cleanup = Some(
+                "a check of moi's does not run yet, so nothing left over on this server was offered for removal: `sudo moi clean` once `moi check` runs".to_string(),
             );
         } else {
             let backed_up = backup_now(s, &loaded, &state, &db);
+            if !backed_up {
+                s.cleanup = Some(if loaded.config.backup.enabled {
+                    "the full backup in this run failed, so nothing left over that holds data was offered for removal: `sudo moi clean` once `sudo moi backup` works".to_string()
+                } else {
+                    "backups are off, so nothing left over that holds data was offered for removal: `sudo moi clean` shows it all".to_string()
+                });
+            }
             let (_, done) = crate::clean::run(&host, &config, &state, &db, backed_up, s.out);
             if !done.failed.is_empty() {
                 s.leave_open(format!(
@@ -1358,7 +1368,12 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         // nobody to ask: nothing that moi did not make is removed
         let found = crate::clean::survey(&host, &config, &state, Some(&db));
         let marked = found.items.iter().filter(|i| i.class == crate::clean::Class::Marked).count();
-        if marked > 0 {
+        if marked == 0 {
+            s.cleanup = Some(
+                "nobody was at a terminal to ask, so nothing was offered for removal: `sudo moi clean` at a terminal shows what is left over"
+                    .to_string(),
+            );
+        } else {
             s.leave_open(format!(
                 "{} left over on this server, nobody's ({}); nothing was removed: `sudo moi clean` at a terminal shows them and asks",
                 super::count(marked, "thing is", "things are"),
@@ -1515,9 +1530,12 @@ pub fn step(session: &mut Session<'_>, planned: &Planned, n: usize, of: usize, c
     let (Some(look), Some(mut ask)) = (group.look, group.ask) else { return Ok(()) };
     session.change = chosen.iter().any(|c| c == group.key);
     let title = heading(group);
-    let before = look(session);
     if !session.flags.json {
         let _ = write!(session.out, "{}", crate::talk::step_header(n, of, &title));
+    }
+    fresh(session, group.key);
+    let before = look(session);
+    if !session.flags.json {
         for line in &before.set {
             session.tell(&format!("  {line}"));
         }
@@ -1564,6 +1582,31 @@ pub fn step(session: &mut Session<'_>, planned: &Planned, n: usize, of: usize, c
         let _ = write!(session.out, "{}", crate::talk::step_done(&title, what.as_deref()));
     }
     Ok(())
+}
+
+/// A group judged from what is there now, not from the daemon's last look (which may be old, or
+/// never come while the daemon is stopped): the group's own sync runs first, AdGuard Home's rewrites,
+/// Homepage's cards and Beszel's systems, and what it changed is shown as it happens.
+fn fresh(session: &mut Session<'_>, key: &str) {
+    let Ok((loaded, state, db)) = session.state() else { return };
+    let cx = crate::routes::Cx { host: session.host, loaded: &loaded, state: &state, db: &db };
+    let docker = Docker::new(Arc::clone(session.host));
+    // what does not work is judged by the group's look right after, and asked about by the group itself
+    let lines: Vec<String> = match key {
+        "adguard" if session.found.docker && crate::house::kept(&db).in_use => {
+            crate::house::sync(&cx, &docker, None).lines
+        }
+        "homepage" if session.found.docker => crate::homepage::cards::keep(&cx, &docker)
+            .filter(|synced| synced.problem.is_none())
+            .and_then(|synced| synced.summary())
+            .into_iter()
+            .collect(),
+        "beszel" if loaded.config.beszel.enabled => crate::beszel::keep(session.host, &loaded.config, &db).done,
+        _ => return,
+    };
+    for line in &lines {
+        session.tell(&format!("  {line}"));
+    }
 }
 
 /// The overview at the start of a later run: one line for each group, `✓` where it is set and `•`

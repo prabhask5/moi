@@ -303,7 +303,10 @@ fn old_facts_never_look_current() {
     let say = |facts: &Facts, live: &Live| draw::screen(facts, live, &Zone::utc(), at(76));
     assert!(say(&facts, &live).contains("All is well. I've been up 3 days."));
     let stopped = say(&facts, &Live { running: false, ..live.clone() });
-    assert!(stopped.contains("I stopped looking at 20:24.") && stopped.contains("systemctl status moi"), "{stopped}");
+    assert!(
+        stopped.contains("I stopped looking at 20:24.") && stopped.contains("sudo systemctl start moi"),
+        "{stopped}"
+    );
     let stuck = say(&facts, &Live { now: NOW + 3600, ..live.clone() });
     assert!(stuck.contains("I haven't looked since 20:24.") && !stuck.contains("All is well"), "{stuck}");
     let starting = say(&Facts { unchecked: 2, ..facts.clone() }, &live);

@@ -29,6 +29,9 @@ pub enum State {
     /// It cannot work on this machine; the finding says why.
     #[serde(rename = "not here")]
     NotHere,
+    /// moi's own service, installed and not running.
+    #[serde(rename = "stopped")]
+    Stopped,
 }
 
 impl State {
@@ -38,6 +41,7 @@ impl State {
             State::Off => "off",
             State::Missing => "missing",
             State::NotHere => "not here",
+            State::Stopped => "stopped",
         }
     }
 }
@@ -307,6 +311,22 @@ pub fn survey_knowing(
                         install: Vec::new(),
                     };
                 }
+            }
+            // the service is there and works here: whether it runs is what the owner needs to know
+            if part.key == "service"
+                && state == State::Works
+                && let crate::init::Daemon::Stopped(since) = crate::init::daemon(host)
+            {
+                let since = since.map(|at| format!(" since {at}")).unwrap_or_default();
+                let why = format!("moi's daemon is stopped{since}: {}", crate::init::STOPPED_MEANS);
+                return Finding {
+                    key: part.key,
+                    title: part.title,
+                    state: State::Stopped,
+                    why: Some(why),
+                    in_use,
+                    install,
+                };
             }
             Finding { key: part.key, title: part.title, state, why, in_use, install }
         })
