@@ -537,10 +537,15 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if let Some(path) = open.iter().find(|p| blocked.iter().any(|b| below(p, b) || below(b, p))) {
         return stop(format!("{path} cannot be open to everybody and refused at once"));
     }
-    let keyword = asked.keyword.clone().or_else(|| match editing {
-        Some(entry) => entry.keyword.clone(),
-        None => table.filter(|app| app.health == health).and_then(|app| app.answer).map(str::to_string),
-    });
+    // `none`, as for the paths, is no word at all
+    let keyword = match asked.keyword.as_deref().map(str::trim) {
+        Some("none" | "") => None,
+        Some(word) => Some(word.to_string()),
+        None => match editing {
+            Some(entry) => entry.keyword.clone(),
+            None => table.filter(|app| app.health == health).and_then(|app| app.answer).map(str::to_string),
+        },
+    };
 
     // video: what Cloudflare's terms say, once
     if table.is_some_and(|app| app.large) && editing.is_none() {

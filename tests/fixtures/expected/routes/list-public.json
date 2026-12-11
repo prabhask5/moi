@@ -206,7 +206,7 @@
       "container": "homepage",
       "health": "/api/healthcheck",
       "kind": "home",
-      "name": "homepage.home",
+      "name": "home",
       "only": [],
       "open": [],
       "port": 3000,

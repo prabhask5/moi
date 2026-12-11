@@ -3,7 +3,7 @@ adguard.home    adguard         80    lan  /login.html         -            -   
 bazarr.home     bazarr          6767  lan  /api/system/ping    -            -        -
 bookorbit.home  bookorbit       3000  lan  /api/v1/health      -            -        -
 dozzle.home     dozzle          8080  lan  /healthcheck        -            -        -
-homepage.home   homepage        3000  lan  /api/healthcheck    -            -        -
+home            homepage        3000  lan  /api/healthcheck    -            -        -
 host-logs.home  host-logs       8080  lan  /healthcheck        -            -        -
 outline.home    outline         3000  lan  /_health            -            -        -
 portainer.home  portainer       9000  lan  /api/system/status  -            -        -

@@ -66,3 +66,22 @@ http compass.example.com/healthz 200
 dns api.cloudflare.com 198.51.100.20
 tcp 198.51.100.20:443 ok
 http api.cloudflare.com/client/v4/graphql 200 {"data":{"viewer":{"accounts":[{"ops":[{"sum":{"requests":1200},"dimensions":{"actionType":"PutObject"}},{"sum":{"requests":300},"dimensions":{"actionType":"ListObjectsV2"}},{"sum":{"requests":9000},"dimensions":{"actionType":"GetObject"}},{"sum":{"requests":800},"dimensions":{"actionType":"HeadObject"}},{"sum":{"requests":5000},"dimensions":{"actionType":"DeleteObject"}}],"sto":[{"max":{"payloadSize":2147483648,"metadataSize":1048576},"dimensions":{"bucketName":"atlas-backup"}},{"max":{"payloadSize":2000000000,"metadataSize":0},"dimensions":{"bucketName":"atlas-backup"}},{"max":{"payloadSize":1073741824,"metadataSize":0},"dimensions":{"bucketName":"moi-share"}}]}]}},"errors":null}
+
+# the apps on their own ports, asked for their health path under a public name before it is saved
+http media.example.com/health 200 Healthy
+http media-requests.example.com/api/v1/status 200 {"version":"2.7.3"}
+http requests.example.com/api/v1/status 200 {"version":"2.7.3"}
+http video.example.com/api/v1/status 200 {"version":"2.7.3"}
+http notes.example.com/_health 200 OK
+http books.example.com/api/v1/health 200 {"status":"ok"}
+http status.example.com/api/status-page/heartbeat/main 200 {"heartbeatList":{},"uptimeList":{}}
+http status.example.com/api/entry-page 200 {"type":"entryPage","entryPage":"dashboard"}
+http database.example.com/storage/v1/status 200 {"status":"ok"}
+http deploy.example.com/api/trpc/settings.health 200 {"result":{"data":{"json":"ok"}}}
+http logs.example.com/healthcheck 200 {"status": "pass"}
+http metrics.example.com/api/4/status 200 {"version":"4.3.0"}
+tcp 172.21.0.23:8000 ok
+tcp 10.0.0.48:3000 ok
+tcp 127.0.0.1:3000 ok
+tcp 127.0.0.1:8080 ok
+http code.example.com/__devbox/health 200 {"vm":"stopped","problems":[]}

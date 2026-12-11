@@ -3,6 +3,6 @@
   ✓ tunnel     the tunnel carries the request
   ✓ Access     Access asks for the sign-in before anything else
   ✓ proxy      dokploy-traefik answers for the name
-  ✓ container  outline answers on port 3000 (HTTP 404 at /_health)
+  ✓ container  outline answers on port 3000 (HTTP 200 at /_health)
   ✓ health     https://notes.example.com/_health answers HTTP 200 without a sign-in
 notes.example.com works all the way

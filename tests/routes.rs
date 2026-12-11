@@ -1127,7 +1127,8 @@ fn the_status_pages_name_lets_the_page_through_and_nothing_else_of_kuma() {
 fn a_public_name_is_edited_and_renamed() {
     let s = Server::open("routes-public-edit");
     s.public();
-    assert_eq!(s.add().0, 0);
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
     // open to anyone from now on: the applications go, after the rest stands
     let (code, out) = s.moi(&["route", "edit", NAME, "--who", "anyone", "--yes"]);
     assert_eq!(code, 0, "{out}");
@@ -1736,4 +1737,227 @@ fn a_connector_that_never_connects_changes_no_record_and_route_add_makes_nothing
     assert!(s.api.records_of(NAME).is_empty());
     assert!(!s.api.state().apps.iter().any(|a| a["domain"] == NAME));
     assert!(s.nothing_for_the_domain());
+}
+
+// ------------------------------------------------------------------------------------------------ the health path
+
+/// The app answers only its own health path; a hand-made router of the owner's rewrites `/status` to it.
+fn seerr_with_a_rewrite(s: &Server) {
+    s.fixture.set_http_at(
+        "172.19.0.20:5055",
+        Arc::new(|_, raw| {
+            let (_, path) = asked_for(raw);
+            if path == "/api/v1/status" { answer(200, r#"{"version":"2.7.3"}"#) } else { answer(404, "Not Found") }
+        }),
+    );
+    s.write(
+        &format!("{DYNAMIC}/requests-old.yml"),
+        "http:\n  routers:\n    requests-old:\n      rule: Host(`requests-old.example.com`)\n      middlewares: [status-rewrite]\n      service: requests-old\n  middlewares:\n    status-rewrite:\n      replacePath:\n        path: /api/v1/status\n  services:\n    requests-old:\n      loadBalancer:\n        servers:\n          - url: http://seerr:5055\n",
+        0o644,
+    );
+}
+
+#[test]
+fn the_health_path_comes_from_the_app_never_from_another_proxys_rewrite() {
+    let s = Server::open("routes-health-rewrite");
+    s.public();
+    seerr_with_a_rewrite(&s);
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
+    let book = s.book();
+    assert_eq!(book.entry(NAME).unwrap().health, "/api/v1/status", "the table's path, which the app answers itself");
+}
+
+#[test]
+fn a_health_path_that_works_only_through_another_proxy_is_refused_and_nothing_is_saved() {
+    let s = Server::open("routes-health-refused");
+    s.public();
+    seerr_with_a_rewrite(&s);
+    let (code, out) = s.moi(&[
+        "route",
+        "add",
+        "seerr",
+        "--name",
+        "media-requests",
+        "--email",
+        EMAIL,
+        "--health",
+        "/status",
+        "--keyword",
+        "none",
+        "--yes",
+    ]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("the health path /status does not work through moi's route, so nothing was saved: seerr answers HTTP 404 at /status: \"Not Found\""),
+        "{out}"
+    );
+    assert!(out.contains("`--health /api/v1/status`"), "{out}");
+    assert!(s.book().entry(NAME).is_none());
+    assert!(!s.file().contains(NAME));
+    assert_eq!(s.api.records_of(NAME), Vec::<Value>::new());
+}
+
+// ------------------------------------------------------------------------------------------------ swarm services
+
+const DOKPLOY_TASK: &str = "dokploy.1.95aca2b6ec54770bef3e7fc04";
+
+/// Dokploy as a swarm service that publishes no port: only its overlay network, which the proxy is on
+/// too, reaches it. Dokploy's own file for its domain is taken off.
+fn dokploy_unpublished(s: &Server) {
+    let mut services: Value = serde_json::from_str(&s.fixture_docker("services.json")).unwrap();
+    for service in services.as_array_mut().unwrap() {
+        if service["Spec"]["Name"] == "dokploy" {
+            service["Spec"]["EndpointSpec"]["Ports"] = json!([]);
+            service["Endpoint"]["Ports"] = json!([]);
+        }
+    }
+    s.fixture.set_docker("/services", &services.to_string());
+    s.gone(&format!("{DYNAMIC}/dokploy.yml"));
+}
+
+#[test]
+fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
+    let s = Server::open("routes-swarm-service");
+    dokploy_unpublished(&s);
+    s.keep();
+    let file = s.file();
+    assert!(file.contains(r#""host":"dokploy.home","to":{"container":{"name":"dokploy","port":3000}}"#), "{file}");
+    assert!(!file.contains(DOKPLOY_TASK), "a task's name changes with every update: {file}");
+}
+
+#[test]
+fn route_add_takes_a_swarm_services_name_or_one_of_its_tasks() {
+    for (test, wanted, name) in
+        [("routes-swarm-add-service", "dokploy", "deploy"), ("routes-swarm-add-task", DOKPLOY_TASK, "deploy")]
+    {
+        let s = Server::open(test);
+        s.public();
+        dokploy_unpublished(&s);
+        s.keep();
+        let (code, out) = s.moi(&[
+            "route",
+            "add",
+            wanted,
+            "--name",
+            name,
+            "--email",
+            EMAIL,
+            "--health",
+            "/api/trpc/settings.health",
+            "--yes",
+        ]);
+        assert_eq!(code, 0, "{wanted}: {out}");
+        let book = s.book();
+        let entry = book.entry("deploy.example.com").unwrap();
+        assert_eq!(entry.container, "dokploy", "{wanted}");
+        assert_eq!(entry.to, cestmoi::proxy::To::Container { name: "dokploy".to_string(), port: 3000 }, "{wanted}");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ apps that list their names
+
+/// Homepage's container with `HOMEPAGE_ALLOWED_HOSTS` set to `hosts`.
+fn homepage_allows(s: &Server, hosts: &str) {
+    let id = s.id_of("homepage");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    let env = inspect["Config"]["Env"].as_array_mut().unwrap();
+    env.retain(|e| !e.as_str().unwrap().starts_with("HOMEPAGE_ALLOWED_HOSTS="));
+    env.push(json!(format!("HOMEPAGE_ALLOWED_HOSTS={hosts}")));
+    for at in [id.as_str(), "homepage"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+}
+
+#[test]
+fn an_app_that_lists_its_names_gets_the_one_it_lists_in_the_houses_ending() {
+    let s = Server::open("routes-allowed-listed");
+    homepage_allows(&s, "dash.home:3000,192.168.1.20:3000");
+    s.keep();
+    let file = s.file();
+    assert!(file.contains(r#""host":"dash.home","to":{"container":{"name":"homepage","port":3000}}"#), "{file}");
+    assert!(!file.contains("homepage.home"), "{file}");
+}
+
+#[test]
+fn an_app_that_lists_no_name_of_the_house_gets_none_and_the_owner_is_shown_the_line_to_add() {
+    let s = Server::open("routes-allowed-none");
+    homepage_allows(&s, "dashboard.lan,192.168.1.20:3000");
+    let kept = s.keep();
+    assert!(!s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+    assert!(
+        kept.problems.iter().any(|p| p.contains(
+            "Homepage answers only to the names in HOMEPAGE_ALLOWED_HOSTS (dashboard.lan, 192.168.1.20:3000), and homepage.home is not among them"
+        )),
+        "{kept:?}"
+    );
+    let (code, list) = s.moi(&["route", "list"]);
+    assert_eq!(code, 0, "{list}");
+    let flat = list.split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in [
+        "moi makes no name it would refuse",
+        "In /opt/services/homepage/docker-compose.yml, under environment, set HOMEPAGE_ALLOWED_HOSTS to:",
+        "HOMEPAGE_ALLOWED_HOSTS: dashboard.lan,192.168.1.20:3000,homepage.home",
+        "sudo docker compose --project-directory /opt/services/homepage up -d homepage",
+        "moi asks Homepage under homepage.home at its next look",
+    ] {
+        assert!(flat.contains(said), "{said}\n{list}");
+    }
+    // the file is the owner's: moi never writes it
+    assert!(!s.host.changes().take().iter().any(|c| c.what.contains("docker-compose.yml")));
+    // listed by the owner, at the next look the name is made
+    homepage_allows(&s, "dashboard.lan,homepage.home");
+    s.keep();
+    assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+}
+
+#[test]
+fn a_name_an_app_no_longer_lists_is_said_as_the_reason_of_its_400() {
+    let s = Server::open("routes-allowed-refused");
+    homepage_allows(&s, "homepage.home");
+    s.keep();
+    let docker = Docker::new(s.host.clone());
+    assert_eq!(lan::refused(&s.db(), &docker, "homepage.home"), None, "listed: a 400 has another reason");
+    // the owner made the container again without it
+    homepage_allows(&s, "dashboard.lan");
+    assert_eq!(
+        lan::refused(&s.db(), &docker, "homepage.home").as_deref(),
+        Some("Homepage answers only to the names in HOMEPAGE_ALLOWED_HOSTS, and homepage.home is not among them")
+    );
+    assert_eq!(lan::refused(&s.db(), &docker, "seerr.home"), None, "Seerr keeps no list of names");
+}
+
+// ------------------------------------------------------------------------------------------------ another record keeper
+
+#[test]
+fn the_daemon_puts_back_a_record_somebody_else_changed_and_twice_in_an_hour_is_a_fight() {
+    let s = Server::open("routes-records-put-back");
+    s.public();
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
+    let right = s.api.records_of(NAME)[0]["content"].clone();
+    let change_it = || {
+        let mut state = s.api.state();
+        let record = state.records.iter_mut().find(|r| r["name"] == NAME).unwrap();
+        record["type"] = json!("A");
+        record["content"] = json!("198.51.100.7");
+    };
+    let (loaded, db) = (s.loaded(), s.db());
+    let quiet = cestmoi::cloudflare::keep_records(&s.host, &loaded, &db);
+    assert_eq!((quiet.put_back.len(), quiet.problem.as_ref()), (0, None), "{quiet:?}");
+    change_it();
+    let done = cestmoi::cloudflare::keep_records(&s.host, &loaded, &db);
+    assert_eq!(done.put_back.len(), 1, "{done:?}");
+    assert!(done.put_back[0].starts_with(&format!("{NAME} had been changed to ")), "{done:?}");
+    assert!(done.put_back[0].ends_with(": put back"), "{done:?}");
+    assert_eq!(s.api.records_of(NAME)[0]["content"], right);
+    let now = routes::unix(s.host.as_ref());
+    assert_eq!(cestmoi::cloudflare::rivals::fights(&db, now), Vec::<String>::new());
+    // again within the hour: a fight, for the screen and `moi status`
+    s.fixture.advance(std::time::Duration::from_secs(900));
+    change_it();
+    cestmoi::cloudflare::keep_records(&s.host, &loaded, &db);
+    let fights = cestmoi::cloudflare::rivals::fights(&db, routes::unix(s.host.as_ref()));
+    assert_eq!(fights.len(), 1, "{fights:?}");
+    assert!(fights[0].starts_with(&format!("something else changes {NAME}")), "{fights:?}");
 }

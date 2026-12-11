@@ -417,9 +417,13 @@ fn reach(docker: &Docker, proxy: &Value, to: &To) -> Result<String> {
                 })
         }
         To::Container { name, .. } => {
-            let target = docker.container(name).map_err(|e| {
-                if e.is_not_found() { Error::Unreachable(format!("there is no container {name}")) } else { e.into() }
-            })?;
+            let target = match docker.container(name) {
+                Ok(target) => target,
+                // a swarm service is reached by its name: a task of it says which networks it is on
+                Err(e) if e.is_not_found() => task_of(docker, name)
+                    .ok_or_else(|| Error::Unreachable(format!("there is no container {name}")))?,
+                Err(e) => return Err(e.into()),
+            };
             if on_host_network(proxy) {
                 return Err(Error::Unreachable(format!(
                     "{proxy_name} runs on the host's network, where the name {name} means nothing: publish the port of {name} on the host and route to the host"
@@ -437,6 +441,15 @@ fn reach(docker: &Docker, proxy: &Value, to: &To) -> Result<String> {
             )))
         }
     }
+}
+
+/// A running task of the swarm service `service`, as Docker describes the container.
+fn task_of(docker: &Docker, service: &str) -> Option<Value> {
+    docker
+        .containers_inspect()
+        .ok()?
+        .into_iter()
+        .find(|c| c["Config"]["Labels"]["com.docker.swarm.service.name"] == service && c["State"]["Running"] == true)
 }
 
 /// Where on this machine a port of a container is reached: the port itself on the host's network, else
