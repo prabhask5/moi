@@ -135,7 +135,7 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Out
         None => Err(format!("the record {wildcard} is made with a Cloudflare API token, and moi has none yet")),
     };
     if let (Err(why), true) = (&found, ask)
-        && let Some(typed) = token::request(host, &cx.loaded.paths, server, Some(domain), why)?
+        && let Some(typed) = token::request_for(host, &cx.loaded.paths, server, Some(domain), why, &[token::Scope::Domain])?
     {
         found = Ok(typed);
     }
