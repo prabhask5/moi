@@ -48,7 +48,10 @@ fn bypasses(files: &[(String, String)]) -> Vec<String> {
                 let signature = signature.split('{').next().unwrap_or_default();
                 let asks_owner =
                     signature.contains("Host") || signature.contains("Session") || signature.contains("Run");
-                if asks_owner && !signature.contains("Question") {
+                // what it asks is given as text: a group's entry, `ask(s: &mut Session)`, takes none and
+                // asks through the type inside
+                let takes_text = signature.replace("&[&str]", "").contains("&str") || signature.contains("String");
+                if asks_owner && takes_text && !signature.contains("Question") {
                     faults.push(format!("{path}:{}: asks without a talk::Question: {}", n + 1, line.trim()));
                 }
             }
