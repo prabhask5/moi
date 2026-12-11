@@ -71,7 +71,8 @@ state = json.load(sys.stdin)["result"]
 left = [r["name"] for r in state["records"] if r["name"] != "www.moi-e2e.test"]
 assert not left, f"records left at Cloudflare: {left}"
 assert not [t for t in state["tunnels"] if not t["deleted_at"]], "a tunnel is left"
-assert not state["apps"], f"Access applications left: {state[\"apps\"]}"
+apps = state["apps"]
+assert not apps, f"Access applications left: {apps}"
 '
 # systemd-resolved listens on port 53 again
 for _ in $(seq 10); do ss -lnu | grep -q '127.0.0.53%lo:53\|127.0.0.53:53' && break; sleep 2; done
