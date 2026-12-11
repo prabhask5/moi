@@ -301,7 +301,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
         Ok(true) => {
             let prompt = "Beszel's hub is new and needs its first user. moi makes the password. Your email address, which is the login: ";
             let Some(address) = email(s, prompt) else {
-                s.leave_open("Beszel's hub has no user yet: `moi init beszel --beszel-email <your address>` makes one");
+                s.leave_open("Beszel's hub has no user yet: `sudo moi init beszel` on this server, at a terminal, asks for your email address and makes it (a script gives it with --beszel-email)");
                 return Ok(false);
             };
             let password = crate::monitors::alerts::password(s.host.as_ref()).map_err(Error::Usage)?;
@@ -381,6 +381,22 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     }
 }
 
+/// The btrfs and ZFS pools of this server, in words, where it has any: what Beszel's agent looks at
+/// every minute (ARCHITECTURE.md § Beszel (Sleeping disks)).
+fn pools(host: &dyn crate::host::Host) -> Option<String> {
+    let mut kinds: Vec<&str> = crate::snapshot::mounts(host)
+        .iter()
+        .filter_map(|m| match m.fstype.as_str() {
+            "zfs" => Some("its ZFS pools"),
+            "btrfs" => Some("its btrfs file systems"),
+            _ => None,
+        })
+        .collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    (!kinds.is_empty()).then(|| kinds.join(" and "))
+}
+
 /// Step three: the agent, the relay and the systems, and the devbox's agent where there is a devbox.
 fn settle(s: &mut Session<'_>) -> Result<(), Error> {
     let look = |s: &mut Session<'_>| -> Result<beszel::Kept, Error> {
@@ -396,6 +412,11 @@ fn settle(s: &mut Session<'_>) -> Result<(), Error> {
         Ok(kept)
     };
     let mut kept = look(s)?;
+    if let Some(pool) = pools(s.host.as_ref()) {
+        s.say(&format!(
+            "Beszel's agent asks about {pool} every minute (ZFS: `zpool list`, and `zfs list` every five minutes; btrfs: its own questions to the kernel). The kernel answers them from memory while the pool is in use; whether disks that are spun down stay asleep was not proven. If they should sleep, look at them after a day (`moi` shows a disk that is asleep)."
+        ));
+    }
     // both orders work: a devbox that was there first gets its agent now
     let needs_up = |kept: &beszel::Kept| kept.standing.waiting.iter().any(|(_, command)| command == "moi devbox up");
     if needs_up(&kept) && kept.standing.problem().is_none() && s.answered() {
@@ -432,7 +453,9 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
     let loaded = s.loaded()?;
     let Some(domain) = loaded.config.cloudflare.domain.clone() else {
         if let Some(name) = flags.beszel_name.as_deref().filter(|name| *name != "none") {
-            s.say(&format!("{name} was not made: a public name takes a public domain (`moi init domain`)."));
+            s.say(&format!(
+                "{name} was not made: a public name takes a public domain (`sudo moi init domain` on this server)."
+            ));
         }
         return Ok(());
     };

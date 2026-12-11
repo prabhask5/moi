@@ -355,6 +355,24 @@ impl State {
                     vec![emit("notificationList", json!(self.notifications))],
                 );
             }
+            "deleteNotification" => {
+                let before = self.notifications.len();
+                self.notifications.retain(|n| n["id"] != id_arg);
+                if self.notifications.len() == before {
+                    return (json!({ "ok": false, "msg": "notification not found" }), Vec::new());
+                }
+                return (
+                    json!({ "ok": true, "msg": "Deleted" }),
+                    vec![emit("notificationList", json!(self.notifications))],
+                );
+            }
+            "deleteStatusPage" => {
+                if self.pages.remove(args[0].as_str().unwrap_or_default()).is_some() {
+                    json!({ "ok": true })
+                } else {
+                    json!({ "ok": false, "msg": "No slug?" })
+                }
+            }
             "testNotification" => {
                 self.tests.push(args[0].clone());
                 match &self.refuse_test {

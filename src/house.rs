@@ -131,7 +131,7 @@ pub fn session(cx: &Cx<'_>, docker: &Docker) -> Result<(Found, Client), String> 
         }
         State::NeedsLogin if record.login_refused => {
             return Err(
-                "AdGuard Home refused the login moi has, and it is not tried again: `moi init` (name the group `adguard`) asks for the new one".to_string(),
+                "AdGuard Home refused the login moi has, and it is not tried again: `sudo moi init adguard` on this server asks for the new one".to_string(),
             );
         }
         State::NeedsLogin | State::Open => {}
@@ -274,7 +274,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                         done.lines.push(format!("kept: AdGuard Home answers {name} with {}", to.join(", ")));
                     }
                     None => done.open.push(format!(
-                        "AdGuard Home answers {name} with {}, which moi did not make: `moi init` at a terminal, with `adguard` named, asks whether {address} takes its place",
+                        "AdGuard Home answers {name} with {}, which moi did not make: `sudo moi init adguard` on this server, at a terminal, asks whether {address} takes its place",
                         to.join(", ")
                     )),
                 }
@@ -398,6 +398,31 @@ pub fn code_put(cx: &Cx<'_>, docker: &Docker, public: &str) -> Result<Option<Str
     let applied = opened.proxy.put(&route).map_err(|e| e.to_string())?;
     keep_with(cx.db, |kept| kept.code = Some(name.clone()));
     Ok(applied.changed.then(|| format!("{name} leads to https://{public}")))
+}
+
+/// `moi uninstall`: the rewrites moi made go from the AdGuard Home that runs, and nothing else of it.
+///
+/// # Errors
+/// AdGuard Home could not be signed in to; nothing was changed then.
+pub fn rewrites_remove(cx: &Cx<'_>, docker: &Docker) -> Result<Vec<String>, String> {
+    let (_, client) = session(cx, docker)?;
+    let mut record = kept(cx.db);
+    let mut done = Vec::new();
+    for (name, address) in std::mem::take(&mut record.rewrites) {
+        let removed = address
+            .parse()
+            .map_err(|_| "not an address".to_string())
+            .and_then(|address| client.remove_rewrite(&name, address).map_err(|e| e.to_string()));
+        match removed {
+            Ok(_) => done.push(format!("{name} taken out of AdGuard Home")),
+            Err(why) => {
+                record.rewrites.push((name.clone(), address.clone()));
+                done.push(format!("{name}: NOT taken out of AdGuard Home ({why})"));
+            }
+        }
+    }
+    keep(cx.db, &record);
+    Ok(done)
 }
 
 /// `moi devbox down`: the editor's name in the house goes.

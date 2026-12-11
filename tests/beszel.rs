@@ -381,7 +381,12 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
 fn a_new_hub_without_an_address_for_its_user_is_left_open_and_the_flag_names_it() {
     let (server, hub) = without_hub("beszel-no-email");
     let (_, open) = run(&server, Answers { beszel: true, ..Answers::default() }, true, false);
-    assert_eq!(open, ["Beszel's hub has no user yet: `moi init beszel --beszel-email <your address>` makes one"]);
+    assert_eq!(
+        open,
+        [
+            "Beszel's hub has no user yet: `sudo moi init beszel` on this server, at a terminal, asks for your email address and makes it (a script gives it with --beszel-email)"
+        ]
+    );
     assert!(hub.state().users.is_empty());
     assert!(!server.host.exists(Path::new(agent::UNIT)));
 }
@@ -709,6 +714,24 @@ fn what_does_not_work_is_one_line_named_by_its_part_and_the_check_says_it_too() 
     assert!(kept.standing.problem().unwrap().starts_with("the hub: "), "{kept:?}");
     let (_, check) = moi(&server, &["check", "services"]);
     assert!(check.contains("beszel (Beszel's hub does not answer) "), "{check}");
+}
+
+#[test]
+fn a_server_with_a_btrfs_or_zfs_pool_is_told_what_the_agent_asks_of_it() {
+    let (server, _) = without_hub("beszel-pools");
+    let flags = Answers { beszel: true, beszel_email: Some(EMAIL.to_string()), ..Answers::default() };
+    let (out, _) = run(&server, flags.clone(), true, false);
+    assert!(!out.contains("every minute"), "a server without a pool is told nothing: {out}");
+    let mountinfo = "\
+22 1 8:2 / / rw,relatime - ext4 /dev/sda2 rw
+42 22 8:33 / /mnt/backup rw - btrfs /dev/sdc1 rw
+43 22 0:51 / /tank rw - zfs tank rw
+";
+    server.host.create_dir_all(Path::new("/proc/self"), 0o755).unwrap();
+    server.host.write(Path::new("/proc/self/mountinfo"), mountinfo.as_bytes(), 0o444).unwrap();
+    let (out, _) = run(&server, flags, true, false);
+    assert!(out.contains("Beszel's agent asks about its ZFS pools and its btrfs file systems every minute"), "{out}");
+    assert!(out.contains("whether disks that are spun down stay asleep was not proven"), "{out}");
 }
 
 #[test]

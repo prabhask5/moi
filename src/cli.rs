@@ -114,10 +114,15 @@ pub enum Command {
     /// Daemon status, last results and next scheduled jobs
     Status,
     /// What this system is, and which parts of moi work on it; offers to install what is missing
-    Doctor,
+    Doctor {
+        /// Fix what loses nothing and needs no decision at once (what a part in use lacks, moi's
+        /// service, SELinux labels on moi's files), and ask before the rest
+        #[arg(long)]
+        fix: bool,
+    },
     /// Run the daemon (used by moi.service)
     Daemon,
-    /// Remove moi's service and context copies, then ask whether its history and archive go too
+    /// Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too
     Uninstall,
     /// SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)
     #[command(subcommand)]
@@ -171,8 +176,12 @@ pub enum DevboxCommand {
     },
     /// Show the VM, gateway, release, routing and health on one screen
     Status,
-    /// Run every check and print the fix for each failure
-    Doctor,
+    /// Run every check and print the fix for each failure; `--fix` fixes what devbox can
+    Doctor {
+        /// Fix what loses nothing at once, and ask before the rest; then check again
+        #[arg(long)]
+        fix: bool,
+    },
     /// SSH to the devbox VM: the keys that may log in, a computer's setup, and how it stands (this server itself: `moi ssh`)
     #[command(subcommand)]
     Ssh(DevboxSshCommand),
@@ -347,6 +356,23 @@ pub struct DevboxUpArgs {
     /// The port the gateway's HTTP listener takes [default: 8080]
     #[arg(long, value_name = "PORT")]
     pub http_port: Option<u16>,
+    /// The cleanup in the VM after closed terminals: on or off [default: as it is]
+    #[arg(long, value_name = "on|off", value_parser = ["on", "off"])]
+    pub cleanup: Option<String>,
+    /// The server's own shell through the gateway, as `ssh host@<SSH host>` (the Rex app's way in)
+    #[arg(long, conflicts_with = "no_host_shell")]
+    pub host_shell: bool,
+    /// Turn the server's own shell through the gateway off
+    #[arg(long)]
+    pub no_host_shell: bool,
+    /// A public key that may reach the server's own shell (the Rex app's: one `ssh-ed25519 …` line);
+    /// may be given more than once, and is used once the shell is on
+    #[arg(long, value_name = "PUBLIC KEY", conflicts_with = "no_host_shell")]
+    pub host_shell_key: Vec<String>,
+    /// Your own user on this server, whom the server's own shell logs in as [default: the one it was,
+    /// else the user who ran sudo]
+    #[arg(long, value_name = "USER")]
+    pub host_user: Option<String>,
     /// Open port 22 on the router through UPnP, where the router offers it, without asking
     #[arg(long, conflicts_with = "no_router_port")]
     pub router_port: bool,
@@ -562,6 +588,10 @@ pub fn man_page() -> String {
 
 #[derive(Debug, Args)]
 pub struct InitArgs {
+    /// Groups to ask about again, also what is set: server, network, domain, r2, backup, monitors, adguard,
+    /// homepage, beszel, login, cleanup (what `moi init` asks for at a terminal, typed here)
+    #[arg(value_name = "GROUP")]
+    pub groups: Vec<String>,
     /// Print what was found and the configuration; write nothing
     #[arg(long)]
     pub dry_run: bool,
@@ -894,7 +924,7 @@ impl Command {
             Command::Devbox(DevboxCommand::Down { .. }) => ("Taking devbox down", None),
             Command::Devbox(DevboxCommand::Update { .. }) => ("Updating devbox", None),
             Command::Devbox(DevboxCommand::Status) => ("Asking the gateway and Incus how things are", None),
-            Command::Devbox(DevboxCommand::Doctor) => (
+            Command::Devbox(DevboxCommand::Doctor { .. }) => (
                 "Checking everything devbox depends on",
                 Some("Incus, the VM, the gateway, routing, the firewall and the SSH port, one by one"),
             ),
@@ -909,7 +939,7 @@ impl Command {
             | Command::Config(_)
             | Command::Secret(_)
             | Command::Status
-            | Command::Doctor
+            | Command::Doctor { .. }
             | Command::Clean
             | Command::Daemon
             | Command::Completions { .. }
@@ -1028,7 +1058,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
             crate::daemon::Daemon::new(host, loaded)?.run()
         }
         Command::Status => status(cli, host, out),
-        Command::Doctor => doctor(cli, host, out),
+        Command::Doctor { fix } => doctor(cli, *fix, host, out),
         Command::Firewall(command) => firewall(cli, command, host, out),
         Command::Init(args) => init(cli, args, host, out),
         Command::Uninstall => uninstall(cli, host, out),
@@ -1114,7 +1144,7 @@ impl Command {
             Command::Config(_)
             | Command::Secret(_)
             | Command::Daemon
-            | Command::Doctor
+            | Command::Doctor { .. }
             | Command::Init(_)
             | Command::Uninstall
             | Command::Certificate(CertificateCommand::Dns { .. })
@@ -1906,7 +1936,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 } else {
                     writeln!(
                         out,
-                        "{failed} of {} could not be sent: `moi init` (group `monitors`) sets them up again",
+                        "{failed} of {} could not be sent: `sudo moi init monitors` on this server sets them up again",
                         tested.len()
                     )
                 };
@@ -2069,6 +2099,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
             }
+            if let Some(shell) = crate::devbox::host_shell(host.as_ref(), &loaded.config) {
+                status["devbox_host_shell"] = json!(shell);
+            }
             print_json(out, &status);
         } else {
             let _ = writeln!(out, "daemon: not running (systemctl status moi)");
@@ -2080,6 +2113,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
+            }
+            if let Some(line) = host_shell_line(host.as_ref(), Some(&loaded.config)) {
+                let _ = writeln!(out, "{line}");
             }
             for job in &last {
                 let _ = writeln!(
@@ -2105,6 +2141,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         status["alerts"] = json!(told);
         if let Some(problems) = &devbox {
             status["devbox_problems"] = json!(problems);
+        }
+        if let Some(shell) = config.as_ref().and_then(|config| crate::devbox::host_shell(host.as_ref(), config)) {
+            status["devbox_host_shell"] = json!(shell);
         }
         print_json(out, &status);
         return Ok(());
@@ -2142,6 +2181,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     for problem in devbox.iter().flatten() {
         let _ = writeln!(out, "devbox: {problem}");
     }
+    if let Some(line) = host_shell_line(host.as_ref(), config.as_ref()) {
+        let _ = writeln!(out, "{line}");
+    }
     if down > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
@@ -2158,6 +2200,12 @@ fn told(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Option<
 }
 
 /// The line of `moi status` that says where alerts go, or that they go nowhere.
+/// `moi status`'s line for the server's own shell through devbox's gateway, while it is on.
+fn host_shell_line(host: &dyn Host, config: Option<&crate::config::Config>) -> Option<String> {
+    let reach = crate::devbox::host_shell(host, config?)??;
+    Some(format!("devbox: the server's own shell is on: {reach}"))
+}
+
 fn alerts_line(told: &crate::monitors::Told) -> String {
     match told.nobody() {
         Some(nobody) => format!("alerts: {nobody} (`moi init` asks how this server should tell you)"),
@@ -2188,7 +2236,7 @@ fn not_working(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<S
 
 /// `moi doctor`: what this system is, and for each part of moi whether it works here. It needs no
 /// configuration (it can be run before `moi init`), and changes nothing but what the owner says yes to.
-fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::system::parts;
     let system = crate::system::detect(host.as_ref());
     let paths = cli.paths();
@@ -2229,12 +2277,101 @@ fn doctor(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
         }
         let _ = write!(out, "{}", crate::selinux::report(host.as_ref()));
-        if parts::offer(host.as_ref(), &system, &findings, config.is_some(), out) {
+        let fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
+        if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
         }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi doctor --fix`, before the packages: what loses nothing and needs no decision. moi's service
+/// where there is a configuration and it does not run, and the label the policy has for each file
+/// SELinux refused moi (or cloudflared, or devbox's gateway) lately. Whether anything changed.
+fn fix_what_loses_nothing(
+    host: &dyn Host,
+    paths: &crate::config::Paths,
+    findings: &[crate::system::parts::Finding],
+    config: Option<&crate::config::Config>,
+    out: &mut dyn Write,
+) -> bool {
+    let secrets = paths.secrets.as_path();
+    let configured = config.is_some();
+    let mut changed = false;
+    // moi's own rules are not applied where another firewall is in charge: the setting that says
+    // otherwise only misleads, and turning it off loses nothing
+    if let Some(config) = config.filter(|c| c.firewall.manage)
+        && crate::firewall::ports::in_charge(host, Some(config)).theirs()
+    {
+        match crate::firewall::ports::manage_off(host, &paths.config) {
+            Ok(true) => {
+                let _ = writeln!(
+                    out,
+                    "
+firewall.manage = false in {}: {} is in charge here and keeps the rules.",
+                    paths.config.display(),
+                    crate::firewall::ports::in_charge(host, Some(config)).name()
+                );
+                changed = true;
+            }
+            Ok(false) => {}
+            Err(why) => {
+                let _ = writeln!(
+                    out,
+                    "
+{why}"
+                );
+            }
+        }
+    }
+    // secrets other users may read: closed to root alone
+    if let Ok(meta) = host.metadata(secrets)
+        && meta.mode & 0o077 != 0
+    {
+        match host.set_mode(secrets, meta.mode & 0o700) {
+            Ok(()) => {
+                let _ = writeln!(out, "\n{}: only root may read it now (it was {:04o}).", secrets.display(), meta.mode);
+                changed = true;
+            }
+            Err(why) => {
+                let _ = writeln!(out, "\n{}: could not be closed to other users: {why}", secrets.display());
+            }
+        }
+    }
+    let service_runs = host
+        .run(&crate::host::Cmd::new("systemctl").args(["is-active", "--quiet", "moi.service"]))
+        .is_ok_and(|done| done.success());
+    let systemd = findings.iter().any(|f| f.key == "service" && f.state == crate::system::parts::State::Works);
+    if configured && systemd && !service_runs {
+        match crate::init::install_service(host) {
+            Ok(_) => {
+                let _ = writeln!(out, "\nmoi.service was not running: it is enabled and started now.");
+                changed = true;
+            }
+            Err(why) => {
+                let _ = writeln!(out, "\nmoi.service could not be started: {why}");
+            }
+        }
+    }
+    let mut labelled: Vec<String> = Vec::new();
+    for denial in crate::selinux::denials(host) {
+        let path = Path::new(&denial.on);
+        if !path.is_absolute() || !host.exists(path) || labelled.contains(&denial.on) {
+            continue;
+        }
+        match crate::selinux::relabel(host, path) {
+            Ok(()) => {
+                let _ = writeln!(out, "\n{}: given the label SELinux's policy has for it.", denial.on);
+                changed = true;
+            }
+            Err(why) => {
+                let _ = writeln!(out, "\n{}: its label could not be put right: {why}", denial.on);
+            }
+        }
+        labelled.push(denial.on);
+    }
+    changed
 }
 
 /// The owner's own ports, opened with `moi firewall open`.
@@ -2295,7 +2432,7 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             if config.firewall.manage {
                 let _ = writeln!(
                     out,
-                    "firewall.manage is on in moi.toml, but moi's own rules are not applied next to {}: set it to false",
+                    "firewall.manage is on in moi.toml, but moi's own rules are not applied next to {}: on this server, sudo moi doctor --fix sets it to false",
                     standing.in_charge.name()
                 );
             }
@@ -2402,7 +2539,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         let server = crate::host::short_hostname(host.as_ref());
         let _ = writeln!(out, "{}", parts::overview(&server, &system, &findings));
         // the same installation `moi doctor` offers; a dry run and `--yes` ask nothing
-        if !args.dry_run && !args.yes && parts::offer(host.as_ref(), &system, &findings, config.is_some(), out) {
+        if !args.dry_run && !args.yes && parts::offer(host.as_ref(), &system, &findings, config.is_some(), false, out) {
             let _ = writeln!(out);
         }
     }
@@ -2483,7 +2620,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         open: Vec::new(),
     };
     // a later run: what is set, what is missing, and the groups the owner wants to change
-    let mut chosen: Vec<String> = Vec::new();
+    let askable = groups::askable();
+    if let Some(unknown) = args.groups.iter().find(|g| !askable.contains(&g.as_str())) {
+        return Err(Error::Usage(format!("`{unknown}` is not a group of moi init: {}", askable.join(", "))));
+    }
+    let mut chosen: Vec<String> = args.groups.clone();
     if !first && !cli.json {
         session.say(&format!("{} is there. What it holds:", paths.config.display()));
         let standings = groups::standings(&session);
@@ -2504,7 +2645,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                 session.say(line);
             }
         }
-        if !args.yes && host.at_terminal() {
+        if chosen.is_empty() && !args.yes && host.at_terminal() {
             let prompt =
                 format!("Change a group as well? Its name ({}), or Enter to go on: ", groups::askable().join(", "));
             if let groups::Reply::Said(answer) = session.ask(&prompt) {
@@ -2672,8 +2813,16 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
     let loaded = crate::config::load(host.as_ref(), &cli.paths()).ok();
     let config = loaded.as_ref().map(|l| &l.config);
     let state = StateDir::new(config.map_or_else(|| PathBuf::from("/var/lib/moi"), |c| PathBuf::from(&c.state.dir)));
+    // the service goes first: the daemon makes nothing again while what moi made outside goes
     let mut done = crate::init::uninstall(host.as_ref(), config);
-    // systemd-resolved as it was before moi made room for AdGuard Home
+    let outside = if cli.json {
+        crate::uninstall::Outside::default()
+    } else {
+        crate::uninstall::outside(&host, loaded.as_ref(), &state)
+    };
+    done.extend(outside.removed);
+    // systemd-resolved as it was before moi made room for AdGuard Home: after the questions, so that
+    // its listener comes back once moi's AdGuard Home has let port 53 go
     if host.exists(state.root())
         && let Ok(db) = state.open_db(host.as_ref())
     {
@@ -2681,6 +2830,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
     }
     let config_dir = cli.paths().config.parent().map(|p| p.display().to_string()).unwrap_or_default();
     let mut kept = vec![format!("{config_dir} (your configuration and secrets)")];
+    kept.extend(outside.kept);
     if host.exists(state.root()) {
         // history, archive and bindings cannot be brought back: the one who answers must mean this
         // server, and without a terminal nobody answers
@@ -2710,10 +2860,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
         for line in &kept {
             let _ = writeln!(out, "kept: {line}");
         }
-        let _ = writeln!(
-            out,
-            "Monitors in Uptime Kuma, firewall rules in the kernel and backups in their repository are untouched."
-        );
+        let _ = writeln!(out, "Nothing moi did not make was touched.");
     }
     Ok(())
 }
@@ -2903,6 +3050,18 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
     // a machine being rebuilt has no configuration yet; one that has, has the repository in it
     let loaded = crate::config::load(host.as_ref(), &cli.paths()).ok();
     let offsite = loaded.as_ref().map(|l| &l.config.backup.offsite).filter(|o| o.enabled);
+    // a new machine at a terminal: the repository is asked for, as the password and the keys are
+    let asked = if repository.is_none() && offsite.is_none() && host.at_terminal() {
+        let prompt = "The restic repository's address: on your recovery card, the line \"restic repository URL\" (for R2 it starts with s3:https://).\nRepository: ";
+        host.ask(prompt, std::time::Duration::from_secs(600))
+            .ok()
+            .flatten()
+            .map(|url| url.trim().to_string())
+            .filter(|url| !url.is_empty())
+    } else {
+        None
+    };
+    let repository = repository.or(asked.as_deref());
     let restic = match (repository, offsite) {
         (None, Some(offsite)) => Restic::new(&host, offsite)?,
         (Some(url), configured) => {
@@ -2935,7 +3094,10 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
             if url.starts_with("s3:") && !elsewhere && keys.iter().any(|name| host.env(name).is_none()) {
                 for (name, what) in keys.into_iter().zip(["Access key ID", "Secret access key"]) {
                     let question = format!(
-                        "For Cloudflare R2 they are on your recovery card, or made anew at Cloudflare dashboard → R2 Object Storage → Manage API tokens → Create API token (Object Read & Write, the backup bucket only).\n{what} of the repository (not shown as you type; Enter to skip): "
+                        "For Cloudflare R2 they are on your recovery card, or made anew:\n{}{what} of the repository (not shown as you type; Enter to skip): ",
+                        crate::cloudflare::r2::key_steps(
+                            "the backup bucket (the last part of the repository's address)"
+                        )
                     );
                     let Some(value) = crate::secret::ask(host.as_ref(), &question) else { break };
                     env.push((name.to_string(), value));
@@ -2945,7 +3107,7 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
         }
         (None, None) => {
             return Err(Error::Usage(
-                "which repository? `moi pull --repository <URL>` (the URL is on your recovery card)".to_string(),
+                "which repository? Run `sudo moi pull` at a terminal on this machine: it asks for the address on your recovery card, its password and its keys".to_string(),
             ));
         }
     };
@@ -2972,9 +3134,23 @@ fn pull_with(
             history::display_time(&pulled.time),
             pulled.dir
         );
-        let _ = writeln!(out, "next: moi restore --bundle {} --dry-run", pulled.dir);
+        let _ = writeln!(out, "next, on this machine: sudo moi restore --dry-run (it takes this bundle, the newest)");
     }
     Ok(())
+}
+
+/// The newest directory `moi pull` restored a bundle into: `<state root>/restore/<time>`, whose names sort by time.
+fn newest_bundle(host: &dyn Host, cli: &Cli) -> Option<PathBuf> {
+    let root = crate::config::load(host, &cli.paths())
+        .map_or_else(|_| PathBuf::from("/var/lib/moi"), |l| PathBuf::from(&l.config.state.dir))
+        .join("restore");
+    let mut found = host.read_dir(&root).ok()?;
+    found.sort();
+    found
+        .into_iter()
+        .rev()
+        .map(|name| root.join(name))
+        .find(|dir| host.metadata(dir).is_ok_and(|meta| meta.kind == crate::host::FileKind::Dir))
 }
 
 fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -2990,11 +3166,16 @@ fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Wri
         }
         return Ok(());
     }
-    let Some(bundle) = &args.bundle else {
+    // without --bundle: the newest one `moi pull` brought, said, so that nobody copies a directory's name
+    let newest = if args.bundle.is_none() { newest_bundle(host.as_ref(), cli) } else { None };
+    let Some(bundle) = args.bundle.as_ref().or(newest.as_ref()) else {
         return Err(Error::Usage(
-            "which bundle? `moi pull` downloads the latest one and prints its directory; then `moi restore --bundle DIR --dry-run`".to_string(),
+            "no state bundle on this machine yet: on this machine, sudo moi pull brings the newest one (it asks for what your recovery card holds), then sudo moi restore --dry-run".to_string(),
         ));
     };
+    if newest.is_some() && !cli.json {
+        let _ = writeln!(out, "the newest bundle on this machine: {}", bundle.display());
+    }
     let options = Options {
         dry_run: args.dry_run,
         only: args.only.clone(),
@@ -3229,9 +3410,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     }
     // nothing set up yet: only `up` makes sense, and says what it would do
     if !matches!(command, DevboxCommand::Up(_)) && !host.exists(Path::new(devbox::CONFIG)) {
+        let domain = loaded.config.cloudflare.domain.as_deref().unwrap_or("example.com");
         return Err(Error::Usage(format!(
-            "devbox is not set up on this server (no {}).\n`moi devbox up --domain <your domain> --dry-run` shows what setting it up would do: an Incus VM that sleeps when idle, VS Code in the browser and `ssh devbox` — see https://github.com/prabhask5/devbox",
-            devbox::CONFIG
+            "devbox is not set up on this server (no {}).\nOn this server, sudo moi devbox up --domain {domain} --dry-run shows what setting it up would do{}: an Incus VM that sleeps when idle, VS Code in the browser and `ssh devbox` — see https://github.com/prabhask5/devbox",
+            devbox::CONFIG,
+            if loaded.config.cloudflare.domain.is_some() {
+                ""
+            } else {
+                " (with your own domain in place of example.com)"
+            }
         )));
     }
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -3296,6 +3483,15 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 },
                 ssh_port: args.ssh_port,
                 http_port: args.http_port,
+                // neither flag: as it is, so that an `up` for something else keeps what was chosen
+                cleanup: args.cleanup.as_deref().map(|on| on == "on"),
+                host_shell: match (args.host_shell, args.no_host_shell) {
+                    (true, _) => Some(true),
+                    (_, true) => Some(false),
+                    _ => None,
+                },
+                host_shell_keys: args.host_shell_key.clone(),
+                host_user: args.host_user.clone(),
                 ..UpOptions::default()
             };
             let flags = devbox_core::commands::UpFlags {
@@ -3339,7 +3535,8 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             devbox::run(host.as_ref(), |front| commands::update(front, &options, (*yes, json), out))?
         }
         DevboxCommand::Status => devbox::run(host.as_ref(), |front| commands::status(front, json, out))?,
-        DevboxCommand::Doctor => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
+        DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
+        DevboxCommand::Doctor { fix: true } => devbox::run(host.as_ref(), |front| commands::doctor_fix(front, out))?,
         DevboxCommand::Ssh(DevboxSshCommand::Status) => {
             devbox::run(host.as_ref(), |front| commands::ssh_status(front, json, out))?
         }

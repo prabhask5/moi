@@ -255,7 +255,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
                 one,
                 false,
                 format!(
-                    "it shares the network of {} with {other}, and both say port {port} is theirs: `moi route edit {name} --port <port>` says which is its own",
+                    "it shares the network of {} with {other}, and both say port {port} is theirs: if it is its own, on this server: sudo moi route edit {name} --port {port} (else the port its own settings give its page)",
                     name_of(home)
                 ),
             ));

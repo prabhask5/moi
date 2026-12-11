@@ -466,7 +466,7 @@ fn the_firewall_is_never_applied_on_yes_alone() {
     // `--yes` is on; nobody types the confirmation
     let host = over_ssh("restore-firewall-unasked");
     let (_, out) = run(&host, &only(&["firewall"]));
-    assert!(out.contains("not applied: `moi firewall apply` when you are ready"), "{out}");
+    assert!(out.contains("not applied: on this server, sudo moi firewall apply when you are ready"), "{out}");
     assert!(firewall_commands(&host).is_empty(), "{:?}", firewall_commands(&host));
     assert_eq!(host.asked().len(), 1);
 }
@@ -671,4 +671,149 @@ fn another_release_of_the_same_distribution_is_another_system_and_the_same_one_i
         out.contains("apt-get install -y -q bash chrony docker-compose-v2 docker.io incus restic smartmontools"),
         "{out}"
     );
+}
+
+#[test]
+fn the_screen_at_login_comes_back_set_up_for_this_machine() {
+    let host = new_machine("restore-login");
+    let files = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files");
+    let put = |path: &Path, text: &str, mode: u32| {
+        host.create_dir_all(path.parent().unwrap(), 0o755).unwrap();
+        host.write(path, text.as_bytes(), mode).unwrap();
+    };
+    // the old server showed it, and wrote down a file of its own system that this one does not have
+    put(
+        &files.join("etc/profile.d/moi.sh"),
+        "# Written by `moi init`, removed by `moi uninstall`: moi's screen at login.\n# off /etc/update-motd.d/10-help-text 755\n",
+        0o644,
+    );
+    put(Path::new("/usr/local/bin/moi"), "#!moi\n", 0o755);
+    put(Path::new("/etc/update-motd.d/00-header"), "#!/bin/sh\n", 0o755);
+    for command in ["systemctl daemon-reload", "systemctl enable --now moi.service"] {
+        host.add_command(command, 0, "");
+    }
+    let (_, out) = run(&host, &only(&["config", "moi"]));
+    assert!(out.contains("moi's screen shows at login, as on the old server"), "{out}");
+    let script = host.read_to_string(Path::new("/etc/profile.d/moi.sh")).unwrap();
+    assert!(script.contains("# off /etc/update-motd.d/00-header 755\n"), "{script}");
+    assert!(!script.contains("10-help-text"), "the old server's record is not this machine's: {script}");
+    assert_eq!(host.metadata(Path::new("/etc/update-motd.d/00-header")).unwrap().mode, 0o644);
+
+    // a server that did not show it: nothing at login changes
+    let host = new_machine("restore-no-login");
+    host.add_command("systemctl daemon-reload", 0, "");
+    host.add_command("systemctl enable --now moi.service", 0, "");
+    let (_, out) = run(&host, &only(&["config", "moi"]));
+    assert!(!out.contains("at login"), "{out}");
+    assert!(!host.exists(Path::new("/etc/profile.d/moi.sh")));
+}
+
+/// Without `--bundle`, restore takes the newest bundle `moi pull` brought, and says which; with none
+/// it says the one command that brings one.
+#[test]
+fn without_a_bundle_named_restore_takes_the_newest_one_pulled() {
+    let host = new_machine("restore-newest-bundle");
+    let dynamic: Arc<dyn Host> = host.clone();
+    let error = cli::execute(&cli::parse(&["restore", "--dry-run"]).unwrap(), dynamic.clone(), &mut Vec::new())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("sudo moi pull brings the newest one"), "{error}");
+    for time in ["20261201T080000Z", "20261202T080000Z"] {
+        host.create_dir_all(&Path::new("/var/lib/moi/restore").join(time), 0o700).unwrap();
+    }
+    let mut out = Vec::new();
+    let _ = cli::execute(&cli::parse(&["restore", "--dry-run", "--only", "preflight"]).unwrap(), dynamic, &mut out);
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.starts_with("the newest bundle on this machine: /var/lib/moi/restore/20261202T080000Z\n"), "{out}");
+}
+
+/// Where firewalld is in charge on the new machine, the ports the old server's rules let in are
+/// opened in it after a typed yes (never on `--yes` alone), and moi.toml says moi manages no rules.
+#[test]
+fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
+    let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cases/firewalld");
+    let added = |host: &FixtureHost| {
+        host.commands_run().into_iter().filter(|c| c.starts_with("firewall-cmd") && c.contains("--add-port")).count()
+    };
+    // nobody types yes: nothing opened, each command written out
+    let host = same_machine("restore-firewall-theirs-unasked", Some(&case));
+    let (_, out) = run(&host, &only(&["firewall"]));
+    assert!(out.contains("not opened. To open one later, on this server: sudo moi firewall open 22/tcp"), "{out}");
+    assert_eq!(added(&host), 0);
+
+    let host = same_machine("restore-firewall-theirs", Some(&case));
+    for change in ["--permanent --zone=public --add-", "--zone=public --add-"] {
+        host.add_command(&format!("firewall-cmd {change}..."), 0, "success\n");
+    }
+    // not let in yet, for good or at once
+    host.add_command("firewall-cmd --permanent --zone=public --query-port=22/tcp", 1, "");
+    host.add_command("firewall-cmd --zone=public --query-port=22/tcp", 1, "");
+    host.answer("yes");
+    let (_, out) = run(&host, &only(&["firewall"]));
+    assert_eq!(
+        host.asked(),
+        [
+            "  The old server let these ports in: 22/tcp. firewalld is in charge here. Open them in it now? Type  yes  to open them: "
+        ]
+    );
+    assert!(added(&host) == 2, "for good and at once: {:?}", host.commands_run());
+    assert!(out.contains("✓ firewalld: "), "{out}");
+    assert!(out.contains("firewall.manage = false in /etc/moi/moi.toml"), "{out}");
+    let toml = host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(toml.contains("manage = false") && !toml.contains("manage = true"), "{toml}");
+}
+
+/// A live SQLite database goes off-site as its consistent copy, staged with the original's owner and
+/// mode under `/var/lib/moi/staging/sqlite/<its path>`. The restore puts each copy in its original's
+/// place, where stale write-ahead files would spoil it: the apps' and moi's own `moi.db`, whose state
+/// directory the backup takes without its being among the configured paths.
+#[test]
+fn sqlite_databases_come_back_to_their_place_from_their_consistent_copies() {
+    let host = new_machine("restore-sqlite");
+    host.add_command(
+        "restic snapshots --tag nightly --json",
+        0,
+        r#"[{"time":"2026-11-25T03:31:00Z","id":"2222bbbb","short_id":"2222"}]"#,
+    );
+    host.add_command("restic restore 2222bbbb --target /", 0, "");
+    host.add_command("mkdir -p /mnt/storage/media", 0, "");
+    host.add_command("mkdir -p /var/lib/incus", 0, "");
+    let staged = "/var/lib/moi/staging/sqlite";
+    let restored = host.clone();
+    host.on_command(
+        "restic restore 2222bbbb --target /",
+        Arc::new(move || {
+            let h: &dyn Host = restored.as_ref();
+            h.create_dir_all(Path::new(&format!("{staged}/opt/services/kuma/data")), 0o700).unwrap();
+            h.write(
+                Path::new(&format!("{staged}/opt/services/kuma/data/kuma.db")),
+                b"SQLite format 3\0monitors",
+                0o640,
+            )
+            .unwrap();
+            h.create_dir_all(Path::new(&format!("{staged}/var/lib/moi")), 0o700).unwrap();
+            h.write(Path::new(&format!("{staged}/var/lib/moi/moi.db")), b"SQLite format 3\0house", 0o600).unwrap();
+        }),
+    );
+    // moi's daemon runs already: `moi doctor --fix` on the recovery card starts it
+    host.add_command("systemctl is-active --quiet moi.service", 0, "");
+    host.add_command("systemctl stop moi.service", 0, "");
+    let h: &dyn Host = host.as_ref();
+    h.create_dir_all(Path::new("/opt/services/kuma/data"), 0o755).unwrap();
+    h.write(Path::new("/opt/services/kuma/data/kuma.db-wal"), b"stale", 0o644).unwrap();
+    let (warnings, out) = run(&host, &only(&["data"]));
+    assert_eq!(warnings, 0, "{out}");
+    assert!(
+        out.contains("✓ 2 SQLite databases put in place from the consistent copies the backup took\n      /opt/services/kuma/data/kuma.db\n      /var/lib/moi/moi.db\n"),
+        "{out}"
+    );
+    assert_eq!(h.read(Path::new("/opt/services/kuma/data/kuma.db")).unwrap(), b"SQLite format 3\0monitors");
+    assert_eq!(h.metadata(Path::new("/opt/services/kuma/data/kuma.db")).unwrap().mode, 0o640);
+    assert!(!h.exists(Path::new("/opt/services/kuma/data/kuma.db-wal")), "a stale write-ahead file stays");
+    // moi's own record of what it made, outside the configured paths, comes back too; the staging goes
+    assert_eq!(h.read(Path::new("/var/lib/moi/moi.db")).unwrap(), b"SQLite format 3\0house");
+    // … after the daemon that had the file open was stopped
+    let ran = host.commands_run();
+    assert!(ran.iter().any(|c| c == "systemctl stop moi.service"), "{ran:?}");
+    assert!(!h.exists(Path::new(staged)));
 }

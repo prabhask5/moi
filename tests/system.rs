@@ -371,7 +371,12 @@ fn doctor_needs_no_configuration_and_says_the_same_for_scripts() {
             ("disk-health", "works"),
             ("backup", "works"),
             ("docker", "off"),
+            ("names", "off"),
+            ("adguard", "off"),
+            ("homepage", "off"),
+            ("beszel", "off"),
             ("firewall", "off"),
+            ("tunnel", "off"),
             ("devbox", "not here"),
             ("restore", "works"),
         ]
@@ -393,10 +398,11 @@ fn a_part_in_use_that_does_not_work_is_said_by_doctor_status_and_audit_in_the_sa
     assert_eq!(code, 1, "a part in use does not work: {out}");
     assert!(out.contains(&format!("\n  missing   Disk health              {sentence}\n")), "{out}");
     // the exact commands are shown; nobody is at a terminal, so it only tells
-    let told = "\nTo install what is missing, run `moi doctor` at a terminal, or these yourself:\n  apt-get update -q\n  apt-get install -y -q smartmontools\n";
+    let told = "\nTo install what is missing, run this on this server: sudo moi doctor --fix\n(it runs, as root:)\n  apt-get update -q\n  apt-get install -y -q smartmontools\n";
     assert!(out.ends_with(told), "{out}");
     assert!(!host.commands_run().iter().any(|c| c.starts_with("apt-get")) && host.asked().is_empty());
-    let line = format!("Disk health does not work here: {sentence} (`moi doctor` says what to do)");
+    let line =
+        format!("Disk health does not work here: {sentence} (`sudo moi doctor --fix` on this server installs it)");
     let (_, status) = moi(&host, &["status"]);
     assert!(status.contains(&format!("\n{line}\n")), "{status}");
     let (code, audit) = moi(&host, &["audit"]);
@@ -409,7 +415,7 @@ fn a_part_in_use_that_does_not_work_is_said_by_doctor_status_and_audit_in_the_sa
     let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
     let loaded = cestmoi::config::load(host.as_ref(), &paths).unwrap();
     let facts = cestmoi::screen::gather(&dyn_host, &loaded.config, &state, &db, &loaded.masker);
-    let problem = facts.problems.iter().find(|p| p.command == "moi doctor").expect("a problem on the screen");
+    let problem = facts.problems.iter().find(|p| p.command == "moi doctor --fix").expect("a problem on the screen");
     assert_eq!(problem.what, format!("Disk health: {sentence}"));
     // as the screen draws it
     cestmoi::screen::write(&dyn_host, &loaded.config, &state, &loaded.masker, false).unwrap();
@@ -420,6 +426,27 @@ fn a_part_in_use_that_does_not_work_is_said_by_doctor_status_and_audit_in_the_sa
     let whole = atlas("system-part-there", &[]);
     assert_eq!(moi(&whole, &["doctor"]).0, 0);
     assert!(!moi(&whole, &["status"]).1.contains("does not work here"));
+}
+
+#[test]
+fn doctor_fix_installs_what_a_part_in_use_lacks_without_a_question() {
+    let host = atlas("system-doctor-fix", &["/usr/sbin/smartctl"]);
+    host.add_command("apt-get update -q", 0, "");
+    host.add_command("apt-get install -y -q smartmontools", 0, "");
+    // nobody at a terminal: what loses nothing and is decided by using the part is done all the same
+    let (_, out) = moi(&host, &["doctor", "--fix"]);
+    assert!(
+        out.contains("\nmoi runs, for the parts in use:\n  apt-get update -q\n  apt-get install -y -q smartmontools\n"),
+        "{out}"
+    );
+    assert!(host.asked().is_empty(), "{:?}", host.asked());
+    let installs: Vec<String> = host.commands_run().into_iter().filter(|c| c.starts_with("apt-get")).collect();
+    assert_eq!(installs, ["apt-get update -q", "apt-get install -y -q smartmontools"]);
+    // without --fix it only says what would help, and where
+    let host = atlas("system-doctor-no-fix", &["/usr/sbin/smartctl"]);
+    let (_, out) = moi(&host, &["doctor"]);
+    assert!(out.contains("run this on this server: sudo moi doctor --fix"), "{out}");
+    assert!(!host.commands_run().iter().any(|c| c.starts_with("apt-get")));
 }
 
 #[test]

@@ -38,6 +38,35 @@ fn serve(fixture: &FixtureHost, authority: &str, status: u16, headers: &'static 
     fixture.set_http_at(authority, handler);
 }
 
+/// The end-to-end tests' stand-in for a pinned program (cloudflared has no edge to reach from CI):
+/// named by `MOI_PINNED_<NAME>`, downloaded and checked as the real one is, and put in its place.
+#[test]
+fn a_stand_in_for_a_pinned_program_is_checked_as_the_real_one_is() {
+    let fixture = Arc::new(common::minimal().with_overlay(&common::scratch("pinned-stand-in")).unwrap());
+    let host: Arc<dyn Host> = fixture.clone();
+    assert_eq!(TOOL.stand_in_variable(), "MOI_PINNED_TOOL");
+    // any CPU: the stand-in is what the test made for this machine
+    fixture.add_command("uname -m", 0, "riscv64\n");
+    serve(&fixture, "stand-in.example.com:443", 200, "", b"FAKE stand-in\n");
+    // a checksum that is not the file's: refused, nothing kept
+    let wrong = "0".repeat(64);
+    fixture.set_env("MOI_PINNED_TOOL", &format!("https://stand-in.example.com/tool {wrong}"));
+    let refused = TOOL.install(&host).unwrap_err();
+    assert!(refused.contains("is not the one moi knows"), "{refused}");
+    assert!(!host.exists(&TOOL.path()));
+    // a value that is not `<url> <sha256>`
+    fixture.set_env("MOI_PINNED_TOOL", "https://stand-in.example.com/tool");
+    assert_eq!(TOOL.install(&host).unwrap_err(), "MOI_PINNED_TOOL must be `<url> <sha256>`");
+    // the right one: in the real program's place, runnable
+    fixture.set_env(
+        "MOI_PINNED_TOOL",
+        "https://stand-in.example.com/tool a294f5f589f3d829acccc24444b337238cad472a46b66e0d4908a9a43e396951",
+    );
+    TOOL.install(&host).unwrap();
+    assert_eq!(host.read(&TOOL.path()).unwrap(), b"FAKE stand-in\n");
+    assert!(TOOL.installed(host.as_ref()));
+}
+
 #[test]
 fn a_pinned_program_is_kept_only_when_its_checksum_is_the_one_moi_knows() {
     let fixture = Arc::new(common::minimal().with_overlay(&common::scratch("pinned-program")).unwrap());

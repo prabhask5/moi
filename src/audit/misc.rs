@@ -110,7 +110,7 @@ pub(super) fn ssh_access(view: &View<'_>) -> Option<Section> {
     let keys = access["authorized_keys"].as_array().map_or(0, Vec::len);
     if keys == 0 {
         s.review(format!(
-            "no key may log in as {} yet: `moi ssh authorize` on the server, with the key a computer's setup prints",
+            "no key may log in as {} yet: on this server, sudo moi ssh connect prints the lines for your computer; run them there, and the line they end with here",
             access["user"].as_str().unwrap_or("the ssh user")
         ));
     }
@@ -243,4 +243,66 @@ pub(super) fn monitoring(view: &View<'_>, config: &Config, told: Option<&crate::
         }
     }
     s.or_nothing("nothing found")
+}
+
+/// What moi made on this server (ARCHITECTURE.md § The whole (Verify and audit)): for each
+/// piece that is here, whether a rebuild has it back, and what a reboot or the router loses. Nothing
+/// made is no section.
+pub(super) fn pieces(
+    host: &dyn crate::host::Host,
+    config: &Config,
+    identity: &crate::backup::Identity,
+    db: Option<&crate::state::db::Db>,
+) -> Option<Section> {
+    use crate::backup::Coverage;
+    let mut s = Section::new("pieces", "What moi made");
+    let apps: [(&str, &str, bool); 4] = [
+        ("Uptime Kuma", crate::monitors::install::DIR, crate::monitors::install::installed(host)),
+        ("AdGuard Home", crate::house::DIR, crate::init::adguard::installed(host)),
+        ("Homepage", crate::homepage::first::DIR, crate::homepage::install::installed(host)),
+        ("Beszel's hub", crate::beszel::install::DIR, crate::beszel::install::installed(host)),
+    ];
+    for (name, dir, _) in apps.iter().filter(|(_, _, ours)| *ours) {
+        match identity.coverage(dir) {
+            Coverage::Covered(why) => {
+                s.ok(format!("{name}: `{dir}` is in the backup ({why}); a rebuild starts it again"))
+            }
+            Coverage::Fungible(why) => {
+                s.review(format!("{name}: `{dir}` is declared fungible ({why}): a rebuild starts it empty"))
+            }
+            _ => s.gap(format!(
+                "{name}: `{dir}` is not in the backup, and a rebuild starts it empty — add it to `backup.paths`"
+            )),
+        }
+    }
+    let Some(db) = db else { return (!s.blocks.is_empty()).then_some(s) };
+    let pieces = crate::cloudflare::pieces::Pieces::load(db);
+    let book = crate::routes::Book::load(db);
+    if pieces.tunnel.is_some() || book.names.iter().any(|e| e.public) {
+        s.info("Cloudflare (the tunnel, Access, the records): recorded in moi's database, which is in the state bundle; after a rebuild the daemon finds each by its id and makes none a second time");
+    }
+    if !book.names.is_empty() {
+        s.info(format!("{} names in the proxy: the proxy's own configuration is backed up with it; the daemon puts moi's back within 5 minutes", book.names.len()));
+    }
+    if !crate::certificate::kept(db).names.is_empty() {
+        s.info("the certificate for the names at home: not restored; the daemon asks Let's Encrypt for a new one after a rebuild");
+    }
+    if !crate::house::kept(db).rewrites.is_empty() {
+        s.info("AdGuard Home's rewrites: the daemon gives them this machine's address within 5 minutes");
+    }
+    if crate::devbox::router::kept(db).made.is_some() {
+        s.info("the router's port for devbox (UPnP): lost when the router restarts or the lease runs out; the daemon maps it again within 10 minutes");
+    }
+    if !crate::homepage::cards::written(db).is_empty() {
+        s.info("Homepage's cards: written again by the daemon from moi's names");
+    }
+    if config.beszel.enabled {
+        s.info(
+            "Beszel's agent and relay: host services made again by `moi restore` (phase `metrics`) with the hub's key",
+        );
+    }
+    if crate::screen::login::installed(host) {
+        s.info("the screen at login: set up again by `moi restore` for that machine's own text");
+    }
+    (!s.blocks.is_empty()).then_some(s)
 }

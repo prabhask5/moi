@@ -610,7 +610,8 @@ pub fn run(
     if let Some(path) = &done.archive {
         let _ = writeln!(
             out,
-            "What was removed is in {} (its README says what and how): `tar -xzf {} -C / <path>` puts a file back.",
+            "What was removed is in {} (its README says what and how). On this server, sudo tar -tzf {} lists it; sudo tar -xzf {} -C / puts it all back, and one of the listed files after `-C /` puts that one back alone.",
+            path.display(),
             path.display(),
             path.display()
         );

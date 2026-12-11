@@ -58,6 +58,11 @@ impl Drop for Process {
 /// Beszel's agent in a container, with every `Environment=` of moi's unit but where it listens: a
 /// socket in the folder the hub shares (`listen` as the container sees it), or a port.
 fn start_agent(name: &'static str, unit: &str, folder: Option<&str>, listen: &str) -> Container {
+    start_agent_of(&var("MOI_IT_BESZEL_AGENT"), name, unit, folder, listen)
+}
+
+/// The same, of another release.
+fn start_agent_of(image: &str, name: &'static str, unit: &str, folder: Option<&str>, listen: &str) -> Container {
     let _ = Command::new("docker").args(["rm", "-fv", name]).output();
     let mut args: Vec<String> = ["run", "-d", "--name", name].map(String::from).to_vec();
     if let Some(folder) = folder {
@@ -80,7 +85,7 @@ fn start_agent(name: &'static str, unit: &str, folder: Option<&str>, listen: &st
     for needed in ["LISTEN", "KEY", "SMART_DEVICES", "DISK_USAGE_CACHE"] {
         assert!(seen.iter().any(|name| name == needed), "{needed} in {unit}");
     }
-    args.push(var("MOI_IT_BESZEL_AGENT"));
+    args.push(image.to_string());
     docker(&args.iter().map(String::as_str).collect::<Vec<_>>());
     Container(name)
 }
@@ -314,4 +319,29 @@ fn an_agent_newer_than_the_hub_is_read_by_it() {
     wait_status(&session, SERVER_SOCKET, "paused", Duration::from_secs(10));
     session.set_status(seen["id"].as_str().unwrap(), "pending").unwrap();
     wait_status(&session, SERVER_SOCKET, "up", Duration::from_secs(120));
+}
+
+/// moi moves its own hub on with moi, and an agent follows at its own pace: the devbox's at its next
+/// `moi devbox up`. The hub of this release keeps reading an agent of the release before the last.
+#[test]
+#[ignore = "needs the hubs of scripts/it-services.sh (MOI_IT=1)"]
+fn a_hub_newer_than_the_agent_reads_it() {
+    let (url, dir) = (var("MOI_IT_BESZEL_NEWER_URL"), var("MOI_IT_BESZEL_DIR"));
+    let server = server::named("shared").open("beszel-it-newer");
+    server.fixture.set_http(real_network(&url));
+    let (host, base) = (Arc::clone(&server.host), url.clone());
+    assert_eq!(hub::first_run(&host, &base), Ok(true));
+    hub::create_user(&host, &base, EMAIL, PASSWORD).unwrap();
+    let (session, info) = Hub::open(&host, &base, EMAIL, PASSWORD).unwrap();
+    assert_eq!(info.version, install::VERSION, "this hub is moi's release");
+    let unit = agent::unit(Path::new("/agent"), Path::new("/beszel_socket/moi/moi-server.sock"), &info.key, &[], &[]);
+    let older = var("MOI_IT_BESZEL_AGENT_OLDER");
+    let _agent =
+        start_agent_of(&older, "moi-it-beszel-agent-behind", &unit, Some(&format!("{dir}/newer")), SERVER_SOCKET);
+    session.add("myserver", SERVER_SOCKET).unwrap();
+    wait_status(&session, SERVER_SOCKET, "up", Duration::from_secs(120));
+    // the hub read what the older agent sent
+    let seen = record(&host, &base, SERVER_SOCKET);
+    let version = older.rsplit(':').next().unwrap();
+    assert_eq!(seen["info"]["v"], version, "{seen}");
 }

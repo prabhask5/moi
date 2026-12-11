@@ -52,7 +52,7 @@ complete -c moi -n "__fish_moi_needs_command" -f -a "secret" -d 'Set, list and u
 complete -c moi -n "__fish_moi_needs_command" -f -a "status" -d 'Daemon status, last results and next scheduled jobs'
 complete -c moi -n "__fish_moi_needs_command" -f -a "doctor" -d 'What this system is, and which parts of moi work on it; offers to install what is missing'
 complete -c moi -n "__fish_moi_needs_command" -f -a "daemon" -d 'Run the daemon (used by moi.service)'
-complete -c moi -n "__fish_moi_needs_command" -f -a "uninstall" -d 'Remove moi\'s service and context copies, then ask whether its history and archive go too'
+complete -c moi -n "__fish_moi_needs_command" -f -a "uninstall" -d 'Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too'
 complete -c moi -n "__fish_moi_needs_command" -f -a "ssh" -d 'SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "cloudflare" -d 'What moi has at Cloudflare: the tunnel, its rules, records, applications and policies'
 complete -c moi -n "__fish_moi_needs_command" -f -a "route" -d 'Names for the apps: one on the LAN for every container with a page, public ones by `route add`'
@@ -408,6 +408,7 @@ complete -c moi -n "__fish_moi_using_subcommand status" -s h -l help -d 'Print h
 complete -c moi -n "__fish_moi_using_subcommand status" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand doctor" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand doctor" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand doctor" -l fix -d 'Fix what loses nothing and needs no decision at once (what a part in use lacks, moi\'s service, SELinux labels on moi\'s files), and ask before the rest'
 complete -c moi -n "__fish_moi_using_subcommand doctor" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand doctor" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand doctor" -s h -l help -d 'Print help'
@@ -641,7 +642,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subc
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "password" -d 'Rotate the password that wakes the VM'
@@ -672,11 +673,17 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l metrics-key -d 'Install the metrics agent (Beszel\'s) in the VM for a hub: the hub\'s public key, one `ssh-ed25519 …` line' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-port -d 'The port the gateway\'s SSH server listens on [default: 2222]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l http-port -d 'The port the gateway\'s HTTP listener takes [default: 8080]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l cleanup -d 'The cleanup in the VM after closed terminals: on or off [default: as it is]' -r -f -a "on\t''
+off\t''"
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l host-shell-key -d 'A public key that may reach the server\'s own shell (the Rex app\'s: one `ssh-ed25519 …` line); may be given more than once, and is used once the shell is on' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l host-user -d 'Your own user on this server, whom the server\'s own shell logs in as [default: the one it was, else the user who ran sudo]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l keep-asleep -d 'Leave a sleeping VM asleep when all it lacks is this host\'s new release; the gateway brings that in when it next wakes (what `devbox update` runs)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-install -d 'Stop when devbox is not installed on this host, instead of installing a release'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-metrics -d 'Remove the metrics agent from the VM'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l host-shell -d 'The server\'s own shell through the gateway, as `ssh host@<SSH host>` (the Rex app\'s way in)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-host-shell -d 'Turn the server\'s own shell through the gateway off'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l router-port -d 'Open port 22 on the router through UPnP, where the router offers it, without asking'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-router-port -d 'Never open the router\'s port: forwarding it stays with you'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dry-run -d 'Show what would change and change nothing'
@@ -710,6 +717,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l fix -d 'Fix what loses nothing at once, and ask before the rest; then check again'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s h -l help -d 'Print help'
@@ -745,7 +753,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "password" -d 'Rotate the password that wakes the VM'
@@ -790,7 +798,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "status" -d 'Daemon status, last results and next scheduled jobs'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "doctor" -d 'What this system is, and which parts of moi work on it; offers to install what is missing'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "daemon" -d 'Run the daemon (used by moi.service)'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "uninstall" -d 'Remove moi\'s service and context copies, then ask whether its history and archive go too'
+complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "uninstall" -d 'Remove moi, then ask about each thing it made outside itself, and whether its history and archive go too'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "ssh" -d 'SSH to this server itself from anywhere, through a tunnel (keys for the devbox VM: `moi devbox ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "cloudflare" -d 'What moi has at Cloudflare: the tunnel, its rules, records, applications and policies'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "route" -d 'Names for the apps: one on the LAN for every container with a page, public ones by `route add`'
@@ -836,7 +844,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "password" -d 'Rotate the password that wakes the VM'

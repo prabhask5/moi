@@ -451,7 +451,7 @@ pub(super) fn dirs(run: &mut Run<'_>) {
 }
 
 /// `/etc` paths other phases put back (or that must never be copied between machines).
-const ELSEWHERE: [&str; 33] = [
+const ELSEWHERE: [&str; 34] = [
     "/etc/os-release",
     "/etc/localtime",
     "/etc/timezone",
@@ -482,6 +482,8 @@ const ELSEWHERE: [&str; 33] = [
     "/etc/anacrontab",
     "/etc/systemd/system",
     "/etc/moi",
+    // the login screen: the moi phase sets it up for this machine and records what it turns off here
+    "/etc/profile.d/moi.sh",
     "/etc/docker",
     "/etc/resolv.conf",
     "/etc/mtab",

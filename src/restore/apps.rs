@@ -111,8 +111,8 @@ pub(super) fn data(run: &mut Run<'_>) {
         let mut env = Vec::new();
         for (name, what) in keys.into_iter().zip(["Access Key ID", "Secret Access Key"]) {
             let question = format!(
-                "The bucket {bucket} needs its keys, and the bundle does not have them. They are on your recovery card, or made anew: {} → Account Details → API Tokens → Manage → Create API token (Object Read & Write, only {bucket}).\n{what} (not shown as you type): ",
-                crate::cloudflare::r2::OVERVIEW
+                "The bucket {bucket} needs its keys, and the bundle does not have them. They are on your recovery card, or made anew:\n{}{what} (not shown as you type): ",
+                crate::cloudflare::r2::key_steps(bucket)
             );
             match crate::secret::ask(run.host.as_ref(), &question) {
                 Some(value) => env.push((name.to_string(), value)),
@@ -174,6 +174,7 @@ pub(super) fn data(run: &mut Run<'_>) {
         match restic.restore(&snapshot, "/", None) {
             Ok(out) if out.status == 0 => {
                 run.ok("data restored");
+                databases_back(run, &config.state.dir);
                 relabel(run, &config.backup.paths);
             }
             Ok(out) => {
@@ -185,7 +186,8 @@ pub(super) fn data(run: &mut Run<'_>) {
                     said.lines().last().unwrap_or_default().trim(),
                     first.join("\n  ")
                 ));
-                // what did come back still needs the labels of this machine
+                // what did come back still needs its databases and the labels of this machine
+                databases_back(run, &config.state.dir);
                 relabel(run, &config.backup.paths);
             }
             Err(e) => run.warn(&format!("cannot run restic: {e}")),
@@ -197,6 +199,88 @@ pub(super) fn data(run: &mut Run<'_>) {
             run.act(&["mkdir", "-p", path]);
         }
     }
+}
+
+/// A live SQLite database is not uploaded as it lies but as its consistent copy, which the backup
+/// stages under `<state>/staging/sqlite/<its path>` with the owner and mode of the original
+/// (`backup::archive`). The repository brings the copies back there; each goes to its own path, in
+/// place of whatever lies there with its write-ahead files, before any application starts: the
+/// apps' and moi's own `moi.db`, whose state directory the backup takes without its being among the
+/// configured paths. A copy is only ever of a file the old server's backup took.
+fn databases_back(run: &mut Run<'_>, state: &str) {
+    let staged = Path::new(state).join("staging/sqlite");
+    let mut found = Vec::new();
+    collect_files(run.host.as_ref(), &staged, &mut found);
+    let mut back = Vec::new();
+    for copy in &found {
+        let Ok(relative) = copy.strip_prefix(&staged) else { continue };
+        let target = Path::new("/").join(relative);
+        if target.starts_with(&staged) {
+            continue;
+        }
+        // a daemon that runs already (`moi doctor --fix` starts one) would go on writing to the file
+        // it has open over the old server's record; the moi phase starts it again
+        if target == Path::new(state).join("moi.db")
+            && run
+                .host
+                .run(
+                    &Cmd::new("systemctl")
+                        .args(["is-active", "--quiet", "moi.service"])
+                        .timeout(Duration::from_secs(20)),
+                )
+                .is_ok_and(|out| out.status == 0)
+        {
+            run.act(&["systemctl", "stop", "moi.service"]);
+        }
+        match database_back(run.host.as_ref(), copy, &target) {
+            Ok(()) => back.push(target.display().to_string()),
+            Err(e) => run.warn(&format!(
+                "{}: its consistent copy from the backup could not be put in place ({e}); it is still in {}",
+                target.display(),
+                copy.display()
+            )),
+        }
+    }
+    if !back.is_empty() {
+        run.ok(&format!(
+            "{} SQLite database{} put in place from the consistent copies the backup took",
+            back.len(),
+            if back.len() == 1 { "" } else { "s" }
+        ));
+        for path in &back {
+            run.say(&format!("      {path}"));
+        }
+        let _ = crate::init::remove_tree(run.host.as_ref(), &staged);
+    }
+}
+
+fn collect_files(host: &dyn crate::host::Host, dir: &Path, found: &mut Vec<PathBuf>) {
+    for name in host.read_dir(dir).unwrap_or_default() {
+        let path = dir.join(name);
+        match host.symlink_metadata(&path).map(|m| m.kind) {
+            Ok(crate::host::FileKind::Dir) => collect_files(host, &path, found),
+            Ok(crate::host::FileKind::File) => found.push(path),
+            _ => {}
+        }
+    }
+}
+
+fn database_back(host: &dyn crate::host::Host, copy: &Path, target: &Path) -> std::io::Result<()> {
+    let meta = host.metadata(copy)?;
+    if let Some(parent) = target.parent() {
+        host.create_dir_all(parent, 0o755)?;
+    }
+    // what lies there now, with its write-ahead files, belongs to no backup
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let _ = host.remove_file(Path::new(&format!("{}{suffix}", target.display())));
+    }
+    let mut from = host.open(copy)?;
+    let mut to = host.create(target, meta.mode)?;
+    std::io::copy(&mut from, &mut to)?;
+    drop(to);
+    host.set_mode(target, meta.mode)?;
+    host.set_owner(target, meta.uid, meta.gid)?;
+    host.remove_file(copy)
 }
 
 /// SELinux: restic puts a file's label back as the old server had it, which is right between two
@@ -836,6 +920,13 @@ pub(super) fn devbox(run: &mut Run<'_>) {
                 None => run
                     .warn("devbox was set up but its health could not be asked: `moi devbox status` after the restore"),
             }
+            // the server's own shell, when the old server had it on: devbox.toml came back with it, the keys
+            // that may use it (/etc/devbox/host_authorized_keys) and the gateway's key with the backup
+            if let Some(reach) = crate::devbox::host_shell(run.host.as_ref(), &loaded.config).flatten() {
+                run.ok(&format!(
+                    "the server's own shell through the gateway is on again, as on the old server: {reach}, with the same keys"
+                ));
+            }
         }
         Err(why) => run.warn(&format!("devbox was not rebuilt: {why}")),
     }
@@ -850,18 +941,54 @@ pub(super) fn ssh(run: &mut Run<'_>) {
         run.info("the bundle holds no moi.toml: `moi ssh up` by hand once moi is configured");
         return;
     };
-    let Some(settings) = crate::ssh::settings_of(run.host.as_ref(), &old.config) else {
+    let settings = crate::ssh::settings_of(run.host.as_ref(), &old.config);
+    let state = StateDir::new(old.config.state.dir.clone());
+    // without [ssh] only a moi.db that came back with the data says whether there is a tunnel; none is made
+    if settings.is_none() && !run.host.exists(&state.root().join("moi.db")) {
         run.info("the old server had no [ssh]");
         return;
-    };
-    let state = StateDir::new(old.config.state.dir.clone());
+    }
     let opened = state.ensure(run.host.as_ref()).and_then(|()| state.open_db(run.host.as_ref()));
     let db = match opened {
         Ok(db) => db,
-        Err(e) => {
+        Err(e) if settings.is_some() => {
             run.warn(&format!("SSH from anywhere: {e}"));
             return;
         }
+        Err(_) => {
+            run.info("the old server had no [ssh]");
+            return;
+        }
+    };
+    if settings.is_none() && pieces::Pieces::load(&db).tunnel.is_none() {
+        run.info("the old server had no [ssh]");
+        return;
+    }
+    let Some(settings) = settings else {
+        // moi's tunnel for the public names alone: its connector comes back as the daemon's daily
+        // look would bring it, but now, so that the names lead here from the start
+        let name = pieces::tunnel_name(&old.config.server.name);
+        if run.dry() {
+            run.say(&format!(
+                "    [dry-run] the tunnel {name}'s connector here, with its secret and cloudflared {}",
+                crate::cloudflare::tunnel::PROGRAM.version
+            ));
+            return;
+        }
+        let report = crate::cloudflare::keep(run.host, &old, &db, true);
+        for line in &report.fixed {
+            run.info(line);
+        }
+        for problem in &report.problems {
+            run.warn(&format!("Cloudflare: {problem}: `moi cloudflare status` once it is solved"));
+        }
+        if report.problems.is_empty() {
+            run.ok(&format!(
+                "the tunnel {name} and its connector {} as on the old server",
+                crate::cloudflare::tunnel::SERVICE
+            ));
+        }
+        return;
     };
     let cx = crate::ssh::Cx { host: run.host, loaded: &old, state: &state, db: &db };
     // a rebuild can run while the old server is still on: both would serve the tunnel, and
@@ -1012,9 +1139,121 @@ pub(super) fn moi(run: &mut Run<'_>) {
             Err(e) => run.warn(&format!("the service was not installed: {e}")),
         }
     }
+    login(run);
+}
+
+/// The screen at login, where the old server showed it: set up for this machine, which turns off this
+/// system's own text and writes down what it turned off, so that `moi uninstall` puts back this
+/// machine's (the old server's record named the old system's files).
+fn login(run: &mut Run<'_>) {
+    if !run.host.exists(&run.files.join("etc/profile.d/moi.sh")) {
+        return;
+    }
+    if run.dry() {
+        run.say("    [dry-run] show moi's screen at login, as the old server did, in place of this system's own text");
+        return;
+    }
+    let done = crate::init::binary(run.host.as_ref())
+        .and_then(|binary| crate::screen::login::install(run.host.as_ref(), binary));
+    match done {
+        Ok(()) => run.ok("moi's screen shows at login, as on the old server"),
+        Err(e) => run.warn(&format!("moi's screen at login was not set up: {e} (`moi init` asks again)")),
+    }
+}
+
+/// What only the owner can do, at the router, for this machine (ARCHITECTURE.md § The whole
+/// (Restore)): said again at every rebuild, because the router still knows the old server's address.
+fn router_steps(run: &mut Run<'_>, db: &crate::state::db::Db) {
+    let Some(address) = crate::lan::look(run.host.as_ref()).map(|lan| lan.address) else { return };
+    match crate::house::kept(db).devices.as_deref() {
+        Some("router") => run.say(&format!(
+            "  {}: there, the DNS server it hands out must now be {address}, this machine, and no second one (devices take it when they next join the network).",
+            crate::lan::capital(&crate::lan::router_page(run.host.as_ref()))
+        )),
+        Some("dhcp") => run.say(&format!(
+            "  AdGuard Home hands out the addresses in the house again, with its settings from the old server: check on its page (http://{address}) that its gateway and range fit this network; the router's own DHCP stays off."
+        )),
+        _ => {}
+    }
+    let router = crate::devbox::router::kept(db);
+    if router.made.is_some() {
+        run.info("the router's port for devbox is mapped again over UPnP by the daemon, to this machine");
+    } else if router.agreed == Some(false) {
+        run.say(&format!(
+            "  {}: there, the forwarding of TCP port {} for devbox must now lead to {address}, this machine, at the same port as before.",
+            crate::lan::capital(&crate::lan::router_page(run.host.as_ref())),
+            crate::devbox::router::EXTERNAL
+        ));
+    }
 }
 
 /// The restored configuration of this machine, once the moi phase has put it in place.
+/// The ports the old server's own rules let in, opened in the firewall in charge here once the owner
+/// says so (never by `--yes`: no port is opened that nobody asked for), as `moi firewall open` would;
+/// without an answer each one's command, written out.
+fn open_in_charge(
+    run: &mut Run<'_>,
+    loaded: &crate::config::Loaded,
+    charge: crate::firewall::ports::Charge,
+    let_in: &[String],
+) {
+    use crate::firewall::ports::Port;
+    if let_in.is_empty() {
+        return;
+    }
+    let commands = || let_in.iter().map(|port| format!("sudo moi firewall open {port}")).collect::<Vec<_>>().join("; ");
+    if run.dry() {
+        run.say(&format!(
+            "    [dry-run] asks whether to open in {} the ports the old server let in: {}",
+            charge.name(),
+            let_in.join(", ")
+        ));
+        return;
+    }
+    let answer = run.prompt(&format!(
+        "The old server let these ports in: {}. {} is in charge here. Open them in it now? Type  yes  to open them:",
+        let_in.join(", "),
+        charge.name()
+    ));
+    if answer != "yes" {
+        run.warn(&format!("not opened. To open one later, on this server: {}", commands()));
+        return;
+    }
+    let state = StateDir::new(loaded.config.state.dir.clone());
+    let door = match crate::firewall::ports::ports(run.host, &loaded.config, &state, true) {
+        Ok(door) => door,
+        Err(e) => {
+            run.warn(&format!("{e}: nothing was opened"));
+            return;
+        }
+    };
+    for text in let_in {
+        let (port, from) = text.split_once(" --from ").map_or((text.as_str(), None), |(p, f)| (p, Some(f.to_string())));
+        let Some(mut wanted) = Port::parse(port) else { continue };
+        wanted.from = from;
+        match door.allow("owner", &wanted) {
+            Ok(change) => run.ok(&format!("{}: {}", door.name(), change.summary)),
+            Err(e) => run.warn(&format!("{text} was not opened ({e}): on this server, sudo moi firewall open {text}")),
+        }
+    }
+    crate::firewall::ports::record(run.host, &loaded.config, &state);
+}
+
+/// `manage = false` in `[firewall]` of the restored moi.toml: another firewall is in charge here,
+/// and moi's own rules are not applied next to it. moi's own setting, so moi writes it.
+fn manage_off(run: &mut Run<'_>) {
+    let path = Path::new("/etc/moi/moi.toml");
+    if run.dry() {
+        run.say("    [dry-run] sets firewall.manage = false in /etc/moi/moi.toml");
+        return;
+    }
+    match crate::firewall::ports::manage_off(run.host.as_ref(), path) {
+        Ok(true) => run.ok("firewall.manage = false in /etc/moi/moi.toml: the firewall in charge keeps the rules"),
+        Ok(false) => {}
+        Err(e) => run.warn(&e),
+    }
+}
+
 fn restored_config(run: &Run<'_>) -> Option<crate::config::Loaded> {
     // a dry run has put nothing in place: it reads what would be
     if run.dry() {
@@ -1094,13 +1333,8 @@ pub(super) fn firewall(run: &mut Run<'_>) {
                 }
             }
             let_in.dedup();
-            if !let_in.is_empty() {
-                run.warn(&format!(
-                    "the old server's rules let these ports in, and {} decides here: open the ones this server still needs with `moi firewall open <port>` ({}). Then set firewall.manage = false in moi.toml",
-                    charge.name(),
-                    let_in.join(", ")
-                ));
-            }
+            open_in_charge(run, &loaded, charge, &let_in);
+            manage_off(run);
         }
         return;
     }
@@ -1115,7 +1349,7 @@ pub(super) fn firewall(run: &mut Run<'_>) {
     }
     // never taken by --yes: a wrong rule on a machine reached over the network locks its owner out
     if run.prompt("Type  yes  to apply the firewall now (the rules in place are saved first; over SSH they come back unless you confirm):") != "yes" {
-        run.info("not applied: `moi firewall apply` when you are ready");
+        run.info("not applied: on this server, sudo moi firewall apply when you are ready");
         return;
     }
     let state = StateDir::new(loaded.config.state.dir.clone());
@@ -1203,6 +1437,7 @@ pub(super) fn verify(run: &mut Run<'_>) {
         run.info("held to on this other system: containers, the ports Docker and sshd listened on, your own units, timers and cron jobs; the old system's own services are not owed here");
     }
     let _ = expect.save(run.host.as_ref(), &state);
+    router_steps(run, &db);
     match super::verify::verify(run.host, &config, &state, &db) {
         Ok(items) => {
             for line in super::verify::render(&items).lines() {

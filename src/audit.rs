@@ -368,6 +368,7 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
         .chain(misc::system(host.as_ref(), config))
         .chain(misc::devbox(&view, &identity, kept_dns.as_ref()))
         .chain(misc::ssh_access(&view))
+        .chain(misc::pieces(host.as_ref(), config, &identity, db.as_ref()))
         .chain(leftovers(host, config, state))
         .collect(),
     }

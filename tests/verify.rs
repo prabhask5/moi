@@ -156,7 +156,7 @@ fn a_server_in_order_passes_every_check() {
         assert!(out.lines().any(|l| l == line), "missing {line:?} in:\n{out}");
     }
     assert!(
-        out.ends_with("    → systemctl status moi; systemctl start moi\n1 of 23 checks FAILED\n")
+        out.ends_with("    → on this server: sudo systemctl start moi, then moi verify again\n1 of 23 checks FAILED\n")
             || out.contains("1 of "),
         "{out}"
     );
@@ -239,17 +239,23 @@ fn each_thing_that_is_missing_is_named_with_what_to_do() {
     let (code, out) = s.moi(&["verify"]);
     assert_eq!(code, 1);
     for (line, hint) in [
-        ("✗ containers running: jellyfin", "docker ps -a; docker logs <name>; its stack: docker compose up -d"),
+        (
+            "✗ containers running: jellyfin",
+            "on this server: sudo docker logs jellyfin says why it stopped; sudo docker start jellyfin starts it again",
+        ),
         (
             "✗ listening ports: tcp 80",
-            "what served it is not up: ss -tulpn, then the container or unit behind the port",
+            "nothing listens there: on this server, sudo ss -tulpn shows what listens; the container or unit that served it is down",
         ),
         (
             "✗ listening ports: udp 53",
-            "what served it is not up: ss -tulpn, then the container or unit behind the port",
+            "nothing listens there: on this server, sudo ss -tulpn shows what listens; the container or unit that served it is down",
         ),
-        ("✗ services running: cron.service", "systemctl status <unit>; journalctl -u <unit> -b"),
-        ("✗ failed units: certbot.service", "systemctl status <unit>; journalctl -u <unit> -b"),
+        (
+            "✗ services running: cron.service",
+            "on this server: sudo systemctl status cron.service says why; sudo journalctl -u cron.service -b shows its log",
+        ),
+        ("✗ failed units: certbot.service", "on this server: sudo systemctl status certbot.service"),
     ] {
         let at = out.lines().position(|l| l == line).unwrap_or_else(|| panic!("missing {line:?} in:\n{out}"));
         assert_eq!(out.lines().nth(at + 1).unwrap(), format!("    → {hint}"));
@@ -304,7 +310,7 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
     );
     // in the journal, in the login message, on the monitor
     let logged: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
-    assert!(logged.iter().any(|m| m == "verify: ✗ containers running: jellyfin → docker ps -a; docker logs <name>; its stack: docker compose up -d"), "{logged:?}");
+    assert!(logged.iter().any(|m| m == "verify: ✗ containers running: jellyfin → on this server: sudo docker logs jellyfin says why it stopped; sudo docker start jellyfin starts it again"), "{logged:?}");
     let motd = s.host.read_to_string(Path::new("/run/motd.d/50-moi")).unwrap();
     assert!(motd.starts_with("moi: verify FAILED: ") && motd.contains("  ✗ containers running: jellyfin\n"), "{motd}");
     assert!(
@@ -411,4 +417,46 @@ fn on_another_system_the_machine_is_held_to_what_came_back_and_not_to_the_old_sy
     assert!(!here.units.iter().any(|unit| unit == "chrony.service"), "{:?}", here.units);
     assert!(here.units.iter().any(|unit| unit == "traefik-homelab.service"), "{:?}", here.units);
     assert!(here.timers.len() < all.timers.len(), "{:?}", here.timers);
+}
+
+#[test]
+fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
+    let s = Server::healthy("verify-pieces");
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✓ moi's own pieces: not looked at yet since this boot"), "{out}");
+    let service = |name: &str, state, says: &str| cestmoi::screen::Service {
+        name: name.into(),
+        state,
+        says: says.into(),
+        at: None,
+    };
+    let facts = cestmoi::screen::Facts {
+        pid: Some(4242),
+        services: vec![
+            service("dns", cestmoi::screen::State::Good, "AdGuard Home answers"),
+            service("tunnel", cestmoi::screen::State::Bad, "the connector is not connected"),
+        ],
+        problems: vec![
+            cestmoi::screen::Problem {
+                what: "Cloudflare: record CNAME notes.example.com: gone".into(),
+                since: None,
+                command: "moi cloudflare status".into(),
+            },
+            cestmoi::screen::Problem {
+                what: "services: notes (exited)".into(),
+                since: None,
+                command: "moi check services".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    s.host.create_dir_all(Path::new("/run/moi"), 0o755).unwrap();
+    let text = serde_json::to_string(&facts).unwrap();
+    s.host.write(Path::new(cestmoi::screen::FACTS), text.as_bytes(), 0o644).unwrap();
+    let (code, out) = s.moi(&["verify"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("✗ tunnel: the connector is not connected\n"), "{out}");
+    assert!(!out.contains("dns: AdGuard Home answers"), "a piece that works is counted, not listed: {out}");
+    assert!(out.contains("✗ Cloudflare: record CNAME notes.example.com: gone\n"), "{out}");
+    assert!(!out.contains("services: notes (exited)"), "a check's problem is its own line: {out}");
 }

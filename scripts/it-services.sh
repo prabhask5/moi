@@ -14,8 +14,10 @@
 # fake Cloudflare API fills, and lego in the release moi pins, checked against the same checksum; a
 # small UPnP gateway (tests/it/igd.py). And two of Beszel's hubs, each sharing a folder with
 # this machine: the release moi installs (BESZEL_VERSION, which tests/beszel.rs holds equal to
-# `beszel::install::VERSION`) and an older one, for an agent that is newer than its hub (the agents are
-# started by their tests, with the key the hub then has). Prints the MOI_IT_* variables the tests
+# `beszel::install::VERSION`) and an older one, for an agent that is newer than its hub, and a third of
+# the pinned release for an agent of the older one: moi moves its hub on, and the agents of the devbox
+# follow only at their next `moi devbox up` (the agents are started by their tests, with the key the
+# hub then has). Prints the MOI_IT_* variables the tests
 # read, and the knobs that point moi's certificate at Pebble.
 #
 #   scripts/it-services.sh up      start them and wait until each answers
@@ -78,15 +80,19 @@ proxies() {
 # anybody may write to: the agent's container is root, the relay runs as whoever runs the tests.
 beszel() {
   rm -rf "$beszel_dir" 2>/dev/null || true
-  mkdir -p "$beszel_dir/pinned/moi" "$beszel_dir/older/moi"
-  chmod 777 "$beszel_dir/pinned/moi" "$beszel_dir/older/moi"
+  mkdir -p "$beszel_dir/pinned/moi" "$beszel_dir/older/moi" "$beszel_dir/newer/moi"
+  chmod 777 "$beszel_dir/pinned/moi" "$beszel_dir/older/moi" "$beszel_dir/newer/moi"
   docker run -d --name moi-it-beszel -p 127.0.0.1:8190:8090 -v "$beszel_dir/pinned:/beszel_socket" \
     "henrygd/beszel:$BESZEL_VERSION" >/dev/null
   docker run -d --name moi-it-beszel-older -p 127.0.0.1:8191:8090 -v "$beszel_dir/older:/beszel_socket" \
     "henrygd/beszel:$beszel_older" >/dev/null
+  docker run -d --name moi-it-beszel-newer -p 127.0.0.1:8192:8090 -v "$beszel_dir/newer:/beszel_socket" \
+    "henrygd/beszel:$BESZEL_VERSION" >/dev/null
   docker pull -q "henrygd/beszel-agent:$BESZEL_VERSION" >/dev/null
+  docker pull -q "henrygd/beszel-agent:$beszel_older" >/dev/null
   wait_for "Beszel's hub $BESZEL_VERSION" curl -fsS -o /dev/null http://127.0.0.1:8190/api/health
   wait_for "Beszel's hub $beszel_older" curl -fsS -o /dev/null http://127.0.0.1:8191/api/health
+  wait_for "Beszel's third hub" curl -fsS -o /dev/null http://127.0.0.1:8192/api/health
 }
 
 # What the house needs (ARCHITECTURE.md § The house): a DHCP server that answers, Let's Encrypt's test
@@ -249,6 +255,8 @@ VARS
   echo "export MOI_IT_BESZEL_OLDER_URL=http://127.0.0.1:8191"
   echo "export MOI_IT_BESZEL_DIR=$beszel_dir"
   echo "export MOI_IT_BESZEL_AGENT=henrygd/beszel-agent:$BESZEL_VERSION"
+  echo "export MOI_IT_BESZEL_NEWER_URL=http://127.0.0.1:8192"
+  echo "export MOI_IT_BESZEL_AGENT_OLDER=henrygd/beszel-agent:$beszel_older"
   # moi's own runs on the host's network, where port 53 of every address is often the system
   # resolver's: its DNS server gets the address of Docker's bridge, which nothing else listens on
   echo "export MOI_IT_ADGUARD_DIR=$adguard_dir"
@@ -275,7 +283,7 @@ down() {
     rm -rf "$adguard_dir"
   fi
   docker rm -fv moi-it-web moi-it-traefik moi-it-traefik-https moi-it-npm >/dev/null 2>&1 || true
-  docker rm -fv moi-it-beszel moi-it-beszel-older moi-it-beszel-agent moi-it-beszel-agent-older moi-it-beszel-vm >/dev/null 2>&1 || true
+  docker rm -fv moi-it-beszel moi-it-beszel-older moi-it-beszel-newer moi-it-beszel-agent moi-it-beszel-agent-older moi-it-beszel-agent-behind moi-it-beszel-vm >/dev/null 2>&1 || true
   # the sockets in it are root's, in directories anybody may write to
   rm -rf "$beszel_dir" 2>/dev/null || true
     docker rm -fv moi-it-dhcp moi-it-challtestsrv moi-it-pebble moi-it-igd >/dev/null 2>&1 || true

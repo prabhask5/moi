@@ -527,9 +527,7 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
         out.contains("kept: /etc/moi (your configuration and secrets)\nkept: /var/lib/moi (history and archive)\n"),
         "{out}"
     );
-    assert!(out.ends_with(
-        "Monitors in Uptime Kuma, firewall rules in the kernel and backups in their repository are untouched.\n"
-    ));
+    assert!(out.ends_with("Nothing moi did not make was touched.\n"), "{out}");
     assert_eq!(s.systemctl(), ["systemctl disable --now moi.service", "systemctl daemon-reload"]);
     assert!(!s.host.exists(Path::new(init::UNIT_PATH)) && !s.host.exists(Path::new("/home/alex/SERVER_CONTEXT.md")));
     assert!(
@@ -1096,4 +1094,17 @@ fn a_firewall_that_already_runs_is_left_in_charge_and_no_rules_files_are_written
     let (code, out) = s.moi_out(&["init", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("rules4.txt would be written"), "{out}");
+}
+
+/// A group named on the command line is asked again, as if typed at the prompt; the commands moi
+/// gives out (`moi init beszel`, `moi init domain`, …) are what the owner types.
+#[test]
+fn a_group_named_on_the_command_line_is_asked_and_an_unknown_one_is_refused() {
+    let s = fresh("init-named-group");
+    assert_eq!(s.moi(&["init", "--yes"]).0, 0);
+    let (code, out) = s.moi(&["init", "--yes", "beszel", "domain"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = s.moi(&["init", "dns"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("`dns` is not a group of moi init: server, network, domain"), "{out}");
 }

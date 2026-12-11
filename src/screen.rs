@@ -407,13 +407,17 @@ fn services(
         let missing = run.message.contains("firewall (missing");
         add("firewall", good(!missing), if missing { "rules missing" } else { "in place" }.to_string(), None);
     }
-    if let Some(running) = crate::devbox::running(host.as_ref(), config) {
+    if let Some(running) = crate::devbox::awake(host, config, db) {
         // what its gateway says is wrong counts awake and asleep: each problem is among the problems
         let how = match running {
             Some(true) => "awake",
             Some(false) => "asleep",
             None => "unknown",
         };
+        // the server's own shell through the gateway, from devbox's file: nothing is asked for it
+        let shell = crate::devbox::host_shell(host.as_ref(), config).flatten().is_some();
+        let how = if shell { format!("{how}, host shell on") } else { how.to_string() };
+        let how = how.as_str();
         match running {
             _ if wrong > 0 => {
                 add("devbox", State::Bad, format!("{how}, {}", draw::count(wrong, "problem", "problems")), None)
@@ -594,7 +598,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
         out.push(Problem {
             what: format!("Homepage: moi cannot write its cards: {why}"),
             since: (cards.since > 0).then_some(cards.since),
-            command: "moi init".to_string(),
+            command: "moi init homepage".to_string(),
         });
     }
     // a name of moi's that does not work, as the daemon's last look at the names found
@@ -614,7 +618,7 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     // the house: its DNS server, the certificate for the names answered at home, devbox's port
     let house = crate::house::kept(db);
     if let Some(dns) = house.dns.as_ref().filter(|dns| house.in_use && !dns.ok) {
-        out.push(Problem { what: dns.said.clone(), since: Some(dns.since), command: "moi status".to_string() });
+        out.push(Problem { what: dns.said.clone(), since: Some(dns.since), command: "moi init adguard".to_string() });
     }
     let certificate = crate::certificate::kept(db);
     if let Some(days) = certificate.days_left(now).filter(|days| *days <= crate::certificate::PROBLEM_DAYS) {
@@ -636,17 +640,18 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     if let Some((why, since)) = crate::devbox::router::kept(db).problem {
         out.push(Problem { what: why, since: Some(since), command: "moi devbox up".to_string() });
     }
-    // the other jobs say why in the journal and in `moi status`
-    for (name, what) in [
-        ("drill", "the backup could not be restored in the drill"),
-        ("daily", "the daily snapshot failed"),
-        ("snapshot", "the last snapshot failed"),
-        ("boot", "the tasks after the boot failed"),
-        ("devbox:dns", "devbox's DNS record could not be kept current"),
+    // the other jobs: the command that runs the job again, which says why it fails; the boot's
+    // tasks are said in `moi status`
+    for (name, what, command) in [
+        ("drill", "the backup could not be restored in the drill", "moi backup --drill"),
+        ("daily", "the daily snapshot failed", "moi snapshot"),
+        ("snapshot", "the last snapshot failed", "moi snapshot"),
+        ("boot", "the tasks after the boot failed", "moi status"),
+        ("devbox:dns", "devbox's DNS record could not be kept current", "moi devbox up"),
     ] {
         let on = name != "drill" || (config.backup.enabled && config.backup.drill.is_some());
         if let Some((at, _)) = job(db, name).filter(|(_, status)| on && status == "failed") {
-            out.push(Problem { what: what.to_string(), since: Some(at), command: "moi status".to_string() });
+            out.push(Problem { what: what.to_string(), since: Some(at), command: command.to_string() });
         }
     }
     out
@@ -663,17 +668,20 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         .iter()
         .any(|path| host.exists(Path::new(path)))
     {
-        add("a restart".to_string(), "");
+        add("a restart, with".to_string(), "sudo reboot");
     }
     // what the system counted by itself (Ubuntu, Debian with update-notifier), or what its package
     // manager told the daily job from the lists it had; moi refreshes no lists
-    let updates = crate::system::detect(host)
+    let system = crate::system::detect(host);
+    let updates = system
         .manager()
         .and_then(|manager| manager.updates_counted(host))
         .or_else(|| db.setting(crate::system::packages::UPDATES)?.parse().ok())
         .unwrap_or(0);
     if updates > 0 {
-        add(draw::count(updates, "update", "updates"), "");
+        let upgrade = system.family.map(crate::system::Family::upgrade).unwrap_or_default();
+        let what = draw::count(updates, "update", "updates");
+        add(if upgrade.is_empty() { what } else { format!("{what}, with") }, upgrade);
     }
     let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
     if gaps > 0 {
@@ -686,7 +694,7 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     {
         add(
             format!("{} off the shared network, see", draw::count(network.off.len(), "web page", "web pages")),
-            "moi init",
+            "moi init network",
         );
     }
     // a certificate that should have been renewed by now, or was never made: the daemon tries again
@@ -708,7 +716,7 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         add(format!("{} to free with", crate::audit::human(left.bytes)), "moi clean");
     }
     if crate::monitors::who_is_told(config, db).nobody().is_some() {
-        add(format!("{}: say who with", crate::monitors::NOBODY), "moi init");
+        add(format!("{}: say who with", crate::monitors::NOBODY), "moi init monitors");
     }
     // the monitors moi may not decide about, as the last look at them found
     if config.monitors.kuma.enabled {
@@ -750,7 +758,7 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
     let often = enabled.iter().map(|c| c.interval(config).as_secs()).min().unwrap_or(3600);
     let limits = &config.checks.resources;
     // asked once, with a time limit: the line among the services and the problems say the same
-    let devbox = crate::devbox::problems(host, config).unwrap_or_default();
+    let devbox = crate::devbox::problems_kept(host, config, db).unwrap_or_default();
     let mut facts = Facts {
         at: now,
         stale_at: now + i64::try_from(often * 3).unwrap_or(i64::MAX / 2).max(900),
@@ -781,7 +789,8 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
                     all.push(Problem {
                         what: format!("{}: {why}", part.title),
                         since: None,
-                        command: "moi doctor".into(),
+                        // what moi can install, `--fix` installs; what cannot be here, doctor says why
+                        command: if part.install.is_empty() { "moi doctor" } else { "moi doctor --fix" }.into(),
                     });
                 }
             }

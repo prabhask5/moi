@@ -7,10 +7,16 @@ rocky: Rocky Linux 10.3 (Red Quartz), x86_64. Tested with moi.
   missing   Disk health              smartctl is not installed (package smartmontools)
   missing   Off-site backup          restic is not installed (package restic, after epel-release)
   off       Docker
+  off       Names of the apps
+  off       AdGuard Home
+  off       Homepage
+  off       Beszel
   off       Firewall
+  off       Cloudflare Tunnel
   not here  devbox                   this CPU has no virtualization (or it is off in the BIOS)
   works     Rebuild on new hardware
 
-To install what is missing, run `moi doctor` at a terminal, or these yourself:
+To install what is missing, run this on this server: sudo moi doctor --fix
+(it runs, as root:)
   dnf install -y -q epel-release
   dnf install -y -q smartmontools restic

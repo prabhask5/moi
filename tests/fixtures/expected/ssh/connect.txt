@@ -20,11 +20,17 @@ Match all
 EOF
 sed '/^# >>> moi ssh atlas$/,/^# <<< moi ssh atlas$/d' ~/.ssh/config; } > ~/.ssh/config.moi-new
 cat ~/.ssh/config.moi-new > ~/.ssh/config && rm ~/.ssh/config.moi-new
+pub=; for k in id_ed25519 id_ecdsa id_rsa; do [ -f ~/.ssh/$k.pub ] && { pub=~/.ssh/$k.pub; break; }; done
+[ -n "$pub" ] || { ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519 && pub=~/.ssh/id_ed25519.pub; } || pub=
 echo 'Done. Connect with: ssh atlas'
+if [ -n "$pub" ]; then
+echo 'If this computer is not let in yet, run this on the server, then ssh atlas here:'
+echo "  sudo moi ssh authorize '$(cat "$pub")'"
+fi
 )
 
 Run this on each computer (macOS or Linux) that should reach the server with `ssh atlas`.
 It needs Cloudflare's `cloudflared` there, which carries SSH through the tunnel (`cloudflared access ssh`),
 and writes one block at the top of ~/.ssh/config and the server's host key to ~/.ssh/known_hosts_atlas, so the first
-connection already checks it. Undo: delete that block and ~/.ssh/known_hosts_atlas.
-If the computer's key is not allowed yet: on the server, run `sudo moi ssh authorize '<the line of ~/.ssh/id_ed25519.pub>'`.
+connection already checks it; a computer without an SSH key gets one (~/.ssh/id_ed25519). Undo: delete
+that block and ~/.ssh/known_hosts_atlas. Its last line is the command that lets this computer in, to run on the server.

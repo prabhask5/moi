@@ -28,6 +28,14 @@ pub const S3_SUFFIX: &str = ".r2.cloudflarestorage.com";
 pub const PRICING: &str = "https://developers.cloudflare.com/r2/pricing/";
 /// The page of the dashboard where R2 is switched on, and from where its S3 keys are made.
 pub const OVERVIEW: &str = "https://dash.cloudflare.com/?to=/:account/r2/overview";
+
+/// How the owner makes S3 keys for `buckets` at Cloudflare, step by step, in one wording wherever
+/// moi asks for them: the page, the button, every setting, and what Cloudflare then shows.
+pub fn key_steps(buckets: &str) -> String {
+    format!(
+        "Open {OVERVIEW} in a browser and sign in to Cloudflare. There: Account Details → API Tokens → Manage → Create API token, with\n  Permissions: Object Read & Write\n  Specify bucket(s): only {buckets}\n  TTL: Forever, or the day you choose\nthen Create API Token. Cloudflare shows the Access Key ID and the Secret Access Key once.\n"
+    )
+}
 const GRAPHQL_URL: &str = "https://api.cloudflare.com/client/v4/graphql";
 /// The setting in `moi.db` that says which buckets are moi's.
 const RECORD: &str = "cloudflare.r2";

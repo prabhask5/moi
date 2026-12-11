@@ -281,7 +281,11 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
     }
     let docker = Docker::new(Arc::clone(s.host));
     let there = if s.found.docker { install::existing(&docker) } else { None };
-    if let Some((container, false)) = &there {
+    // moi's own, from a run that stopped before it answered (slow to start, or its image half
+    // downloaded): installed again, which starts it and waits, never taken for somebody's
+    let own = install::installed(s.host.as_ref())
+        && there.as_ref().is_none_or(|(container, _)| container == install::CONTAINER);
+    if let Some((container, false)) = there.as_ref().filter(|_| !own) {
         // one that is there is used, never installed a second time: stopped, it is the owner's to start
         s.say(&format!(
             "An Uptime Kuma is there (the container {container}) and does not run: moi installs no second one."
@@ -289,7 +293,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         s.leave_open(format!("the Uptime Kuma in the container {container} does not run: start it, then `moi init`"));
         return Ok(false);
     }
-    if let Some(url) = s.found.kuma_url.clone() {
+    if let Some(url) = s.found.kuma_url.clone().filter(|_| !own) {
         match s.yes_no(&format!("Uptime Kuma runs here ({url}). May moi make its monitors there?"), true) {
             Some(true) => {
                 // an address Docker does not keep is looked up each time, by the container
@@ -310,7 +314,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         return Ok(false);
     }
     let nobody = format!("no Uptime Kuma: {}", monitors::NOBODY);
-    if let Some((container, _)) = there {
+    if let Some((container, _)) = there.filter(|_| !own) {
         s.say(&format!("An Uptime Kuma is there (the container {container}) and has no address moi can reach: moi installs no second one."));
         s.leave_open(format!(
             "the Uptime Kuma in the container {container} has no address moi can reach: put it on the shared network, then `moi init`"
@@ -322,7 +326,12 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         return Ok(false);
     };
     let declined = decided(s, KUMA).as_deref() == Some(DECLINED);
-    if s.flags.alerts_flags.no_kuma || (declined && !typing(s)) {
+    if own {
+        s.say(&format!(
+            "moi's Uptime Kuma in {} did not answer the last time: it is started again and waited for",
+            install::DIR
+        ));
+    } else if s.flags.alerts_flags.no_kuma || (declined && !typing(s)) {
         decide(s, KUMA, DECLINED);
         s.leave_open(format!("{nobody}: `moi init` installs it"));
         return Ok(false);
@@ -333,7 +342,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         install::VERSION,
         install::DIR
     );
-    match s.yes_no(&question, true) {
+    match if own { Some(true) } else { s.yes_no(&question, true) } {
         Some(true) => {}
         Some(false) => {
             decide(s, KUMA, DECLINED);
@@ -839,7 +848,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         stored
     } else {
         // a ping address is a secret of the owner's making: no default
-        s.leave_open("no watchdog: `moi init --watchdog-url-file <file>`, or `moi init` at a terminal");
+        s.leave_open("no watchdog: on this server, at a terminal, sudo moi init monitors asks for its ping address");
         return Ok(false);
     };
     if !stored {
@@ -972,8 +981,12 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
         page::make(&mut kuma, &made, &groups)
     });
     match result {
-        Ok(_) => {
+        Ok(made_now) => {
             decide(s, STATUS_PAGE, "made");
+            if made_now {
+                // the page is the owner's to change, and moi's to take away again at `moi uninstall`
+                decide(s, page::MADE, page::SLUG);
+            }
             s.say(&format!(
                 "made the status page \"{}\" (/status/{} in Uptime Kuma). It is yours from here: moi never changes it.",
                 made.title,
@@ -998,7 +1011,7 @@ fn public_name(s: &mut Session<'_>, flags: &Answers) -> Option<String> {
     else {
         if let Some(name) = wanted {
             s.say(&format!(
-                "{name} was not made: a public name takes a public domain (`moi init`, the group `domain`) and an Uptime Kuma in a container moi knows."
+                "{name} was not made: a public name takes a public domain (`sudo moi init domain` on this server) and an Uptime Kuma in a container moi knows."
             ));
         }
         return None;

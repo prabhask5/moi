@@ -3,7 +3,7 @@
   █ ▀ █ █▄█ █   I need you for one thing.
 
   ✗ Disk health: smartctl is not installed (package smartmontools)
-    moi doctor
+    moi doctor --fix
 
   vitals
   memory     ━━━━━━──────────  38%
@@ -23,7 +23,7 @@
   12:00      initial snapshot of atlas
 
   waiting for you: 7 gaps in moi audit, nobody is told when something
-  breaks: say who with moi init
+  breaks: say who with moi init monitors
 
   moi this screen   moi log what changed   moi --help everything else
 

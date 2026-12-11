@@ -126,9 +126,10 @@ fn a_port_somebody_else_mapped_is_never_changed_and_the_owner_is_told_what_to_do
     opened(&host, &db);
     igd.map(EXTERNAL, "192.168.1.50", 22, "nas");
     let why = router::keep_open(&host, &db, 5_000).unwrap_err();
-    assert_eq!(
-        why,
-        "port 22 on the router now leads to 192.168.1.50:22 (\"nas\"), which moi did not make and does not change: devbox's SSH is not reached from outside. Remove that forwarding on the router; moi opens the port again by itself"
+    assert!(
+        why.starts_with("port 22 on the router now leads to 192.168.1.50:22 (\"nas\"), which moi did not make and does not change: devbox's SSH is not reached from outside. Remove that forwarding on your router's page: open ")
+            && why.ends_with("; moi opens the port again by itself"),
+        "{why}"
     );
     assert_eq!(router::kept(&db).problem, Some((why.clone(), 5_000)));
     // it is a problem since it began, not since the last look

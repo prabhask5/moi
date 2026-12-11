@@ -41,6 +41,11 @@ pub struct Answers {
 
 /// The first line of moi's compose file: how a file that is there is known as moi's.
 const BY_MOI: &str = "# AdGuard Home, made by moi.";
+
+/// Whether the compose project in [`DIR`] is the one moi wrote: by its first line.
+pub fn installed(host: &dyn crate::host::Host) -> bool {
+    host.read_to_string(&Path::new(DIR).join("compose.yaml")).is_ok_and(|text| text.starts_with(BY_MOI))
+}
 const UP_TIMEOUT: Duration = Duration::from_secs(900);
 const READY: Duration = Duration::from_secs(120);
 const DAY: Duration = Duration::from_secs(86_400);
@@ -540,7 +545,8 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
     match how.as_str() {
         "router" => {
             s.say(&format!(
-                "On your router, in the DHCP settings of the home network (often under LAN or Network), set the DNS server to\n    {address}\nand no second one. Devices take it when they next join the network."
+                "{}.\nThere, in the DHCP settings of the home network (often under LAN or Network), set the DNS server to\n    {address}\nand no second one, and save. Devices take it when they next join the network.",
+                crate::lan::capital(&crate::lan::router_page(s.host.as_ref()))
             ));
             decide("router");
             if typing(s) {
@@ -611,7 +617,7 @@ fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Err
             OtherDhcp::None => break,
             OtherDhcp::Answers if attempt == 0 && typing(s) => {
                 let done = s.host.ask(
-                    &format!("Another DHCP server answers on {interface}: the router's, usually. Two of them break a network slowly and at random.\nSwitch DHCP off on the router, then press Enter (or type `later`): "),
+                    &format!("Another DHCP server answers on {interface}: the router's, usually. Two of them break a network slowly and at random.\nSwitch DHCP off {} (often under LAN or Network: DHCP server, off), save, then press Enter here (or type `later`): ", crate::lan::router_page(s.host.as_ref())),
                     Duration::from_secs(1800),
                 );
                 if !done.ok().flatten().is_some_and(|answer| answer.trim().is_empty()) {
@@ -620,7 +626,7 @@ fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Err
                 }
             }
             OtherDhcp::Answers => {
-                s.say(&format!("Another DHCP server answers on {interface}, so AdGuard Home's was not switched on. Switch DHCP off on the router first."));
+                s.say(&format!("Another DHCP server answers on {interface}, so AdGuard Home's was not switched on. Switch DHCP off first, {}.", crate::lan::router_page(s.host.as_ref())));
                 s.leave_open("AdGuard Home does not hand out addresses: another DHCP server answers. `moi init --adguard-devices dhcp` once the router's is off");
                 return Ok(false);
             }

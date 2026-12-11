@@ -564,7 +564,7 @@ fn monitors_test_sends_through_every_place_alerts_go() {
     let (code, out) = moi(&server, &["monitors", "test"]);
     assert_eq!(
         out,
-        "sent    Email (moi) (email)\nsent    Team chat (\"Team chat\")\nfailed  Gone (\"Gone\"): Uptime Kuma has no notification of this name\n1 of 3 could not be sent: `moi init` (group `monitors`) sets them up again\n"
+        "sent    Email (moi) (email)\nsent    Team chat (\"Team chat\")\nfailed  Gone (\"Gone\"): Uptime Kuma has no notification of this name\n1 of 3 could not be sent: `sudo moi init monitors` on this server sets them up again\n"
     );
     assert_eq!(code, 1);
     // each with the settings Kuma keeps for it
@@ -646,7 +646,9 @@ fn a_ping_address_that_does_not_answer_is_not_kept_and_enter_means_no_watchdog()
     let (server, _) = with_kuma("alerts-watchdog-yes");
     let (_, open) = run(&server, Answers { no_status_page: true, ..Answers::default() }, true, false);
     assert!(
-        open.contains(&"no watchdog: `moi init --watchdog-url-file <file>`, or `moi init` at a terminal".to_string()),
+        open.contains(
+            &"no watchdog: on this server, at a terminal, sudo moi init monitors asks for its ping address".to_string()
+        ),
         "{open:?}"
     );
     // the flag
@@ -819,4 +821,43 @@ fn a_kuma_that_does_not_answer_has_refused_nothing_and_no_new_login_is_asked_for
     assert!(open.len() == 1 && open[0].starts_with("Uptime Kuma does not answer ("), "{open:?}");
     let secrets = server.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
     assert!(secrets.contains("FAKE-kuma-pw"), "the login moi has is kept");
+}
+
+/// moi's own Kuma that did not answer in time (a slow first start): the next `moi init` starts it again
+/// and waits for it, and never takes it for somebody else's.
+#[test]
+fn moi_s_own_kuma_that_was_slow_to_start_is_waited_for_again_by_the_next_init() {
+    let (server, kuma) = without_kuma("alerts-install-slow");
+    let busy: cestmoi::host::HttpHandler =
+        Arc::new(|_, _| b"HTTP/1.1 502 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec());
+    server.fixture.set_http(busy);
+    let (_, open) = run(&server, Answers::default(), true, false);
+    assert!(open.iter().any(|line| line.contains("Uptime Kuma was started and does not answer yet")), "{open:?}");
+    assert_eq!(config(&server).monitors.kuma.container, None);
+    // it answers now
+    kuma.serve(&server.fixture);
+    let (out, open) = run(&server, Answers::default(), true, false);
+    assert!(out.contains("moi's Uptime Kuma in /opt/services/uptime-kuma did not answer the last time"), "{out}");
+    assert!(!out.contains("moi installs no second one"), "{out}");
+    assert!(!open.iter().any(|line| line.contains("Uptime Kuma")), "{open:?}");
+    assert_eq!(config(&server).monitors.kuma.container.as_deref(), Some("uptime-kuma"));
+    assert_eq!(server.fixture.commands_run().iter().filter(|c| *c == UP).count(), 2);
+    assert_eq!(kuma.state().users.len(), 1);
+}
+
+/// Where SELinux is on, Kuma's data directory is made by moi and labelled for containers before it
+/// starts: without it Kuma may not write its database and never answers.
+#[test]
+fn where_selinux_is_on_kumas_data_is_made_and_labelled_for_containers() {
+    let (server, _kuma) = without_kuma("alerts-install-selinux");
+    server.host.create_dir_all(Path::new("/sys/fs/selinux"), 0o755).unwrap();
+    server.host.write(Path::new("/sys/fs/selinux/enforce"), b"1\n", 0o644).unwrap();
+    server.fixture.add_command("restorecon...", 0, "");
+    server.fixture.add_command("chcon...", 0, "");
+    run(&server, Answers::default(), true, false);
+    assert!(server.host.exists(Path::new("/opt/services/uptime-kuma/data")));
+    let ran = server.fixture.commands_run();
+    let label = ran.iter().position(|c| c == "chcon -R -t container_file_t /opt/services/uptime-kuma");
+    let up = ran.iter().position(|c| c == UP);
+    assert!(label.is_some() && label < up, "labelled before it starts: {ran:#?}");
 }

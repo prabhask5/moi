@@ -886,7 +886,7 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_un
     let (code, out) = s.up();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("  note    sshd         sshd accepts passwords (PasswordAuthentication is not `no`) — not turned off: no key may log in as owner yet: `moi ssh authorize`"),
+        out.contains("  note    sshd         sshd accepts passwords (PasswordAuthentication is not `no`) — not turned off: no key may log in as owner yet: on this server, sudo moi ssh connect prints the lines for your computer"),
         "{out}"
     );
     assert!(!s.host.exists(Path::new(KEYS_ONLY)));
@@ -1051,7 +1051,16 @@ fn connect_prints_the_one_command_for_a_computer() {
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         String::from_utf8(done.stdout).unwrap()
     };
-    assert_eq!(run(), "Done. Connect with: ssh atlas\n");
+    // a computer without a key gets one, and is told the one line that lets it in, its key written out
+    let said = run();
+    let key = std::fs::read_to_string(home.join(".ssh/id_ed25519.pub")).unwrap();
+    assert_eq!(
+        said,
+        format!(
+            "Done. Connect with: ssh atlas\nIf this computer is not let in yet, run this on the server, then ssh atlas here:\n  sudo moi ssh authorize '{}'\n",
+            key.trim_end()
+        )
+    );
     let first = std::fs::read_to_string(home.join(".ssh/config")).unwrap();
     assert!(
         first.starts_with("# >>> moi ssh atlas\nHost atlas\n")
@@ -1066,7 +1075,7 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert!(std::fs::symlink_metadata(home.join(".ssh/config")).unwrap().file_type().is_symlink());
     let pinned = std::fs::read_to_string(home.join(".ssh/known_hosts_atlas")).unwrap();
     assert!(pinned.starts_with("ssh.example.com ssh-ed25519 AAAAC3") && pinned.lines().count() == 1, "{pinned}");
-    run();
+    assert_eq!(run(), said, "the key it made is used again");
     assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), first);
     assert!(!home.join(".ssh/config.moi-new").exists());
     // without cloudflared: it says what to install and writes nothing (the subshell ends, not the terminal)
@@ -1404,4 +1413,45 @@ fn a_rebuild_connects_the_tunnel_from_the_new_machine_and_says_when_the_old_one_
     let phases: Vec<&str> = cestmoi::restore::PHASES.iter().map(|(name, _)| *name).collect();
     let at = |name: &str| phases.iter().position(|p| *p == name).unwrap();
     assert!(at("config") < at("ssh") && at("ssh") < at("docker"));
+}
+
+/// Without `[ssh]`, moi's tunnel for the public names alone: the moi.db that came back with the data
+/// names it, and the rebuild brings its connector back at once rather than at the daemon's daily look.
+#[test]
+fn a_rebuild_brings_back_the_connector_of_a_tunnel_made_for_the_public_names_alone() {
+    let old = fresh("ssh-restore-names-old");
+    old.world();
+    assert_eq!(old.up().0, 0);
+    let name = old.tunnel();
+    let mut kept = pieces::Pieces::load(&old.db());
+    kept.routes.clear();
+    // the new machine: the bundle with a configuration without [ssh], and the old moi.db's tunnel
+    let s = Server { api: old.api.clone(), ..fresh("ssh-restore-names") };
+    s.api.serve(&s.fixture);
+    // cloudflared is in place, as in the other tests: its download is `tests/cloudflare.rs`'s
+    s.world();
+    let bundle = "/root/moi-bundle";
+    s.host.create_dir_all(&Path::new(bundle).join("var/lib/moi/state/snapshot"), 0o700).unwrap();
+    s.write(&format!("{bundle}/etc/moi/moi.toml"), &s.read("/etc/moi/moi.toml"), 0o644);
+    s.write(&format!("{bundle}/etc/moi/secrets.toml"), &s.read("/etc/moi/secrets.toml"), 0o600);
+    kept.save(&s.db());
+    let made = s.api.changes().len();
+
+    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "ssh", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains(&format!("    [dry-run] the tunnel {name}'s connector here, with its secret and cloudflared ")),
+        "{out}"
+    );
+    assert!(!s.host.exists(Path::new(tunnel::UNIT)));
+
+    let (code, out) = s.moi(&["restore", "--bundle", bundle, "--only", "ssh", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains(&format!("✓ the tunnel {name} and its connector moi-tunnel.service as on the old server")),
+        "{out}"
+    );
+    assert!(s.host.exists(Path::new(tunnel::UNIT)) && tunnel::PROGRAM.installed(s.host.as_ref()), "{out}");
+    assert_eq!(s.read(tunnel::TOKEN_FILE).trim(), format!("FAKEtunnelsecret-of-{}", kept.tunnel.unwrap()));
+    assert_eq!(s.api.changes().len(), made, "nothing at Cloudflare is made twice: {:?}", s.api.changes());
 }

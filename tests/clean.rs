@@ -263,7 +263,7 @@ fn the_screen_says_what_waits_and_what_the_weekly_cleanup_freed() {
     daemon.tick().unwrap();
     let facts = cestmoi::screen::read(server.host.as_ref()).unwrap();
     let waiting: Vec<(&str, &str)> = facts.waiting.iter().map(|w| (w.what.as_str(), w.command.as_str())).collect();
-    assert!(waiting.contains(&("1 web page off the shared network, see", "moi init")), "{waiting:?}");
+    assert!(waiting.contains(&("1 web page off the shared network, see", "moi init network")), "{waiting:?}");
     assert!(waiting.contains(&("1.5 GB to free with", "moi clean")), "{waiting:?}");
     // the weekly cleanup ran: the screen says what it freed, and asks Docker nothing for that
     let engine = cestmoi::docker::Docker::new(Arc::clone(&server.host));
@@ -272,4 +272,38 @@ fn the_screen_says_what_waits_and_what_the_weekly_cleanup_freed() {
     let facts = cestmoi::screen::gather(&server.host, &config, &state, &db, &masker);
     assert!(facts.lately.iter().any(|e| e.what.starts_with("weekly cleanup freed ")), "{:?}", facts.lately);
     assert_eq!(server.fixture.docker_requests().len(), before, "the screen asked Docker");
+}
+
+/// The server's own shell through devbox's gateway (`moi devbox up --host-shell`) leaves the owner's
+/// Rex server running for them and a marked block in their `authorized_keys`: devbox's, so moi's, and
+/// never offered.
+#[test]
+fn the_owners_rex_server_and_devboxs_key_block_are_never_offered() {
+    let server = server::named(server::NAMED[0]).open("clean-host-shell");
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    let h = server.host.as_ref();
+    let write = |path: &str, text: &str| {
+        h.create_dir_all(Path::new(path).parent().unwrap(), 0o755).unwrap();
+        h.write(Path::new(path), text.as_bytes(), 0o644).unwrap();
+    };
+    write("/etc/devbox/devbox.toml", "[hosts]\nssh = \"devbox.example.com\"\n\n[host_shell]\nuser = \"alex\"\n");
+    write("/etc/devbox/host_authorized_keys", "ssh-ed25519 AAAAFAKEphonekey alex-phone\n");
+    write(
+        "/home/alex/.ssh/authorized_keys",
+        "# >>> devbox host shell: the gateway's key; `devbox up --no-host-shell` takes it out\nfrom=\"127.0.0.1,::1\" ssh-ed25519 AAAAFAKEgateway devbox-gateway host shell\n# <<< devbox host shell\nssh-ed25519 AAAAFAKEowners alex@laptop\n",
+    );
+    write("/home/alex/.config/systemd/user/rex.service", "[Service]\nExecStart=/usr/bin/rex server\n");
+    write("/home/alex/.config/systemd/user/rex.socket", "[Socket]\nListenStream=%t/rex.sock\n");
+    write("/home/alex/.config/systemd/user/sockets.target.wants/rex.socket", "[Socket]\nListenStream=%t/rex.sock\n");
+    write("/home/alex/.local/share/rex/sessions.json", "{}\n");
+    write("/home/alex/.local/state/rex/server.log", "started\n");
+    write("/var/lib/systemd/linger/alex", "");
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    for item in &found.items {
+        let what = item.what.to_lowercase();
+        for word in ["rex", "linger", "authorized_keys", "/home/alex", "host_authorized_keys"] {
+            assert!(!what.contains(word), "{} is offered ({:?}), and {word} never is", item.what, item.class);
+        }
+    }
 }

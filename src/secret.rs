@@ -316,7 +316,8 @@ pub fn try_kuma_login(host: &Arc<dyn Host>, paths: &Paths, name: &str) -> Result
 /// `moi secret list` names it): said with every question for it. A new secret setting gets a line
 /// here, and a change in what a token needs changes its line (tests/secret.rs holds every setting to one).
 pub fn howto(key: &str) -> Option<String> {
-    const R2_KEYS: &str = "Cloudflare dashboard → R2 Object Storage → Manage API tokens (API → Manage API tokens) → Create API token, with Permissions: Object Read & Write, Specify bucket(s): only the bucket this is for. It shows the Access Key ID and the Secret Access Key once.";
+    let r2_keys = crate::cloudflare::r2::key_steps("the bucket this is for");
+    let r2_keys = r2_keys.trim_end();
     let text = match key {
         "cloudflare.api_token" => crate::cloudflare::token::howto("this server").trim_end().to_string(),
         "monitors.healthchecks.ping_url" => {
@@ -335,7 +336,7 @@ pub fn howto(key: &str) -> Option<String> {
             "The restic repository's password, chosen when the repository was made (`restic init`). It is on your recovery card (`moi recovery-card`); without it no backup can be read.".to_string()
         }
         "backup.offsite.env.AWS_ACCESS_KEY_ID" | "backup.offsite.env.AWS_SECRET_ACCESS_KEY" => {
-            format!("The repository's access keys. For Cloudflare R2: {R2_KEYS}")
+            format!("The repository's access keys. For Cloudflare R2: {r2_keys}")
         }
         "backup.offsite.r2_guard.account_id" => {
             "Your Cloudflare account ID: Cloudflare dashboard → Account Home → the account's ⋯ menu → Copy account ID (it is also the part after dash.cloudflare.com/ in the address).".to_string()
@@ -347,7 +348,7 @@ pub fn howto(key: &str) -> Option<String> {
             "The bucket's S3 address. For Cloudflare R2: https://<account ID>.r2.cloudflarestorage.com (Cloudflare dashboard → R2 Object Storage → the bucket → Settings → S3 API).".to_string()
         }
         "context.share.access_key_id" | "context.share.secret_access_key" => {
-            format!("Keys for the bucket CONTEXT.md is shared from. {R2_KEYS}")
+            format!("Keys for the bucket CONTEXT.md is shared from. {r2_keys}")
         }
         _ => return None,
     };

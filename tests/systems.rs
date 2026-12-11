@@ -247,9 +247,17 @@ fn the_screen_says_how_many_updates_wait_from_the_lists_the_system_has() {
         daemon.tick().unwrap();
 
         let facts = cestmoi::screen::read(host.as_ref()).expect("the daily job wrote the screen");
-        let waiting: Vec<&str> = facts.waiting.iter().map(|w| w.what.as_str()).collect();
-        let said = if count == 1 { "1 update".to_string() } else { format!("{count} updates") };
-        assert!(waiting.contains(&said.as_str()), "{name}: {waiting:?}");
+        // the count, then the command of this system that installs them
+        let said = if count == 1 { "1 update, with".to_string() } else { format!("{count} updates, with") };
+        let item =
+            facts.waiting.iter().find(|w| w.what == said).unwrap_or_else(|| panic!("{name}: {:?}", facts.waiting));
+        // and the command of this system that installs them
+        let upgrade = match name {
+            "arch" => "sudo pacman -Syu",
+            "opensuse" => "sudo zypper update",
+            _ => "sudo dnf upgrade",
+        };
+        assert_eq!(item.command, upgrade, "{name}");
         // asked once, by the daily job, and no list was fetched for it
         let run = host.commands_run();
         assert_eq!(run.iter().filter(|c| c.as_str() == command).count(), 1, "{name}: {run:?}");

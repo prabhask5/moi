@@ -1055,7 +1055,7 @@ fn unreached(db: &Db, now: i64) {
 pub fn local_inventory(host: &dyn Host, config: &Config, docker: &Docker) -> Result<Inventory, Error> {
     if !config.monitors.kuma.enabled {
         return Err(Error::Usage(
-            "monitors are not configured: add a [monitors.kuma] section with the url of your Uptime Kuma to moi.toml"
+            "monitors are not configured: on this server, sudo moi init monitors sets up Uptime Kuma (it uses the one that runs, or installs one)"
                 .to_string(),
         ));
     }
@@ -1085,7 +1085,7 @@ pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma:
     })?;
     let (Some(username), Some(password)) = (&settings.username, &settings.password) else {
         return Err(Error::Usage(
-            "changing monitors needs a Uptime Kuma login: set username and password in [monitors.kuma] (the password as a secret:… reference) — `moi monitors sync --dry-run` works without".to_string(),
+            "changing monitors needs an Uptime Kuma login: on this server, at a terminal, sudo moi init monitors asks for it and tries it (`moi monitors sync --dry-run` works without)".to_string(),
         ));
     };
     let mut kuma = kuma::Kuma::connect(host, &url).map_err(Error::Monitors)?;

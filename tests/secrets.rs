@@ -358,6 +358,7 @@ password = \"secret:b5\"
         let howto = cestmoi::secret::howto(key).unwrap_or_else(|| panic!("{key}: no word on where to get it"));
         assert!(
             howto.contains("dashboard")
+                || howto.contains("https://dash.cloudflare.com/")
                 || howto.contains("recovery card")
                 || howto.contains("Uptime Kuma")
                 || howto.contains("Beszel")

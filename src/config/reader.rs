@@ -154,9 +154,8 @@ impl Ctx<'_> {
             }
             None => {
                 let message = format!(
-                    "secret `{name}` is not defined: add `{name} = \"…\"` under [secrets] in {} or set {}",
-                    self.secrets.path.display(),
-                    SecretStore::env_name(name)
+                    "secret `{name}` is not defined: on this server, sudo moi secret set {name} asks for it (not shown as you type) and keeps it in {}",
+                    self.secrets.path.display()
                 );
                 self.err(span, key, message);
                 (String::new(), true)

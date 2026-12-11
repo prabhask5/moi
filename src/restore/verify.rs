@@ -261,12 +261,19 @@ fn bad(what: impl Into<String>, hint: impl Into<String>) -> Item {
     Item { ok: false, what: what.into(), hint: hint.into() }
 }
 
-/// Group a list of missing things into one item, or say that none is missing.
+/// Group a list of missing things into one item, or say that none is missing. `<name>` in the hint
+/// becomes the missing thing itself (what comes before ` (`), so that each hint is a command to type.
 fn all_present(what: &str, total: usize, missing: Vec<String>, hint: &str) -> Vec<Item> {
     if missing.is_empty() {
         return vec![good(format!("{what}: all {total}"))];
     }
-    missing.into_iter().map(|m| bad(format!("{what}: {m}"), hint)).collect()
+    missing
+        .into_iter()
+        .map(|m| {
+            let name = m.split(" (").next().unwrap_or(&m).to_string();
+            bad(format!("{what}: {m}"), hint.replace("<name>", &name))
+        })
+        .collect()
 }
 
 fn tool(host: &dyn Host, program: &str, args: &[&str]) -> Option<String> {
@@ -324,7 +331,7 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
             "containers running",
             expect.containers.len(),
             missing,
-            "docker ps -a; docker logs <name>; its stack: docker compose up -d",
+            "on this server: sudo docker logs <name> says why it stopped; sudo docker start <name> starts it again",
         ));
         let services = docker.services_status().unwrap_or_default();
         let short: Vec<String> = expect
@@ -347,7 +354,7 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
                 "swarm services at their replicas",
                 expect.services.len(),
                 short,
-                "docker service ps <name> --no-trunc",
+                "on this server: sudo docker service ps <name> --no-trunc says why its tasks do not run",
             ));
         }
     }
@@ -367,7 +374,7 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
             "listening ports",
             expect.ports.len(),
             missing,
-            "what served it is not up: ss -tulpn, then the container or unit behind the port",
+            "nothing listens there: on this server, sudo ss -tulpn shows what listens; the container or unit that served it is down",
         ));
     }
     // ---- mounts
@@ -380,7 +387,7 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
         "mounts",
         expected.len(),
         missing,
-        "check /etc/fstab and `mount -a`; is the disk attached?",
+        "on this server: sudo mount <name>; if it says the device is not there, the disk is not attached or /etc/fstab names another",
     ));
     for mount in &config.checks.storage.writable {
         let probe = Path::new(mount).join(".moi-verify");
@@ -389,7 +396,10 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
         items.push(if writable {
             good(format!("{mount} is writable"))
         } else {
-            bad(format!("{mount} is not writable"), "mounted read-only or not at all: findmnt, dmesg")
+            bad(
+                format!("{mount} is not writable"),
+                format!("on this server: findmnt {mount} says how it is mounted, sudo dmesg | tail why"),
+            )
         });
     }
     // ---- systemd
@@ -413,7 +423,7 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
             "services running",
             expect.units.len(),
             missing,
-            "systemctl status <unit>; journalctl -u <unit> -b",
+            "on this server: sudo systemctl status <name> says why; sudo journalctl -u <name> -b shows its log",
         ));
     }
     if let Some(timers) =
@@ -421,14 +431,25 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
     {
         let now: BTreeSet<&str> = timers.lines().filter_map(|l| l.split_whitespace().next()).collect();
         let missing = expect.timers.iter().filter(|t| !now.contains(t.as_str())).cloned().collect();
-        items.extend(all_present("timers enabled", expect.timers.len(), missing, "systemctl enable --now <timer>"));
+        items.extend(all_present(
+            "timers enabled",
+            expect.timers.len(),
+            missing,
+            "on this server: sudo systemctl enable --now <name>",
+        ));
     }
     if let Some(failed) = tool(h, "systemctl", &["list-units", "--failed", "--no-legend", "--no-pager", "--plain"]) {
         let units: Vec<&str> = failed.lines().filter_map(|l| l.split_whitespace().next()).collect();
         items.push(if units.is_empty() {
             good("no failed units")
         } else {
-            bad(format!("failed units: {}", units.join(", ")), "systemctl status <unit>; journalctl -u <unit> -b")
+            bad(
+                format!("failed units: {}", units.join(", ")),
+                format!(
+                    "on this server: {}",
+                    units.iter().map(|unit| format!("sudo systemctl status {unit}")).collect::<Vec<_>>().join("; ")
+                ),
+            )
         });
     }
     // ---- cron
@@ -451,7 +472,10 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
     match crate::daemon::ask(h, &serde_json::json!({ "cmd": "status" })) {
         Some(status) => items
             .push(good(format!("the moi daemon is running ({} jobs)", status["jobs"].as_array().map_or(0, Vec::len)))),
-        None => items.push(bad("the moi daemon is not running", "systemctl status moi; systemctl start moi")),
+        None => items.push(bad(
+            "the moi daemon is not running",
+            "on this server: sudo systemctl start moi, then moi verify again",
+        )),
     }
     // ---- firewall
     let charge = crate::firewall::ports::in_charge(h, Some(config));
@@ -459,17 +483,25 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
         // a firewall of the system's own: moi's rules are not applied next to it; what moi opened
         // in it must still be in force
         let standing = crate::firewall::ports::look(host, config, state);
-        let closed: Vec<String> = crate::firewall::ports::ports(host, config, state, false)
+        let closed: Vec<(String, String)> = crate::firewall::ports::ports(host, config, state, false)
             .map(|ports| {
                 let gone = |opened: &&crate::firewall::ports::Opened| !ports.in_force(&opened.port).unwrap_or(true);
-                standing.opened.iter().filter(gone).map(|opened| opened.port.what()).collect()
+                standing.opened.iter().filter(gone).map(|opened| (opened.port.what(), again(opened))).collect()
             })
             .unwrap_or_default();
         items.push(match &standing.problem {
             Some(why) => bad(format!("firewall: {why}"), "moi firewall status"),
             None if !closed.is_empty() => bad(
-                format!("firewall: {} no longer lets in what moi opened: {}", charge.name(), closed.join(", ")),
-                "moi firewall status; moi firewall open <port>",
+                format!(
+                    "firewall: {} no longer lets in what moi opened: {}",
+                    charge.name(),
+                    closed.iter().map(|(what, _)| what.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+                {
+                    let mut commands: Vec<&str> = closed.iter().map(|(_, command)| command.as_str()).collect();
+                    commands.dedup();
+                    format!("on this server: {}", commands.join("; "))
+                },
             ),
             None => good(format!("firewall: {}", standing.phrase())),
         });
@@ -624,7 +656,67 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
             }
         }
     }
+    items.extend(pieces(h));
     Ok(items)
+}
+
+/// moi's own pieces (the names, AdGuard Home's DNS, the tunnel, Beszel, devbox, …) as the daemon last
+/// looked at them, from what it wrote for the screen: verify asks none of them again (ARCHITECTURE.md
+/// § The whole (Verify and audit)). `/run` is empty after a boot, so what is there was looked at
+/// since this one.
+/// The screen's lines for what moi made; the containers, the backups and the last boot are verify's
+/// own lines above, and asking the screen about them again would only repeat them.
+const MADE: [&str; 8] = ["dns", "sites", "monitors", "alerts", "metrics", "devbox", "firewall", "tunnel"];
+
+fn pieces(host: &dyn Host) -> Vec<Item> {
+    let Some(facts) = crate::screen::read(host).filter(|facts| facts.pid.is_some()) else {
+        return vec![good(
+            "moi's own pieces: not looked at yet since this boot (the daemon looks within minutes of starting; the verification after the reboot holds them)",
+        )];
+    };
+    let mut failing: Vec<Item> = facts
+        .services
+        .iter()
+        .filter(|service| MADE.contains(&service.name.as_str()) && service.state == crate::screen::State::Bad)
+        .map(|service| bad(format!("{}: {}", service.name, service.says), "`moi` shows it with the command that helps"))
+        .collect();
+    // what is wrong at Cloudflare, with the certificate, the router's port or devbox; a check's own
+    // problem is its line above, what this system lacks (`moi doctor`) is not the rebuild's, and the
+    // last boot's verification is this one's own
+    failing.extend(
+        facts
+            .problems
+            .iter()
+            .filter(|problem| {
+                !problem.command.starts_with("moi check")
+                    && !problem.command.starts_with("moi doctor")
+                    && problem.command != "moi verify"
+            })
+            .map(|problem| bad(problem.what.clone(), problem.command.clone())),
+    );
+    if failing.is_empty() {
+        vec![good(format!(
+            "moi's own pieces: all {} as they should be",
+            facts.services.iter().filter(|service| MADE.contains(&service.name.as_str())).count()
+        ))]
+    } else {
+        failing
+    }
+}
+
+/// The command that lets a port moi opened in again: the one that opened it (an `init` group,
+/// `moi devbox up`), or `moi firewall open` for a port the owner opened through moi.
+fn again(opened: &crate::firewall::ports::Opened) -> String {
+    let port = &opened.port;
+    match opened.owner.as_str() {
+        "owner" => {
+            let from = port.from.as_ref().map(|from| format!(" --from {from}")).unwrap_or_default();
+            format!("sudo moi firewall open {}{from}", port.short())
+        }
+        "devbox" => "sudo moi devbox up".to_string(),
+        group if crate::init::groups::askable().contains(&group) => format!("sudo moi init {group}"),
+        _ => "sudo moi init".to_string(),
+    }
 }
 
 /// The checklist as text.

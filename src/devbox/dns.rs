@@ -1,6 +1,6 @@
 //! The DNS record of devbox's SSH host, kept by moi through Cloudflare (ARCHITECTURE.md § devbox (DNS)).
 //!
-//! devbox leaves this record to the owner ("a DNS record … DNS only; keep it current with DDNS"). With
+//! devbox leaves this record to the owner ("at your DNS provider: an A record … DNS only (not proxied)"). With
 //! a Cloudflare API token that may edit DNS, moi owns that one record instead: `moi devbox up` creates
 //! it, the daemon's `devbox:dns` job keeps it pointing at the public address, `moi devbox down` deletes
 //! it. moi edits only records that are its own (they carry [`COMMENT`], or are written down in
@@ -129,7 +129,7 @@ pub struct Plan {
     pub host: String,
     pub zone: Option<String>,
     pub changes: Vec<Change>,
-    /// The plan's lines, in moi's words, in place of devbox's "left to you: a DNS record …".
+    /// The plan's lines, in moi's words, in place of devbox's "left to you: at your DNS provider: an A record …".
     pub lines: Vec<String>,
     /// Why it cannot go on: applying is refused.
     pub stop: Option<String>,
