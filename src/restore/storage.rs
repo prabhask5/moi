@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::Run;
 use crate::system::names::Tool;
+use crate::talk::Question;
 
 /// A filesystem of the old server: what `lsblk` knew about the device behind a mount.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -74,8 +75,11 @@ impl Run<'_> {
     fn fstab_line(&mut self, line: &str) {
         if self.dry() {
             self.say(&format!("    [dry-run] append to /etc/fstab: {line}"));
+            self.acted += 1;
         } else if let Err(e) = self.host.append(Path::new("/etc/fstab"), format!("{line}\n").as_bytes(), 0o644) {
-            self.warn(&format!("could not write /etc/fstab: {e}"));
+            self.warn(&format!("could not add the line to /etc/fstab: {e}"));
+        } else {
+            self.acted += 1;
         }
     }
 }
@@ -102,16 +106,30 @@ pub(super) fn storage(run: &mut Run<'_>) {
         run.say(&format!("    {line}"));
     }
     // arrays and pools that were carried over are put together, not created
-    if !run.snapshot_file("storage/mdadm-scan.txt").trim().is_empty()
-        && run.ask("The old server had mdadm arrays. Assemble them now (only if those disks were moved over)?", false)
-    {
+    let arrays = Question::yes_no(
+        "The old server's RAID arrays (mdadm)",
+        "Assemble them now?",
+        "nothing is done with the disks; `sudo moi restore --only storage` asks again.",
+    )
+    .now("the old server kept data on mdadm RAID arrays; their disks are in the list above only if they were moved into this machine.")
+    .yes("moi runs `mdadm --assemble --scan`: arrays whose disks are here come together as they were, and nothing on them is erased.")
+    .undo("`mdadm --stop <array>` takes an array apart again.");
+    if !run.snapshot_file("storage/mdadm-scan.txt").trim().is_empty() && run.confirm(&arrays, false) {
         if !run.have("mdadm") {
             run.install_tool(Tool::Mdadm, "storage");
         }
         run.act(&["mdadm", "--assemble", "--scan"]);
     }
     let pools = run.snapshot_lines("storage/zpool-list.txt");
-    if !pools.is_empty() && run.ask("The old server had ZFS pools. Import them (disks moved over)?", false) {
+    let import = Question::yes_no(
+        format!("The old server's ZFS pools ({})", pools.iter().filter_map(|l| l.split_whitespace().next()).collect::<Vec<_>>().join(", ")),
+        "Import them now?",
+        "nothing is done with the disks; `sudo moi restore --only storage` asks again.",
+    )
+    .now("the old server kept data in these ZFS pools; their disks are here only if they were moved into this machine.")
+    .yes("moi runs `zpool import -f` for each: a pool whose disks are here is used as it was, and nothing on it is erased.")
+    .undo("`zpool export <pool>` lets a pool go again.");
+    if !pools.is_empty() && run.confirm(&import, false) {
         if !run.have("zpool") {
             run.install_tool(Tool::Zfs, "storage");
         }
@@ -123,7 +141,13 @@ pub(super) fn storage(run: &mut Run<'_>) {
     }
     if !run.snapshot_file("storage/lvm.txt").trim().is_empty()
         && run.have("vgchange")
-        && run.ask("Activate LVM volume groups (vgchange -ay)?", true)
+        && run.confirm(
+            &Question::yes_no("The old server's LVM volume groups", "Activate them now?", "they stay inactive, and the filesystems on them cannot be mounted.")
+                .now("the old server kept filesystems on LVM volumes; those whose disks are here are found but not active.")
+                .yes("moi runs `vgchange -ay`: their volumes appear under /dev, ready to be mounted below. Nothing is erased.")
+                .undo("`vgchange -an <group>` makes a group inactive again."),
+            true,
+        )
     {
         run.act(&["vgchange", "-ay"]);
     }
@@ -167,7 +191,15 @@ pub(super) fn storage(run: &mut Run<'_>) {
             || fstype.starts_with("fuse.")
             || ["cifs", "9p", "sshfs", "zfs"].contains(fstype)
         {
-            if run.ask("Network or pooled mount — add this fstab line as it was?", true) {
+            let question = Question::yes_no(
+                format!("The mount {target} ({fstype}, from {source})"),
+                "Add it to /etc/fstab as it was?",
+                format!("{target} is not mounted here; the old line is in the bundle's etc/fstab."),
+            )
+            .now(format!("it is a network or pooled filesystem: it names no disk of this machine, so its line can stay as it was."))
+            .yes(format!("moi makes the directory {target} and adds the old line to /etc/fstab: it is mounted at every boot."))
+            .undo("take the line out of /etc/fstab; the fstab as it was is next to it as /etc/fstab.pre-moi.<time>.");
+            if run.confirm(&question, true) {
                 run.act(&["mkdir", "-p", target]);
                 run.fstab_line(&format!("{source} {target} {fstype} {options} {dump} {pass}"));
             }
@@ -176,7 +208,15 @@ pub(super) fn storage(run: &mut Run<'_>) {
         // the very same filesystem is here: the disk was carried over
         if let Some(device) = run.device_by_uuid(&old.uuid) {
             run.say(&format!("     ✓ the SAME filesystem is present here ({device}) — the disk was moved over"));
-            if run.ask("Mount it where it was?", true) {
+            let question = Question::yes_no(
+                format!("{device}, the old server's {target}"),
+                "Mount it where it was?",
+                format!("{target} is not mounted; {device} stays as it is."),
+            )
+            .now(format!("the very filesystem the old server mounted at {target} is here, on {device}: its disk was moved over."))
+            .yes(format!("moi adds it to /etc/fstab by its UUID: it is mounted at {target} at every boot. Nothing on it is erased."))
+            .undo("take the line out of /etc/fstab; the fstab as it was is next to it as /etc/fstab.pre-moi.<time>.");
+            if run.confirm(&question, true) {
                 run.act(&["mkdir", "-p", target]);
                 // by UUID whatever the old line said: device names are not stable across machines
                 let by = if source.starts_with("UUID=") || source.starts_with("LABEL=") {
@@ -193,9 +233,16 @@ pub(super) fn storage(run: &mut Run<'_>) {
             continue;
         }
         let answer = loop {
-            let answer = run.prompt(&format!(
-                "Device for {target} here (e.g. /dev/sdb1 or UUID=…), 'l' lists the disks, Enter skips:"
+            let question = Question::text(
+                format!("Which disk holds {target} on this machine?"),
+                "Device (or l to list the disks):",
+                format!("{target} is skipped: it is not mounted, and the old line stays in the bundle's etc/fstab."),
+            )
+            .now(format!("the old server mounted {source} ({fstype}) at {target}; that filesystem is not on this machine."))
+            .yes(format!(
+                "a device such as /dev/sdb1, UUID=… or LABEL=…: moi mounts it at {target} at every boot. A disk with a filesystem is used as it is; an empty one is formatted only after you type FORMAT and its name."
             ));
+            let answer = run.prompt(&question);
             if answer != "l" {
                 break answer;
             }
@@ -224,7 +271,15 @@ pub(super) fn storage(run: &mut Run<'_>) {
             // an empty device: formatting erases it, so it takes the device's name typed out — `--yes`
             // answers no question here
             let label = if old.label.is_empty() { String::new() } else { format!(" (label {})", old.label) };
-            let typed = run.prompt(&format!("{device} has no filesystem. Type  FORMAT {device}  to create {fstype}{label} — THIS ERASES IT — or Enter to skip:"));
+            let question = Question::text(
+                format!("Format {device} for {target}"),
+                format!("Type FORMAT {device} to format it:"),
+                format!("{device} is left as it is and {target} is skipped."),
+            )
+            .now(format!("{device} has no filesystem."))
+            .yes(format!("moi makes an empty {fstype} filesystem on it{label}: whatever is on {device} now is erased, then it is mounted at {target}."))
+            .undo("none: what formatting erases cannot be brought back.");
+            let typed = run.prompt(&question);
             if typed != format!("FORMAT {device}") {
                 run.info(&format!("skipped {target}"));
                 continue;
@@ -240,7 +295,15 @@ pub(super) fn storage(run: &mut Run<'_>) {
             }
         } else if current != fstype {
             run.warn(&format!("{device} already has {current} (the old one was {fstype})"));
-            if !run.ask("Use it as it is (no formatting)?", false) {
+            let question = Question::yes_no(
+                format!("{device}, which has {current} and not {fstype}"),
+                "Use it as it is?",
+                format!("{target} is skipped; {device} is left as it is."),
+            )
+            .now(format!("the old server's {target} was {fstype}; {device} already has a {current} filesystem."))
+            .yes(format!("moi mounts {device} at {target} as it is, without formatting: what is on it stays."))
+            .undo("take its line out of /etc/fstab; the fstab as it was is next to it as /etc/fstab.pre-moi.<time>.");
+            if !run.confirm(&question, false) {
                 continue;
             }
             fstype = current;
@@ -261,6 +324,6 @@ pub(super) fn storage(run: &mut Run<'_>) {
     }
     run.act(&["systemctl", "daemon-reload"]);
     if !run.act(&["mount", "-a"]) {
-        run.warn("mount -a reported errors: check /etc/fstab");
+        run.warn("`mount -a` failed for some lines of /etc/fstab: `findmnt --verify` names them; the fstab as it was is /etc/fstab.pre-moi.<time>");
     }
 }

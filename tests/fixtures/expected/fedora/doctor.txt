@@ -19,6 +19,6 @@ fedora: Fedora Linux 45 (Container Image), x86_64. Tested with moi.
             this CPU has no virtualization (or it is off in the BIOS)
   works     Rebuild on new hardware
 
-To install what is missing, run this on this server: sudo moi doctor --fix
+Nothing was installed. To install what is missing, run this on this server: sudo moi doctor --fix
 (it runs, as root:)
   dnf install -y -q smartmontools restic

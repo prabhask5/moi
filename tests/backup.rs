@@ -392,7 +392,9 @@ fn old_runs_are_removed_and_too_much_backup_is_an_error() {
 fn one_backup_at_a_time_and_none_without_a_configuration() {
     let s = server("backup-lock");
     let held = s.host.lock(Path::new("/run/moi-backup.lock")).unwrap().expect("free");
-    assert_eq!(s.moi(&["backup"]), (2, "another backup is running".to_string()));
+    let (code, err) = s.moi(&["backup"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.starts_with("another backup is running now, and only one runs at a time: nothing was changed."), "{err}");
     drop(held);
     assert_eq!(s.moi(&["backup"]).0, 0);
 
@@ -407,7 +409,8 @@ fn one_backup_at_a_time_and_none_without_a_configuration() {
     );
     let mut out = Vec::new();
     let dry = cli::execute(&cli::parse(&["backup", "--dry-run"]).unwrap(), host, &mut out);
-    assert!(dry.is_err() && String::from_utf8(out).unwrap().contains("FAIL backups are not switched on"));
+    let out = String::from_utf8(out).unwrap();
+    assert!(dry.is_err() && out.contains("FAIL backups are not switched on yet: `sudo moi init backup` sets them up"), "{out}");
 }
 
 #[test]
@@ -483,7 +486,11 @@ fn the_drill_restores_every_dump_into_a_throwaway_container_and_compares_files()
     // nothing to drill yet
     assert_eq!(
         s.moi(&["backup", "--drill"]),
-        (2, "there is no backup in /mnt/storage/backups yet: run `moi backup` first".to_string())
+        (
+            2,
+            "there is no backup in /mnt/storage/backups yet, so there is nothing to try a restore from: `sudo moi backup` makes one"
+                .to_string()
+        )
     );
     assert_eq!(s.moi(&["backup"]).0, 0);
     let before = s.fixture.docker_requests().len();

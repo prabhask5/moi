@@ -370,36 +370,53 @@ fn a_repository_at_its_ceiling_fails_the_run() {
 
 // ------------------------------------------------------------------ the state bundle
 
+/// What `moi push` says when it uploaded.
+const SAVED: &str = "moi's state (configuration, history and records) is saved off this server, for `moi pull` on a new one\n";
+
 #[test]
 fn push_stores_the_bundle_only_when_something_changed() {
     let s = server("bundle-push");
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
     let pushes =
         |s: &Server| s.restic().iter().filter(|c| c.starts_with("restic backup --quiet --tag moi-bundle")).count();
-    assert_eq!(s.moi(&["push"]), (0, "state bundle saved off-site\n".to_string()));
+    let (code, out) = s.moi(&["push"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with(SAVED), "{out}");
+    // the upload is a change, in the summary and kept for `moi log`
+    assert!(out.contains("    - moi's state in the off-site backup repository: none → a new"), "{out}");
     assert_eq!(pushes(&s), 1);
     assert_eq!(
         s.restic().last().unwrap(),
         "restic forget --quiet --tag moi-bundle --host atlas --keep-last 30 --keep-daily 30"
     );
     // nothing changed: nothing is stored
-    assert_eq!(s.moi(&["push"]), (0, "nothing changed since the last push (use --force to push anyway)\n".to_string()));
+    assert_eq!(
+        s.moi(&["push"]),
+        (
+            0,
+            "nothing was uploaded: moi's state has not changed since the last upload (`sudo moi push --force` uploads it anyway)\n"
+                .to_string()
+        )
+    );
     assert_eq!(pushes(&s), 1);
     assert_eq!(s.moi(&["push", "--force"]).0, 0);
     assert_eq!(pushes(&s), 2);
     // the configuration changed
     s.edit_config(|t| format!("{t}\n# a note\n"));
-    assert_eq!(s.moi(&["push"]).1, "state bundle saved off-site\n");
+    assert!(s.moi(&["push"]).1.starts_with(SAVED));
     // the recorded state changed
     s.host.write(Path::new("/etc/hosts"), b"127.0.0.1 localhost changed\n", 0o644).unwrap();
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
-    assert_eq!(s.moi(&["push"]).1, "state bundle saved off-site\n");
+    assert!(s.moi(&["push"]).1.starts_with(SAVED));
     assert_eq!(pushes(&s), 4);
     // restic refusing is an error that says why
     s.fixture.add_command("restic backup --quiet --tag moi-bundle --host atlas /var/lib/moi/state /etc/moi", 1, "");
     let (code, err) = s.moi(&["push", "--force"]);
     assert_eq!(code, 2);
-    assert!(err.starts_with("restic backup failed (1)"), "{err}");
+    assert!(
+        err.starts_with("the copy of moi's state was not uploaded: restic backup stopped with exit code 1"),
+        "{err}"
+    );
 
     // without an off-site repository there is nowhere to push to
     let s = server("bundle-push-none");
@@ -410,7 +427,8 @@ fn push_stores_the_bundle_only_when_something_changed() {
     });
     let (code, err) = s.moi(&["push"]);
     assert_eq!(code, 2);
-    assert!(err.starts_with("there is no off-site repository to push the state bundle to"), "{err}");
+    assert!(err.starts_with("nothing was uploaded: backups have no place off this server yet"), "{err}");
+    assert!(err.contains("`sudo moi cloudflare r2 --backup`"), "the error names the command that fixes it: {err}");
 }
 
 #[test]
@@ -475,7 +493,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     // no repository named
     assert_eq!(
         s.moi(&["pull"]),
-        (2, "which repository? Run `sudo moi pull` at a terminal on this machine: it asks for the address on your recovery card, its password and its keys".to_string())
+        (2, "moi does not know where this server's backups are, and nothing was downloaded: run `sudo moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `sudo moi pull --repository <address>`".to_string())
     );
     s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
     s.fixture.set_env("AWS_ACCESS_KEY_ID", "FAKE-id");
@@ -486,7 +504,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     assert_eq!(
         out,
         format!(
-            "state bundle of atlas from 2026-11-26 08:41 restored to {dir}\nnext, on this machine: sudo moi restore --dry-run (it takes this bundle, the newest)\n"
+            "the moi state of atlas from 2026-11-26 08:41 (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `sudo moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
         )
     );
     // the newest snapshot, into a private directory; the repository goes to restic in its environment
@@ -510,14 +528,20 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     let (code, err) = s2.moi(&["pull", "--repository", "/srv/repo"]);
     assert_eq!(
         (code, err.as_str()),
-        (2, "this repository holds no state bundle (no snapshot tagged moi-bundle): is it the right repository?")
+        (
+            2,
+            "this repository holds no copy of moi's state (no snapshot tagged moi-bundle), and nothing was downloaded: check that the address is the one on your recovery card, and run `sudo moi pull` again"
+        )
     );
     assert_eq!(
         s2.fixture.environment_of("restic snapshots")[1],
         ("RESTIC_PASSWORD".to_string(), "FAKE-typed-password".to_string())
     );
     // asked without echo: what is typed is not shown
-    assert_eq!(s2.fixture.asked_secret(), ["The restic repository's password, chosen when it was made: it is on your recovery card.\nRepository password (not shown as you type): ".to_string()]);
+    let asked = s2.fixture.asked_secret();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].starts_with("\nThe backups' password (the restic repository's)\n"), "{asked:#?}");
+    assert!(asked[0].ends_with("Repository password: (not shown as you type) "), "{asked:#?}");
     // an S3 repository's keys too
     let s5 = bare("bundle-pull-s3");
     s5.fixture.add_command("restic snapshots --tag moi-bundle --json", 0, "[]");
@@ -525,7 +549,9 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
         s5.fixture.answer(answer);
     }
     s5.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
-    assert_eq!(s5.fixture.asked_secret().len(), 3);
+    // the password and the Secret Access Key are not shown as they are typed; the key's ID is
+    assert_eq!(s5.fixture.asked_secret().len(), 2);
+    assert!(s5.fixture.asked().iter().any(|q| q.ends_with("Access Key ID: ")), "{:#?}", s5.fixture.asked());
     assert_eq!(
         s5.fixture.environment_of("restic snapshots")[2..],
         [
@@ -538,7 +564,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     let (code, err) = s4.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
     assert_eq!(code, 2);
     assert!(
-        err.starts_with("the repository's password is needed: set RESTIC_PASSWORD or RESTIC_PASSWORD_FILE"),
+        err.starts_with("the backups cannot be opened without their password, and nothing was downloaded: run `sudo moi pull` again"),
         "{err}"
     );
     assert_eq!(s4.restic(), Vec::<String>::new());
@@ -546,7 +572,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     let s3 = server("bundle-pull-wrong");
     s3.fixture.add_command("restic snapshots --tag moi-bundle --json", 1, "");
     assert!(
-        s3.moi(&["pull"]).1.starts_with("cannot read the repository: "),
+        s3.moi(&["pull"]).1.starts_with("the backups could not be read, and nothing was downloaded: "),
         "a configured machine pulls from its own repository"
     );
 }
@@ -638,6 +664,6 @@ fn where_selinux_is_on_a_restore_that_stops_over_labels_is_run_again_without_the
     assert_eq!((code, restores), (2, 1), "{out}");
     assert_eq!(
         out,
-        "restic restore failed: Fatal: There were 2 errors\n  ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\n  ignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied"
+        "the copy of moi's state could not be downloaded completely (Fatal: There were 2 errors)\n  ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\n  ignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied\n`sudo moi pull` tries again"
     );
 }

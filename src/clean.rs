@@ -25,6 +25,7 @@ use crate::docker::Docker;
 use crate::host::{self, Host};
 use crate::state::StateDir;
 use crate::state::db::Db;
+use crate::talk::{self, Change, Place, Question};
 
 pub use docker::tidy;
 
@@ -37,7 +38,6 @@ const KEPT: &str = "clean.kept";
 const STANDING: &str = "clean.standing";
 /// What the weekly cleanup last did, for the screen.
 const TIDIED: &str = "clean.tidied";
-const ASK: Duration = Duration::from_secs(600);
 
 /// How an item is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -510,13 +510,19 @@ pub fn run(
     // the question `--yes` never answers: what moi did not make goes only after a yes typed here
     let chosen = loop {
         let free: u64 = marks.iter().filter_map(|n| found.items.get(*n)).map(Item::bytes).sum();
-        let prompt = format!(
-            "\nRemove the {} marked [x] ({})? y to remove them, Enter to remove nothing, or numbers to mark and unmark (`+7 -3`): ",
-            marks.len(),
-            human(free)
-        );
-        let answer = host.ask(&prompt, ASK).ok().flatten().unwrap_or_default();
-        let answer = answer.trim();
+        let question = Question::text(
+            format!("The {} marked [x] above ({})", marks.len(), human(free)),
+            "y to remove them, or numbers to mark and unmark (+7 -3):",
+            "nothing is removed, and nothing changes.",
+        )
+        .now("each is left over: nothing on this server uses or starts it. Its line above says what it is, its size, what starts it and when it last ran.")
+        .yes("y: moi puts them all into one archive first, then removes them; what was proposed and you unmarked is not proposed again. Numbers change the marks, and the list is shown again.")
+        .undo(format!(
+            "the archive (in {}) puts back what was removed: its path is said at the end, with the command.",
+            state.archive().display()
+        ));
+        let Some(answer) = talk::ask_line(host.as_ref(), &question) else { break false };
+        let answer = answer.as_str();
         match answer.to_lowercase().as_str() {
             "y" | "yes" => break true,
             "" | "n" | "no" => break false,
@@ -526,13 +532,16 @@ pub fn run(
                     let _ = write!(out, "\n{}", found.list(&marks, backed_up));
                 }
                 None => {
-                    let _ = writeln!(out, "Not understood: `{answer}`.");
+                    let _ = writeln!(
+                        out,
+                        "`{answer}` is neither y nor numbers to mark (such as +7 -3): nothing was changed."
+                    );
                 }
             },
         }
     };
     if !chosen || marks.is_empty() {
-        let _ = writeln!(out, "Nothing was removed.");
+        let _ = writeln!(out, "Nothing was removed: everything listed stays as it is.");
         return (found, done);
     }
     // what was proposed and unmarked is the owner's from now on
@@ -549,24 +558,44 @@ pub fn run(
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
     let selected: Vec<&Item> = marks.iter().filter_map(|n| found.items.get(*n)).collect();
     let (data, rest): (Vec<&Item>, Vec<&Item>) = selected.into_iter().partition(|i| i.class == Class::Data);
-    let take = |item: &Item, done: &mut Done, out: &mut dyn std::io::Write| match remove(host, &engine, item) {
+    let take = |item: &Item, done: &mut Done, out: &mut dyn std::io::Write, copy: Option<&Path>| match remove(
+        host, &engine, item,
+    ) {
         Ok(()) => {
             done.freed += item.size.unwrap_or(0);
             done.removed.push(item.what.clone());
-            let _ = writeln!(out, "removed {}", item.what);
+            let gone = |what: &str, size: Option<u64>| {
+                let mut change = Change::new(
+                    Place::Server,
+                    what.to_string(),
+                    match copy {
+                        Some(_) => "it was marked in `moi clean` and you said yes".to_string(),
+                        None => format!("you typed {} in `moi clean`", item.group),
+                    },
+                )
+                .before(size.map_or_else(|| "left over".to_string(), |b| format!("left over, {}", human(b))));
+                change = match copy {
+                    Some(archive) => change
+                        .copy(archive.display().to_string())
+                        .undo(format!("`sudo tar -xzf {} -C /` puts it back", archive.display())),
+                    None => change.undo("none: data is not put into the archive"),
+                };
+                talk::changed(host.as_ref(), change);
+            };
+            gone(&item.what, item.size);
             // the scripts only it started
             for (path, size) in &item.with {
                 match host.remove_file(Path::new(path)) {
                     Ok(()) => {
                         done.freed += size;
-                        let _ = writeln!(out, "removed {path}");
+                        gone(path, Some(*size));
                     }
                     Err(e) => done.failed.push((path.clone(), e.to_string())),
                 }
             }
         }
         Err(why) => {
-            let _ = writeln!(out, "not removed: {} ({why})", item.what);
+            let _ = writeln!(out, "not removed, and left as it was: {} ({why})", item.what);
             done.failed.push((item.what.clone(), why));
         }
     };
@@ -575,12 +604,15 @@ pub fn run(
         match archive(host, state, &engine, &rest) {
             Ok(path) => {
                 for item in &rest {
-                    take(item, &mut done, out);
+                    take(item, &mut done, out, Some(&path));
                 }
                 done.archive = Some(path);
             }
             Err(why) => {
-                let _ = writeln!(out, "Nothing was removed: the archive could not be written ({why}).");
+                let _ = writeln!(
+                    out,
+                    "Nothing was removed: moi keeps a copy of everything before it removes it, and the archive could not be written ({why})."
+                );
                 return (found, done);
             }
         }
@@ -592,21 +624,23 @@ pub fn run(
         let of_group: Vec<&&Item> = data.iter().filter(|i| i.group == group).collect();
         let size: u64 = of_group.iter().map(|i| i.bytes()).sum();
         let names: Vec<&str> = of_group.iter().map(|i| i.what.as_str()).collect();
-        let prompt = format!(
-            "\n{} ({}) hold data and are not put into the archive: {}.\nType `{group}` to delete them for good, or Enter to keep them: ",
-            count(of_group.len(), "item", "items"),
-            human(size),
-            names.join(", ")
-        );
-        if host.ask(&prompt, ASK).ok().flatten().is_some_and(|a| a.trim() == group) {
+        let question = Question::text(
+            format!("{} of {group}, which hold data ({})", count(of_group.len(), "item", "items"), human(size)),
+            format!("Type {group} to delete them for good:"),
+            "they stay as they are.",
+        )
+        .now(format!("{}: nothing uses them, and they hold data.", names.join(", ")))
+        .yes("moi deletes them for good. Data is not put into the archive (it would fill the disk it frees).")
+        .undo("none from this server: the full backup this run just made holds what of them was backed up.");
+        if talk::ask_line(host.as_ref(), &question).is_some_and(|a| a == group) {
             for item in of_group {
-                take(item, &mut done, out);
+                take(item, &mut done, out, None);
             }
         } else {
-            let _ = writeln!(out, "kept: {group}");
+            let _ = writeln!(out, "kept: {group} (nothing of it was removed)");
         }
     }
-    let _ = writeln!(out, "\nFreed {}.", human(done.freed));
+    let _ = writeln!(out, "\nFreed {} on this server.", human(done.freed));
     if let Some(path) = &done.archive {
         let _ = writeln!(
             out,

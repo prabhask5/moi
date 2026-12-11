@@ -331,7 +331,7 @@ impl Daemon {
         }
         let mut calendar = |name: &str, when: &str, work: Work| -> Result<(), Error> {
             let calendar = Calendar::parse(when)
-                .ok_or_else(|| Error::Usage(format!("not a schedule moi can run: \"{when}\" (job {name})")))?;
+                .ok_or_else(|| Error::Usage(format!("\"{when}\", the schedule of the job {name}, is not one moi can read (such as \"03:30\" or \"Sun 04:30\"), and the service did not start: `sudo moi config check` says where it is")))?;
             // from the last run on: an occurrence that has passed since then was missed
             let since = last_run(name).unwrap_or(self.started);
             let due = calendar.next_after(since, &core.zone).unwrap_or(i64::MAX);

@@ -468,7 +468,7 @@ fn without_nice_and_ionice_sizes_are_skipped_not_measured_at_full_priority() {
     // no snapshot yet: the audit says what to do
     assert_eq!(
         audit::run(&host, &config, &state, &loaded.masker).unwrap_err().to_string(),
-        "no snapshot yet: run `moi snapshot` first (the audit works from it)"
+        "moi has not recorded this server's setup yet, and the audit works from that record: `sudo moi snapshot` records it"
     );
     host.create_dir_all(&state.snapshot(), 0o700).unwrap();
     host.create_dir_all(Path::new("/opt"), 0o755).unwrap();

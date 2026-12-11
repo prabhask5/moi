@@ -11,6 +11,7 @@ use crate::docker::Docker;
 use crate::host::{self, Cmd, Host};
 use crate::log::Logger;
 use crate::state::StateDir;
+use crate::talk::{self, Change, Place};
 
 /// How often a container's health is looked at while waiting for it.
 const HEALTH_POLL: Duration = Duration::from_secs(5);
@@ -65,7 +66,12 @@ impl Healer {
             Err(e) => return Some(self.failed(rule, &format!("cannot record the run: {e}"))),
         }
         log.info(&format!("heal {name}: {why}"), &[("rule", name)]);
-        match self.run(&rule.action) {
+        let because = format!("the heal rule {name}: {why}");
+        let done = self.run(&rule.action, &because);
+        if done.is_ok() {
+            self.record(&rule.action, &because);
+        }
+        match done {
             Ok(stdout) if rule.report_stdout => {
                 let said = stdout.trim();
                 (!said.is_empty()).then(|| format!("[{said}; next check confirms]"))
@@ -99,8 +105,38 @@ impl Healer {
         Ok(true)
     }
 
+    /// What an action that worked changed, for the summary and `moi log` (`compose_up` records its own).
+    fn record(&self, action: &Action, why: &str) {
+        let change = match action {
+            Action::NetworkConnect { network_connect: target } => {
+                Change::new(Place::Server, format!("the container {}", target.container), why)
+                    .before(format!("not on the network {}", target.network))
+                    .after(format!("connected to {}", target.network))
+                    .undo(format!("`docker network disconnect {} {}`", target.network, target.container))
+            }
+            Action::Restart { restart, then_restart, .. } => {
+                let all: Vec<&str> = restart.iter().chain(then_restart).map(String::as_str).collect();
+                Change::new(Place::Server, format!("the containers {}", all.join(", ")), why)
+                    .before("running, with the fault")
+                    .after("restarted")
+                    .undo("none needed: a restart keeps their data and settings")
+            }
+            Action::Run { run } => Change::new(Place::Server, format!("`{run}`"), why)
+                .after("ran, and finished without an error")
+                .undo("what the command did is the heal rule's own: undo it by hand if needed"),
+            Action::ComposeUp { .. } => return,
+            Action::ResetNetwork { reset_network: interface } => {
+                Change::new(Place::Server, format!("the network card {interface}"), why)
+                    .before("hung: it sent nothing")
+                    .after("reset (`ethtool -r`, like pulling its cable for a moment): it sends again")
+                    .undo("none needed: its settings are as they were")
+            }
+        };
+        talk::changed(self.host.as_ref(), change);
+    }
+
     /// Do what the rule says. Returns the stdout of a `run` action.
-    fn run(&self, action: &Action) -> Result<String, String> {
+    fn run(&self, action: &Action, why: &str) -> Result<String, String> {
         match action {
             Action::NetworkConnect { network_connect: target } => {
                 self.docker.network_connect(&target.network, &target.container).map_err(|e| e.to_string())?;
@@ -138,14 +174,14 @@ impl Healer {
                 }
                 Ok(out.stdout_str().into_owned())
             }
-            Action::ComposeUp { compose_up: dir } => self.compose_up(dir).map(|()| String::new()),
+            Action::ComposeUp { compose_up: dir } => self.compose_up(dir, why).map(|()| String::new()),
             Action::ResetNetwork { reset_network: interface } => self.reset_network(interface).map(|()| String::new()),
         }
     }
 
     /// `docker compose up -d` in a project directory. Compose has no API of its own: the `docker compose`
     /// plugin is the interface.
-    pub fn compose_up(&self, dir: &str) -> Result<(), String> {
+    pub fn compose_up(&self, dir: &str, why: &str) -> Result<(), String> {
         let cmd = Cmd::new("docker").args(["compose", "--project-directory", dir, "up", "-d"]).timeout(RUN_TIMEOUT);
         let out = self.host.run(&cmd).map_err(|e| format!("cannot run docker compose: {e}"))?;
         if out.timed_out || out.status != 0 {
@@ -155,6 +191,13 @@ impl Healer {
                 said.lines().last().unwrap_or("no output").trim()
             ));
         }
+        talk::changed(
+            self.host.as_ref(),
+            Change::new(Place::Server, format!("the Compose project in {dir}"), why)
+                .before("not all of its containers running")
+                .after("brought up (`docker compose up -d`)")
+                .undo(format!("`docker compose --project-directory {dir} stop`")),
+        );
         Ok(())
     }
 
@@ -166,7 +209,7 @@ impl Healer {
         for _ in 0..RESETS {
             let before = packets_sent(host, interface).ok_or_else(|| format!("there is no interface {interface}"))?;
             let cmd = Cmd::new("ethtool").args(["-r", interface]).timeout(RUN_TIMEOUT);
-            let out = host.run(&cmd).map_err(|e| format!("cannot run ethtool (is it installed?): {e}"))?;
+            let out = host.run(&cmd).map_err(|e| format!("cannot run ethtool (`sudo moi doctor` installs it): {e}"))?;
             if !out.success() {
                 let said = out.stderr_str();
                 return Err(format!(

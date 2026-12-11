@@ -15,6 +15,7 @@ use crate::error::Error;
 use crate::host::{self, Cmd, CmdOutput, Host};
 use crate::state::StateDir;
 use crate::state::db::Db;
+use crate::talk::{self, Change, Place};
 
 const GB: u64 = 1 << 30;
 pub const BUNDLE_TAG: &str = "moi-bundle";
@@ -31,7 +32,7 @@ impl Restic {
     pub fn new(host: &Arc<dyn Host>, offsite: &Offsite) -> Result<Self, Error> {
         let (Some(repository), Some(password)) = (&offsite.repository, &offsite.password) else {
             return Err(Error::Usage(
-                "off-site backup is not configured: on this server, sudo moi cloudflare r2 --backup makes a bucket for it in Cloudflare R2 (free up to 10 GB) and sets it up".to_string(),
+                "backups have no place off this server yet, so a lost disk loses them too: on this server, `sudo moi cloudflare r2 --backup` makes a bucket for them in Cloudflare R2 (free up to 10 GB) and sets it up".to_string(),
             ));
         };
         let mut env = vec![
@@ -137,6 +138,15 @@ fn set(db: &Db, key: &str, value: &str) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Failed;
 
+/// Where the off-site copies are, for a change's record: Cloudflare and the bucket's name where it is
+/// moi's own bucket in R2, otherwise the repository the configuration names (its address not shown).
+pub fn place(db: &Db) -> (Place, String) {
+    match crate::cloudflare::r2::Buckets::load(db).backup {
+        Some(made) => (Place::Cloudflare, format!("the R2 bucket {}", made.name)),
+        None => (Place::Server, "the off-site backup repository".to_string()),
+    }
+}
+
 /// What the upload needs to know about the run.
 #[derive(Debug, Clone)]
 pub struct Upload {
@@ -237,6 +247,20 @@ pub fn run(
         log("warning: some files could not be read (snapshot still saved)");
     }
     set(db, "offsite.last_upload", &host::unix_seconds(host.now()).to_string());
+    let (place, there) = place(db);
+    talk::changed(
+        host.as_ref(),
+        Change::new(
+            place,
+            format!("the backups in {there}"),
+            "a backup run copies what changed off this server, so that it can be rebuilt elsewhere",
+        )
+        .after(format!("one more snapshot, of {} paths (tag {})", upload.paths.len(), offsite.tag))
+        .undo(format!(
+            "none needed: older snapshots are forgotten by the retention (daily {}, weekly {}, monthly {})",
+            offsite.keep.daily, offsite.keep.weekly, offsite.keep.monthly
+        )),
+    );
     // ---- 4. retention: forgetting is cheap; pruning rewrites data and happens once a week
     let keep = &offsite.keep;
     let (daily, weekly, monthly) = (keep.daily.to_string(), keep.weekly.to_string(), keep.monthly.to_string());

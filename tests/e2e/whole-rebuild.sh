@@ -11,7 +11,7 @@ through_moi restic
 fakes_for_the_daemon
 
 export RESTIC_PASSWORD=fake-e2e-repository-password
-bundle=$(moi pull --repository /srv/repo | sed -n 's/^state bundle of .* restored to \(.*\)$/\1/p')
+bundle=$(moi pull --repository /srv/repo | sed -n 's/^the moi state of .* is downloaded to \(.*\)$/\1/p')
 test -d "$bundle"
 unset RESTIC_PASSWORD
 started=$SECONDS
@@ -20,4 +20,5 @@ echo "moi restore took $((SECONDS - started)) s"
 # the outside services of this machine; they ran on the old one too
 start_fakes
 # what only the owner can do is said again (AdGuard Home's devices were left as they are: none)
-grep -q "moi's screen shows at login, as on the old server" /root/restore.txt
+# moi's screen at login came back, and the run's summary of changes says so
+grep -q -- "- /etc/profile.d/moi.sh: " /root/restore.txt

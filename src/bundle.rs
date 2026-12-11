@@ -59,7 +59,7 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
     let offsite = &config.backup.offsite;
     if !offsite.enabled {
         return Err(Error::Usage(
-            "there is no off-site repository to push the state bundle to: on this server, sudo moi cloudflare r2 --backup makes one in Cloudflare R2 (free up to 10 GB) and sets it up. Until then the state directory itself is the only copy".to_string(),
+            "nothing was uploaded: backups have no place off this server yet, so moi's state (its configuration and history, what a new server is rebuilt from) exists only here. On this server, `sudo moi cloudflare r2 --backup` makes a bucket for them in Cloudflare R2 (free up to 10 GB) and sets it up".to_string(),
         ));
     }
     let now = fingerprint(host.as_ref(), state);
@@ -73,11 +73,11 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
     let failed = |what: &str, out: std::io::Result<host::CmdOutput>| match out {
         Ok(out) if out.status == 0 || out.status == 3 => Ok(()),
         Ok(out) => Err(Error::Usage(format!(
-            "restic {what} failed ({}): {}",
+            "the copy of moi's state was not uploaded: restic {what} stopped with exit code {}: {}. `sudo moi backup` says whether the off-site backups work",
             out.status,
             out.stderr_str().lines().last().unwrap_or_default().trim()
         ))),
-        Err(e) => Err(Error::host("cannot run restic (is it installed?)", e)),
+        Err(e) => Err(Error::host("cannot run restic (`sudo moi doctor` installs it)", e)),
     };
     failed(
         "backup",
@@ -119,6 +119,21 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
             .execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
             .map_err(|e| Error::Db(e.to_string()))?;
     }
+    let (place, there) = crate::backup::offsite::place(db);
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(
+            place,
+            format!("moi's state in {there}"),
+            if force {
+                "`moi push`, or a backup run: the copy a new server is rebuilt from"
+            } else {
+                "moi's state changed: the copy a new server is rebuilt from is kept current"
+            },
+        )
+        .after(format!("a new copy of {} and {CONFIG_DIR} (tag {BUNDLE_TAG})", state.state().display()))
+        .undo("none needed: only the last 30 copies are kept, and older ones are forgotten"),
+    );
     Ok(Pushed::Saved)
 }
 
@@ -154,12 +169,12 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
     let run = |args: &[&str]| {
         restic
             .run(args, Some(Duration::from_secs(1800)))
-            .map_err(|e| Error::host("cannot run restic (install it first)", e))
+            .map_err(|e| Error::host("cannot run restic (`sudo moi doctor` installs it)", e))
     };
     let listed = run(&["snapshots", "--tag", BUNDLE_TAG, "--json"])?;
     if listed.status != 0 {
         return Err(Error::Usage(format!(
-            "cannot read the repository: {}",
+            "the backups could not be read, and nothing was downloaded: {}. Check the address, password and keys on your recovery card, and run `sudo moi pull` again",
             listed.stderr_str().lines().last().unwrap_or("restic gave no reason").trim()
         )));
     }
@@ -168,7 +183,7 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
     let latest =
         snapshots.iter().max_by_key(|s| s["time"].as_str().unwrap_or_default().to_string()).ok_or_else(|| {
             Error::Usage(
-                "this repository holds no state bundle (no snapshot tagged moi-bundle): is it the right repository?"
+                "this repository holds no copy of moi's state (no snapshot tagged moi-bundle), and nothing was downloaded: check that the address is the one on your recovery card, and run `sudo moi pull` again"
                     .to_string(),
             )
         })?;
@@ -179,7 +194,7 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
     let target = dir.to_string_lossy().into_owned();
     let restored = restic
         .restore(id, target.as_str(), Some(Duration::from_secs(1800)))
-        .map_err(|e| Error::host("cannot run restic (install it first)", e))?;
+        .map_err(|e| Error::host("cannot run restic (`sudo moi doctor` installs it)", e))?;
     if restored.status != 0 {
         // restic's last line only counts the errors; the first ones say what they are
         let said = restored.stderr_str();
@@ -187,7 +202,9 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
         let first = lines[..lines.len().saturating_sub(1).min(5)].join("\n  ");
         let last = lines.last().copied().unwrap_or_default();
         let between = if first.is_empty() { String::new() } else { format!("\n  {first}") };
-        return Err(Error::Usage(format!("restic restore failed: {last}{between}")));
+        return Err(Error::Usage(format!(
+            "the copy of moi's state could not be downloaded completely ({last}){between}\n`sudo moi pull` tries again"
+        )));
     }
     Ok(Pulled {
         dir: target,

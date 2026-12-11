@@ -20,7 +20,7 @@ use common::fake_kuma::FakeKuma;
 const USER: &str = "FAKE-kuma_username-value";
 const PASSWORD: &str = "FAKE-kuma_password-value";
 const KUMA_DB: &str = "/opt/services/monitoring/uptime-kuma/data/kuma.db";
-const STATE_QUESTION: &str = "Also delete moi's history and archive";
+const STATE_QUESTION: &str = "\nmoi's history and archive in /var/lib/moi\n";
 
 struct Server {
     fixture: Arc<FixtureHost>,
@@ -97,17 +97,22 @@ fn what_moi_made_in_kuma_goes_after_a_yes_and_nothing_else_does() {
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
     let asked = s.fixture.asked()[before..].to_vec();
-    assert!(asked[0].starts_with(&format!("Delete moi's {ours} monitors in Uptime Kuma")), "{asked:#?}");
-    assert!(asked[1].contains("\"Phone (moi)\" (phone)"), "{asked:#?}");
+    assert!(asked[0].starts_with(&format!("\nmoi's {ours} monitors in Uptime Kuma\n")), "{asked:#?}");
+    assert!(asked[0].contains("  If no:"), "every question says what no does: {asked:#?}");
+    assert!(asked[1].starts_with("\nThe notification \"Phone (moi)\" in Uptime Kuma\n"), "{asked:#?}");
+    assert!(asked[1].contains("a push to your phone"), "{asked:#?}");
     assert!(asked[2].contains("/status/moi"), "{asked:#?}");
     assert!(asked[3].starts_with(STATE_QUESTION), "{asked:#?}");
     assert_eq!(s.ours_in_kuma(), 0, "{out}");
     assert_eq!(s.kuma.state().monitors.len(), all - ours, "the owner's monitors stay: {out}");
     assert_eq!(s.kuma.state().notifications.len(), notifications - 1, "only moi's notification goes");
     assert!(s.kuma.state().pages.contains_key("moi"), "a no keeps the page");
-    assert!(out.contains(&format!("deleted {ours} monitors of moi's in Uptime Kuma\n")), "{out}");
+    // each deletion is a change of its own, in the summary at the end (and kept for `moi log`)
+    let deleted = out.lines().filter(|l| l.starts_with("    - the monitor ")).count();
+    assert_eq!(deleted, ours, "{out}");
+    assert!(out.contains("    - the notification \"Phone (moi)\": alerts by a push to your phone → gone;"), "{out}");
     assert!(out.contains("kept: the status page /status/moi\n"), "{out}");
-    assert!(out.ends_with("Nothing moi did not make was touched.\n"), "{out}");
+    assert!(out.contains("Nothing moi did not make was touched.\n"), "{out}");
 }
 
 #[test]
@@ -117,7 +122,7 @@ fn without_a_terminal_what_moi_made_is_kept_and_said() {
     let before = s.kuma.state().monitors.len();
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("kept: what moi made outside itself (nobody at a terminal to ask"), "{out}");
+    assert!(out.contains("kept: everything moi made outside itself (names, Cloudflare, monitors, the apps it installed): nobody was at a terminal"), "{out}");
     assert_eq!(s.kuma.state().monitors.len(), before);
     assert!(s.kuma.state().pages.contains_key("moi"));
 }
@@ -144,7 +149,7 @@ fn an_app_moi_installed_goes_and_its_data_only_for_its_typed_name() {
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.fixture.asked()[1].contains("Type uptime-kuma to delete it"), "{:#?}", s.fixture.asked());
-    assert!(out.contains("stopped and removed the containers of Uptime Kuma\n"), "{out}");
+    assert!(out.contains("    - Uptime Kuma's containers: running → removed; its data is still in"), "{out}");
     assert!(out.contains(&format!("kept: {dir} (the data of Uptime Kuma)\n")), "{out}");
     assert!(s.host.exists(Path::new(&format!("{dir}/data/kuma.db"))));
 
@@ -154,7 +159,7 @@ fn an_app_moi_installed_goes_and_its_data_only_for_its_typed_name() {
     }
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains(&format!("deleted {dir}\n")), "{out}");
+    assert!(out.contains(&format!("    - {dir}: Uptime Kuma's data → gone;")), "{out}");
     assert!(!s.host.exists(Path::new(dir)));
     assert!(s.host.exists(Path::new("/opt/services/notes/compose.yaml")));
     assert!(s.fixture.asked().iter().all(|q| !q.contains("notes")));
@@ -206,14 +211,16 @@ fn mois_tunnel_with_no_name_left_goes_with_its_connector_after_a_yes() {
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
     let asked = s.fixture.asked()[before..].to_vec();
-    let question = "Take moi's Cloudflare Tunnel moi-atlas away, with its connector moi-tunnel.service on this server?";
+    let question = "\nmoi's Cloudflare Tunnel moi-atlas\n";
     assert_eq!(asked.iter().filter(|q| q.starts_with(question)).count(), 1, "{asked:#?}");
+    assert!(asked.iter().any(|q| q.contains("moi-tunnel.service runs on this server")), "{asked:#?}");
     assert!(api.tunnel("moi-atlas").is_none(), "the tunnel stays at Cloudflare: {out}");
     for gone in [tunnel::UNIT, tunnel::TOKEN_FILE] {
         assert!(!s.host.exists(Path::new(gone)), "{gone} stays: {out}");
     }
     assert!(!s.host.exists(&tunnel::PROGRAM.dir()), "{out}");
-    assert!(out.contains("stop and remove moi-tunnel.service, the tunnel's secret and cloudflared"), "{out}");
-    assert!(out.contains("delete the tunnel moi-atlas"), "{out}");
+    // each removal is a change in the summary: the connector here, the tunnel at Cloudflare
+    assert!(out.contains("    - service moi-tunnel.service"), "{out}");
+    assert!(out.contains("    - tunnel moi-atlas: "), "{out}");
     assert!(Pieces::load(&s.db()) == Pieces::default(), "{out}");
 }

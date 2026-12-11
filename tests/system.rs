@@ -396,9 +396,9 @@ fn a_part_in_use_that_does_not_work_is_said_by_doctor_status_and_audit_in_the_sa
     let sentence = "smartctl is not installed (package smartmontools)";
     let (code, out) = moi(&host, &["doctor"]);
     assert_eq!(code, 1, "a part in use does not work: {out}");
-    assert!(out.contains(&format!("\n  missing   Disk health              {sentence}\n")), "{out}");
+    assert!(out.contains(&format!("\n  missing   Disk health\n            {sentence}\n")), "{out}");
     // the exact commands are shown; nobody is at a terminal, so it only tells
-    let told = "\nTo install what is missing, run this on this server: sudo moi doctor --fix\n(it runs, as root:)\n  apt-get update -q\n  apt-get install -y -q smartmontools\n";
+    let told = "\nNothing was installed. To install what is missing, run this on this server: sudo moi doctor --fix\n(it runs, as root:)\n  apt-get update -q\n  apt-get install -y -q smartmontools\n";
     assert!(out.ends_with(told), "{out}");
     assert!(!host.commands_run().iter().any(|c| c.starts_with("apt-get")) && host.asked().is_empty());
     let line =
@@ -436,7 +436,7 @@ fn doctor_fix_installs_what_a_part_in_use_lacks_without_a_question() {
     // nobody at a terminal: what loses nothing and is decided by using the part is done all the same
     let (_, out) = moi(&host, &["doctor", "--fix"]);
     assert!(
-        out.contains("\nmoi runs, for the parts in use:\n  apt-get update -q\n  apt-get install -y -q smartmontools\n"),
+        out.contains("\nmoi runs, for the parts you use:\n  apt-get update -q\n  apt-get install -y -q smartmontools\n"),
         "{out}"
     );
     assert!(host.asked().is_empty(), "{:?}", host.asked());
@@ -462,8 +462,14 @@ fn at_a_terminal_doctor_installs_what_is_missing_only_after_a_yes() {
     host.add_command(install, 0, "");
     host.answer("y");
     let (_, out) = moi(&host, &["doctor"]);
-    assert_eq!(host.asked(), ["Install smartmontools and restic now? [Y/n] "]);
-    assert!(out.contains(&format!("\nmoi would run:\n  {install}\n")), "{out}");
+    // one question, which shows the exact commands before anything runs
+    let asked = host.asked();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].starts_with("\nInstall smartmontools and restic\n"), "{asked:#?}");
+    assert!(asked[0].contains(&format!("moi runs, as root: {install}")), "{asked:#?}");
+    assert!(asked[0].ends_with("Install them now? [Y/n] "), "{asked:#?}");
+    // and the installation is a change, kept for `moi log`
+    assert!(out.contains("    - the packages smartmontools, restic: not installed → installed by dnf;"), "{out}");
     assert_eq!(host.commands_run(), [install]);
     // the answer no, and nothing is run
     let host = fedora("system-offer-no");

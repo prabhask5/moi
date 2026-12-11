@@ -15,6 +15,7 @@ use crate::docker::{Docker, ExecOptions};
 use crate::host::Cmd;
 use crate::state::StateDir;
 use crate::system::names::Tool;
+use crate::talk::Question;
 
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -109,15 +110,28 @@ pub(super) fn data(run: &mut Run<'_>) {
     let without = |name: &&str| config.backup.offsite.env.get(*name).is_none_or(|v| v.expose().is_empty());
     if let (Some(bucket), false, true) = (&bucket, run.options.dry_run, keys.iter().any(without)) {
         let mut env = Vec::new();
-        for (name, what) in keys.into_iter().zip(["Access Key ID", "Secret Access Key"]) {
-            let question = format!(
-                "The bucket {bucket} needs its keys, and the bundle does not have them. They are on your recovery card, or made anew:\n{}{what} (not shown as you type): ",
-                crate::cloudflare::r2::key_steps(bucket)
-            );
-            match crate::secret::ask(run.host.as_ref(), &question) {
+        for (n, name) in keys.into_iter().enumerate() {
+            let question = if n == 0 {
+                Question::text(
+                    format!("The key to the bucket {bucket}: its Access Key ID"),
+                    "Access Key ID:",
+                    "no data comes back now: the backups cannot be read without the key.",
+                )
+                .now(format!("the old server's data is in the bucket {bucket}, and the copy of its settings has no key to it."))
+                .yes("moi uses the key and its secret for this restore. Your recovery card has them; or make new ones as below.")
+                .after_steps(crate::cloudflare::r2::keys(bucket))
+            } else {
+                Question::secret(
+                    "The key's Secret Access Key",
+                    "Secret Access Key:",
+                    "no data comes back now: the backups cannot be read without it.",
+                )
+                .yes("moi uses it for this restore.")
+            };
+            match crate::talk::ask_line(run.host.as_ref(), &question).filter(|v| !v.is_empty()) {
                 Some(value) => env.push((name.to_string(), value)),
                 None => {
-                    run.warn(&format!("the keys of the bucket {bucket} were not typed: restore the data yourself, then go on with --from config"));
+                    run.warn(&format!("no key to the bucket {bucket} was typed, so no data came back: `sudo moi restore --from data` asks again"));
                     return;
                 }
             }
@@ -165,7 +179,15 @@ pub(super) fn data(run: &mut Run<'_>) {
             }
         }
     };
-    if !run.ask("Restore the data to where it was (files that exist are overwritten by the backup's)?", true) {
+    let question = Question::yes_no(
+        format!("The old server's data, from the backup {snapshot}"),
+        "Put it back where it was?",
+        "no data comes back now; `sudo moi restore --only data` asks again.",
+    )
+    .now(format!("the backup holds the old server's data: {}.", config.backup.paths.join(", ")))
+    .yes("moi downloads it and writes each file where it was on the old server; a file that is there already is overwritten by the backup's. Then the databases are loaded from their dumps.")
+    .undo("none for overwritten files: say no if this machine already holds data you want to keep, and copy it away first.");
+    if !run.confirm(&question, true) {
         return;
     }
     if run.dry() {
@@ -864,7 +886,17 @@ pub(super) fn docker(run: &mut Run<'_>) {
                 None => run.say(&format!("    {line}")),
             }
         }
-        if run.ask(&format!("Recreate the standalone container '{name}' with the command above?"), true) {
+        let question = Question::yes_no(
+            format!("The container {name}, which ran without Compose"),
+            "Make it again with the command above?",
+            format!("{name} is not made; the command stays in {}.", standalone.join(&file).display()),
+        )
+        .now(format!("the old server ran {name} from a `docker run` command; it does not run here."))
+        .yes(format!(
+            "moi runs the command above: {name} is made and started as it was, with its data from the backup."
+        ))
+        .undo(format!("`docker rm -f {name}` removes it again."));
+        if run.confirm(&question, true) {
             let script = standalone.join(&file).to_string_lossy().into_owned();
             if !run.act(&["sh", &script]) {
                 run.warn(&format!("container {name} could not be created"));
@@ -1135,8 +1167,8 @@ pub(super) fn moi(run: &mut Run<'_>) {
         run.say("    [dry-run] install /etc/systemd/system/moi.service; systemctl daemon-reload; systemctl enable --now moi.service");
     } else {
         match crate::init::install_service(run.host.as_ref()) {
-            Ok(binary) => run.ok(&format!("moi.service installed and started ({binary} daemon)")),
-            Err(e) => run.warn(&format!("the service was not installed: {e}")),
+            Ok(_) => {}
+            Err(e) => run.warn(&format!("moi's service was not installed, so nothing checks or backs up this machine yet: {e}. `sudo moi doctor --fix` installs it")),
         }
     }
     login(run);
@@ -1156,8 +1188,18 @@ fn login(run: &mut Run<'_>) {
     let done = crate::init::binary(run.host.as_ref())
         .and_then(|binary| crate::screen::login::install(run.host.as_ref(), binary));
     match done {
-        Ok(()) => run.ok("moi's screen shows at login, as on the old server"),
-        Err(e) => run.warn(&format!("moi's screen at login was not set up: {e} (`moi init` asks again)")),
+        Ok(()) => crate::talk::changed(
+            run.host.as_ref(),
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                crate::screen::login::SCRIPT,
+                "the old server showed moi's screen at login",
+            )
+            .before("the system's own text at login")
+            .after("moi's screen at every login")
+            .undo("`sudo moi init login` and answer no"),
+        ),
+        Err(e) => run.warn(&format!("moi's screen at login was not set up: {e}. `sudo moi init login` asks again")),
     }
 }
 
@@ -1210,13 +1252,23 @@ fn open_in_charge(
         ));
         return;
     }
-    let answer = run.prompt(&format!(
-        "The old server let these ports in: {}. {} is in charge here. Open them in it now? Type  yes  to open them:",
-        let_in.join(", "),
+    let question = Question::text(
+        format!("The ports the old server let in: {}", let_in.join(", ")),
+        "Type yes to open them:",
+        format!(
+            "they stay closed: what answered on them from outside does not answer here. `{}` opens them later.",
+            commands()
+        ),
+    )
+    .now(format!("{} is the firewall in charge on this machine, and these ports are closed in it.", charge.name()))
+    .yes(format!(
+        "moi opens each in {}: what answered on them from outside on the old server answers here too.",
         charge.name()
-    ));
+    ))
+    .undo("`sudo moi firewall close <port>` closes one again.");
+    let answer = run.prompt(&question);
     if answer != "yes" {
-        run.warn(&format!("not opened. To open one later, on this server: {}", commands()));
+        run.warn(&format!("the ports stay closed. To open them later, on this server: {}", commands()));
         return;
     }
     let state = StateDir::new(loaded.config.state.dir.clone());
@@ -1348,8 +1400,16 @@ pub(super) fn firewall(run: &mut Run<'_>) {
         return;
     }
     // never taken by --yes: a wrong rule on a machine reached over the network locks its owner out
-    if run.prompt("Type  yes  to apply the firewall now (the rules in place are saved first; over SSH they come back unless you confirm):") != "yes" {
-        run.info("not applied: on this server, sudo moi firewall apply when you are ready");
+    let question = Question::text(
+        format!("The old server's firewall rules ({})", loaded.config.firewall.chains.join(", ")),
+        "Type yes to apply them:",
+        "the rules in place now stay; `sudo moi firewall apply` applies the old server's when you are ready.",
+    )
+    .now("this machine runs with the firewall rules it has now; the old server's are in /etc/moi.")
+    .yes("moi saves the rules in place, then applies the old server's. Over SSH it asks you to confirm afterwards, and puts the saved rules back by itself when you don't, so a wrong rule cannot lock you out.")
+    .undo("the saved rules are in /var/lib/moi/archive/firewall; `sudo moi firewall apply` after editing the rules, or a reboot before they are confirmed, brings them back.");
+    if run.prompt(&question) != "yes" {
+        run.info("the firewall was not changed: on this server, `sudo moi firewall apply` when you are ready");
         return;
     }
     let state = StateDir::new(loaded.config.state.dir.clone());

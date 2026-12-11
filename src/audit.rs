@@ -341,7 +341,7 @@ fn leftovers(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Option<
 pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Masker) -> Result<Audit, Error> {
     let view = View::new(host.as_ref(), state);
     if !view.exists() {
-        return Err(Error::Usage("no snapshot yet: run `moi snapshot` first (the audit works from it)".into()));
+        return Err(Error::Usage("moi has not recorded this server's setup yet, and the audit works from that record: `sudo moi snapshot` records it".into()));
     }
     let live = gather(host, &view, state);
     let identity = Identity::compute(config, &view);

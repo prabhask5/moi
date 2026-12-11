@@ -7,6 +7,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
   Containers: 35  stacks: 14  custom units: 13
     [dry-run] apt-get update -q
     [dry-run] apt-get install -y -q curl ca-certificates gnupg restic
+  would change restore phase preflight: as this machine was → 2 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
     [dry-run] restore /usr/share/keyrings (1 files, keeping what is there)
@@ -16,6 +17,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] apt-get install -y -q pipx
     [dry-run] pipx install yt-dlp
     [dry-run] npm install -g @anthropic-ai/claude-code
+  would change restore phase packages: as this machine was → 1 file of the old server's put back, 5 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
     [dry-run] groupadd -g 1000 alex
@@ -26,12 +28,14 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] usermod -aG docker alex
     [dry-run] groupadd -r incus-admin
     [dry-run] usermod -aG incus-admin alex
+  would change restore phase users: as this machine was → 8 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: home — home directories as captured: dotfiles, ~/.ssh, tool configuration
     root: /root
     [dry-run] restore /root (1 files)
     alex: /home/alex
     [dry-run] restore /home/alex (6 files)
+  would change restore phase home: as this machine was → 7 files of the old server's put back; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: storage — map the old mounts to this machine's disks; fstab
   OLD machine disks:
@@ -53,6 +57,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] would ask which device holds /mnt/storage here (formatting only after typing FORMAT <device>)
     [dry-run] systemctl daemon-reload
     [dry-run] mount -a
+  would change restore phase storage: as this machine was → 2 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: dirs — recreate the directory trees of the data roots with owners and modes
     [dry-run] would create 8 directories under /home (it does not exist here yet)
@@ -66,6 +71,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] systemctl daemon-reload
     [dry-run] systemctl enable docker
     [dry-run] systemctl restart docker
+  would change restore phase docker-engine: as this machine was → 4 files of the old server's put back, 4 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: data — restore the backed-up data from the off-site repository
   The data comes back from the backup repository (the bundle holds none of it):
@@ -87,6 +93,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] restic restore latest --target /
     [dry-run] mkdir -p /mnt/storage/media
     [dry-run] mkdir -p /var/lib/incus
+  would change restore phase data: as this machine was → 2 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
     [dry-run] restore /etc/apparmor.d (1 files)
@@ -103,6 +110,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] timedatectl set-timezone America/New_York
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload ssh
+  would change restore phase config: as this machine was → 16 files of the old server's put back, 3 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]
@@ -112,11 +120,13 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-0
     [dry-run] restore /usr/local/sbin (2 files)
     [dry-run] restore /opt/scripts (10 files)
     [dry-run] restore /home/alex/bin/weekly-note.sh (1 files)
+  would change restore phase scripts: as this machine was → 16 files of the old server's put back; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: incus — Incus with its storage pools, networks and profiles; instances as declared
     [dry-run] apt-get install -y -q incus
     [dry-run] incus admin init --preseed
     instance devbox: not restored — devbox VM — rebuilt from github.com/example/dotfiles
+  would change restore phase incus: as this machine was → 2 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: docker — networks, databases first with their dumps, then every stack; swarm services
     [dry-run] create network database_default (bridge 172.21.0.0/16)
@@ -210,6 +220,7 @@ WARN: these services ran images that were built on the old server and exist nowh
       traefik:v3.6.1
     docker network connect homelab dokploy-traefik
     [dry-run] sh /root/moi-bundle/var/lib/moi/state/snapshot/docker/standalone/dokploy-traefik.sh
+  would change restore phase docker: as this machine was → 26 files of the old server's put back, 30 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: moi — moi's own configuration and history; the service
     [dry-run] restore /etc/moi (4 files)
@@ -258,6 +269,7 @@ WARN: these services ran images that were built on the old server and exist nowh
     [dry-run] systemctl restart traefik-config-guard.path
     [dry-run] systemctl restart traefik-homelab.service
     [dry-run] systemctl restart yams.service
+  would change restore phase systemd: as this machine was → 16 files of the old server's put back, 24 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: cron — crontabs and /etc/cron.*
     [dry-run] apt-get install -y -q cron
@@ -266,6 +278,7 @@ WARN: these services ran images that were built on the old server and exist nowh
     crontab of alex
     [dry-run] restore /etc/crontab (1 files)
     [dry-run] restore /etc/cron.d (3 files)
+  would change restore phase cron: as this machine was → 4 files of the old server's put back, 3 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: devbox — the devbox VM rebuilt from the restored /etc/devbox, or used again when its disk came along
     no /etc/devbox on this machine: the old server had no devbox, or its configuration was not in the backup
@@ -284,4 +297,4 @@ WARN: these services ran images that were built on the old server and exist nowh
 ==> phase: verify — check everything against the old server; the reboot that proves it
     [dry-run] moi verify against what ran on the old server; then the reboot that proves it survives one
 
-dry run finished: nothing was changed
+dry run finished: nothing was changed. `sudo moi restore` does it, asking before each phase

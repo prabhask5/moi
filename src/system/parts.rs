@@ -13,6 +13,7 @@ use super::names::{self, Tool};
 use super::{Kind, System, has};
 use crate::config::Config;
 use crate::host::{Cmd, Host};
+use crate::talk::{self, Change, Place, Question};
 
 /// The four words a part is described with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -424,8 +425,8 @@ pub fn offer(
     }
     let in_use: Vec<Tool> = findings.iter().filter(|f| f.in_use && decided).flat_map(|f| f.install.clone()).collect();
     if fix && !in_use.is_empty() && in_use.len() == wanted.len() {
-        let _ = writeln!(out, "\nmoi runs, for the parts in use:");
-        return install(host, system, &in_use, commands, out);
+        let _ = writeln!(out, "\nmoi runs, for the parts you use:");
+        return install(host, system, &in_use, commands, "`moi doctor --fix`: the parts you use need them", out);
     }
     let names: Vec<&str> = wanted
         .iter()
@@ -435,27 +436,40 @@ pub fn offer(
     if !host.at_terminal() {
         let _ = writeln!(
             out,
-            "\nTo install what is missing, run this on this server: sudo moi doctor --fix\n(it runs, as root:)"
+            "\nNothing was installed. To install what is missing, run this on this server: sudo moi doctor --fix\n(it runs, as root:)"
         );
         for command in &commands {
             let _ = writeln!(out, "  {}", command.line());
         }
         return false;
     }
-    let _ = writeln!(out, "\nmoi would run:");
-    for command in &commands {
-        let _ = writeln!(out, "  {}", command.line());
-    }
-    let question = format!("Install {} now? [Y/n] ", names.join(" and "));
-    let Ok(Some(answer)) = host.ask(&question, Duration::from_secs(600)) else { return false };
-    if !(answer.trim().is_empty() || answer.trim().starts_with(['y', 'Y'])) {
+    let parts: Vec<&str> =
+        findings.iter().filter(|f| (f.in_use || !decided) && !f.install.is_empty()).map(|f| f.title).collect();
+    let lines: Vec<String> = commands.iter().map(Cmd::line).collect();
+    let manager = system.manager().map_or("the package manager", |m| m.program());
+    let question = Question::yes_no(
+        format!("Install {}", names.join(" and ")),
+        "Install them now?",
+        "nothing is installed; these parts say `missing` in `moi doctor` until they are, and `sudo moi doctor --fix` installs them later.",
+    )
+    .now(format!("{} {} not installed, and {} need{} them.", names.join(", "), if names.len() == 1 { "is" } else { "are" }, parts.join(", "), if parts.len() == 1 { "s" } else { "" }))
+    .yes(format!("moi runs, as root: {}", lines.join("; then ")))
+    .undo(format!("{manager} removes them again, as it removes any package."));
+    if !talk::ask_yes_no(host, &question, true).unwrap_or(false) {
         return false;
     }
-    install(host, system, &wanted, commands, out)
+    install(host, system, &wanted, commands, "you said yes in `moi doctor`", out)
 }
 
 /// Run the package manager's commands for `wanted`, saying each; whether all of them worked.
-fn install(host: &dyn Host, system: &System, wanted: &[Tool], commands: Vec<Cmd>, out: &mut dyn Write) -> bool {
+fn install(
+    host: &dyn Host,
+    system: &System,
+    wanted: &[Tool],
+    commands: Vec<Cmd>,
+    why: &str,
+    out: &mut dyn Write,
+) -> bool {
     for command in &commands {
         let _ = writeln!(out, "  {}", command.line());
     }
@@ -483,5 +497,13 @@ fn install(host: &dyn Host, system: &System, wanted: &[Tool], commands: Vec<Cmd>
         return false;
     }
     task.end(true, "");
+    let manager = system.manager().map_or("the package manager", |m| m.program());
+    talk::changed(
+        host,
+        Change::new(Place::Server, format!("the packages {}", names.join(", ")), why)
+            .before("not installed")
+            .after(format!("installed by {manager}"))
+            .undo(format!("{manager} removes them again, as it removes any package")),
+    );
     true
 }
