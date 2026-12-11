@@ -1,6 +1,6 @@
 # Where every fact moi reads comes from
 
-For whoever works on moi. Every fact moi reads (a setting, a secret, a login, something about the server) has **one source** and **one function that reads it**. A fallback belongs to the source and lives inside that function, never at a call site. A copy kept on purpose says what makes it right again. The rule is in ARCHITECTURE.md § Config ("One source for every fact"). `tests/sources.rs` fails on a direct read of a field that has its own reader, for every fact a grep can tell.
+For whoever works on moi. Every fact moi reads (a setting, a secret, a login, something about the server) has **one source** and **one function that reads it**. A fallback belongs to the source and lives inside that function, never at a call site. A copy kept on purpose says what makes it right again. The rule is in ARCHITECTURE.md § Config (One source for every fact). `tests/sources.rs` fails on a direct read of a field that has its own reader, for every fact a grep can tell.
 
 How to read this file: each fact gives its source, its reader, and the places that read it another way before (`file:line` on `main` at 47a692f, or "this branch" where the code is new). "Now" says what those places do now.
 
