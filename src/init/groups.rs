@@ -76,10 +76,28 @@ pub struct Group {
     /// Why it stands where it stands: what it needs of the groups before it.
     pub needs: &'static str,
     pub stage: Stage,
+    /// What it needs of another group before it can be asked, when that is missing.
+    pub first: Option<First>,
     /// `None`: the step of 1.0 that brings the group has not landed; its place is kept.
     pub look: Option<Look>,
     pub ask: Option<Ask>,
 }
+
+/// What a group needs of another before it can be asked (ARCHITECTURE.md § Init (A group named on
+/// the command line)): when `moi init <group>` names it and this is missing, the other group is a
+/// step of the run too, and asks only this.
+#[derive(Debug, Clone, Copy)]
+pub struct First {
+    /// The other group.
+    pub group: &'static str,
+    /// What is missing of it, `None` when nothing is.
+    pub missing: fn(&Session<'_>) -> Option<String>,
+    /// Its question that settles it, without the rest of that group.
+    pub ask: Ask,
+}
+
+/// The shared network, which what moi installs joins.
+const NETWORK_FIRST: First = First { group: "network", missing: network_missing, ask: network_first };
 
 /// Every group, in the order it is asked: what everything else needs comes first.
 pub const GROUPS: &[Group] = &[
@@ -89,6 +107,7 @@ pub const GROUPS: &[Group] = &[
         what: "which parts of moi work on this machine, and what they need installed",
         needs: "nothing; every other group needs to know which parts of moi work here",
         stage: Stage::Configuration,
+        first: None,
         look: None,
         ask: None,
     },
@@ -98,6 +117,7 @@ pub const GROUPS: &[Group] = &[
         what: "what moi checks on this machine: its disks, mounts and containers",
         needs: "the system: what the machine shows is what the other groups propose from",
         stage: Stage::Configuration,
+        first: None,
         look: Some(server_look),
         ask: Some(server_ask),
     },
@@ -107,6 +127,7 @@ pub const GROUPS: &[Group] = &[
         what: "the Docker network your proxy and your apps share, so the proxy reaches each app by name",
         needs: "the server's containers; the proxy and everything moi installs later join it",
         stage: Stage::Configuration,
+        first: None,
         look: Some(network_look),
         ask: Some(network_ask),
     },
@@ -116,6 +137,7 @@ pub const GROUPS: &[Group] = &[
         what: "what names at home end in (like jellyfin.home), and your public domain for names reached from outside",
         needs: "the shared network, on which the proxy reaches what gets a name",
         stage: Stage::Configuration,
+        first: None,
         look: Some(domain_look),
         ask: Some(domain_ask),
     },
@@ -125,6 +147,7 @@ pub const GROUPS: &[Group] = &[
         what: "moi's key to your Cloudflare account (an API token)",
         needs: "the domain, whose zone the token is for",
         stage: Stage::Configuration,
+        first: None,
         look: None,
         ask: None,
     },
@@ -134,6 +157,7 @@ pub const GROUPS: &[Group] = &[
         what: "a copy of the backups at Cloudflare R2, so they survive this server",
         needs: "Cloudflare's token, which makes the bucket",
         stage: Stage::Configuration,
+        first: None,
         look: Some(r2_look),
         ask: Some(r2_ask),
     },
@@ -143,6 +167,7 @@ pub const GROUPS: &[Group] = &[
         what: "the nightly backup: what is kept, and on which disk",
         needs: "the server's paths, and the off-site repository that a full backup ends in",
         stage: Stage::Configuration,
+        first: None,
         look: Some(backup_look),
         ask: Some(backup_ask),
     },
@@ -152,6 +177,7 @@ pub const GROUPS: &[Group] = &[
         what: "Uptime Kuma's monitors of this server, and where alerts go (email, phone)",
         needs: "the checks and backups that get monitors",
         stage: Stage::Configuration,
+        first: None,
         look: Some(super::monitors::look),
         ask: Some(super::monitors::ask),
     },
@@ -161,6 +187,7 @@ pub const GROUPS: &[Group] = &[
         what: "the DNS server that gives every device at home the names of your apps",
         needs: "the shared network, the ending of names, and monitors for what it installs",
         stage: Stage::Configuration,
+        first: Some(NETWORK_FIRST),
         look: Some(super::adguard::look),
         ask: Some(super::adguard::ask),
     },
@@ -170,6 +197,7 @@ pub const GROUPS: &[Group] = &[
         what: "a dashboard with a card for every app",
         needs: "the names, which its cards link to",
         stage: Stage::Configuration,
+        first: None,
         look: Some(super::homepage::look),
         ask: Some(super::homepage::ask),
     },
@@ -179,6 +207,7 @@ pub const GROUPS: &[Group] = &[
         what: "graphs of this server's processor, memory, disks and network",
         needs: "the shared network, a name and a card",
         stage: Stage::Configuration,
+        first: Some(NETWORK_FIRST),
         look: Some(super::beszel::look),
         ask: Some(super::beszel::ask),
     },
@@ -188,6 +217,7 @@ pub const GROUPS: &[Group] = &[
         what: "whether moi's screen greets you when you log in",
         needs: "the service, whose facts the screen shows",
         stage: Stage::Running,
+        first: None,
         look: Some(login_look),
         ask: Some(login_ask),
     },
@@ -197,6 +227,7 @@ pub const GROUPS: &[Group] = &[
         what: "what is left over on this server, and whether Docker's leftovers are cleared every week",
         needs: "everything before it: moi's own tools proven, and a full backup in this run",
         stage: Stage::Running,
+        first: None,
         look: Some(cleanup_look),
         ask: Some(cleanup_ask),
     },
@@ -498,6 +529,18 @@ fn domain_look(s: &Session<'_>) -> Standing {
     standing.set.push(format!("public names are made in {domain}, one for each app you choose"));
     let wildcard = crate::routes::wildcard::name(domain);
     let pieces = crate::cloudflare::pieces::Pieces::load(&db);
+    // the connector first: every public name goes through it, and this group puts it right
+    if pieces.tunnel.is_some()
+        && let crate::cloudflare::tunnel::Standing::NotConnected(why) = crate::cloudflare::tunnel::standing(s.host)
+    {
+        standing.missing.insert(
+            0,
+            format!(
+                "moi's tunnel connector ({}) is not connected to Cloudflare, so no public name reaches this server: {why}",
+                crate::cloudflare::tunnel::SERVICE
+            ),
+        );
+    }
     match pieces.wildcards.iter().find(|w| w.domain == *domain) {
         Some(w) if w.theirs => {
             standing.set.push(format!("the catch-all record {wildcard} is not moi's, and stays as it is"));
@@ -726,8 +769,16 @@ fn network_look(s: &Session<'_>) -> Standing {
                 if proxies.is_empty() { String::new() } else { format!(", and the reverse proxy {}", names(&proxies)) }
             ));
             let connect = &loaded.config.network.connect;
-            let off: Vec<String> =
-                survey.off(name).into_iter().filter(|m| !connect.contains(&m.name)).map(|m| m.name.clone()).collect();
+            let declined = s.state().map(|(_, _, db)| not_connected(&db)).unwrap_or_default();
+            let (left, off): (Vec<String>, Vec<String>) = survey
+                .off(name)
+                .into_iter()
+                .filter(|m| !connect.contains(&m.name))
+                .map(|m| m.name.clone())
+                .partition(|n| declined.contains(n));
+            if !left.is_empty() {
+                standing.set.push(format!("not connected: {}, as you chose", names(&left)));
+            }
             if !off.is_empty() {
                 standing.missing.push(format!(
                     "{} {} a web page and {} not on {name}, so the proxy does not reach {}",
@@ -749,10 +800,47 @@ fn listed(c: &network::Candidate) -> String {
     format!("{}{}", if c.proxy { "the reverse proxy, " } else { "" }, names(&on))
 }
 
+/// The shared network is not chosen yet (with Docker there).
+fn network_missing(s: &Session<'_>) -> Option<String> {
+    let loaded = s.loaded().ok()?;
+    let docker = Docker::new(Arc::clone(s.host));
+    (loaded.config.network.shared.is_none() && docker.ping())
+        .then(|| "no Docker network is chosen for your proxy and apps to share".to_string())
+}
+
+/// Only the choice of the shared network: what a group named on the command line needs of this one.
+fn network_first(s: &mut Session<'_>) -> Result<(), Error> {
+    network_choose(s).map(|_| ())
+}
+
+/// The containers the owner said no to connecting to the shared network: kept in moi's database
+/// (the `settings` table), asked about again only when the group `network` is named. This is the one
+/// place it is kept, and the one function that reads it (docs/sources.md).
+pub fn not_connected(db: &crate::state::db::Db) -> Vec<String> {
+    db.setting(NOT_CONNECTED).map(|text| serde_json::from_str(&text).unwrap_or_default()).unwrap_or_default()
+}
+
+fn keep_not_connected(db: &crate::state::db::Db, names: &[String]) {
+    if names.is_empty() {
+        db.unset_setting(NOT_CONNECTED);
+    } else {
+        db.set_setting(NOT_CONNECTED, &serde_json::to_string(names).unwrap_or_default());
+    }
+}
+
+/// The containers the owner said no to connecting (the `settings` table of moi.db).
+const NOT_CONNECTED: &str = "init.not_connected";
+
 fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
+    let Some(shared) = network_choose(s)? else { return Ok(()) };
+    network_connect(s, &shared)
+}
+
+/// The shared network: the one there is, or the one chosen now. `None`: none (said as left open).
+fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
     let docker = Docker::new(Arc::clone(s.host));
     if !docker.ping() {
-        return Ok(());
+        return Ok(None);
     }
     let (loaded, _, db) = s.state()?;
     let survey = network::survey(s.host, &docker);
@@ -847,11 +935,18 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 s.leave_open(
                     "no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `sudo moi init network` at a terminal asks which",
                 );
-                return Ok(());
+                return Ok(None);
             }
         }
     }
-    let Some(shared) = shared else { return Ok(()) };
+    Ok(shared)
+}
+
+/// The proxy and the containers with a web page on the shared network.
+fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
+    let shared = shared.to_string();
+    let docker = Docker::new(Arc::clone(s.host));
+    let (_, _, db) = s.state()?;
     // the proxy joins at once; the daemon keeps it there
     let loaded = s.loaded()?;
     if let Some(kept) = network::keep(s.host, &docker, &loaded.config, &db, true) {
@@ -862,7 +957,13 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
     // the containers with a web page that are not on it
     let survey = network::survey(s.host, &docker);
     let connect = &loaded.config.network.connect;
-    let off: Vec<&network::Member> = survey.off(&shared).into_iter().filter(|m| !connect.contains(&m.name)).collect();
+    // a container the owner said no to is asked about again only when the group is named
+    let declined = not_connected(&db);
+    let off: Vec<&network::Member> = survey
+        .off(&shared)
+        .into_iter()
+        .filter(|m| !connect.contains(&m.name) && (s.change || !declined.contains(&m.name)))
+        .collect();
     let apart: Vec<String> = survey.kept_apart(&shared).into_iter().map(|m| m.name.clone()).collect();
     if !apart.is_empty() {
         s.tell(&format!(
@@ -935,12 +1036,35 @@ fn network_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 }
                 s.changed(change);
             }
+            let still: Vec<String> = declined.iter().filter(|n| !done.contains(n)).cloned().collect();
+            if still.len() != declined.len() {
+                keep_not_connected(&db, &still);
+            }
             s.tell("moi keeps them connected. To have Docker do it without moi, add these lines to each one's compose file:");
             for member in &off {
                 s.tell(&format!("  {}", network::compose_lines(member, &shared).replace('\n', "\n  ").trim_end()));
             }
         }
-        Some(false) => {}
+        Some(false) => {
+            // remembered: not asked again until the owner names the group
+            let mut kept = declined.clone();
+            kept.extend(listed.iter().filter(|n| !declined.contains(n)).cloned());
+            if kept != declined {
+                keep_not_connected(&db, &kept);
+                let database = crate::state::StateDir::new(std::path::PathBuf::from(&loaded.config.state.dir)).db();
+                let mut change = crate::talk::Change::new(
+                    crate::talk::Place::Server,
+                    format!("the containers moi leaves off {shared}, as you chose (in moi's database {})", database.display()),
+                    "you said no to connecting them",
+                )
+                .after(names(&kept))
+                .undo("`sudo moi init network` asks about them again");
+                if !declined.is_empty() {
+                    change = change.before(names(&declined));
+                }
+                s.changed(change);
+            }
+        }
         None => s.leave_open(format!(
             "{} {} a web page and {} not on {shared}, so the proxy does not reach {} and {} no name at home: `sudo moi init network` at a terminal asks to connect {}",
             names(&listed),
@@ -1136,33 +1260,7 @@ fn login_look(s: &Session<'_>) -> Standing {
 
 /// The question about moi's screen at login, with what it turns off on this system.
 fn login_question(host: &dyn Host) -> Question {
-    use crate::screen::login;
-    // what the screen's own module says it changes here: the lines between its first and its question
-    let said = login::question(host);
-    let lines: Vec<&str> = said.lines().collect();
-    let changes: Vec<&str> = lines
-        .iter()
-        .skip(1)
-        .take(lines.len().saturating_sub(2))
-        .copied()
-        .filter(|l| !l.starts_with("`moi uninstall`"))
-        .collect();
-    let mut yes = format!(
-        "moi writes {}: whoever logs in to this server (over SSH or at its screen) first sees moi's screen: how the server is, at a glance, and what needs you.",
-        login::SCRIPT
-    );
-    for line in &changes {
-        yes.push(' ');
-        yes.push_str(line);
-    }
-    Question::yes_no(
-        "moi's screen when you log in",
-        "Show it at login?",
-        "you keep the system's own text at login, and this is not asked again; `moi` shows the same screen whenever you type it.",
-    )
-    .now("when you log in, you see the text the system shows by itself.")
-    .yes(yes)
-    .undo("`sudo moi init login` and answer no; `sudo moi uninstall` puts the system's text back as well.")
+    crate::screen::login::question(host)
 }
 
 fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
@@ -1373,16 +1471,50 @@ pub fn menu() -> String {
     GROUPS.iter().filter(|g| g.ask.is_some()).map(|g| format!("{}: {}", g.key, g.what)).collect::<Vec<_>>().join("\n")
 }
 
-/// The groups this run asks, in their order, decided before the first is asked: on a first run every
-/// one, later those that miss something and those the owner named.
-pub fn planned(session: &Session<'_>, chosen: &[String]) -> Vec<&'static Group> {
+/// One step of the run: a group, asked whole or (`only`) for what a group named on the command line
+/// needs of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Planned {
+    pub group: &'static Group,
+    /// The named group that needs this one first: then only that is asked.
+    pub only: Option<&'static Group>,
+}
+
+/// The groups this run asks, in their order, decided before the first is asked. Groups named on the
+/// command line (`named`): those and nothing else, with what one of them needs of another first. Else
+/// on a first run every one, later those that miss something and those the owner named at the start.
+pub fn planned(session: &Session<'_>, chosen: &[String], named: bool) -> Vec<Planned> {
+    let wanted = |g: &Group| chosen.iter().any(|c| c == g.key);
+    let mut plan = Vec::new();
+    for g in GROUPS.iter().filter(|g| g.ask.is_some()) {
+        let Some(look) = g.look else { continue };
+        if named {
+            if wanted(g) {
+                plan.push(Planned { group: g, only: None });
+                continue;
+            }
+            // a group named needs this one first, and it lacks that
+            let needs = GROUPS
+                .iter()
+                .filter(|n| wanted(n))
+                .find(|n| n.first.is_some_and(|f| f.group == g.key && (f.missing)(session).is_some()));
+            if let Some(by) = needs {
+                plan.push(Planned { group: g, only: Some(by) });
+            }
+        } else if session.first || wanted(g) || !look(session).missing.is_empty() {
+            plan.push(Planned { group: g, only: None });
+        }
+    }
+    plan
+}
+
+/// The groups that still miss something and this run did not ask: said at the end, with the command.
+pub fn still_missing(session: &Session<'_>, plan: &[Planned]) -> Vec<&'static str> {
     GROUPS
         .iter()
-        .filter(|g| g.ask.is_some())
-        .filter(|g| {
-            let Some(look) = g.look else { return false };
-            session.first || chosen.iter().any(|c| c == g.key) || !look(session).missing.is_empty()
-        })
+        .filter(|g| g.ask.is_some() && !plan.iter().any(|p| p.only.is_none() && p.group.key == g.key))
+        .filter(|g| g.look.is_some_and(|look| !look(session).missing.is_empty()))
+        .map(|g| g.key)
         .collect()
 }
 
@@ -1394,8 +1526,9 @@ pub fn heading(group: &Group) -> String {
 
 /// One group as a step of the run (ARCHITECTURE.md § Init): its header, what it holds now, its
 /// questions, and one line that closes it with what changed.
-pub fn step(session: &mut Session<'_>, group: &Group, n: usize, of: usize, chosen: &[String]) -> Result<(), Error> {
-    let (Some(look), Some(ask)) = (group.look, group.ask) else { return Ok(()) };
+pub fn step(session: &mut Session<'_>, planned: &Planned, n: usize, of: usize, chosen: &[String]) -> Result<(), Error> {
+    let group = planned.group;
+    let (Some(look), Some(mut ask)) = (group.look, group.ask) else { return Ok(()) };
     session.change = chosen.iter().any(|c| c == group.key);
     let title = heading(group);
     let before = look(session);
@@ -1407,6 +1540,17 @@ pub fn step(session: &mut Session<'_>, group: &Group, n: usize, of: usize, chose
         for line in &before.missing {
             session.tell(&format!("  to do: {line}"));
         }
+    }
+    if let Some(by) = planned.only
+        && let Some(first) = by.first
+    {
+        let what = (first.missing)(session).unwrap_or_default();
+        session.tell(&format!(
+            "{} needs this first ({what}): moi asks only that, and nothing else of this group (`sudo moi init {}` asks all of it).",
+            heading(by),
+            group.key
+        ));
+        ask = first.ask;
     }
     let kept = session.host.changes().len();
     ask(session)?;

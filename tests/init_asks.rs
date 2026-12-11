@@ -230,7 +230,8 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
     let (code, out) = moi(&server, &["init"]);
     assert_eq!(code, 0, "{out}");
     let asked = server.fixture.asked();
-    let change = &flat(asked.iter().find(|q| q.trim_start().starts_with("Change a group as well?\n")).expect("the question"));
+    let change =
+        &flat(asked.iter().find(|q| q.trim_start().starts_with("Change a group as well?\n")).expect("the question"));
     // each group with what it is, in a few words
     for line in [
         "server: what moi checks on this machine",
@@ -240,6 +241,41 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
     ] {
         assert!(change.contains(line), "{change}");
     }
-    assert!(asked.iter().any(|q| q.trim_start().starts_with("The Docker network your apps share: web\n")), "{asked:#?}");
+    assert!(
+        asked.iter().any(|q| q.trim_start().starts_with("The Docker network your apps share: web\n")),
+        "{asked:#?}"
+    );
     assert_eq!(toml(&server), first, "the owner said no, and nothing else was asked");
+}
+
+/// Fix 5: a no to connecting a container is remembered: shown under what is set, not missing, not
+/// connected by `--yes`, and asked about again only when the group is named.
+#[test]
+fn a_no_to_connecting_a_container_is_remembered_until_the_group_is_named() {
+    let server = server::named("shared").open("init-remembered-no");
+    // the network: yes; connect wiki: no
+    server.fixture.answer("y");
+    server.fixture.answer("n");
+    let (code, out) = moi(&server, &["init"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(flat(&out).contains("the containers moi leaves off web, as you chose"), "{out}");
+    let connected = |server: &Server| {
+        server.fixture.docker_requests().iter().filter(|r| r.starts_with("POST /networks/web/connect")).count()
+    };
+    assert_eq!(connected(&server), 0, "{out}");
+    // again, with --yes, whose default would connect it: it stays off, and is shown as chosen
+    let (code, out) = moi(&server, &["init", "--yes", "--verbose"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(connected(&server), 0, "{out}");
+    assert!(flat(&out).contains("not connected: wiki, as you chose"), "{out}");
+    assert!(!flat(&out).contains("wiki has a web page and is not on web"), "{out}");
+    // named, the group asks about it again; a yes connects it and forgets the no
+    server.fixture.answer("y");
+    server.fixture.answer("y");
+    let (code, out) = moi(&server, &["init", "network"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(server.fixture.asked().iter().any(|q| q.trim_end().ends_with("Connect it to web? [Y/n]")), "{out}");
+    assert_eq!(connected(&server), 1, "{out}");
+    let (_, out) = moi(&server, &["init", "--yes", "--verbose"]);
+    assert!(!flat(&out).contains("not connected: wiki"), "{out}");
 }

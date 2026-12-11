@@ -1,6 +1,8 @@
 //! `moi init` and `moi uninstall` (ARCHITECTURE.md § Config (Discovery)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "fakes/cloudflare.rs"]
+mod cloudflare;
 mod common;
 
 use std::path::Path;
@@ -529,15 +531,10 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     let pointer = s.host.read_to_string(Path::new("/home/alex/.claude/CLAUDE.md")).unwrap();
     assert!(pointer.contains("moi:begin"));
 
-    // nobody answers (no terminal): the history and the archive are kept
+    // nobody answers (no terminal): nothing is asked, and the history and the archive are kept
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(
-        s.fixture.asked(),
-        [
-            "Also delete moi's history and archive in /var/lib/moi? Type the server's name (atlas), or Enter to keep them: "
-        ]
-    );
+    assert!(s.fixture.asked().is_empty(), "{:#?}", s.fixture.asked());
     assert!(
         out.starts_with("stopped and removed /etc/systemd/system/moi.service\nremoved /home/alex/SERVER_CONTEXT.md\n"),
         "{out}"
@@ -556,7 +553,7 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     assert!(s.host.exists(Path::new("/var/lib/moi/moi.db")) && s.host.exists(Path::new("/etc/moi/moi.toml")));
     assert!(s.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")), "nothing was touched in Docker");
     // a second time there is nothing left to remove
-    assert!(s.moi(&["uninstall"]).1.starts_with("nothing of moi was installed\n"));
+    assert!(s.moi(&["uninstall"]).1.starts_with("moi was not installed here: nothing was removed.\n"));
 
     // they are deleted only for someone who names the server
     for answer in ["", "yes", "ATLAS"] {
@@ -569,7 +566,10 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     s.fixture.answer("atlas");
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("deleted /var/lib/moi\n") && !out.contains("kept: /var/lib/moi"), "{out}");
+    assert!(
+        out.contains("deleted /var/lib/moi (moi's history and archive)\n") && !out.contains("kept: /var/lib/moi"),
+        "{out}"
+    );
     assert!(!s.host.exists(Path::new("/var/lib/moi")));
     assert!(s.host.exists(Path::new("/etc/moi/moi.toml")), "the configuration is the owner's either way");
     // and with nothing left there is nothing to ask
@@ -1168,4 +1168,126 @@ fn init_looks_like_its_goldens_at_40_and_100_columns_with_and_without_colour() {
             common::assert_golden(&expected(&name), &text);
         }
     }
+}
+
+/// atlas as it is set up (its own moi.toml, backups going to R2 behind the guard), with public names in
+/// example.com and moi's Cloudflare token stored, at a fake Cloudflare where the token lacks one
+/// permission the names need (Access: Organizations) and one the buckets need (R2 Storage).
+fn lacking_two(test: &str) -> Server {
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch(test)).unwrap(),
+    );
+    let s = Server { host: fixture.clone(), fixture };
+    let api = cloudflare::FakeCloudflare::new();
+    api.serve(&s.fixture);
+    api.state().lacks = vec!["access_org", "r2"];
+    let append = |path: &str, text: &str| {
+        let before = s.host.read_to_string(Path::new(path)).unwrap();
+        s.host.write(Path::new(path), format!("{before}{text}").as_bytes(), 0o600).unwrap();
+    };
+    append("/etc/moi/moi.toml", "\n[cloudflare]\ndomain = \"example.com\"\napi_token = \"secret:cloudflare_api_token\"\n");
+    append("/etc/moi/secrets.toml", &format!("cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN));
+    for command in ["systemctl daemon-reload", "systemctl enable --now moi.service"] {
+        s.fixture.add_command(command, 0, "");
+    }
+    s
+}
+
+/// The questions for the token a run asked, each flattened.
+fn token_questions(s: &Server) -> Vec<String> {
+    s.fixture.asked_secret().iter().filter(|q| q.contains("Cloudflare API token")).map(|q| flat(q)).collect()
+}
+
+const ACCESS_ROW: &str = "- Account · Access: Organizations, Identity Providers, and Groups · Edit";
+const R2_ROW: &str = "- Account · Workers R2 Storage · Edit";
+
+/// Fix 4: the token is tested first, for what the run needs; a full run asks once, for both
+/// permissions; `init domain` only for the domain's, `init r2` only for R2's.
+#[test]
+fn the_token_is_asked_for_once_with_exactly_what_the_run_needs() {
+    let s = lacking_two("init-token-full");
+    s.fixture.answer("");
+    s.fixture.answer("skip");
+    let (code, out) = s.moi_out(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = token_questions(&s);
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    let q = &asked[0];
+    assert!(q.contains(&flat(ACCESS_ROW)) && q.contains(&flat(R2_ROW)), "{q}");
+    assert!(q.contains("(for domain)") && q.contains("(for r2)"), "{q}");
+    // the token to edit is named, Roll is warned about, Enter tests it again; a new one is the other way
+    assert!(q.contains("not Roll: Roll makes a new value"), "{q}");
+    assert!(q.contains("Enter: test the one moi has again; skip: leave it for now"), "{q}");
+    assert!(q.contains("&name=moi%20%28atlas%29 "), "{q}");
+    // the section lists every secret with its uses, and what was left out names what stays open
+    let flat_out = flat(&out);
+    assert!(flat_out.contains("1 of"), "{out}");
+    for title in ["The Cloudflare API token", "The R2 access keys", "The Uptime Kuma login", "The mail service's key"] {
+        assert!(out.contains(title), "{title}: {out}");
+    }
+    assert!(flat_out.contains("Left out, and what stays open because of it: the Cloudflare API token: domain, r2."), "{out}");
+
+    let s = lacking_two("init-token-domain");
+    s.fixture.answer("skip");
+    let (code, out) = s.moi_out(&["init", "domain"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = token_questions(&s);
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    let q = &asked[0];
+    assert!(q.contains(&flat(ACCESS_ROW)) && !q.contains(&flat(R2_ROW)), "{q}");
+    // what it lacks for something else is said, not asked for
+    assert!(q.contains("Workers R2 Storage → Edit (for r2), which this run does not need"), "{q}");
+    assert!(q.contains("&name=moi%20%28atlas%29%3A%20domain "), "{q}");
+
+    let s = lacking_two("init-token-r2");
+    s.fixture.answer("skip");
+    let (code, out) = s.moi_out(&["init", "r2"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = token_questions(&s);
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    let q = &asked[0];
+    assert!(q.contains(&flat(R2_ROW)) && !q.contains(&flat(ACCESS_ROW)), "{q}");
+    assert!(q.contains("moi (atlas): r2"), "{q}");
+}
+
+/// Fix 4: Enter tests the stored token again (after an edit at Cloudflare its value is the same),
+/// as often as the owner likes, until it is good enough or the owner leaves it.
+#[test]
+fn enter_tests_the_stored_token_again_until_the_owner_leaves_it() {
+    let s = lacking_two("init-token-again-2");
+    s.fixture.answer("");
+    s.fixture.answer("skip");
+    let (code, out) = s.moi_out(&["init", "r2"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = token_questions(&s);
+    assert_eq!(asked.len(), 2, "Enter tested it again, and it still lacked R2: {asked:#?}");
+    assert!(asked[1].contains("Tested again just now"), "{asked:#?}");
+}
+
+/// Fix 5: `moi init <group>` asks that group's questions and nothing else, and names what is still
+/// missing with the command that sets it up.
+#[test]
+fn init_with_a_group_asks_only_that_group_and_names_what_is_still_missing() {
+    let s = fresh("init-only-domain");
+    assert_eq!(s.moi(&["init", "--yes", "--backup-dir", "/mnt/storage/backups"]).0, 0);
+    // the ending, and no public domain
+    s.fixture.answer("");
+    s.fixture.answer("none");
+    let (code, out) = s.moi_out(&["init", "domain"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    let subjects: Vec<&str> = asked.iter().filter_map(|q| q.trim_start().lines().next()).collect();
+    assert_eq!(
+        subjects,
+        ["What the names of your apps at home end in", "A domain for names reached from outside your home"],
+        "{asked:#?}"
+    );
+    let flat_out = flat(&out);
+    let at = flat_out.find("still missing: ").unwrap_or_else(|| panic!("{out}"));
+    let line = &flat_out[at..flat_out[at..].find(": sudo moi init").map_or(flat_out.len(), |end| at + end + 15)];
+    assert!(line.ends_with(": sudo moi init"), "{line}");
+    for group in ["r2", "monitors"] {
+        assert!(line.contains(group), "{line}");
+    }
+    assert!(!line.contains("domain"), "{line}");
 }

@@ -21,8 +21,8 @@ pub struct Permission {
     key: &'static str,
     kind: &'static str,
     pub why: &'static str,
-    /// Needed whatever moi does at Cloudflare; the others only once moi has buckets
-    /// (`cloudflare::r2`), and a token without them is only told so until then.
+    /// Needed for public names (the group `domain`, `moi route add`, `moi ssh up`); the others only
+    /// for moi's buckets (the group `r2`).
     pub now: bool,
 }
 
@@ -34,6 +34,90 @@ const fn permission(
     now: bool,
 ) -> Permission {
     Permission { name, key, kind, why, now }
+}
+
+/// What a run needs the token for: the permissions it asks for, and nothing else (ARCHITECTURE.md §
+/// Cloudflare (The token)). `moi init <group>` and every command that needs the token pass theirs;
+/// `moi init` alone passes those of every group it sets up or keeps using.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// `moi init domain`: the zone, its records, the tunnel and the sign-in in front of names.
+    Domain,
+    /// `moi route add`: the same as the domain.
+    Route,
+    /// `moi ssh up`: the same as the domain.
+    Ssh,
+    /// `moi init r2`, `moi cloudflare r2`: the buckets and their usage.
+    R2,
+    /// `moi devbox up`: the record of the devbox's name.
+    Devbox,
+    /// Everything moi uses.
+    All,
+}
+
+const NAMES: [&Permission; 5] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCESS_ORG];
+const BUCKETS: [&Permission; 2] = [&R2, &ANALYTICS];
+const RECORD: [&Permission; 2] = [&ZONE, &DNS];
+
+impl Scope {
+    /// The permissions it needs.
+    pub fn permissions(self) -> &'static [&'static Permission] {
+        match self {
+            Self::Domain | Self::Route | Self::Ssh => &NAMES,
+            Self::R2 => &BUCKETS,
+            Self::Devbox => &RECORD,
+            Self::All => &PERMISSIONS,
+        }
+    }
+
+    /// Its word in the token's name (`moi (atlas): r2`) and next to what a token lacks for it.
+    pub fn word(self) -> Option<&'static str> {
+        match self {
+            Self::Domain => Some("domain"),
+            Self::Route => Some("route"),
+            Self::Ssh => Some("ssh"),
+            Self::R2 => Some("r2"),
+            Self::Devbox => Some("devbox"),
+            Self::All => None,
+        }
+    }
+
+    /// The command that sets it up, and asks for the token's permissions for it.
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::Domain => "sudo moi init domain",
+            Self::Route => "sudo moi route add",
+            Self::Ssh => "sudo moi ssh up",
+            Self::R2 => "sudo moi init r2",
+            Self::Devbox => "sudo moi devbox up",
+            Self::All => "sudo moi init",
+        }
+    }
+}
+
+/// The permissions `scopes` need together, in the order of Cloudflare's page.
+pub fn needed(scopes: &[Scope]) -> Vec<&'static Permission> {
+    PERMISSIONS.iter().copied().filter(|p| scopes.iter().any(|s| s.permissions().contains(p))).collect()
+}
+
+/// The group of `moi init` a permission is for: what a lack is marked with.
+pub fn group_of(permission: &Permission) -> &'static str {
+    if permission.now { "domain" } else { "r2" }
+}
+
+/// The name a token for `scopes` gets: `moi (atlas)` for everything, `moi (atlas): r2` for one part.
+pub fn token_name(server: &str, scopes: &[Scope]) -> String {
+    let mut words: Vec<&str> = Vec::new();
+    for word in scopes.iter().filter_map(|s| s.word()) {
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    if scopes.contains(&Scope::All) || words.is_empty() || needed(scopes).len() == PERMISSIONS.len() {
+        format!("moi ({server})")
+    } else {
+        format!("moi ({server}): {}", words.join(", "))
+    }
 }
 
 pub const ZONE: Permission = permission("Zone → Zone → Read", "zone", "read", "finding your domain", true);
@@ -69,12 +153,17 @@ pub const PERMISSIONS: [&Permission; 7] = [&ZONE, &DNS, &TUNNEL, &ACCESS, &ACCES
 /// link: developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/). A key
 /// the page does not know is left out by it without a word, so the steps list them all.
 pub fn link(server: &str) -> String {
+    link_for(server, &[Scope::All])
+}
+
+/// The same page with only what `scopes` need filled in, and the token named after them.
+pub fn link_for(server: &str, scopes: &[Scope]) -> String {
     let keys: Vec<String> =
-        PERMISSIONS.iter().map(|p| format!("{{\"key\":\"{}\",\"type\":\"{}\"}}", p.key, p.kind)).collect();
+        needed(scopes).iter().map(|p| format!("{{\"key\":\"{}\",\"type\":\"{}\"}}", p.key, p.kind)).collect();
     format!(
         "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys={}&accountId=%2A&zoneId=all&name={}",
         crate::net::encode(&format!("[{}]", keys.join(","))),
-        crate::net::encode(&format!("moi ({server})"))
+        crate::net::encode(&token_name(server, scopes))
     )
 }
 
@@ -110,13 +199,24 @@ fn by_name(name: &str) -> Option<&'static Permission> {
 /// The steps to make a token for moi at Cloudflare: by hand from the short address first, the long
 /// link that fills everything in as the other way.
 pub fn new_token(server: &str) -> Steps {
-    let rows: Vec<String> = PERMISSIONS.iter().map(|p| p.choose()).collect();
+    new_token_for(server, &[Scope::All])
+}
+
+/// The steps to make a token with what `scopes` need, named after them (`moi (atlas): r2`).
+pub fn new_token_for(server: &str, scopes: &[Scope]) -> Steps {
+    let wanted = needed(scopes);
+    let named = token_name(server, scopes);
+    let rows: Vec<String> = wanted.iter().map(|p| p.choose()).collect();
     let check = "moi tries the token at once on everything it must be allowed to do (reads, and writes Cloudflare refuses because they are empty: nothing changes while it tries).";
     let fails = "moi names the permission that is missing. Add it to the same token (⋯ next to it → Edit → + Add more → Continue to summary → Update token) and type the same value again: an edit keeps the value.";
-    let by_hand = Steps::new(format!("At Cloudflare: make an API token for moi ({server})"), check, fails)
-        .why("moi makes and keeps this server's pieces at Cloudflare (the tunnel, DNS records, the sign-in in front of names, R2 buckets) with this one token. Everything it uses is on Cloudflare's free plan.")
+    let uses: Vec<String> = wanted.iter().map(|p| p.why.to_string()).collect();
+    let by_hand = Steps::new(format!("At Cloudflare: make an API token called \u{201c}{named}\u{201d}"), check, fails)
+        .why(format!(
+            "moi makes and keeps this server's things at Cloudflare with this one token; for this run: {}. Everything it uses is on Cloudflare's free plan.",
+            uses.join("; ")
+        ))
         .open("My Profile → API Tokens", TOKENS_PAGE)
-        .step(format!("Click Create token, then start from scratch (no template). Token name: moi ({server})."))
+        .step(format!("Click Create token. Token name: {named}. Then, below the templates, click Start from scratch."))
         .step(format!(
             "Under Permissions, make one row for each of these, choosing the three parts of the row in this order (+ Add more gives the next row):\n{}",
             rows.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n")
@@ -126,8 +226,8 @@ pub fn new_token(server: &str) -> Steps {
             "Click Continue to summary, then Create token, and copy the value Cloudflare shows.",
             "Cloudflare shows the value only this once. If it is lost, ⋯ → Roll on the token makes a new one (the old value stops working).",
         );
-    let filled = Steps::new("At Cloudflare: the same page with every permission filled in", check, fails)
-        .at("Open this link in a browser and sign in to Cloudflare (it is long: on a phone, copy all of it):", link(server))
+    let filled = Steps::new("At Cloudflare: the same page with these permissions filled in", check, fails)
+        .at("Open this link in a browser and sign in to Cloudflare (it is long: on a phone, copy all of it):", link_for(server, scopes))
         .step("Check that all the permissions above are listed (the page leaves out without a word one it does not know: add that one with + Add more), then Continue to summary → Create token, and copy the value.");
     by_hand.instead(filled)
 }
@@ -182,6 +282,17 @@ pub fn recognise(identity: &Identity, trial: &Trial, server: &str) -> String {
 /// The steps to give the token moi has what it lacks, keeping its value: the simplest way, so it
 /// comes first; a new token is the other way.
 pub fn add_permissions(server: &str, which: &str, lacks: &[&'static str], domain: Option<&str>) -> Steps {
+    add_permissions_for(server, which, lacks, domain, &[Scope::All])
+}
+
+/// Like [`add_permissions`], with a new token for `scopes` as the other way.
+pub fn add_permissions_for(
+    server: &str,
+    which: &str,
+    lacks: &[&'static str],
+    domain: Option<&str>,
+    scopes: &[Scope],
+) -> Steps {
     let missing: Vec<&Permission> = lacks.iter().filter_map(|name| by_name(name)).collect();
     let rows: Vec<String> = missing.iter().map(|p| format!("- {}", p.choose())).collect();
     let one = missing.len() == 1;
@@ -192,7 +303,7 @@ pub fn add_permissions(server: &str, which: &str, lacks: &[&'static str], domain
     let zone = domain.map_or_else(|| "your domain".to_string(), str::to_string);
     let mut steps = Steps::new(
         title,
-        "press Enter at the question below: moi keeps the value it has and tries the token again, on everything it must be allowed to do.",
+        "press Enter at the question below: moi keeps the value it has and tests the token again, on everything this run needs it for.",
         format!(
             "Cloudflare can take a minute to apply an edit: press Enter once more. If moi still names a permission, check that its row says exactly what is above (Edit, not Read), that Account Resources include the account {zone} is in, and Zone Resources include {zone}."
         ),
@@ -214,7 +325,7 @@ pub fn add_permissions(server: &str, which: &str, lacks: &[&'static str], domain
     }
     steps =
         steps.step("Click Continue to summary, check that the new permission is in the list, then click Update token.");
-    steps.instead(new_token(server))
+    steps.instead(new_token_for(server, scopes))
 }
 
 /// What a trial of the token found.
@@ -222,16 +333,69 @@ pub fn add_permissions(server: &str, which: &str, lacks: &[&'static str], domain
 pub struct Trial {
     /// The zone of the domain, when the token sees it.
     pub zone: Option<Zone>,
-    /// What it lacks of what moi does today.
+    /// What it lacks of what public names need ([`Scope::Domain`]). [`Trial::missing`] is
+    /// everything it lacks; [`Trial::why_not_for`] says it for a run.
     pub lacks: Vec<&'static str>,
-    /// What it lacks of what moi's buckets need.
+    /// What it lacks of what moi's buckets need ([`Scope::R2`]).
     pub later: Vec<&'static str>,
     /// What it was tried on and may do.
     pub has: Vec<&'static str>,
 }
 
 impl Trial {
-    /// The sentence for what is lacking, `None` when nothing is.
+    /// Everything the token lacks, whatever needs it, in the order of Cloudflare's page.
+    pub fn missing(&self) -> Vec<&'static Permission> {
+        PERMISSIONS.iter().copied().filter(|p| self.lacks.contains(&p.name) || self.later.contains(&p.name)).collect()
+    }
+
+    /// What it lacks of what `scopes` need.
+    pub fn lacks_for(&self, scopes: &[Scope]) -> Vec<&'static str> {
+        let wanted = needed(scopes);
+        self.missing().into_iter().filter(|p| wanted.contains(p)).map(|p| p.name).collect()
+    }
+
+    /// Everything it lacks, each marked with what needs it: `Account → … → Edit (for r2)`.
+    pub fn marked(&self) -> Vec<String> {
+        self.missing().iter().map(|p| format!("{} (for {})", p.name, group_of(p))).collect()
+    }
+
+    /// The sentence for what is lacking of what `scopes` need, `None` when nothing is. What it lacks
+    /// for something else is said too, marked with what needs it, so that one edit at Cloudflare can
+    /// add it all.
+    pub fn why_not_for(&self, scopes: &[Scope], name: Option<&str>) -> Option<String> {
+        let lacks = self.lacks_for(scopes);
+        if lacks.is_empty() {
+            return None;
+        }
+        let zone = match (&self.zone, name) {
+            (None, Some(name)) if lacks.contains(&ZONE.name) => {
+                format!(
+                    " (it does not see the zone of {name}: is it among the token's Zone Resources, and in this account?)"
+                )
+            }
+            (None, None) if lacks.contains(&ZONE.name) => " (it sees no zone at all)".to_string(),
+            _ => String::new(),
+        };
+        let wanted = needed(scopes);
+        let marked = |p: &&Permission| {
+            let words: Vec<&str> =
+                scopes.iter().filter(|s| s.permissions().contains(p)).filter_map(|s| s.word()).collect();
+            let word = if words.is_empty() { group_of(p).to_string() } else { words.join(", ") };
+            format!("{} (for {word})", p.name)
+        };
+        let missing = self.missing();
+        let (now, other): (Vec<&&Permission>, Vec<&&Permission>) = missing.iter().partition(|p| wanted.contains(p));
+        let mut said = format!("the token lacks {}{zone}", now.iter().map(|p| marked(p)).collect::<Vec<_>>().join(", and "));
+        if !other.is_empty() {
+            said.push_str(&format!(
+                "; it also lacks {}, which this run does not need",
+                other.iter().map(|p| format!("{} (for {})", p.name, group_of(p))).collect::<Vec<_>>().join(", and ")
+            ));
+        }
+        Some(said)
+    }
+
+    /// The sentence for what is lacking of what public names need, `None` when nothing is.
     pub fn why_not(&self, name: Option<&str>) -> Option<String> {
         if self.lacks.is_empty() {
             return None;
@@ -318,9 +482,8 @@ pub fn secret_name(host: &dyn Host, paths: &Paths) -> String {
 }
 
 /// Ask for the token at the terminal until one passes the trial, and store it (ARCHITECTURE.md §
-/// How moi talks). `why` says what is wrong with the one there is. With a token stored, the steps
-/// first give that token what it lacks, which keeps its value: Enter tries it again. `None`: no
-/// terminal, or nothing that works was typed.
+/// How moi talks). What public names need ([`Scope::Domain`]): [`request_for`] with the scope of
+/// the command that asks.
 pub fn request(
     host: &Arc<dyn Host>,
     paths: &Paths,
@@ -328,120 +491,158 @@ pub fn request(
     name: Option<&str>,
     why: &str,
 ) -> Result<Option<(Secret, Trial)>, Error> {
-    if !host.at_terminal() {
-        return Ok(None);
-    }
-    let key = secret_name(host.as_ref(), paths);
-    let tried = |token: &Secret| -> Result<Trial, String> {
-        match try_it(host, &Api::new(host, token.clone()), token, name) {
-            Ok(trial) => trial.why_not(name).map_or(Ok(trial), Err),
-            Err(ApiError::Unauthorized) => {
-                Err("Cloudflare does not accept it (it was deleted, rolled or has expired)".to_string())
-            }
-            Err(e) => Err(e.to_string()),
-        }
-    };
-    let mut said = format!("{why}.");
-    for _ in 0..crate::secret::TRIES {
-        let stored = crate::config::secret_named(host.as_ref(), paths, &key);
-        let question = question(host, paths, server, name, &key, stored.as_ref(), &said);
-        let Some(typed) = crate::talk::ask_line(host.as_ref(), &question) else { return Ok(None) };
-        let (token, new) = match (typed.is_empty(), stored) {
-            (false, _) => (Secret::new(typed), true),
-            (true, Some(stored)) => (stored, false),
-            (true, None) => return Ok(None),
-        };
-        match tried(&token) {
-            Ok(trial) => {
-                if new {
-                    crate::secret::set(host.as_ref(), paths, &key, token.expose())?;
-                    crate::talk::changed(
-                        host.as_ref(),
-                        crate::talk::Change::new(
-                            crate::talk::Place::Server,
-                            format!("secret {key} in {}", paths.secrets.display()),
-                            "the token typed passed moi's trial",
-                        )
-                        .before("the token before, or none")
-                        .after("the token typed (not shown)"),
-                    );
-                }
-                return Ok(Some((token, trial)));
-            }
-            Err(refused) => {
-                said = format!(
-                    "{} still does not work: {refused}.",
-                    if new { "The token typed" } else { "The token moi has" }
-                );
-            }
-        }
-    }
-    Ok(None)
+    request_for(host, paths, server, name, why, &[Scope::Domain])
 }
 
-/// The question for the token: what moi has now and what it can do, the steps at Cloudflare, and
-/// what typing a value or Enter alone does.
-fn question(
+/// What the owner types to leave the token as it is for now.
+pub const SKIP: &str = "skip";
+
+/// Ask for the token until one may do what `scopes` need, and store it. The stored token is tested
+/// first, every time: good enough, it is returned without a question. Not good enough, the steps
+/// first give that token what it lacks, which keeps its value, and Enter tests it again, as often
+/// as the owner likes; a new token from a link with only what `scopes` need is the other way.
+/// `why` says what the token is needed for. `None`: no terminal, nobody answered, or the owner left
+/// it (Enter with no token stored, or `skip`).
+pub fn request_for(
     host: &Arc<dyn Host>,
     paths: &Paths,
     server: &str,
     name: Option<&str>,
-    key: &str,
-    stored: Option<&Secret>,
     why: &str,
+    scopes: &[Scope],
+) -> Result<Option<(Secret, Trial)>, Error> {
+    let key = secret_name(host.as_ref(), paths);
+    let mut said = format!("{why}.");
+    loop {
+        let stored = crate::config::secret_named(host.as_ref(), paths, &key);
+        // the stored one first, every time: after an edit at Cloudflare it may do what it lacked
+        let found = stored.as_ref().map(|token| (token.clone(), test(host, token, name, scopes)));
+        if let Some((token, Tested::Good(trial))) = &found {
+            return Ok(Some((token.clone(), trial.clone())));
+        }
+        if !host.at_terminal() {
+            return Ok(None);
+        }
+        let question = match &found {
+            None => missing_question(paths, server, &key, &said, scopes),
+            Some((_, tested)) => stored_question(paths, server, name, &key, &said, scopes, tested),
+        };
+        let Some(typed) = crate::talk::ask_line(host.as_ref(), &question) else { return Ok(None) };
+        if typed.eq_ignore_ascii_case(SKIP) || (typed.is_empty() && stored.is_none()) {
+            return Ok(None);
+        }
+        if typed.is_empty() {
+            said = format!("{why}. Tested again just now:");
+            continue;
+        }
+        let token = Secret::new(typed);
+        match test(host, &token, name, scopes) {
+            Tested::Good(trial) => {
+                crate::secret::set(host.as_ref(), paths, &key, token.expose())?;
+                crate::talk::changed(
+                    host.as_ref(),
+                    crate::talk::Change::new(
+                        crate::talk::Place::Server,
+                        format!("secret {key} in {}", paths.secrets.display()),
+                        "the token typed passed moi's trial",
+                    )
+                    .before(if stored.is_some() { "the token before (not shown)" } else { "none" })
+                    .after("the token typed (not shown)")
+                    .undo(format!("`sudo moi secret set {key}` puts another value in its place")),
+                );
+                return Ok(Some((token, trial)));
+            }
+            Tested::Lacks { why: refused, .. } | Tested::Refused(refused) => {
+                said = format!("{why}. The token typed does not work: {refused}.");
+            }
+        }
+    }
+}
+
+/// What a test of a token for a run found.
+#[derive(Debug, Clone)]
+pub enum Tested {
+    /// It may do what the run needs.
+    Good(Trial),
+    /// It works and lacks something the run needs: `why` says what, marked with what needs it.
+    Lacks { identity: Identity, trial: Trial, why: String },
+    /// Cloudflare does not take it, or could not be asked.
+    Refused(String),
+}
+
+/// Test `token` on everything, for what `scopes` need.
+pub fn test(host: &Arc<dyn Host>, token: &Secret, name: Option<&str>, scopes: &[Scope]) -> Tested {
+    let api = Api::new(host, token.clone());
+    match try_it(host, &api, token, name) {
+        Ok(trial) => match trial.why_not_for(scopes, name) {
+            None => Tested::Good(trial),
+            Some(why) => Tested::Lacks { identity: identity(&api).unwrap_or_default(), trial, why },
+        },
+        Err(ApiError::Unauthorized) => {
+            Tested::Refused("Cloudflare does not accept it (it was deleted, rolled or has expired)".to_string())
+        }
+        Err(e) => Tested::Refused(e.to_string()),
+    }
+}
+
+/// The question when no token is stored: the steps to make one for `scopes`.
+fn missing_question(paths: &Paths, server: &str, key: &str, said: &str, scopes: &[Scope]) -> Question {
+    let place = paths.secrets.display();
+    Question::secret(
+        "A Cloudflare API token for moi",
+        "Cloudflare API token:",
+        "nothing is stored and nothing changes at Cloudflare; what needs the token is left open, and moi says which.",
+    )
+    .after_steps(new_token_for(server, scopes))
+    .now(format!("{said} moi has no Cloudflare API token on this server."))
+    .yes(format!("moi tests the token, and only when it works keeps it as the secret {key} in {place}."))
+    .undo(format!("`sudo moi secret unset {key}` forgets it; the token itself is deleted at {TOKENS_PAGE} (⋯ → Delete)."))
+}
+
+/// The question when the stored token is not good enough: what it is and what it may do, the steps
+/// to give it exactly what this run lacks (a new token for the run the other way), and what Enter,
+/// a typed value and `skip` do.
+fn stored_question(
+    paths: &Paths,
+    server: &str,
+    name: Option<&str>,
+    key: &str,
+    said: &str,
+    scopes: &[Scope],
+    tested: &Tested,
 ) -> Question {
     let place = paths.secrets.display();
-    let Some(stored) = stored else {
-        let steps = new_token(server).render(crate::talk::width());
-        return Question::secret(
-            "A Cloudflare API token for moi",
-            format!("{steps}Cloudflare API token:"),
-            "nothing is stored and nothing changes at Cloudflare; the command says what is left undone.",
-        )
-        .now(format!("{why} moi has no Cloudflare API token on this server."))
-        .yes(format!("moi tries the token, and only when it works keeps it as the secret {key} in {place}."))
-        .undo(format!(
-            "`sudo moi secret unset {key}` forgets it; the token itself is deleted at {TOKENS_PAGE} (⋯ → Delete)."
-        ));
-    };
-    let api = Api::new(host, stored.clone());
-    let identity = identity(&api).ok();
-    let trial = try_it(host, &api, stored, name).ok();
-    let (now, steps) = match (&identity, &trial) {
-        (Some(identity), Some(trial)) if !trial.lacks.is_empty() => {
+    let (now, steps) = match tested {
+        Tested::Lacks { identity, trial, why } => {
             let which = recognise(identity, trial, server);
             let can = if trial.has.is_empty() { "nothing moi needs".to_string() } else { trial.has.join(", ") };
+            let lacks = trial.lacks_for(scopes);
+            let zone = name.or(trial.zone.as_ref().map(|z| z.name.as_str()));
             (
-                format!("{why} moi has {which}. It may: {can}. It lacks: {}.", trial.lacks.join(", ")),
-                add_permissions(server, &which, &trial.lacks, name.or(trial.zone.as_ref().map(|z| z.name.as_str()))),
+                format!("{said} The token moi has: {which}. It may: {can}. But {why}."),
+                add_permissions_for(server, &which, &lacks, zone, scopes),
             )
         }
-        (Some(identity), Some(trial)) => (
-            format!("{why} moi has {}, and it may do what moi needs.", recognise(identity, trial, server)),
-            new_token(server),
+        Tested::Refused(refused) => (
+            format!("{said} The token moi has does not work: {refused}. A new value is needed."),
+            new_token_for(server, scopes),
         ),
-        _ => (
-            format!(
-                "{why} Cloudflare does not accept the token moi has (it was deleted, rolled or has expired): a new value is needed."
-            ),
-            new_token(server),
-        ),
+        Tested::Good(_) => {
+            (format!("{said} The token moi has may do what this run needs."), new_token_for(server, scopes))
+        }
     };
-    let steps = steps.render(crate::talk::width());
     Question::secret(
         "The Cloudflare API token moi has",
-        format!("{steps}Cloudflare API token (Enter keeps the one moi has):"),
-        "moi keeps the value it has and tries the token again: after an Edit at Cloudflare the value is the same.",
+        format!("Cloudflare API token (Enter: test the one moi has again; {SKIP}: leave it for now):"),
+        "moi tests the token it has again, and asks again while it still lacks something: after an Edit at Cloudflare its value is the same, so nothing needs typing.",
     )
+    .after_steps(steps)
     .now(now)
     .yes(format!(
-        "moi tries the token typed and, when it works, keeps it as the secret {key} in {place} instead of the one there. Cloudflare shows a token's value only when it is made or rolled; the one moi has is in that file (`sudo grep {key} {place}` shows it)."
+        "moi tests the token typed and, when it works, keeps it as the secret {key} in {place} instead of the one there. {SKIP}: nothing changes, and what needs the token is left open. Cloudflare shows a token's value only when it is made or rolled; the one moi has is in that file (`sudo grep {key} {place}` shows it)."
     ))
     .undo(format!("`sudo moi secret set {key}` puts another value in its place."))
 }
-
-/// What callers outside this module still call it: [`request`].
-pub use self::request as ask;
 
 /// `[cloudflare]` in `moi.toml`, once: the domain and the reference to the token. A section that is
 /// there is the owner's and stays as it is.

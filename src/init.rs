@@ -7,6 +7,7 @@
 
 pub mod adguard;
 pub mod beszel;
+pub mod credentials;
 pub mod edit;
 pub mod groups;
 pub mod homepage;
