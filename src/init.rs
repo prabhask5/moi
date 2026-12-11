@@ -634,21 +634,62 @@ pub fn remove_tree(host: &dyn Host, dir: &Path) -> std::io::Result<()> {
     host.remove_dir(dir)
 }
 
-pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<String> {
-    let mut done = Vec::new();
+/// What taking moi's own things off the server did.
+#[derive(Debug, Default)]
+pub struct Uninstalled {
+    /// What was removed (also a change recorded for each, which the summary shows).
+    pub removed: Vec<String>,
+    /// What went wrong and the owner must hear, with what to do.
+    pub said: Vec<String>,
+}
+
+/// Take moi's own things off the server: the service, the screen at login, the screen's facts, the
+/// context copies and moi's block in Claude Code's instructions. Each removal is recorded as a change.
+pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uninstalled {
+    use crate::talk::{Change, Place, changed};
+    let why = "you asked for moi to be uninstalled";
+    let mut done = Uninstalled::default();
+    let removed = |done: &mut Uninstalled, what: String, before: &str, line: String| {
+        changed(
+            host,
+            Change::new(Place::Server, what, why).before(before).undo("install moi again and run `sudo moi init`"),
+        );
+        done.removed.push(line);
+    };
     if host.exists(Path::new(UNIT_PATH)) {
         // a service that is not running or not enabled is fine
         let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", "moi.service"]));
         if host.remove_file(Path::new(UNIT_PATH)).is_ok() {
-            done.push(format!("stopped and removed {UNIT_PATH}"));
+            removed(
+                &mut done,
+                format!("the service moi.service ({UNIT_PATH})"),
+                "enabled at boot and running",
+                format!("stopped and removed {UNIT_PATH}"),
+            );
         }
         let _ = host.run(&Cmd::new("systemctl").args(["daemon-reload"]));
     } else if host.exists(Path::new(PACKAGED_UNIT)) {
         // the unit is the package's: switched off, removed with the package
         let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", "moi.service"]));
-        done.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
+        changed(
+            host,
+            Change::new(Place::Server, "the service moi.service", why)
+                .before("enabled at boot and running")
+                .after(format!("stopped and disabled; {PACKAGED_UNIT} belongs to the package: your package manager removes it with moi"))
+                .undo("`sudo systemctl enable --now moi.service`"),
+        );
+        done.removed.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
     }
-    done.extend(crate::screen::login::remove(host));
+    match crate::screen::login::remove(host) {
+        Ok(Some(line)) => removed(
+            &mut done,
+            "moi's screen at login".to_string(),
+            "shown when you log in, in place of the system's own text",
+            line,
+        ),
+        Ok(None) => {}
+        Err(problem) => done.said.push(problem),
+    }
     let _ = host.remove_file(Path::new(crate::screen::FACTS));
     let _ = host.remove_dir(Path::new("/run/moi"));
     let mut owners: BTreeSet<u32> = BTreeSet::from([0]);
@@ -657,12 +698,22 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec
             owners.insert(owner.uid);
         }
         if host.remove_file(Path::new(&copy)).is_ok() {
-            done.push(format!("removed {copy}"));
+            removed(
+                &mut done,
+                format!("the copy of CONTEXT.md {copy}"),
+                "kept current by moi",
+                format!("removed {copy}"),
+            );
         }
     }
     for uid in owners {
         if crate::context::remove_pointer(host, uid).unwrap_or(false) {
-            done.push(format!("removed moi's block from the Claude Code instructions of uid {uid}"));
+            removed(
+                &mut done,
+                format!("moi's block in the Claude Code instructions of uid {uid}"),
+                "points Claude Code at this server's CONTEXT.md",
+                format!("removed moi's block from the Claude Code instructions of uid {uid}"),
+            );
         }
     }
     done

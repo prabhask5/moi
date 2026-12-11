@@ -3184,14 +3184,15 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
     let config = loaded.as_ref().map(|l| &l.config);
     let state = StateDir::new(config.map_or_else(|| PathBuf::from("/var/lib/moi"), |c| PathBuf::from(&c.state.dir)));
     // the service goes first: the daemon makes nothing again while what moi made outside goes
-    let mut done = crate::init::uninstall(host.as_ref(), config);
+    let own = crate::init::uninstall(host.as_ref(), config);
+    let mut done = own.removed;
     let outside = if cli.json {
         crate::uninstall::Outside::default()
     } else {
         crate::uninstall::outside(&host, loaded.as_ref(), &state)
     };
     // for `--json`: everything removed; on the terminal what moi changed itself is in the summary
-    let mut said = done.clone();
+    let mut said = own.said;
     said.extend(outside.said);
     done.extend(outside.removed);
     // systemd-resolved as it was before moi made room for AdGuard Home: after the questions, so that

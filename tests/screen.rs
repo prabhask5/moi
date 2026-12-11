@@ -536,9 +536,10 @@ fn the_login_is_changed_only_after_a_yes() {
         assert_eq!(s.moi(args).0, 0);
         assert!(!login::installed(s.host.as_ref()) && s.mode(HEADER) == 0o755, "{args:?}: nobody answered");
     }
-    // Enter for the questions before it (no group to change; no public domain, which nobody answered
-    // yet; `--yes` took the shared network and said no to Beszel, which is not asked again), no to
-    // Homepage, which `--yes` left open, then no
+    // Enter for the questions before it (no group to change; no Cloudflare token in the passwords and
+    // keys step; no public domain, which nobody answered yet; `--yes` took the shared network and said
+    // no to Beszel, which is not asked again), no to Homepage, which `--yes` left open, then no
+    s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("n");
@@ -546,7 +547,8 @@ fn the_login_is_changed_only_after_a_yes() {
     assert_eq!(s.moi(&["init"]).0, 0);
     assert!(!login::installed(s.host.as_ref()));
     let asked = s.fixture.asked();
-    let question = asked.last().unwrap();
+    // the question as it reads, without the line breaks of its wrapping
+    let question = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
     for named in ["00-header", "50-landscape-sysinfo", ZPROFILE, "moi uninstall"] {
         assert!(question.contains(named), "{named} is not in: {question}");
     }

@@ -211,9 +211,9 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
 }
 
 /// Undo [`install`]. Returns what was done.
-pub fn remove(host: &dyn Host) -> Vec<String> {
+pub fn remove(host: &dyn Host) -> Result<Option<String>, String> {
     if !installed(host) {
-        return Vec::new();
+        return Ok(None);
     }
     let mut left = Vec::new();
     for line in recorded(host) {
@@ -246,15 +246,15 @@ pub fn remove(host: &dyn Host) -> Vec<String> {
     let _ = host.remove_file(Path::new(FISH));
     if !left.is_empty() {
         // the script holds the record, so it stays until everything is back
-        return vec![format!(
+        return Err(format!(
             "could not put back {}, so {SCRIPT} stays: it holds the record of what moi turned off. `sudo moi uninstall` tries again",
             left.join(", ")
-        )];
+        ));
     }
     match host.remove_file(Path::new(SCRIPT)) {
-        Ok(()) => vec!["removed moi's screen from the login; the system's own text is back".to_string()],
-        Err(e) => vec![format!(
+        Ok(()) => Ok(Some("removed moi's screen from the login; the system's own text is back".to_string())),
+        Err(e) => Err(format!(
             "the system's own text is back, but {SCRIPT} could not be removed: {e}. `sudo rm {SCRIPT}` removes it"
-        )],
+        )),
     }
 }

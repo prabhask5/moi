@@ -312,7 +312,7 @@ fn the_welcome_texts_of_these_systems_go_at_login_and_uninstall_puts_them_back()
         // put back although Cockpit is not running, so that what the link leads to is not there
         assert_eq!(
             login::remove(host.as_ref()),
-            ["removed moi's screen from the login; the system's own text is back"]
+            Ok(Some("removed moi's screen from the login; the system's own text is back".to_string()))
         );
         assert_eq!(host.read_link(cockpit).unwrap(), target, "{name}");
         assert!(!login::installed(host.as_ref()));
@@ -329,13 +329,13 @@ fn the_welcome_texts_of_these_systems_go_at_login_and_uninstall_puts_them_back()
     login::install(host.as_ref(), "/usr/bin/moi").unwrap();
     let script = host.read_to_string(Path::new(login::SCRIPT)).unwrap();
     assert_eq!(script.matches("# mask /etc/motd.d/welcome /dev/null\n").count(), 1, "{script}");
-    login::remove(host.as_ref());
+    login::remove(host.as_ref()).unwrap();
     assert!(host.symlink_metadata(off).is_err() && !login::installed(host.as_ref()));
     // a file the owner put there since is the owner's: it stays
     login::install(host.as_ref(), "/usr/bin/moi").unwrap();
     host.remove_file(off).unwrap();
     put(&host, "/etc/motd.d/welcome", "mine\n");
-    login::remove(host.as_ref());
+    login::remove(host.as_ref()).unwrap();
     assert_eq!(host.read_to_string(off).unwrap(), "mine\n");
     // Arch shows nothing of its own: the question names nothing to turn off
     let arch = server("arch", "systems-login", &[]);

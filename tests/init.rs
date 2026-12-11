@@ -535,15 +535,23 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.fixture.asked().is_empty(), "{:#?}", s.fixture.asked());
+    // what moi removed of its own is in the summary, each with what it was
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        out.starts_with("stopped and removed /etc/systemd/system/moi.service\nremoved /home/alex/SERVER_CONTEXT.md\n"),
+        flat.contains(
+            "- the service moi.service (/etc/systemd/system/moi.service): enabled at boot and running → gone;"
+        ),
+        "{out}"
+    );
+    assert!(
+        flat.contains("- the copy of CONTEXT.md /home/alex/SERVER_CONTEXT.md: kept current by moi → gone;"),
         "{out}"
     );
     assert!(
         out.contains("kept: /etc/moi (your configuration and secrets)\nkept: /var/lib/moi (history and archive)\n"),
         "{out}"
     );
-    assert!(out.ends_with("Nothing moi did not make was touched.\n"), "{out}");
+    assert!(out.contains("Nothing moi did not make was touched.\n\nWhat changed in this run"), "{out}");
     assert_eq!(s.systemctl(), ["systemctl disable --now moi.service", "systemctl daemon-reload"]);
     assert!(!s.host.exists(Path::new(init::UNIT_PATH)) && !s.host.exists(Path::new("/home/alex/SERVER_CONTEXT.md")));
     assert!(

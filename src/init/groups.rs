@@ -1284,15 +1284,14 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
         }
         Some(false) => {
             if login::installed(host.as_ref()) {
-                let left = login::remove(host.as_ref());
-                s.changed(
-                    crate::talk::Change::new(crate::talk::Place::Server, login::SCRIPT, because(s, None))
-                        .before("moi's screen at every login")
-                        .after("the system's own text again")
-                        .undo("`sudo moi init login` and answer yes"),
-                );
-                for line in left {
-                    s.tell(&format!("not put back as it was: {line}"));
+                match login::remove(host.as_ref()) {
+                    Ok(_) => s.changed(
+                        crate::talk::Change::new(crate::talk::Place::Server, login::SCRIPT, because(s, None))
+                            .before("moi's screen at every login")
+                            .after("the system's own text again")
+                            .undo("`sudo moi init login` and answer yes"),
+                    ),
+                    Err(problem) => s.tell(&format!("not put back as it was: {problem}")),
                 }
             }
             if let Ok((_, _, db)) = s.state() {
