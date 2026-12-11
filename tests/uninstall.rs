@@ -2,6 +2,8 @@
 //! moi did not make is touched (ARCHITECTURE.md § The whole (Uninstall)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "fakes/cloudflare.rs"]
+mod cloudflare;
 mod common;
 
 use std::path::Path;
@@ -156,4 +158,61 @@ fn an_app_moi_installed_goes_and_its_data_only_for_its_typed_name() {
     assert!(!s.host.exists(Path::new(dir)));
     assert!(s.host.exists(Path::new("/opt/services/notes/compose.yaml")));
     assert!(s.fixture.asked().iter().all(|q| !q.contains("notes")));
+}
+
+/// moi's tunnel made for the public names (`moi init` with a domain), with no name leading through it
+/// any more and a wildcard record that was never made: one question, then the tunnel goes at
+/// Cloudflare, and its connector on this server with its unit, its secret and its program.
+#[test]
+fn mois_tunnel_with_no_name_left_goes_with_its_connector_after_a_yes() {
+    use cestmoi::cloudflare::pieces::{Pieces, Wildcard};
+    use cestmoi::cloudflare::tunnel;
+    let s = server("uninstall-tunnel");
+    let api = cloudflare::FakeCloudflare::new();
+    api.serve(&s.fixture);
+    let id = api.add_tunnel("moi-atlas", "cloudflare", serde_json::json!([{ "service": "http_status:404" }]));
+    let secrets = s.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap_or_default();
+    s.host
+        .write(
+            Path::new("/etc/moi/secrets.toml"),
+            format!("{secrets}cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN).as_bytes(),
+            0o600,
+        )
+        .unwrap();
+    StateDir::new("/var/lib/moi").ensure(s.host.as_ref()).unwrap();
+    Pieces {
+        account: cloudflare::ACCOUNT.to_string(),
+        tunnel: Some(id),
+        wildcards: vec![Wildcard {
+            domain: "example.com".into(),
+            zone: cloudflare::ZONE.into(),
+            record: None,
+            theirs: false,
+        }],
+        ..Pieces::default()
+    }
+    .save(&s.db());
+    s.host.write(Path::new(tunnel::UNIT), b"[Unit]\n", 0o644).unwrap();
+    s.host.write(Path::new(tunnel::TOKEN_FILE), b"FAKEtunnelsecret\n", 0o600).unwrap();
+    s.host.create_dir_all(&tunnel::PROGRAM.dir(), 0o755).unwrap();
+    s.host.write(&tunnel::PROGRAM.path(), b"FAKE program", 0o755).unwrap();
+    s.fixture.add_command("systemctl disable --now moi-tunnel.service", 0, "");
+
+    let before = s.fixture.asked().len();
+    for _ in 0..8 {
+        s.fixture.answer("y");
+    }
+    let (code, out) = s.moi(&["uninstall"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked()[before..].to_vec();
+    let question = "Take moi's Cloudflare Tunnel moi-atlas away, with its connector moi-tunnel.service on this server?";
+    assert_eq!(asked.iter().filter(|q| q.starts_with(question)).count(), 1, "{asked:#?}");
+    assert!(api.tunnel("moi-atlas").is_none(), "the tunnel stays at Cloudflare: {out}");
+    for gone in [tunnel::UNIT, tunnel::TOKEN_FILE] {
+        assert!(!s.host.exists(Path::new(gone)), "{gone} stays: {out}");
+    }
+    assert!(!s.host.exists(&tunnel::PROGRAM.dir()), "{out}");
+    assert!(out.contains("stop and remove moi-tunnel.service, the tunnel's secret and cloudflared"), "{out}");
+    assert!(out.contains("delete the tunnel moi-atlas"), "{out}");
+    assert!(Pieces::load(&s.db()) == Pieces::default(), "{out}");
 }

@@ -252,9 +252,63 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
         } else {
             out.kept.push(format!("{hostname} (SSH from anywhere, and the tunnel)"));
         }
-    } else if pieces.tunnel.is_some() && !pieces.routes.is_empty() {
-        out.kept
-            .push(format!("the tunnel moi-{} (names of moi's still lead through it)", cx.loaded.config.server.name));
+    } else {
+        tunnel(cx, out);
+    }
+}
+
+/// moi's tunnel with no SSH name: made for the public names (`moi init` with a domain), it goes with
+/// its connector once nothing of moi's leads through it any more, after a question.
+fn tunnel(cx: &Cx<'_>, out: &mut Outside) {
+    use crate::cloudflare::{Api, pieces, tunnel};
+    let h = cx.host.as_ref();
+    let server = cx.loaded.config.server.name.clone();
+    let mut pieces = pieces::Pieces::load(cx.db);
+    // a wildcard record moi meant to make and never made holds nothing at Cloudflare
+    pieces.wildcards.retain(|w| w.theirs || w.record.is_some());
+    if pieces.uses_tunnel() {
+        if pieces.tunnel.is_some() {
+            out.kept
+                .push(format!("the tunnel {} (names of moi's still lead through it)", pieces::tunnel_name(&server)));
+        }
+        return;
+    }
+    if pieces.tunnel.is_none() && !tunnel::there(h) {
+        return;
+    }
+    let name = pieces::tunnel_name(&server);
+    if !ask(
+        h,
+        &format!("Take moi's Cloudflare Tunnel {name} away, with its connector {} on this server?", tunnel::SERVICE),
+        None,
+    ) {
+        out.kept.push(format!("the tunnel {name} and its connector {}", tunnel::SERVICE));
+        return;
+    }
+    let mut say = crate::ssh::Saying { dry_run: false, said: Vec::new() };
+    let left = if pieces.tunnel.is_some() {
+        match crate::cloudflare::token::stored(h, cx.loaded) {
+            Some(secret) => {
+                let api = Api::new(cx.host, secret);
+                let id = pieces.account.clone();
+                let account = pieces::Account { api: &api, id: &id, server: &server };
+                crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say)
+            }
+            None => Err(format!(
+                "the Cloudflare API token is needed to remove what moi made there (secret {})",
+                crate::cloudflare::token::SECRET
+            )),
+        }
+    } else {
+        // only the connector is left on this server: nothing at Cloudflare to ask about
+        say.act(format!("stop and remove {}, the tunnel's secret and cloudflared", tunnel::SERVICE), || tunnel::down(h))
+    };
+    match left {
+        Ok(()) => out.did(say.said),
+        Err(why) => {
+            out.did(say.said);
+            out.failed(&name, why);
+        }
     }
 }
 

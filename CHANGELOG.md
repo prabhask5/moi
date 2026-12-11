@@ -86,6 +86,8 @@ for all of it in `moi init`, and takes all of it away again in `moi uninstall`.
 
 ### Better
 
+- `moi uninstall` asks about moi's Cloudflare Tunnel and its connector where they were made for the
+  public names alone: they were left behind, the connector restarting for ever.
 - `moi restore` puts every SQLite database back in its place (Uptime Kuma's, Beszel's, any app's that
   keeps one, and moi's own record of what it made, without which the rebuilt server took its own
   names at home for somebody else's): the off-site backup held each as its consistent copy beside moi's state, which no
