@@ -14,6 +14,8 @@ use cestmoi::monitors::inventory::{self, DockerHost};
 use cestmoi::monitors::{
     self, Absence, Action, Answer, Binding, Desired, Inventory, Kind, KumaMonitor, Plan, Wanted, Whose,
 };
+use cestmoi::proxy::To;
+use cestmoi::routes::{Book, Entry, Who};
 use cestmoi::state::StateDir;
 use cestmoi::state::db::Db;
 
@@ -214,8 +216,8 @@ fn desired_monitors_follow_the_config() {
             ("freshness:snapshot", "Server Snapshot", Kind::Push, 93_600, 1),
             ("boot:verify", "Server Boot", Kind::Push, 2_592_000, 1),
             ("adguard:dns", "AdGuard DNS", Kind::Dns, 60, 0),
-            ("service:dokploy", "Dokploy", Kind::Docker, 60, 1),
-            ("service:dokploy-postgres", "Dokploy Postgres", Kind::Docker, 60, 1),
+            ("service:dokploy", "Docker: Dokploy", Kind::Docker, 60, 1),
+            ("service:dokploy-postgres", "Docker: Dokploy Postgres", Kind::Docker, 60, 1),
         ]
     );
     // AdGuard is asked on the server's LAN address for a name out there
@@ -239,7 +241,7 @@ fn desired_monitors_follow_the_config() {
         |container: &str| containers.iter().find(|d| d.container.as_deref() == Some(container)).unwrap().name.as_str();
     assert_eq!(
         (name("uptime-kuma"), name("jellyfin"), name("supabase-db")),
-        ("Uptime Kuma", "Jellyfin", "Supabase Database")
+        ("Docker: Uptime Kuma", "Docker: Jellyfin", "Docker: Supabase Database")
     );
 
     // switches
@@ -294,7 +296,7 @@ fn the_names_are_mois_and_the_removed_keys_are_errors() {
     assert_eq!(monitors::capital_case("uptime-kuma"), "Uptime Kuma");
     assert_eq!(monitors::capital_case("outline_redis.1"), "Outline Redis 1");
     assert_eq!(monitors::fixed_name("check:ssh"), Some("SSH Tunnel"));
-    assert_eq!(monitors::fixed_name("devbox:dns"), Some("Cloudflare DDNS"));
+    assert_eq!(monitors::fixed_name("devbox:dns"), Some("Devbox DNS Record"));
 }
 
 /// The inspect of a container of the fixture, to change and serve again.
@@ -335,26 +337,160 @@ fn a_container_monitor_is_named_after_the_known_app_or_the_part_and_keeps_known_
     };
     let names: Vec<String> =
         ["adguardhome", "qbittorrent", "sabnzbd", "bookorbit", "supabase-db", "cloudflare-ddns"].map(name).to_vec();
-    assert_eq!(names, ["AdGuard Home", "qBittorrent", "SABnzbd", "BookOrbit", "Supabase Database", "Cloudflare DDNS"]);
+    assert_eq!(
+        names,
+        [
+            "Docker: AdGuard Home",
+            "Docker: qBittorrent",
+            "Docker: SABnzbd",
+            "Docker: BookOrbit",
+            "Docker: Supabase Database",
+            "Docker: Cloudflare DDNS"
+        ]
+    );
     // Supabase's containers are named after Supabase's parts, where the image tells which
     assert_eq!(
         ["supabase-auth", "supabase-rest", "supabase-storage", "supabase-studio", "supabase-pooler", "supabase-envoy"]
             .map(name),
         [
-            "Supabase Auth",
-            "Supabase REST",
-            "Supabase Storage",
-            "Supabase Studio",
-            "Supabase Pooler",
-            "Supabase API Gateway"
+            "Docker: Supabase Auth",
+            "Docker: Supabase REST",
+            "Docker: Supabase Storage",
+            "Docker: Supabase Studio",
+            "Docker: Supabase Pooler",
+            "Docker: Supabase API Gateway"
         ]
     );
     // a second container of one app keeps its own name; known words stay in capitals
     assert_eq!(
         (name("dozzle"), name("host-logs"), name("bookorbit-db")),
-        ("Dozzle".into(), "Host Logs".into(), "BookOrbit DB".into())
+        ("Docker: Dozzle".into(), "Docker: Host Logs".into(), "Docker: BookOrbit DB".into())
     );
     assert_eq!(monitors::capital_case("my-vpn-ui"), "My VPN UI");
+}
+
+#[test]
+fn no_two_of_mois_monitors_have_names_that_read_alike_and_a_clash_is_called_after_the_container() {
+    let s = server("monitors-names-unlike");
+    // the DDNS updater under the name an owner gives it, and devbox's record kept by moi's push monitor
+    let (id, mut inspect) = inspect_of("ddns");
+    inspect["Name"] = "/cloudflare-ddns".into();
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
+    s.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
+    s.host.write(Path::new("/etc/devbox/devbox.toml"), b"[hosts]\ncode = \"code.example.com\"\n", 0o644).unwrap();
+    s.db().set_setting("devbox.dns", r#"{"zone":"FAKEzone","host":"devbox.example.com","records":[]}"#);
+    let wanted = s.wanted();
+    let name =
+        |owner: &str| wanted.rows.iter().find(|d| d.owner == owner).unwrap_or_else(|| panic!("{owner}")).name.clone();
+    assert_eq!(name("devbox:dns"), "Devbox DNS Record");
+    assert_eq!(name("container:cloudflare-ddns"), "Docker: Cloudflare DDNS");
+    // capitals and spaces do not tell two names apart
+    assert!(monitors::same_name("Docker: Cloudflare Ddns", "docker:cloudflareDDNS"));
+    assert!(!monitors::same_name("Docker: Cloudflare DDNS", "Devbox DNS Record"));
+    for (i, a) in wanted.rows.iter().enumerate() {
+        for b in &wanted.rows[i + 1..] {
+            assert!(!monitors::same_name(&a.name, &b.name), "{} ({}) and {} ({})", a.name, a.owner, b.name, b.owner);
+        }
+    }
+    // a second container that would read alike is called after the container
+    let (id, mut other) = inspect_of("watchtower");
+    other["Name"] = "/cloudflare_ddns".into();
+    other["Config"]["Image"] = inspect["Config"]["Image"].clone();
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &other.to_string());
+    let wanted = s.wanted();
+    let names: Vec<&str> = wanted
+        .rows
+        .iter()
+        .filter(|d| d.owner.starts_with("container:cloudflare") && d.owner.contains("ddns"))
+        .map(|d| d.name.as_str())
+        .collect();
+    assert_eq!(names, ["Docker: Cloudflare DDNS", "Docker: Cloudflare DDNS container"]);
+}
+
+#[test]
+fn a_public_names_monitor_is_called_after_its_first_part_and_the_next_part_on_a_clash() {
+    let s = server("monitors-names-public");
+    let entry = |name: &str| Entry {
+        name: name.into(),
+        public: true,
+        container: "jellyfin".into(),
+        to: To::Container { name: "jellyfin".into(), port: 8096 },
+        app: "Jellyfin".into(),
+        who: Who::Me,
+        health: "/health".into(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+    };
+    let db = s.db();
+    Book {
+        names: vec![
+            entry("media-requests.example.com"),
+            entry("media.example.com"),
+            entry("media.example.org"),
+            entry("media.example.net"),
+        ],
+        ..Book::default()
+    }
+    .save(&db);
+    let wanted = s.wanted();
+    let names: Vec<&str> =
+        wanted.rows.iter().filter(|d| d.owner.starts_with("route:")).map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["Media Requests", "Media", "Media Example", "media.example.net"]);
+    assert_eq!(monitors::public_title("notes.example.com", &[]), "Notes");
+}
+
+#[test]
+fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
+    let case = Case::new(vec![
+        row("service:dokploy", "Docker: Dokploy", Kind::Docker, 60),
+        row("devbox:dns", "Devbox DNS Record", Kind::Push, 600),
+    ]);
+    let mut record = mine(3, "Cloudflare DDNS", "push", "devbox:dns");
+    record.interval = Some(600);
+    let plan = case.plan(vec![mine(2, "Dokploy", "docker", "service:dokploy"), record]);
+    assert_eq!(
+        brief(&plan),
+        [
+            (Action::Update, "Dokploy", "name Dokploy → Docker: Dokploy"),
+            (Action::Update, "Cloudflare DDNS", "name Cloudflare DDNS → Devbox DNS Record")
+        ]
+    );
+    assert_eq!(plan.steps.iter().map(|s| s.kuma_id).collect::<Vec<_>>(), [Some(2), Some(3)], "the same monitors");
+}
+
+#[test]
+fn a_push_monitor_that_gets_reports_moi_did_not_send_is_named_with_who_probably_sent_them() {
+    let s = server("monitors-foreign-pushes");
+    let copy = s.overlay.join(KUMA_DB.trim_start_matches('/'));
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::copy(common::fixture_dir("atlas").join("root").join(KUMA_DB.trim_start_matches('/')), &copy).unwrap();
+    let db = s.db();
+    monitors::apply::bind(&db, "check:resources", 1, Some("FAKEresourcesTok01"), 0).unwrap();
+    // moi began to write down its own reports before the fixture's heartbeats
+    let since = 1_795_711_200; // 2026-11-26 16:40 UTC
+    db.set_setting("monitors.sent", &serde_json::json!({ "check:resources": [since, ["older"]] }).to_string());
+    monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+    let found = monitors::foreign(&db);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0]
+            .starts_with("the push monitor \"Server Resources\" gets reports moi did not send (\"up: CPU 4% | Mem 41%"),
+        "{found:?}"
+    );
+    // what moi sent itself is no problem
+    db.set_setting(
+        "monitors.sent",
+        &serde_json::json!({ "check:resources": [since, ["older", "CPU 4% | Mem 41% | Swap 2% | Temp 48C | Load 0.42"]] })
+            .to_string(),
+    );
+    monitors::look_for_foreign(&s.host, &db, KUMA_DB);
+    assert_eq!(monitors::foreign(&db), Vec::<String>::new());
 }
 
 #[test]
@@ -367,7 +503,7 @@ fn a_container_without_a_restart_policy_gets_no_monitor_and_two_of_one_name_diff
     assert!(!wanted.rows.iter().any(|d| d.owner == "container:watchtower"));
     assert_eq!(wanted.rows.iter().filter(|d| d.owner.starts_with("container:")).count(), 34);
 
-    // `host-logs` and `host_logs` read the same in capital case: the second keeps its plain name
+    // `host-logs` and `host_logs` read the same in capital case: the second is called after its container
     watchtower["HostConfig"]["RestartPolicy"]["Name"] = "always".into();
     watchtower["Name"] = "/host_logs".into();
     s.fixture.set_docker(&format!("/containers/{id}/json"), &watchtower.to_string());
@@ -378,7 +514,7 @@ fn a_container_without_a_restart_policy_gets_no_monitor_and_two_of_one_name_diff
         .filter(|d| d.owner.replace('_', "-") == "container:host-logs")
         .map(|d| d.name.as_str())
         .collect();
-    assert_eq!(names, ["Host Logs", "host_logs"]);
+    assert_eq!(names, ["Docker: Host Logs", "Docker: Host Logs container"]);
 }
 
 #[test]
@@ -748,7 +884,7 @@ fn what_could_not_be_judged_is_left_exactly_as_it_is() {
     let plan = case.plan(vec![
         resources,
         mine(2, "Jellyfin", "docker", "container:jellyfin"),
-        mine(3, "Dokploy", "docker", "service:dokploy"),
+        mine(3, "Docker: Dokploy", "docker", "service:dokploy"),
         mine(4, "AdGuard DNS", "dns", "adguard:dns"),
     ]);
     assert_eq!(brief(&plan), []);
@@ -794,7 +930,7 @@ fn the_plan_leaves_the_devbox_monitor_alone_while_its_file_cannot_be_read_and_de
     let mut resources = mine(1, "Server Resources", "push", "check:resources");
     resources.interval = Some(360);
     let monitors =
-        vec![resources, mine(2, "Devbox", "http", "devbox"), mine(3, "Cloudflare DDNS", "push", "devbox:dns")];
+        vec![resources, mine(2, "Devbox", "http", "devbox"), mine(3, "Devbox DNS Record", "push", "devbox:dns")];
     case.unjudged = vec!["devbox", "devbox:dns"];
     assert_eq!(brief(&case.plan(monitors.clone())), []);
     case.unjudged = vec![];
@@ -802,7 +938,7 @@ fn the_plan_leaves_the_devbox_monitor_alone_while_its_file_cannot_be_read_and_de
         brief(&case.plan(monitors)),
         [
             (Action::Delete, "Devbox", "the devbox is switched off"),
-            (Action::Delete, "Cloudflare DDNS", "the devbox's DNS record is switched off")
+            (Action::Delete, "Devbox DNS Record", "the devbox's DNS record is switched off")
         ]
     );
 }
@@ -1023,7 +1159,7 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
 
     let (_, json) = s.moi(&["monitors", "sync", "--dry-run", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(36)));
+    assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(39)));
     assert_eq!(
         v["plan"][0],
         serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects word from moi every 8 days", "owner": "backup:drill", "kuma_id": null, "why": "the weekly backup drill (a test restore) reports here" })
@@ -1041,7 +1177,7 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
         v["questions"][0],
         serde_json::json!({ "monitor": "Server Resources", "kuma_id": 1, "kind": "push", "owner": "check:resources", "why": "has the name moi's would have" })
     );
-    assert_eq!(v["questions"].as_array().unwrap().len(), 8);
+    assert_eq!(v["questions"].as_array().unwrap().len(), 5);
     assert!(!json.contains("FAKEresourcesTok01"));
 }
 

@@ -1040,25 +1040,25 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
     // after a sync by hand without watchtower, watchtower appears: its monitor is created, nothing else
     s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
     assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
-    assert!(kuma.monitor_named("Watchtower").is_none());
+    assert!(kuma.monitor_named("Docker: Watchtower").is_none());
     let before = kuma.changes().len();
     s.fixture.set_docker("/containers/json", &containers_without(&[]));
     let said = change(&mut daemon);
     assert_eq!(said.matches("1 created; ").count(), 1, "{said}");
     // nobody is there to ask: what is in the way of moi's is named, and nothing happens to it
     assert!(
-        said.contains("\"Dokploy\" is not moi's and has the name moi's would have: nothing is made for the service dokploy until `moi monitors sync` has asked you"),
+        said.contains("\"AdGuard DNS\" is not moi's and has the name moi's would have: nothing is made for AdGuard Home until `moi monitors sync` has asked you"),
         "{said}"
     );
-    let watchtower = kuma.monitor_named("Watchtower").unwrap();
+    let watchtower = kuma.monitor_named("Docker: Watchtower").unwrap();
     assert_eq!(watchtower["docker_container"], "watchtower");
     assert_eq!(kuma.changes().len(), before + 2, "one monitor added and tagged: {:?}", &kuma.changes()[before..]);
     // each monitor that only the owner decides about waits on the screen, with the command that asks
     let (state, says, waiting) = screen();
     assert_eq!(state, cestmoi::screen::State::Good, "{says}");
     assert!(says.ends_with(" kept"), "{says}");
-    assert_eq!(waiting.len(), 8, "{waiting:?}");
-    assert!(waiting.contains(&"a question about monitor \"Dokploy\" in".to_string()), "{waiting:?}");
+    assert_eq!(waiting.len(), 5, "{waiting:?}");
+    assert!(waiting.contains(&"a question about monitor \"AdGuard DNS\" in".to_string()), "{waiting:?}");
     // Kuma gone: not green, and what waited still waits
     kuma.state().down = true;
     change(&mut daemon);
@@ -1092,8 +1092,10 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
 
 #[test]
 fn a_container_that_goes_is_paused_by_the_daemon_and_resumed_when_it_is_back() {
-    let (s, _conn) =
-        server_with_monitors("daemon-monitors-gone", &[(210, "container:watchtower", "Watchtower", "docker", 60)]);
+    let (s, _conn) = server_with_monitors(
+        "daemon-monitors-gone",
+        &[(210, "container:watchtower", "Docker: Watchtower", "docker", 60)],
+    );
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
