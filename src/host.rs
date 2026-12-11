@@ -280,6 +280,20 @@ pub trait Host: fmt::Debug + Send + Sync {
         false
     }
 
+    /// Whether [`Host::choose`] can be used: a person at a terminal that can draw a list to move
+    /// through with the arrow keys (not `TERM=dumb`).
+    fn can_choose(&self) -> bool {
+        false
+    }
+
+    /// Show `body` and `options` and let whoever is at the terminal choose one with the arrow keys and
+    /// Enter (a number, or the first letter of an option, chooses it too), `default` highlighted at
+    /// first. `None` when nobody answers in time. Only where [`Host::can_choose`].
+    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
+        let _ = (body, options, default, timeout);
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no terminal to choose on"))
+    }
+
     /// Like [`Host::ask`], but what is typed is not shown (passwords, API tokens). `None` when nobody
     /// answers in time; an error of kind `NotConnected` when stdin is not a terminal.
     fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>>;

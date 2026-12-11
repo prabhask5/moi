@@ -103,7 +103,7 @@ fn a_question_shows_now_yes_no_and_undo_before_its_prompt() {
     .yes("the same names go to Traefik through this server's tunnel instead. Same Traefik, same sites; visitors notice nothing.")
     .undo("the old record is saved in /var/lib/moi/archive/routes/record-0.json; `moi init domain` puts it back.");
     let text = question.render(talk::hint(false), 76);
-    let expected = "\
+    let expected = "
 The catch-all record *.example.com
   Now:      every name in example.com that has no record of its own (here:
             cloud and photos) goes to your home address 203.0.113.7, through
@@ -127,7 +127,7 @@ fn on_a_narrow_terminal_each_label_stands_above_its_text() {
     let question = Question::text("The name of this server", "Its name:", "it stays atlas.")
         .yes("monitors, the screen and the context file use the name typed.");
     let text = question.render("", 40);
-    assert!(text.starts_with("The name of this server\n  Typed:\n    monitors, the screen"), "{text}");
+    assert!(text.starts_with("\nThe name of this server\n  Typed:\n    monitors, the screen"), "{text}");
     assert!(text.contains("  If empty:\n    it stays atlas.\n"), "{text}");
     for line in text.lines() {
         assert!(line.chars().count() <= 40, "too wide: {line}");
@@ -149,7 +149,7 @@ fn steps_are_numbered_with_the_check_and_what_to_do_when_it_fails() {
     assert!(text.contains("  2. Next to the token, click ⋯ and then Edit.\n     Careful:  not Roll"), "{text}");
     assert!(text.contains("  Then:       moi asks Cloudflare again"), "{text}");
     assert!(text.contains("  If not:     the permission is not there yet"), "{text}");
-    assert!(text.contains("Or, instead:\nMake a new token\n"), "{text}");
+    assert!(text.contains("\nOr, instead:\n\nMake a new token\n"), "{text}");
 }
 
 #[test]
@@ -211,4 +211,77 @@ fn a_command_shows_what_it_changed_at_its_end_and_moi_log_keeps_it() {
     assert!(json["commits"].is_array(), "the key scripts read stays");
     assert_eq!(json["changes"][0]["what"], "monitor atlas: dozzle");
     assert_eq!(json["changes"][0]["by"], "moi config check");
+}
+
+#[test]
+fn an_address_in_a_step_stands_on_its_own_line_unbroken() {
+    let long = "https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22dns%22%7D%5D";
+    let steps = Steps::new("At Cloudflare: make a token", "moi tries it.", "moi says what it lacks.")
+        .open("API Tokens", "https://dash.cloudflare.com/profile/api-tokens")
+        .at("Or open this link, which fills the permissions in:", long);
+    let text = steps.render(40);
+    assert!(
+        text.contains("  1. Open the page \"API Tokens\":\n     https://dash.cloudflare.com/profile/api-tokens\n"),
+        "{text}"
+    );
+    assert!(text.contains(&format!("\n     {long}\n")), "the long address is one line, to copy: {text}");
+}
+
+#[test]
+fn a_secret_says_it_is_not_shown_and_nothing_else_does() {
+    let secret =
+        Question::secret("The Secret Access Key of the bucket's keys", "Secret Access Key:", "nothing is stored.");
+    let id = Question::text("The Access Key ID of the bucket's keys", "Access Key ID:", "nothing is stored.");
+    assert!(secret.render("", 76).ends_with("Secret Access Key: (not shown as you type) "));
+    assert!(id.render("", 76).ends_with("Access Key ID: "));
+}
+
+#[test]
+fn a_step_header_fills_the_width_and_wraps_its_title_on_a_phone() {
+    let _look = talk::look_as(talk::Look { width: 100, color: false });
+    let wide = talk::step_header(3, 9, "Backups off this server (R2)");
+    assert_eq!(wide, format!("\n── 3 of 9 · Backups off this server (R2) {}\n", "─".repeat(59)));
+    assert_eq!(wide.lines().nth(1).unwrap().chars().count(), 100);
+    drop(_look);
+    let _look = talk::look_as(talk::Look { width: 40, color: false });
+    let narrow = talk::step_header(3, 9, "Backups off this server (R2)");
+    assert_eq!(narrow, format!("\n── 3 of 9 {}\nBackups off this server (R2)\n", "─".repeat(30)));
+    for line in narrow.lines() {
+        assert!(line.chars().count() <= 40, "{line}");
+    }
+    let done =
+        talk::step_done("Backups off this server", Some("moi-atlas-backup made; backups go there from tonight."));
+    assert_eq!(done, "✓ Backups off this server:\n  moi-atlas-backup made; backups go\n  there from tonight.\n");
+    assert_eq!(talk::step_done("Homepage", None), "· Homepage: nothing changed\n");
+}
+
+#[test]
+fn colour_is_only_where_there_is_colour_and_goldens_read_it_as_markers() {
+    {
+        let _look = talk::look_as(talk::Look { width: 60, color: true });
+        let header = talk::step_header(1, 2, "Uptime Kuma");
+        assert!(header.contains("\x1b[1m"), "{header:?}");
+        assert_eq!(
+            talk::markers(&talk::step_done("Uptime Kuma", Some("installed"))),
+            "[green]✓[/] Uptime Kuma: installed\n"
+        );
+    }
+    let _look = talk::look_as(talk::Look { width: 60, color: false });
+    assert!(!talk::step_header(1, 2, "Uptime Kuma").contains('\x1b'));
+}
+
+#[test]
+fn a_choice_is_typed_as_a_number_or_a_name_where_the_arrows_cannot_be_used() {
+    let options = ["Email", "Phone", "Both", "Not now"];
+    assert_eq!(talk::chosen("", &options, 3), Some(3));
+    assert_eq!(talk::chosen("2", &options, 3), Some(1));
+    assert_eq!(talk::chosen("b", &options, 3), Some(2));
+    assert_eq!(talk::chosen("PHONE", &options, 3), Some(1));
+    assert_eq!(talk::chosen("9", &options, 3), None);
+    let host = common::minimal();
+    host.answer("phone");
+    let question = Question::yes_no("Where alerts go", "Where?", "no alerts are sent.");
+    assert_eq!(talk::ask_choice(&host, &question, &options, 3), Some(1));
+    let asked = host.asked().join("");
+    assert!(asked.contains("  1. Email\n  2. Phone\n  3. Both\n  4. Not now (Enter)\nWhere? [4] "), "{asked}");
 }

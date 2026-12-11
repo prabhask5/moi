@@ -4,7 +4,7 @@
 
 It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted server accumulates. You never edit a file: `moi init` asks for everything, and every question has a flag for scripts.
 
-> **Status: 0.9.9, the last step before 1.0.** Released on GitHub (static binaries for x86_64 and aarch64, `.deb`, `.rpm`; `install.sh` takes the latest). Every command is tested in CI against fixture servers, real services and real virtual machines: a fresh server set up with everything on, backed up, rebuilt on a second machine, rebooted, verified and uninstalled again. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+> **Status: 0.9.10, the last step before 1.0.** Released on GitHub (static binaries for x86_64 and aarch64, `.deb`, `.rpm`; `install.sh` takes the latest). Every command is tested in CI against fixture servers, real services and real virtual machines: a fresh server set up with everything on, backed up, rebuilt on a second machine, rebooted, verified and uninstalled again. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
 
@@ -45,7 +45,7 @@ sudo moi init
 | `moi certificate [status\|renew]` | the certificate from Let's Encrypt for the public names your house reaches directly (devbox's editor, an app that serves video): which names, until when, and why the last try failed; `renew` asks now. moi makes it when a name needs it, proves the names through a record at Cloudflare that it makes and removes itself (the API token stays with moi), renews it with a third of its life left and removes it with the last name |
 | `moi clean` | what is left over and nobody's (cron jobs and units, marked where they can no longer work, unused images, build cache, stopped containers), with what each costs; removes what you say after a backup, and keeps a copy first |
 | `moi doctor [--fix]` | what this system is and which parts of moi work on it; offers to install what is missing. `--fix` does at once what loses nothing and needs no decision (what a part you use lacks, moi's service, SELinux labels on moi's files) and asks before the rest |
-| `moi snapshot` · `moi log` · `moi diff` | capture state, history |
+| `moi snapshot` · `moi log` · `moi diff` | capture state; every change moi made, by any command or by its service, with what it was before, why, where the old one is kept and how to undo it, next to the snapshots; what changed in a snapshot |
 | `moi context` · `moi notes` · `moi audit` | AI context, your notes, gaps |
 | `moi check [name]` · `moi check storage --ack [disk]` | run health checks; accept a disk's current SMART counters and failed self-test as its new baseline |
 | `moi monitors test` | send a test alert through every place moi's alerts go (the email, the phone), and say which arrived at Uptime Kuma's end and which did not |

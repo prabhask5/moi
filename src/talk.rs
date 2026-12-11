@@ -8,7 +8,7 @@
 //! to undo it; every change is shown as it happens, before → after and why, again at the end of the run,
 //! and later in `moi log`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -25,11 +25,135 @@ const PLAIN_WIDTH: usize = 76;
 /// Below this many columns a label stands on a line of its own, above its text.
 const NARROW: usize = 60;
 
-/// The columns to write for: the terminal's on a live terminal (at most [`PLAIN_WIDTH`]), otherwise
-/// [`PLAIN_WIDTH`], so that output for pipes and tests never depends on where it runs.
-pub fn width() -> usize {
+/// How text is drawn: its width in columns, and whether it has colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    pub width: usize,
+    pub color: bool,
+}
+
+thread_local! {
+    /// A look set by [`look_as`], for goldens at a given width, with or without colour.
+    static LOOK: Cell<Option<Look>> = const { Cell::new(None) };
+}
+
+/// The look of the terminal now. On a live terminal its width is asked at every call, so that a phone
+/// turned or a window resized is drawn at its new width (a width learnt once left copies of lines
+/// behind); colour as `crate::ui` decided it (none with `NO_COLOR`, for a pipe, `TERM=dumb`). For pipes
+/// and tests: [`PLAIN_WIDTH`] columns and no colour, so that the output never depends on where it runs.
+pub fn look() -> Look {
+    if let Some(look) = LOOK.with(Cell::get) {
+        return look;
+    }
     let style = crate::ui::current().style();
-    if style.live { style.width.clamp(20, PLAIN_WIDTH) } else { PLAIN_WIDTH }
+    if !style.live {
+        return Look { width: PLAIN_WIDTH, color: style.color };
+    }
+    let measured = rustix::termios::tcgetwinsize(std::io::stderr()).ok().map(|size| usize::from(size.ws_col));
+    Look { width: measured.filter(|w| *w > 0).unwrap_or(style.width).max(20), color: style.color }
+}
+
+/// While the guard lives, this thread draws with `look`: for goldens at 40 and 100 columns, with and
+/// without colour.
+pub fn look_as(look: Look) -> LookGuard {
+    let before = LOOK.with(|l| l.replace(Some(look)));
+    LookGuard(before)
+}
+
+/// Ends what [`look_as`] began.
+#[derive(Debug)]
+pub struct LookGuard(Option<Look>);
+
+impl Drop for LookGuard {
+    fn drop(&mut self) {
+        LOOK.with(|l| l.set(self.0));
+    }
+}
+
+/// The columns to write for ([`look`]).
+pub fn width() -> usize {
+    look().width
+}
+
+const BOLD: &str = "\x1b[1m";
+const GREEN: &str = "\x1b[32m";
+const RED: &str = "\x1b[31m";
+const YELLOW: &str = "\x1b[33m";
+const RESET: &str = "\x1b[0m";
+
+fn paint(code: &str, text: &str) -> String {
+    if look().color { format!("{code}{text}{RESET}") } else { text.to_string() }
+}
+
+/// `text` in bold, where there is colour.
+pub fn bold(text: &str) -> String {
+    paint(BOLD, text)
+}
+
+/// `✓`, green where there is colour.
+pub fn tick() -> String {
+    paint(GREEN, "✓")
+}
+
+/// `✗`, red where there is colour.
+pub fn cross() -> String {
+    paint(RED, "✗")
+}
+
+/// `!`, yellow where there is colour.
+pub fn bang() -> String {
+    paint(YELLOW, "!")
+}
+
+/// The header of step `n` of `of` (a group of `moi init`): a blank line, then
+/// `── 3 of 9 · Backups off this server (R2) ──` filled to the width, in bold. Where the width is too
+/// small for the title, the rule holds the count and the title follows on lines of its own.
+pub fn step_header(n: usize, of: usize, title: &str) -> String {
+    let width = width();
+    let count = format!("{n} of {of}");
+    let full = format!("── {count} · {title} ");
+    let mut out = String::from("\n");
+    if full.chars().count() + 2 <= width {
+        let fill = "─".repeat(width - full.chars().count());
+        out.push_str(&bold(&format!("{full}{fill}")));
+        out.push('\n');
+    } else {
+        let lead = format!("── {count} ");
+        let fill = "─".repeat(width.saturating_sub(lead.chars().count()).max(2));
+        out.push_str(&bold(&format!("{lead}{fill}")));
+        out.push('\n');
+        for line in wrap(title, width) {
+            out.push_str(&bold(&line));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The line that closes a step: `✓ <title>: <what changed>`, or `· <title>: nothing changed`; wrapped
+/// with the following lines under the title.
+pub fn step_done(title: &str, changed: Option<&str>) -> String {
+    let (mark, text) = match changed {
+        Some(what) => (tick(), format!("{title}: {what}")),
+        None => ("·".to_string(), format!("{title}: nothing changed")),
+    };
+    let mut out = String::new();
+    for (n, line) in wrap(&text, width().saturating_sub(2).max(12)).into_iter().enumerate() {
+        let lead = if n == 0 { mark.clone() } else { " ".to_string() };
+        let _ = writeln!(out, "{lead} {line}");
+    }
+    out
+}
+
+/// `text` with its colour escapes written as readable markers (`[bold]…[/]`, `[green]`, `[red]`,
+/// `[yellow]`, `[reverse]`): how a golden with colour is kept, so that it can be read.
+pub fn markers(text: &str) -> String {
+    text.replace(BOLD, "[bold]")
+        .replace(GREEN, "[green]")
+        .replace(RED, "[red]")
+        .replace(YELLOW, "[yellow]")
+        .replace("\x1b[7m", "[reverse]")
+        .replace(RESET, "[/]")
 }
 
 /// Words of `text` in lines of at most `width` columns (a word longer than that stands alone). Line
@@ -56,7 +180,8 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
 /// wrapped beside it; on a narrow one the label on its line and the text under it.
 fn labelled(out: &mut String, indent: usize, label: &str, column: usize, text: &str, width: usize) {
     let pad = " ".repeat(indent);
-    if width < NARROW {
+    // a step's number is short enough to stay beside its text on any terminal
+    if width < NARROW && column > 5 {
         let _ = writeln!(out, "{pad}{label}");
         for line in wrap(text, width.saturating_sub(indent + 2).max(12)) {
             let _ = writeln!(out, "{pad}  {line}");
@@ -166,9 +291,10 @@ impl Question {
     pub fn body(&self, width: usize) -> String {
         let (yes, no) = self.labels();
         let column = 10;
-        let mut out = String::new();
+        // a question stands apart from what came before it
+        let mut out = String::from("\n");
         for line in wrap(&self.subject, width) {
-            let _ = writeln!(out, "{line}");
+            let _ = writeln!(out, "{}", bold(&line));
         }
         if let Some(now) = &self.now {
             labelled(&mut out, 2, "Now:", column, now, width);
@@ -185,8 +311,21 @@ impl Question {
 
     /// The question as it is asked: its body, then the prompt with `hint` (`[y/N]`) after it.
     pub fn render(&self, hint: &str, width: usize) -> String {
-        let hint = if hint.is_empty() { String::new() } else { format!(" {hint}") };
-        format!("{}{}{hint} ", self.body(width), self.prompt)
+        format!("{}{}", self.body(width), self.prompt_line(hint))
+    }
+
+    /// The prompt, on its line of its own: with `hint` after it, and for a secret the note that what is
+    /// typed is not shown (only for a secret: an address or a key's id is shown as it is typed).
+    pub fn prompt_line(&self, hint: &str) -> String {
+        let mut line = self.prompt.clone();
+        if self.kind == Kind::Secret {
+            line.push_str(" (not shown as you type)");
+        }
+        if !hint.is_empty() {
+            let _ = write!(line, " {hint}");
+        }
+        line.push(' ');
+        line
     }
 }
 
@@ -196,10 +335,19 @@ pub fn hint(default: bool) -> &'static str {
 }
 
 /// Put a yes-or-no [`Question`] to whoever is at the terminal: `None` when nobody is there (no
-/// terminal, no answer in time, or three answers that were neither yes nor no).
+/// terminal, no answer in time, or three answers that were neither yes nor no). On a terminal that can,
+/// the answer is chosen with the arrow keys and Enter, the default highlighted; `y` and `n` still work.
 pub fn ask_yes_no(host: &dyn Host, question: &Question, default: bool) -> Option<bool> {
     if !host.at_terminal() {
         return None;
+    }
+    if host.can_choose() {
+        let options = ["Yes".to_string(), "No".to_string()];
+        let body = format!("{}{}", question.body(width()), question.prompt_line(""));
+        return match host.choose(&body, &options, usize::from(!default), WAIT) {
+            Ok(Some(index)) => Some(index == 0),
+            _ => None,
+        };
     }
     let text = question.render(hint(default), width());
     for _ in 0..3 {
@@ -212,6 +360,53 @@ pub fn ask_yes_no(host: &dyn Host, question: &Question, default: bool) -> Option
         }
     }
     None
+}
+
+/// Put a [`Question`] with `options` to choose from: the index chosen, `None` when nobody is there. On
+/// a terminal that can, with the arrow keys and Enter, `default` highlighted; otherwise, and where a
+/// number or a name is typed, the options are numbered and either is taken (Enter alone: the default).
+pub fn ask_choice(host: &dyn Host, question: &Question, options: &[&str], default: usize) -> Option<usize> {
+    if !host.at_terminal() || options.is_empty() {
+        return None;
+    }
+    let default = default.min(options.len() - 1);
+    let owned: Vec<String> = options.iter().map(|o| (*o).to_string()).collect();
+    let width = width();
+    if host.can_choose() {
+        let body = format!("{}{}", question.body(width), question.prompt_line(""));
+        return host.choose(&body, &owned, default, WAIT).ok().flatten();
+    }
+    let mut text = question.body(width);
+    for (n, option) in options.iter().enumerate() {
+        let mark = if n == default { " (Enter)" } else { "" };
+        let _ = writeln!(text, "  {}. {option}{mark}", n + 1);
+    }
+    text.push_str(&question.prompt_line(&format!("[{}]", default + 1)));
+    for _ in 0..3 {
+        let answer = host.ask(&text, WAIT).ok().flatten()?;
+        if let Some(index) = chosen(&answer, options, default) {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// Which of `options` a typed answer names: Enter alone the default, a number from 1, or the start of
+/// one option's name (case ignored) when it starts only that one.
+pub fn chosen(answer: &str, options: &[&str], default: usize) -> Option<usize> {
+    let answer = answer.trim().to_lowercase();
+    if answer.is_empty() {
+        return Some(default);
+    }
+    if let Ok(n) = answer.parse::<usize>() {
+        return (1..=options.len()).contains(&n).then(|| n - 1);
+    }
+    let starts: Vec<usize> =
+        options.iter().enumerate().filter(|(_, o)| o.to_lowercase().starts_with(&answer)).map(|(n, _)| n).collect();
+    match starts.as_slice() {
+        [one] => Some(*one),
+        _ => options.iter().position(|o| o.to_lowercase() == answer),
+    }
 }
 
 /// Put a [`Question`] answered with text: the line, trimmed (empty for Enter alone); `None` when
@@ -236,6 +431,9 @@ pub fn ask_line(host: &dyn Host, question: &Question) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub text: String,
+    /// An address, drawn on a line of its own and never broken, so that it can be long-pressed and
+    /// copied on a phone.
+    pub address: Option<String>,
     pub careful: Option<String>,
 }
 
@@ -279,14 +477,28 @@ impl Steps {
     /// The next step.
     #[must_use]
     pub fn step(mut self, text: impl Into<String>) -> Self {
-        self.steps.push(Step { text: text.into(), careful: None });
+        self.steps.push(Step { text: text.into(), address: None, careful: None });
         self
     }
 
     /// The next step, with a warning about what a wrong click costs.
     #[must_use]
     pub fn careful(mut self, text: impl Into<String>, careful: impl Into<String>) -> Self {
-        self.steps.push(Step { text: text.into(), careful: Some(careful.into()) });
+        self.steps.push(Step { text: text.into(), address: None, careful: Some(careful.into()) });
+        self
+    }
+
+    /// The step that opens a page: `Open the page "<page>" (<where>):` with `url` on the line under it.
+    #[must_use]
+    pub fn open(mut self, page: &str, url: impl Into<String>) -> Self {
+        self.steps.push(Step { text: format!("Open the page \"{page}\":"), address: Some(url.into()), careful: None });
+        self
+    }
+
+    /// A step with an address to open or copy, which stands on its own line under the step's text.
+    #[must_use]
+    pub fn at(mut self, text: impl Into<String>, address: impl Into<String>) -> Self {
+        self.steps.push(Step { text: text.into(), address: Some(address.into()), careful: None });
         self
     }
 
@@ -304,8 +516,9 @@ impl Steps {
     }
 
     fn write(&self, out: &mut String, width: usize) {
+        out.push('\n');
         for line in wrap(&self.title, width) {
-            let _ = writeln!(out, "{line}");
+            let _ = writeln!(out, "{}", bold(&line));
         }
         if let Some(why) = &self.why {
             labelled(out, 2, "Why:", 6, why, width);
@@ -314,6 +527,9 @@ impl Steps {
             let number = format!("{}.", n + 1);
             let column = number.len() + 1;
             labelled(out, 2, &number, column, &step.text, width);
+            if let Some(address) = &step.address {
+                let _ = writeln!(out, "{}{address}", " ".repeat(2 + column));
+            }
             if let Some(careful) = &step.careful {
                 labelled(out, 2 + column, "Careful:", 10, careful, width);
             }
@@ -321,7 +537,7 @@ impl Steps {
         labelled(out, 2, "Then:", 12, &self.check, width);
         labelled(out, 2, "If not:", 12, &self.fails, width);
         if let Some(other) = &self.instead {
-            let _ = writeln!(out, "Or, instead:");
+            let _ = writeln!(out, "\nOr, instead:");
             other.write(out, width);
         }
     }
