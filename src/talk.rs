@@ -450,6 +450,14 @@ pub fn ask_line(host: &dyn Host, question: &Question) -> Option<String> {
     answer.ok().flatten().map(|a| a.trim().to_string())
 }
 
+/// A line answered also where stdin is no terminal, within `limit`: a word the owner types to let
+/// something happen that `--yes` never answers (the rebuild's firewall and ports), which may come
+/// through a pipe (`echo yes | moi restore …`). `None` when nothing came in time.
+pub fn ask_line_within(host: &dyn Host, question: &Question, limit: Duration) -> Option<String> {
+    let text = question.render("", width());
+    host.ask(&text, limit).ok().flatten().map(|a| a.trim().to_string())
+}
+
 // ---------------------------------------------------------------------------------------------- Steps
 
 /// One step of [`Steps`], with a warning where a wrong click costs something.

@@ -195,7 +195,8 @@ impl<'a> Run<'a> {
 
     /// A question only a person can answer by typing (never taken by `--yes`). Empty when nobody is there.
     pub fn prompt(&mut self, question: &Question) -> String {
-        talk::ask_line(self.host.as_ref(), question).unwrap_or_default()
+        // a typed word that `--yes` never gives, which may come through a pipe: asked without a terminal too
+        talk::ask_line_within(self.host.as_ref(), question, Duration::from_secs(3600)).unwrap_or_default()
     }
 
     /// Do something that changes the machine — or, in a dry run, say what would be done.

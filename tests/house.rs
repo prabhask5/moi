@@ -495,13 +495,15 @@ fn after_a_yes_the_other_rewrite_goes_into_the_archive_and_mois_takes_its_place(
     s.adguard.add_rewrite("home", "192.168.1.77");
     let synced = s.with(|cx, docker| house::sync(cx, docker, Some(&mut |_, _, _| Some(true))));
     assert_eq!(synced.problems, Vec::<String>::new());
-    assert!(
-        synced.lines.contains(
-            &"AdGuard Home answers home with 192.168.1.10 (it said 192.168.1.77 before; a copy is in the archive)"
-                .to_string()
-        ),
-        "{synced:?}"
-    );
+    // the change, with how it was, how it is, the copy and the way back
+    let changes = s.host.changes().take();
+    let replaced = changes
+        .iter()
+        .find(|c| c.what == "DNS rewrite home" && c.before.is_some())
+        .unwrap_or_else(|| panic!("{changes:?}"));
+    assert_eq!(replaced.before.as_deref(), Some("devices at home that ask for home get 192.168.1.77"));
+    assert_eq!(replaced.after.as_deref(), Some("they get 192.168.1.10, this server"));
+    assert!(replaced.copy.as_deref().is_some_and(|c| c.contains("/archive/house/")), "{replaced:?}");
     let mut rewrites = s.adguard.rewrites();
     rewrites.sort();
     assert_eq!(rewrites, [pair("*.home"), pair("home")]);
@@ -560,12 +562,19 @@ fn the_screen_has_a_line_for_the_houses_dns_from_what_the_daemon_found() {
 #[test]
 fn the_editors_name_at_home_sends_the_browser_to_its_public_name_and_goes_again() {
     let s = Server::open("house-code");
-    let said = s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
-    assert_eq!(said.as_deref(), Some("code.home leads to https://code.example.com"));
+    s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
+    let changes = s.host.changes().take();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].what, "route code.home");
+    assert_eq!(
+        changes[0].after.as_deref(),
+        Some("a browser at home that opens code.home is sent on to https://code.example.com")
+    );
     let file = s.read(&format!("{DYNAMIC}/moi.yml"));
     assert!(file.contains("Host(`code.home`)") && file.contains("https://code.example.com"), "{file}");
-    // again: nothing to say
-    assert_eq!(s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap(), None);
+    // again: nothing changes
+    s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
+    assert!(s.host.changes().take().is_empty());
     assert_eq!(house::kept(&s.db()).code.as_deref(), Some("code.home"));
     let gone = s.with(house::code_remove);
     assert_eq!(gone, ["code.home taken out of the proxy"]);
@@ -583,8 +592,13 @@ fn the_server_keeps_public_dns_servers_and_uninstall_puts_systemd_resolved_back(
     s.fixture.add_command("systemctl restart systemd-resolved", 0, "");
     assert!(house::resolved_runs(s.host.as_ref()));
     // beside AdGuard Home: the server asks public servers, the listener stays
-    let lines = house::own_dns(s.host.as_ref(), &s.db(), false).unwrap();
-    assert_eq!(lines, ["this server asks 9.9.9.9 and 1.1.1.1 itself (/etc/systemd/resolved.conf.d/moi.conf)"]);
+    house::own_dns(s.host.as_ref(), &s.db(), false).unwrap();
+    let changes = s.host.changes().take();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(
+        (changes[0].what.as_str(), changes[0].after.as_deref()),
+        (house::RESOLVED_FILE, Some("this server asks 9.9.9.9 and 1.1.1.1 itself"))
+    );
     let file = s.read(house::RESOLVED_FILE);
     assert!(file.contains("DNS=9.9.9.9 1.1.1.1\n") && !file.contains("DNSStubListener"), "{file}");
     // again: nothing to do, and systemd-resolved is not restarted for it
