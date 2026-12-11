@@ -158,7 +158,7 @@ pub fn open(host: &dyn Host, db: &Db, looked: &Looked, gateway_port: u16, why: O
     if !matches!(looked.standing, Standing::Free | Standing::Ours(_)) {
         return Err(format!("port {EXTERNAL} on the router is not moi's to open"));
     }
-    let lease = router.map(EXTERNAL, &looked.client, gateway_port, DESCRIPTION, LEASE)?;
+    router.map(EXTERNAL, &looked.client, gateway_port, DESCRIPTION, LEASE)?;
     let mut record = kept(db);
     record.made = Some(Made {
         router: router.address.clone(),
@@ -174,16 +174,15 @@ pub fn open(host: &dyn Host, db: &Db, looked: &Looked, gateway_port: u16, why: O
             Change::new(Place::Router, format!("port {EXTERNAL} on the router ({})", router.address), why)
                 .before("not forwarded")
                 .after(format!(
-                    "forwarded to this server ({}) port {gateway_port}, devbox's SSH, as \"{DESCRIPTION}\"; kept open by moi's daemon",
+                    "forwarded to this server ({}) port {gateway_port}, devbox's SSH, as \"{DESCRIPTION}\": opened on the router, not yet proven from outside",
                     looked.client
                 ))
                 .undo("`sudo moi devbox up --no-router-port` closes it and stops keeping it"),
         );
     }
     Ok(format!(
-        "the router ({}) forwards port {EXTERNAL} to this server's port {gateway_port}{}",
-        router.address,
-        if lease == 0 { String::new() } else { "; moi keeps it open".to_string() }
+        "the router ({}) forwards port {EXTERNAL} to this server's port {gateway_port}: opened on the router, not yet proven from outside",
+        router.address
     ))
 }
 

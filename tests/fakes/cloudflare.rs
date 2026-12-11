@@ -32,7 +32,8 @@ pub struct Tunnel {
 pub struct State {
     /// The token that is accepted.
     pub token: String,
-    /// The permissions the token lacks: `zone`, `dns`, `tunnel`, `access`, `access_org`, `r2`, `analytics`.
+    /// The permissions the token lacks: `zone`, `dns`, `tunnel`, `access`, `access_org`, `r2`, `analytics`,
+    /// `workers_scripts`.
     pub lacks: Vec<&'static str>,
     /// `false`: everything under `/zones` is refused.
     pub may_edit_dns: bool,
@@ -72,6 +73,10 @@ pub struct State {
     /// Called after every request that is no question, with the state as it then is: what a test
     /// wants to hold at every moment.
     pub watch: Option<Watch>,
+    /// The account's Workers: name and what was uploaded.
+    pub workers: Vec<(String, String)>,
+    /// The account's workers.dev address (`<it>.workers.dev`); `None`: it has none yet.
+    pub workers_subdomain: Option<String>,
     next: u32,
 }
 
@@ -151,6 +156,8 @@ impl FakeCloudflare {
             fail_after: 0,
             two_on_a_domain: false,
             watch: None,
+            workers: Vec::new(),
+            workers_subdomain: Some("FAKEsub".to_string()),
             next: 0,
         })))
     }
@@ -326,6 +333,38 @@ impl FakeCloudflare {
                         200,
                         &json!({ "data": { "viewer": { "accounts": [{ "ops": ops, "sto": sto }] } }, "errors": null }),
                     )
+                }
+            }
+
+            // ------------------------------------------------------------------------------------ Workers
+            (_, ["accounts", _, "workers", ..]) if state.lacks("workers_scripts") => refused(),
+            ("GET", ["accounts", _, "workers", "subdomain"]) => match &state.workers_subdomain {
+                Some(sub) => ok(json!({ "subdomain": sub })),
+                None => error(404, 10007, "This account does not have a workers.dev subdomain"),
+            },
+            ("GET", ["accounts", _, "workers", "scripts"]) => {
+                ok(Value::Array(state.workers.iter().map(|(name, _)| json!({ "id": name })).collect()))
+            }
+            ("PUT", ["accounts", _, "workers", "scripts", name]) => {
+                let name = (*name).to_string();
+                state.workers.retain(|(n, _)| *n != name);
+                state.workers.push((name.clone(), body.to_string()));
+                ok(json!({ "id": name }))
+            }
+            ("POST", ["accounts", _, "workers", "scripts", name, "subdomain"]) => {
+                if state.workers.iter().any(|(n, _)| n == name) {
+                    ok(json!({ "enabled": true }))
+                } else {
+                    error(404, 10007, "workers.api.error.script_not_found")
+                }
+            }
+            ("DELETE", ["accounts", _, "workers", "scripts", name]) => {
+                let before = state.workers.len();
+                state.workers.retain(|(n, _)| n != name);
+                if state.workers.len() == before {
+                    error(404, 10007, "workers.api.error.script_not_found")
+                } else {
+                    ok(Value::Null)
                 }
             }
 
@@ -628,4 +667,26 @@ pub fn serve_ssh_over_websocket(fixture: &FixtureHost, hostname: &str, banner: &
         out
     });
     fixture.set_http_at(&format!("{hostname}:443"), handler);
+}
+
+/// Be moi's Worker `script` at `<script>.FAKEsub.workers.dev`: what it found when it connected
+/// to the address it was asked for, `Some(banner)` when something answered. A request without moi's
+/// key is refused, as the Worker does.
+pub fn serve_worker(fixture: &FixtureHost, script: &str, reached: Option<&'static str>) {
+    let handler: HttpHandler = Arc::new(move |_authority, raw| {
+        let head = String::from_utf8_lossy(raw).to_lowercase();
+        if !head.lines().any(|l| l.starts_with("x-moi-key: ") && l.len() > "x-moi-key: ".len()) {
+            return respond(403, &json!({ "error": "not moi" }));
+        }
+        let target = head.lines().next().unwrap_or_default().split_whitespace().nth(1).unwrap_or_default().to_string();
+        let address = target.split("host=").nth(1).and_then(|r| r.split('&').next()).unwrap_or("198.51.100.9");
+        match reached {
+            Some(banner) => respond(200, &json!({ "address": address, "port": 22, "reached": true, "banner": banner })),
+            None => respond(
+                200,
+                &json!({ "address": address, "port": 22, "reached": false, "error": "Network connection lost." }),
+            ),
+        }
+    });
+    fixture.set_http_at(&format!("{script}.FAKEsub.workers.dev:443"), handler);
 }

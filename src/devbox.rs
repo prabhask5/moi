@@ -576,7 +576,14 @@ impl Cx<'_> {
         let task = crate::ui::current().task("Asking for this server's public address").explain("from api.ipify.org");
         let public = dns::public(self.host.as_ref());
         task.end(public.v4.is_some() || public.v6.is_some(), "no answer");
-        let writers = dns::ddns_containers(self.host, name);
+        let mut writers = dns::ddns_containers(self.host, name);
+        // another program that keeps the same record would undo moi's: asked first whether it goes
+        if !writers.is_empty() && !args.flags.dry_run && !args.flags.yes {
+            let docker = crate::docker::Docker::new(Arc::clone(self.host));
+            if crate::cloudflare::rivals::settle(self.host, &docker, &self.state.archive(), name, true).is_ok() {
+                writers = dns::ddns_containers(self.host, name);
+            }
+        }
         // never agreed to by a flag: `--yes`, a dry run and nobody at a terminal leave the record alone
         let mut may = |question: &Question| {
             *replace.get_or_insert_with(|| {
@@ -629,7 +636,11 @@ impl Cx<'_> {
             Standing::NoUpnp => by_hand(""),
             Standing::Unknown(why) => by_hand(&format!("\n      (moi could not ask the router over UPnP: {why})")),
             Standing::Ours(_) => said(format!(
-                "the router forwards port {external} to this host's port {port}: opened by moi through UPnP, kept open by the daemon"
+                "the router forwards port {external} to this host's port {port}: opened by moi through UPnP; {}",
+                match router::kept(db).proof.map(|p| p.reached) {
+                    Some(Some(true)) => "reached from outside at the last try",
+                    _ => "not yet proven from outside",
+                }
             )),
             Standing::Already(_) => said(format!("the router forwards port {external} to this host's port {port}")),
             Standing::Theirs(mapping) => by_hand(&format!(
@@ -669,7 +680,7 @@ impl Cx<'_> {
                 }
                 Some(RouterPlan {
                     lines: vec![format!(
-                        "moi opens port {external} on the router ({address}, through UPnP) to this host's port {port}, and keeps it open"
+                        "moi opens port {external} on the router ({address}, through UPnP) to this host's port {port}, then tries it from outside your home"
                     )],
                     open: Some((looked, port)),
                 })

@@ -2467,7 +2467,7 @@ fn where_the_router_offers_upnp_mois_step_replaces_devboxs_router_line() {
     assert!(!plan.contains("left to you: on your router's port forwarding page"), "{plan}");
     assert!(
         plan.contains(
-            "moi opens port 22 on the router (192.168.1.1, through UPnP) to this host's port 2222, and keeps it open"
+            "moi opens port 22 on the router (192.168.1.1, through UPnP) to this host's port 2222, then tries it from outside your home"
         ),
         "{plan}"
     );
