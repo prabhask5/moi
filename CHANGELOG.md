@@ -3,6 +3,70 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## 0.9.10
+
+Every question and every step explained, every change shown; and six fixes from moving a real server
+to 0.9.9. Written for someone who runs their own server without moi's words for its parts, often on a
+phone: every question says what is there now, what a yes changes, what a no keeps and how to undo it;
+every step at Cloudflare, on the router, a phone or in another app is numbered, with the address on a
+line of its own and how moi checks it afterwards; every change moi makes is shown as it happens, at
+the end of the run and in `moi log`.
+
+### Breaking
+
+- **Plain output changed almost everywhere.** Every question has the shape `Now / If yes / If no /
+  Undo`, with a blank line before it and the prompt on a line of its own; a command that changed
+  something ends with `What changed in this run (N changes):`, grouped by where (this server,
+  Cloudflare, Uptime Kuma, the reverse proxy, AdGuard Home, Homepage, Beszel, the router), each with
+  before → after, why, where the old one is kept and how to undo it. Lines that said what was done
+  (`stopped and removed …`, `Homepage cards: added …`, `the tunnel's rules … removed`) are those
+  entries now. A script that read them reads the summary, or `moi log --json`. `--json` keeps every
+  key it had.
+- **`moi init` is a run of steps**: `── 3 of 12 · Backups off this server (R2) ──`, the step's text and
+  questions, then one line with what it changed. The overview is one line per group; `--verbose`
+  shows every line. Step 1 is the passwords and keys moi keeps.
+- **`moi init <group>…` sets up the named groups and nothing else**, and ends with
+  `still missing: r2, monitors: sudo moi init` (`--json`: `still_missing`). Before, the missing groups
+  were asked as well.
+- **`moi log` shows every change moi made**, by any command or by the daemon, next to the snapshots,
+  newest first: `2026-12-11 03:00  moi init changed DNS record *.example.com (Cloudflare)` and the
+  lines under it. `--json` adds `changes` beside `commits`. Snapshot lines start with `snapshot:`.
+- **Monitors are named after the app**: AdGuard Home, qBittorrent, SABnzbd, BookOrbit, and Supabase's
+  parts (Supabase Database, Supabase Auth, …); otherwise capital case with DB, DNS, DDNS, API, UI and
+  VPN kept as they are written. The next sync renames moi's monitors in place: their history stays.
+  `moi monitors sync --dry-run` prints one line per change with its reason, and the `--json` plan has
+  `why` for each step.
+- **`[cloudflare] metrics` is no longer read**: moi takes a free port for its connector itself
+  (20241, else the next free one up to 20260) and keeps it in `moi-tunnel.service`. A file that still
+  has the line loads with a warning.
+
+### Changed
+
+- **Nothing moves to the tunnel before the connector is connected.** The catch-all record, `moi route
+  add` and `moi ssh up` wait up to 60 s for moi's connector to report a connection to Cloudflare, and
+  change no record, rule or sign-in when it does not, with the connector's last journal lines and the
+  cause (another cloudflared on the port, say). `moi init` and `moi doctor` say when the connector is
+  not connected; `moi doctor --fix` moves it to a free port and starts it again.
+- **The Cloudflare token is tried for exactly what a run needs** and everything it lacks is said at
+  once, each with the group that needs it: `moi init` asks once for every group it sets up (backups
+  that go to R2 included), `moi init domain` only for the domain's, `moi init r2` and `moi cloudflare
+  r2` only for R2's. The first way offered is editing the token moi has (named; "not Roll"), Enter
+  tries it again; a new token from a link with only that run's permissions comes second.
+- **One source for the token**: every part of moi finds it the same way, also where it is a stored
+  secret with no `[cloudflare]` line, so a backup to R2, `moi verify` and `moi uninstall` no longer
+  refuse for want of it. Whenever moi stores the token it writes that line. `docs/sources.md` lists
+  where every fact moi reads comes from and the one function that reads it.
+- **A database, a pooler or a cache is never taken for a web page** (Postgres, Supavisor, PgBouncer,
+  MySQL, MariaDB, Redis, Valkey, MongoDB, …), whatever its ports answer: no `.home` name, and init does
+  not offer to connect it. `moi route list` says what it is.
+- **A no is remembered**: a container the owner did not want on the shared network stays off it, is
+  shown as `not connected: <name>, as you chose`, and is asked about again only by `moi init network`.
+- **Choices with options are made with the arrow keys and Enter** on a terminal that can (the default
+  highlighted); `y`, `n`, a number or a name still work, and without such a terminal the options are
+  numbered. Only passwords, tokens and secret keys are hidden as they are typed.
+- **Narrow terminals**: everything is drawn for the width of the terminal at that moment, and reads
+  at 40 columns; no line but an address is wider than the terminal.
+
 ## 0.9.9
 
 Everything since 0.3.10, on the way to 1.0: moi now sets up and keeps the pieces of a home server
