@@ -22,6 +22,8 @@ pub struct RealHost {
     root: PathBuf,
     /// Directories that are moi's own, where no SELinux label is set after a write.
     own: std::sync::Arc<super::label::Own>,
+    /// The changes moi made through this host (`Host::changes`).
+    changes: std::sync::Arc<crate::talk::Record>,
 }
 
 impl Default for RealHost {
@@ -33,12 +35,12 @@ impl Default for RealHost {
 impl RealHost {
     /// The machine itself, rooted at `/`.
     pub fn new() -> Self {
-        Self { root: PathBuf::from("/"), own: std::sync::Arc::default() }
+        Self { root: PathBuf::from("/"), own: std::sync::Arc::default(), changes: std::sync::Arc::default() }
     }
 
     /// File access confined to `root`.
     pub fn with_root(root: &Path) -> Self {
-        Self { root: root.to_path_buf(), own: std::sync::Arc::default() }
+        Self { root: root.to_path_buf(), own: std::sync::Arc::default(), changes: std::sync::Arc::default() }
     }
 
     fn is_system(&self) -> bool {
@@ -453,6 +455,10 @@ impl Host for RealHost {
         let mut buf = vec![0u8; count];
         fs::File::open("/dev/urandom")?.read_exact(&mut buf)?;
         Ok(buf)
+    }
+
+    fn changes(&self) -> &crate::talk::Record {
+        &self.changes
     }
 
     fn now(&self) -> SystemTime {

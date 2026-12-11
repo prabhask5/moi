@@ -854,6 +854,35 @@ fn install_terminal(cli: &Cli) -> &'static crate::ui::Ui {
 }
 
 impl Command {
+    /// The command as the owner types it, for the record of what it changed: `moi init`, `moi
+    /// monitors sync`.
+    pub fn label(&self) -> String {
+        let debug = format!("{self:?}");
+        let mut words = Vec::new();
+        let mut rest = debug.as_str();
+        while words.len() < 2 {
+            let end = rest.find(|c: char| !c.is_alphanumeric()).unwrap_or(rest.len());
+            let word = &rest[..end];
+            // `InitArgs { … }` holds flags, not a subcommand
+            if word.is_empty() || !word.starts_with(|c: char| c.is_uppercase()) || word.ends_with("Args") {
+                break;
+            }
+            let mut kebab = String::new();
+            for (n, c) in word.chars().enumerate() {
+                if c.is_uppercase() && n > 0 {
+                    kebab.push('-');
+                }
+                kebab.push(c.to_ascii_lowercase());
+            }
+            words.push(kebab);
+            match rest[end..].strip_prefix('(') {
+                Some(next) => rest = next,
+                None => break,
+            }
+        }
+        format!("moi {}", words.join(" "))
+    }
+
     /// The command as one activity on a terminal: what it is doing and why it takes a while, shown when
     /// it runs for more than a moment, with how long it took at the end. `None` for a command that is
     /// instant, keeps the terminal for itself (an editor, the daemon, stdin) or prints data.
@@ -1003,7 +1032,34 @@ pub fn parse(args: &[&str]) -> Result<Cli, String> {
 
 /// Run one parsed command against a host, writing its result to `out`.
 pub fn execute(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    dispatch(cli, host, out)
+    let by = cli.command.label();
+    let result = {
+        let _by = crate::talk::by(by.clone());
+        dispatch(cli, Arc::clone(&host), out)
+    };
+    keep_changes(cli, host.as_ref(), &by, out);
+    result
+}
+
+/// What the command changed: summed up at the end of its output, grouped by where (not with `--json`,
+/// whose document stands alone), and stored for `moi log` where there is a state directory
+/// (ARCHITECTURE.md § How moi talks).
+fn keep_changes(cli: &Cli, host: &dyn Host, by: &str, out: &mut dyn Write) {
+    let changes = host.changes().take_by(by);
+    if changes.is_empty() {
+        return;
+    }
+    if !cli.json {
+        let _ = write!(out, "\n{}", crate::talk::summary(&changes, crate::talk::width()));
+    }
+    let Ok(loaded) = crate::config::load(host, &cli.paths()) else { return };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    if state.ensure(host).is_ok()
+        && let Ok(db) = state.open_db(host)
+        && let Err(e) = crate::talk::store(&db, host.now(), &changes)
+    {
+        let _ = writeln!(out, "The changes above could not be kept for `moi log`: {e}");
+    }
 }
 
 /// `moi devbox up` as another command runs it as one of its steps (`moi init`, turning Beszel on):
@@ -1363,14 +1419,54 @@ fn open_history(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<
 }
 
 fn log(cli: &Cli, count: usize, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
-    let Some((history, _)) = open_history(cli, &host, out)? else { return Ok(()) };
-    let commits = history.log(count)?;
-    if cli.json {
-        print_json(out, &json!({ "ok": true, "commits": commits }));
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    let commits = if host.exists(&state.state().join(".git")) {
+        History::open(host.as_ref(), &state)?.log(count)?
     } else {
-        for c in &commits {
-            let _ = writeln!(out, "{}  {}", history::display_time(&c.time), c.subject);
+        Vec::new()
+    };
+    let changes =
+        if host.exists(&state.db()) { crate::talk::stored(&state.open_db(host.as_ref())?, count)? } else { Vec::new() };
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "commits": commits, "changes": changes }));
+        return Ok(());
+    }
+    if commits.is_empty() && changes.is_empty() {
+        let _ = writeln!(
+            out,
+            "no history yet: `moi snapshot` records how the server is, and every change moi makes is kept here"
+        );
+        return Ok(());
+    }
+    // newest first, the two kinds by their time
+    let mut lines: Vec<(String, String)> = commits
+        .iter()
+        .map(|c| (c.time.clone(), format!("{}  snapshot: {}\n", history::display_time(&c.time), c.subject)))
+        .collect();
+    for kept in &changes {
+        let c = &kept.change;
+        let pad = " ".repeat(18);
+        let mut text = format!(
+            "{}  {} changed {} ({})\n{pad}{}\n{pad}because {}\n",
+            history::display_time(&kept.time),
+            c.by,
+            c.what,
+            c.place.title(),
+            c.transition(),
+            c.why
+        );
+        if let Some(copy) = &c.copy {
+            text.push_str(&format!("{pad}the old one is in {copy}\n"));
         }
+        if let Some(undo) = &c.undo {
+            text.push_str(&format!("{pad}undo: {undo}\n"));
+        }
+        lines.push((kept.time.clone(), text));
+    }
+    lines.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, text) in lines.iter().take(count) {
+        let _ = write!(out, "{text}");
     }
     Ok(())
 }

@@ -195,6 +195,23 @@ pub struct Overdue {
 }
 
 impl Work {
+    /// The job as `moi log` names it: `check storage`, `snapshot`.
+    pub fn label(&self) -> String {
+        let debug = format!("{self:?}");
+        let word: String = debug.chars().take_while(char::is_ascii_alphanumeric).collect();
+        let mut label = String::new();
+        for (n, c) in word.chars().enumerate() {
+            if c.is_uppercase() && n > 0 {
+                label.push(' ');
+            }
+            label.push(c.to_ascii_lowercase());
+        }
+        if let Work::Check(check) = self {
+            label = format!("check {}", check.name());
+        }
+        label
+    }
+
     /// How long a job may run before the daemon says so. A thread cannot be stopped from outside, so
     /// the limit is a report, and at twice the limit a restart. Backups and drills take as long as the
     /// data is big: no limit.

@@ -16,6 +16,7 @@ use crate::error::Error;
 use crate::host::Host;
 use crate::network;
 use crate::state::StateDir;
+use crate::talk::Question;
 
 const WAIT: Duration = Duration::from_secs(300);
 
@@ -237,16 +238,17 @@ impl Session<'_> {
         self.open.push(what.into());
     }
 
-    pub fn ask(&mut self, prompt: &str) -> Reply {
+    /// A question answered with a line of text (ARCHITECTURE.md § How moi talks).
+    pub fn answer(&mut self, question: &Question) -> Reply {
         if self.flags.yes {
             return Reply::Default;
         }
         if self.flags.json || !self.host.at_terminal() {
             return Reply::Nobody;
         }
-        match self.host.ask(prompt, WAIT) {
-            Ok(Some(answer)) => Reply::Said(answer.trim().to_string()),
-            _ => Reply::Nobody,
+        match crate::talk::ask_line(self.host.as_ref(), question) {
+            Some(answer) => Reply::Said(answer),
+            None => Reply::Nobody,
         }
     }
 
@@ -255,31 +257,44 @@ impl Session<'_> {
         self.flags.yes || (!self.flags.json && self.host.at_terminal())
     }
 
-    /// A question with yes or no for an answer; `None` when nobody is there.
-    pub fn yes_no(&mut self, question: &str, default: bool) -> Option<bool> {
-        let hint = if default { "[Y/n]" } else { "[y/N]" };
-        for _ in 0..3 {
-            match self.ask(&format!("{question} {hint} ")) {
-                Reply::Default => return Some(default),
-                Reply::Nobody => return None,
-                Reply::Said(answer) => match answer.to_lowercase().as_str() {
-                    "" => return Some(default),
-                    "y" | "yes" => return Some(true),
-                    "n" | "no" => return Some(false),
-                    _ => {}
-                },
-            }
+    /// A question with yes or no for an answer; `--yes` takes `default`; `None` when nobody is there.
+    pub fn confirm(&mut self, question: &Question, default: bool) -> Option<bool> {
+        if self.flags.yes {
+            return Some(default);
         }
-        None
+        if self.flags.json {
+            return None;
+        }
+        crate::talk::ask_yes_no(self.host.as_ref(), question, default)
     }
 
     /// A question about removing what moi did not make: `--yes` never answers it, and neither does a
     /// run without a terminal.
-    pub fn removal(&mut self, question: &str, default: bool) -> Option<bool> {
+    pub fn remove(&mut self, question: &Question, default: bool) -> Option<bool> {
         if self.flags.yes || self.flags.json || !self.host.at_terminal() {
             return None;
         }
-        self.yes_no(question, default)
+        crate::talk::ask_yes_no(self.host.as_ref(), question, default)
+    }
+
+    #[deprecated(note = "ask through a talk::Question: Session::answer")]
+    pub fn ask(&mut self, prompt: &str) -> Reply {
+        self.answer(&Question::text(prompt, "", "nothing changes"))
+    }
+
+    #[deprecated(note = "ask through a talk::Question: Session::confirm")]
+    pub fn yes_no(&mut self, question: &str, default: bool) -> Option<bool> {
+        self.confirm(&Question::yes_no(question, "", "nothing changes"), default)
+    }
+
+    #[deprecated(note = "ask through a talk::Question: Session::remove")]
+    pub fn removal(&mut self, question: &str, default: bool) -> Option<bool> {
+        self.remove(&Question::yes_no(question, "", "nothing changes"), default)
+    }
+
+    /// Record a change this group made (ARCHITECTURE.md § How moi talks).
+    pub fn changed(&mut self, change: crate::talk::Change) {
+        crate::talk::changed(self.host.as_ref(), change);
     }
 
     /// Put `key = value` into `[section]` of `moi.toml` (`value` is TOML).

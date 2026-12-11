@@ -48,6 +48,7 @@ pub mod snapshot;
 pub mod ssh;
 pub mod state;
 pub mod system;
+pub mod talk;
 pub mod traefik;
 pub mod uninstall;
 pub mod upnp;

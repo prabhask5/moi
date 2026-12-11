@@ -9,8 +9,31 @@ use crate::error::Error;
 use crate::log::Logger;
 use crate::monitors;
 
-/// Run a job to its end. Never fails: a job that could not do its work says so in its outcome.
+/// Run a job to its end. Never fails: a job that could not do its work says so in its outcome. What it
+/// changed is written to the journal and kept for `moi log` under the job's name (ARCHITECTURE.md § How
+/// moi talks), with what the daemon's other threads changed since the last job.
 pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
+    let by = format!("the daemon's job {}", work.label());
+    let outcome = {
+        let _by = crate::talk::by(by.clone());
+        run_job(core, work)
+    };
+    let changes = core.host.changes().take_by(&by);
+    if !changes.is_empty() {
+        let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+        for change in &changes {
+            log.info(&change.line(), &[("job", &change.by), ("place", change.place.key())]);
+        }
+        let kept =
+            core.state.open_db(core.host.as_ref()).and_then(|db| crate::talk::store(&db, core.host.now(), &changes));
+        if let Err(e) = kept {
+            log.warn(&format!("the changes above could not be kept for `moi log`: {e}"), &[]);
+        }
+    }
+    outcome
+}
+
+fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
     let started = Instant::now();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match work {
         Work::Check(check) => self::check(core, check),
