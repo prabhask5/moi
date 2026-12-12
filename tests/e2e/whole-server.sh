@@ -163,9 +163,14 @@ grep -qF "\`moi init beszel\` at a terminal asks to add o+x to $shared" <<< "$sa
 test "$(stat -c %a "$shared")" = 700
 chmod 0711 "$shared"
 systemctl restart moi-metrics-agent.service
-for _ in $(seq 24); do moi check metrics > /root/metrics-0711.txt 2>&1 && break; sleep 5; done
-cat /root/metrics-0711.txt
-moi check metrics
+# the daemon's `metrics` job looks every minute: `moi status` says what it found
+for _ in $(seq 36); do
+  moi status > /root/status-0711.txt 2>&1 || true
+  grep -qE '^ *metrics +ok' /root/status-0711.txt && break
+  sleep 5
+done
+cat /root/status-0711.txt
+grep -qE '^ *metrics +ok' /root/status-0711.txt
 # Cloudflare: what the domain group made, and the owner's record untouched
 cloudflare_state | tee /root/cf-state-old.json
 cloudflare_state | python3 -c 'import json, sys; records = json.load(sys.stdin)["result"]["records"]; assert [r for r in records if r["type"] == "CNAME" and r["name"] == "*.'"$zone"'"], records'
