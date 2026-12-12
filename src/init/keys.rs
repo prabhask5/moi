@@ -247,6 +247,7 @@ pub const KEYS: &[Key] = &[
     key("network.shared", Asked("network"), "proposed: the bridge network the proxy and most web pages share"),
     key("restore.etc_paths", Command("moi audit"), "a file in `/etc` to put back that moi would not"),
     key("restore.restore_modified_conffiles", Default, ""),
+    key("routes.dokploy_api_key", Command("moi route add"), KEPT),
     key("routes.ending", Asked("domain"), "what names on the home network end in"),
     key("routes.npm_password", Command("moi route"), KEPT),
     key("routes.npm_user", Command("moi route"), "the user of Nginx Proxy Manager moi logs in as"),

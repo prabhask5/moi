@@ -1538,9 +1538,9 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `network` | `shared` | asked (network) | proposed: the bridge network the proxy and most web pages share |
 | `restore` | `etc_paths` | `moi audit` | a file in `/etc` to put back that moi would not |
 | `restore` | `restore_modified_conffiles` | default |  |
+| `routes` | `dokploy_api_key` | `moi route add` | asked for, tried and kept as a secret |
 | `routes` | `ending` | asked (domain) | what names on the home network end in |
 | `routes` | `npm_password` | `moi route` | asked for, tried and kept as a secret |
-| `routes` | `dokploy_api_key` | `moi route add`, for a name Dokploy serves | asked for after a yes, tried on `project.all` and kept as a secret |
 | `routes` | `npm_user` | `moi route` | the user of Nginx Proxy Manager moi logs in as |
 | `server` | `name` | found on the machine (server) | the host name |
 | `server` | `timezone` | default | the machine's own |
