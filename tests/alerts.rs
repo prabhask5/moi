@@ -630,7 +630,8 @@ fn a_test_that_did_not_arrive_or_could_not_be_sent_goes_back_to_the_question() {
     assert!(out.contains("Not now: nobody is told when something breaks."), "{out}");
     // Kuma could not send it: said with the service's own words, and asked again
     kuma.state().refuse_test = Some("Invalid login: 535 Authentication failed".to_string());
-    answers(&server, &["1", "1", "alerts@example.com", "FAKE-wrong-key", "ada@example.com", "4"]);
+    // Enter for the API key that would add the sender's domain: that step is skipped
+    answers(&server, &["1", "1", "alerts@example.com", "FAKE-wrong-key", "ada@example.com", "", "4"]);
     let (out, _) = run(&server, flags, false, false);
     assert!(
         out.contains("Uptime Kuma could not send the test email: Invalid login: 535 Authentication failed\n"),
@@ -710,8 +711,8 @@ fn the_default_for_new_monitors_is_asked_and_never_answered_by_yes() {
 fn the_question_about_the_default_says_what_it_changes() {
     let (server, kuma) = with_kuma("alerts-default-question");
     let flags = mail_flags(&server);
-    // the test arrived; the default: Enter, which is no
-    answers(&server, &["y", ""]);
+    // no API key for the sender's domain; the test arrived; the default: Enter, which is no
+    answers(&server, &["", "y", ""]);
     run(&server, flags, false, false);
     let asked = server.fixture.asked();
     let question = asked.iter().find(|q| q.contains("Default enabled")).unwrap_or_else(|| panic!("{asked:?}"));
