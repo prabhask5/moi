@@ -156,8 +156,10 @@ cat /root/status.txt
 shared=/opt/services/beszel/beszel_socket
 chmod 0700 "$shared"
 moi init beszel --yes 2>&1 | tee /root/init-beszel-0700.txt
-grep -qF "$shared is drwx------ root root (0700): the agent (user moi-metrics) cannot reach its socket through it" /root/init-beszel-0700.txt
-grep -qF "\`moi init beszel\` at a terminal asks to add o+x to $shared" /root/init-beszel-0700.txt
+# (the text wraps at the terminal's width: read as one line)
+said=$(tr -s ' \n' ' ' < /root/init-beszel-0700.txt)
+grep -qF "$shared is drwx------ root root (0700): the agent (user moi-metrics) cannot reach its socket through it" <<< "$said"
+grep -qF "\`moi init beszel\` at a terminal asks to add o+x to $shared" <<< "$said"
 test "$(stat -c %a "$shared")" = 700
 chmod 0711 "$shared"
 systemctl restart moi-metrics-agent.service
