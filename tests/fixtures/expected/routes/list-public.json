@@ -142,7 +142,7 @@
       "name": "adguard.home",
       "only": [],
       "open": [],
-      "port": 80,
+      "port": 8085,
       "who": "lan"
     },
     {
@@ -206,7 +206,7 @@
       "container": "homepage",
       "health": "/api/healthcheck",
       "kind": "home",
-      "name": "homepage.home",
+      "name": "home",
       "only": [],
       "open": [],
       "port": 3000,
@@ -277,7 +277,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit qbittorrent.home --port 8080 (else the port its own settings give its page)"
+      "why": "it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: if it is its own, on this server: moi route edit qbittorrent.home --port 8080 (else the port its own settings give its page)"
     },
     {
       "blocked": [],
@@ -299,7 +299,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit sabnzbd.home --port 8080 (else the port its own settings give its page)"
+      "why": "it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: if it is its own, on this server: moi route edit sabnzbd.home --port 8080 (else the port its own settings give its page)"
     },
     {
       "blocked": [],

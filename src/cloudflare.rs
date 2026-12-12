@@ -7,8 +7,14 @@
 //! Nothing here looks for something to reuse: moi makes its own pieces, knows them again by their
 //! mark and by the ids in `moi.db`, and touches nothing else in the account.
 
+/// What a request that found no way to Cloudflare says first: the daemon's daily look that ends so
+/// tries again a minute later (a server that has just started may not reach the internet yet).
+pub const UNREACHABLE: &str = "Cloudflare's API cannot be reached";
+
 pub mod pieces;
 pub mod r2;
+pub mod reach;
+pub mod rivals;
 pub mod token;
 pub mod tunnel;
 
@@ -79,12 +85,24 @@ pub struct Api {
     client: Client,
     token: Secret,
     base: String,
+    /// Where the changes made through it are recorded (ARCHITECTURE.md § How moi talks).
+    host: Arc<dyn Host>,
 }
 
 impl Api {
     pub fn new(host: &Arc<dyn Host>, token: Secret) -> Self {
         let base = host.env("MOI_CF_API_URL").unwrap_or_else(|| API.to_string());
-        Self { client: Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(30)), token, base }
+        Self {
+            client: Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(30)),
+            token,
+            base,
+            host: Arc::clone(host),
+        }
+    }
+
+    /// The host the calls go out from, whose record keeps what they changed.
+    pub fn host(&self) -> &dyn Host {
+        self.host.as_ref()
     }
 
     pub(crate) fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, ApiError> {
@@ -96,7 +114,7 @@ impl Api {
         let response = self
             .client
             .send(method, &format!("{}{path}", self.base), &headers, raw.as_deref().map(str::as_bytes))
-            .map_err(|e| ApiError::Unreachable(format!("Cloudflare's API cannot be reached: {e}")))?;
+            .map_err(|e| ApiError::Unreachable(format!("{UNREACHABLE}: {e}")))?;
         let answer: Value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
         let errors = || answer["errors"].as_array().into_iter().flatten();
         match response.status {
@@ -116,6 +134,32 @@ impl Api {
                     if said.is_empty() { "no explanation".to_string() } else { said.join("; ") }
                 )))
             }
+        }
+    }
+
+    /// Upload a Worker as one ES module, with its metadata (Cloudflare's multipart form).
+    pub(crate) fn put_module(&self, path: &str, metadata: &Value, name: &str, script: &str) -> Result<Value, ApiError> {
+        const BOUNDARY: &str = "moi-worker-upload";
+        let body = format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"metadata\"\r\nContent-Type: application/json\r\n\r\n{metadata}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{name}\"\r\nContent-Type: application/javascript+module\r\n\r\n{script}\r\n--{BOUNDARY}--\r\n"
+        );
+        let headers = vec![
+            ("Authorization".to_string(), format!("Bearer {}", self.token.expose())),
+            ("Content-Type".to_string(), format!("multipart/form-data; boundary={BOUNDARY}")),
+        ];
+        let response = self
+            .client
+            .send("PUT", &format!("{}{path}", self.base), &headers, Some(body.as_bytes()))
+            .map_err(|e| ApiError::Unreachable(format!("{UNREACHABLE}: {e}")))?;
+        let answer: Value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
+        match response.status {
+            200..=299 if answer["success"] != false => Ok(answer["result"].clone()),
+            401 => Err(ApiError::Unauthorized),
+            403 => Err(ApiError::Forbidden),
+            _ if answer["errors"].as_array().into_iter().flatten().any(|e| e["code"] == 10000) => {
+                Err(ApiError::Forbidden)
+            }
+            status => Err(ApiError::Other(format!("Cloudflare answered {status} to the Worker's upload"))),
         }
     }
 
@@ -174,6 +218,11 @@ impl Api {
 
     pub fn dns_records(&self, zone: &str, hostname: &str) -> Result<Vec<Value>, ApiError> {
         self.list(&format!("/zones/{zone}/dns_records?name={}", crate::net::encode(hostname)))
+    }
+
+    /// Every record of a zone (up to 5000), to tell which names have a record of their own.
+    pub fn zone_records(&self, zone: &str) -> Result<Vec<Value>, ApiError> {
+        self.list(&format!("/zones/{zone}/dns_records?per_page=5000"))
     }
 
     /// Any record, as Cloudflare takes it (`type`, `name`, `content`, `proxied`, `ttl`, `comment`). Returns it
@@ -369,6 +418,55 @@ pub fn keep(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::st
     report
 }
 
+/// What the daemon's look at moi's DNS records did.
+#[derive(Debug, Clone, Default)]
+pub struct Records {
+    pub looked: usize,
+    /// Each record something else had changed, put back: the name, how it was, who probably did it.
+    pub put_back: Vec<String>,
+    pub problem: Option<String>,
+}
+
+/// The daemon's look at moi's DNS records (the catch-all and every public name), every ten minutes:
+/// a record something else changed is put back, and that is written down with who probably did it
+/// (`rivals::overwritten`). Twice within the hour is a problem on the screen and in `moi status`.
+pub fn keep_records(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state::db::Db) -> Records {
+    use pieces::{Account, Pieces, Route, Was};
+    let mut done = Records::default();
+    let pieces = Pieces::load(db);
+    let Some(tunnel) = pieces.tunnel.clone() else { return done };
+    let Some(secret) = token::stored(host.as_ref(), loaded) else { return done };
+    let api = Api::new(host, secret);
+    let server = loaded.config.server.name.clone();
+    let account = Account { api: &api, id: &pieces.account, server: &server };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let mut routes: Vec<Route> = pieces.routes.iter().filter(|r| r.record.is_some()).cloned().collect();
+    routes.extend(pieces.wildcards.iter().filter(|w| !w.theirs && w.record.is_some()).map(|w| Route {
+        hostname: format!("*.{}", w.domain),
+        zone: w.zone.clone(),
+        record: w.record.clone(),
+        ..Route::default()
+    }));
+    for mut route in routes {
+        done.looked += 1;
+        match account.ensure_record(&mut route, &tunnel, true) {
+            Ok(Was::Right) => {}
+            Ok(Was::Wrong(how)) => {
+                let who = rivals::overwritten(host.as_ref(), &docker, db, &route.hostname, &how);
+                done.put_back.push(match who {
+                    Some(who) => format!("{} had been changed to {how}, probably by {who}: put back", route.hostname),
+                    None => format!("{} had been changed to {how} by something else: put back", route.hostname),
+                });
+            }
+            Ok(Was::Missing) => done.put_back.push(format!("{} had been deleted: made again", route.hostname)),
+            Err(why) => {
+                done.problem.get_or_insert(why);
+            }
+        }
+    }
+    done
+}
+
 /// The setting in `moi.db` that holds what the last look found.
 pub const STANDING: &str = "cloudflare.standing";
 
@@ -393,7 +491,10 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
         if pieces != Pieces::default() {
             report
                 .problems
-                .push(format!("there is no API token (secret {}) to look at moi's pieces with", token::SECRET));
+                .push(format!(
+                    "moi has a tunnel, records or buckets at Cloudflare, and no API token (the secret {}) to look at them with: `moi route add` or `moi cloudflare r2` at a terminal asks for it",
+                    token::SECRET
+                ));
         }
         return report;
     };
@@ -403,7 +504,11 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
     // taken away is said before it is needed
     if !act || !pieces.account.is_empty() || buckets {
         match token::try_it(host, &api, &secret, loaded.config.cloudflare.domain.as_deref()) {
-            Ok(trial) => (report.token_lacks, report.token_lacks_later) = (trial.lacks, trial.later),
+            Ok(trial) => {
+                // what public names need first; what only other parts of moi need (the buckets) after
+                let later = trial.missing().into_iter().map(|p| p.name).filter(|n| !trial.lacks.contains(n)).collect();
+                (report.token_lacks, report.token_lacks_later) = (trial.lacks, later);
+            }
             Err(e) => report.problems.push(format!("the API token cannot be tried: {e}")),
         }
         report.problems.extend(report.token_lacks.iter().map(|p| format!("the API token lacks {p}")));
@@ -428,7 +533,6 @@ fn tunnel_pieces(
     use pieces::{Account, Was};
     let server = loaded.config.server.name.clone();
     let account = Account { api, id: &pieces.account.clone(), server: &server };
-    let metrics = &loaded.config.cloudflare.metrics;
     let note = |report: &mut Report, kind: &'static str, name: String, was: Result<Was, String>| {
         let (ok, state) = match was {
             Ok(Was::Right) => (true, "ok".to_string()),
@@ -456,14 +560,14 @@ fn tunnel_pieces(
         .tunnel_token(account.id, &id)
         .map_err(|e| format!("the tunnel's secret cannot be read: {e}"))
         .and_then(|secret| {
-            let todo = tunnel::todo(host.as_ref(), metrics, Some(&secret));
+            let todo = tunnel::needs(host.as_ref(), Some(&secret));
             match (todo.is_empty(), act) {
-                (true, _) => match tunnel::ready(host, metrics) {
-                    Ok(n) if n > 0 => Ok(Was::Right),
-                    Ok(_) => Err("no edge connections".to_string()),
-                    Err(why) => Err(format!("metrics not answering ({why})")),
+                (true, _) => match tunnel::standing(host) {
+                    tunnel::Standing::Connected(_) => Ok(Was::Right),
+                    tunnel::Standing::NotConnected(why) => Err(why),
+                    tunnel::Standing::Absent => Err(format!("{} is not on this server", tunnel::SERVICE)),
                 },
-                (false, true) => tunnel::up(host, metrics, &secret).map(|_| Was::Wrong(todo.join("; "))),
+                (false, true) => tunnel::connect(host, &secret).map(|_| Was::Wrong(todo.join("; "))),
                 (false, false) => Ok(Was::Wrong(todo.join("; "))),
             }
         });
@@ -537,9 +641,9 @@ fn tunnel_pieces(
 
 pub fn render(report: &Report) -> String {
     if report.account.is_empty() && report.problems.is_empty() {
-        return "moi has nothing at Cloudflare (`moi ssh up` makes this server's tunnel, `moi cloudflare r2` its buckets)\n".to_string();
+        return "moi has nothing at Cloudflare yet: `moi ssh up` makes this server's tunnel for SSH, `moi route add` a public name for an app, `moi cloudflare r2` the buckets for backups and shared links\n".to_string();
     }
-    let mut out = format!("Cloudflare account {}\n", report.account);
+    let mut out = format!("What moi has in the Cloudflare account {}\n", report.account);
     for piece in &report.pieces {
         out.push_str(&format!(
             "  {} {:<12} {}{}\n",
@@ -553,7 +657,13 @@ pub fn render(report: &Report) -> String {
         out.push_str(&format!("  ✗ the API token lacks {lack}\n"));
     }
     for lack in &report.token_lacks_later {
-        out.push_str(&format!("  · the API token will need {lack} (moi's buckets)\n"));
+        out.push_str(&format!("  · the API token will need {lack} (for moi's R2 buckets)\n"));
+    }
+    if !report.token_lacks.is_empty() || !report.token_lacks_later.is_empty() {
+        out.push_str(&format!(
+            "  To add a permission and keep the token's value: {} → ⋯ next to the token → Edit → + Add more → Continue to summary → Update token\n",
+            token::TOKENS_PAGE
+        ));
     }
     if report.token_lacks.is_empty() && !report.account.is_empty() {
         out.push_str("  ✓ the API token may do what moi needs\n");

@@ -7,6 +7,7 @@
 
 mod config;
 mod coverage;
+pub mod etc;
 mod misc;
 mod placement;
 mod reboot;
@@ -135,6 +136,9 @@ pub struct Audit {
     /// RFC 3339.
     pub generated: String,
     pub sections: Vec<Section>,
+    /// The custom files in `/etc` a restore would not put back, for the question at a terminal.
+    #[serde(skip)]
+    pub etc: Vec<String>,
 }
 
 impl Audit {
@@ -341,7 +345,7 @@ fn leftovers(host: &Arc<dyn Host>, config: &Config, state: &StateDir) -> Option<
 pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Masker) -> Result<Audit, Error> {
     let view = View::new(host.as_ref(), state);
     if !view.exists() {
-        return Err(Error::Usage("no snapshot yet: run `moi snapshot` first (the audit works from it)".into()));
+        return Err(Error::Usage("moi has not recorded this server's setup yet, and the audit works from that record: `moi snapshot` records it".into()));
     }
     let live = gather(host, &view, state);
     let identity = Identity::compute(config, &view);
@@ -350,14 +354,17 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
     let kept_dns = db.as_ref().and_then(crate::devbox::dns::kept);
     // who is told when something breaks, as the last look at Uptime Kuma stored it
     let told = db.as_ref().map(|db| crate::monitors::who_is_told(config, db));
+    let mut etc = Vec::new();
+    let configuration = config::section(&view, config, &live, &mut etc);
     let audit = Audit {
+        etc,
         hostname: view.hostname(),
         generated: host::format_rfc3339(host.now()),
         sections: vec![
             reboot::section(&view, config),
             coverage::large(&view, &identity, &live),
             coverage::docker(&view, &identity, &live),
-            config::section(&view, config, &live),
+            configuration,
             coverage::app_state(&view, &identity, &live),
             placement::section(&view, config, &live),
             misc::secrets(&view),

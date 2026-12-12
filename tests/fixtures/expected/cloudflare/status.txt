@@ -1,4 +1,4 @@
-Cloudflare account FAKEaccount0000000000000000000001
+What moi has in the Cloudflare account FAKEaccount0000000000000000000001
   ✓ tunnel       moi-myserver
   ✓ connector    moi-tunnel.service (cloudflared 2026.12.0)
   ✓ policy       Only me (moi) (owner@example.com)

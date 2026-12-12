@@ -272,11 +272,15 @@ fn a_name_at_home_gets_a_certificate_and_adguard_answers_it_only_once_the_proxy_
     let s = Server::open("house-certificate");
     let (code, out) = s.add();
     assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("  done   a certificate from Let's Encrypt for code.example.com, video.example.com, until 2027-04-01, in Traefik\n"),
-        "{out}"
-    );
-    assert!(out.contains(&format!("  done   AdGuard Home answers {NAME} with {ADDRESS}\n")), "{out}");
+    // both are recorded as changes, the certificate before AdGuard Home's answer
+    let said = flat(&out);
+    let certificate = said
+        .find("- certificate in Traefik (dokploy-traefik): none → from Let's Encrypt for code.example.com, video.example.com, until 2027-04-01")
+        .unwrap_or_else(|| panic!("{out}"));
+    let answer = said
+        .find(&format!("- DNS rewrite {NAME}: none → devices at home that ask for {NAME} get {ADDRESS}, this server"))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(certificate < answer, "{out}");
     // Traefik: moi's own file beside the routes, the key for root only
     let file = s.read(&format!("{DYNAMIC}/moi-certificate.yml"));
     assert!(file.starts_with("# Written by moi"), "{file}");
@@ -390,7 +394,12 @@ fn the_certificate_goes_with_the_last_name_and_nobody_elses_is_touched() {
     // switched off for a TV that does not take it: AdGuard Home's answer goes at once
     let (code, out) = s.moi(&["route", "edit", NAME, "--at-home", "cloudflare", "--yes"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains(&format!("  done   AdGuard Home no longer answers {NAME} with {ADDRESS}\n")), "{out}");
+    assert!(
+        flat(&out).contains(&format!(
+            "- DNS rewrite {NAME}: devices at home that ask for {NAME} get {ADDRESS} → gone; because nothing of moi's is called {NAME} any more"
+        )),
+        "{out}"
+    );
     assert_eq!(s.adguard.rewrites(), [pair("*.home"), pair("home")]);
     for file in ["moi-certificate.yml", "moi-certificate.crt", "moi-certificate.key"] {
         assert!(!s.there(&format!("{DYNAMIC}/{file}")), "{file}");
@@ -408,7 +417,7 @@ fn caa_records_that_shut_lets_encrypt_out_are_said_before_it_is_asked() {
     let (code, out) = s.add();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("example.com's CAA records let only ca.example.net make certificates, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name example.com, Flags 0, Tag \"Only allow specific hostnames\", CA domain name letsencrypt.org, then Save."),
+        flat(&out).contains("NOT done: example.com's CAA records (which say who may make certificates for it) let only ca.example.net make them, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name example.com, Flags 0, Tag \"Only allow specific hostnames\""),
         "{out}"
     );
     assert_eq!(s.lego_runs(), Vec::<String>::new());
@@ -462,7 +471,7 @@ fn a_rewrite_moi_did_not_make_is_asked_about_and_never_changed_without_a_yes() {
     assert_eq!(
         synced.open,
         [
-            "AdGuard Home answers *.home with 192.168.1.77, which moi did not make: `sudo moi init adguard` on this server, at a terminal, asks whether 192.168.1.10 takes its place"
+            "AdGuard Home answers *.home with 192.168.1.77, which moi did not make: `moi init adguard` on this server, at a terminal, asks whether 192.168.1.10 takes its place"
         ]
     );
     assert_eq!(s.adguard.rewrites(), [("*.home".to_string(), "192.168.1.77".to_string()), pair("home")]);
@@ -486,13 +495,15 @@ fn after_a_yes_the_other_rewrite_goes_into_the_archive_and_mois_takes_its_place(
     s.adguard.add_rewrite("home", "192.168.1.77");
     let synced = s.with(|cx, docker| house::sync(cx, docker, Some(&mut |_, _, _| Some(true))));
     assert_eq!(synced.problems, Vec::<String>::new());
-    assert!(
-        synced.lines.contains(
-            &"AdGuard Home answers home with 192.168.1.10 (it said 192.168.1.77 before; a copy is in the archive)"
-                .to_string()
-        ),
-        "{synced:?}"
-    );
+    // the change, with how it was, how it is, the copy and the way back
+    let changes = s.host.changes().take();
+    let replaced = changes
+        .iter()
+        .find(|c| c.what == "DNS rewrite home" && c.before.is_some())
+        .unwrap_or_else(|| panic!("{changes:?}"));
+    assert_eq!(replaced.before.as_deref(), Some("devices at home that ask for home get 192.168.1.77"));
+    assert_eq!(replaced.after.as_deref(), Some("they get 192.168.1.10, this server"));
+    assert!(replaced.copy.as_deref().is_some_and(|c| c.contains("/archive/house/")), "{replaced:?}");
     let mut rewrites = s.adguard.rewrites();
     rewrites.sort();
     assert_eq!(rewrites, [pair("*.home"), pair("home")]);
@@ -512,7 +523,7 @@ fn a_login_adguard_refuses_is_sent_once_and_never_again_by_the_daemon() {
     let second = s.look();
     assert_eq!(s.adguard.state().logins, 1, "AdGuard Home locks an address out after five");
     assert!(
-        second.problems.contains(&"AdGuard Home refused the login moi has, and it is not tried again: `sudo moi init adguard` on this server asks for the new one".to_string()),
+        second.problems.contains(&"AdGuard Home refused the login moi has, and it is not tried again: `moi init adguard` on this server asks for the new one".to_string()),
         "{second:?}"
     );
     assert!(house::kept(&s.db()).login_refused);
@@ -551,12 +562,19 @@ fn the_screen_has_a_line_for_the_houses_dns_from_what_the_daemon_found() {
 #[test]
 fn the_editors_name_at_home_sends_the_browser_to_its_public_name_and_goes_again() {
     let s = Server::open("house-code");
-    let said = s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
-    assert_eq!(said.as_deref(), Some("code.home leads to https://code.example.com"));
+    s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
+    let changes = s.host.changes().take();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].what, "route code.home");
+    assert_eq!(
+        changes[0].after.as_deref(),
+        Some("a browser at home that opens code.home is sent on to https://code.example.com")
+    );
     let file = s.read(&format!("{DYNAMIC}/moi.yml"));
     assert!(file.contains("Host(`code.home`)") && file.contains("https://code.example.com"), "{file}");
-    // again: nothing to say
-    assert_eq!(s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap(), None);
+    // again: nothing changes
+    s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
+    assert!(s.host.changes().take().is_empty());
     assert_eq!(house::kept(&s.db()).code.as_deref(), Some("code.home"));
     let gone = s.with(house::code_remove);
     assert_eq!(gone, ["code.home taken out of the proxy"]);
@@ -574,8 +592,13 @@ fn the_server_keeps_public_dns_servers_and_uninstall_puts_systemd_resolved_back(
     s.fixture.add_command("systemctl restart systemd-resolved", 0, "");
     assert!(house::resolved_runs(s.host.as_ref()));
     // beside AdGuard Home: the server asks public servers, the listener stays
-    let lines = house::own_dns(s.host.as_ref(), &s.db(), false).unwrap();
-    assert_eq!(lines, ["this server asks 9.9.9.9 and 1.1.1.1 itself (/etc/systemd/resolved.conf.d/moi.conf)"]);
+    house::own_dns(s.host.as_ref(), &s.db(), false).unwrap();
+    let changes = s.host.changes().take();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(
+        (changes[0].what.as_str(), changes[0].after.as_deref()),
+        (house::RESOLVED_FILE, Some("this server asks 9.9.9.9 and 1.1.1.1 itself"))
+    );
     let file = s.read(house::RESOLVED_FILE);
     assert!(file.contains("DNS=9.9.9.9 1.1.1.1\n") && !file.contains("DNSStubListener"), "{file}");
     // again: nothing to do, and systemd-resolved is not restarted for it
@@ -593,4 +616,9 @@ fn the_server_keeps_public_dns_servers_and_uninstall_puts_systemd_resolved_back(
     assert_eq!((house::kept(&s.db()).resolved, restarts(&s)), (None, 3));
     // nothing of moi's there: nothing done
     assert_eq!(house::resolved_back(s.host.as_ref(), &s.db()), Vec::<String>::new());
+}
+
+/// The text with every run of white space one space: a change's line is wrapped to the terminal.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

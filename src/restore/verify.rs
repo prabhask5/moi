@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// A failed unit that is no reason to doubt the rebuild: Ubuntu's job that fetches news for the login
+/// message, which moi's screen at login switches off (`screen::login::NEWS_TIMER`).
+const HARMLESS: &str = "motd-news.service";
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -304,7 +308,13 @@ fn started_on_demand(host: &dyn Host, units: &[String]) -> BTreeSet<String> {
 }
 
 /// Compare the machine with the expectations and with what the configuration promises.
-pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: &Db) -> Result<Vec<Item>, Error> {
+pub fn verify(
+    host: &Arc<dyn Host>,
+    config: &Arc<Config>,
+    paths: &crate::config::Paths,
+    state: &StateDir,
+    db: &Db,
+) -> Result<Vec<Item>, Error> {
     let h = host.as_ref();
     let expect = Expect::load(h, state).unwrap_or_else(|| Expect::for_here(h, state));
     let mut items = Vec::new();
@@ -439,12 +449,22 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
         ));
     }
     if let Some(failed) = tool(h, "systemctl", &["list-units", "--failed", "--no-legend", "--no-pager", "--plain"]) {
-        let units: Vec<&str> = failed.lines().filter_map(|l| l.split_whitespace().next()).collect();
+        let all: Vec<&str> = failed.lines().filter_map(|l| l.split_whitespace().next()).collect();
+        // Ubuntu's news for the login message: moi's screen at login replaces it, and its failure
+        // (no network yet, its server away) harms nothing
+        let (harmless, units): (Vec<&str>, Vec<&str>) = all.into_iter().partition(|u| *u == HARMLESS);
+        let also = if harmless.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " ({HARMLESS} failed: Ubuntu's news for the login message, which moi's screen at login replaces; harmless)"
+            )
+        };
         items.push(if units.is_empty() {
-            good("no failed units")
+            good(format!("no failed units{also}"))
         } else {
             bad(
-                format!("failed units: {}", units.join(", ")),
+                format!("failed units: {}{also}", units.join(", ")),
                 format!(
                     "on this server: {}",
                     units.iter().map(|unit| format!("sudo systemctl status {unit}")).collect::<Vec<_>>().join("; ")
@@ -634,12 +654,12 @@ pub fn verify(host: &Arc<dyn Host>, config: &Arc<Config>, state: &StateDir, db: 
                 ),
                 Err(e) => bad(format!("backups: restic cannot run: {e}"), "install restic"),
             });
-            if let Some(token) = &config.cloudflare.api_token
+            if let Some(token) = crate::cloudflare::token::of(h, config, paths)
                 && crate::cloudflare::r2::guarded(config, db)
             {
                 let api = crate::cloudflare::Api::new(host, token.clone());
                 let seen = crate::cloudflare::r2::account(&api, config, db).and_then(|account| {
-                    crate::cloudflare::r2::look(host, &api, token, &account, &backup.offsite.r2_guard)
+                    crate::cloudflare::r2::look(host, &api, &token, &account, &backup.offsite.r2_guard)
                 });
                 items.push(match seen {
                     Ok(_) => good("backups: R2 usage can be read"),
@@ -711,11 +731,11 @@ fn again(opened: &crate::firewall::ports::Opened) -> String {
     match opened.owner.as_str() {
         "owner" => {
             let from = port.from.as_ref().map(|from| format!(" --from {from}")).unwrap_or_default();
-            format!("sudo moi firewall open {}{from}", port.short())
+            format!("moi firewall open {}{from}", port.short())
         }
-        "devbox" => "sudo moi devbox up".to_string(),
-        group if crate::init::groups::askable().contains(&group) => format!("sudo moi init {group}"),
-        _ => "sudo moi init".to_string(),
+        "devbox" => "moi devbox up".to_string(),
+        group if crate::init::groups::askable().contains(&group) => format!("moi init {group}"),
+        _ => "moi init".to_string(),
     }
 }
 

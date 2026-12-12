@@ -42,7 +42,7 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 
 ## Configuration a restore would not put back
 - ✓ read by your units, cron jobs and scripts, so restored with them: `/etc/docker`, `/etc/dokploy`, `/etc/host-firewall`, `/etc/ssh`
-- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back — add the ones that matter to `restore.etc_paths`:
+- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:
 ```
 /etc/sysctl.d/99-homelab.conf
 ```
@@ -106,6 +106,8 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 - review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)
 
 ## Programs listening on the host outside Docker
+- ✓ tcp *:53 — AdGuardHome: provided by container adguard (host network)
+- ✓ tcp *:8085 — AdGuardHome: provided by container adguard (host network)
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)
 
 ## Monitoring integrity

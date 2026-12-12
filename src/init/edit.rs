@@ -158,6 +158,39 @@ pub fn append(text: &str, section: &str, key: &str, item: &str) -> String {
     format!("{}{added}{}", &text[..span.start], &text[span.end..])
 }
 
+/// `text` without the entry `item` (TOML) of the list `section.key`; the rest of the list, its
+/// comments among it, stays as it is.
+pub fn remove(text: &str, section: &str, key: &str, item: &str) -> String {
+    let Some(span) = value_span(text, section, key) else { return text.to_string() };
+    let list = &text[span.clone()];
+    let Some(at) = list.find(item) else { return text.to_string() };
+    let line_start = list[..at].rfind('\n').map_or(0, |n| n + 1);
+    let line_end = list[at..].find('\n').map_or(list.len(), |n| at + n);
+    let line = list[line_start..line_end].trim();
+    let (start, end) = if line == item || line == format!("{item},") {
+        // alone on its line: the line goes
+        (line_start, (line_end + 1).min(list.len()))
+    } else {
+        let after = &list[at + item.len()..];
+        let comma = after.len() - after.trim_start_matches([' ', '\t']).len();
+        if after[comma..].starts_with(',') {
+            // the entry, its comma and the blank after it
+            let rest = &after[comma + 1..];
+            let blank = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+            (at, at + item.len() + comma + 1 + blank)
+        } else {
+            // the last one: the comma before it goes with it
+            let before = list[..at].trim_end_matches([' ', '\t']);
+            match before.strip_suffix(',') {
+                Some(kept) => (kept.len(), at + item.len()),
+                None => (at, at + item.len()),
+            }
+        }
+    };
+    let changed = format!("{}{}", &list[..start], &list[end..]);
+    format!("{}{changed}{}", &text[..span.start], &text[span.end..])
+}
+
 /// `text` with the section that `moi init` wrote as a proposal (`# [section]` and the `# ` lines under
 /// it) switched on. `None` where there is no such proposal.
 pub fn uncomment(text: &str, section: &str) -> Option<String> {
@@ -189,7 +222,7 @@ pub fn write(host: &dyn Host, paths: &Paths, before: &str, after: &str) -> Resul
     if let Err(e) = crate::config::load(host, paths) {
         put(before)?;
         return Err(Error::Usage(format!(
-            "{} was left as it was: with the change moi would not accept it ({e})",
+            "{} was left as it was, because with this change it would not load ({e}); nothing else changed. `moi config check` says what the file holds now",
             path.display()
         )));
     }
@@ -209,6 +242,25 @@ mod tests {
     use super::*;
 
     const TEXT: &str = "# top\n[server]\nname = \"a\"   # the name\n\n[network]\n# shared = \"x\"\nconnect = [\n  \"one\", # first\n  \"two\"\n]\n\n# [backup]\n# local_dir = \"/b\"\n# paths = [\n#   \"/opt\",\n# ]\n";
+
+    #[test]
+    fn an_entry_is_taken_out_of_a_list_and_the_rest_stays() {
+        let out = remove(TEXT, "network", "connect", "\"one\"");
+        // a comment after the entry stays: it is the owner's
+        assert!(out.contains("connect = [\n  # first\n  \"two\"\n]"), "{out}");
+        let out = remove(TEXT, "network", "connect", "\"two\"");
+        assert!(out.contains("connect = [\n  \"one\", # first\n]"), "{out}");
+        let inline = "[restore]\netc_paths = [\"/etc/a\", \"/etc/b\", \"/etc/c\"]\n";
+        assert_eq!(
+            remove(inline, "restore", "etc_paths", "\"/etc/b\""),
+            "[restore]\netc_paths = [\"/etc/a\", \"/etc/c\"]\n"
+        );
+        assert_eq!(
+            remove(inline, "restore", "etc_paths", "\"/etc/c\""),
+            "[restore]\netc_paths = [\"/etc/a\", \"/etc/b\"]\n"
+        );
+        assert_eq!(remove(inline, "restore", "etc_paths", "\"/etc/x\""), inline);
+    }
 
     #[test]
     fn a_written_value_is_replaced_where_it_stands() {

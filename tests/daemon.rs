@@ -143,7 +143,16 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
         .iter()
         .map(|e| e.iter().find(|(k, _)| k == "SYSLOG_IDENTIFIER").unwrap().1.clone())
         .collect();
-    assert_eq!(tags, ["moi-check-resources", "moi-check-storage", "moi-check-services"]);
+    assert_eq!(
+        tags,
+        ["moi-check-resources", "moi-check-storage", "moi-check-services", "moi", "moi", "moi"],
+        "{:?}",
+        s.fixture.journal_entries()
+    );
+    // after them, what the boot job changed, under moi's own tag, each with its job
+    for entry in &s.fixture.journal_entries()[3..] {
+        assert!(entry.contains(&("MOI_JOB".to_string(), "the daemon's job boot".to_string())), "{entry:?}");
+    }
     assert_eq!(s.fixture.journal_entries()[0][0].1, "up: OK: RAM 38%, swap 2%, CPU 48C");
 
     // nothing is due until five minutes have passed
@@ -443,7 +452,13 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     let s = server("daemon-ipc");
     // no daemon: exit 1, and what the last one left behind
     let (code, out) = s.moi(&["status"]);
-    assert_eq!((code, out.as_str()), (1, "daemon: not running (systemctl status moi)\n"));
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            1,
+            "daemon: not running: nothing reports to Uptime Kuma, and no backups run. `sudo systemctl start moi` starts it\n"
+        )
+    );
     s.daemon().tick().unwrap();
     let (code, out) = s.moi(&["status"]);
     assert_eq!(code, 1);
@@ -1025,25 +1040,25 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
     // after a sync by hand without watchtower, watchtower appears: its monitor is created, nothing else
     s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
     assert_eq!(s.moi(&["monitors", "sync"]).0, 0);
-    assert!(kuma.monitor_named("Watchtower").is_none());
+    assert!(kuma.monitor_named("Docker: Watchtower").is_none());
     let before = kuma.changes().len();
     s.fixture.set_docker("/containers/json", &containers_without(&[]));
     let said = change(&mut daemon);
     assert_eq!(said.matches("1 created; ").count(), 1, "{said}");
     // nobody is there to ask: what is in the way of moi's is named, and nothing happens to it
     assert!(
-        said.contains("\"Dokploy\" is not moi's and has the name moi's would have: nothing is made for the service dokploy until `moi monitors sync` has asked you"),
+        said.contains("\"AdGuard DNS\" is not moi's and has the name moi's would have: nothing is made for AdGuard Home until `moi monitors sync` has asked you"),
         "{said}"
     );
-    let watchtower = kuma.monitor_named("Watchtower").unwrap();
+    let watchtower = kuma.monitor_named("Docker: Watchtower").unwrap();
     assert_eq!(watchtower["docker_container"], "watchtower");
     assert_eq!(kuma.changes().len(), before + 2, "one monitor added and tagged: {:?}", &kuma.changes()[before..]);
     // each monitor that only the owner decides about waits on the screen, with the command that asks
     let (state, says, waiting) = screen();
     assert_eq!(state, cestmoi::screen::State::Good, "{says}");
     assert!(says.ends_with(" kept"), "{says}");
-    assert_eq!(waiting.len(), 8, "{waiting:?}");
-    assert!(waiting.contains(&"a question about monitor \"Dokploy\" in".to_string()), "{waiting:?}");
+    assert_eq!(waiting.len(), 5, "{waiting:?}");
+    assert!(waiting.contains(&"a question about monitor \"AdGuard DNS\" in".to_string()), "{waiting:?}");
     // Kuma gone: not green, and what waited still waits
     kuma.state().down = true;
     change(&mut daemon);
@@ -1077,8 +1092,10 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
 
 #[test]
 fn a_container_that_goes_is_paused_by_the_daemon_and_resumed_when_it_is_back() {
-    let (s, _conn) =
-        server_with_monitors("daemon-monitors-gone", &[(210, "container:watchtower", "Watchtower", "docker", 60)]);
+    let (s, _conn) = server_with_monitors(
+        "daemon-monitors-gone",
+        &[(210, "container:watchtower", "Docker: Watchtower", "docker", 60)],
+    );
     let kuma = fake_kuma(&s);
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
@@ -1191,4 +1208,18 @@ fn a_kuma_on_another_machine_is_asked_once_an_hour_and_after_a_change() {
         asked.push(logins(&kuma));
     }
     assert_eq!((asked[10], asked[12]), (2, 3), "{asked:?}");
+}
+
+#[test]
+fn a_look_at_cloudflare_that_found_no_way_there_is_tried_again_a_minute_later() {
+    // at boot the network may not be up yet: Cloudflare's API answers nowhere here
+    let s = server("daemon-cloudflare-unreachable");
+    common::with_cloudflare_token(s.host.as_ref());
+    s.fixture.set_env("MOI_CF_API_URL", "http://127.0.0.1:9/client/v4");
+    let mut daemon = s.daemon();
+    let ran = daemon.tick().unwrap();
+    let look = &ran.iter().find(|(name, _)| name == "cloudflare").expect("the look at start").1;
+    assert_eq!(look.status, "failed", "{}", look.message);
+    assert!(look.message.contains(cestmoi::cloudflare::UNREACHABLE), "{}", look.message);
+    assert_eq!(next(&daemon, "cloudflare"), at(START) + 60, "not left for a day");
 }

@@ -302,8 +302,9 @@ fn the_welcome_texts_of_these_systems_go_at_login_and_uninstall_puts_them_back()
         host.create_dir_all(Path::new("/etc/motd.d"), 0o755).unwrap();
         host.symlink(target, cockpit).unwrap();
         let question = login::question(host.as_ref());
-        let names = "This turns off the system's own text (/etc/motd.d/cockpit).\n`moi uninstall` puts it back.\n";
-        assert!(question.contains(names), "{name}: {question}");
+        let yes = question.yes.clone().unwrap_or_default();
+        assert!(yes.contains("The system's own text at login is turned off (/etc/motd.d/cockpit)."), "{name}: {yes}");
+        assert!(question.undo.as_deref().is_some_and(|u| u.contains("`moi uninstall`")), "{name}: {question:?}");
         login::install(host.as_ref(), "/usr/bin/moi").unwrap();
         assert!(host.symlink_metadata(cockpit).is_err(), "{name}: the link is gone");
         let script = host.read_to_string(Path::new(login::SCRIPT)).unwrap();
@@ -311,7 +312,7 @@ fn the_welcome_texts_of_these_systems_go_at_login_and_uninstall_puts_them_back()
         // put back although Cockpit is not running, so that what the link leads to is not there
         assert_eq!(
             login::remove(host.as_ref()),
-            ["removed moi's screen from the login; the system's own text is back"]
+            Ok(Some("removed moi's screen from the login; the system's own text is back".to_string()))
         );
         assert_eq!(host.read_link(cockpit).unwrap(), target, "{name}");
         assert!(!login::installed(host.as_ref()));
@@ -320,7 +321,7 @@ fn the_welcome_texts_of_these_systems_go_at_login_and_uninstall_puts_them_back()
     let host = server("opensuse", "systems-login", &[]);
     put(&host, "/usr/lib/motd.d/welcome", "Have a lot of fun...\n");
     let off = Path::new("/etc/motd.d/welcome");
-    assert!(login::question(host.as_ref()).contains("(/usr/lib/motd.d/welcome)"));
+    assert!(login::question(host.as_ref()).yes.unwrap_or_default().contains("(/usr/lib/motd.d/welcome)"));
     login::install(host.as_ref(), "/usr/bin/moi").unwrap();
     assert_eq!(host.read_link(off).unwrap(), Path::new("/dev/null"));
     assert_eq!(host.read_to_string(Path::new("/usr/lib/motd.d/welcome")).unwrap(), "Have a lot of fun...\n");
@@ -328,15 +329,15 @@ fn the_welcome_texts_of_these_systems_go_at_login_and_uninstall_puts_them_back()
     login::install(host.as_ref(), "/usr/bin/moi").unwrap();
     let script = host.read_to_string(Path::new(login::SCRIPT)).unwrap();
     assert_eq!(script.matches("# mask /etc/motd.d/welcome /dev/null\n").count(), 1, "{script}");
-    login::remove(host.as_ref());
+    login::remove(host.as_ref()).unwrap();
     assert!(host.symlink_metadata(off).is_err() && !login::installed(host.as_ref()));
     // a file the owner put there since is the owner's: it stays
     login::install(host.as_ref(), "/usr/bin/moi").unwrap();
     host.remove_file(off).unwrap();
     put(&host, "/etc/motd.d/welcome", "mine\n");
-    login::remove(host.as_ref());
+    login::remove(host.as_ref()).unwrap();
     assert_eq!(host.read_to_string(off).unwrap(), "mine\n");
     // Arch shows nothing of its own: the question names nothing to turn off
     let arch = server("arch", "systems-login", &[]);
-    assert!(!login::question(arch.as_ref()).contains("turns off"));
+    assert!(!login::question(arch.as_ref()).yes.unwrap_or_default().contains("turned off"));
 }

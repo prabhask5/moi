@@ -70,7 +70,9 @@ fn directory(host: &dyn Host, running: &Running) -> std::result::Result<PathBuf,
         ));
     }
     let Some(outside) = running.outside(inside) else {
-        return Err(format!("{inside}, which {name}'s file provider watches, is not mounted from this machine"));
+        return Err(format!(
+            "{inside}, the directory {name} reads routes from (its file provider), is not mounted from this server, so moi has nowhere to write its routes: mount it from a directory of this server in {name}'s compose file"
+        ));
     };
     match host.metadata(&outside) {
         Ok(md) if md.kind == FileKind::Dir => Ok(outside),
@@ -84,9 +86,10 @@ pub(super) fn found(host: &Arc<dyn Host>, docker: &Docker) -> Option<Found> {
     let write = match directory(host.as_ref(), &running) {
         Err(why) => Write::No(why),
         Ok(dir) => match host.read_to_string(&dir.join(FILE)) {
-            Ok(text) if text.lines().next() != Some(MARK) => {
-                Write::No(format!("{} is there and is not moi's", dir.join(FILE).display()))
-            }
+            Ok(text) if text.lines().next() != Some(MARK) => Write::No(format!(
+                "{} is there and moi did not write it, so moi leaves it as it is and writes no routes: move it away if nothing uses it",
+                dir.join(FILE).display()
+            )),
             _ => Write::Ready,
         },
     };
@@ -696,7 +699,7 @@ impl super::Proxy for Traefik {
         let new = if entries.is_empty() { None } else { Some(text(&entries, &Plan::of(&self.running))?) };
         let doors = self.doors();
         let probe = gone.probe();
-        let ask = || super::asked(&self.host, &doors, &gone.route, &probe, |status| status != PROBE_STATUS);
+        let ask = || super::probed(&self.host, &doors, &gone.route, &probe, |status| status != PROBE_STATUS);
         self.replace(old.as_deref(), new.as_deref(), ask)
     }
 }
@@ -727,7 +730,7 @@ impl Traefik {
         entries.insert(route.host.clone(), entry);
         let new = text(&entries, &plan)?;
         let doors = self.doors();
-        let ask = || super::asked(&self.host, &doors, route, &probe, |status| status == PROBE_STATUS);
+        let ask = || super::probed(&self.host, &doors, route, &probe, |status| status == PROBE_STATUS);
         if old.as_deref() == Some(new.as_str()) {
             let why_not = ask().err();
             return Ok(Applied { changed: false, in_force: why_not.is_none(), why_not });

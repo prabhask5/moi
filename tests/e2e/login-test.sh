@@ -12,8 +12,11 @@ if pid == 0:
     # no Uptime Kuma here, as on the old server (tests/e2e/old-server.sh says why)
     os.execvp("moi", ["moi", "init", "--no-kuma"])
 # `moi init` asks in groups. The screen at login gets a yes, an offer to install something a no, and
-# every other question the answer it proposes.
+# every other question the answer it proposes. At a terminal a yes or no is a list chosen with the
+# arrow keys (`❯ Yes`, or `> Yes` without colour): once it is drawn, a typed y or n picks, Enter
+# takes the highlighted one; a question asked for a line ends in `]`, `:` or `?`.
 seen, handled, deadline, answered, over = b"", 0, time.time() + 300, False, False
+listed = re.compile(rb"(?m)^\r?(\xe2\x9d\xaf|>) \S")
 while time.time() < deadline:
     ready, _, _ = select.select([fd], [], [], 3)
     if ready:
@@ -27,9 +30,15 @@ while time.time() < deadline:
             break
         seen += chunk
     asked = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", seen[handled:]).rstrip()
-    if b"Show it at login? [Y/n]" in asked:
+    if b"Show it at login?" in asked and listed.search(asked.split(b"Show it at login?")[-1]):
+        os.write(fd, b"y")
+        answered, handled = True, len(seen)
+    elif b"Show it at login? [Y/n]" in asked:
         os.write(fd, b"y\n")
         answered, handled = True, len(seen)
+    elif not ready and listed.search(asked):
+        os.write(fd, b"n" if b"Install " in asked else b"\r")
+        handled = len(seen)
     elif not ready and asked.endswith((b"]", b":", b"?")):
         os.write(fd, b"n\n" if b"Install " in asked.splitlines()[-1] else b"\n")
         handled = len(seen)
@@ -44,10 +53,10 @@ test -s /etc/profile.d/moi.sh
 # `moi init` started the service again: the screen says so until the daemon has looked once more
 for _ in $(seq 30); do
   moi > /root/screen.txt
-  grep -q 'not doing its work' /root/screen.txt || break
+  grep -Eq 'not doing its work|service is stopped' /root/screen.txt || break
   sleep 5
 done
-if grep -q 'not doing its work' /root/screen.txt; then cat /root/screen.txt; systemctl status moi.service --no-pager || true; exit 1; fi
+if grep -Eq 'not doing its work|service is stopped' /root/screen.txt; then cat /root/screen.txt; systemctl status moi.service --no-pager || true; exit 1; fi
 
 id alice >/dev/null 2>&1 || useradd -m -s /bin/bash alice
 home=$(getent passwd alice | cut -d: -f6)

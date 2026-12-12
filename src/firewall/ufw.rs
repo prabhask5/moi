@@ -109,9 +109,14 @@ impl Ports for Ufw {
             (false, n) => format!("allow {} in ufw, in place of {n} rule(s) of {owner}'s", what(wanted)),
         };
         let change = Change { changed: !stale.is_empty() || !missing.is_empty(), summary };
-        if !apply {
+        if !apply || !change.changed {
             return Ok(change);
         }
+        let before: Vec<Port> = added
+            .iter()
+            .filter(|(_, comment)| comment.as_deref() == Some(mark.as_str()))
+            .map(|(port, _)| port.clone())
+            .collect();
         for port in stale {
             let mut words = vec!["delete".to_string()];
             words.extend(args(port));
@@ -122,6 +127,7 @@ impl Ports for Ufw {
             words.extend(["comment".to_string(), mark.clone()]);
             self.run(&words)?;
         }
+        super::ports::changed(self.host.as_ref(), "ufw", owner, (&before, wanted), None);
         Ok(change)
     }
 

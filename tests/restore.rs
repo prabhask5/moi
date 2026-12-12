@@ -143,7 +143,7 @@ fn only_from_and_skip_select_phases() {
     assert_eq!(phases(&["cron", "users"], None, &[]).unwrap(), ["users", "cron"]);
     assert_eq!(phases(&[], Some("firewall"), &["monitors"]).unwrap(), ["firewall", "verify"]);
     let unknown = phases(&[], Some("disks"), &[]).unwrap_err().to_string();
-    assert!(unknown.contains("no such phase: disks"), "{unknown}");
+    assert!(unknown.contains("there is no phase disks: `moi restore --list` shows the phases"), "{unknown}");
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn a_directory_that_is_not_a_bundle_is_refused() {
     let host: Arc<dyn Host> = common::minimal_rw("restore-not-a-bundle");
     let error =
         restore::restore(&host, Path::new("/etc"), &Options::default(), &mut Vec::new()).unwrap_err().to_string();
-    assert!(error.contains("does not look like a state bundle"), "{error}");
+    assert!(error.contains("is not a copy of moi's state from the old server"), "{error}");
 }
 
 #[test]
@@ -191,7 +191,8 @@ fn full_dry_run_on_a_new_machine_changes_nothing() {
     // only questions were asked of the machine
     let ran = host.commands_run()[before..].to_vec();
     for line in &ran {
-        let reads = ["uname ", "apt-cache ", "lsblk ", "blkid ", "restic snapshots "];
+        // `systemctl show`: whether moi's daemon runs, which the parts of moi are judged by
+        let reads = ["uname ", "apt-cache ", "lsblk ", "blkid ", "restic snapshots ", "systemctl show "];
         assert!(reads.iter().any(|r| line.starts_with(r)), "a dry run ran `{line}`");
     }
     assert!(host.asked().is_empty(), "a dry run asked: {:?}", host.asked());
@@ -243,9 +244,8 @@ fn a_disk_is_formatted_only_for_someone_who_types_format_and_its_name() {
     host.answer("yes");
     let (_, out) = run(&host, &only(&["storage"]));
     assert!(
-        host.asked()
-            .iter()
-            .any(|q| q.contains("Type  FORMAT /dev/sdb1  to create ext4 (label storage) — THIS ERASES IT")),
+        host.asked().iter().any(|q| q.starts_with("\nFormat /dev/sdb1 for /mnt/storage\n")
+            && q.ends_with("Type FORMAT /dev/sdb1 to format it: ")),
         "{:?}",
         host.asked()
     );
@@ -466,9 +466,13 @@ fn the_firewall_is_never_applied_on_yes_alone() {
     // `--yes` is on; nobody types the confirmation
     let host = over_ssh("restore-firewall-unasked");
     let (_, out) = run(&host, &only(&["firewall"]));
-    assert!(out.contains("not applied: on this server, sudo moi firewall apply when you are ready"), "{out}");
+    assert!(
+        out.contains("the firewall was not changed: on this server, `moi firewall apply` when you are ready"),
+        "{out}"
+    );
     assert!(firewall_commands(&host).is_empty(), "{:?}", firewall_commands(&host));
-    assert_eq!(host.asked().len(), 1);
+    // asked also where stdin is no terminal (the word may come through a pipe); `--yes` does not answer it
+    assert_eq!(host.asked().len(), 1, "{:?}", host.asked());
 }
 
 #[test]
@@ -478,7 +482,7 @@ fn a_firewall_that_is_not_confirmed_over_ssh_is_rolled_back() {
     let (warnings, out) = run(&host, &only(&["firewall"]));
     assert_eq!(warnings, 1, "{out}");
     assert!(
-        out.contains("WARN: the firewall was not applied: not confirmed: the previous rules are back in place"),
+        out.contains("WARN: the firewall was not applied: not confirmed within 60 seconds: the firewall rules there were before are back in place"),
         "{out}"
     );
     let commands = firewall_commands(&host);
@@ -509,8 +513,12 @@ fn every_phase_asks_first_and_a_declined_one_is_skipped() {
     let options = Options { only: vec!["users".to_string()], ..Options::default() };
     let (warnings, out) = run(&host, &options);
     assert_eq!(warnings, 0);
-    assert_eq!(host.asked(), ["  Run phase 'users'? [Y/n] "]);
-    assert!(out.contains("    skipped"), "{out}");
+    let asked = host.asked();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].starts_with("\nThe phase users: groups and users"), "{asked:#?}");
+    assert!(asked[0].contains("  If no:    it is skipped and nothing in it changes"), "{asked:#?}");
+    assert!(asked[0].ends_with("Run it? [Y/n] "), "{asked:#?}");
+    assert!(out.contains("    skipped: nothing in it was changed"), "{out}");
     assert!(!host.commands_run().iter().any(|c| c.starts_with("useradd") || c.starts_with("groupadd")));
 }
 
@@ -602,11 +610,15 @@ fn a_rebuild_on_another_family_says_what_that_means_first_and_asks() {
     host.answer("n");
     let (_, out) = run(&host, &Options::default());
     assert!(out.contains("another family of systems (dnf here, apt there)"), "{out}");
-    assert!(out.ends_with("stopped: nothing was changed\n"), "{out}");
+    assert!(out.ends_with("stopped: nothing was changed on this machine\n"), "{out}");
     assert!(!out.contains("==> phase"), "{out}");
     assert_eq!(fstab(&host), before);
     assert!(!host.exists(Path::new(restore::LOG).parent().unwrap().join("network-old").as_path()));
-    assert_eq!(host.asked().last().map(String::as_str), Some("  Rebuild the old server on this other system? [Y/n] "));
+    let asked = host.asked();
+    assert!(
+        asked.last().is_some_and(|q| q.ends_with("Rebuild the old server on this other system? [Y/n] ")),
+        "{asked:#?}"
+    );
 }
 
 #[test]
@@ -692,8 +704,14 @@ fn the_screen_at_login_comes_back_set_up_for_this_machine() {
     for command in ["systemctl daemon-reload", "systemctl enable --now moi.service"] {
         host.add_command(command, 0, "");
     }
-    let (_, out) = run(&host, &only(&["config", "moi"]));
-    assert!(out.contains("moi's screen shows at login, as on the old server"), "{out}");
+    run(&host, &only(&["config", "moi"]));
+    let changes = host.changes().since(0);
+    assert!(
+        changes
+            .iter()
+            .any(|c| c.what == "/etc/profile.d/moi.sh" && c.why == "the old server showed moi's screen at login"),
+        "{changes:#?}"
+    );
     let script = host.read_to_string(Path::new("/etc/profile.d/moi.sh")).unwrap();
     assert!(script.contains("# off /etc/update-motd.d/00-header 755\n"), "{script}");
     assert!(!script.contains("10-help-text"), "the old server's record is not this machine's: {script}");
@@ -717,14 +735,19 @@ fn without_a_bundle_named_restore_takes_the_newest_one_pulled() {
     let error = cli::execute(&cli::parse(&["restore", "--dry-run"]).unwrap(), dynamic.clone(), &mut Vec::new())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("sudo moi pull brings the newest one"), "{error}");
+    assert!(error.contains("`moi pull` downloads the newest"), "{error}");
     for time in ["20261201T080000Z", "20261202T080000Z"] {
         host.create_dir_all(&Path::new("/var/lib/moi/restore").join(time), 0o700).unwrap();
     }
     let mut out = Vec::new();
     let _ = cli::execute(&cli::parse(&["restore", "--dry-run", "--only", "preflight"]).unwrap(), dynamic, &mut out);
     let out = String::from_utf8(out).unwrap();
-    assert!(out.starts_with("the newest bundle on this machine: /var/lib/moi/restore/20261202T080000Z\n"), "{out}");
+    assert!(
+        out.starts_with(
+            "rebuilding from the newest copy of the old server's moi state on this machine: /var/lib/moi/restore/20261202T080000Z\n"
+        ),
+        "{out}"
+    );
 }
 
 /// Where firewalld is in charge on the new machine, the ports the old server's rules let in are
@@ -738,7 +761,10 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     // nobody types yes: nothing opened, each command written out
     let host = same_machine("restore-firewall-theirs-unasked", Some(&case));
     let (_, out) = run(&host, &only(&["firewall"]));
-    assert!(out.contains("not opened. To open one later, on this server: sudo moi firewall open 22/tcp"), "{out}");
+    assert!(
+        out.contains("the ports stay closed. To open them later, on this server: moi firewall open 22/tcp"),
+        "{out}"
+    );
     assert_eq!(added(&host), 0);
 
     let host = same_machine("restore-firewall-theirs", Some(&case));
@@ -750,12 +776,11 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     host.add_command("firewall-cmd --zone=public --query-port=22/tcp", 1, "");
     host.answer("yes");
     let (_, out) = run(&host, &only(&["firewall"]));
-    assert_eq!(
-        host.asked(),
-        [
-            "  The old server let these ports in: 22/tcp. firewalld is in charge here. Open them in it now? Type  yes  to open them: "
-        ]
-    );
+    let asked = host.asked();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].starts_with("\nThe ports the old server let in: 22/tcp\n"), "{asked:#?}");
+    assert!(asked[0].contains("firewalld is the firewall in charge on this machine"), "{asked:#?}");
+    assert!(asked[0].ends_with("Type yes to open them: "), "{asked:#?}");
     assert!(added(&host) == 2, "for good and at once: {:?}", host.commands_run());
     assert!(out.contains("✓ firewalld: "), "{out}");
     assert!(out.contains("firewall.manage = false in /etc/moi/moi.toml"), "{out}");

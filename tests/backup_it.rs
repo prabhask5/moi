@@ -321,7 +321,7 @@ fn backup_drill_push_and_pull_with_a_real_database_and_a_real_repository() {
             && out.contains("offsite: done"),
         "{out}"
     );
-    let run = out.lines().last().unwrap().split("Backup OK: ").nth(1).expect("the run's directory").to_string();
+    let run = out.lines().find_map(|l| l.split("Backup OK: ").nth(1)).expect("the run's directory").to_string();
     // the dump is a real pg_dumpall, compressed, and has the row
     let mut dump = String::new();
     io::Read::read_to_string(
@@ -374,12 +374,20 @@ fn backup_drill_push_and_pull_with_a_real_database_and_a_real_repository() {
     // ---- a second backup right away: local again, upload skipped by the rate limit
     let (code, out) = s.moi(&["backup"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("offsite: skipped: last upload was 0h ago (minimum 20h)"), "{out}");
+    assert!(
+        out.contains("offsite: not this time: the last upload was 0 h ago; once a day at most, next after "),
+        "{out}"
+    );
     assert_eq!(snapshots("nightly").len(), 1);
 
     // ---- pushing the bundle again never touches the data snapshots (retention is per tag)
-    assert_eq!(s.moi(&["push"]).1, "nothing changed since the last push (use --force to push anyway)\n");
-    assert_eq!(s.moi(&["push", "--force"]), (0, "state bundle saved off-site\n".to_string()));
+    assert_eq!(
+        s.moi(&["push"]).1,
+        "nothing was uploaded: moi's state has not changed since the last upload (`moi push --force` uploads it anyway)\n"
+    );
+    let (code, out) = s.moi(&["push", "--force"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("moi's state (configuration, history and records) is saved off this server"), "{out}");
     assert_eq!((snapshots("moi-bundle").len(), snapshots("nightly").len()), (2, 1));
 
     // ---- the drill: the dump goes into a throwaway Postgres and the table is there
@@ -413,9 +421,10 @@ fn backup_drill_push_and_pull_with_a_real_database_and_a_real_repository() {
     fresh.set_env("RESTIC_PASSWORD", PASSWORD);
     let (code, out) = fresh.moi(&["pull", "--repository", "/repo"]);
     assert_eq!(code, 0, "{out}");
-    let dir = out.lines().next().unwrap().split(" restored to ").nth(1).expect("where it was restored to").to_string();
-    assert!(out.starts_with("state bundle of moi-it from "), "{out}");
-    assert!(out.lines().next().unwrap().ends_with(&format!("restored to {dir}")), "{out}");
+    let dir =
+        out.lines().next().unwrap().split(" is downloaded to ").nth(1).expect("where it was downloaded to").to_string();
+    assert!(out.starts_with("the moi state of moi-it from "), "{out}");
+    assert!(out.lines().next().unwrap().ends_with(&format!("is downloaded to {dir}")), "{out}");
     // byte for byte what was pushed: the state with its whole git history, and the configuration
     sudo(&["chmod", "-R", "a+rX", fresh.root.to_str().unwrap()]);
     let restored = fresh.root.join(dir.trim_start_matches('/'));
@@ -430,8 +439,8 @@ fn backup_drill_push_and_pull_with_a_real_database_and_a_real_repository() {
     let (code, out) = s.moi(&["snapshot", "--push"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.ends_with("state bundle saved off-site\n")
-            || out.ends_with("state bundle: nothing changed since the last push\n"),
+        out.contains("moi's state is saved off this server too, for `moi pull` on a new one\n")
+            || out.contains("moi's state off this server is already current: nothing was uploaded\n"),
         "{out}"
     );
     assert_eq!(snapshots("nightly").len(), 1);

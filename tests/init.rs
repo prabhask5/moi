@@ -1,6 +1,8 @@
 //! `moi init` and `moi uninstall` (ARCHITECTURE.md § Config (Discovery)).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "fakes/cloudflare.rs"]
+mod cloudflare;
 mod common;
 
 use std::path::Path;
@@ -241,9 +243,9 @@ fn init_proposes_smart_only_where_it_can_be_read_and_says_what_it_left_out() {
     let mut out = Vec::new();
     cli::execute(&cli::parse(&["init", "--yes"]).unwrap(), server.host.clone(), &mut out).unwrap();
     let text = String::from_utf8(out).unwrap();
-    assert!(text.contains("found: 1 disks, "), "{text}");
+    assert!(text.contains("moi found on this server: 1 disk, "), "{text}");
     for (device, why) in left_out {
-        assert!(text.contains(&format!("no SMART check for {device}: {why}\n")), "{text}");
+        assert!(flat(&text).contains(&format!("{device} is not checked for disk health (SMART): {why}.")), "{text}");
     }
 }
 
@@ -280,15 +282,28 @@ fn init_writes_a_configuration_takes_a_snapshot_and_starts_the_service() {
         "{out}"
     );
     let lines: Vec<&str> = after_overview(&out).lines().collect();
-    assert_eq!(lines[0], "wrote /etc/moi/moi.toml and /etc/moi/secrets.toml");
-    assert_eq!(lines[1], "found: 2 disks, 3 data roots, Docker, Uptime Kuma at http://172.19.0.33:3001");
-    // then what the groups did with their defaults, the snapshot and the service, in that order
+    assert!(
+        flat(after_overview(&out)).starts_with(
+            "moi found on this server: 2 disks, 3 directories with data, Docker, Uptime Kuma at http://172.19.0.33:3001."
+        ),
+        "{out}"
+    );
     let at = |start: &str| lines.iter().position(|l| l.starts_with(start)).unwrap_or_else(|| panic!("{start}\n{out}"));
-    assert!(lines[at("first snapshot: ")].ends_with(" files in /var/lib/moi/state"), "{out}");
-    assert!(at("first snapshot: ") < at("moi.service installed and started (/usr/local/bin/moi daemon)"), "{out}");
-    assert!(at("moi.service installed") < at("left open:") && at("left open:") < at("next:"), "{out}");
-    assert!(out.contains("  moi monitors sync --dry-run    what Uptime Kuma would be given\n"));
-    assert!(out.ends_with("  moi monitors sync --dry-run    what Uptime Kuma would be given\n"), "{out}");
+    assert!(at("left open:") < at("next:") && at("next:") < at("What changed in this run"), "{out}");
+    assert!(flat(&out).contains("moi monitors sync --dry-run what Uptime Kuma would be given"), "{out}");
+    // at the end, every change of the run: the files written, the first snapshot, then the service
+    let changes = &out[out.find("What changed in this run").unwrap()..];
+    let flat = changes.split_whitespace().collect::<Vec<_>>().join(" ");
+    let at = |what: &str| flat.find(what).unwrap_or_else(|| panic!("{what}\n{changes}"));
+    assert!(at("- /etc/moi/moi.toml: none → moi's configuration") < at("- /etc/moi/secrets.toml: none →"), "{changes}");
+    assert!(
+        at("- the history of this server in /var/lib/moi/state: none → a first snapshot:")
+            < at(
+                "- the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot and running: /usr/local/bin/moi daemon"
+            ),
+        "{changes}"
+    );
+    assert!(out.ends_with("`moi log` shows them again, with what made each.\n"), "{out}");
 
     // the configuration: exactly what discovery found, loadable, with nothing invented
     let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
@@ -407,9 +422,10 @@ fn what_init_writes_agrees_with_the_hand_written_atlas_configuration() {
         (code, String::from_utf8(out).unwrap())
     };
     assert_eq!(code, 0, "{out}");
-    assert!(after_overview(&out).starts_with("/etc/moi/moi.toml is there. What it holds:\n"), "{out}");
+    assert!(after_overview(&out).starts_with("/etc/moi/moi.toml is there. Each group of it"), "{out}");
     // nothing the machine shows is missing from the owner's file, and the file is as it was
-    assert!(!out.contains("is not checked") && !out.contains("is not enabled"), "{out}");
+    assert!(out.contains("  ✓ The server [server]: "), "{out}");
+    assert!(!out.contains("is not checked") && !out.contains(" is off (["), "{out}");
     assert_eq!(host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap(), before);
 }
 
@@ -423,21 +439,26 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
     let (code, out) = s.moi(&["init"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap(), mine);
-    assert!(after_overview(&out).starts_with("/etc/moi/moi.toml is there. What it holds:\n"), "{out}");
+    assert!(after_overview(&out).starts_with("/etc/moi/moi.toml is there. Each group of it"), "{out}");
     for line in [
-        "  the server: checks.storage.disks: { device = \"/dev/sda\", type = \"sat\" } is not checked",
-        "  the server: checks.storage.mounts: \"/mnt/storage\" is not checked",
-        "  the server: [checks.services] is not enabled (containers are running here)",
-        "  notifications and Uptime Kuma: Uptime Kuma runs here and is not set up",
-        "  backups: backups are not switched on",
+        // each group once in the overview, and in its step all it lacks
+        "  • The server [server]: the disk",
+        "  to do: the disk /dev/sda is not checked for health (SMART)\n  to do: the mount /mnt/storage is not watched for space\n  to do: containers run here, and the check that they keep running is off ([checks.services])",
+        "  to do: nothing on this server is backed up",
+        "  to do: whether you have a domain for names reached from outside your home (none is set)",
         // nobody is at a terminal: what was not asked is said, with how to go on
         "left open:",
-        "  no shared network is chosen: `moi init` asks which",
+        "  no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `moi init network` at a terminal asks which",
+        "  whether you have a domain for names reached from outside: `moi init domain` at a terminal, or `--domain example.com` (`--domain none` for none)",
     ] {
-        assert!(out.contains(&format!("{line}\n")), "missing {line:?} in:\n{out}");
+        assert!(flat(&out).contains(&flat(line)), "missing {line:?} in:\n{out}");
     }
+    assert_eq!(out.matches("[domain]:").count(), 1, "the group is listed once:\n{out}");
     // the configuration is the owner's and stays; the service it never had is installed for it
-    assert!(out.contains("\nmoi.service installed and started (/usr/local/bin/moi daemon)\n"), "{out}");
+    assert!(
+        flat(&out).contains("- the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot"),
+        "{out}"
+    );
     assert!(s.host.exists(Path::new("/etc/systemd/system/moi.service")));
     assert_eq!(s.systemctl(), ["systemctl daemon-reload", "systemctl enable --now moi.service"]);
     assert!(
@@ -447,7 +468,7 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
     // again: nothing more to do
     let (code, out) = s.moi(&["init"]);
     assert_eq!(code, 0, "{out}");
-    assert!(!out.contains("installed and started"), "{out}");
+    assert!(!out.contains("the service moi.service"), "{out}");
     assert_eq!(s.systemctl().len(), 2);
     // where the binary is not in a place a service can start, none is installed
     let other = fresh("init-rerun-no-binary");
@@ -457,6 +478,95 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
     assert_eq!(other.moi(&["init"]).0, 0);
     assert!(!other.host.exists(Path::new("/etc/systemd/system/moi.service")));
     assert_eq!(other.systemctl(), Vec::<String>::new());
+}
+
+/// `systemctl show` for moi's unit, as `init::daemon` asks it.
+const SHOW_MOI: &str = "systemctl show moi.service --property=LoadState,ActiveState,InactiveEnterTimestamp";
+
+/// A server init ran on before, whose service is installed: `moi init` again.
+fn installed(test: &str) -> Server {
+    let s = fresh(test);
+    s.host.create_dir_all(Path::new("/etc/moi"), 0o755).unwrap();
+    s.host.write(Path::new("/etc/moi/moi.toml"), b"[checks.resources]\n", 0o644).unwrap();
+    assert_eq!(s.moi(&["init"]).0, 0);
+    s
+}
+
+#[test]
+fn init_ends_with_the_daemon_running_unless_it_is_masked_or_told_not_to_start_it() {
+    // stopped since an earlier day: init starts it and says what that changes
+    let s = installed("init-daemon-stopped");
+    s.fixture.add_command(
+        SHOW_MOI,
+        0,
+        "LoadState=loaded\nActiveState=inactive\nInactiveEnterTimestamp=Tue 2026-12-08 23:37:01 UTC\n",
+    );
+    s.fixture.add_command("systemctl start moi.service", 0, "");
+    let (code, out) = s.moi(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
+    assert!(
+        flat(&out).contains(
+            "moi's daemon was stopped since 2026-12-08 23:37; it runs again: checks report to Uptime Kuma from now on."
+        ),
+        "{out}"
+    );
+    assert!(flat(&out).contains("moi's daemon (moi.service)"), "the change is shown: {out}");
+    // the overview it starts with says so, and what it means
+    assert!(
+        flat(&out).contains(
+            "moi's daemon is stopped since 2026-12-08 23:37: nothing reports to Uptime Kuma, and no backups run"
+        ),
+        "{out}"
+    );
+
+    // --no-start: stays stopped, and init says what stays undone
+    let s = installed("init-daemon-no-start");
+    s.fixture.add_command(SHOW_MOI, 0, "LoadState=loaded\nActiveState=failed\nInactiveEnterTimestamp=\n");
+    let (code, out) = s.moi(&["init", "--no-start"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
+    assert!(
+        flat(&out).contains("moi's daemon stays stopped, as --no-start said: nothing reports to Uptime Kuma, and no backups run. `sudo systemctl start moi` starts it"),
+        "{out}"
+    );
+
+    // masked: the owner's choice, never started
+    let s = installed("init-daemon-masked");
+    s.fixture.add_command(SHOW_MOI, 0, "LoadState=masked\nActiveState=inactive\n");
+    let (code, out) = s.moi(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
+    assert!(flat(&out).contains("moi's daemon is masked, so init leaves it stopped"), "{out}");
+
+    // running: nothing to say
+    let s = installed("init-daemon-runs");
+    s.fixture.add_command(SHOW_MOI, 0, "LoadState=loaded\nActiveState=active\n");
+    let (_, out) = s.moi(&["init"]);
+    assert!(!out.contains("moi's daemon"), "{out}");
+}
+
+#[test]
+fn a_cleanup_that_did_not_run_is_said_in_one_sentence_with_the_command_that_runs_it_later() {
+    // nobody at a terminal: nothing is offered for removal, and the run says so last
+    let s = installed("init-cleanup-said");
+    let (code, out) = s.moi(&["init", "cleanup"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        flat(&out).contains("The cleanup: nobody was at a terminal to ask, so nothing was offered for removal: `moi clean` at a terminal shows what is left over."),
+        "{out}"
+    );
+    // without the binary where a service can start it, the cleanup does not run, and that is why
+    let other = fresh("init-cleanup-no-binary");
+    other.host.remove_file(Path::new("/usr/local/bin/moi")).unwrap();
+    other.host.create_dir_all(Path::new("/etc/moi"), 0o755).unwrap();
+    other.host.write(Path::new("/etc/moi/moi.toml"), b"[checks.resources]\n", 0o644).unwrap();
+    let (code, out) = other.moi(&["init", "cleanup"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        flat(&out).contains("The cleanup: moi is not installed where a service can start it, so the cleanup did not run: `moi clean` once it is."),
+        "{out}"
+    );
 }
 
 #[test]
@@ -510,24 +620,27 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     let pointer = s.host.read_to_string(Path::new("/home/alex/.claude/CLAUDE.md")).unwrap();
     assert!(pointer.contains("moi:begin"));
 
-    // nobody answers (no terminal): the history and the archive are kept
+    // nobody answers (no terminal): nothing is asked, and the history and the archive are kept
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(
-        s.fixture.asked(),
-        [
-            "Also delete moi's history and archive in /var/lib/moi? Type the server's name (atlas), or Enter to keep them: "
-        ]
+    assert!(s.fixture.asked().is_empty(), "{:#?}", s.fixture.asked());
+    // what moi removed of its own is in the summary, each with what it was
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains(
+            "- the service moi.service (/etc/systemd/system/moi.service): enabled at boot and running → gone;"
+        ),
+        "{out}"
     );
     assert!(
-        out.starts_with("stopped and removed /etc/systemd/system/moi.service\nremoved /home/alex/SERVER_CONTEXT.md\n"),
+        flat.contains("- the copy of CONTEXT.md /home/alex/SERVER_CONTEXT.md: kept current by moi → gone;"),
         "{out}"
     );
     assert!(
         out.contains("kept: /etc/moi (your configuration and secrets)\nkept: /var/lib/moi (history and archive)\n"),
         "{out}"
     );
-    assert!(out.ends_with("Nothing moi did not make was touched.\n"), "{out}");
+    assert!(out.contains("Nothing moi did not make was touched.\n\nWhat changed in this run"), "{out}");
     assert_eq!(s.systemctl(), ["systemctl disable --now moi.service", "systemctl daemon-reload"]);
     assert!(!s.host.exists(Path::new(init::UNIT_PATH)) && !s.host.exists(Path::new("/home/alex/SERVER_CONTEXT.md")));
     assert!(
@@ -537,7 +650,7 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     assert!(s.host.exists(Path::new("/var/lib/moi/moi.db")) && s.host.exists(Path::new("/etc/moi/moi.toml")));
     assert!(s.fixture.docker_requests().iter().all(|r| r.starts_with("GET ")), "nothing was touched in Docker");
     // a second time there is nothing left to remove
-    assert!(s.moi(&["uninstall"]).1.starts_with("nothing of moi was installed\n"));
+    assert!(s.moi(&["uninstall"]).1.starts_with("moi was not installed here: nothing was removed.\n"));
 
     // they are deleted only for someone who names the server
     for answer in ["", "yes", "ATLAS"] {
@@ -550,7 +663,10 @@ fn uninstall_removes_what_moi_installed_and_keeps_what_is_the_owners() {
     s.fixture.answer("atlas");
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("deleted /var/lib/moi\n") && !out.contains("kept: /var/lib/moi"), "{out}");
+    assert!(
+        out.contains("deleted /var/lib/moi (moi's history and archive)\n") && !out.contains("kept: /var/lib/moi"),
+        "{out}"
+    );
     assert!(!s.host.exists(Path::new("/var/lib/moi")));
     assert!(s.host.exists(Path::new("/etc/moi/moi.toml")), "the configuration is the owner's either way");
     // and with nothing left there is nothing to ask
@@ -567,7 +683,11 @@ fn the_dry_run_writes_nothing_and_asks_nothing() {
     let (code, out) = s.moi_out(&["init", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
     assert!(after_overview(&out).starts_with("/etc/moi/moi.toml would be:\n\n# moi.toml"), "{out}");
-    assert!(out.contains("\nand /etc/moi/firewall/rules4.txt would be written\n"), "{out}");
+    assert!(
+        out.contains("\nwould change /etc/moi/firewall/rules4.txt: none → the firewall's rules as they are now"),
+        "{out}"
+    );
+    assert!(out.contains("\nwould change /etc/systemd/system/moi.service: none → enabled and running;"), "{out}");
     assert!(!s.host.exists(Path::new("/etc/moi")) && !s.host.exists(Path::new("/var/lib/moi/state")));
     assert!(s.systemctl().is_empty() && s.fixture.asked().is_empty(), "nothing asked, nothing started");
     let (text, files) = dry_run(&s);
@@ -733,7 +853,14 @@ fn says(status: &str, body: &str) -> cestmoi::host::HttpHandler {
 /// AdGuard Home's login page, as far as moi looks at it.
 const LOGIN: &str = "<!doctype html><html lang=\"en\"><head><title>Login</title></head><body></body></html>";
 const ADGUARD_NOT_FOUND: &str = "  # { name = \"adguard\", target = \"localhost\", path = \"80/login.html\" },        # AdGuard Home: its page was not found on port 80, 3000 or 8080; put its port in and uncomment\n";
-const PORT_QUESTION: &str = "On which port is AdGuard Home's web page? (Enter to skip): ";
+const PORT_QUESTION: &str = "The port of AdGuard Home's web page";
+/// What `init` says about the apps that did not answer, before their list.
+const UNANSWERED: &str = "These apps did not answer when moi asked them just now, so moi does not ask them whether they are well yet (their lines in [checks.services] of /etc/moi/moi.toml start with #; take it away once they answer):\n";
+
+/// A question as it reads, however it is wrapped.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 /// A container of the atlas fixture, as Docker shows it: its id and what `inspect` says.
 fn container(name: &str) -> (String, serde_json::Value) {
@@ -808,19 +935,19 @@ fn init_asks_for_adguards_port_checks_the_answer_and_asks_again_with_the_reason(
     // three tries, like every question that is checked: the fourth answer is never asked for
     let (code, out) = s.moi_out(&["init"]);
     assert_eq!(code, 0, "{out}");
-    let asked: Vec<String> = s.fixture.asked().into_iter().filter(|q| q.ends_with(PORT_QUESTION)).collect();
-    assert_eq!(
-        asked,
-        [
-            PORT_QUESTION.to_string(),
-            format!("That is not it: nine is not a port.\n{PORT_QUESTION}"),
-            format!("That is not it: port 9000 does not show AdGuard Home's page.\n{PORT_QUESTION}"),
-        ]
-    );
+    let asked: Vec<String> =
+        s.fixture.asked().into_iter().filter(|q| q.contains(PORT_QUESTION)).map(|q| flat(&q)).collect();
+    assert_eq!(asked.len(), 3, "{asked:#?}");
+    assert!(asked[0].contains("Now: AdGuard Home runs in the container localhost. Whoever sets it up chooses the port of its page, nothing on this server says which, and it was not on port 80, 3000 or 8080."), "{asked:#?}");
+    assert!(asked[1].contains("Now: that is not it: nine is not a port."), "{asked:#?}");
+    assert!(asked[2].contains("Now: that is not it: port 9000 does not show AdGuard Home's page."), "{asked:#?}");
+    assert!(asked.iter().all(|q| q.ends_with("Port:")), "{asked:#?}");
     let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(text.contains(ADGUARD_NOT_FOUND), "{text}");
     assert!(
-        out.contains("not checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\n"),
+        flat(&out).contains(&flat(&format!(
+            "{UNANSWERED}  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\n"
+        ))),
         "{out}"
     );
 
@@ -831,11 +958,13 @@ fn init_asks_for_adguards_port_checks_the_answer_and_asks_again_with_the_reason(
     s.fixture.answer("8085");
     let (code, out) = s.moi_out(&["init"]);
     assert_eq!(code, 0, "{out}");
-    let asked: Vec<String> = s.fixture.asked().into_iter().filter(|q| q.ends_with(PORT_QUESTION)).collect();
-    assert_eq!(asked, [PORT_QUESTION.to_string(), format!("That is not it: no answer on port 9999.\n{PORT_QUESTION}")]);
+    let asked: Vec<String> =
+        s.fixture.asked().into_iter().filter(|q| q.contains(PORT_QUESTION)).map(|q| flat(&q)).collect();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    assert!(asked[1].contains("Now: that is not it: no answer on port 9999."), "{asked:#?}");
     let adguard = s.config().checks.services.http.into_iter().find(|h| h.name == "adguard").unwrap();
     assert_eq!((adguard.target.as_str(), adguard.path.as_str()), ("localhost", "8085/login.html"));
-    assert!(!out.contains("not checked, because"), "{out}");
+    assert!(!flat(&out).contains(&flat(UNANSWERED)), "{out}");
 }
 
 #[test]
@@ -848,7 +977,9 @@ fn with_yes_a_dry_run_or_nobody_at_the_terminal_the_port_is_not_asked_for_and_th
     let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(text.contains(ADGUARD_NOT_FOUND), "{text}");
     assert!(
-        out.contains("moi.service installed and started (/usr/local/bin/moi daemon)\nnot checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\nleft open:\n"),
+        flat(&out).contains(&flat(&format!(
+            "{UNANSWERED}  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080"
+        ))),
         "{out}"
     );
     // a dry run, which says it in `--json` too
@@ -862,11 +993,11 @@ fn with_yes_a_dry_run_or_nobody_at_the_terminal_the_port_is_not_asked_for_and_th
         serde_json::json!(["adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080"])
     );
     assert!(s.fixture.asked().is_empty());
-    // nobody answers: asked once, then the comment
+    // nobody at the terminal: not asked, and the comment
     let s = fresh("init-adguard-nobody");
     let (code, out) = s.moi_out(&["init"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(s.fixture.asked().iter().filter(|q| q.ends_with(PORT_QUESTION)).count(), 1);
+    assert_eq!(s.fixture.asked().iter().filter(|q| q.contains(PORT_QUESTION)).count(), 0);
     assert!(s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap().contains(ADGUARD_NOT_FOUND));
 }
 
@@ -967,9 +1098,9 @@ fn a_probe_of_the_table_runs_only_if_the_app_answered_it_during_init() {
     assert_eq!(config.checks.services.exec.len(), 4);
     // init says which, and why
     assert!(
-        out.contains(
-            "not checked, because they did not answer (their probes are comments in [checks.services]):\n  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\n  qbittorrent (qBittorrent): no answer on port 8080\n  sabnzbd (SABnzbd): no answer on port 8080\n  jellyfin (Jellyfin): HTTP 503 on port 8096\n  sonarr (Sonarr): no answer on port 8989\nleft open:\n"
-        ),
+        flat(&out).contains(&flat(&format!(
+            "{UNANSWERED}  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080\n  qbittorrent (qBittorrent): no answer on port 8080\n  sabnzbd (SABnzbd): no answer on port 8080\n  jellyfin (Jellyfin): HTTP 503 on port 8096\n  sonarr (Sonarr): no answer on port 8989"
+        ))),
         "{out}"
     );
     // the rule for gluetun's network names its containers, not probes that do not run
@@ -993,9 +1124,9 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     s.fixture.answer("FAKE-kuma-pw");
     let (code, out) = s.moi_out(&["init"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(
-        s.fixture.asked_secret(),
-        ["Uptime Kuma password (not shown as you type): "],
+    let secret = s.fixture.asked_secret();
+    assert!(
+        secret.len() == 1 && secret[0].trim_end().ends_with("Uptime Kuma password: (not shown as you type)"),
         "{:#?}\n{out}",
         s.fixture.asked()
     );
@@ -1026,9 +1157,14 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     s.fixture.answer("no");
     s.fixture.answer("admin");
     s.fixture.answer("FAKE-wrong");
+    s.fixture.answer("");
     let (code, out) = s.moi_out(&["init"]);
     assert_eq!(code, 0, "{out}");
-    assert!(s.fixture.asked().iter().any(|q| q.starts_with("That one does not work: ")), "{:?}", s.fixture.asked());
+    assert!(
+        s.fixture.asked().iter().any(|q| flat(q).contains("Now: the last one does not work: ")),
+        "{:?}",
+        s.fixture.asked()
+    );
     assert!(s.config().monitors.kuma.username.is_none());
 }
 
@@ -1093,7 +1229,7 @@ fn a_firewall_that_already_runs_is_left_in_charge_and_no_rules_files_are_written
     // and it is a configuration this moi reads
     let (code, out) = s.moi_out(&["init", "--dry-run"]);
     assert_eq!(code, 0, "{out}");
-    assert!(!out.contains("rules4.txt would be written"), "{out}");
+    assert!(!out.contains("rules4.txt"), "{out}");
 }
 
 /// A group named on the command line is asked again, as if typed at the prompt; the commands moi
@@ -1106,5 +1242,157 @@ fn a_group_named_on_the_command_line_is_asked_and_an_unknown_one_is_refused() {
     assert_eq!(code, 0, "{out}");
     let (code, out) = s.moi(&["init", "dns"]);
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("`dns` is not a group of moi init: server, network, domain"), "{out}");
+    assert!(out.contains("`dns` is not a group of moi init, so nothing was asked. The groups:\n  server: "), "{out}");
+    assert!(out.contains("\n  domain: what names at home end in"), "{out}");
+}
+
+/// How `moi init` looks (spec § 3.6): each group a step with its header and its closing line, the
+/// short overview of a later run, at 40 and at 100 columns, without colour and with it (escapes
+/// written as markers, so that the golden can be read).
+#[test]
+fn init_looks_like_its_goldens_at_40_and_100_columns_with_and_without_colour() {
+    use cestmoi::talk::{self, Look};
+    for width in [40, 100] {
+        for color in [false, true] {
+            let _look = talk::look_as(Look { width, color });
+            let s = fresh(&format!("init-look-{width}-{color}"));
+            let (code, first) = s.moi(&["init", "--yes"]);
+            assert_eq!(code, 0, "{first}");
+            let (code, again) = s.moi(&["init", "--yes"]);
+            assert_eq!(code, 0, "{again}");
+            let text = talk::markers(&format!("$ moi init --yes\n{first}\n$ moi init --yes\n{again}"));
+            let name = format!("init-look/{width}-{}.txt", if color { "color" } else { "no-color" });
+            common::assert_golden(&expected(&name), &text);
+        }
+    }
+}
+
+/// atlas as it is set up (its own moi.toml, backups going to R2 behind the guard), with public names in
+/// example.com and moi's Cloudflare token stored, at a fake Cloudflare where the token lacks one
+/// permission the names need (Access: Organizations) and one the buckets need (R2 Storage).
+fn lacking_two(test: &str) -> Server {
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch(test)).unwrap(),
+    );
+    let s = Server { host: fixture.clone(), fixture };
+    let api = cloudflare::FakeCloudflare::new();
+    api.serve(&s.fixture);
+    api.state().lacks = vec!["access_org", "r2"];
+    let append = |path: &str, text: &str| {
+        let before = s.host.read_to_string(Path::new(path)).unwrap();
+        s.host.write(Path::new(path), format!("{before}{text}").as_bytes(), 0o600).unwrap();
+    };
+    append(
+        "/etc/moi/moi.toml",
+        "\n[cloudflare]\ndomain = \"example.com\"\napi_token = \"secret:cloudflare_api_token\"\n",
+    );
+    append("/etc/moi/secrets.toml", &format!("cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN));
+    for command in ["systemctl daemon-reload", "systemctl enable --now moi.service"] {
+        s.fixture.add_command(command, 0, "");
+    }
+    s
+}
+
+/// The questions for the token a run asked, each flattened.
+fn token_questions(s: &Server) -> Vec<String> {
+    s.fixture.asked_secret().iter().filter(|q| q.contains("Cloudflare API token")).map(|q| flat(q)).collect()
+}
+
+const ACCESS_ROW: &str = "- Account · Access: Organizations, Identity Providers, and Groups · Edit";
+const R2_ROW: &str = "- Account · Workers R2 Storage · Edit";
+
+/// Fix 4: the token is tested first, for what the run needs; a full run asks once, for both
+/// permissions; `init domain` only for the domain's, `init r2` only for R2's.
+#[test]
+fn the_token_is_asked_for_once_with_exactly_what_the_run_needs() {
+    let s = lacking_two("init-token-full");
+    s.fixture.answer("");
+    s.fixture.answer("skip");
+    let (code, out) = s.moi_out(&["init"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = token_questions(&s);
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    let q = &asked[0];
+    assert!(q.contains(&flat(ACCESS_ROW)) && q.contains(&flat(R2_ROW)), "{q}");
+    assert!(q.contains("(for domain)") && q.contains("(for r2)"), "{q}");
+    // the token to edit is named, Roll is warned about, Enter tests it again; a new one is the other way
+    assert!(q.contains("not Roll: Roll makes a new value"), "{q}");
+    assert!(q.contains("Enter: test the one moi has again; skip: leave it for now"), "{q}");
+    // a full run of init needs domain and r2, not devbox's Workers: the name says which
+    assert!(q.contains("&name=moi%20%28atlas%29%3A%20domain%2C%20r2 "), "{q}");
+    // the section lists every secret with its uses, and what was left out names what stays open
+    let flat_out = flat(&out);
+    assert!(flat_out.contains("1 of"), "{out}");
+    for title in ["The Cloudflare API token", "The R2 access keys", "The Uptime Kuma login", "The mail service's key"] {
+        assert!(out.contains(title), "{title}: {out}");
+    }
+    assert!(
+        flat_out.contains("Left out, and what stays open because of it: the Cloudflare API token: domain, r2."),
+        "{out}"
+    );
+
+    let s = lacking_two("init-token-domain");
+    s.fixture.answer("skip");
+    let (code, out) = s.moi_out(&["init", "domain"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = token_questions(&s);
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    let q = &asked[0];
+    assert!(q.contains(&flat(ACCESS_ROW)) && !q.contains(&flat(R2_ROW)), "{q}");
+    // what it lacks for something else is said, not asked for
+    assert!(q.contains("Workers R2 Storage → Edit (for r2), which this run does not need"), "{q}");
+    assert!(q.contains("&name=moi%20%28atlas%29%3A%20domain "), "{q}");
+
+    let s = lacking_two("init-token-r2");
+    s.fixture.answer("skip");
+    let (code, out) = s.moi_out(&["init", "r2"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = token_questions(&s);
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    let q = &asked[0];
+    assert!(q.contains(&flat(R2_ROW)) && !q.contains(&flat(ACCESS_ROW)), "{q}");
+    assert!(q.contains("moi (atlas): r2"), "{q}");
+}
+
+/// Fix 4: Enter tests the stored token again (after an edit at Cloudflare its value is the same),
+/// as often as the owner likes, until it is good enough or the owner leaves it.
+#[test]
+fn enter_tests_the_stored_token_again_until_the_owner_leaves_it() {
+    let s = lacking_two("init-token-again-2");
+    s.fixture.answer("");
+    s.fixture.answer("skip");
+    let (code, out) = s.moi_out(&["init", "r2"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = token_questions(&s);
+    assert_eq!(asked.len(), 2, "Enter tested it again, and it still lacked R2: {asked:#?}");
+    assert!(asked[1].contains("Tested again just now"), "{asked:#?}");
+}
+
+/// Fix 5: `moi init <group>` asks that group's questions and nothing else, and names what is still
+/// missing with the command that sets it up.
+#[test]
+fn init_with_a_group_asks_only_that_group_and_names_what_is_still_missing() {
+    let s = fresh("init-only-domain");
+    assert_eq!(s.moi(&["init", "--yes", "--backup-dir", "/mnt/storage/backups"]).0, 0);
+    // the ending, and no public domain
+    s.fixture.answer("");
+    s.fixture.answer("none");
+    let (code, out) = s.moi_out(&["init", "domain"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    let subjects: Vec<&str> = asked.iter().filter_map(|q| q.trim_start().lines().next()).collect();
+    assert_eq!(
+        subjects,
+        ["What the names of your apps at home end in", "A domain for names reached from outside your home"],
+        "{asked:#?}"
+    );
+    let flat_out = flat(&out);
+    let at = flat_out.find("still missing: ").unwrap_or_else(|| panic!("{out}"));
+    let line =
+        &flat_out[at..flat_out[at..].find(": moi init").map_or(flat_out.len(), |end| at + end + ": moi init".len())];
+    assert!(line.ends_with(": moi init"), "{line}");
+    for group in ["r2", "monitors"] {
+        assert!(line.contains(group), "{line}");
+    }
+    assert!(!line.contains("domain"), "{line}");
 }

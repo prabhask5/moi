@@ -487,6 +487,8 @@ fn network_without_container_interfaces() {
     assert_eq!(
         lines(&s.read("volatile/listening.txt")),
         [
+            "tcp *:53 users:((\"AdGuardHome\"))",
+            "tcp *:8085 users:((\"AdGuardHome\"))",
             "tcp 0.0.0.0:22 users:((\"sshd\"),(\"systemd\"))",
             "tcp 0.0.0.0:80 users:((\"docker-proxy\"))",
             "udp 0.0.0.0:53 users:((\"AdGuardHome\"))",

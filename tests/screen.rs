@@ -303,7 +303,16 @@ fn old_facts_never_look_current() {
     let say = |facts: &Facts, live: &Live| draw::screen(facts, live, &Zone::utc(), at(76));
     assert!(say(&facts, &live).contains("All is well. I've been up 3 days."));
     let stopped = say(&facts, &Live { running: false, ..live.clone() });
-    assert!(stopped.contains("I stopped looking at 20:24.") && stopped.contains("systemctl status moi"), "{stopped}");
+    assert!(
+        stopped.contains("I stopped looking at 20:24.")
+            && stopped
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .contains("moi's service is stopped: nothing reports to Uptime Kuma")
+            && stopped.contains("sudo systemctl start moi"),
+        "{stopped}"
+    );
     let stuck = say(&facts, &Live { now: NOW + 3600, ..live.clone() });
     assert!(stuck.contains("I haven't looked since 20:24.") && !stuck.contains("All is well"), "{stuck}");
     let starting = say(&Facts { unchecked: 2, ..facts.clone() }, &live);
@@ -536,15 +545,19 @@ fn the_login_is_changed_only_after_a_yes() {
         assert_eq!(s.moi(args).0, 0);
         assert!(!login::installed(s.host.as_ref()) && s.mode(HEADER) == 0o755, "{args:?}: nobody answered");
     }
-    // Enter for the question before it (no group to change; `--yes` took the shared network and said
+    // Enter for the questions before it (no group to change; no Cloudflare token in the passwords and
+    // keys step; no public domain, which nobody answered yet; `--yes` took the shared network and said
     // no to Beszel, which is not asked again), no to Homepage, which `--yes` left open, then no
+    s.fixture.answer("");
+    s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("n");
     s.fixture.answer("n");
     assert_eq!(s.moi(&["init"]).0, 0);
     assert!(!login::installed(s.host.as_ref()));
     let asked = s.fixture.asked();
-    let question = asked.last().unwrap();
+    // the question as it reads, without the line breaks of its wrapping
+    let question = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
     for named in ["00-header", "50-landscape-sysinfo", ZPROFILE, "moi uninstall"] {
         assert!(question.contains(named), "{named} is not in: {question}");
     }
@@ -556,14 +569,22 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let s = ubuntu("screen-login-yes");
     let zprofile = s.host.read_to_string(Path::new(ZPROFILE)).unwrap();
     s.put(login::MESSAGE, "moi: verify FAILED: 1 of 25 checks\n", 0o644);
-    // Enter: no group to change, the shared network as proposed; no to AdGuard Home's names; no to
-    // Homepage; Enter to no Beszel and to the screen at login
-    for answer in ["", "", "n", "n", "", ""] {
+    // Enter: no group to change, no Cloudflare token (the credentials step), the shared network as
+    // proposed, no public domain; no to AdGuard Home's names; no to Homepage; Enter to no Beszel and
+    // to the screen at login
+    for answer in ["", "", "", "", "n", "n", "", ""] {
         s.fixture.answer(answer);
     }
     let (code, out) = s.moi(&["init"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("moi greets you at the next login"), "{:#?}\n{out}", s.fixture.asked());
+    assert!(
+        out.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("- /etc/profile.d/moi.sh: the system's own text at login → moi's screen at every login"),
+        "{:#?}\n{out}",
+        s.fixture.asked()
+    );
     assert_eq!((s.mode(HEADER), s.mode(RESTART)), (0o644, 0o755), "a needed restart is still said");
     assert!(s.host.symlink_metadata(Path::new(SYSINFO)).is_err());
     assert_eq!(s.mode("/usr/share/landscape/landscape-sysinfo.wrapper"), 0o755, "the package's file is left alone");
@@ -580,7 +601,11 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
 
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("the system's own text is back"), "{out}");
+    let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("- moi's screen at login: shown when you log in, in place of the system's own text → the system's own text at login is back, as it was before moi;"),
+        "{out}"
+    );
     assert_eq!(s.mode(HEADER), 0o755);
     assert_eq!(
         s.host.read_link(Path::new(SYSINFO)).unwrap(),
@@ -611,4 +636,28 @@ fn the_login_script_greets_people_only_and_once() {
         .unwrap();
     assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.stderr.len()), ("done\n", 0));
     assert!(!dir.join("greeted").exists());
+}
+
+#[test]
+fn moi_s_screen_at_login_switches_ubuntus_login_news_off_and_uninstall_switches_it_on_again() {
+    let s = ubuntu("screen-login-news");
+    s.fixture.add_command("systemctl is-enabled motd-news.timer", 0, "enabled\n");
+    s.fixture.add_command("systemctl disable --now motd-news.timer", 0, "");
+    s.fixture.add_command("systemctl enable --now motd-news.timer", 0, "");
+    // the question says so before the yes
+    let asked = login::question(s.host.as_ref()).render("[Y/n]", 400).split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.contains("motd-news.timer, which fetches Ubuntu's news for that text, is switched off"), "{asked}");
+    s.host.changes().take();
+    login::install(s.host.as_ref(), "/usr/local/bin/moi").unwrap();
+    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl disable --now motd-news.timer"));
+    // the record is written before, and the change is kept with its undo
+    assert!(s.host.read_to_string(Path::new(login::SCRIPT)).unwrap().contains("# timer motd-news.timer enabled\n"));
+    let changes = s.host.changes().take();
+    let news = changes.iter().find(|c| c.what == "timer motd-news.timer").expect("the timer's change");
+    assert!(news.undo.as_deref().is_some_and(|u| u.contains("moi uninstall")), "{news:?}");
+    // uninstall puts it back
+    let (code, out) = s.moi(&["uninstall"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl enable --now motd-news.timer"), "{out}");
+    assert!(!login::installed(s.host.as_ref()));
 }

@@ -228,7 +228,7 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
         (code, out.as_str()),
         (
             0,
-            "moi has nothing at Cloudflare (`moi ssh up` makes this server's tunnel, `moi cloudflare r2` its buckets)\n"
+            "moi has nothing at Cloudflare yet: `moi ssh up` makes this server's tunnel for SSH, `moi route add` a public name for an app, `moi cloudflare r2` the buckets for backups and shared links\n"
         )
     );
     assert!(s.api.changes().is_empty());
@@ -252,10 +252,11 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
     let (code, out) = s.moi(&["cloudflare", "status"]);
     assert_eq!(code, 1, "{out}");
     for line in [
-        "  ✗ connector    moi-tunnel.service (cloudflared 2026.12.0): no edge connections\n",
+        "  ✗ connector    moi-tunnel.service (cloudflared 2026.12.0): it runs, but has no connection to Cloudflare: this server may not reach Cloudflare (outgoing port 7844), or the tunnel's secret is no longer the tunnel's\n",
         "  ✗ application  ssh.example.com (moi): wrong (session_duration)\n",
         "  ✗ record       CNAME ssh.example.com: gone\n",
-        "  · the API token will need Account → Workers R2 Storage → Edit (moi's buckets)\n",
+        "  · the API token will need Account → Workers R2 Storage → Edit (for moi's R2 buckets)\n",
+        "  To add a permission and keep the token's value: https://dash.cloudflare.com/profile/api-tokens → ⋯ next to the token → Edit → + Add more → Continue to summary → Update token\n",
         "  ✓ the API token may do what moi needs\n",
     ] {
         assert!(out.contains(line), "{line}: {out}");
@@ -267,7 +268,8 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
     assert_eq!((&doc["ok"], &doc["cloudflare"]["token_lacks"]), (&json!(false), &json!(["Zone → DNS → Edit"])));
     assert_eq!(s.api.changes().len(), made, "status only looks");
     // and `moi ssh status` points here
-    assert!(s.moi(&["ssh", "status"]).1.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"));
+    let (_, out) = s.moi(&["ssh", "status"]);
+    assert!(out.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"), "{out}");
 }
 
 #[test]
@@ -281,6 +283,7 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
     assert_eq!((report.pieces.len(), s.api.changes().len()), (7, made));
 
     // somebody deleted the record, changed the application, and took the rule out
+    s.host.changes().take();
     let before = s.api.everything();
     let record = s.api.records_of(HOSTNAME)[0]["id"].as_str().unwrap().to_string();
     s.api.state().records.retain(|r| r["id"] != record.as_str());
@@ -298,6 +301,21 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
             "record CNAME ssh.example.com was gone: made again",
         ]
     );
+    // each is a change of its own, kept for `moi log`, with what it was before
+    let changes = s.host.changes().take();
+    let what: Vec<&str> = changes.iter().map(|c| c.what.as_str()).collect();
+    assert_eq!(
+        what,
+        [
+            "Access policy \"Only me (moi)\"",
+            "Access application \"ssh.example.com (moi)\"",
+            "rule for ssh.example.com in the tunnel moi-myserver (where the tunnel sends a visitor of that name)",
+            "DNS record ssh.example.com",
+        ],
+        "{changes:#?}"
+    );
+    assert!(changes.iter().all(|c| c.place == cestmoi::talk::Place::Cloudflare && c.after.is_some()));
+    assert_eq!(changes[3].before, None, "the record was gone");
     let after = s.api.everything();
     assert_eq!((&after["apps"], &after["policies"]), (&before["apps"], &before["policies"]));
     assert_eq!(s.api.records_of(HOSTNAME)[0]["content"], before["records"][0]["content"]);
@@ -323,7 +341,7 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
     assert_eq!(
         report.problems,
         [
-            "connector moi-tunnel.service (cloudflared 2026.12.0): no edge connections",
+            "connector moi-tunnel.service (cloudflared 2026.12.0): it runs, but has no connection to Cloudflare: this server may not reach Cloudflare (outgoing port 7844), or the tunnel's secret is no longer the tunnel's",
             "record CNAME ssh.example.com: ssh.example.com has a record that is not moi's (A 203.0.113.7)",
         ]
     );

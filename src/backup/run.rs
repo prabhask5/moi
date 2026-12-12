@@ -21,6 +21,7 @@ use crate::redact::Masker;
 use crate::snapshot::View;
 use crate::state::StateDir;
 use crate::state::db::Db;
+use crate::talk::{self, Change, Place};
 
 const LOCK: &str = "/run/moi-backup.lock";
 const GB: u64 = 1 << 30;
@@ -121,6 +122,11 @@ fn run_time(name: &str, zone: &Zone) -> Option<i64> {
     let num = |range: std::ops::Range<usize>| name.get(range)?.parse::<i64>().ok();
     let (y, m, d, h, mi) = (num(0..4)?, num(5..7)?, num(8..10)?, num(11..13)?, num(13..15)?);
     Some(zone.to_utc(host::days_from_civil(y, m, d) * 86_400 + h * 3600 + mi * 60))
+}
+
+/// Whether the run directory `name` was made before `limit` (seconds): it goes at the next run.
+pub fn older_than(name: &str, zone: &Zone, limit: i64) -> bool {
+    run_time(name, zone).is_some_and(|at| at < limit)
 }
 
 /// Counts what passes through to a writer.
@@ -233,6 +239,7 @@ fn save_redis(host: &dyn Host, docker: &Docker) -> Vec<String> {
 pub fn run(
     host: &Arc<dyn Host>,
     config: &Arc<Config>,
+    files: &crate::config::Paths,
     state: &StateDir,
     db: &Db,
     masker: &Masker,
@@ -240,7 +247,7 @@ pub fn run(
 ) -> Result<Report, Error> {
     let backup = &config.backup;
     let (Some(local_dir), true) = (&backup.local_dir, backup.enabled) else {
-        return Err(Error::Usage("backups are not configured: on this server, sudo moi init backup asks where they go (`moi backup --dry-run` shows what would be covered)".to_string()));
+        return Err(Error::Usage("backups are not configured: on this server, moi init backup asks where they go (`moi backup --dry-run` shows what would be covered)".to_string()));
     };
     let started = host::unix_seconds(host.now());
     let zone = Zone::load(host.as_ref());
@@ -259,7 +266,9 @@ pub fn run(
     let Some(_lock) =
         host.lock(Path::new(LOCK)).map_err(|e| Error::host(format!("cannot take the backup lock {LOCK}"), e))?
     else {
-        return Err(Error::Usage("another backup is running".to_string()));
+        return Err(Error::Usage(
+            "another backup is running now, and only one runs at a time: nothing was changed. `moi status` shows it; run `moi backup` again once it has finished".to_string(),
+        ));
     };
     let mounted = |mount: &String| crate::snapshot::mounts(host.as_ref()).iter().any(|m| m.target == *mount);
     if let Some(mount) = backup.require_mount.as_ref().filter(|m| !mounted(m)) {
@@ -328,9 +337,30 @@ pub fn run(
     }
     // ---- retention: runs older than keep_local go, by the time in their name
     let limit = started - i64::try_from(backup.keep_local.as_secs()).unwrap_or(i64::MAX);
+    let kept_for = match backup.keep_local.as_secs() {
+        secs if secs > 0 && secs.is_multiple_of(86_400) => format!("{} days", secs / 86_400),
+        _ => backup.keep_local.to_string(),
+    };
     for name in host.read_dir(Path::new(local_dir)).unwrap_or_default() {
         if run_time(&name, &zone).is_some_and(|at| at < limit) {
-            let _ = crate::init::remove_tree(host.as_ref(), &Path::new(local_dir).join(&name));
+            let old = Path::new(local_dir).join(&name);
+            let size = tree_size(host.as_ref(), &old);
+            if crate::init::remove_tree(host.as_ref(), &old).is_ok() {
+                talk::changed(
+                    host.as_ref(),
+                    Change::new(
+                        Place::Server,
+                        format!("the backup {}", old.display()),
+                        format!("it is older than {kept_for}, how long backups are kept on this server"),
+                    )
+                    .before(format!("kept, {}", crate::audit::human(size)))
+                    .undo(if backup.offsite.enabled {
+                        "none here: the copies off this server keep older days".to_string()
+                    } else {
+                        "none: it cannot be brought back".to_string()
+                    }),
+                );
+            }
         }
     }
     report.bytes = tree_size(host.as_ref(), &out);
@@ -366,8 +396,10 @@ pub fn run(
             ]);
         }
         let upload = super::offsite::Upload { paths: super::offsite::existing(host.as_ref(), paths), excludes };
-        if super::offsite::run(host, config, state, db, &upload, &mut |line| log.line(&format!("offsite: {line}")))
-            .is_err()
+        if super::offsite::run(host, config, files, state, db, &upload, &mut |line| {
+            log.line(&format!("offsite: {line}"))
+        })
+        .is_err()
         {
             log.line("ERROR: off-site backup failed");
             fail = true;
@@ -391,6 +423,24 @@ fn finish(
     fail: bool,
 ) -> Result<Report, Error> {
     let dir = report.dir.clone().unwrap_or_default();
+    if !dir.is_empty() {
+        talk::changed(
+            host.as_ref(),
+            Change::new(
+                Place::Server,
+                format!("the backup {dir}"),
+                "a backup run keeps a copy of what makes this server itself: its configuration, databases and app state",
+            )
+            .after(format!(
+                "{} database dumps and {} files, {}{}",
+                report.dumps.len(),
+                report.files,
+                crate::audit::human(report.bytes),
+                if fail { ", with errors (said above)" } else { "" }
+            ))
+            .undo("none needed: it goes by itself once it is older than how long backups are kept here"),
+        );
+    }
     if fail {
         log.line(format!("Backup finished WITH ERRORS: {dir}").trim_end());
     } else {

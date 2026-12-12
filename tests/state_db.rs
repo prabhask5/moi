@@ -60,6 +60,7 @@ fn a_new_database_gets_the_current_schema() {
         tables(&db),
         [
             "backup_runs",
+            "changes",
             "check_results",
             "check_values",
             "context_shares",

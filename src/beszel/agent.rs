@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::host::{Cmd, Host};
 use crate::pinned::Pinned;
+use crate::talk::{Change, Place, changed};
 
 /// Beszel's release archive of the agent, as published on GitHub with its checksums.
 pub const PROGRAM: Pinned = Pinned {
@@ -29,6 +30,17 @@ pub const USER: &str = "moi-metrics";
 const USER_MARK: &str = "moi's metrics agent";
 /// The socket the hub reaches the server's agent at, in the shared folder.
 pub const SOCKET: &str = "moi-server.sock";
+/// The token the agent dials the hub with, root's alone; the unit hands it to the agent.
+pub const TOKEN: &str = "/etc/moi/beszel-agent-token";
+
+/// Where the agent keeps the fingerprint it dials the hub with: made once from the machine's id, in
+/// its own state directory (Beszel's `agent/fingerprint.go`).
+pub const FINGERPRINT: &str = "/var/lib/moi-metrics-agent/fingerprint";
+
+/// The fingerprint the agent on this machine dials with, once it made one.
+pub fn fingerprint(host: &dyn Host) -> Option<String> {
+    host.read_to_string(Path::new(FINGERPRINT)).ok().map(|text| text.trim().to_string()).filter(|f| !f.is_empty())
+}
 /// At most this many other file systems are named to the agent.
 const MOST_DRIVES: usize = 16;
 
@@ -84,10 +96,25 @@ pub fn is_key(key: &str) -> bool {
 /// - `DISK_USAGE_CACHE=15m`: the other file systems are asked how full they are at most that often.
 /// - `DOCKER_IMAGE_CHECK=false`, `PACKAGE_UPDATES_INTERVAL=0`: the agent asks no registry which images
 ///   moved on and runs no package manager; moi's screen says what waits.
-/// - No `HUB_URL` and no `TOKEN`: the agent dials nobody. It has no updater that runs by itself, and
-///   `ProtectSystem=strict` keeps `beszel-agent update` from replacing the pinned program.
-pub fn unit(program: &Path, socket: &Path, key: &str, groups: &[&str], drives: &[String]) -> String {
+/// - `HUB_URL` and the token (`dial`): the agent dials the hub, over a WebSocket to the hub's port,
+///   and the socket is only what the hub falls back to. *Why:* where SELinux is on, a container
+///   (`container_t`) may not connect to a socket a host service (`unconfined_service_t`) listens on,
+///   and nothing but a policy of moi's own could allow it; a host service may dial a container's
+///   port. The token is a credential of the unit's (`LoadCredential`), never in this file, which
+///   everyone may read. The agent has no updater that runs by itself, and `ProtectSystem=strict`
+///   keeps `beszel-agent update` from replacing the pinned program.
+pub fn unit(
+    program: &Path,
+    socket: &Path,
+    key: &str,
+    groups: &[&str],
+    drives: &[String],
+    dial: Option<&str>,
+) -> String {
     let dir = socket.parent().unwrap_or(Path::new("/")).display();
+    let dial = dial.map_or_else(String::new, |hub| {
+        format!("Environment=HUB_URL={hub}\nLoadCredential=token:{TOKEN}\nEnvironment=TOKEN_FILE=%d/token\n")
+    });
     let extra =
         if drives.is_empty() { String::new() } else { format!("Environment=EXTRA_FILESYSTEMS={}\n", drives.join(",")) };
     let groups = if groups.is_empty() { String::new() } else { format!("SupplementaryGroups={}\n", groups.join(" ")) };
@@ -103,6 +130,7 @@ pub fn unit(program: &Path, socket: &Path, key: &str, groups: &[&str], drives: &
          {groups}\
          Environment=LISTEN={socket}\n\
          Environment=\"KEY={key}\"\n\
+         {dial}\
          Environment=SMART_DEVICES=\n\
          Environment=DISK_USAGE_CACHE=15m\n\
          Environment=DOCKER_IMAGE_CHECK=false\n\
@@ -201,26 +229,193 @@ pub fn socket_dir(shared: &Path) -> PathBuf {
     shared.join("moi")
 }
 
+/// A folder on the way to the agent's sockets that its user cannot pass through: the agent cannot
+/// make its socket behind it, and the hub has no reading (seen on a real server: the folder the hub
+/// shares was `drwx------ root root`, and the agent said "permission denied" every 10 seconds for 21
+/// hours).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+    pub dir: PathBuf,
+    /// Its owner and group, by name where `/etc/passwd` and `/etc/group` have them.
+    pub owner: String,
+    pub group: String,
+    pub mode: u32,
+}
+
+impl Blocked {
+    /// What is wrong, in the shape of the CLI text: the folder, its owner and mode, and what it keeps.
+    pub fn sentence(&self) -> String {
+        format!(
+            "{} is {} {} {} ({:04o}): the agent (user {USER}) cannot reach its socket through it",
+            self.dir.display(),
+            ls_mode(self.mode),
+            self.owner,
+            self.group,
+            self.mode
+        )
+    }
+
+    /// The change that lets the agent through, and nothing more.
+    pub fn change(&self) -> String {
+        format!("add o+x to {} (others may pass through, not list or read it)", self.dir.display())
+    }
+}
+
+/// A directory's mode as `ls -ld` shows it: `drwx------`.
+fn ls_mode(mode: u32) -> String {
+    let mut out = String::from("d");
+    for shift in [6, 3, 0] {
+        let bits = (mode >> shift) & 0o7;
+        out.push(if bits & 4 == 0 { '-' } else { 'r' });
+        out.push(if bits & 2 == 0 { '-' } else { 'w' });
+        out.push(if bits & 1 == 0 { '-' } else { 'x' });
+    }
+    out
+}
+
+/// A name for an id from `/etc/passwd` or `/etc/group`, else the number.
+fn named(host: &dyn Host, file: &str, id: u32) -> String {
+    let text = host.read_to_string(Path::new(file)).unwrap_or_default();
+    text.lines()
+        .find_map(|line| {
+            let fields: Vec<&str> = line.split(':').collect();
+            (fields.get(2) == Some(&id.to_string().as_str())).then(|| fields[0].to_string())
+        })
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// Every folder from `/` down to the one the sockets are in (that one excluded: it is moi's own, and
+/// [`up`] gives it to the agent's user) that the agent's user cannot pass through, outermost first.
+/// The user's ids where it is there; before it is made, only what others may do counts.
+pub fn blocked(host: &dyn Host, shared: &Path) -> Vec<Blocked> {
+    let (uid, gid) = user(host).map_or((u32::MAX, u32::MAX), |(uid, gid, _)| (uid, gid));
+    let dir = socket_dir(shared);
+    let mut out = Vec::new();
+    let mut ancestors: Vec<&Path> = dir.ancestors().skip(1).collect();
+    ancestors.reverse();
+    for folder in ancestors {
+        let Ok(meta) = host.metadata(folder) else { continue };
+        let passes = if meta.uid == uid {
+            meta.mode & 0o100 != 0
+        } else if meta.gid == gid {
+            meta.mode & 0o010 != 0
+        } else {
+            meta.mode & 0o001 != 0
+        };
+        if !passes {
+            out.push(Blocked {
+                dir: folder.to_path_buf(),
+                owner: named(host, "/etc/passwd", meta.uid),
+                group: named(host, "/etc/group", meta.gid),
+                mode: meta.mode & 0o7777,
+            });
+        }
+    }
+    out
+}
+
+/// Let the agent through `blocked`: `o+x` added to each folder and nothing else, recorded as a change.
+/// Only after the owner said yes (`moi init beszel`, `moi doctor --fix`).
+///
+/// # Errors
+/// A folder whose mode could not be changed.
+pub fn let_through(host: &dyn Host, blocked: &[Blocked]) -> Result<(), String> {
+    for folder in blocked {
+        let mode = folder.mode | 0o001;
+        host.set_mode(&folder.dir, mode).map_err(|e| format!("cannot change {}: {e}", folder.dir.display()))?;
+        changed(
+            host,
+            Change::new(
+                Place::Server,
+                folder.dir.display().to_string(),
+                format!("Beszel's agent (user {USER}) could not reach its socket through it, and you said yes"),
+            )
+            .before(format!("{} ({:04o})", ls_mode(folder.mode), folder.mode))
+            .after(format!("{} ({mode:04o}): others may pass through, not list or read it", ls_mode(mode)))
+            .undo(format!("`chmod o-x {}`; the agent then cannot reach its socket again", folder.dir.display())),
+        );
+    }
+    Ok(())
+}
+
+/// What the agent said last that went wrong, from its journal, in words: `None` where it said nothing
+/// of the kind.
+pub fn last_error(host: &dyn Host) -> Option<String> {
+    let out = host
+        .run(
+            &Cmd::new("journalctl")
+                .args(["-u", SERVICE, "-n", "50", "-o", "cat", "--no-pager"])
+                .timeout(Duration::from_secs(20)),
+        )
+        .ok()
+        .filter(|out| out.status == 0)?;
+    let text = out.stdout_str();
+    let line =
+        text.lines().rev().find(|line| line.contains("WARN") || line.contains("ERROR") || line.contains("err="))?;
+    Some(said(line))
+}
+
+/// One line of the agent's log, in words. The agent 0.21.2 writes `WARN SSH server failed to start
+/// err="remove <socket>: permission denied"` when it cannot make its socket.
+fn said(line: &str) -> String {
+    let err = line.split_once("err=").map(|(_, err)| err.trim().trim_matches('"'));
+    if let Some(err) = err
+        && line.contains("SSH server failed to start")
+    {
+        let (path, why) = err.rsplit_once(": ").unwrap_or(("", err));
+        let path = path.split_once(' ').map_or(path, |(_, path)| path);
+        let folder = Path::new(path).parent().map(|p| p.display().to_string()).unwrap_or_default();
+        return format!("the agent cannot make its socket: {why} on {folder}");
+    }
+    let line = line.trim();
+    format!("the agent says: {}", line.strip_prefix("WARN ").or_else(|| line.strip_prefix("ERROR ")).unwrap_or(line))
+}
+
 /// The agent in place and running: the program, the user, the directory of the sockets, the unit
-/// with the hub's `key`. Returns what was done; nothing when all is as it should be.
+/// with the hub's `key`. What it changes is recorded (`crate::talk`) as it happens; the lines it returns
+/// are what is left to say (none today).
 ///
 /// # Errors
 /// What stands in the way, in words for the owner.
-pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>, String> {
+/// The agent, its user and its service, answering on the socket in `shared` and, with `dial` (the
+/// hub's address and the system's token), dialing the hub.
+pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &str)>) -> Result<Vec<String>, String> {
     let h = host.as_ref();
     if !is_key(key) {
         return Err("what the hub gave as its public key is not one: the agent was not changed".to_string());
     }
-    let mut done = Vec::new();
+    let done = Vec::new();
+    let undo = "`moi init beszel --no-beszel` removes the agent, its service and its user";
     if !PROGRAM.installed(h) {
         PROGRAM.install(host)?;
-        done.push(format!("Beszel's agent {} installed in {}", PROGRAM.version, PROGRAM.dir().display()));
+        changed(
+            h,
+            Change::new(
+                Place::Server,
+                format!("Beszel's agent in {}", PROGRAM.dir().display()),
+                "Beszel's hub reads this server's processor, memory, disks and containers through it",
+            )
+            .after(format!("release {}, downloaded from Beszel's releases on GitHub and checked", PROGRAM.version))
+            .undo(undo),
+        );
     }
     let (uid, gid, made) = ensure_user(h)?;
     if made {
-        done.push(format!("the user {USER} made: the agent runs as it"));
+        changed(
+            h,
+            Change::new(
+                Place::Server,
+                format!("the user {USER}"),
+                "Beszel's agent runs as a user of its own, not as root",
+            )
+            .after("a user without a login or a password, for the agent alone")
+            .undo(undo),
+        );
     }
     let dir = socket_dir(shared);
+    if let Some(first) = blocked(h, shared).first() {
+        return Err(format!("{}; `{}` asks to {}", first.sentence(), super::INIT, first.change()));
+    }
     if !h.exists(&dir) {
         h.create_dir_all(&dir, 0o755).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         // where Docker runs with SELinux, the hub must be allowed to the sockets in it
@@ -229,22 +424,93 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>,
     if h.metadata(&dir).is_ok_and(|m| m.uid != uid) {
         h.set_owner(&dir, uid, gid).map_err(|e| format!("cannot give {} to {USER}: {e}", dir.display()))?;
     }
-    let wanted = unit(&PROGRAM.path(), &dir.join(SOCKET), key, &groups(h), &drives(h));
+    // moi's own folder: its user makes and removes the sockets in it
+    if h.metadata(&dir).is_ok_and(|m| m.mode & 0o300 != 0o300) {
+        h.set_mode(&dir, 0o755).map_err(|e| format!("cannot let {USER} write in {}: {e}", dir.display()))?;
+    }
+    let mut new_token = false;
+    if let Some((_, token)) = dial
+        && h.read_to_string(Path::new(TOKEN)).ok().as_deref() != Some(token)
+    {
+        new_token = true;
+        let was = h.exists(Path::new(TOKEN));
+        h.write(Path::new(TOKEN), token.as_bytes(), 0o600).map_err(|e| format!("cannot write {TOKEN}: {e}"))?;
+        let mut change = Change::new(
+            Place::Server,
+            format!("the agent's token for the hub ({TOKEN})"),
+            "the agent dials the hub with it, as the hub's own page has an agent do",
+        )
+        .after("the system's token in the hub (root only; not shown)")
+        .undo(undo);
+        if was {
+            change = change.before("another token");
+        }
+        changed(h, change);
+    }
+    let wanted = unit(&PROGRAM.path(), &dir.join(SOCKET), key, &groups(h), &drives(h), dial.map(|(hub, _)| hub));
     let before = h.read_to_string(Path::new(UNIT)).ok();
     if before.as_deref() != Some(wanted.as_str()) {
         h.write(Path::new(UNIT), wanted.as_bytes(), 0o644).map_err(|e| format!("cannot write {UNIT}: {e}"))?;
         systemctl(h, &["daemon-reload"])?;
         systemctl(h, &["enable", SERVICE])?;
         systemctl(h, &["restart", SERVICE])?;
-        done.push(format!("{SERVICE} {}", if before.is_some() { "changed and restarted" } else { "started" }));
+        let mut change = Change::new(
+            Place::Server,
+            format!("the service {SERVICE} ({UNIT})"),
+            if before.is_some() {
+                "the hub's key, or the drives and groups the agent reads, are not what the service had"
+            } else {
+                "Beszel is on, and its hub asks this server's agent every minute"
+            },
+        )
+        .after(match dial {
+            Some((hub, _)) => format!(
+                "enabled at boot and running: Beszel's agent, dialing the hub at {hub} and answering it at {}",
+                dir.join(SOCKET).display()
+            ),
+            None => format!(
+                "enabled at boot and running: Beszel's agent, answering the hub at {} and nowhere else",
+                dir.join(SOCKET).display()
+            ),
+        })
+        .undo(undo);
+        if before.is_some() {
+            change = change.before("running with other settings");
+        }
+        changed(h, change);
+    } else if new_token && running(h) {
+        // the unit reads the token only when it starts
+        systemctl(h, &["restart", SERVICE])?;
+        changed(
+            h,
+            Change::new(Place::Server, format!("the service {SERVICE}"), "it dials the hub with the new token")
+                .before("running with the old token")
+                .after("running")
+                .undo(undo),
+        );
     } else if !running(h) {
         systemctl(h, &["enable", SERVICE])?;
         systemctl(h, &["restart", SERVICE])?;
-        done.push(format!("{SERVICE} started"));
+        changed(
+            h,
+            Change::new(Place::Server, format!("the service {SERVICE}"), "it should run, and did not")
+                .before("stopped")
+                .after("running")
+                .undo(undo),
+        );
     }
     for old in PROGRAM.others(h) {
         PROGRAM.remove(h, &old);
-        done.push(format!("{} removed", old.display()));
+        changed(
+            h,
+            Change::new(
+                Place::Server,
+                old.display().to_string(),
+                format!("the agent runs release {} now", PROGRAM.version),
+            )
+            .before("an older release of Beszel's agent")
+            .undo("none needed: nothing uses it"),
+        );
     }
     Ok(done)
 }
@@ -263,6 +529,9 @@ pub fn down(host: &dyn Host, shared: Option<&Path>) -> Result<(), String> {
         systemctl(host, &["disable", "--now", SERVICE])?;
         host.remove_file(Path::new(UNIT)).map_err(|e| format!("cannot remove {UNIT}: {e}"))?;
         systemctl(host, &["daemon-reload"])?;
+    }
+    if host.exists(Path::new(TOKEN)) {
+        host.remove_file(Path::new(TOKEN)).map_err(|e| format!("cannot remove {TOKEN}: {e}"))?;
     }
     for dir in PROGRAM.others(host).into_iter().chain([PROGRAM.dir()]) {
         PROGRAM.remove(host, &dir);

@@ -7,6 +7,7 @@
 
 pub mod adguard;
 pub mod beszel;
+pub mod credentials;
 pub mod edit;
 pub mod groups;
 pub mod homepage;
@@ -245,12 +246,7 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                     (Some(app), Some(target)) => {
                         // the port: the app's variable, its own configuration file, the table
                         let moved = Some(app.port_in(env)).filter(|port| *port != app.port);
-                        let written = app.port_file.and_then(|file| {
-                            let dir = container["Mounts"].as_array()?.iter().find_map(|m| {
-                                (m["Destination"].as_str() == Some(file.dir)).then(|| m["Source"].as_str())?
-                            })?;
-                            app.port_from(&h.read_to_string(&Path::new(dir).join(file.file)).ok()?)
-                        });
+                        let written = app.port_written(h, &container);
                         let port = moved.or(written).unwrap_or(app.port);
                         let known = Known {
                             app: app.name,
@@ -263,6 +259,8 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                         found.http_examples.push(known.line(&name, port));
                         found.known.insert(name.clone(), known);
                     }
+                    // a database, a pooler or a cache: its ports are for programs, never a page
+                    (None, _) if crate::apps::store(image, env).is_some() => {}
                     (None, Some(target)) => {
                         if let Some(port) = ports.first() {
                             found
@@ -383,30 +381,36 @@ pub fn additions(found: &Found, existing: &crate::config::Config) -> Vec<(String
     let mut out = Vec::new();
     let checks = &existing.checks;
     if !checks.resources.common.enabled {
-        out.push(("[checks.resources] is not enabled".to_string(), Change::Section("checks.resources")));
+        out.push((
+            "the check of processor, memory and temperature is off ([checks.resources])".to_string(),
+            Change::Section("checks.resources"),
+        ));
     }
     if !checks.storage.common.enabled {
-        out.push(("[checks.storage] is not enabled".to_string(), Change::Section("checks.storage")));
+        out.push((
+            "the check of disks and how full they are is off ([checks.storage])".to_string(),
+            Change::Section("checks.storage"),
+        ));
     } else {
         if let crate::config::AutoOr::List(disks) = &checks.storage.disks {
             for (device, kind) in found.disks.iter().filter(|(device, _)| !disks.iter().any(|d| d.device == *device)) {
                 let item = format!("{{ device = {device:?}, type = {kind:?} }}");
                 out.push((
-                    format!("checks.storage.disks: {item} is not checked"),
+                    format!("the disk {device} is not checked for health (SMART)"),
                     Change::Append("checks.storage", "disks", item),
                 ));
             }
         }
         for mount in found.mounts.iter().filter(|m| !checks.storage.mounts.contains(m)) {
             out.push((
-                format!("checks.storage.mounts: {mount:?} is not checked"),
+                format!("the mount {mount} is not watched for space"),
                 Change::Append("checks.storage", "mounts", format!("{mount:?}")),
             ));
         }
     }
     if found.docker && !checks.services.common.enabled {
         out.push((
-            "[checks.services] is not enabled (containers are running here)".to_string(),
+            "containers run here, and the check that they keep running is off ([checks.services])".to_string(),
             Change::Section("checks.services"),
         ));
     }
@@ -548,16 +552,117 @@ pub fn binary(host: &dyn Host) -> Result<&'static str, Error> {
     })
 }
 
-/// Write the unit and start the service.
+/// Whether moi's daemon runs, as systemd says (`systemctl show moi.service`): the one source for
+/// init's end, `moi status`, the overview and `moi doctor` (docs/sources.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Daemon {
+    Runs,
+    /// Installed and not running; since when, as the local time systemd gives.
+    Stopped(Option<String>),
+    /// The owner masked it: nothing starts it.
+    Masked,
+    /// No unit, or systemd could not be asked.
+    Unknown,
+}
+
+pub fn daemon(host: &dyn Host) -> Daemon {
+    let asked = host.run(
+        &Cmd::new("systemctl")
+            .args(["show", "moi.service", "--property=LoadState,ActiveState,InactiveEnterTimestamp"])
+            .timeout(std::time::Duration::from_secs(10)),
+    );
+    let Some(done) = asked.ok().filter(|done| done.status == 0) else { return Daemon::Unknown };
+    let text = done.stdout_str().to_string();
+    let prop = |key: &str| {
+        text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix('=')).map(str::trim).unwrap_or_default()
+    };
+    match (prop("LoadState"), prop("ActiveState")) {
+        ("masked", _) => Daemon::Masked,
+        ("loaded", "active" | "activating" | "reloading") => Daemon::Runs,
+        ("loaded", _) => {
+            // `Thu 2026-12-10 23:37:01 UTC`: the time of day, with the day when it is not today's
+            let stamp: Vec<&str> = prop("InactiveEnterTimestamp").split_whitespace().collect();
+            let since = match stamp.as_slice() {
+                [_, day, time, ..] => {
+                    let clock: String = time.chars().take(5).collect();
+                    let today = crate::daemon::zone::Zone::load(host);
+                    let now = crate::host::unix_seconds(host.now());
+                    let (y, m, d) = crate::host::civil_from_days(today.to_local(now).div_euclid(86_400));
+                    Some(if *day == format!("{y:04}-{m:02}-{d:02}") { clock } else { format!("{day} {clock}") })
+                }
+                _ => None,
+            };
+            Daemon::Stopped(since)
+        }
+        _ => Daemon::Unknown,
+    }
+}
+
+/// What a stopped daemon means, in the owner's words.
+pub const STOPPED_MEANS: &str = "nothing reports to Uptime Kuma, and no backups run";
+
+/// The end of `moi init`: the daemon runs, or init says why not and what stays undone.
+pub fn start_daemon(s: &mut groups::Session<'_>, no_start: bool) {
+    let host = s.host.as_ref();
+    match daemon(host) {
+        Daemon::Runs | Daemon::Unknown => {}
+        Daemon::Masked => s.leave_open(format!(
+            "moi's daemon is masked, so init leaves it stopped: {STOPPED_MEANS}. `sudo systemctl unmask moi && sudo systemctl start moi` starts it"
+        )),
+        Daemon::Stopped(_) if no_start => s.leave_open(format!(
+            "moi's daemon stays stopped, as --no-start said: {STOPPED_MEANS}. `sudo systemctl start moi` starts it"
+        )),
+        Daemon::Stopped(since) => {
+            let since = since.map(|at| format!(" since {at}")).unwrap_or_default();
+            match systemctl(host, &["start", "moi.service"]) {
+                Ok(()) => {
+                    crate::talk::changed(
+                        host,
+                        crate::talk::Change::new(
+                            crate::talk::Place::Server,
+                            "moi's daemon (moi.service)",
+                            "`moi init` ends with the daemon running: without it the checks, the monitors and the backups stop",
+                        )
+                        .before(format!("stopped{since}"))
+                        .after("running")
+                        .undo("`sudo systemctl stop moi` (or `moi init --no-start` next time)"),
+                    );
+                    s.tell(&format!(
+                        "moi's daemon was stopped{since}; it runs again: checks report to Uptime Kuma from now on."
+                    ));
+                }
+                Err(why) => s.leave_open(format!(
+                    "moi's daemon is stopped{since} and could not be started ({why}): {STOPPED_MEANS}. `journalctl -u moi.service` says why"
+                )),
+            }
+        }
+    }
+}
+
+/// Write the unit and start the service, and record it.
 pub fn install_service(host: &dyn Host) -> Result<String, Error> {
     let binary = binary(host)?;
     // a package brought the unit with it: it is the package's file, only switched on here
-    if !(host.exists(Path::new(PACKAGED_UNIT)) && binary == "/usr/bin/moi") {
+    let packaged = host.exists(Path::new(PACKAGED_UNIT)) && binary == "/usr/bin/moi";
+    let unit = if packaged { PACKAGED_UNIT } else { UNIT_PATH };
+    let before = host.exists(Path::new(unit)).then_some("there, not running");
+    if !packaged {
         host.write(Path::new(UNIT_PATH), unit_text(binary).as_bytes(), 0o644)
             .map_err(|e| Error::host(format!("cannot write {UNIT_PATH}"), e))?;
     }
     systemctl(host, &["daemon-reload"])?;
     systemctl(host, &["enable", "--now", "moi.service"])?;
+    let mut change = crate::talk::Change::new(
+        crate::talk::Place::Server,
+        format!("the service moi.service ({unit})"),
+        "moi runs as a service: it checks the server every few minutes, takes the backups and keeps the monitors",
+    )
+    .after(format!("enabled at boot and running: {binary} daemon"))
+    .undo("`moi uninstall` stops and removes it");
+    if let Some(before) = before {
+        change = change.before(before);
+    }
+    crate::talk::changed(host, change);
     Ok(binary.to_string())
 }
 
@@ -611,52 +716,66 @@ pub fn remove_tree(host: &dyn Host, dir: &Path) -> std::io::Result<()> {
     host.remove_dir(dir)
 }
 
-/// Ask for the Kuma login at the terminal and try it. `None` when nobody answers or it does not work:
-/// `moi monitors sync` asks again.
-pub fn ask_kuma_login(host: &Arc<dyn Host>, url: &str) -> Option<(String, String)> {
-    let wait = std::time::Duration::from_secs(300);
-    let mut refused: Option<String> = None;
-    for _ in 0..crate::secret::TRIES {
-        let said = refused.as_ref().map(|why| format!("That one does not work: {why}.\n")).unwrap_or_default();
-        let username = host
-            .ask(
-                &format!(
-                    "{said}The login you sign in to Uptime Kuma's web page with (a user without two-factor sign-in: moi signs in unattended).\nUptime Kuma username (Enter to skip): "
-                ),
-                wait,
-            )
-            .ok()
-            .flatten()
-            .filter(|u| !u.trim().is_empty());
-        let Some(username) = username else { break };
-        let Some(password) = crate::secret::ask(host.as_ref(), "Uptime Kuma password (not shown as you type): ") else {
-            break;
-        };
-        let tried =
-            crate::monitors::kuma::Kuma::connect(host, url).and_then(|mut kuma| kuma.login(username.trim(), &password));
-        match tried {
-            Ok(()) => return Some((username.trim().to_string(), password)),
-            Err(e) => refused = Some(e),
-        }
-    }
-    None
+/// What taking moi's own things off the server did.
+#[derive(Debug, Default)]
+pub struct Uninstalled {
+    /// What was removed (also a change recorded for each, which the summary shows).
+    pub removed: Vec<String>,
+    /// What went wrong and the owner must hear, with what to do.
+    pub said: Vec<String>,
 }
 
-pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<String> {
-    let mut done = Vec::new();
+/// Take moi's own things off the server: the service, the screen at login, the screen's facts, the
+/// context copies and moi's block in Claude Code's instructions. Each removal is recorded as a change.
+pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uninstalled {
+    use crate::talk::{Change, Place, changed};
+    let why = "you asked for moi to be uninstalled";
+    let mut done = Uninstalled::default();
+    let removed = |done: &mut Uninstalled, what: String, before: &str, line: String| {
+        changed(
+            host,
+            Change::new(Place::Server, what, why).before(before).undo("install moi again and run `moi init`"),
+        );
+        done.removed.push(line);
+    };
     if host.exists(Path::new(UNIT_PATH)) {
         // a service that is not running or not enabled is fine
         let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", "moi.service"]));
         if host.remove_file(Path::new(UNIT_PATH)).is_ok() {
-            done.push(format!("stopped and removed {UNIT_PATH}"));
+            removed(
+                &mut done,
+                format!("the service moi.service ({UNIT_PATH})"),
+                "enabled at boot and running",
+                format!("stopped and removed {UNIT_PATH}"),
+            );
         }
         let _ = host.run(&Cmd::new("systemctl").args(["daemon-reload"]));
     } else if host.exists(Path::new(PACKAGED_UNIT)) {
         // the unit is the package's: switched off, removed with the package
         let _ = host.run(&Cmd::new("systemctl").args(["disable", "--now", "moi.service"]));
-        done.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
+        changed(
+            host,
+            Change::new(Place::Server, "the service moi.service", why)
+                .before("enabled at boot and running")
+                .after(format!("stopped and disabled; {PACKAGED_UNIT} belongs to the package: your package manager removes it with moi"))
+                .undo("`sudo systemctl enable --now moi.service`"),
+        );
+        done.removed.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
     }
-    done.extend(crate::screen::login::remove(host));
+    match crate::screen::login::remove(host) {
+        Ok(Some(line)) => {
+            changed(
+                host,
+                Change::new(Place::Server, "moi's screen at login", why)
+                    .before("shown when you log in, in place of the system's own text")
+                    .after("the system's own text at login is back, as it was before moi")
+                    .undo("install moi again and run `moi init`"),
+            );
+            done.removed.push(line);
+        }
+        Ok(None) => {}
+        Err(problem) => done.said.push(problem),
+    }
     let _ = host.remove_file(Path::new(crate::screen::FACTS));
     let _ = host.remove_dir(Path::new("/run/moi"));
     let mut owners: BTreeSet<u32> = BTreeSet::from([0]);
@@ -665,12 +784,22 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec
             owners.insert(owner.uid);
         }
         if host.remove_file(Path::new(&copy)).is_ok() {
-            done.push(format!("removed {copy}"));
+            removed(
+                &mut done,
+                format!("the copy of CONTEXT.md {copy}"),
+                "kept current by moi",
+                format!("removed {copy}"),
+            );
         }
     }
     for uid in owners {
         if crate::context::remove_pointer(host, uid).unwrap_or(false) {
-            done.push(format!("removed moi's block from the Claude Code instructions of uid {uid}"));
+            removed(
+                &mut done,
+                format!("moi's block in the Claude Code instructions of uid {uid}"),
+                "points Claude Code at this server's CONTEXT.md",
+                format!("removed moi's block from the Claude Code instructions of uid {uid}"),
+            );
         }
     }
     done

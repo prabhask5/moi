@@ -99,3 +99,16 @@ pub fn observe(
 pub fn forget(db: &Db, owner: &str) {
     let _ = db.conn().execute("DELETE FROM monitor_absences WHERE owner = ?1", [owner]);
 }
+
+/// A target that is gone for good (moi removed it, or the owner said so): written down as gone for
+/// seven days, so the next look deletes its monitor whatever happens in between.
+pub fn for_good(db: &Db, owner: &str, now: i64, boot: &str) -> Result<(), Error> {
+    db.conn()
+        .execute(
+            "INSERT INTO monitor_absences (owner, seen, total, boot, boot_total) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(owner) DO UPDATE SET seen = excluded.seen, total = excluded.total, boot = excluded.boot, boot_total = excluded.boot_total",
+            (owner, now, DELETE_AFTER, boot, PAUSE_AFTER),
+        )
+        .map(|_| ())
+        .map_err(err)
+}

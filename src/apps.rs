@@ -4,7 +4,8 @@
 //! owner wrote in `moi.toml` wins over the table.
 //!
 //! Spec: ARCHITECTURE.md § Config (The apps moi knows), which also says how to add one. Used by
-//! `moi init` for the probes of `[checks.services]`.
+//! `moi init` for the probes of `[checks.services]`. The same table knows the stores of data
+//! ([`STORES`]: databases, poolers, caches), which never count as having a web page.
 
 use serde_json::Value;
 
@@ -59,6 +60,8 @@ pub struct Front {
     pub port: u16,
     /// Answered with success through the gateway without a key.
     pub health: &'static str,
+    /// Paths behind the gateway that want the project's key: a 401 there is why, never a health.
+    pub keyed: &'static [&'static str],
 }
 
 /// A key of a YAML file of the app's, in a directory the container mounts, that holds the port of its
@@ -402,7 +405,14 @@ pub static APPS: &[App] = &[
         // the page publishes no port; the gateway (Kong, in newer releases Envoy) is what a proxy is
         // pointed at, and answers `/` with the dashboard's sign-in. The
         // storage service's status is the one address behind it that wants no key
-        front: Some(Front { images: &["kong", "envoyproxy/envoy"], port: 8000, health: "/storage/v1/status" }),
+        // (Kong's `kong.yml` and Envoy's `lds.template.yaml` in Supabase's docker/ both leave
+        // `/storage/v1/` without the key, read 2026-12-11)
+        front: Some(Front {
+            images: &["kong", "envoyproxy/envoy"],
+            port: 8000,
+            health: "/storage/v1/status",
+            keyed: &["/auth/v1/", "/rest/v1/", "/graphql/v1/", "/realtime/v1/", "/analytics/v1/", "/pg/"],
+        }),
         ..APP
     },
     App {
@@ -425,6 +435,111 @@ pub static APPS: &[App] = &[
         ..APP
     },
 ];
+
+/// What a known image is, as far as a web page goes: an app with one ([`App`]), or a store of data
+/// that other containers talk to and that has no page for people ([`Store`]): a database, a pooler in
+/// front of one, a cache. A store never counts as having a web page, whatever its ports answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    App(&'static App),
+    Store(&'static Store),
+}
+
+/// A store of data: a database, a pooler in front of one, a cache. Data only, like [`App`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Store {
+    /// The last part of the images it is recognised by (`postgres` for `postgres`, `supabase/postgres`
+    /// and `bitnami/postgres`; `supavisor` for `supabase/supavisor`): the same software under another
+    /// publisher is the same store.
+    pub images: &'static [&'static str],
+    /// Its name for people.
+    pub name: &'static str,
+    /// What it is, in a few words, for the owner who does not know the name.
+    pub what: &'static str,
+}
+
+/// The stores, by name. Some answer HTTP on a port of their own (Supavisor's and PgBouncer's admin
+/// ports, ClickHouse's, CouchDB's): that is for programs, and none of them gets a name at home or a
+/// place on the shared network.
+pub static STORES: &[Store] = &[
+    Store { images: &["clickhouse-server", "clickhouse"], name: "ClickHouse", what: "a database" },
+    Store { images: &["dragonfly"], name: "Dragonfly", what: "a cache, like Redis" },
+    Store { images: &["etcd"], name: "etcd", what: "a store of settings for other programs" },
+    Store { images: &["influxdb"], name: "InfluxDB", what: "a database of measurements" },
+    Store { images: &["keydb"], name: "KeyDB", what: "a cache, like Redis" },
+    Store { images: &["mariadb"], name: "MariaDB", what: "a database" },
+    Store { images: &["memcached"], name: "Memcached", what: "a cache" },
+    Store { images: &["mongo", "mongodb", "mongodb-community-server"], name: "MongoDB", what: "a database" },
+    Store { images: &["mysql", "percona-server"], name: "MySQL", what: "a database" },
+    Store { images: &["pgbouncer"], name: "PgBouncer", what: "a pooler in front of a PostgreSQL database" },
+    Store { images: &["pgpool", "pgpool2"], name: "Pgpool-II", what: "a pooler in front of a PostgreSQL database" },
+    Store {
+        images: &["postgres", "postgresql", "pgvector", "postgis", "timescaledb", "timescaledb-ha"],
+        name: "PostgreSQL",
+        what: "a database",
+    },
+    Store { images: &["redis", "redis-stack-server"], name: "Redis", what: "a cache" },
+    Store { images: &["supavisor"], name: "Supavisor", what: "Supabase's pooler in front of its database" },
+    Store { images: &["valkey"], name: "Valkey", what: "a cache, like Redis" },
+];
+
+/// The store an image is, if it is one: by the last part of its name, or, for an image of its own
+/// that carries a database, by the database's variables (`PGDATA`, `MYSQL_ROOT_PASSWORD`, as the
+/// backup recognises them).
+pub fn store(image: &str, env: &Value) -> Option<&'static Store> {
+    let base = repository(image).rsplit('/').next().unwrap_or_default().to_lowercase();
+    STORES.iter().find(|s| s.images.contains(&base.as_str())).or_else(|| {
+        let engine = crate::backup::database_engine(image, env)?;
+        let name = if engine == "postgres" { "PostgreSQL" } else { "MySQL" };
+        STORES.iter().find(|s| s.name == name)
+    })
+}
+
+/// What an image is, where moi knows: an app with a page, or a store that has none.
+pub fn kind(image: &str, env: &Value) -> Option<Kind> {
+    lookup(image).map(Kind::App).or_else(|| store(image, env).map(Kind::Store))
+}
+
+/// What a container is, in a few words for the owner: the app's name, the store's name and what it
+/// is, else its image as Docker names it.
+pub fn described(image: &str, env: &Value) -> String {
+    match kind(image, env) {
+        Some(Kind::App(app)) => app.name.to_string(),
+        Some(Kind::Store(store)) => format!("{}, {}", store.name, store.what),
+        None => format!("image {}", repository(image)),
+    }
+}
+
+/// The parts of an app that runs as several containers, by image, as the app itself names them: a
+/// monitor of such a container is called after the part ("Supabase Database"), not after the
+/// container. `(images, app, part, only in the app's own containers)`: an image that other apps use
+/// too (PostgREST, Envoy) tells the part only in a container whose name or compose project starts with
+/// the app's name.
+pub static PARTS: &[(&[&str], &str, &str, bool)] = &[
+    (&["supabase/postgres"], "Supabase", "Database", false),
+    (&["supabase/gotrue"], "Supabase", "Auth", false),
+    (&["supabase/storage-api"], "Supabase", "Storage", false),
+    (&["supabase/realtime"], "Supabase", "Realtime", false),
+    (&["supabase/studio"], "Supabase", "Studio", false),
+    (&["supabase/supavisor"], "Supabase", "Pooler", false),
+    (&["supabase/postgres-meta"], "Supabase", "Meta", false),
+    (&["supabase/edge-runtime"], "Supabase", "Edge Functions", false),
+    (&["supabase/logflare"], "Supabase", "Analytics", false),
+    (&["postgrest/postgrest"], "Supabase", "REST", true),
+    (&["kong", "envoyproxy/envoy"], "Supabase", "API Gateway", true),
+    (&["darthsim/imgproxy"], "Supabase", "Image Proxy", true),
+    (&["timberio/vector"], "Supabase", "Vector", true),
+];
+
+/// The name of the part a container is (`Supabase Database`), where its image tells: `container`
+/// and `project` (its compose project, empty for none) decide for an image other apps use too.
+pub fn part(image: &str, container: &str, project: &str) -> Option<String> {
+    let image = repository(image);
+    PARTS.iter().find_map(|(images, app, part, own)| {
+        let app_s = |name: &str| name.to_lowercase().starts_with(&app.to_lowercase());
+        (images.contains(&image) && (!own || app_s(container) || app_s(project))).then(|| format!("{app} {part}"))
+    })
+}
 
 /// An image without what does not say which app it is: the registry, the tag and the digest go, and
 /// so does Docker Hub's `library/` for its official images. `lscr.io/linuxserver/jellyfin:10.11.3`
@@ -458,6 +573,18 @@ pub fn fronted<'a>(image: &str, others: impl IntoIterator<Item = &'a str>) -> Op
         .find_map(|app| app.front.filter(|f| f.images.contains(&image)).map(|f| (app, f)))
 }
 
+/// Why `path` of the app called `app` answers 401: it is behind the project's key, which moi never
+/// puts into a monitor (Uptime Kuma is no place for secrets). `None` where the table does not say.
+pub fn asks_key(app: &str, path: &str) -> Option<String> {
+    let front = APPS.iter().find(|a| a.name == app)?.front.as_ref()?;
+    front.keyed.iter().any(|prefix| path.starts_with(prefix)).then(|| {
+        format!(
+            "{app}'s gateway asks for its key there (401 means it answers, not that it is well); {} needs no key",
+            front.health
+        )
+    })
+}
+
 pub fn lookup(image: &str) -> Option<&'static App> {
     let repository = repository(image);
     APPS.iter().find(|app| app.images.contains(&repository))
@@ -473,6 +600,17 @@ impl App {
         }
         let value = node.as_str().map(str::to_string).or_else(|| node.as_u64().map(|n| n.to_string()))?;
         value.rsplit(':').next()?.trim().parse::<u16>().ok().filter(|port| *port != 0)
+    }
+
+    /// The port the app's own configuration file gives, read through the container's mount of its
+    /// directory (`port_file`: AdGuard Home's `http.address`).
+    pub fn port_written(&self, host: &dyn crate::host::Host, container: &serde_json::Value) -> Option<u16> {
+        let file = self.port_file?;
+        let dir = container["Mounts"]
+            .as_array()?
+            .iter()
+            .find_map(|m| (m["Destination"].as_str() == Some(file.dir)).then(|| m["Source"].as_str())?)?;
+        self.port_from(&host.read_to_string(&std::path::Path::new(dir).join(file.file)).ok()?)
     }
 
     /// The `Host` to ask the app under in a container with this environment, where the address it is
@@ -492,6 +630,23 @@ impl App {
             return None;
         }
         Some(names.next().map_or_else(|| format!("localhost:{port}"), str::to_string))
+    }
+
+    /// The names the app accepts in a container with this environment, where it keeps a list of them
+    /// (`hosts_env`, names with commas, a port allowed after each). `None` where it keeps none, or
+    /// accepts every name (`*`).
+    pub fn hosts_listed(&self, env: &Value) -> Option<Vec<String>> {
+        let key = self.hosts_env?;
+        let listed = env
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find_map(|e| e.strip_prefix(key)?.strip_prefix('='))
+            .unwrap_or_default();
+        let names: Vec<String> =
+            listed.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_string).collect();
+        (!names.iter().any(|name| name == "*")).then_some(names)
     }
 
     /// The port of its page in a container with this environment (`Config.Env` of the Docker API):

@@ -15,7 +15,7 @@ fn block(context_path: &str) -> String {
          ## This server (block maintained by moi — edit outside the markers)\n\
          Before changing anything on this machine, read `{context_path}`: it describes everything that runs here and is regenerated after every change.\n\
          Keep changes reproducible: compose files in existing stack directories, scripts in captured directories, units in `/etc/systemd/system`, jobs via `crontab`, health checks / backups / monitors in `/etc/moi/moi.toml`.\n\
-         Afterwards run `sudo moi snapshot` and record the why with `sudo moi notes`.\n\
+         Afterwards run `moi snapshot` and record the why with `moi notes`.\n\
          {END}\n"
     )
 }

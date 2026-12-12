@@ -8,6 +8,12 @@ set -euxo pipefail
 . /root/whole-lib.sh
 
 start_cloudflare /root/cf-state-now.json
+# the daemon looked at Cloudflare at boot, before the fake above ran: a look that found no way there is
+# tried again a minute later, and the verification wants the look after that
+for _ in $(seq 30); do
+  moi status --json | python3 -c 'import json, sys; jobs = {j["name"]: j for j in json.load(sys.stdin)["jobs"]}; sys.exit(0 if (jobs.get("cloudflare", {}).get("last") or {}).get("status") == "ok" else 1)' && break
+  sleep 5
+done
 versions
 verify_whole
 systemctl is-active moi.service

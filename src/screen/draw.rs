@@ -165,7 +165,7 @@ pub(super) fn count(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
-fn uptime(seconds: u64) -> String {
+pub fn uptime(seconds: u64) -> String {
     let n = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
     match seconds {
         0..3600 => count(n(seconds / 60), "minute", "minutes"),
@@ -248,7 +248,13 @@ fn problems(facts: &Facts, live: &Live, zone: &Zone, style: Style, width: usize)
             None => line,
         });
     };
-    if facts.at == 0 || !live.running || live.now > facts.stale_at {
+    if facts.at != 0 && !live.running {
+        tell(
+            "moi's service is stopped: nothing reports to Uptime Kuma, no backups run, and what is below may be old",
+            None,
+            "sudo systemctl start moi",
+        );
+    } else if facts.at == 0 || live.now > facts.stale_at {
         tell("moi's service is not doing its work: what is below may be old", None, "systemctl status moi");
     }
     for problem in &facts.problems {

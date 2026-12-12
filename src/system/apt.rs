@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::Family;
-use super::packages::{Algo, Aliases, Conffile, Owned, Package, PackageManager, Read, Repositories, ask, field};
+use super::packages::{Algo, Aliases, Conffile, Owned, Package, PackageManager, Read, Repositories, field, query};
 use crate::host::{Cmd, Host};
 
 #[derive(Debug)]
@@ -122,7 +122,7 @@ impl PackageManager for Apt {
 
     fn available(&self, host: &dyn Host, _names: &BTreeSet<String>, _quiet: bool) -> Option<BTreeSet<String>> {
         // reads apt's lists, writes nothing
-        Some(ask(host, Cmd::new("apt-cache").arg("pkgnames"))?.lines().map(str::to_string).collect())
+        Some(query(host, Cmd::new("apt-cache").arg("pkgnames"))?.lines().map(str::to_string).collect())
     }
 
     fn owned(&self, cx: &Read<'_>, aliases: Aliases, want: &dyn Fn(&str) -> bool) -> Option<Owned> {

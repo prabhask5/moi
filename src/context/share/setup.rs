@@ -6,15 +6,14 @@
 //! deleted it again.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use super::{Bucket, PREFIX, fail};
 use crate::config::{Config, ContextShare, Loaded, Paths, Secret};
 use crate::error::Error;
 use crate::host::Host;
+use crate::talk::{Change, Question, Steps};
 use crate::{net, secret};
 
-const ASK_TIMEOUT: Duration = Duration::from_secs(600);
 const R2: &str = ".r2.cloudflarestorage.com";
 /// The settings that are secrets, with the names `secrets.toml` gets them under.
 const SECRETS: [(&str, &str); 3] =
@@ -58,8 +57,8 @@ pub fn run(
         let loaded = setup::group(host, paths, out, &answers)?;
         return if loaded.config.context.share.enabled { Ok(loaded) } else { Err(unanswered()) };
     }
-    let place = ask_place(host.as_ref(), config)?;
-    let share = ask_keys(host, &config.context.share, place)?;
+    let place = place_of(host.as_ref(), config)?;
+    let share = keys_for(host, &config.context.share, place)?;
     write(host.as_ref(), paths, &share)
 }
 
@@ -67,9 +66,9 @@ fn unanswered() -> Error {
     fail("not set up, and nothing was stored: run `moi context share` at a terminal and answer its questions")
 }
 
-/// A question whose answer may be shown. `Some("")` is Enter.
-fn ask(host: &dyn Host, question: &str) -> Result<String, Error> {
-    host.ask(question, ASK_TIMEOUT).ok().flatten().map(|a| a.trim().to_string()).ok_or_else(unanswered)
+/// A question answered with a line. `""` is Enter; nobody there is an error.
+fn typed(host: &dyn Host, question: &Question) -> Result<String, Error> {
+    crate::talk::ask_line(host, question).ok_or_else(unanswered)
 }
 
 fn is_r2(endpoint: &str) -> bool {
@@ -99,20 +98,24 @@ fn known_endpoint(config: &Config) -> Option<String> {
     repository.filter(|e| is_r2(e))
 }
 
-fn ask_place(host: &dyn Host, config: &Config) -> Result<Place, Error> {
+fn place_of(host: &dyn Host, config: &Config) -> Result<Place, Error> {
     let settings = &config.context.share;
-    let mut said = "Sharing needs a private bucket, which is set up once. moi uploads CONTEXT.md there and makes a link to it that expires.\n".to_string();
+    let now = "`moi context share` uploads CONTEXT.md, this server's description for AI assistants, into a private bucket and gives a link to it that expires. It has no bucket yet, and moi has no Cloudflare API token to make one of its own with.";
+    let mut said = String::new();
     let endpoint = if let Some(endpoint) = known_endpoint(config) {
-        said.push_str("It goes into the Cloudflare R2 account the backup uses.\n");
+        said = "It goes into the Cloudflare R2 account the backup already uses.".to_string();
         endpoint
     } else {
-        let mut question = format!(
-            "{said}Cloudflare R2: type your account ID (Cloudflare dashboard → R2 Object Storage → Account Details).\nAnother S3-compatible service: type its https:// address.\nAccount ID or address: "
-        );
-        said.clear();
+        let mut question = Question::text(
+            "Where the bucket for shared links is",
+            "Account ID or address:",
+            "nothing is set up or stored.",
+        )
+        .now(now)
+        .yes("Cloudflare R2: your account ID, shown on the page Storage & databases → R2 → Overview under Account Details (32 letters and digits). Another S3-compatible service: its https:// address.");
         let mut endpoint = None;
         for _ in 0..secret::TRIES {
-            let answer = ask(host, &question)?;
+            let answer = typed(host, &question)?;
             if answer.is_empty() {
                 break;
             }
@@ -120,32 +123,51 @@ fn ask_place(host: &dyn Host, config: &Config) -> Result<Place, Error> {
             if endpoint.is_some() {
                 break;
             }
-            question =
-                "That is neither an account ID (32 letters and digits) nor an https:// address.\nAccount ID or address: "
-                    .to_string();
+            question = question
+                .now(format!("`{answer}` is neither an account ID (32 letters and digits) nor an https:// address."));
         }
         endpoint.ok_or_else(unanswered)?
     };
     let region = if is_r2(&endpoint) {
         "auto".to_string()
     } else {
-        Some(ask(host, "The bucket's region [us-east-1]: ")?)
-            .filter(|r| !r.is_empty())
-            .unwrap_or_else(|| "us-east-1".to_string())
+        let question = Question::text("The bucket's region", "Region:", "it is us-east-1.")
+            .yes("moi signs its requests for that region, as the service names it (like eu-central-1).");
+        Some(typed(host, &question)?).filter(|r| !r.is_empty()).unwrap_or_else(|| "us-east-1".to_string())
     };
     let usual = &settings.bucket;
-    let how = if is_r2(&endpoint) {
-        "Create the bucket if there is none yet: Cloudflare dashboard → R2 Object Storage → Create bucket. Leave its public access off.\n"
+    let steps = if is_r2(&endpoint) {
+        Steps::new(
+            format!("At Cloudflare: a private bucket, if there is none yet (like {usual})"),
+            "moi writes a small file into it with its keys and deletes it again, before anything is stored.",
+            "moi says what the bucket answered and asks again.",
+        )
+        .open("Storage & databases → R2 → Overview", crate::cloudflare::r2::OVERVIEW)
+        .step(format!("Click Create bucket. Bucket name: {usual}. Location: Automatic. Click Create bucket."))
+        .careful("Leave the bucket private.", "do not switch on Public Development URL or a custom domain: anybody could then read the descriptions of this server.")
     } else {
-        "Create the bucket if there is none yet, without public access.\n"
+        Steps::new(
+            format!("In your storage service: a bucket without public access, if there is none yet (like {usual})"),
+            "moi writes a small file into it with its keys and deletes it again, before anything is stored.",
+            "moi says what the bucket answered and asks again.",
+        )
+        .why("moi has steps for Cloudflare R2 only: every other S3-compatible service names its pages its own way, and its own documentation says where they are.")
+        .step(format!("Make a bucket named {usual}, or another name you type below, with no public access."))
+        .step("Make an access key and its secret that may read and write in that bucket (S3 access keys): moi asks for them next.")
+        .careful("Leave the bucket private.", "no public access, no website, no public link: anybody could then read the descriptions of this server.")
     };
-    let bucket = Some(ask(host, &format!("{said}{how}Bucket name [{usual}]: "))?)
-        .filter(|b| !b.is_empty())
-        .unwrap_or_else(|| usual.clone());
+    let question = Question::text(
+        "The bucket for shared links",
+        format!("{}Bucket name:", steps.render(crate::talk::width())),
+        format!("it is {usual}."),
+    )
+    .now(if said.is_empty() { format!("{now} No bucket is named yet.") } else { format!("{now} {said}") })
+    .yes("moi uses that bucket: shared links are uploaded under context-share/ in it.");
+    let bucket = Some(typed(host, &question)?).filter(|b| !b.is_empty()).unwrap_or_else(|| usual.clone());
     Ok(Place { endpoint, region, bucket })
 }
 
-fn ask_keys(host: &Arc<dyn Host>, settings: &ContextShare, place: Place) -> Result<ContextShare, Error> {
+fn keys_for(host: &Arc<dyn Host>, settings: &ContextShare, place: Place) -> Result<ContextShare, Error> {
     let mut share = ContextShare {
         enabled: true,
         endpoint: Some(Secret::new(place.endpoint.clone())),
@@ -153,27 +175,46 @@ fn ask_keys(host: &Arc<dyn Host>, settings: &ContextShare, place: Place) -> Resu
         region: place.region,
         ..settings.clone()
     };
-    let mut said = if is_r2(&place.endpoint) {
-        format!("Now its keys. {}", crate::cloudflare::r2::key_steps(&share.bucket))
+    let how = if is_r2(&place.endpoint) {
+        crate::cloudflare::r2::key_steps(&share.bucket)
     } else {
-        format!("Now its keys: ones that may read, write, list and delete objects in {} only.\n", share.bucket)
+        format!("Keys that may read, write, list and delete objects in {} only.\n", share.bucket)
     };
-    let typed = |question: &str| secret::ask(host.as_ref(), question).map(Secret::new).ok_or_else(unanswered);
+    let mut said = String::new();
     let mut why = String::new();
     for _ in 0..secret::TRIES {
-        share.access_key_id = Some(typed(&format!("{said}Access Key ID (not shown as you type): "))?);
-        share.secret_access_key = Some(typed("Secret Access Key (not shown as you type): ")?);
+        let mut question = Question::text(
+            format!("The keys of the bucket {}", share.bucket),
+            format!("{how}Access Key ID:"),
+            "nothing is set up or stored.",
+        )
+        .yes(format!(
+            "moi asks for the Secret Access Key next, writes a small file into {} with the pair and deletes it again; only then does it keep them.",
+            share.bucket
+        ));
+        if !said.is_empty() {
+            question = question.now(said.clone());
+        }
+        let given = |question: &Question| {
+            Some(typed(host.as_ref(), question)?).filter(|a| !a.is_empty()).map(Secret::new).ok_or_else(unanswered)
+        };
+        share.access_key_id = Some(given(&question)?);
+        let question = Question::secret("Its Secret Access Key", "Secret Access Key:", "nothing is set up or stored.");
+        share.secret_access_key = Some(given(&question)?);
         let mut trial = try_bucket(host, &share)?;
         // the keys are fine: only the bucket is asked about again
         for _ in 0..secret::TRIES {
             if !matches!(trial, Trial::NoBucket) {
                 break;
             }
-            let question = format!(
-                "The keys work, but there is no bucket {} there. Create it and press Enter, or type another name: ",
-                share.bucket
-            );
-            let name = ask(host.as_ref(), &question)?;
+            let question = Question::text(
+                format!("The bucket {}", share.bucket),
+                "Another name, or Enter once it is made:",
+                format!("moi tries {} again: make it first.", share.bucket),
+            )
+            .now(format!("the keys work, but there is no bucket called {} there.", share.bucket))
+            .yes("moi tries the bucket of that name instead.");
+            let name = typed(host.as_ref(), &question)?;
             if !name.is_empty() {
                 share.bucket = name;
             }
@@ -181,12 +222,20 @@ fn ask_keys(host: &Arc<dyn Host>, settings: &ContextShare, place: Place) -> Resu
         }
         match trial {
             Trial::Works => return Ok(share),
-            Trial::NoBucket => return Err(fail(format!("there is no bucket {}: nothing was stored", share.bucket))),
+            Trial::NoBucket => {
+                return Err(fail(format!(
+                    "there is no bucket {}, so nothing was stored: make it, then `moi context share` again",
+                    share.bucket
+                )));
+            }
             Trial::Refused(reason) => why = reason,
         }
-        said = format!("These do not work for the bucket {}: {why}.\n", share.bucket);
+        said = format!("These do not work for the bucket {}: {why}.", share.bucket);
     }
-    Err(fail(format!("the keys do not work for the bucket {} ({why}): nothing was stored", share.bucket)))
+    Err(fail(format!(
+        "the keys do not work for the bucket {} ({why}), so nothing was stored: make them again, then `moi context share`",
+        share.bucket
+    )))
 }
 
 /// Write a file where shares go and delete it again. An error: the service was not reached at all,
@@ -219,6 +268,16 @@ fn write(host: &dyn Host, paths: &Paths, share: &ContextShare) -> Result<Loaded,
     let values = [&share.endpoint, &share.access_key_id, &share.secret_access_key];
     for ((key, name), value) in SECRETS.into_iter().zip(values) {
         secret::set(host, paths, name, value.as_ref().map_or("", |v| v.expose()))?;
+        crate::talk::changed(
+            host,
+            Change::new(
+                crate::talk::Place::Server,
+                format!("secret {name} in {}", paths.secrets.display()),
+                format!("the bucket {} took a file with these keys and deleted it again", share.bucket),
+            )
+            .after("the value typed (not shown)")
+            .undo(format!("`moi secret unset {name}`")),
+        );
         section.push_str(&format!("{key} = \"secret:{name}\"\n"));
     }
     let failed = |e| Error::host(format!("write {}", paths.config.display()), e);
@@ -233,7 +292,19 @@ fn write(host: &dyn Host, paths: &Paths, share: &ContextShare) -> Result<Loaded,
     let after = format!("{before}{gap}# Written by `moi context share`.\n{section}");
     host.write(&paths.config, after.as_bytes(), mode).map_err(failed)?;
     // what is written must still be a configuration moi accepts
-    crate::config::load(host, paths).or_else(|_| {
+    let loaded = crate::config::load(host, paths);
+    if loaded.is_ok() {
+        crate::talk::changed(
+            host,
+            Change::new(
+                crate::talk::Place::Server,
+                format!("[context.share] in {}", paths.config.display()),
+                "the bucket and its keys work",
+            )
+            .after(format!("bucket {}, region {}", share.bucket, share.region)),
+        );
+    }
+    loaded.or_else(|_| {
         host.write(&paths.config, before.as_bytes(), mode).map_err(failed)?;
         Err(fail(format!(
             "the bucket works and its keys are in {}, but moi cannot add the section to {}: add it by hand\n{section}",

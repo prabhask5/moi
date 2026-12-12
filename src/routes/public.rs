@@ -7,7 +7,6 @@
 //! anything leads to the app, and the route in the proxy goes first when the name goes.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -20,6 +19,7 @@ use crate::error::Error;
 use crate::host::Host;
 use crate::proxy::{Owner, To};
 use crate::ssh::{Saying, gone};
+use crate::talk::{Change, Place, Question};
 
 /// What a person answers about an app that serves video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -87,31 +87,172 @@ fn stop<T>(why: impl Into<String>) -> Result<Planned, T> {
 }
 
 /// A question with a default: Enter takes it. Nobody to ask: the default.
-fn ask(host: &dyn Host, asked: &Asked, question: &str, default: &str) -> String {
+fn typed(host: &dyn Host, asked: &Asked, question: &Question, default: &str) -> String {
     if asked.yes || !host.at_terminal() {
         return default.to_string();
     }
-    let shown = if default.is_empty() { "none" } else { default };
-    let answer = host.ask(&format!("{question} [{shown}]: "), Duration::from_secs(600)).ok().flatten();
-    match answer.as_deref().map(str::trim) {
+    match crate::talk::ask_line(host, question).as_deref() {
         Some("") | None => default.to_string(),
         Some(answer) => answer.to_string(),
     }
 }
 
-/// A question only a person answers: `--yes` does not, and without a terminal it is a no.
-/// A question about what is another's, put only to a person: `None` when nobody is there to ask.
-fn agreed(host: &dyn Host, question: &str) -> Option<bool> {
-    if !host.at_terminal() {
-        return None;
-    }
-    let answer = host.ask(question, Duration::from_secs(600)).ok().flatten()?;
-    Some(answer.trim().starts_with(['y', 'Y']))
+/// A question about what is another's, put only to a person (`--yes` does not answer it): `None`
+/// when nobody is there to ask.
+fn agreed(host: &dyn Host, question: &Question) -> Option<bool> {
+    crate::talk::ask_yes_no(host, question, false)
+}
+
+/// What Enter alone keeps, in words: `it stays /health`, `none`.
+fn keeps(default: &str, none: &str) -> String {
+    if default.is_empty() { none.to_string() } else { format!("it is {default}.") }
 }
 
 /// The owner said no.
 fn left_alone() -> Result<Planned, Error> {
-    Ok(Planned::Stop("nothing was changed".to_string(), true))
+    Ok(Planned::Stop(
+        "Nothing was changed: what is there stays as it is, and no public name was made.".to_string(),
+        true,
+    ))
+}
+
+/// A name one of Dokploy's applications serves: taken off it through Dokploy's API after a question
+/// (`--yes` does not answer it), or by hand with the steps; then the proxy is read again. `Some`: why
+/// nothing is made.
+fn take_from_dokploy(
+    cx: &Cx<'_>,
+    opened: &Opened,
+    name: &str,
+    application: &str,
+    source: &str,
+) -> Result<Option<String>, Error> {
+    let host = cx.host;
+    let refused = format!(
+        "{name} is served by Dokploy's application {application} ({source}): the name is Dokploy's. Take the domain off the application there, or give this app another name"
+    );
+    if !host.at_terminal() {
+        return Ok(Some(format!("{refused}; `moi route add` at a terminal on this server offers to take it off")));
+    }
+    let question = Question::yes_no(
+        format!("{name} in Dokploy"),
+        format!("Take {name} off the application {application}?"),
+        "moi shows the steps that take it off in Dokploy's page, and goes on once it is gone.",
+    )
+    .now(format!("Dokploy's application {application} answers {name}: Dokploy wrote its route ({source})."))
+    .yes(format!(
+        "moi asks Dokploy, through its API (with a key you make in its page, asked for next), to delete the domain {name} of {application}. The application keeps running, with its other domains; then moi's route answers {name}."
+    ))
+    .undo(format!(
+        "`moi route remove {name}`, then in Dokploy, the application {application} → Domains → Add Domain, as it was (the change in `moi log` says how)."
+    ));
+    // what keeps the name Dokploy's after an answer: the steps by hand, or a deploy
+    let mut left = String::new();
+    let taken = match agreed(host.as_ref(), &question) {
+        Some(true) => match dokploy_key(cx)? {
+            Some(dokploy) => match dokploy.find(application, name).and_then(|domain| {
+                dokploy.delete(&domain)?;
+                Ok(domain)
+            }) {
+                Ok(domain) => {
+                    let was = crate::dokploy::as_it_was(name, &domain);
+                    crate::talk::changed(
+                        host.as_ref(),
+                        Change::new(
+                            Place::Dokploy,
+                            format!(
+                                "domain {name} of the application {} (project {})",
+                                domain.application, domain.project
+                            ),
+                            "you said yes in `moi route add`, so that moi's route can answer it",
+                        )
+                        .before(was.clone())
+                        .undo(format!(
+                            "in Dokploy, the application {} → Domains → Add Domain: {was}",
+                            domain.application
+                        )),
+                    );
+                    if domain.compose {
+                        let deploy = Question::text(
+                            "Once it is deployed",
+                            format!(
+                                "{name} is taken off {application}, a compose service: click Deploy on it in Dokploy, so that the reverse proxy forgets the name.\nEnter when it is done, or type later:"
+                            ),
+                            format!("{name} stays in the reverse proxy until it is deployed, and moi makes nothing"),
+                        );
+                        if crate::talk::ask_line(host.as_ref(), &deploy).is_none_or(|said| !said.is_empty()) {
+                            return Ok(Some(format!(
+                                "{name} is taken off Dokploy's {application}, which answers it until it is deployed again: click Deploy on it in Dokploy, then `moi route add` again"
+                            )));
+                        }
+                    }
+                    true
+                }
+                Err(why) => {
+                    left = format!("Dokploy could not take it off: {why}.\n");
+                    false
+                }
+            },
+            None => false,
+        },
+        Some(false) | None => false,
+    };
+    if !taken {
+        let steps = crate::dokploy::steps(name, application);
+        let done = Question::text(
+            "Once it is deleted",
+            format!("{left}{}Enter when it is done, or type later:", steps.render(crate::talk::width())),
+            steps.fails.clone(),
+        );
+        if crate::talk::ask_line(host.as_ref(), &done).is_none_or(|said| !said.is_empty()) {
+            return Ok(Some(refused));
+        }
+    }
+    // the proxy, read again: the name must be free now
+    for _ in 0..6 {
+        let names = opened.proxy.list().map_err(|e| Error::Usage(e.to_string()))?;
+        if !names.iter().any(|n| n.host == name && matches!(n.owner, Owner::Dokploy(_))) {
+            return Ok(None);
+        }
+        host.sleep(std::time::Duration::from_secs(5));
+    }
+    Ok(Some(format!(
+        "{name} is still served by Dokploy ({source}): for a compose service, click Deploy on it in Dokploy, then `moi route add` again"
+    )))
+}
+
+/// Dokploy's API with the key kept, else asked for, tried and kept. `None`: none that works.
+fn dokploy_key(cx: &Cx<'_>) -> Result<Option<crate::dokploy::Dokploy>, Error> {
+    let host = cx.host;
+    let mut kept = None;
+    if let Some(key) = &cx.loaded.config.routes.dokploy_api_key {
+        match crate::dokploy::Dokploy::open(host, key.expose()) {
+            Ok(dokploy) => return Ok(Some(dokploy)),
+            Err(why) => kept = Some(format!("The key moi keeps does not work: {why}.")),
+        }
+    }
+    let paths = &cx.loaded.paths;
+    let name = crate::secret::name_for(host.as_ref(), paths, "routes.dokploy_api_key", crate::dokploy::SECRET);
+    let question = crate::secret::question(
+        host.as_ref(),
+        paths,
+        &name,
+        Some("taking a domain off one of Dokploy's applications"),
+        "nothing is asked of Dokploy: moi shows the steps instead.",
+    );
+    let question = match kept {
+        Some(said) => {
+            let now = question.now.clone().unwrap_or_default();
+            question.now(format!("{said} {now}"))
+        }
+        None => question,
+    };
+    let stored = crate::secret::ask_until_it_works(host.as_ref(), paths, &name, &question, &|key| {
+        crate::dokploy::Dokploy::open(host, key.expose()).err()
+    })?;
+    let Some(key) = stored else { return Ok(None) };
+    super::write_section(host.as_ref(), paths, &[("dokploy_api_key", format!("secret:{name}"))])
+        .map_err(Error::Usage)?;
+    Ok(crate::dokploy::Dokploy::open(host, key.expose()).ok())
 }
 
 fn host_label(l: &str) -> bool {
@@ -188,23 +329,36 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                 );
             }
             None => {
-                let list: Vec<String> = with_page.iter().map(|s| format!("  {}", s.container)).collect();
-                let question =
-                    format!("Containers with a web page:\n{}\nWhich one gets a public name? ", list.join("\n"));
-                host.ask(&question, Duration::from_secs(600)).ok().flatten().unwrap_or_default().trim().to_string()
+                let list: Vec<&str> = with_page.iter().map(|s| s.container.as_str()).collect();
+                let question = Question::text(
+                    "Which app gets a public name (a name on the internet, under your domain at Cloudflare)",
+                    "Its container:",
+                    "nothing is made, and the command stops here.",
+                )
+                .now(format!("these containers on this server have a web page: {}.", list.join(", ")))
+                .yes("moi plans the public name of that container and shows the plan before anything changes.");
+                crate::talk::ask_line(host.as_ref(), &question).unwrap_or_default()
             }
         };
+        // a swarm task's name (`dokploy.1.…`) stands for its service, which the route goes to
+        let service = wanted.split('.').next().unwrap_or_default();
         let found = seen.iter().find(|s| {
             s.container == wanted
                 || s.name.as_deref() == Some(wanted.as_str())
                 || s.name.as_deref().and_then(|n| n.split('.').next()) == Some(wanted.as_str())
         });
+        let found = found.or_else(|| seen.iter().find(|s| s.task && s.container == service));
         let Some(one) = found else {
-            return stop(format!("there is no container {wanted} (`moi route list --all` shows every one)"));
+            return stop(format!(
+                "there is no container called {wanted} on this server: `moi route list --all` shows every container and why one has no name"
+            ));
         };
         let Some(to) = one.to.clone() else {
             let why = one.why_not.clone().unwrap_or_else(|| "no web page was found on its ports".into());
-            return stop(format!("{} cannot get a name: {why}", one.container));
+            return stop(format!(
+                "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it",
+                one.container, one.container
+            ));
         };
         let app = one.app.map_or_else(|| crate::monitors::capital_case(&one.container), |app| app.name.to_string());
         (one.container.clone(), to, app, one.health.unwrap_or_default().to_string(), one.app)
@@ -215,8 +369,14 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     let domain = asked.domain.clone().or_else(|| config.cloudflare.domain.clone()).or_else(|| {
         (!asked.yes && host.at_terminal())
             .then(|| {
-                let question = "A public name needs a domain of yours at Cloudflare. Which domain (Enter to stop)? ";
-                host.ask(question, Duration::from_secs(600)).ok().flatten()
+                let question = Question::text(
+                    "Your domain at Cloudflare",
+                    "Domain (like example.com):",
+                    "nothing is made: an app gets a public name only under a domain of yours at Cloudflare.",
+                )
+                .now("this server has no public domain yet, so no app has a name on the internet through moi.")
+                .yes("the name is made under that domain, after moi has checked that its Cloudflare API token sees it. `moi init domain` makes it this server's domain for good.");
+                crate::talk::ask_line(host.as_ref(), &question)
             })
             .flatten()
             .map(|a| a.trim().to_lowercase())
@@ -224,18 +384,19 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     });
     let Some(domain) = domain else {
         return stop(
-            "this server has no public domain, so nothing gets a public name: on this server, at a terminal, sudo moi init domain asks for it and tries it",
+            "this server has no public domain, so nothing can get a public name, and nothing was changed: `moi init domain` on this server, at a terminal, asks for your domain at Cloudflare and tries it",
         );
     };
     let mut found = match token::stored(host.as_ref(), cx.loaded) {
         Some(secret) => match token::try_it(host, &Api::new(host, secret.clone()), &secret, Some(&domain)) {
             Ok(trial) => Ok((secret, trial)),
-            Err(ApiError::Unauthorized) => {
-                Err(format!("Cloudflare does not accept the API token (secret {})", token::SECRET))
-            }
-            Err(e) => return stop(e.to_string()),
+            Err(ApiError::Unauthorized) => Err(format!(
+                "Cloudflare does not accept the API token moi has (the secret {}): it was deleted, rolled or has expired",
+                token::SECRET
+            )),
+            Err(e) => return stop(format!("Cloudflare could not be asked, and nothing was changed: {e}")),
         },
-        None => Err("a public name needs a Cloudflare API token".to_string()),
+        None => Err("a public name is made at Cloudflare with an API token, and moi has none yet".to_string()),
     };
     if let Ok((_, trial)) = &found
         && let Some(why) = trial.why_not(Some(&domain))
@@ -245,12 +406,16 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     let (secret, trial) = match found {
         Ok(found) => found,
         Err(why) => {
-            let typed = if asked.yes { None } else { token::ask(host, &cx.loaded.paths, server, Some(&domain), &why)? };
+            let typed = if asked.yes {
+                None
+            } else {
+                token::request_for(host, &cx.loaded.paths, server, Some(&domain), &why, &[token::Scope::Route])?
+            };
             match typed {
                 Some(found) => found,
                 None => {
                     return stop(format!(
-                        "{why}. `moi route add` at a terminal asks for the token and shows where it is made, with these permissions:\n{}",
+                        "{why}. Nothing was changed. `moi route add` at a terminal on this server asks for the token, shows how to make or fix it at Cloudflare and tries it; it needs these permissions:\n{}",
                         token::permissions()
                     ));
                 }
@@ -258,13 +423,16 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
     };
     let Some(zone) = trial.zone.clone() else {
-        return stop(format!("the token sees no zone for {domain}: add the domain to Cloudflare first"));
+        return stop(format!(
+            "the API token sees no zone for {domain}, and nothing was changed. Either {domain} is not at Cloudflare yet (dash.cloudflare.com → Domains → Onboard a domain), or the token's Zone Resources leave it out ({} → ⋯ next to the token → Edit)",
+            token::TOKENS_PAGE
+        ));
     };
     let api = Api::new(host, secret.clone());
     let pieces = Pieces::load(cx.db);
     if !pieces.account.is_empty() && pieces.account != zone.account {
         return stop(format!(
-            "{} is in another Cloudflare account than the one moi's tunnel is in: use a name in that account",
+            "{} is in another Cloudflare account than this server's tunnel (all of moi's public names go through one tunnel, in one account), and nothing was changed: choose a name under a domain in that account",
             zone.name
         ));
     }
@@ -280,17 +448,31 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
     };
     let default = if short.contains('.') { short } else { format!("{short}.{}", zone.name) };
-    let name = asked.name.clone().unwrap_or_else(|| ask(host.as_ref(), asked, "Its public name", &default));
+    let name = asked.name.clone().unwrap_or_else(|| {
+        let question =
+            Question::text(format!("The public name of {app}"), "Its public name:", format!("it is {default}."))
+                .now(format!("{app} has no name on the internet through moi."))
+                .yes(format!("that name, under {}; a word alone gets .{} added.", zone.name, zone.name));
+        typed(host.as_ref(), asked, &question, &default)
+    });
     let name = name.trim().to_lowercase();
     let name = if name.contains('.') { name } else { format!("{name}.{}", zone.name) };
     if !name.split('.').all(host_label) {
-        return stop(format!("`{name}` is not a host name"));
+        return stop(format!(
+            "`{name}` is not a host name: use letters, digits and - between the dots, like photos.{}",
+            zone.name
+        ));
     }
     if name != zone.name && !name.ends_with(&format!(".{}", zone.name)) {
-        return stop(format!("{name} is not in {}, the domain the token works in", zone.name));
+        return stop(format!(
+            "{name} is not under {}, the domain the API token works in: end the name in .{}",
+            zone.name, zone.name
+        ));
     }
     if editing.is_none() && book.entry(&name).is_some_and(|e| e.public) {
-        return stop(format!("{name} is a name of moi's already: `moi route edit {name}` changes it"));
+        return stop(format!(
+            "{name} is a public name of moi's already, and nothing was changed: `moi route edit {name}` changes it"
+        ));
     }
 
     // the port
@@ -298,10 +480,21 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         (To::Container { name, .. }, Some(port)) => To::Container { name: name.clone(), port },
         (To::Host { .. }, Some(port)) => To::Host { port },
         (To::Container { name: at, port }, None) if !asked.yes && host.at_terminal() && asked.on_host.is_none() => {
-            let typed = ask(host.as_ref(), asked, "The port of its page", &port.to_string());
+            let question = Question::text(
+                format!("The port of {app}'s page"),
+                "Port:",
+                format!("it is {port}, where moi found a web page."),
+            )
+            .now(format!("moi found {app}'s web page on port {port} of the container {at}."))
+            .yes(format!("the reverse proxy sends visitors of {name} to that port of {at} instead."));
+            let typed = typed(host.as_ref(), asked, &question, &port.to_string());
             match typed.parse::<u16>().ok().filter(|p| *p != 0) {
                 Some(port) => To::Container { name: at.clone(), port },
-                None => return stop(format!("`{typed}` is not a port")),
+                None => {
+                    return stop(format!(
+                        "`{typed}` is not a port (a number from 1 to 65535), and nothing was changed"
+                    ));
+                }
             }
         }
         (to, _) => to.clone(),
@@ -312,19 +505,32 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     let who = match asked.who {
         Some(who) => who,
         None => {
-            let default = if was == Some(Who::Anyone) { "anyone" } else { "me" };
-            match ask(
-                host.as_ref(),
-                asked,
-                "Who may open it: only me (a sign-in at Cloudflare first), or anyone? me/anyone",
-                default,
+            let default = usize::from(was == Some(Who::Anyone));
+            let options = [
+                "Me: only you, after Cloudflare's sign-in (a code e-mailed to you)",
+                "Anyone: everybody on the internet; only the app's own login protects it",
+            ];
+            let question = Question::text(
+                format!("Who may open {name}"),
+                "Who may open it?",
+                format!("it is {}.", if default == 1 { "anyone" } else { "only you" }),
             )
-            .to_lowercase()
-            .as_str()
-            {
-                "anyone" | "a" => Who::Anyone,
-                "me" | "m" | "only me" => Who::Me,
-                other => return stop(format!("`{other}` is neither `me` nor `anyone`")),
+            .now(match was {
+                Some(who) => format!("{name} is open to {}.", who.words()),
+                None => format!("{name} is new: nobody reaches {app} through it yet."),
+            })
+            .yes(format!(
+                "Me: nobody but you even reaches {app}; Cloudflare asks for the sign-in in front of it. Anyone: {app}'s own login is all that stands in the way."
+            ));
+            let chosen = if asked.yes || !host.at_terminal() {
+                Some(default)
+            } else {
+                crate::talk::ask_choice(host.as_ref(), &question, &options, default)
+            };
+            match chosen {
+                Some(1) => Who::Anyone,
+                Some(_) => Who::Me,
+                None => return stop("nobody chose who may open it, and nothing was changed"),
             }
         }
     };
@@ -333,11 +539,13 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if who == Who::Me {
         if let Err(e) = api.organization(account.id) {
             if !matches!(e, ApiError::NotFound | ApiError::Other(_)) {
-                return stop(format!("the Zero Trust organisation cannot be looked at: {e}"));
+                return stop(format!(
+                    "Cloudflare's Zero Trust (where the sign-in in front of a name lives) cannot be looked at, and nothing was changed: {e}"
+                ));
             }
-            return stop(format!(
-                "{}Then `moi route add` again (or `--who anyone` for a name without a sign-in)",
-                crate::ssh::organisation_steps(server)
+            return stop(crate::ssh::organisation_steps(
+                server,
+                "`moi route add` (or with `--who anyone`, for a name without a sign-in)",
             ));
         }
         let known = match pieces.email.clone() {
@@ -347,40 +555,75 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         email = match asked.email.clone().or(known) {
             Some(email) => email,
             None => {
-                let question =
-                    "Your e-mail address (Cloudflare sends the sign-in code there; it is the only one let in)";
-                ask(host.as_ref(), asked, question, "")
+                let question = Question::text(
+                    "Your e-mail address, for the sign-in in front of the name",
+                    "E-mail:",
+                    "nothing is made: with only you let in, moi must know whose address passes the sign-in.",
+                )
+                .now(format!("only you are to open {name}, and moi does not know your address yet."))
+                .yes(format!(
+                    "Cloudflare Access lets only this address through to {name}: at each sign-in (once a month) it e-mails a one-time code there."
+                ));
+                typed(host.as_ref(), asked, &question, "")
             }
         };
         if !email.contains('@') {
             return stop(
-                "only you may open it, and moi does not know your e-mail address yet: run the same command again at a terminal on this server, and it asks for it",
+                "only you may open it, and moi does not know your e-mail address yet, so nothing was changed: give it with --email you@example.com, or run the same command at a terminal on this server, which asks for it",
             );
         }
     }
 
     // health and paths
-    let list = |flag: &Option<String>, question: &str, default: &[String]| -> Result<Vec<String>, String> {
+    let list = |flag: &Option<String>, question: Question, default: &[String]| -> Result<Vec<String>, String> {
         match flag {
             Some(text) => paths_of(text),
-            None => paths_of(&ask(host.as_ref(), asked, question, &default.join(" "))),
+            None => {
+                let default = default.join(" ");
+                let question = Question { no: keeps(&default, "none."), ..question };
+                paths_of(&typed(host.as_ref(), asked, &question, &default))
+            }
         }
     };
     let strings = |paths: &[&str]| paths.iter().map(ToString::to_string).collect::<Vec<String>>();
+    // the table's path for what the route leads to: the gateway's own where it is a gateway
+    let own_health = match (editing, table) {
+        (Some(entry), Some(app)) => match (&app.front, &entry.to) {
+            (Some(front), To::Container { port, .. }) if *port == front.port => front.health.to_string(),
+            _ => app.health.to_string(),
+        },
+        _ => table_health.clone(),
+    };
     let default_health = editing.map_or(table_health, |e| e.health.clone());
     let health = asked.health.clone().unwrap_or_else(|| {
-        ask(host.as_ref(), asked, "The path that says whether it is well (`none` for none)", &default_health)
+        let question = Question::text(
+            format!("The path that says whether {app} is well"),
+            "Path (`none` for none):",
+            keeps(&default_health, "none: the monitor opens the first page."),
+        )
+        .yes(format!(
+            "Uptime Kuma's monitor opens https://{name}<path>; with only you let in, that one path is open to everybody, so that the monitor reaches it."
+        ));
+        typed(host.as_ref(), asked, &question, &default_health)
     });
     let health = match health.trim() {
         "" | "none" | "-" => String::new(),
         path if path.starts_with('/') => path.to_string(),
-        other => return stop(format!("`{other}` is not a path: write it like /health")),
+        other => return stop(format!("`{other}` is not a path, and nothing was changed: write it like /health")),
     };
     let defaults = |of: fn(&Entry) -> &Vec<String>, table: Vec<String>| editing.map_or(table, |e| of(e).clone());
     let table_open = table.filter(|_| asked.on_host.is_none()).map(|app| strings(app.public)).unwrap_or_default();
     let table_blocked = table.map(|app| strings(app.blocked)).unwrap_or_default();
     let open = if who == Who::Me {
-        let question = "Paths other programs reach without the sign-in (they get no protection from Access and no line in its log)";
+        let question = Question::text(
+            "Paths that other programs reach without the sign-in",
+            "Paths (a space between them, `none` for none):",
+            "none.",
+        )
+        .now(format!(
+            "every path of {name} is behind Cloudflare's sign-in: a phone app or another server that calls {app}'s API cannot pass it."
+        ))
+        .yes("each path typed, and everything below it, is open to everybody: no sign-in in front of it, and no line in Access's log.");
         match list(&asked.open, question, &defaults(|e| &e.open, table_open)) {
             Ok(open) => open,
             Err(why) => return stop(why),
@@ -388,23 +631,30 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     } else {
         Vec::new()
     };
-    let blocked = match list(
-        &asked.blocked,
-        "Paths nobody reaches through this name",
-        &defaults(|e| &e.blocked, table_blocked),
-    ) {
+    let question = Question::text(
+        format!("Paths nobody reaches through {name}"),
+        "Paths (a space between them, `none` for none):",
+        "none.",
+    )
+    .yes(format!(
+        "the reverse proxy refuses each of them, and everything below it, on {name}, however it is spelled; at home they still work through the app's name on your network."
+    ));
+    let blocked = match list(&asked.blocked, question, &defaults(|e| &e.blocked, table_blocked)) {
         Ok(blocked) => blocked,
         Err(why) => return stop(why),
     };
     let only_default = defaults(|e| &e.only, Vec::new()).join(" ");
     let only = match &asked.only {
         Some(text) => only_paths_of(text),
-        None => only_paths_of(&ask(
-            host.as_ref(),
-            asked,
-            "Only these paths and nothing else (`none`: every path; `/` alone is the first page)",
-            &only_default,
-        )),
+        None => {
+            let question = Question::text(
+                format!("Only these paths through {name}, and nothing else"),
+                "Paths (`none`: every path):",
+                keeps(&only_default, "every path goes through."),
+            )
+            .yes(format!("every other path is refused on {name}; `/` alone is the first page and nothing below it."));
+            only_paths_of(&typed(host.as_ref(), asked, &question, &only_default))
+        }
     };
     let only = match only {
         Ok(only) => only,
@@ -412,7 +662,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     };
     if !only.is_empty() && !blocked.is_empty() {
         return stop(
-            "a name lets only some paths through or refuses some, not both: with `--only`, every other path is refused already",
+            "a name lets only some paths through or refuses some, not both, and nothing was changed: with `--only`, every other path is refused already, so leave out `--block`",
         );
     }
     if !only.is_empty() {
@@ -434,10 +684,15 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if let Some(path) = open.iter().find(|p| blocked.iter().any(|b| below(p, b) || below(b, p))) {
         return stop(format!("{path} cannot be open to everybody and refused at once"));
     }
-    let keyword = asked.keyword.clone().or_else(|| match editing {
-        Some(entry) => entry.keyword.clone(),
-        None => table.filter(|app| app.health == health).and_then(|app| app.answer).map(str::to_string),
-    });
+    // `none`, as for the paths, is no word at all
+    let keyword = match asked.keyword.as_deref().map(str::trim) {
+        Some("none" | "") => None,
+        Some(word) => Some(word.to_string()),
+        None => match editing {
+            Some(entry) => entry.keyword.clone(),
+            None => table.filter(|app| app.health == health).and_then(|app| app.answer).map(str::to_string),
+        },
+    };
 
     // video: what Cloudflare's terms say, once
     if table.is_some_and(|app| app.large) && editing.is_none() {
@@ -448,15 +703,21 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             Some(video) => video,
             None if asked.yes || !host.at_terminal() => Video::Home,
             None => {
-                let typed = host
-                    .ask(
-                        &format!("{said}\nGive it a public name all the same, or keep it at home only? [p/H] "),
-                        Duration::from_secs(600),
-                    )
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default();
-                if typed.trim().starts_with(['p', 'P']) { Video::Public } else { Video::Home }
+                let question = Question::text(
+                    format!("A public name for {app}, which serves video"),
+                    "Which?",
+                    format!("{app} stays at home only: no public name is made, and nothing changes."),
+                )
+                .now(said.clone())
+                .yes(format!(
+                    "Public: {app} gets a public name through Cloudflare all the same, at your own risk (`moi route remove` takes it away again). Home: {app} is reached only at home."
+                ));
+                let options = ["Home only: no public name", "Public name all the same"];
+                if crate::talk::ask_choice(host.as_ref(), &question, &options, 0) == Some(1) {
+                    Video::Public
+                } else {
+                    Video::Home
+                }
             }
         };
         if answer == Video::Home {
@@ -476,16 +737,27 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         (Some(said), _) => Some(said),
         (None, Some(was)) => Some(was),
         (None, None) if table.is_some_and(|app| app.large) && in_use => {
-            let question = format!(
-                "At home, shall AdGuard Home answer {name} with this server's own address, so that watching at home does not go through Cloudflare?\nThe name gets a certificate from Let's Encrypt for that. For a TV that does not accept it: `moi route edit {name} --at-home cloudflare`"
-            );
-            Some(!ask(host.as_ref(), asked, &question, "yes").to_lowercase().starts_with('n'))
+            let question = Question::yes_no(
+                format!("{name} at home"),
+                "Answer it at home with this server?",
+                format!("at home {name} goes out to Cloudflare and back, as it does from anywhere else."),
+            )
+            .now(format!("AdGuard Home answers the names on your home network; {name} is not among them."))
+            .yes(format!(
+                "AdGuard Home answers {name} with this server's own address at home, and the reverse proxy gets a certificate from Let's Encrypt for it: watching at home never leaves the house."
+            ))
+            .undo(format!("`moi route edit {name} --at-home cloudflare` (also for a TV that does not accept the certificate)."));
+            Some(if asked.yes || !host.at_terminal() {
+                true
+            } else {
+                crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(false)
+            })
         }
         (None, None) => None,
     };
     if home == Some(true) && !in_use {
         return stop(format!(
-            "{name} can stay in the house on the way only where AdGuard Home answers for the house: `sudo moi init adguard` on this server sets it up"
+            "{name} can be answered at home with this server's address only where AdGuard Home answers the names of your home network, and it does not here, so nothing was changed: `moi init adguard` on this server sets it up"
         ));
     }
 
@@ -509,6 +781,79 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if let Err(e) = entry.route().check() {
         return stop(e.to_string());
     }
+    // the monitor asks the health path through moi's route, which passes the path on as it is: a
+    // path that only another proxy's rewrite made work, or one behind the app's key, would leave a
+    // monitor that can only be down
+    let probe = |health: &str| {
+        super::health_answers(
+            host,
+            docker,
+            config.network.shared.as_deref(),
+            &entry.to,
+            &name,
+            &entry.app,
+            health,
+            entry.keyword.as_deref(),
+        )
+    };
+    let tried = if entry.health.is_empty() { Ok(String::new()) } else { probe(&entry.health) };
+    // nothing to judge the path by where this server cannot ask the app: it is kept, and said
+    let untried = match &tried {
+        Err(super::Health::Unreached(why)) => Some(why.clone()),
+        _ => None,
+    };
+    if let Err(super::Health::Wrong(why)) = tried {
+        let table = Some(own_health.as_str())
+            .filter(|path| !path.is_empty() && *path != entry.health && *path != "/")
+            .filter(|path| probe(path).is_ok());
+        let keyed = why.contains("HTTP 401") || why.contains("HTTP 403");
+        let because = if keyed {
+            String::new()
+        } else {
+            " moi's route passes a path on as it is, without another proxy's rewrites, and a monitor that asks it could only be down.".to_string()
+        };
+        // at a terminal the path the table knows is offered, and taken after a yes
+        let offered = table.filter(|_| !asked.yes && host.at_terminal()).and_then(|path| {
+            let question = Question::yes_no(
+                format!("The health path of {name}"),
+                format!("Use {path} instead?"),
+                "nothing is saved, and the command stops here.",
+            )
+            .now(format!("{} does not work through moi's route: {why}.{because}", entry.health))
+            .yes(format!(
+                "the monitor asks https://{name}{path}, which {} answers through moi's route without a key",
+                entry.app
+            ))
+            .undo(format!("`moi route edit {name} --health <path>`"));
+            (crate::talk::ask_yes_no(host.as_ref(), &question, true) == Some(true)).then(|| path.to_string())
+        });
+        match offered {
+            Some(path) => entry.health = path,
+            None => {
+                let instead = match table {
+                    Some(path) => format!(" {}'s own health path is {path}: `--health {path}`", entry.app),
+                    None => " Give the path the app itself answers on with `--health`, or `--health none`".to_string(),
+                };
+                return stop(format!(
+                    "the health path {} does not work through moi's route, so nothing was saved: {why}.{because}{instead}",
+                    entry.health
+                ));
+            }
+        }
+    }
+
+    // another program that keeps the same DNS record would undo moi's: asked about first
+    if editing.is_none()
+        && let Err(why) = crate::cloudflare::rivals::settle(
+            host,
+            docker,
+            &cx.state.archive(),
+            &name,
+            !asked.yes && host.at_terminal(),
+        )
+    {
+        return stop(why);
+    }
 
     // what answers for the name in the proxy already
     let mut over = None;
@@ -519,25 +864,37 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     for other in names.iter().filter(|n| n.host == name) {
         match &other.owner {
             Owner::Moi(key) if *key == entry.key() => {}
-            Owner::Moi(key) => return stop(format!("{name} is moi's route {key} already")),
-            Owner::Dokploy(application) => {
+            Owner::Moi(key) => {
                 return stop(format!(
-                    "{name} is served by Dokploy's application {application} ({}): the name is Dokploy's. Take the domain off the application there, or give this app another name",
-                    other.source
+                    "{name} is answered in the reverse proxy by another route of moi's ({key}), and nothing was changed: `moi route list` shows what has it"
                 ));
+            }
+            Owner::Dokploy(application) => {
+                if let Some(why) = take_from_dokploy(cx, &opened, &name, application, &other.source)? {
+                    return stop(why);
+                }
             }
             Owner::Other if entry.over => {}
             Owner::Other => {
                 let what = format!("{} → {} ({})", other.host, other.to, other.source);
-                let question = format!(
-                    "{name} is answered in the proxy by a route moi did not make:\n    {what}\nShall moi's route answer in its place? [y/N] "
-                );
+                let question = Question::yes_no(
+                    format!("{name} in the reverse proxy {}", opened.found.container),
+                    "Let moi's route answer in its place?",
+                    format!("nothing changes, and {name} gets no public name."),
+                )
+                .now(format!("{name} is answered by a route moi did not make: {what}."))
+                .yes(format!(
+                    "moi's route answers {name} instead, to {}. Where the proxy holds one entry a name, the other one is deleted after a copy goes into {}; where two can stand, moi's comes first and the other stays, unanswered.",
+                    entry.app,
+                    cx.state.archive().join("routes").display()
+                ))
+                .undo(format!("`moi route remove {name}` takes moi's route away; the copy of the other is in that directory, to be put back by hand."));
                 match agreed(host.as_ref(), &question) {
                     Some(true) => {}
                     Some(false) => return left_alone(),
                     None => {
                         return stop(format!(
-                            "{name} is answered in the proxy by a route moi did not make ({what}); nothing was changed. `moi route add` at a terminal asks whether moi's replaces it"
+                            "{name} is answered in the reverse proxy by a route moi did not make ({what}), and nothing was changed: `moi route add` at a terminal on this server asks whether moi's replaces it"
                         ));
                     }
                 }
@@ -557,22 +914,34 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     };
     if let Some(record) = foreign.iter().find(|f| !leads_to_a_tunnel(f)) {
         return stop(format!(
-            "{name} has a DNS record of its own for something else: {}. moi makes no name over it; choose another name, or delete the record at Cloudflare if nothing uses it",
+            "{name} has a DNS record of its own that leads somewhere else: {}. moi makes no name over it, and nothing was changed: choose another name (--name), or, if nothing uses that record, delete it at Cloudflare (dash.cloudflare.com → your domain → DNS → Records → Edit next to it → Delete) and run this again",
             record.describe()
         ));
     }
     if !foreign.is_empty() {
         let list: Vec<String> = foreign.iter().map(|f| format!("    {}", f.describe())).collect();
-        let question = format!(
-            "{name} is set up at Cloudflare already, and not by moi:\n{}\nReplace it with moi's? (A copy is kept; moi's sign-in is in force before the old one goes.) [y/N] ",
-            list.join("\n")
-        );
+        let question = Question::yes_no(
+            format!("{name} at Cloudflare"),
+            "Replace them with moi's?",
+            format!("nothing changes, and {name} keeps going where these say."),
+        )
+        .now(format!(
+            "{name} is set up at Cloudflare already, and not by moi: {}.",
+            foreign.iter().map(Foreign::describe).collect::<Vec<_>>().join("; ")
+        ))
+        .yes(format!(
+            "moi's pieces take their place: moi's sign-in is in force before the old ones go, and a record that leads to another tunnel becomes moi's in place, so {name} keeps answering. A copy of each goes into {} first.",
+            cx.state.archive().join("routes").display()
+        ))
+        .undo(format!(
+            "`moi route remove {name}` takes moi's away; the old ones are not made again by it: their copies (JSON) are what to add again at Cloudflare."
+        ));
         match agreed(host.as_ref(), &question) {
             Some(true) => {}
             Some(false) => return left_alone(),
             None => {
                 return stop(format!(
-                    "{name} is set up at Cloudflare already, and not by moi:\n{}\nNothing was changed. `moi route add` at a terminal asks whether moi's replaces it",
+                    "{name} is set up at Cloudflare already, and not by moi:\n{}\nNothing was changed: `moi route add` at a terminal on this server asks whether moi's replaces it",
                     list.join("\n")
                 ));
             }
@@ -581,7 +950,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
 
     let Some((address, port)) = crate::proxy::https_door(docker, &opened.found) else {
         return stop(format!(
-            "the HTTPS port of {} is not published on this server, so the tunnel's connector cannot reach it",
+            "the reverse proxy {} publishes no HTTPS port (443) on this server, so the tunnel cannot hand it visitors, and nothing was changed: publish its port 443 (ports: - \"443:443\" in its compose file) and run this again",
             opened.found.container
         ));
     };
@@ -596,12 +965,12 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
     )];
     match who {
-        Who::Me => lines.push(format!("only {email} opens it, after a one-time PIN from Cloudflare Access (the application \"{}\", policy \"{}\")", pieces::app_name(&name), pieces::ONLY_ME)),
-        Who::Anyone => lines.push("anyone opens it: nothing stands in front of the app but its own sign-in".to_string()),
+        Who::Me => lines.push(format!("only {email} opens it, after a sign-in at Cloudflare with a code e-mailed there (Cloudflare Access: the application \"{}\", policy \"{}\")", pieces::app_name(&name), pieces::ONLY_ME)),
+        Who::Anyone => lines.push("anyone on the internet opens it: nothing stands in front of the app but its own login".to_string()),
     }
     for app in open_apps(&entry) {
         lines.push(format!(
-            "open to everybody, without Access in front and without a line in its log (the application \"{}\"): {}",
+            "open to everybody, with no sign-in in front and no line in Cloudflare Access's log (the application \"{}\"): {}",
             app.name,
             app.addresses.iter().map(|a| format!("https://{a}")).collect::<Vec<_>>().join(" ")
         ));
@@ -613,27 +982,43 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         lines.push(format!("only these paths are let through: {}", entry.only.join(" ")));
     }
     lines.push(format!(
-        "at Cloudflare: the record {name} to the tunnel {}, whose rules for {} and *.{} lead to the proxy ({service})",
+        "at Cloudflare: the DNS record {name} to this server's tunnel {}, which sends every name in {} (and *.{}) to the reverse proxy here ({service})",
         pieces::tunnel_name(server),
         zone.name,
         zone.name
     ));
     if config.monitors.kuma.enabled {
+        let not_tried = untried.map_or_else(String::new, |why| {
+            format!(" (not tried from this server, which cannot ask {}: {why})", entry.app)
+        });
         lines.push(format!(
-            "a monitor in Uptime Kuma on https://{name}{}",
+            "a monitor in Uptime Kuma on https://{name}{}{not_tried}",
             if entry.health.is_empty() { "/" } else { &entry.health }
         ));
     }
     if entry.home == Some(true) {
-        lines.push("at home AdGuard Home answers it with this server's own address, with a certificate from Let's Encrypt: nothing goes through Cloudflare there".to_string());
+        lines.push("at home AdGuard Home answers it with this server's own address, and the proxy gets a certificate from Let's Encrypt for it: nothing goes through Cloudflare at home".to_string());
+        lines.push(format!(
+            "then try {} on the TV at home, at https://{name}: a TV whose app does not accept that certificate shows an error or a blank page, and `moi route edit {name} --at-home cloudflare` switches it back to going through Cloudflare",
+            entry.app
+        ));
     }
     for f in &foreign {
         lines.push(format!("replaced: {}", f.describe()));
     }
     if let Some(what) = &over {
-        lines.push(format!("moi's route answers in place of {what}"));
+        lines.push(format!("moi's route in the reverse proxy answers in place of {what}"));
     }
     Ok(Planned::Go(Box::new(Plan { entry, zone, token: secret, email, replace: foreign, over, service, lines })))
+}
+
+/// Where a route leads, in words.
+fn to_words(to: &To) -> String {
+    match to {
+        To::Container { name, port } => format!("the container {name}, port {port}"),
+        To::Host { port } => format!("port {port} of this server"),
+        To::Redirect(to) => format!("a redirect to {to}"),
+    }
 }
 
 /// What a step made, so that it can be unmade.
@@ -669,7 +1054,10 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
     let mut pieces = Pieces::load(cx.db);
     let mut made: Vec<Made> = Vec::new();
     let mut done = Vec::new();
-    let result = make(cx, opened, plan, &account, &mut pieces, &mut made, &mut done);
+    let result = {
+        let _because = pieces::because(format!("you said yes to the public name {}", plan.entry.name));
+        make(cx, opened, plan, &account, &mut pieces, &mut made, &mut done)
+    };
     let Err(why) = result else {
         let mut book = Book::load(cx.db);
         let new = book.entry(&plan.entry.name).is_none();
@@ -681,6 +1069,8 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
         return Ok(done);
     };
     // back, in reverse: the route in the proxy first, the sign-in last
+    let _because =
+        pieces::because(format!("a later step of making {} failed ({why}), so it is taken back", plan.entry.name));
     let mut undone = Vec::new();
     let name = plan.entry.name.as_str();
     for step in made.into_iter().rev() {
@@ -738,7 +1128,19 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
             }
         };
         match back {
-            Ok(()) => undone.push(what),
+            Ok(()) => {
+                crate::talk::changed(
+                    host.as_ref(),
+                    Change::new(
+                        if what.contains("proxy") { Place::Proxy } else { Place::Cloudflare },
+                        what.clone(),
+                        format!("a later step of making {name} failed ({why}), so it is taken back"),
+                    )
+                    .before("made in this run")
+                    .after("as before the run"),
+                );
+                undone.push(what);
+            }
             Err(e) => undone.push(format!("NOT undone ({what}): {e}")),
         }
         pieces.save(cx.db);
@@ -764,7 +1166,7 @@ fn off_the_air(
             keep_copy(host, kept, &format!("tunnel-rule-{other}.json"), rule)?;
             account.remove_rule(host, other, &plan.entry.name, true)?;
             made.push(Made::ForeignRule { tunnel: other.clone(), rule: rule.clone() });
-            done.push(format!("{} removed", foreign.describe()));
+            done.push(format!("the copy of {} is in {}", foreign.describe(), kept.display()));
         }
     }
     Ok(())
@@ -778,7 +1180,6 @@ fn foreign_apps(
     plan: &Plan,
     kept: &Path,
     made: &mut Vec<Made>,
-    done: &mut Vec<String>,
 ) -> Result<(), String> {
     for foreign in &plan.replace {
         if let Foreign::App(app) = foreign {
@@ -786,7 +1187,17 @@ fn foreign_apps(
             keep_copy(host, kept, &format!("access-application-{id}.json"), app)?;
             gone(account.api.delete_access(account.id, "apps", id))?;
             made.push(Made::ForeignApp(app.clone()));
-            done.push(format!("{} deleted (as it was: {})", foreign.describe(), kept.display()));
+            crate::talk::changed(
+                host,
+                Change::new(
+                    Place::Cloudflare,
+                    format!("Access application \"{}\"", app["name"].as_str().unwrap_or_default()),
+                    format!("you said yes to moi's sign-in replacing it on {}", plan.entry.name),
+                )
+                .before(foreign.describe())
+                .copy(kept.join(format!("access-application-{id}.json")).display().to_string())
+                .undo("add it again at Cloudflare (Zero Trust → Access → Applications) from the copy"),
+            );
         }
     }
     Ok(())
@@ -805,7 +1216,6 @@ fn make(
     let api = account.api;
     let entry = &plan.entry;
     let name = entry.name.as_str();
-    let server = account.server;
     let kept = archive(cx, name);
     // whether somebody else's rules for the name are gone already
     let mut off = false;
@@ -828,26 +1238,21 @@ fn make(
     }
     pieces.save(cx.db);
 
-    if account.ensure_tunnel(pieces, true)? == Was::Missing {
-        done.push(format!("tunnel {} created", pieces::tunnel_name(server)));
-    }
+    account.ensure_tunnel(pieces, true)?;
     pieces.save(cx.db);
     let tunnel_id = pieces.tunnel.clone().unwrap_or_default();
     let tunnel_secret =
         api.tunnel_token(account.id, &tunnel_id).map_err(|e| format!("the tunnel's secret cannot be read: {e}"))?;
-    done.extend(tunnel::up(host, &cx.loaded.config.cloudflare.metrics, &tunnel_secret)?);
+    done.extend(tunnel::connect(host, &tunnel_secret)?);
+    // started is not connected: no sign-in, rule or record before it is
+    tunnel::wait_connected(host)?;
 
     // the sign-in and the applications: in force before anything leads to the app
     let wanted = open_apps(entry);
     if entry.who == Who::Me {
-        let (pin, method) = account.ensure_otp(pieces, true)?;
-        if method != Was::Right {
-            done.push("the one-time PIN is a way to sign in to this account now".to_string());
-        }
+        let (pin, _) = account.ensure_otp(pieces, true)?;
         pieces.save(cx.db);
-        if account.ensure_only_me(pieces, true)? != Was::Right {
-            done.push(format!("policy \"{}\": {}", pieces::ONLY_ME, plan.email));
-        }
+        account.ensure_only_me(pieces, true)?;
         pieces.save(cx.db);
         let only_me = pieces.only_me.clone().unwrap_or_default();
         let mut app = pieces.route(name).and_then(|r| r.app.clone());
@@ -858,29 +1263,20 @@ fn make(
         let others = plan.replace.iter().any(|f| matches!(f, Foreign::App(_)));
         if let (Err(refused), true, None) = (&was, others, &app) {
             done.push(format!(
-                "Cloudflare takes no second application for {name} ({refused}): the name is off the air until moi's stands"
+                "Cloudflare takes no second Access application for {name} ({refused}): the name answers nobody for a moment, until moi's stands"
             ));
             off_the_air(host.as_ref(), account, plan, &kept, made, done)?;
             off = true;
-            foreign_apps(host.as_ref(), account, plan, &kept, made, done)?;
+            foreign_apps(host.as_ref(), account, plan, &kept, made)?;
             was = account.ensure_app(name, "self_hosted", &mut app, &only_me, &pin, true);
         }
         pieces.route_mut(name).app.clone_from(&app);
         pieces.save(cx.db);
-        match was? {
-            Was::Right => {}
-            Was::Missing => {
-                made.extend(app.map(Made::App));
-                done.push(format!("Access application \"{}\" in front of the name", pieces::app_name(name)));
-            }
-            Was::Wrong(how) => {
-                done.push(format!("Access application \"{}\" put right ({how})", pieces::app_name(name)))
-            }
+        if was? == Was::Missing {
+            made.extend(app.map(Made::App));
         }
         if !wanted.is_empty() {
-            if account.ensure_public_api(pieces, true)? != Was::Right {
-                done.push(format!("policy \"{}\": everybody, for single paths", pieces::PUBLIC_API));
-            }
+            account.ensure_public_api(pieces, true)?;
             pieces.save(cx.db);
         }
         let everybody = pieces.public_api.clone().unwrap_or_default();
@@ -892,23 +1288,14 @@ fn make(
             route.open.retain(|o| o.name != open.name);
             route.open.push(open.clone());
             pieces.save(cx.db);
-            match was? {
-                Was::Right => {}
-                Was::Missing => {
-                    made.extend(open.id.clone().map(Made::App));
-                    done.push(format!(
-                        "Access application \"{}\": {} open to everybody",
-                        open.name,
-                        open.addresses.join(" ")
-                    ));
-                }
-                Was::Wrong(how) => done.push(format!("Access application \"{}\" put right ({how})", open.name)),
+            if was? == Was::Missing {
+                made.extend(open.id.clone().map(Made::App));
             }
         }
     }
     // somebody else's applications on the name go now that moi's stands
     if !off {
-        foreign_apps(host.as_ref(), account, plan, &kept, made, done)?;
+        foreign_apps(host.as_ref(), account, plan, &kept, made)?;
     }
 
     // the tunnel leads the domain's names to the proxy
@@ -920,12 +1307,7 @@ fn make(
         made.push(Made::Domain(domain.name.clone()));
     }
     pieces.save(cx.db);
-    if account.put_domain(host.as_ref(), &tunnel_id, &domain, true)? {
-        done.push(format!(
-            "rules {0} and *.{0} → {1} (the visitor's name in the handshake)",
-            domain.name, domain.service
-        ));
-    }
+    account.put_domain(host.as_ref(), &tunnel_id, &domain, true)?;
 
     // the record: a CNAME to somebody's tunnel becomes moi's in place, so the name never stops resolving
     let mut route = pieces.route(name).cloned().unwrap_or_default();
@@ -938,20 +1320,30 @@ fn make(
             if was.is_none() {
                 route.record = Some(id.to_string());
                 was = Some(old.clone());
+                done.push(format!("the copy of {} is in {}", foreign.describe(), kept.display()));
             } else {
                 gone(api.delete_record(&route.zone, id))?;
+                crate::talk::changed(
+                    host.as_ref(),
+                    Change::new(
+                        Place::Cloudflare,
+                        format!("DNS record {name}"),
+                        format!("you said yes to moi's pieces replacing what was on {name}, and a CNAME stands alone on a name"),
+                    )
+                    .before(pieces::describe_record(old))
+                    .copy(kept.join(format!("dns-record-{id}.json")).display().to_string())
+                    .undo("add it again at Cloudflare (your domain → DNS → Records → Add record) from the copy"),
+                );
             }
-            done.push(format!("{} replaced (as it was: {})", foreign.describe(), kept.display()));
         }
     }
     let record = account.ensure_record(&mut route, &tunnel_id, true);
     pieces.route_mut(name).record.clone_from(&route.record);
     pieces.save(cx.db);
-    if record? != Was::Right {
-        if let (Some(id), true) = (route.record.clone(), had.is_none()) {
-            made.push(Made::Record { id, was });
-        }
-        done.push(format!("CNAME {name} → {}", pieces::tunnel_name(server)));
+    if record? != Was::Right
+        && let (Some(id), true) = (route.record.clone(), had.is_none())
+    {
+        made.push(Made::Record { id, was });
     }
     // the old way stays until the name is answered by the new one
     if !off {
@@ -964,21 +1356,40 @@ fn make(
     let applied = applied.map_err(|e| format!("the route in the proxy could not be written: {e}"))?;
     if applied.changed {
         made.push(Made::Proxy);
+        let mut change = Change::new(
+            Place::Proxy,
+            format!("route {name} in the reverse proxy {}", opened.found.container),
+            format!("you said yes to the public name {name}"),
+        )
+        .after(format!("{name} → {}, over HTTPS only", to_words(&entry.to)))
+        .undo(format!("`moi route remove {name}`"));
+        if let Some(what) = &plan.over {
+            change = change.before(format!("{what} (not moi's)")).copy(kept.display().to_string());
+        }
+        crate::talk::changed(host.as_ref(), change);
     }
     if !applied.in_force {
         return Err(format!(
-            "the proxy does not answer for {name}: {}",
+            "the reverse proxy does not answer for {name}: {}",
             applied.why_not.unwrap_or_else(|| "no reason was found".to_string())
         ));
     }
-    done.push(format!("route {name} in the proxy, over HTTPS only"));
 
     // an entry that was changed: what it no longer needs goes, after everything else stands
     let route = pieces.route(name).cloned().unwrap_or_default();
     for old in route.open.iter().filter(|o| !wanted.iter().any(|w| w.name == o.name)) {
         if let Some(id) = &old.id {
             gone(api.delete_access(account.id, "apps", id))?;
-            done.push(format!("Access application \"{}\" deleted: its paths are behind the sign-in again", old.name));
+            crate::talk::changed(
+                host.as_ref(),
+                Change::new(
+                    Place::Cloudflare,
+                    format!("Access application \"{}\"", old.name),
+                    format!("its paths of {name} are no longer to be open to everybody"),
+                )
+                .before(format!("no sign-in for {}", old.addresses.join(", ")))
+                .undo(format!("`moi route edit {name} --public …` opens them again")),
+            );
         }
     }
     pieces.route_mut(name).open.retain(|o| wanted.iter().any(|w| w.name == o.name));
@@ -989,7 +1400,16 @@ fn make(
         let route = pieces.route_mut(name);
         route.app = None;
         route.app_kind = String::new();
-        done.push(format!("Access application \"{}\" deleted: anyone opens the name now", pieces::app_name(name)));
+        crate::talk::changed(
+            host.as_ref(),
+            Change::new(
+                Place::Cloudflare,
+                format!("Access application \"{}\"", pieces::app_name(name)),
+                format!("you said anyone may open {name}"),
+            )
+            .before(format!("a sign-in in front of {name}"))
+            .undo(format!("`moi route edit {name} --who me`")),
+        );
     }
     pieces.save(cx.db);
     Ok(())
@@ -1015,20 +1435,35 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
             applied.why_not.unwrap_or_default()
         )));
     }
+    let why = format!("you took the public name {name} away (`moi route remove`)");
     if applied.changed {
-        done.push(format!("route {name} taken out of the proxy"));
+        crate::talk::changed(
+            host.as_ref(),
+            Change::new(
+                Place::Proxy,
+                format!("route {name} in the reverse proxy {}", opened.found.container),
+                why.clone(),
+            )
+            .before(format!("{name} → the app, over HTTPS"))
+            .undo("`moi route add` makes it again".to_string()),
+        );
     }
     if let Some(route) = pieces.route(name).cloned() {
         let secret = match token::stored(host.as_ref(), cx.loaded) {
             Some(secret) => secret,
             None => {
                 let why = format!("{name} has pieces at Cloudflare, and the API token is gone");
-                let typed = if may_ask { token::ask(host, &cx.loaded.paths, server, None, &why)? } else { None };
+                let typed = if may_ask {
+                    token::request_for(host, &cx.loaded.paths, server, None, &why, &[token::Scope::Route])?
+                } else {
+                    None
+                };
                 let Some((secret, _)) = typed else {
                     return Err(Error::Usage(format!(
-                        "{why}: `moi route remove {name}` at a terminal asks for it. The route in the proxy is gone; the record and the applications are still there"
+                        "{why}. The route in the reverse proxy is gone, so nothing reaches the app through {name}; its DNS record and sign-in at Cloudflare are still there: `moi route remove {name}` at a terminal on this server asks for the token and takes them away"
                     )));
                 };
+                token::kept(host.as_ref(), &cx.loaded.paths)?;
                 secret
             }
         };
@@ -1036,23 +1471,32 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
         let account = Account { api: &api, id: &pieces.account.clone(), server };
         let mut say = Saying { dry_run: false, said: Vec::new() };
         let usage = Error::Usage;
+        let _because = pieces::because(why.clone());
+        let deleted = |what: String, before: String| {
+            crate::talk::changed(host.as_ref(), Change::new(Place::Cloudflare, what, why.clone()).before(before));
+        };
         if let Some(id) = &route.record {
-            say.act(format!("DNS record of {name} deleted"), || gone(api.delete_record(&route.zone, id)))
-                .map_err(usage)?;
+            gone(api.delete_record(&route.zone, id)).map_err(usage)?;
+            deleted(
+                format!("DNS record {name}"),
+                format!("CNAME → the tunnel {} (proxied)", pieces::tunnel_name(server)),
+            );
         }
         for open in &route.open {
             if let Some(id) = &open.id {
-                say.act(format!("Access application \"{}\" deleted", open.name), || {
-                    gone(api.delete_access(account.id, "apps", id))
-                })
-                .map_err(usage)?;
+                gone(api.delete_access(account.id, "apps", id)).map_err(usage)?;
+                deleted(
+                    format!("Access application \"{}\"", open.name),
+                    format!("no sign-in for {}", open.addresses.join(", ")),
+                );
             }
         }
         if let Some(id) = &route.app {
-            say.act(format!("Access application \"{}\" deleted", pieces::app_name(name)), || {
-                gone(api.delete_access(account.id, "apps", id))
-            })
-            .map_err(usage)?;
+            gone(api.delete_access(account.id, "apps", id)).map_err(usage)?;
+            deleted(
+                format!("Access application \"{}\"", pieces::app_name(name)),
+                format!("the sign-in in front of {name}"),
+            );
         }
         pieces.routes.retain(|r| r.hostname != name);
         pieces.save(cx.db);
@@ -1061,10 +1505,7 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
         let idle: Vec<String> = pieces.domains.iter().map(|d| d.name.clone()).filter(|d| !still(d)).collect();
         for domain in idle {
             if let Some(tunnel) = pieces.tunnel.clone() {
-                say.act(format!("the tunnel's rules for {domain} and *.{domain} removed"), || {
-                    account.remove_domain(host.as_ref(), &tunnel, &domain, true).map(|_| ())
-                })
-                .map_err(usage)?;
+                account.remove_domain(host.as_ref(), &tunnel, &domain, true).map_err(usage)?;
             }
             pieces.domains.retain(|d| d.name != domain);
             pieces.save(cx.db);

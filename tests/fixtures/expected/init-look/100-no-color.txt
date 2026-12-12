@@ -1,0 +1,289 @@
+$ moi init --yes
+atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
+
+  works     Record, checks, context
+  works     The service
+  works     Installed software
+  works     Uptime Kuma
+  works     Disk health
+  works     Off-site backup
+  off       Docker
+  off       Names of the apps
+  off       AdGuard Home
+  off       Homepage
+  off       Beszel
+  off       Firewall
+  off       Cloudflare Tunnel
+  not here  devbox                   this CPU has no virtualization (or it is off in the BIOS)
+  works     Rebuild on new hardware
+
+moi found on this server: 2 disks, 3 directories with data, Docker, Uptime Kuma at
+http://172.19.0.33:3001.
+
+── 1 of 12 · Passwords and keys moi keeps ──────────────────────────────────────────────────────────
+The Cloudflare API token
+  · not stored: asked for when you say yes to what needs it, from step 4 (domain) on
+  - this server's tunnel and its connector (moi-tunnel.service), which bring your public names
+    here [domain; also moi route add, moi ssh up]
+  - the DNS records of your public names (the catch-all record, ssh., devbox.) [domain; also moi
+    route add, moi ssh up, moi devbox up]
+  - the sign-in in front of your public names (Cloudflare Access), so that only you open what is
+    yours [domain; also moi route add, moi ssh up]
+  - moi's R2 buckets: the copy of the backups, and the links for AI chats [r2; also moi cloudflare
+    r2]
+  - reading R2's usage, to stay inside Cloudflare's free limits [r2; also moi backup]
+The R2 access keys
+  · not stored yet: made or asked for in step 5 (r2)
+  - the copy of the backups in moi's R2 bucket: written every night, read to restore [r2; also moi
+    backup, moi restore]
+  - the links to this server's description for AI chats [r2; also moi context share]
+The Uptime Kuma login
+  · not stored yet: made or asked for in step 7 (monitors)
+  - making and keeping Uptime Kuma's monitors of your apps, checks and backups [monitors; also moi
+    monitors sync]
+  - where alerts go, the watchdog and the status page in Uptime Kuma [monitors; also moi monitors
+    test]
+The AdGuard Home login
+  · not stored yet: made or asked for in step 8 (adguard)
+  - the names of your apps at home (like jellyfin.home), kept as DNS rewrites in AdGuard Home
+    [adguard; also moi route]
+The Beszel login
+  · not stored yet: made or asked for in step 10 (beszel)
+  - adding this server and the devbox to Beszel's graphs [beszel; also moi devbox up]
+The healthchecks.io ping address
+  · not stored yet: made or asked for in step 7 (monitors)
+  - the watchdog: Uptime Kuma pings it every minute, and healthchecks.io tells you when the whole
+    server is down [monitors]
+The mail service's key
+  · never on this server: Uptime Kuma keeps it in its email notification, which step 7 (monitors)
+    sets up; `moi monitors test` sends a test through it
+  - sending alerts by email, through Uptime Kuma's email notification [monitors; also moi monitors
+    test]
+· Passwords and keys moi keeps: nothing changed
+
+── 2 of 12 · The server ────────────────────────────────────────────────────────────────────────────
+  atlas: moi checks processor, memory and temperature, disks, containers, public sites; 2 mounts
+    watched for space and 20 apps asked whether they are well
+· The server: nothing changed
+
+── 3 of 12 · The shared network ────────────────────────────────────────────────────────────────────
+  to do: no Docker network is chosen for your proxy and apps to share
+Left alone, because whoever set them up kept them private (they publish no port, and share a network
+only with their own compose project): supabase-studio. `moi route list` shows them, and how to give
+one a name at home.
+✓ The shared network: homelab: 14 containers with a web page on it, and the reverse proxy
+  dokploy-traefik
+
+── 4 of 12 · The names of your apps ────────────────────────────────────────────────────────────────
+  names at home end in .home
+  to do: whether you have a domain for names reached from outside your home (none is set)
+· The names of your apps: nothing changed
+
+── 5 of 12 · The copy off this server ──────────────────────────────────────────────────────────────
+· The copy off this server: nothing changed
+
+── 6 of 12 · Backups ───────────────────────────────────────────────────────────────────────────────
+  to do: nothing on this server is backed up
+· Backups: nothing changed
+
+── 7 of 12 · Notifications and Uptime Kuma ─────────────────────────────────────────────────────────
+  Uptime Kuma at http://172.19.0.33:3001
+  to do: no Uptime Kuma login: moi cannot make or keep its monitors
+· Notifications and Uptime Kuma: nothing changed
+
+── 8 of 12 · AdGuard Home ──────────────────────────────────────────────────────────────────────────
+  to do: AdGuard Home runs here (the container adguard), and moi has not put your apps' names into
+    it yet
+✓ AdGuard Home: AdGuard Home in the container adguard
+
+── 9 of 12 · Homepage ──────────────────────────────────────────────────────────────────────────────
+  to do: whether you want Homepage, a page that shows your apps
+· Homepage: nothing changed
+
+── 10 of 12 · Beszel ───────────────────────────────────────────────────────────────────────────────
+  to do: whether you want Beszel, graphs of this server's processor, memory, disks and containers
+    over time
+✓ Beszel: no Beszel, as you chose
+
+These apps did not answer when moi asked them just now, so moi does not ask them whether they are
+well yet (their lines in [checks.services] of /etc/moi/moi.toml start with #; take it away once they
+answer):
+  adguard (AdGuard Home): its page was not found on port 80, 3000 or 8080
+
+── 11 of 12 · The screen at login ──────────────────────────────────────────────────────────────────
+  to do: whether moi's screen greets you when you log in
+· The screen at login: nothing changed
+
+── 12 of 12 · The cleanup ──────────────────────────────────────────────────────────────────────────
+  to do: whether moi may clear Docker's leftovers every week
+· The cleanup: nothing changed
+
+left open:
+  whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
+    `--domain example.com` (`--domain none` for none)
+  nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup`
+    at a terminal
+  moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for
+    it
+  AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `moi
+    init adguard` once it does
+  whether you want Homepage, a page that shows your apps: `moi init homepage` at a terminal asks;
+    `--homepage` says yes, `--no-homepage` no
+  whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a
+    terminal
+  3 things are left over on this server, nobody's (11.1 KB); nothing was removed: `moi clean` at a
+    terminal shows them and asks
+  whether moi may clear Docker's leftovers every week: `moi init --weekly-clean`, or `moi init
+    cleanup` at a terminal
+
+next:
+  moi                                  how the server is, at a glance
+  moi audit                            what is not backed up, or would not survive a reboot
+  less /var/lib/moi/state/CONTEXT.md   this server, described for an AI assistant
+  moi monitors sync --dry-run          what Uptime Kuma would be given
+
+What changed in this run (7 changes):
+  This server
+    - /etc/moi/moi.toml: none → moi's configuration, written from what runs here; the questions that
+      follow change it; because the first `moi init` on this server writes what it found; undo:
+      delete /etc/moi/moi.toml: the next `moi init` writes it again
+    - /etc/moi/firewall/rules4.txt: none → the firewall's rules as they are now, so that moi's first
+      apply changes nothing; because the first `moi init` on this server writes what it found; undo:
+      delete /etc/moi/firewall/rules4.txt: the next `moi init` writes it again
+    - /etc/moi/firewall/rules6.txt: none → the firewall's rules as they are now, so that moi's first
+      apply changes nothing; because the first `moi init` on this server writes what it found; undo:
+      delete /etc/moi/firewall/rules6.txt: the next `moi init` writes it again
+    - /etc/moi/secrets.toml: none → a file only root can read, for the passwords and keys moi is
+      given; empty for now; because the first `moi init` on this server writes what it found; undo:
+      delete /etc/moi/secrets.toml: the next `moi init` writes it again
+    - the shared network (network.shared in /etc/moi/moi.toml): none → homelab; because `--yes`
+      takes what moi proposes; undo: `moi init network` chooses again
+    - the history of this server in /var/lib/moi/state: none → a first snapshot: 161 files of its
+      setup; because the first `moi init`: every later change of the server is told from this one;
+      undo: `moi uninstall` asks whether the history goes too
+    - the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot and running:
+      /usr/local/bin/moi daemon; because moi runs as a service: it checks the server every few
+      minutes, takes the backups and keeps the monitors; undo: `moi uninstall` stops and removes it
+Every change is kept: `moi log` shows them again, with what made each.
+
+$ moi init --yes
+atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
+
+  works     Record, checks, context
+  works     The service
+  works     Installed software
+  works     Uptime Kuma
+  works     Disk health
+  off       Off-site backup
+  off       Docker
+  off       Names of the apps
+  off       AdGuard Home
+  off       Homepage
+  off       Beszel
+  works     Firewall
+  off       Cloudflare Tunnel
+  not here  devbox                   this CPU has no virtualization (or it is off in the BIOS)
+  works     Rebuild on new hardware
+
+/etc/moi/moi.toml is there. Each group of it (the word in brackets is its name; ✓ set, • to do):
+  ✓ The server [server]: atlas: moi checks processor, memory and temperature, disks, containers, pu…
+  ✓ The shared network [network]: homelab: 14 containers with a web page on it, and the reverse pro…
+  • The names of your apps [domain]: whether you have a domain for names reached from outside your …
+  • Backups [backup]: nothing on this server is backed up
+  • Notifications and Uptime Kuma [monitors]: no Uptime Kuma login: moi cannot make or keep its mon…
+  • AdGuard Home [adguard]: AdGuard Home does not send names that end in .home to this server (its …
+  • Homepage [homepage]: whether you want Homepage, a page that shows your apps
+  ✓ Beszel [beszel]: no Beszel, as you chose
+  • The screen at login [login]: whether moi's screen greets you when you log in
+  • The cleanup [cleanup]: whether moi may clear Docker's leftovers every week
+
+── 1 of 8 · Passwords and keys moi keeps ───────────────────────────────────────────────────────────
+The Cloudflare API token
+  · not stored: asked for when you say yes to what needs it, from step 2 (domain) on
+  - this server's tunnel and its connector (moi-tunnel.service), which bring your public names
+    here [domain; also moi route add, moi ssh up]
+  - the DNS records of your public names (the catch-all record, ssh., devbox.) [domain; also moi
+    route add, moi ssh up, moi devbox up]
+  - the sign-in in front of your public names (Cloudflare Access), so that only you open what is
+    yours [domain; also moi route add, moi ssh up]
+  - moi's R2 buckets: the copy of the backups, and the links for AI chats [r2; also moi cloudflare
+    r2]
+  - reading R2's usage, to stay inside Cloudflare's free limits [r2; also moi backup]
+The R2 access keys
+  · not used on this server
+  - the copy of the backups in moi's R2 bucket: written every night, read to restore [r2; also moi
+    backup, moi restore]
+  - the links to this server's description for AI chats [r2; also moi context share]
+The Uptime Kuma login
+  · not stored yet: made or asked for in step 4 (monitors)
+  - making and keeping Uptime Kuma's monitors of your apps, checks and backups [monitors; also moi
+    monitors sync]
+  - where alerts go, the watchdog and the status page in Uptime Kuma [monitors; also moi monitors
+    test]
+The AdGuard Home login
+  · not stored yet: made or asked for in step 5 (adguard)
+  - the names of your apps at home (like jellyfin.home), kept as DNS rewrites in AdGuard Home
+    [adguard; also moi route]
+The Beszel login
+  · not used on this server
+  - adding this server and the devbox to Beszel's graphs [beszel; also moi devbox up]
+The healthchecks.io ping address
+  · not stored yet: made or asked for in step 4 (monitors)
+  - the watchdog: Uptime Kuma pings it every minute, and healthchecks.io tells you when the whole
+    server is down [monitors]
+The mail service's key
+  · never on this server: Uptime Kuma keeps it in its email notification, which step 4 (monitors)
+    sets up; `moi monitors test` sends a test through it
+  - sending alerts by email, through Uptime Kuma's email notification [monitors; also moi monitors
+    test]
+· Passwords and keys moi keeps: nothing changed
+
+── 2 of 8 · The names of your apps ─────────────────────────────────────────────────────────────────
+  names at home end in .home
+  to do: whether you have a domain for names reached from outside your home (none is set)
+· The names of your apps: nothing changed
+
+── 3 of 8 · Backups ────────────────────────────────────────────────────────────────────────────────
+  to do: nothing on this server is backed up
+· Backups: nothing changed
+
+── 4 of 8 · Notifications and Uptime Kuma ──────────────────────────────────────────────────────────
+  Uptime Kuma at http://172.19.0.33:3001
+  to do: no Uptime Kuma login: moi cannot make or keep its monitors
+· Notifications and Uptime Kuma: nothing changed
+
+── 5 of 8 · AdGuard Home ───────────────────────────────────────────────────────────────────────────
+  AdGuard Home in the container adguard
+  to do: AdGuard Home does not send names that end in .home to this server (its DNS rewrites)
+  to do: how the devices at home come to use AdGuard Home
+· AdGuard Home: nothing changed
+
+── 6 of 8 · Homepage ───────────────────────────────────────────────────────────────────────────────
+  to do: whether you want Homepage, a page that shows your apps
+· Homepage: nothing changed
+
+── 7 of 8 · The screen at login ────────────────────────────────────────────────────────────────────
+  to do: whether moi's screen greets you when you log in
+· The screen at login: nothing changed
+
+── 8 of 8 · The cleanup ────────────────────────────────────────────────────────────────────────────
+  to do: whether moi may clear Docker's leftovers every week
+· The cleanup: nothing changed
+
+left open:
+  whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
+    `--domain example.com` (`--domain none` for none)
+  nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup`
+    at a terminal
+  moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for
+    it
+  AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `moi
+    init adguard` once it does
+  whether you want Homepage, a page that shows your apps: `moi init homepage` at a terminal asks;
+    `--homepage` says yes, `--no-homepage` no
+  whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a
+    terminal
+  3 things are left over on this server, nobody's (11.1 KB); nothing was removed: `moi clean` at a
+    terminal shows them and asks
+  whether moi may clear Docker's leftovers every week: `moi init --weekly-clean`, or `moi init
+    cleanup` at a terminal

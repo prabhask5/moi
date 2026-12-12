@@ -56,7 +56,7 @@ fn a_packaged_unit_is_switched_on_not_written_again() {
     assert!(host.commands_run().contains(&"systemctl enable --now moi.service".to_string()));
     // uninstall switches it off and leaves the file to the package manager
     host.add_command("systemctl disable --now moi.service", 0, "");
-    let done = init::uninstall(host.as_ref(), None);
+    let done = init::uninstall(host.as_ref(), None).removed;
     assert!(done.iter().any(|d| d.contains("belongs to the package")), "{done:?}");
     assert_eq!(host.read_to_string(Path::new(init::PACKAGED_UNIT)).unwrap(), "packaged");
 }

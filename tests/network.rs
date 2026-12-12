@@ -62,7 +62,7 @@ fn with_nothing_shared_one_is_made() {
     let (server, found) = survey("3", "none");
     assert_eq!(found.proposal(), Proposal::Create);
     let db = db(&server);
-    network::create(&Docker::new(Arc::clone(&server.host)), &db, network::OWN).unwrap();
+    network::create(&Docker::new(Arc::clone(&server.host)), &db, network::OWN, "a test").unwrap();
     let sent = server.fixture.docker_sent();
     let (line, body) = sent.iter().find(|(line, _)| line.starts_with("POST /networks/create")).unwrap();
     let body: serde_json::Value = serde_json::from_slice(body).unwrap();
@@ -108,6 +108,32 @@ fn a_database_and_a_private_container_are_never_connected() {
     assert_eq!(kept.standing.off, ["wiki"]);
     let requests = server.fixture.docker_requests();
     assert!(!requests.iter().any(|r| r.starts_with("POST")), "{requests:?}");
+}
+
+#[test]
+fn a_pooler_that_answers_on_its_admin_port_is_no_web_page_and_is_never_offered() {
+    let mut build = server::named("shared");
+    // Supabase's pooler publishes its admin port, which answers HTTP; it is a store of data all the same
+    build.container(
+        server::container("supabase-pooler", "supabase/supavisor:2.5.1")
+            .publishes(4000)
+            .exposes(5432)
+            .compose("supabase", "supavisor")
+            .on("supabase_default"),
+    );
+    build.network(server::network("supabase_default", "bridge"));
+    let server = build.open("network-pooler");
+    let found = network::survey(&server.host, &Docker::new(Arc::clone(&server.host)));
+    let pooler = found.members.iter().find(|m| m.name == "supabase-pooler").unwrap();
+    assert_eq!(pooler.page, None);
+    assert_eq!(pooler.what, "Supavisor, Supabase's pooler in front of its database");
+    assert_eq!(names(found.off("web")), ["wiki"]);
+    assert!(names(found.kept_apart("web")).is_empty());
+    // the table says so for every publisher's image of it, and for the other stores
+    for image in ["supabase/supavisor", "ghcr.io/supabase/supavisor:2", "bitnami/pgbouncer", "valkey/valkey:8"] {
+        assert!(cestmoi::apps::store(image, &serde_json::json!([])).is_some(), "{image}");
+    }
+    assert!(cestmoi::apps::store("supabase/studio", &serde_json::json!([])).is_none());
 }
 
 #[test]

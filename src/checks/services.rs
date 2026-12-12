@@ -238,6 +238,18 @@ impl Services {
             if crate::beszel::relay::there(host) && !crate::beszel::relay::listening(host) {
                 bad.entry(crate::beszel::relay::SOCKET_UNIT, "not listening");
             }
+            // the hub's own word, from the daemon's look of the last minutes: a system without a
+            // reading, the devbox's down while it sleeps or paused while it is awake
+            let state = crate::state::StateDir::new(std::path::PathBuf::from(&cx.config.state.dir));
+            if host.exists(&state.db())
+                && let Ok(db) = state.open_db(host)
+                && let Some(standing) = crate::beszel::standing(&db)
+            {
+                let now = crate::host::unix_seconds(host.now());
+                for (name, reason) in standing.unread(&cx.config.server.name, now) {
+                    bad.entry(&name, &reason);
+                }
+            }
         }
         // 4a. containers that must be on a network (a proxy that lost it answers 502 for everything)
         for rule in &cx.config.heal {
@@ -280,7 +292,14 @@ impl Services {
         });
         for ((site, _), code) in lan.iter().zip(codes) {
             if !status_ok(&edge.ok_status, &code) {
-                bad.entry(&format!("traefik-lan:{site}"), &format!("HTTP {code}"));
+                // an app that refuses a name it was not given says 400: the check names that reason
+                let why = (code == "400" && host.exists(&cx.state.db()))
+                    .then(|| {
+                        cx.state.open_db(host).ok().and_then(|db| crate::routes::lan::refused(&db, &cx.docker, site))
+                    })
+                    .flatten();
+                let said = why.map_or_else(|| format!("HTTP {code}"), |why| format!("HTTP 400: {why}"));
+                bad.entry(&format!("traefik-lan:{site}"), &said);
             }
         }
         // 4c. public routing end to end

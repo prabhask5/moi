@@ -158,6 +158,11 @@ fn the_archive_is_written_before_anything_is_removed() {
     // what a package owns stays, and so does the script two jobs share once both jobs are gone with it
     assert!(server.host.exists(Path::new("/etc/cron.d/sysstat")));
     assert!(text.contains(&archive.display().to_string()), "the owner is told where it is:\n{text}");
+    // each removal is a change, with the archive as its copy and how to put it back
+    let changes = server.host.changes().since(0);
+    let job = changes.iter().find(|c| c.what.contains("sync-photos")).expect("the job's removal is recorded");
+    assert_eq!(job.copy.as_deref(), Some(archive.display().to_string().as_str()), "{changes:#?}");
+    assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`sudo tar -xzf ")), "{changes:#?}");
 }
 
 #[test]
@@ -175,7 +180,7 @@ fn nothing_is_removed_when_the_archive_cannot_be_written() {
     assert!(done.archive.is_none());
     assert!(server.host.exists(Path::new("/etc/cron.d/sync-photos")));
     assert!(server.host.exists(Path::new("/usr/local/bin/sync-photos.sh")));
-    assert!(text.contains("Nothing was removed: the archive could not be written"), "{text}");
+    assert!(text.contains("Nothing was removed: moi keeps a copy of everything before it removes it, and the archive could not be written"), "{text}");
 }
 
 #[test]

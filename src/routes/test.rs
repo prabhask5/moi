@@ -78,7 +78,10 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
     let health = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
     let client = Client::new(Arc::clone(host)).with_timeout(Duration::from_secs(15));
     let mut run = |stage: &'static str, check: &mut dyn FnMut() -> Result<String, String>| {
-        if stages.iter().any(|s| s.ok == Some(false)) {
+        // the container step asks from this server; the health step after it asks as a visitor does,
+        // and is asked even when this server's own check could not reach the container
+        let blocked = stages.iter().any(|s| s.ok == Some(false) && !(s.name == "container" && stage == "health"));
+        if blocked {
             return;
         }
         let (ok, said) = match check() {
@@ -121,7 +124,7 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
                         .run(&crate::host::Cmd::new("systemctl").args(["is-active", "--quiet", "moi-tunnel.service"]))
                         .is_ok_and(|done| done.success());
                     Err(if runs {
-                        "Cloudflare has no connection to the tunnel (error 1033), though moi-tunnel.service runs: on this server, sudo moi cloudflare status says what is wrong at Cloudflare".to_string()
+                        "Cloudflare has no connection to the tunnel (error 1033), though moi-tunnel.service runs: on this server, moi cloudflare status says what is wrong at Cloudflare".to_string()
                     } else {
                         "Cloudflare has no connection to the tunnel (error 1033): moi-tunnel.service does not run. On this server, sudo systemctl start moi-tunnel starts it; sudo journalctl -u moi-tunnel -b says why it stopped".to_string()
                     })
@@ -167,9 +170,7 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
     run("container", &mut || {
         let (at, port, what) = match &entry.to {
             To::Container { name, port } => {
-                let at = crate::heal::on_network(docker, name, None)
-                    .ok_or_else(|| format!("{name} has no address: is it running?"))?;
-                (at, *port, name.clone())
+                (super::address_of(docker, name, cx.loaded.config.network.shared.as_deref())?, *port, name.clone())
             }
             To::Host { port } => ("127.0.0.1".to_string(), *port, "this server".to_string()),
             To::Redirect(_) => return Ok("a redirect: nothing behind it".to_string()),
@@ -189,12 +190,36 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
             Ok(answer) if answer.is_success() => {
                 Ok(format!("https://{name}{health} answers HTTP {} without a sign-in", answer.status))
             }
+            Ok(answer) if matches!(answer.status, 401 | 403) => {
+                let why = crate::apps::asks_key(&entry.app, health)
+                    .unwrap_or_else(|| "this path needs the app's key".to_string());
+                let instead = crate::apps::APPS
+                    .iter()
+                    .find(|a| a.name == entry.app)
+                    .map(|app| match (&app.front, &entry.to) {
+                        (Some(front), To::Container { port, .. }) if *port == front.port => front.health,
+                        _ => app.health,
+                    })
+                    .filter(|path| *path != health && *path != "/")
+                    .map(|path| format!(": `moi route edit {name} --health {path}`"))
+                    .unwrap_or_default();
+                Err(format!(
+                    "https://{name}{health} answers HTTP {}: {why}, and a monitor holds no key, so it can only be down{instead}",
+                    answer.status
+                ))
+            }
             Ok(answer) if to_access(&answer) => Err(format!(
                 "https://{name}{health} asks for the sign-in: the monitor cannot reach it (its bypass application is missing)"
             )),
             Ok(answer) => Err(format!("https://{name}{health} answers HTTP {}", answer.status)),
             Err(e) => Err(format!("https://{name}{health} does not answer: {e}")),
         });
+    }
+    // the proxy and the health path from outside reach it: only this server's own check could not
+    let outside_ok = stages.iter().any(|s| s.name == "health" && s.ok == Some(true));
+    if outside_ok && let Some(container) = stages.iter_mut().find(|s| s.name == "container" && s.ok == Some(false)) {
+        container.ok = Some(true);
+        container.said = format!("{}: the proxy reaches it; only this server's own check couldn't", container.said);
     }
     let reached: Vec<&'static str> = stages.iter().map(|s| s.name).collect();
     for stage in order.iter().filter(|s| !reached.contains(s)) {

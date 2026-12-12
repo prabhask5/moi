@@ -21,6 +21,7 @@ use crate::config::{Config, R2Guard, Secret};
 use crate::host::{self, Host};
 use crate::net::Client;
 use crate::state::db::Db;
+use crate::talk::Steps;
 
 /// What the address of an R2 account's S3 API ends in.
 pub const S3_SUFFIX: &str = ".r2.cloudflarestorage.com";
@@ -30,12 +31,46 @@ pub const PRICING: &str = "https://developers.cloudflare.com/r2/pricing/";
 pub const OVERVIEW: &str = "https://dash.cloudflare.com/?to=/:account/r2/overview";
 
 /// How the owner makes S3 keys for `buckets` at Cloudflare, step by step, in one wording wherever
-/// moi asks for them: the page, the button, every setting, and what Cloudflare then shows.
-pub fn key_steps(buckets: &str) -> String {
-    format!(
-        "Open {OVERVIEW} in a browser and sign in to Cloudflare. There: Account Details → API Tokens → Manage → Create API token, with\n  Permissions: Object Read & Write\n  Specify bucket(s): only {buckets}\n  TTL: Forever, or the day you choose\nthen Create API Token. Cloudflare shows the Access Key ID and the Secret Access Key once.\n"
+/// moi asks for them: the page, the button, every setting, what Cloudflare then shows, and how moi
+/// tries them (Cloudflare's R2 documentation, "Authentication": developers.cloudflare.com/r2/api/tokens/).
+pub fn keys(buckets: &str) -> Steps {
+    Steps::new(
+        format!("At Cloudflare: S3 keys for {buckets}"),
+        "moi writes a small file into each bucket with the keys and deletes it again; only then does it keep them.",
+        "moi says which bucket refused them and asks again: check that the token's permission is Object Read & Write and that every bucket above is among its buckets, or make another token the same way.",
+    )
+    .why("the API token can make buckets, but not the keys that read and write what is in them: Cloudflare makes those only on its page. You make them this once; moi asks again only when they stop working.")
+    .open("Storage & databases → R2 → Overview", OVERVIEW)
+    .step("Under Account Details, click Manage next to API Tokens (on some pages it is one button: Manage API tokens).")
+    .step("Click Create Account API token (it stays valid until you revoke it; a User API token stops working if your user ever leaves the account).")
+    .step(format!(
+        "Token name: moi. Permissions: Object Read & Write. Scope it to these buckets only: {buckets}. Leave it without an end date (it then lasts until you revoke it), or choose one."
+    ))
+    .careful(
+        "Click Create Account API token. Cloudflare then shows the Access Key ID and the Secret Access Key.",
+        "the Secret Access Key is shown only this once: copy both now. If it is lost, delete that token on the same page and make another.",
     )
 }
+
+/// [`keys`], as text.
+pub fn key_steps(buckets: &str) -> String {
+    keys(buckets).render(crate::talk::width())
+}
+
+/// How the owner switches R2 on for the account, which only they can do.
+pub fn switch_on() -> Steps {
+    Steps::new(
+        "At Cloudflare: switch R2 on for your account",
+        "moi asks Cloudflare for the account's buckets again: when you press Enter, where moi waits for you, or else when `moi cloudflare r2` runs again.",
+        "Cloudflare can take a minute: try once more. If R2 is still off, open the page again and check that the checkout finished.",
+    )
+    .why("moi keeps its buckets in R2, Cloudflare's storage, and Cloudflare wants each account to switch it on once; moi refuses uploads before the account reaches the free limits.")
+    .at("What is free and what costs, on Cloudflare's own page:", PRICING)
+    .open("Storage & databases → R2 → Overview", OVERVIEW)
+    .step("On a phone it is easier to type dash.cloudflare.com, sign in, and choose Storage & databases → R2 → Overview in its menu.")
+    .step("Go through Cloudflare's checkout for R2: it adds the R2 subscription to the account (it may ask for a payment method even when you stay within the free amount).")
+}
+
 const GRAPHQL_URL: &str = "https://api.cloudflare.com/client/v4/graphql";
 /// The setting in `moi.db` that says which buckets are moi's.
 const RECORD: &str = "cloudflare.r2";
@@ -369,7 +404,12 @@ pub fn look(host: &Arc<dyn Host>, api: &Api, token: &Secret, account: &str, guar
 
 /// The guard before an upload: the account's usage, or why nothing may be uploaded. What it saw is
 /// stored for the screen, a refusal with the time it began.
-pub fn before_upload(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<View, String> {
+pub fn before_upload(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    paths: &crate::config::Paths,
+    db: &Db,
+) -> Result<View, String> {
     let before = standing(db).unwrap_or_default();
     let now = host::unix_seconds(host.now());
     let refuse = |mut view: View, why: String| {
@@ -378,7 +418,7 @@ pub fn before_upload(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<V
         store(db, &view);
         why
     };
-    let Some(token) = config.cloudflare.api_token.clone() else {
+    let Some(token) = super::token::of(host.as_ref(), config, paths) else {
         let why = "the R2 guard has no Cloudflare API token to ask with (refusing to upload): `moi cloudflare r2` asks for it";
         return Err(refuse(before.clone(), why.to_string()));
     };
@@ -449,7 +489,9 @@ pub fn status(host: &Arc<dyn Host>, config: &Config, db: &Db, api: &Api, token: 
                 made.created
             )),
             Err(ApiError::NotFound) => Some("is gone, and what was in it".to_string()),
-            Err(ApiError::R2NotEnabled) => Some(format!("R2 is switched off for the account ({OVERVIEW})")),
+            Err(ApiError::R2NotEnabled) => Some(format!(
+                "R2 is switched off for the account: `moi cloudflare r2` at a terminal shows how to switch it on ({OVERVIEW})"
+            )),
             Err(e) => Some(format!("cannot be looked at: {e}")),
         };
         piece(report, "bucket", format!("{} ({role}{})", made.name, size(&made.name)), problem);

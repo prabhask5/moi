@@ -9,8 +9,31 @@ use crate::error::Error;
 use crate::log::Logger;
 use crate::monitors;
 
-/// Run a job to its end. Never fails: a job that could not do its work says so in its outcome.
+/// Run a job to its end. Never fails: a job that could not do its work says so in its outcome. What it
+/// changed is written to the journal and kept for `moi log` under the job's name, with what the
+/// daemon's other threads changed since the last job (ARCHITECTURE.md § How moi talks).
 pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
+    let by = format!("the daemon's job {}", work.label());
+    let outcome = {
+        let _by = crate::talk::by(by.clone());
+        run_job(core, work)
+    };
+    let changes = core.host.changes().take_by(&by);
+    if !changes.is_empty() {
+        let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+        for change in &changes {
+            log.info(&change.line(), &[("job", &change.by), ("place", change.place.key())]);
+        }
+        let kept =
+            core.state.open_db(core.host.as_ref()).and_then(|db| crate::talk::store(&db, core.host.now(), &changes));
+        if let Err(e) = kept {
+            log.warn(&format!("the changes above could not be kept for `moi log`: {e}"), &[]);
+        }
+    }
+    outcome
+}
+
+fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
     let started = Instant::now();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match work {
         Work::Check(check) => self::check(core, check),
@@ -18,8 +41,15 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
         Work::Snapshot => snapshot(core).map(|message| ("ok".to_string(), message)),
         Work::Backup => {
             let db = core.state.open_db(core.host.as_ref())?;
-            let report =
-                crate::backup::run::run(&core.host, &core.config, &core.state, &db, &core.masker, &mut |_| {})?;
+            let report = crate::backup::run::run(
+                &core.host,
+                &core.config,
+                &core.paths,
+                &core.state,
+                &db,
+                &core.masker,
+                &mut |_| {},
+            )?;
             let message = report.error.clone().or(report.dir.clone()).unwrap_or_default();
             Ok((if report.ok { "ok" } else { "failed" }.to_string(), message))
         }
@@ -38,7 +68,7 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             let db = core.state.open_db(core.host.as_ref())?;
             let api = crate::cloudflare::Api::new(&core.host, token.clone());
             let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
-            let kept = crate::devbox::dns::keep_current(core.host.as_ref(), &api, &db);
+            let kept = crate::devbox::dns::keep_current(&core.host, &api, &db);
             // the monitor exists only while moi keeps a record: without one this push goes nowhere
             let (status, said) = match &kept {
                 Ok(message) => ("up", message),
@@ -83,6 +113,25 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
                 None => ("ok".to_string(), format!("put right: {}", report.fixed.join("; "))),
             })
         }
+        Work::Records(paths) => {
+            let db = core.state.open_db(core.host.as_ref())?;
+            let loaded = crate::config::load(core.host.as_ref(), paths)?;
+            let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+            let kept = crate::cloudflare::keep_records(&core.host, &loaded, &db);
+            for line in &kept.put_back {
+                log.warn(&format!("dns: {line}"), &[("job", "dns-records")]);
+            }
+            Ok(match kept.problem {
+                Some(why) => {
+                    log.error(&format!("dns: {why}"), &[("job", "dns-records")]);
+                    ("failed".to_string(), why)
+                }
+                None if kept.put_back.is_empty() => {
+                    ("ok".to_string(), format!("{} records as moi made them", kept.looked))
+                }
+                None => ("ok".to_string(), format!("put back: {}", kept.put_back.join("; "))),
+            })
+        }
         Work::Routes(paths) => {
             let db = core.state.open_db(core.host.as_ref())?;
             let loaded = crate::config::load(core.host.as_ref(), paths)?;
@@ -91,6 +140,16 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             let kept = crate::routes::lan::keep(&cx, &docker, false);
             let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
             let job = [("job", "routes")];
+            // the names saved, asked as they are served: a wrong one is said once, and stays on the screen
+            let before = crate::routes::recheck::kept(&db);
+            let book = crate::routes::Book::load(&db);
+            for wrong in
+                crate::routes::recheck::look(&core.host, &docker, loaded.config.network.shared.as_deref(), &book, &db)
+            {
+                if !before.contains(&wrong) {
+                    log.warn(&format!("routes: {} (`{}`)", wrong.line(), wrong.command()), &job);
+                }
+            }
             for name in &kept.added {
                 log.info(&format!("routes: {name} added"), &job);
             }
@@ -200,7 +259,12 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
             Ok((if tidied.problems.is_empty() { "ok" } else { "failed" }.to_string(), message))
         }
         Work::Verify => verify(core),
-        Work::Firewall => firewall(core, &core.config.firewall.chains).map(|message| ("ok".to_string(), message)),
+        Work::Firewall => firewall(
+            core,
+            &core.config.firewall.chains,
+            "Docker started again, which rebuilds its own firewall rules: moi puts its chains back next to them",
+        )
+        .map(|message| ("ok".to_string(), message)),
         Work::Heal(rule, why) => {
             let healer = crate::heal::Healer {
                 host: Arc::clone(&core.host),
@@ -375,7 +439,7 @@ pub(crate) fn boot_id(host: &dyn crate::host::Host) -> Option<String> {
 }
 
 /// Replace these managed chains, for both address families.
-fn firewall(core: &Arc<Core>, chains: &[String]) -> Result<String, Error> {
+fn firewall(core: &Arc<Core>, chains: &[String], why: &str) -> Result<String, Error> {
     use crate::firewall::{self, Family};
     // a firewall of the system's own that runs is in charge: moi's chains are not put next to it
     let charge = firewall::ports::in_charge(core.host.as_ref(), Some(&core.config));
@@ -387,6 +451,16 @@ fn firewall(core: &Arc<Core>, chains: &[String]) -> Result<String, Error> {
     for family in Family::ALL {
         rules += firewall::apply(core.host.as_ref(), &core.config, &db, family, chains)?.rules;
     }
+    crate::talk::changed(
+        core.host.as_ref(),
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("the firewall chains {}", chains.join(", ")),
+            why,
+        )
+        .after(format!("{rules} rules, as configured"))
+        .undo("none needed: these are the rules that were in force before the boot (`moi firewall status` shows them)"),
+    );
     Ok(format!("firewall: {rules} rules in {}", chains.join(", ")))
 }
 
@@ -424,6 +498,10 @@ pub fn compose_dirs(host: &dyn crate::host::Host, entry: &str) -> Vec<String> {
     found
 }
 
+/// Why the firewall's rules are applied at a boot.
+const BOOT_FIREWALL: &str =
+    "after a boot: the kernel keeps no firewall rules across a reboot, so moi applies its own again";
+
 /// What the first start after a boot does: the firewall's built-in chains at once, then wait for the
 /// data mounts and for Docker, the rest of the firewall, and the compose stacks that are not up yet.
 fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
@@ -445,7 +523,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     let (own, later): (Vec<String>, Vec<String>) =
         config.firewall.chains.iter().cloned().partition(|chain| crate::firewall::builtin(chain));
     if config.firewall.manage && !own.is_empty() {
-        match firewall(core, &own) {
+        match firewall(core, &own, BOOT_FIREWALL) {
             Ok(message) => done.push(message),
             Err(e) => problems.push(format!("firewall not applied: {e}")),
         }
@@ -467,7 +545,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     if needs_docker {
         if wait(&|| docker.ping(), 120) {
             if config.firewall.manage && !later.is_empty() {
-                match firewall(core, &config.firewall.chains) {
+                match firewall(core, &config.firewall.chains, BOOT_FIREWALL) {
                     Ok(message) => done.push(message),
                     Err(e) => problems.push(format!("firewall not applied: {e}")),
                 }
@@ -491,7 +569,10 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     if running.contains(&dir) {
                         continue;
                     }
-                    match healer.compose_up(&dir) {
+                    match healer.compose_up(
+                        &dir,
+                        "after a boot, the stacks of `boot.compose_up` are brought up once Docker runs",
+                    ) {
                         Ok(()) => started += 1,
                         Err(e) => problems.push(e),
                     }
@@ -510,6 +591,19 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
     if wait(&|| docker.ping(), if needs_docker { 0 } else { 30 }) {
         let (started, failed) = start_what_docker_gave_up_on(&docker, &|| host.sleep(Duration::from_secs(30)));
         if !started.is_empty() {
+            for name in &started {
+                crate::talk::changed(
+                    host.as_ref(),
+                    crate::talk::Change::new(
+                        crate::talk::Place::Server,
+                        format!("the container {name}"),
+                        "after a boot, Docker could not start it and does not try again (its restart policy says it runs)",
+                    )
+                    .before("exited, with a start error")
+                    .after("started")
+                    .undo(format!("`docker stop {name}`")),
+                );
+            }
             done.push(format!("started what Docker gave up on at boot: {}", started.join(", ")));
         }
         problems.extend(failed);
@@ -578,7 +672,7 @@ fn verify(core: &Arc<Core>) -> Result<(String, String), Error> {
     use crate::screen::login;
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
-    let items = verify::verify(host, &core.config, &core.state, &db)?;
+    let items = verify::verify(host, &core.config, &core.paths, &core.state, &db)?;
     let failed: Vec<&verify::Item> = items.iter().filter(|i| !i.ok).collect();
     let log = Logger::new(Arc::clone(host), "moi").with_masker(core.masker.clone());
     for item in &failed {

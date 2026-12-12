@@ -13,6 +13,7 @@ use super::names::{self, Tool};
 use super::{Kind, System, has};
 use crate::config::Config;
 use crate::host::{Cmd, Host};
+use crate::talk::{self, Change, Place, Question};
 
 /// The four words a part is described with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -28,6 +29,9 @@ pub enum State {
     /// It cannot work on this machine; the finding says why.
     #[serde(rename = "not here")]
     NotHere,
+    /// moi's own service, installed and not running.
+    #[serde(rename = "stopped")]
+    Stopped,
 }
 
 impl State {
@@ -37,6 +41,7 @@ impl State {
             State::Off => "off",
             State::Missing => "missing",
             State::NotHere => "not here",
+            State::Stopped => "stopped",
         }
     }
 }
@@ -120,7 +125,7 @@ const PARTS: [Part; 15] = [
         key: "homepage",
         title: "Homepage",
         needs: &[Need::Program(Tool::Docker)],
-        used: Use::Config { on: |_, config| config.homepage.enabled, before: false },
+        used: Use::Config { on: |_, config| config.homepage.on(), before: false },
     },
     Part {
         key: "beszel",
@@ -179,7 +184,7 @@ impl Finding {
             if self.install.is_empty() {
                 "`moi doctor` says why"
             } else {
-                "`sudo moi doctor --fix` on this server installs it"
+                "`moi doctor --fix` on this server installs it"
             }
         )
     }
@@ -226,9 +231,10 @@ pub fn survey_knowing(
                     (there, there)
                 }
                 Use::Devbox => {
-                    let there = config
-                        .and_then(|config| config.devbox.enabled)
-                        .unwrap_or_else(|| host.exists(Path::new(crate::devbox::CONFIG)));
+                    let there = config.map_or_else(
+                        || host.exists(Path::new(crate::devbox::CONFIG)),
+                        |config| crate::devbox::enabled(host, config),
+                    );
                     (there, there)
                 }
             };
@@ -306,6 +312,22 @@ pub fn survey_knowing(
                     };
                 }
             }
+            // the service is there and works here: whether it runs is what the owner needs to know
+            if part.key == "service"
+                && state == State::Works
+                && let crate::init::Daemon::Stopped(since) = crate::init::daemon(host)
+            {
+                let since = since.map(|at| format!(" since {at}")).unwrap_or_default();
+                let why = format!("moi's daemon is stopped{since}: {}", crate::init::STOPPED_MEANS);
+                return Finding {
+                    key: part.key,
+                    title: part.title,
+                    state: State::Stopped,
+                    why: Some(why),
+                    in_use,
+                    install,
+                };
+            }
             Finding { key: part.key, title: part.title, state, why, in_use, install }
         })
         .collect()
@@ -320,13 +342,22 @@ pub fn overview(server: &str, system: &System, findings: &[Finding]) -> String {
     }
     text.push('\n');
     let width = findings.iter().map(|f| f.title.chars().count()).max().unwrap_or(0);
+    let columns = crate::talk::width();
     for finding in findings {
         let line = match &finding.why {
             Some(why) => format!("  {:<9} {:<width$}  {why}", finding.state.word(), finding.title),
             None => format!("  {:<9} {}", finding.state.word(), finding.title),
         };
-        text.push_str(line.trim_end());
-        text.push('\n');
+        if line.trim_end().chars().count() <= columns {
+            text.push_str(line.trim_end());
+            text.push('\n');
+            continue;
+        }
+        // too wide for the terminal: the reason goes under the part, wrapped
+        text.push_str(&format!("  {:<9} {}\n", finding.state.word(), finding.title));
+        for part in crate::talk::wrap(finding.why.as_deref().unwrap_or_default(), columns.saturating_sub(12).max(16)) {
+            text.push_str(&format!("            {part}\n"));
+        }
     }
     text
 }
@@ -415,8 +446,8 @@ pub fn offer(
     }
     let in_use: Vec<Tool> = findings.iter().filter(|f| f.in_use && decided).flat_map(|f| f.install.clone()).collect();
     if fix && !in_use.is_empty() && in_use.len() == wanted.len() {
-        let _ = writeln!(out, "\nmoi runs, for the parts in use:");
-        return install(host, system, &in_use, commands, out);
+        let _ = writeln!(out, "\nmoi runs, for the parts you use:");
+        return install(host, system, &in_use, commands, "`moi doctor --fix`: the parts you use need them", out);
     }
     let names: Vec<&str> = wanted
         .iter()
@@ -426,27 +457,40 @@ pub fn offer(
     if !host.at_terminal() {
         let _ = writeln!(
             out,
-            "\nTo install what is missing, run this on this server: sudo moi doctor --fix\n(it runs, as root:)"
+            "\nNothing was installed. To install what is missing, run this on this server: moi doctor --fix\n(it runs, as root:)"
         );
         for command in &commands {
             let _ = writeln!(out, "  {}", command.line());
         }
         return false;
     }
-    let _ = writeln!(out, "\nmoi would run:");
-    for command in &commands {
-        let _ = writeln!(out, "  {}", command.line());
-    }
-    let question = format!("Install {} now? [Y/n] ", names.join(" and "));
-    let Ok(Some(answer)) = host.ask(&question, Duration::from_secs(600)) else { return false };
-    if !(answer.trim().is_empty() || answer.trim().starts_with(['y', 'Y'])) {
+    let parts: Vec<&str> =
+        findings.iter().filter(|f| (f.in_use || !decided) && !f.install.is_empty()).map(|f| f.title).collect();
+    let lines: Vec<String> = commands.iter().map(Cmd::line).collect();
+    let manager = system.manager().map_or("the package manager", |m| m.program());
+    let question = Question::yes_no(
+        format!("Install {}", names.join(" and ")),
+        "Install them now?",
+        "nothing is installed; these parts say `missing` in `moi doctor` until they are, and `moi doctor --fix` installs them later.",
+    )
+    .now(format!("{} {} not installed, and {} need{} them.", names.join(", "), if names.len() == 1 { "is" } else { "are" }, parts.join(", "), if parts.len() == 1 { "s" } else { "" }))
+    .yes(format!("moi runs, as root: {}", lines.join("; then ")))
+    .undo(format!("{manager} removes them again, as it removes any package."));
+    if !talk::ask_yes_no(host, &question, true).unwrap_or(false) {
         return false;
     }
-    install(host, system, &wanted, commands, out)
+    install(host, system, &wanted, commands, "you said yes in `moi doctor`", out)
 }
 
 /// Run the package manager's commands for `wanted`, saying each; whether all of them worked.
-fn install(host: &dyn Host, system: &System, wanted: &[Tool], commands: Vec<Cmd>, out: &mut dyn Write) -> bool {
+fn install(
+    host: &dyn Host,
+    system: &System,
+    wanted: &[Tool],
+    commands: Vec<Cmd>,
+    why: &str,
+    out: &mut dyn Write,
+) -> bool {
     for command in &commands {
         let _ = writeln!(out, "  {}", command.line());
     }
@@ -474,5 +518,13 @@ fn install(host: &dyn Host, system: &System, wanted: &[Tool], commands: Vec<Cmd>
         return false;
     }
     task.end(true, "");
+    let manager = system.manager().map_or("the package manager", |m| m.program());
+    talk::changed(
+        host,
+        Change::new(Place::Server, format!("the packages {}", names.join(", ")), why)
+            .before("not installed")
+            .after(format!("installed by {manager}"))
+            .undo(format!("{manager} removes them again, as it removes any package")),
+    );
     true
 }

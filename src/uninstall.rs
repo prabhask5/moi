@@ -13,20 +13,33 @@ use crate::docker::Docker;
 use crate::host::{Cmd, Host};
 use crate::routes::{Book, Cx};
 use crate::state::StateDir;
+use crate::talk::{self, Change, Place, Question, Steps};
 
-/// How long a question waits for its answer.
-const WAIT: Duration = Duration::from_secs(300);
+/// Why every removal here happened.
+const WHY: &str = "you said yes to removing it in `moi uninstall`";
 
 /// What uninstall did beyond moi itself, and what it kept, in words.
 #[derive(Debug, Default)]
 pub struct Outside {
+    /// Everything removed, for `--json`.
     pub removed: Vec<String>,
+    /// What was removed by another part of moi, which says it in its own words: shown after the run.
+    pub said: Vec<String>,
     pub kept: Vec<String>,
 }
 
 impl Outside {
+    /// Lines another part of moi wrote about what it removed.
     fn did(&mut self, lines: impl IntoIterator<Item = String>) {
+        let lines: Vec<String> = lines.into_iter().collect();
+        self.said.extend(lines.iter().cloned());
         self.removed.extend(lines);
+    }
+
+    /// A removal made here: recorded as a change (shown as it happens, in the summary and in `moi log`).
+    fn gone(&mut self, host: &dyn Host, change: Change) {
+        self.removed.push(change.line());
+        talk::changed(host, change);
     }
 
     fn failed(&mut self, what: &str, why: impl std::fmt::Display) {
@@ -34,19 +47,28 @@ impl Outside {
     }
 }
 
-/// One yes or no; Enter, anything but `y` and no terminal keep. With `typed`, only that word removes.
-fn ask(host: &dyn Host, question: &str, typed: Option<&str>) -> bool {
+/// One question; Enter, no and no terminal keep. With `typed`, only that word typed removes.
+fn ask(host: &dyn Host, question: &Question, typed: Option<&str>) -> bool {
     if !host.at_terminal() {
         return false;
     }
-    let prompt = match typed {
-        Some(word) => format!("{question}\nType {word} to delete it, or Enter to keep it: "),
-        None => format!("{question} [y/N] "),
-    };
-    let answer = host.ask(&prompt, WAIT).ok().flatten().unwrap_or_default();
     match typed {
-        Some(word) => answer.trim() == word,
-        None => matches!(answer.trim(), "y" | "Y" | "yes"),
+        Some(word) => talk::ask_line(host, question).is_some_and(|answer| answer == word),
+        None => talk::ask_yes_no(host, question, false).unwrap_or(false),
+    }
+}
+
+/// A question answered by typing `word` to delete.
+fn typed(subject: String, word: &str, keep: String) -> Question {
+    Question::text(subject, format!("Type {word} to delete it, or Enter to keep it:"), keep)
+}
+
+/// Up to four of `names`, and how many more.
+fn some(names: &[String]) -> String {
+    let shown = names.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+    match names.len().saturating_sub(4) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
     }
 }
 
@@ -55,8 +77,12 @@ struct App {
     name: &'static str,
     dir: &'static str,
     ours: fn(&dyn Host) -> bool,
-    /// What goes when it goes, said in the question.
+    /// What the app does for the owner now, said in the question.
+    does: &'static str,
+    /// What goes with its data, said in the question.
     means: &'static str,
+    /// The command that installs it again.
+    again: &'static str,
 }
 
 const APPS: [App; 4] = [
@@ -64,27 +90,52 @@ const APPS: [App; 4] = [
         name: "Uptime Kuma",
         dir: crate::monitors::install::DIR,
         ours: crate::monitors::install::installed,
-        means: "every monitor's history and the status page go with its data",
+        does: "watches this server's checks, containers and backups, and sends your alerts",
+        means: "every monitor's history, the notifications and the status page go with it",
+        again: "`moi init monitors` installs a new one (empty)",
     },
     App {
         name: "AdGuard Home",
         dir: crate::house::DIR,
         ours: crate::init::adguard::installed,
-        means: "the devices at home that ask it for names, or for addresses, ask nobody once it is gone: give the router its DNS (and DHCP) back first, on its page (the address in a browser at home, often on a sticker on the router): DNS server automatic, and its DHCP on if AdGuard Home handed out the addresses",
+        does: "answers the devices at home when they look up names (and, if you chose it, hands out their addresses)",
+        means: "its settings, its lists and its query log go with it",
+        again: "`moi init adguard` installs a new one (empty)",
     },
     App {
         name: "Homepage",
         dir: crate::homepage::first::DIR,
         ours: crate::homepage::install::installed,
-        means: "its configuration in the directory is yours to keep",
+        does: "shows a page with a card for each of your apps",
+        means: "its configuration (services.yaml and the rest), with every change you made to it, goes with it",
+        again: "`moi init homepage` installs a new one with moi's cards",
     },
     App {
         name: "Beszel's hub",
         dir: crate::beszel::install::DIR,
         ours: crate::beszel::install::installed,
-        means: "every system's history goes with its data",
+        does: "shows the CPU, memory and disks of this server (and the devbox) over time",
+        means: "every system's history and the hub's users go with it",
+        again: "`moi init beszel` installs a new one (empty)",
     },
 ];
+
+/// What to do on the router before AdGuard Home goes, when the devices at home ask it for names.
+fn router_back() -> Steps {
+    Steps::new(
+        "On your router: let it answer names (and hand out addresses) again",
+        "on a phone at home (on the Wi-Fi), open any website: it loads.",
+        "the phone still asks AdGuard Home: switch its Wi-Fi off and on so it gets the router's settings again, then try once more.",
+    )
+    .why("devices at home that ask AdGuard Home for names get no answer once it is gone, and no website opens for them")
+    .step("In a browser at home, open your router's page: its address is often on a sticker on the router (such as 192.168.1.1).")
+    .step("Find the DNS server setting (often under LAN, DHCP or Internet) and set it back to automatic, or to the router's own address.")
+    .careful(
+        "If AdGuard Home handed out the addresses at home, switch the router's DHCP server on again.",
+        "with no DHCP server at all, devices that join the Wi-Fi get no address and cannot connect.",
+    )
+    .step("Save, and wait a minute for the devices to pick it up.")
+}
 
 /// Ask about everything moi made outside itself, and remove what the owner says. `loaded` is `None`
 /// when the configuration does not load: then moi cannot reach what it made, and says so.
@@ -102,7 +153,7 @@ pub fn outside(host: &Arc<dyn Host>, loaded: Option<&Loaded>, state: &StateDir) 
             return out;
         }
         out.kept.push(
-            "what moi made outside itself (nobody at a terminal to ask: run `moi uninstall` at one to remove it)"
+            "everything moi made outside itself (names, Cloudflare, monitors, the apps it installed): nobody was at a terminal to answer for each, so all of it stays. `moi uninstall` at a terminal asks about each"
                 .to_string(),
         );
         return out;
@@ -158,16 +209,25 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
     let opened = match crate::routes::open(cx, docker, false) {
         Ok(opened) => opened,
         Err(why) => {
-            out.failed("moi's names in the proxy", why);
+            out.failed("moi's names in the reverse proxy", why);
             return;
         }
     };
+    let proxy = opened.found.container.clone();
     for name in &public {
-        if ask(
-            h,
-            &format!("Take the public name {name} away (its route, its DNS record and its sign-in at Cloudflare)?"),
-            None,
-        ) {
+        let question = Question::yes_no(
+            format!("The public name {name}"),
+            "Take it away?",
+            format!("{name} keeps working from anywhere as it does now; nothing keeps it up to date any more."),
+        )
+        .now(format!(
+            "{name} answers from anywhere: Cloudflare leads visitors here (signing them in first, where you chose that), and the reverse proxy {proxy} sends them on to the app."
+        ))
+        .yes(format!(
+            "{name} stops answering: moi takes its route out of {proxy}, and deletes its DNS record and its sign-in page (Access application) at Cloudflare. The app itself keeps running."
+        ))
+        .undo("`moi route add` gives the app a public name again (once moi is installed again).");
+        if ask(h, &question, None) {
             match crate::routes::public::remove(cx, &opened, name, false) {
                 Ok(lines) => out.did(lines),
                 Err(why) => out.failed(name, why),
@@ -177,16 +237,26 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         }
     }
     if !home.is_empty() {
-        let shown = home.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
-        let more = home.len().saturating_sub(4);
-        let list = if more > 0 { format!("{shown} and {more} more") } else { shown };
-        if ask(h, &format!("Take moi's {} names at home out of the proxy ({list})?", home.len()), None) {
+        let question = Question::yes_no(
+            format!("moi's {} names at home", home.len()),
+            "Take them out of the proxy?",
+            "the names stay in the proxy and keep working at home; nothing adds or removes them any more.",
+        )
+        .now(format!("{} lead devices at home to their apps, through the reverse proxy {proxy}.", some(&home)))
+        .yes("these names stop answering at home. The apps keep running, and their own addresses (this server's address and their ports) still work.".to_string())
+        .undo("installing moi again and `moi init` make them again.");
+        if ask(h, &question, None) {
             let mut book = Book::load(cx.db);
             for name in &home {
                 match opened.proxy.remove(name) {
                     Ok(_) => {
                         book.names.retain(|e| &e.name != name);
-                        out.removed.push(format!("{name} taken out of the proxy"));
+                        out.gone(
+                            h,
+                            Change::new(Place::Proxy, format!("the name {name} in {proxy}"), WHY)
+                                .before(format!("{name} → its app, at home"))
+                                .undo("`moi init` makes it again (once moi is installed again)"),
+                        );
                     }
                     Err(why) => out.failed(name, why),
                 }
@@ -197,7 +267,15 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         }
     }
     if let Some(code) = code {
-        if ask(h, &format!("Take {code}, the editor's name at home, out of the proxy?"), None) {
+        let question = Question::yes_no(
+            format!("{code}, the devbox editor's name at home"),
+            "Take it out of the proxy?",
+            format!("{code} stays in the proxy and keeps opening the editor at home."),
+        )
+        .now(format!("{code} opens the devbox's editor in a browser at home, through the reverse proxy {proxy}."))
+        .yes(format!("{code} stops answering at home. The devbox and its editor keep running, and its public name (if it has one) is not touched."))
+        .undo("`moi devbox up` makes it again (once moi is installed again).");
+        if ask(h, &question, None) {
             out.did(crate::house::code_remove(cx, docker));
         } else {
             out.kept.push(format!("{code} (the editor's name at home)"));
@@ -205,7 +283,19 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
     }
     if !certificate.names.is_empty() {
         let names = certificate.names.join(", ");
-        if ask(h, &format!("Take the certificate for {names} out of the proxy and delete its files?"), None) {
+        let question = Question::yes_no(
+            format!("The certificate for {names}"),
+            "Take it out of the proxy and delete it?",
+            "it stays in the proxy and keeps working until it expires (Let's Encrypt's last for 90 days); nothing renews it any more.",
+        )
+        .now(format!(
+            "the reverse proxy {proxy} answers {names} over HTTPS with this certificate from Let's Encrypt, and moi renews it before it expires."
+        ))
+        .yes(format!(
+            "moi takes it out of {proxy} and deletes its files: browsers then warn that {names} is not secure, or do not open it."
+        ))
+        .undo("`moi certificate renew` gets a new one (once moi is installed again).");
+        if ask(h, &question, None) {
             out.did(crate::certificate::remove(cx, docker));
         } else {
             out.kept.push(format!("the certificate for {names}"));
@@ -220,32 +310,44 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
     let pieces = crate::cloudflare::pieces::Pieces::load(cx.db);
     for wildcard in pieces.wildcards.iter().filter(|w| !w.theirs && w.record.is_some()) {
         let domain = &wildcard.domain;
-        if ask(
-            h,
-            &format!(
-                "Delete the record *.{domain}, which leads every name without a record of its own to this server?"
-            ),
-            None,
-        ) {
+        let question = Question::yes_no(
+            format!("The catch-all DNS record *.{domain} at Cloudflare"),
+            "Delete it?",
+            "the record stays at Cloudflare and keeps leading those names to this server.",
+        )
+        .now(format!("every name in {domain} that has no DNS record of its own is led to this server by it."))
+        .yes(format!(
+            "moi deletes it at Cloudflare: those names stop answering. Names in {domain} with a record of their own are not touched."
+        ))
+        .undo("`moi init domain` makes it again (once moi is installed again).");
+        if ask(h, &question, None) {
             match crate::routes::wildcard::remove(cx, domain) {
                 Ok(lines) => out.did(lines),
                 Err(why) => out.failed(&format!("*.{domain}"), why),
             }
         } else {
-            out.kept.push(format!("*.{domain} (the wildcard record)"));
+            out.kept.push(format!("*.{domain} (the catch-all DNS record)"));
         }
     }
     if let Some(hostname) = crate::ssh::hostname_of(cx) {
         let over = h.env("SSH_CONNECTION").is_some();
-        let warning = if over { " You are on SSH now: if it came through this name, the session ends." } else { "" };
-        if ask(
-            h,
-            &format!(
-                "Take SSH from anywhere away ({hostname}: the tunnel, its connector, the sign-in and the record)?{warning}"
-            ),
-            None,
-        ) {
-            match crate::ssh::down(cx, cx.loaded.config.cloudflare.api_token.clone(), false) {
+        let warning =
+            if over { " You are connected over SSH now: if it came through this name, your session ends." } else { "" };
+        let question = Question::yes_no(
+            format!("SSH to this server from anywhere ({hostname})"),
+            "Take it away?",
+            "SSH from anywhere keeps working as it does now; nothing keeps it up to date any more.",
+        )
+        .now(format!(
+            "`ssh {hostname}` reaches this server from anywhere: through moi's Cloudflare Tunnel (its connector {} runs here), after a sign-in with a one-time code sent to your email.",
+            crate::cloudflare::tunnel::SERVICE
+        ))
+        .yes(format!(
+            "moi deletes the tunnel, its connector here, the sign-in page (Access application) and the DNS record {hostname} at Cloudflare. SSH then works only where this server's own address can be reached, such as at home.{warning}"
+        ))
+        .undo("`moi ssh up` makes it again (once moi is installed again).");
+        if ask(h, &question, None) {
+            match crate::ssh::down(cx, crate::cloudflare::token::stored(h, cx.loaded), false) {
                 Ok(lines) => out.did(lines),
                 Err(why) => out.failed(&hostname, why),
             }
@@ -254,6 +356,36 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
         }
     } else {
         tunnel(cx, out);
+    }
+    worker(cx, out);
+}
+
+/// The small Worker that tries devbox's SSH port from outside the home.
+fn worker(cx: &Cx<'_>, out: &mut Outside) {
+    let h = cx.host.as_ref();
+    let Some(worker) = crate::cloudflare::reach::kept(cx.db) else { return };
+    let question = Question::yes_no(
+        format!("The Worker {} at Cloudflare", worker.script),
+        "Delete it?",
+        "it stays in your Cloudflare account and does nothing unless asked with moi's key.",
+    )
+    .now("moi tries devbox's SSH port from outside your home through it, once a day.")
+    .yes("moi deletes it at Cloudflare.")
+    .undo("`moi devbox up` makes it again (once moi is installed again).");
+    if !ask(h, &question, None) {
+        out.kept.push(format!("the Worker {} at Cloudflare", worker.script));
+        return;
+    }
+    let Some(token) = crate::cloudflare::token::stored(h, cx.loaded) else {
+        out.failed(
+            &worker.script,
+            "moi has no Cloudflare token: delete it under Workers & Pages at Cloudflare".to_string(),
+        );
+        return;
+    };
+    match crate::cloudflare::reach::remove(&crate::cloudflare::Api::new(cx.host, token), cx.db) {
+        Ok(_) => {}
+        Err(why) => out.failed(&worker.script, why.to_string()),
     }
 }
 
@@ -268,8 +400,10 @@ fn tunnel(cx: &Cx<'_>, out: &mut Outside) {
     pieces.wildcards.retain(|w| w.theirs || w.record.is_some());
     if pieces.uses_tunnel() {
         if pieces.tunnel.is_some() {
-            out.kept
-                .push(format!("the tunnel {} (names of moi's still lead through it)", pieces::tunnel_name(&server)));
+            out.kept.push(format!(
+                "the Cloudflare Tunnel {} (names you kept still reach this server through it)",
+                pieces::tunnel_name(&server)
+            ));
         }
         return;
     }
@@ -277,11 +411,21 @@ fn tunnel(cx: &Cx<'_>, out: &mut Outside) {
         return;
     }
     let name = pieces::tunnel_name(&server);
-    if !ask(
-        h,
-        &format!("Take moi's Cloudflare Tunnel {name} away, with its connector {} on this server?", tunnel::SERVICE),
-        None,
-    ) {
+    let question = Question::yes_no(
+        format!("moi's Cloudflare Tunnel {name}"),
+        "Take it away?",
+        format!("the tunnel stays at Cloudflare and its connector {} keeps running here.", tunnel::SERVICE),
+    )
+    .now(format!(
+        "the tunnel is there at Cloudflare and its connector {} runs on this server, but no name leads through it any more.",
+        tunnel::SERVICE
+    ))
+    .yes(format!(
+        "moi deletes the tunnel at Cloudflare, and stops and removes {}, its secret and cloudflared here. Nothing you reach uses it.",
+        tunnel::SERVICE
+    ))
+    .undo("`moi init domain` makes a new one when a public name needs it (once moi is installed again).");
+    if !ask(h, &question, None) {
         out.kept.push(format!("the tunnel {name} and its connector {}", tunnel::SERVICE));
         return;
     }
@@ -295,7 +439,7 @@ fn tunnel(cx: &Cx<'_>, out: &mut Outside) {
                 crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say)
             }
             None => Err(format!(
-                "the Cloudflare API token is needed to remove what moi made there (secret {})",
+                "moi has no Cloudflare API token to remove it with (it was never stored, or was removed): `moi secret set {}` stores it, then `moi uninstall` again",
                 crate::cloudflare::token::SECRET
             )),
         }
@@ -321,15 +465,29 @@ fn buckets(cx: &Cx<'_>, out: &mut Outside) {
         let name = made.name.clone();
         let size =
             sizes.get(&name).map_or_else(|| "its size is not known yet".to_string(), |b| crate::audit::human(*b));
-        let question = format!(
-            "The bucket {name} holds {role} ({size}). Deleting it deletes all of it, the backups' history included."
-        );
+        let question = typed(
+            format!("The bucket {name} at Cloudflare R2"),
+            &name,
+            "the bucket stays at Cloudflare with all it holds.".to_string(),
+        )
+        .now(format!("{name} holds this server's {role} ({size})."))
+        .yes("moi deletes the bucket and everything in it, the backups' whole history included. Keep it if you may want to rebuild this server from it.".to_string())
+        .undo("none: what is deleted at Cloudflare cannot be brought back.");
         if !ask(h, &question, Some(&name)) {
             out.kept.push(format!("{name} (moi's bucket for {role})"));
             continue;
         }
         match crate::cloudflare::r2::setup::delete_made(cx.host, cx.loaded, cx.db, &name) {
-            Ok(objects) => out.removed.push(format!("deleted the bucket {name} ({objects} objects)")),
+            Ok(objects) => out.gone(
+                h,
+                Change::new(
+                    Place::Cloudflare,
+                    format!("the R2 bucket {name}"),
+                    "you typed its name in `moi uninstall`".to_string(),
+                )
+                .before(format!("{role}, {objects} files ({size})"))
+                .undo("none: it cannot be brought back"),
+            ),
             Err(why) => out.failed(&name, why),
         }
     }
@@ -369,26 +527,51 @@ fn kuma(cx: &Cx<'_>, out: &mut Outside) {
         .map(|m| (m.id, m.name.clone()))
         .collect();
     if !ours.is_empty() {
-        if ask(h, &format!("Delete moi's {} monitors in Uptime Kuma, with their history?", ours.len()), None) {
-            let mut gone = 0;
+        let names: Vec<String> = ours.iter().map(|(_, name)| name.clone()).collect();
+        let question = Question::yes_no(
+            format!("moi's {} monitors in Uptime Kuma", ours.len()),
+            "Delete them?",
+            "they stay in Uptime Kuma. Those moi reported to (the checks, the backups) turn red once nothing reports any more: pause or delete them there when you like.",
+        )
+        .now(format!("{} watch this server and tell you when something breaks.", some(&names)))
+        .yes("moi deletes them, with their history. Monitors of your own stay as they are.")
+        .undo("`moi monitors sync` makes them again, without their history (once moi is installed again).");
+        if ask(h, &question, None) {
             for (id, name) in &ours {
                 match kuma.delete(*id) {
-                    Ok(()) => gone += 1,
+                    Ok(()) => out.gone(
+                        h,
+                        Change::new(Place::Kuma, format!("the monitor {name}"), WHY)
+                            .before("watching, with its history")
+                            .undo("`moi monitors sync` makes it again (without its history)"),
+                    ),
                     Err(why) => out.failed(&format!("the monitor {name}"), why),
                 }
             }
             let _ = cx.db.conn().execute("DELETE FROM monitor_bindings", []);
-            out.removed.push(format!("deleted {gone} monitors of moi's in Uptime Kuma"));
         } else {
             out.kept.push(format!("moi's {} monitors in Uptime Kuma", ours.len()));
         }
     }
     let notifications = kuma.notifications().unwrap_or_default();
-    for (id, what) in [(made.email, "email"), (made.phone, "phone")] {
+    for (id, what) in [(made.email, "email"), (made.phone, "a push to your phone")] {
         let Some(found) = id.and_then(|id| notifications.iter().find(|n| n.id == id)) else { continue };
-        if ask(h, &format!("Delete the notification \"{}\" ({what}) that moi made in Uptime Kuma?", found.name), None) {
+        let question = Question::yes_no(
+            format!("The notification \"{}\" in Uptime Kuma", found.name),
+            "Delete it?",
+            "it stays, and the monitors that use it keep alerting you through it.",
+        )
+        .now(format!("Uptime Kuma alerts you by {what} through it."))
+        .yes(format!("moi deletes it: monitors that used it no longer alert you by {what}."))
+        .undo("`moi init monitors` makes it again (once moi is installed again).");
+        if ask(h, &question, None) {
             match kuma.delete_notification(found.id) {
-                Ok(()) => out.removed.push(format!("deleted the notification \"{}\"", found.name)),
+                Ok(()) => out.gone(
+                    h,
+                    Change::new(Place::Kuma, format!("the notification \"{}\"", found.name), WHY)
+                        .before(format!("alerts by {what}"))
+                        .undo("`moi init monitors` makes it again"),
+                ),
                 Err(why) => out.failed(&found.name, why),
             }
         } else {
@@ -398,11 +581,24 @@ fn kuma(cx: &Cx<'_>, out: &mut Outside) {
     if let Some(slug) = page
         && kuma.status_page(&slug).ok().flatten().is_some()
     {
-        if ask(h, &format!("Delete the status page /status/{slug} that moi made?"), None) {
+        let question = Question::yes_no(
+            format!("The status page /status/{slug} in Uptime Kuma"),
+            "Delete it?",
+            "it stays and keeps showing how this server is.",
+        )
+        .now("it shows how this server is to whoever has its address.")
+        .yes("moi deletes it: its address then answers that there is no such page.")
+        .undo("`moi init monitors` makes it again (once moi is installed again).");
+        if ask(h, &question, None) {
             match kuma.delete_status_page(&slug) {
                 Ok(()) => {
                     cx.db.unset_setting(crate::monitors::page::MADE);
-                    out.removed.push(format!("deleted the status page /status/{slug}"));
+                    out.gone(
+                        h,
+                        Change::new(Place::Kuma, format!("the status page /status/{slug}"), WHY)
+                            .before("showing how this server is")
+                            .undo("`moi init monitors` makes it again"),
+                    );
                 }
                 Err(why) => out.failed(&format!("/status/{slug}"), why),
             }
@@ -420,11 +616,30 @@ fn beszel(cx: &Cx<'_>, out: &mut Outside) {
     if !there {
         return;
     }
-    if !ask(h, "Remove Beszel's agent on this server and the relay to the devbox?", None) {
+    let question = Question::yes_no(
+        "Beszel's agent on this server, and the relay to the devbox",
+        "Remove them?",
+        "both keep running and reporting to the hub.",
+    )
+    .now(format!(
+        "the agent ({}) sends this server's CPU, memory and disks to the Beszel hub, and the relay passes the devbox's along.",
+        crate::beszel::agent::UNIT
+    ))
+    .yes("moi stops and removes both: the hub shows this server (and the devbox) as down from then on.")
+    .undo("`moi init beszel` puts them back (once moi is installed again).");
+    if !ask(h, &question, None) {
         out.kept.push("Beszel's agent and relay".to_string());
         return;
     }
-    let systems = ask(h, "Also take this server and the devbox out of the hub, with their history?", None);
+    let question = Question::yes_no(
+        "This server and the devbox in Beszel's hub",
+        "Delete them from the hub too?",
+        "they stay in the hub, shown as down, with the history they have.",
+    )
+    .now("the hub keeps their history of CPU, memory and disks.")
+    .yes("moi deletes both from the hub, with their history.")
+    .undo("`moi init beszel` adds them again, without their history.");
+    let systems = ask(h, &question, None);
     match crate::beszel::off(cx.host, config, cx.db, systems) {
         Ok(lines) => out.did(lines),
         Err(why) => out.failed("Beszel's agent and relay", why),
@@ -438,9 +653,26 @@ fn homepage_cards(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
     if written.is_empty() || crate::homepage::install::installed(h) {
         return;
     }
-    if ask(h, &format!("Take the {} cards moi wrote out of Homepage?", written.len()), None) {
+    let question = Question::yes_no(
+        format!("moi's {} cards in your Homepage", written.len()),
+        "Take them out?",
+        "they stay in Homepage as they are; nothing keeps them up to date any more.",
+    )
+    .now(format!("your Homepage shows cards moi wrote: {}.", some(&written)))
+    .yes("moi takes them out of Homepage's services.yaml. Everything else in Homepage stays as you made it.")
+    .undo("`moi init homepage` writes them again (once moi is installed again).");
+    if ask(h, &question, None) {
         match crate::homepage::cards::give_up(cx, docker, true) {
-            Ok(names) => out.removed.push(format!("took {} cards out of Homepage", names.len())),
+            Ok(names) => {
+                for name in names {
+                    out.gone(
+                        h,
+                        Change::new(Place::Homepage, format!("the card {name}"), WHY)
+                            .before("on your Homepage")
+                            .undo("`moi init homepage` writes it again"),
+                    );
+                }
+            }
             Err(why) => out.failed("moi's cards in Homepage", why),
         }
     } else {
@@ -455,8 +687,19 @@ fn rewrites(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
     if kept.rewrites.is_empty() || crate::init::adguard::installed(h) {
         return;
     }
-    let names: Vec<&str> = kept.rewrites.iter().map(|(name, _)| name.as_str()).collect();
-    if !ask(h, &format!("Take moi's rewrites out of AdGuard Home ({})?", names.join(", ")), None) {
+    let names: Vec<String> = kept.rewrites.iter().map(|(name, _)| name.clone()).collect();
+    let question = Question::yes_no(
+        format!("moi's {} names in your AdGuard Home", names.len()),
+        "Take them out?",
+        "they stay in AdGuard Home and keep answering at home.",
+    )
+    .now(format!(
+        "AdGuard Home answers {} with this server's address, for the devices at home that ask it (its DNS rewrites).",
+        some(&names)
+    ))
+    .yes("moi deletes these rewrites: those names stop working at home. Rewrites of your own stay.")
+    .undo("`moi init adguard` makes them again (once moi is installed again).");
+    if !ask(h, &question, None) {
         out.kept.push(format!("{} rewrites in AdGuard Home", names.len()));
         return;
     }
@@ -470,10 +713,19 @@ fn rewrites(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
 fn router(cx: &Cx<'_>, out: &mut Outside) {
     let h = cx.host.as_ref();
     let Some(made) = crate::devbox::router::kept(cx.db).made else { return };
-    if ask(h, &format!("Take away the router's port {} that moi mapped to devbox?", made.port), None) {
+    let port = made.port;
+    let question = Question::yes_no(
+        format!("Port {port} on your router"),
+        "Take it away?",
+        format!("the router keeps sending port {port} from the internet to this server, for SSH to the devbox."),
+    )
+    .now(format!("your router sends port {port} from the internet to this server: moi asked it to (over UPnP), for SSH to the devbox."))
+    .yes(format!("moi asks the router to remove it: the devbox can no longer be reached from outside on port {port}."))
+    .undo("`moi devbox up --router-port` asks the router again (once moi is installed again).");
+    if ask(h, &question, None) {
         out.did(crate::devbox::router::close(cx.host, cx.db, false));
     } else {
-        out.kept.push(format!("the router's port {} (UPnP)", made.port));
+        out.kept.push(format!("port {port} on the router (UPnP)"));
     }
 }
 
@@ -485,11 +737,15 @@ fn firewall(cx: &Cx<'_>, out: &mut Outside) {
     if opened.is_empty() {
         return;
     }
-    let list = opened.iter().map(|o| format!("{} ({})", o.port.what(), o.owner)).collect::<Vec<_>>().join(", ");
-    let question = format!(
-        "Close the ports moi let in through {}: {list}? What needs them stops answering from outside.",
-        ports.name()
-    );
+    let list = opened.iter().map(|o| format!("{} (for {})", o.port.what(), o.owner)).collect::<Vec<_>>().join(", ");
+    let question = Question::yes_no(
+        format!("The ports moi let in through {}", ports.name()),
+        "Close them?",
+        "they stay open, and what uses them keeps answering from outside.",
+    )
+    .now(format!("{list} answer from outside this server."))
+    .yes("moi closes them: what uses them stops answering from outside. Ports you opened yourself are not touched.")
+    .undo("`moi firewall open <port>` lets one in again (once moi is installed again).");
     if !ask(h, &question, None) {
         out.kept.push(format!("the ports moi let in ({list})"));
         return;
@@ -497,9 +753,17 @@ fn firewall(cx: &Cx<'_>, out: &mut Outside) {
     let mut owners: Vec<&str> = opened.iter().map(|o| o.owner.as_str()).collect();
     owners.dedup();
     for owner in owners {
+        let theirs: Vec<String> = opened.iter().filter(|o| o.owner == owner).map(|o| o.port.what()).collect();
         match ports.set(owner, &[], true) {
-            Ok(change) => out.removed.push(change.summary),
-            Err(why) => out.failed(&format!("the ports of {owner}"), why),
+            Ok(change) if change.changed => out.gone(
+                h,
+                Change::new(Place::Server, format!("the ports for {owner} in {}", ports.name()), WHY)
+                    .before(format!("open: {}", theirs.join(", ")))
+                    .after("closed")
+                    .undo(format!("`moi firewall open {}`", theirs.first().cloned().unwrap_or_default())),
+            ),
+            Ok(_) => {}
+            Err(why) => out.failed(&format!("the ports for {owner}"), why),
         }
     }
 }
@@ -508,30 +772,71 @@ fn firewall(cx: &Cx<'_>, out: &mut Outside) {
 fn apps(cx: &Cx<'_>, out: &mut Outside) {
     let h = cx.host.as_ref();
     for app in APPS.iter().filter(|app| (app.ours)(h)) {
-        if !ask(h, &format!("Remove {}, which moi installed in {} (its containers)?", app.name, app.dir), None) {
+        let mut question = Question::yes_no(
+            format!("{}, which moi installed in {}", app.name, app.dir),
+            "Stop and remove its containers?",
+            format!("{} keeps running as it does now.", app.name),
+        )
+        .now(format!("it {}.", app.does))
+        .yes(format!(
+            "moi stops it and removes its containers; its data in {} stays unless you also say so in the next question.",
+            app.dir
+        ))
+        .undo(format!("while its data is kept, `docker compose --project-directory {} up -d` starts it again as it was.", app.dir));
+        if app.dir == crate::house::DIR {
+            question = question.after_steps(router_back());
+        }
+        if !ask(h, &question, None) {
             out.kept.push(format!("{} in {}", app.name, app.dir));
             continue;
         }
         let down = Cmd::new("docker")
             .args(["compose", "--project-directory", app.dir, "down", "--remove-orphans"])
             .timeout(Duration::from_secs(600));
+        let task = crate::ui::current().task(&format!("stopping {}", app.name));
         match h.run(&down) {
             Ok(done) if done.status == 0 => {
-                out.removed.push(format!("stopped and removed the containers of {}", app.name))
+                task.end(true, "");
+                out.gone(
+                    h,
+                    Change::new(Place::Server, format!("{}'s containers", app.name), WHY)
+                        .before("running")
+                        .after(format!("removed; its data is still in {}", app.dir))
+                        .undo(format!("`docker compose --project-directory {} up -d`", app.dir)),
+                );
             }
             Ok(done) => {
-                out.failed(app.name, done.stderr_str().trim());
+                let why = done.stderr_str().trim().to_string();
+                task.end(false, &why);
+                out.failed(app.name, why);
                 continue;
             }
             Err(why) => {
+                task.end(false, &why.to_string());
                 out.failed(app.name, why);
                 continue;
             }
         }
         let word = app.dir.rsplit('/').next().unwrap_or(app.dir);
-        if ask(h, &format!("Delete {} too, with everything {} kept? {}.", app.dir, app.name, app.means), Some(word)) {
+        let question = typed(
+            format!("{}'s data in {}", app.name, app.dir),
+            word,
+            format!(
+                "{} stays on this server; `docker compose --project-directory {} up -d` starts the app again.",
+                app.dir, app.dir
+            ),
+        )
+        .now(format!("{} holds everything {} kept: {}.", app.dir, app.name, app.means))
+        .yes(format!("moi deletes {} and all of it.", app.dir))
+        .undo(format!("none from this server; a backup of moi's from before holds a copy, and {}.", app.again));
+        if ask(h, &question, Some(word)) {
             match crate::init::remove_tree(h, Path::new(app.dir)) {
-                Ok(()) => out.removed.push(format!("deleted {}", app.dir)),
+                Ok(()) => out.gone(
+                    h,
+                    Change::new(Place::Server, app.dir.to_string(), format!("you typed {word} in `moi uninstall`"))
+                        .before(format!("{}'s data", app.name))
+                        .undo("none: restore it from a backup of moi's"),
+                ),
                 Err(why) => out.failed(app.dir, why),
             }
         } else {

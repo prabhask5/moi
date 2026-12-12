@@ -22,6 +22,8 @@ pub struct RealHost {
     root: PathBuf,
     /// Directories that are moi's own, where no SELinux label is set after a write.
     own: std::sync::Arc<super::label::Own>,
+    /// The changes moi made through this host (`Host::changes`).
+    changes: std::sync::Arc<crate::talk::Record>,
 }
 
 impl Default for RealHost {
@@ -33,12 +35,12 @@ impl Default for RealHost {
 impl RealHost {
     /// The machine itself, rooted at `/`.
     pub fn new() -> Self {
-        Self { root: PathBuf::from("/"), own: std::sync::Arc::default() }
+        Self { root: PathBuf::from("/"), own: std::sync::Arc::default(), changes: std::sync::Arc::default() }
     }
 
     /// File access confined to `root`.
     pub fn with_root(root: &Path) -> Self {
-        Self { root: root.to_path_buf(), own: std::sync::Arc::default() }
+        Self { root: root.to_path_buf(), own: std::sync::Arc::default(), changes: std::sync::Arc::default() }
     }
 
     fn is_system(&self) -> bool {
@@ -275,6 +277,19 @@ impl Host for RealHost {
         self.is_system() && io::stdin().is_terminal() && io::stderr().is_terminal()
     }
 
+    fn can_choose(&self) -> bool {
+        self.at_terminal() && std::env::var("TERM").is_ok_and(|term| !term.is_empty() && term != "dumb")
+    }
+
+    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
+        crate::ui::current().pause(|| {
+            if !self.is_system() {
+                return Err(self.refuse("ask at the terminal"));
+            }
+            choose::run(body, options, default, timeout)
+        })
+    }
+
     fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
         // The terminal's live region steps aside while the terminal is someone else's.
         crate::ui::current().pause(|| {
@@ -455,6 +470,10 @@ impl Host for RealHost {
         Ok(buf)
     }
 
+    fn changes(&self) -> &crate::talk::Record {
+        &self.changes
+    }
+
     fn now(&self) -> SystemTime {
         SystemTime::now()
     }
@@ -631,5 +650,142 @@ fn answers(socket: &std::net::UdpSocket, wait: Duration) -> io::Result<Vec<(Stri
             }
             Err(e) => return Err(e),
         }
+    }
+}
+
+/// The list that is chosen from with the arrow keys (`Host::choose`): drawn on stderr, the terminal in
+/// raw mode only while it is shown, and put back however it ends.
+mod choose {
+    use std::io::{self, Read, Write};
+    use std::time::{Duration, Instant};
+
+    use rustix::termios::{OptionalActions, tcgetattr, tcgetwinsize, tcsetattr};
+
+    fn columns() -> usize {
+        tcgetwinsize(io::stderr()).ok().map(|s| usize::from(s.ws_col)).filter(|w| *w > 0).unwrap_or(80)
+    }
+
+    fn color() -> bool {
+        std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+    }
+
+    /// One line of the list, cut to the terminal's width at this redraw.
+    fn line(option: &str, selected: bool, width: usize) -> String {
+        let room = width.saturating_sub(3).max(1);
+        let text: String = option.chars().take(room).collect();
+        match (selected, color()) {
+            (true, true) => format!("\x1b[1m\x1b[36m❯ {text}\x1b[0m"),
+            (true, false) => format!("> {text}"),
+            (false, _) => format!("  {text}"),
+        }
+    }
+
+    fn draw(err: &mut io::Stderr, options: &[String], selected: usize, first: bool) -> io::Result<()> {
+        if !first && options.len() > 1 {
+            // back to the first line of the list
+            write!(err, "\x1b[{}A", options.len() - 1)?;
+        }
+        let width = columns();
+        for (n, option) in options.iter().enumerate() {
+            write!(err, "\r\x1b[2K{}", line(option, n == selected, width))?;
+            if n + 1 < options.len() {
+                write!(err, "\r\n")?;
+            }
+        }
+        err.flush()
+    }
+
+    /// One byte from stdin, or `None` when the time is up (the reading thread then ends with the next
+    /// key, which is lost: as with a line that is asked for and not answered in time).
+    fn byte(deadline: Instant) -> Option<u8> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("moi-choose".into())
+            .spawn(move || {
+                let mut b = [0u8; 1];
+                let _ = tx.send(io::stdin().lock().read(&mut b).ok().filter(|n| *n == 1).map(|_| b[0]));
+            })
+            .ok()?;
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok().flatten()
+    }
+
+    pub(super) fn run(body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
+        let saved = tcgetattr(io::stdin())?;
+        let mut raw = saved.clone();
+        raw.make_raw();
+        let mut err = io::stderr();
+        // the question as written, then the list (raw mode writes \r\n itself)
+        write!(err, "{}\r\n", body.trim_end().replace('\n', "\r\n"))?;
+        tcsetattr(io::stdin(), OptionalActions::Flush, &raw)?;
+        let deadline = Instant::now() + timeout;
+        let mut selected = default.min(options.len().saturating_sub(1));
+        let mut answer = None;
+        let mut interrupted = false;
+        let drawn = draw(&mut err, options, selected, true);
+        if drawn.is_ok() {
+            while let Some(key) = byte(deadline) {
+                match key {
+                    b'\r' | b'\n' => {
+                        answer = Some(selected);
+                        break;
+                    }
+                    3 => {
+                        interrupted = true;
+                        break;
+                    }
+                    4 => break,
+                    0x1b => {
+                        // an arrow: ESC [ A (up) or ESC [ B (down)
+                        if byte(deadline) == Some(b'[') {
+                            match byte(deadline) {
+                                Some(b'A') => selected = selected.checked_sub(1).unwrap_or(options.len() - 1),
+                                Some(b'B') => selected = (selected + 1) % options.len(),
+                                _ => {}
+                            }
+                        }
+                    }
+                    b'k' => selected = selected.checked_sub(1).unwrap_or(options.len() - 1),
+                    b'j' => selected = (selected + 1) % options.len(),
+                    b'1'..=b'9' if usize::from(key - b'0') <= options.len() => {
+                        answer = Some(usize::from(key - b'1'));
+                        break;
+                    }
+                    other => {
+                        let typed = char::from(other).to_ascii_lowercase();
+                        let starts: Vec<usize> = options
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, o)| o.chars().next().is_some_and(|c| c.to_ascii_lowercase() == typed))
+                            .map(|(n, _)| n)
+                            .collect();
+                        if let [one] = starts.as_slice() {
+                            answer = Some(*one);
+                            break;
+                        }
+                    }
+                }
+                if draw(&mut err, options, selected, false).is_err() {
+                    break;
+                }
+            }
+        }
+        // the list gives way to the answer, on one line; the terminal is as it was
+        if options.len() > 1 {
+            let _ = write!(err, "\x1b[{}A", options.len() - 1);
+        }
+        let _ = write!(err, "\r\x1b[J");
+        if let Some(index) = answer {
+            let _ = write!(err, "  → {}\r\n", options[index]);
+        } else {
+            let _ = write!(err, "\r\n");
+        }
+        let _ = err.flush();
+        tcsetattr(io::stdin(), OptionalActions::Now, &saved)?;
+        if interrupted {
+            // Ctrl-C in raw mode is a key: end as an interrupt would, with the terminal put back
+            std::process::exit(130);
+        }
+        drawn?;
+        Ok(answer)
     }
 }

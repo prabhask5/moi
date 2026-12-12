@@ -60,6 +60,8 @@ pub struct FixtureHost {
     unwritable: Vec<PathBuf>,
     /// Directories a test's code called moi's own (`Host::own`).
     own: super::label::Own,
+    /// The changes moi made through this host (`Host::changes`).
+    changes: crate::talk::Record,
     state: Mutex<State>,
     docker: Arc<Mutex<DockerState>>,
     http: Mutex<Option<HttpHandler>>,
@@ -212,6 +214,7 @@ impl FixtureHost {
             absent: Vec::new(),
             unwritable: Vec::new(),
             own: super::label::Own::default(),
+            changes: crate::talk::Record::default(),
             state: Mutex::new(State {
                 now,
                 // root's, as a shell and most services have it; a test takes it away with `set_env("HOME", "")`
@@ -1078,6 +1081,10 @@ impl Host for FixtureHost {
         }
         out.truncate(count);
         Ok(out)
+    }
+
+    fn changes(&self) -> &crate::talk::Record {
+        &self.changes
     }
 
     fn now(&self) -> SystemTime {

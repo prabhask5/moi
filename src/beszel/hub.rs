@@ -41,6 +41,9 @@ pub struct System {
     pub host: String,
     /// `up`, `down`, `paused` or `pending`.
     pub status: String,
+    /// When the hub last wrote the record, in Unix seconds: each reading it takes from the agent,
+    /// and each change of its status. `None` where the hub does not say.
+    pub updated: Option<i64>,
 }
 
 /// What the hub says of itself to somebody signed in.
@@ -122,6 +125,15 @@ pub fn create_user(host: &Arc<dyn Host>, base: &str, email: &str, password: &str
         .send("POST", &format!("{base}/api/beszel/create-user"), &json_headers(None), Some(body.as_bytes()))
         .map_err(|e| e.to_string())?;
     if response.status == 200 { Ok(()) } else { Err(said(response.status, &response.body)) }
+}
+
+/// A system's `fingerprints` record: the token its agent dials with, and the fingerprint of the
+/// machine the hub took it from (empty until an agent dialed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Token {
+    pub id: String,
+    pub token: String,
+    pub fingerprint: String,
 }
 
 impl Hub {
@@ -212,7 +224,7 @@ impl Hub {
     /// The hub does not answer as expected.
     pub fn systems(&self) -> Result<Vec<System>, String> {
         let answer =
-            self.call("GET", "/api/collections/systems/records?perPage=500&fields=id,name,host,status", None)?;
+            self.call("GET", "/api/collections/systems/records?perPage=500&fields=id,name,host,status,updated", None)?;
         let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
         let items = answer["items"].as_array().ok_or("the hub gave no list of systems")?;
         Ok(items
@@ -222,6 +234,8 @@ impl Hub {
                 name: text(&item["name"]),
                 host: text(&item["host"]),
                 status: text(&item["status"]),
+                // PocketBase writes `2026-12-11 22:20:00.123Z`
+                updated: item["updated"].as_str().and_then(crate::host::parse_rfc3339).map(crate::host::unix_seconds),
             })
             .collect())
     }
@@ -235,6 +249,50 @@ impl Hub {
         let record = json!({"name": name, "host": host, "port": "", "users": [self.user]});
         let made = self.call("POST", "/api/collections/systems/records", Some(&record))?;
         made["id"].as_str().map(str::to_string).ok_or_else(|| "the hub made a system without an id".to_string())
+    }
+
+    /// The token a system's agent dials the hub with: the one in its `fingerprints` record, else
+    /// `new`, kept there for it, as the hub's own page does when a system is added. The agent's first
+    /// call fills in its fingerprint, and the hub takes no other machine with the token after that.
+    ///
+    /// # Errors
+    /// The hub's own words when it refuses.
+    pub fn token(&self, system: &str, new: &str) -> Result<Token, String> {
+        let filter = crate::net::encode(&format!("system = \"{system}\""));
+        let answer = self.call(
+            "GET",
+            &format!("/api/collections/fingerprints/records?perPage=1&fields=id,token,fingerprint&filter={filter}"),
+            None,
+        )?;
+        let found = &answer["items"][0];
+        if let Some(token) = found["token"].as_str().filter(|t| !t.is_empty()) {
+            return Ok(Token {
+                id: found["id"].as_str().unwrap_or_default().to_string(),
+                token: token.to_string(),
+                fingerprint: found["fingerprint"].as_str().unwrap_or_default().to_string(),
+            });
+        }
+        let made =
+            self.call("POST", "/api/collections/fingerprints/records", Some(&json!({"system": system, "token": new})))?;
+        Ok(Token {
+            id: made["id"].as_str().unwrap_or_default().to_string(),
+            token: new.to_string(),
+            fingerprint: String::new(),
+        })
+    }
+
+    /// Forget the fingerprint of the machine that last dialed with a token, as the hub's own page
+    /// ("Reset fingerprint") does: the next agent that dials with it is taken, and its fingerprint kept.
+    ///
+    /// # Errors
+    /// The hub's own words when it refuses.
+    pub fn forget_fingerprint(&self, record: &str) -> Result<(), String> {
+        self.call(
+            "PATCH",
+            &format!("/api/collections/fingerprints/records/{record}"),
+            Some(&json!({"fingerprint": ""})),
+        )
+        .map(|_| ())
     }
 
     /// Set a system's status: `paused` stops the hub from asking it, `pending` makes it dial again.

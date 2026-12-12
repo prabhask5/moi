@@ -180,7 +180,8 @@ fn at_most_one_upload_per_interval() {
     s.fixture.advance(Duration::from_secs(19 * 3600));
     let (code, lines) = s.offsite();
     assert_eq!(code, 0);
-    assert_eq!(lines[0], "skipped: last upload was 19h ago (minimum 20h)");
+    // the first upload was at 12:00 by the fixture's clock: twenty hours later is 08:00
+    assert_eq!(lines[0], "not this time: the last upload was 19 h ago; once a day at most, next after 08:00");
     assert_eq!(uploads(&s), 1);
     // twenty hours after the first one it uploads again
     s.fixture.advance(Duration::from_secs(3600));
@@ -370,36 +371,54 @@ fn a_repository_at_its_ceiling_fails_the_run() {
 
 // ------------------------------------------------------------------ the state bundle
 
+/// What `moi push` says when it uploaded.
+const SAVED: &str =
+    "moi's state (configuration, history and records) is saved off this server, for `moi pull` on a new one\n";
+
 #[test]
 fn push_stores_the_bundle_only_when_something_changed() {
     let s = server("bundle-push");
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
     let pushes =
         |s: &Server| s.restic().iter().filter(|c| c.starts_with("restic backup --quiet --tag moi-bundle")).count();
-    assert_eq!(s.moi(&["push"]), (0, "state bundle saved off-site\n".to_string()));
+    let (code, out) = s.moi(&["push"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with(SAVED), "{out}");
+    // the upload is a change, in the summary and kept for `moi log`
+    assert!(out.contains("    - moi's state in the off-site backup repository: none → a new"), "{out}");
     assert_eq!(pushes(&s), 1);
     assert_eq!(
         s.restic().last().unwrap(),
         "restic forget --quiet --tag moi-bundle --host atlas --keep-last 30 --keep-daily 30"
     );
     // nothing changed: nothing is stored
-    assert_eq!(s.moi(&["push"]), (0, "nothing changed since the last push (use --force to push anyway)\n".to_string()));
+    assert_eq!(
+        s.moi(&["push"]),
+        (
+            0,
+            "nothing was uploaded: moi's state has not changed since the last upload (`moi push --force` uploads it anyway)\n"
+                .to_string()
+        )
+    );
     assert_eq!(pushes(&s), 1);
     assert_eq!(s.moi(&["push", "--force"]).0, 0);
     assert_eq!(pushes(&s), 2);
     // the configuration changed
     s.edit_config(|t| format!("{t}\n# a note\n"));
-    assert_eq!(s.moi(&["push"]).1, "state bundle saved off-site\n");
+    assert!(s.moi(&["push"]).1.starts_with(SAVED));
     // the recorded state changed
     s.host.write(Path::new("/etc/hosts"), b"127.0.0.1 localhost changed\n", 0o644).unwrap();
     assert_eq!(s.moi(&["snapshot", "--quiet"]).0, 0);
-    assert_eq!(s.moi(&["push"]).1, "state bundle saved off-site\n");
+    assert!(s.moi(&["push"]).1.starts_with(SAVED));
     assert_eq!(pushes(&s), 4);
     // restic refusing is an error that says why
     s.fixture.add_command("restic backup --quiet --tag moi-bundle --host atlas /var/lib/moi/state /etc/moi", 1, "");
     let (code, err) = s.moi(&["push", "--force"]);
     assert_eq!(code, 2);
-    assert!(err.starts_with("restic backup failed (1)"), "{err}");
+    assert!(
+        err.starts_with("the copy of moi's state was not uploaded: restic backup stopped with exit code 1"),
+        "{err}"
+    );
 
     // without an off-site repository there is nowhere to push to
     let s = server("bundle-push-none");
@@ -410,7 +429,8 @@ fn push_stores_the_bundle_only_when_something_changed() {
     });
     let (code, err) = s.moi(&["push"]);
     assert_eq!(code, 2);
-    assert!(err.starts_with("there is no off-site repository to push the state bundle to"), "{err}");
+    assert!(err.starts_with("nothing was uploaded: backups have no place off this server yet"), "{err}");
+    assert!(err.contains("`moi cloudflare r2 --backup`"), "the error names the command that fixes it: {err}");
 }
 
 #[test]
@@ -475,7 +495,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     // no repository named
     assert_eq!(
         s.moi(&["pull"]),
-        (2, "which repository? Run `sudo moi pull` at a terminal on this machine: it asks for the address on your recovery card, its password and its keys".to_string())
+        (2, "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `moi pull --repository <address>`".to_string())
     );
     s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
     s.fixture.set_env("AWS_ACCESS_KEY_ID", "FAKE-id");
@@ -486,7 +506,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     assert_eq!(
         out,
         format!(
-            "state bundle of atlas from 2026-11-26 08:41 restored to {dir}\nnext, on this machine: sudo moi restore --dry-run (it takes this bundle, the newest)\n"
+            "the moi state of atlas from 2026-11-26 08:41 (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
         )
     );
     // the newest snapshot, into a private directory; the repository goes to restic in its environment
@@ -510,14 +530,20 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     let (code, err) = s2.moi(&["pull", "--repository", "/srv/repo"]);
     assert_eq!(
         (code, err.as_str()),
-        (2, "this repository holds no state bundle (no snapshot tagged moi-bundle): is it the right repository?")
+        (
+            2,
+            "this repository holds no copy of moi's state (no snapshot tagged moi-bundle), and nothing was downloaded: check that the address is the one on your recovery card, and run `moi pull` again"
+        )
     );
     assert_eq!(
         s2.fixture.environment_of("restic snapshots")[1],
         ("RESTIC_PASSWORD".to_string(), "FAKE-typed-password".to_string())
     );
     // asked without echo: what is typed is not shown
-    assert_eq!(s2.fixture.asked_secret(), ["The restic repository's password, chosen when it was made: it is on your recovery card.\nRepository password (not shown as you type): ".to_string()]);
+    let asked = s2.fixture.asked_secret();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].starts_with("\nThe backups' password (the restic repository's)\n"), "{asked:#?}");
+    assert!(asked[0].ends_with("Repository password: (not shown as you type) "), "{asked:#?}");
     // an S3 repository's keys too
     let s5 = bare("bundle-pull-s3");
     s5.fixture.add_command("restic snapshots --tag moi-bundle --json", 0, "[]");
@@ -525,7 +551,9 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
         s5.fixture.answer(answer);
     }
     s5.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
-    assert_eq!(s5.fixture.asked_secret().len(), 3);
+    // the password and the Secret Access Key are not shown as they are typed; the key's ID is
+    assert_eq!(s5.fixture.asked_secret().len(), 2);
+    assert!(s5.fixture.asked().iter().any(|q| q.ends_with("Access Key ID: ")), "{:#?}", s5.fixture.asked());
     assert_eq!(
         s5.fixture.environment_of("restic snapshots")[2..],
         [
@@ -538,7 +566,9 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     let (code, err) = s4.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
     assert_eq!(code, 2);
     assert!(
-        err.starts_with("the repository's password is needed: set RESTIC_PASSWORD or RESTIC_PASSWORD_FILE"),
+        err.starts_with(
+            "the backups cannot be opened without their password, and nothing was downloaded: run `moi pull` again"
+        ),
         "{err}"
     );
     assert_eq!(s4.restic(), Vec::<String>::new());
@@ -546,7 +576,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     let s3 = server("bundle-pull-wrong");
     s3.fixture.add_command("restic snapshots --tag moi-bundle --json", 1, "");
     assert!(
-        s3.moi(&["pull"]).1.starts_with("cannot read the repository: "),
+        s3.moi(&["pull"]).1.starts_with("the backups could not be read, and nothing was downloaded: "),
         "a configured machine pulls from its own repository"
     );
 }
@@ -558,11 +588,13 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
     assert_eq!(code, 0, "{card}");
     assert!(card.starts_with("Recovery card for atlas\n"), "{card}");
     for line in [
-        "[ ] restic repository URL      secret `restic_repository` in /etc/moi/secrets.toml",
-        "[ ] restic repository password secret `restic_password` in /etc/moi/secrets.toml",
-        "[ ] AWS_ACCESS_KEY_ID          secret `r2_access_key_id` in /etc/moi/secrets.toml",
-        "[ ] AWS_SECRET_ACCESS_KEY      secret `r2_secret_access_key` in /etc/moi/secrets.toml",
+        "[ ] restic repository URL      secret `restic_repository`",
+        "[ ] restic repository password secret `restic_password`",
+        "[ ] AWS_ACCESS_KEY_ID          secret `r2_access_key_id`",
+        "[ ] AWS_SECRET_ACCESS_KEY      secret `r2_secret_access_key`",
         "    backups are tagged `nightly`, the state bundle `moi-bundle`, host `atlas`",
+        "    The values of these secrets are on this server only, in /etc/moi/secrets.toml, and that file is inside",
+        "    the backup they unlock: keep the values themselves. At a terminal, `moi recovery-card`",
         "[ ] Uptime Kuma login          http://uptime.home (Kuma's own data comes back with the backup)",
         "[ ] not backed up: /mnt/storage/media — media library — temporary, re-downloadable",
     ] {
@@ -570,7 +602,7 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
     }
     // commands to type on the new machine, with nothing to fill in
     assert!(card.contains("  1. curl -fsSL https://get.prabhas.io/moi/install.sh | sh\n"), "{card}");
-    assert!(card.ends_with("  5. sudo moi restore                   (asks before each step)\n"), "{card}");
+    assert!(card.ends_with("  5. moi restore                   (asks before each step)\n"), "{card}");
     assert!(!card.contains('<'), "{card}");
     // not one secret value, in either form of the output
     let json = s.moi(&["recovery-card", "--json"]).1;
@@ -589,6 +621,49 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
             .1
             .contains("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n")
     );
+}
+
+#[test]
+fn the_recovery_card_shows_the_values_once_after_a_yes_and_remembers_they_are_kept() {
+    let s = server("bundle-card-values");
+    let secrets = std::fs::read_to_string(common::fixture_dir("atlas").join("root/etc/moi/secrets.toml")).unwrap();
+    let password = secrets
+        .lines()
+        .find_map(|l| l.strip_prefix("restic_password = \""))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .expect("the fixture's restic password")
+        .to_string();
+    // moi status reminds while nobody said the values are kept off the server
+    let (_, status) = s.moi(&["status"]);
+    assert!(
+        status.contains("recovery card: the values of restic_repository, restic_password, r2_access_key_id, r2_secret_access_key are on this server only"),
+        "{status}"
+    );
+    // at a terminal: a no shows nothing, and a no to "kept" changes nothing
+    s.fixture.answer("n");
+    s.fixture.answer("n");
+    let (_, card) = s.moi(&["recovery-card"]);
+    assert!(!card.contains(&password), "{card}");
+    assert!(s.moi(&["status"]).1.contains("recovery card:"));
+    // a yes shows each value once, and a yes to "kept" stops the reminder
+    s.fixture.answer("y");
+    s.fixture.answer("y");
+    let (_, card) = s.moi(&["recovery-card"]);
+    assert_eq!(card.matches(&password).count(), 1, "{card}");
+    assert!(card.contains(&format!("  restic repository password (restic_password): {password}\n")), "{card}");
+    assert!(card.contains("Remembered: `moi status` no longer reminds you of the recovery card."), "{card}");
+    assert!(!s.moi(&["status"]).1.contains("recovery card:"));
+    // the next card says so, and asks nothing
+    let asked = s.fixture.asked().len();
+    let (_, card) = s.moi(&["recovery-card"]);
+    assert!(
+        card.contains("You said on Nov 26 that their values are kept somewhere that is not this server."),
+        "{card}"
+    );
+    assert_eq!(s.fixture.asked().len(), asked);
+    // --json never asks and never shows a value
+    let json = s.moi(&["recovery-card", "--json"]).1;
+    assert!(!json.contains(&password), "{json}");
 }
 
 #[test]
@@ -638,6 +713,6 @@ fn where_selinux_is_on_a_restore_that_stops_over_labels_is_run_again_without_the
     assert_eq!((code, restores), (2, 1), "{out}");
     assert_eq!(
         out,
-        "restic restore failed: Fatal: There were 2 errors\n  ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\n  ignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied"
+        "the copy of moi's state could not be downloaded completely (Fatal: There were 2 errors)\n  ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\n  ignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied\n`moi pull` tries again"
     );
 }

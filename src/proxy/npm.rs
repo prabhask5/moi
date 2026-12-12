@@ -49,9 +49,9 @@ pub(super) fn found(docker: &Docker) -> Option<Found> {
     let name = container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
     let write = match super::published(&container, ADMIN) {
         Some((ip, port)) => Write::WithLogin { api: format!("http://{ip}:{port}") },
-        None => {
-            Write::No(format!("{name} does not publish its port {ADMIN} on this machine, so its API cannot be asked"))
-        }
+        None => Write::No(format!(
+            "{name} does not publish its admin port {ADMIN} on this server, so moi cannot reach its API to write routes: publish it (ports: - \"{ADMIN}:{ADMIN}\" in its compose file) and run this again"
+        )),
     };
     Some(Found { kind: Kind::NginxProxyManager, container: name, write })
 }
@@ -417,7 +417,7 @@ impl super::Proxy for Npm {
         });
         let probe = entry.probe();
         let doors = self.doors();
-        let ask = || super::asked(&self.host, &doors, route, &probe, |status| status == PROBE_STATUS);
+        let ask = || super::probed(&self.host, &doors, route, &probe, |status| status == PROBE_STATUS);
         let before: Option<Value> = existing.as_ref().map(|(h, _)| {
             Value::Object(FIELDS.iter().filter_map(|f| h.get(*f).map(|v| ((*f).to_string(), v.clone()))).collect())
         });
@@ -462,7 +462,7 @@ impl super::Proxy for Npm {
         };
         self.api("DELETE", &format!("/nginx/proxy-hosts/{}", entry["id"]), None)?;
         let (doors, probe) = (self.doors(), recorded.probe());
-        let ask = || super::asked(&self.host, &doors, &recorded.route, &probe, |status| status != PROBE_STATUS);
+        let ask = || super::probed(&self.host, &doors, &recorded.route, &probe, |status| status != PROBE_STATUS);
         let why_not = super::settled(&self.host, ask).err();
         Ok(Applied { changed: true, in_force: why_not.is_none(), why_not })
     }
