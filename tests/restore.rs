@@ -191,7 +191,8 @@ fn full_dry_run_on_a_new_machine_changes_nothing() {
     // only questions were asked of the machine
     let ran = host.commands_run()[before..].to_vec();
     for line in &ran {
-        let reads = ["uname ", "apt-cache ", "lsblk ", "blkid ", "restic snapshots "];
+        // `systemctl show`: whether moi's daemon runs, which the parts of moi are judged by
+        let reads = ["uname ", "apt-cache ", "lsblk ", "blkid ", "restic snapshots ", "systemctl show "];
         assert!(reads.iter().any(|r| line.starts_with(r)), "a dry run ran `{line}`");
     }
     assert!(host.asked().is_empty(), "a dry run asked: {:?}", host.asked());
