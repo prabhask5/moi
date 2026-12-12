@@ -202,6 +202,148 @@ pub fn socket_dir(shared: &Path) -> PathBuf {
     shared.join("moi")
 }
 
+/// A folder on the way to the agent's sockets that its user cannot pass through: the agent cannot
+/// make its socket behind it, and the hub has no reading (seen on a real server: the folder the hub
+/// shares was `drwx------ root root`, and the agent said "permission denied" every 10 seconds for 21
+/// hours).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+    pub dir: PathBuf,
+    /// Its owner and group, by name where `/etc/passwd` and `/etc/group` have them.
+    pub owner: String,
+    pub group: String,
+    pub mode: u32,
+}
+
+impl Blocked {
+    /// What is wrong, in the shape of the CLI text: the folder, its owner and mode, and what it keeps.
+    pub fn sentence(&self) -> String {
+        format!(
+            "{} is {} {} {} ({:04o}): the agent (user {USER}) cannot reach its socket through it",
+            self.dir.display(),
+            ls_mode(self.mode),
+            self.owner,
+            self.group,
+            self.mode
+        )
+    }
+
+    /// The change that lets the agent through, and nothing more.
+    pub fn change(&self) -> String {
+        format!("add o+x to {} (others may pass through, not list or read it)", self.dir.display())
+    }
+}
+
+/// A directory's mode as `ls -ld` shows it: `drwx------`.
+fn ls_mode(mode: u32) -> String {
+    let mut out = String::from("d");
+    for shift in [6, 3, 0] {
+        let bits = (mode >> shift) & 0o7;
+        out.push(if bits & 4 == 0 { '-' } else { 'r' });
+        out.push(if bits & 2 == 0 { '-' } else { 'w' });
+        out.push(if bits & 1 == 0 { '-' } else { 'x' });
+    }
+    out
+}
+
+/// A name for an id from `/etc/passwd` or `/etc/group`, else the number.
+fn named(host: &dyn Host, file: &str, id: u32) -> String {
+    let text = host.read_to_string(Path::new(file)).unwrap_or_default();
+    text.lines()
+        .find_map(|line| {
+            let fields: Vec<&str> = line.split(':').collect();
+            (fields.get(2) == Some(&id.to_string().as_str())).then(|| fields[0].to_string())
+        })
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// Every folder from `/` down to the one the sockets are in (that one excluded: it is moi's own, and
+/// [`up`] gives it to the agent's user) that the agent's user cannot pass through, outermost first.
+/// The user's ids where it is there; before it is made, only what others may do counts.
+pub fn blocked(host: &dyn Host, shared: &Path) -> Vec<Blocked> {
+    let (uid, gid) = user(host).map_or((u32::MAX, u32::MAX), |(uid, gid, _)| (uid, gid));
+    let dir = socket_dir(shared);
+    let mut out = Vec::new();
+    let mut ancestors: Vec<&Path> = dir.ancestors().skip(1).collect();
+    ancestors.reverse();
+    for folder in ancestors {
+        let Ok(meta) = host.metadata(folder) else { continue };
+        let passes = if meta.uid == uid {
+            meta.mode & 0o100 != 0
+        } else if meta.gid == gid {
+            meta.mode & 0o010 != 0
+        } else {
+            meta.mode & 0o001 != 0
+        };
+        if !passes {
+            out.push(Blocked {
+                dir: folder.to_path_buf(),
+                owner: named(host, "/etc/passwd", meta.uid),
+                group: named(host, "/etc/group", meta.gid),
+                mode: meta.mode & 0o7777,
+            });
+        }
+    }
+    out
+}
+
+/// Let the agent through `blocked`: `o+x` added to each folder and nothing else, recorded as a change.
+/// Only after the owner said yes (`moi init beszel`, `moi doctor --fix`).
+///
+/// # Errors
+/// A folder whose mode could not be changed.
+pub fn let_through(host: &dyn Host, blocked: &[Blocked]) -> Result<(), String> {
+    for folder in blocked {
+        let mode = folder.mode | 0o001;
+        host.set_mode(&folder.dir, mode).map_err(|e| format!("cannot change {}: {e}", folder.dir.display()))?;
+        changed(
+            host,
+            Change::new(
+                Place::Server,
+                folder.dir.display().to_string(),
+                format!("Beszel's agent (user {USER}) could not reach its socket through it, and you said yes"),
+            )
+            .before(format!("{} ({:04o})", ls_mode(folder.mode), folder.mode))
+            .after(format!("{} ({mode:04o}): others may pass through, not list or read it", ls_mode(mode)))
+            .undo(format!("`chmod o-x {}`; the agent then cannot reach its socket again", folder.dir.display())),
+        );
+    }
+    Ok(())
+}
+
+/// What the agent said last that went wrong, from its journal, in words: `None` where it said nothing
+/// of the kind.
+pub fn last_error(host: &dyn Host) -> Option<String> {
+    let out = host
+        .run(
+            &Cmd::new("journalctl")
+                .args(["-u", SERVICE, "-n", "50", "-o", "cat", "--no-pager"])
+                .timeout(Duration::from_secs(20)),
+        )
+        .ok()
+        .filter(|out| out.status == 0)?;
+    let text = out.stdout_str();
+    let line =
+        text.lines().rev().find(|line| line.contains("WARN") || line.contains("ERROR") || line.contains("err="))?;
+    Some(said(line))
+}
+
+/// One line of the agent's log, in words. The agent 0.21.2 writes `WARN SSH server failed to start
+/// err="remove <socket>: permission denied"` when it cannot make its socket.
+fn said(line: &str) -> String {
+    let err = line.split_once("err=").map(|(_, err)| err.trim().trim_matches('"'));
+    if let Some(err) = err
+        && line.contains("SSH server failed to start")
+    {
+        let (path, why) = err.rsplit_once(": ").unwrap_or(("", err));
+        let path = path.split_once(' ').map_or(path, |(_, path)| path);
+        let folder = Path::new(path).parent().map(|p| p.display().to_string()).unwrap_or_default();
+        return format!("the agent cannot make its socket: {why} on {folder}");
+    }
+    let line = line.trim();
+    format!("the agent says: {}", line.strip_prefix("WARN ").or_else(|| line.strip_prefix("ERROR ")).unwrap_or(line))
+}
+
 /// The agent in place and running: the program, the user, the directory of the sockets, the unit
 /// with the hub's `key`. What it changes is recorded (`crate::talk`) as it happens; the lines it returns
 /// are what is left to say (none today).
@@ -242,6 +384,9 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>,
         );
     }
     let dir = socket_dir(shared);
+    if let Some(first) = blocked(h, shared).first() {
+        return Err(format!("{}; `sudo {}` asks to {}", first.sentence(), super::INIT, first.change()));
+    }
     if !h.exists(&dir) {
         h.create_dir_all(&dir, 0o755).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         // where Docker runs with SELinux, the hub must be allowed to the sockets in it
@@ -249,6 +394,10 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>,
     }
     if h.metadata(&dir).is_ok_and(|m| m.uid != uid) {
         h.set_owner(&dir, uid, gid).map_err(|e| format!("cannot give {} to {USER}: {e}", dir.display()))?;
+    }
+    // moi's own folder: its user makes and removes the sockets in it
+    if h.metadata(&dir).is_ok_and(|m| m.mode & 0o300 != 0o300) {
+        h.set_mode(&dir, 0o755).map_err(|e| format!("cannot let {USER} write in {}: {e}", dir.display()))?;
     }
     let wanted = unit(&PROGRAM.path(), &dir.join(SOCKET), key, &groups(h), &drives(h));
     let before = h.read_to_string(Path::new(UNIT)).ok();

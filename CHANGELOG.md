@@ -56,6 +56,19 @@ the end of the run and in `moi log`.
 
 From the later QA pass:
 
+- **Beszel: `metrics: ok` is the hub's word.** It now means every system moi added is `up` in the hub
+  with a reading from the last 3 minutes. Otherwise the screen, `moi status` and the `services` check
+  (and so Uptime Kuma, once) name what is wrong: no reading from this server, with the agent's own
+  last error from its journal ("cannot make its socket: permission denied on …"); the devbox's system
+  down while it sleeps, or paused while it is awake. Seen on a real server: the agent could not make
+  its socket for 21 hours while moi said ok.
+- **Every folder on the way to the agent's sockets is checked.** One the agent's user cannot pass
+  through (the hub's shared folder made `drwx------ root`) is said with its owner and mode, and
+  `moi init beszel` asks before it adds `o+x` to it, nothing else; `--yes` never answers that.
+- **The devbox's system is paused whenever devbox says the VM sleeps**: Incus is asked as `devbox
+  status` asks it, whatever the gateway calls it, and the screen's devbox line asks the same. Each
+  pause and resume is said in the journal ("the devbox sleeps (since 22:14): its system paused in the
+  hub"), and kept in `moi log`; any other answer is said once for each change.
 - **A gone container's monitor**: `moi monitors sync` at a terminal asks about each one paused while
   its container is gone ("The container cloudflare-ddns has been gone since 08:31. Delete its monitor
   now (its history goes), or wait until 7 days are up (Dec 18)?"; Enter waits). The daemon never asks.

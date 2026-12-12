@@ -589,6 +589,51 @@ fn pools(host: &dyn crate::host::Host) -> Option<String> {
     (!kinds.is_empty()).then(|| kinds.join(" and "))
 }
 
+/// A folder of the owner's on the way to the agent's sockets that its user cannot pass through (the
+/// folder the hub shares, made root-only): said, and changed only after a yes at a terminal, which
+/// `--yes` never gives. After a no it stays, and the screen and `moi status` say it.
+fn let_through(s: &mut Session<'_>) -> Result<(), Error> {
+    let (loaded, _, _) = s.state()?;
+    let Some(shared) = beszel::place(s.host, &loaded.config).ok().and_then(|found| found.sockets) else {
+        return Ok(());
+    };
+    let blocked = beszel::agent::blocked(s.host.as_ref(), &shared);
+    if blocked.is_empty() {
+        return Ok(());
+    }
+    let now: Vec<String> = blocked.iter().map(beszel::agent::Blocked::sentence).collect();
+    let yes: Vec<String> = blocked.iter().map(beszel::agent::Blocked::change).collect();
+    let undo: Vec<String> = blocked.iter().map(|b| format!("`chmod o-x {}`", b.dir.display())).collect();
+    let question = Question::yes_no(
+        "Beszel's agent and the folder the hub shares",
+        "Let the agent through?",
+        "nothing is changed, the hub gets no reading from this server, and the screen and `moi status` say so until `sudo moi init beszel` is answered yes.",
+    )
+    .now(format!("{}.", now.join("; ")))
+    .yes(format!("{}; nothing else of the folder changes.", capital(&yes.join("; "))))
+    .undo(format!("{}; the agent then cannot reach its socket again.", undo.join(", ")));
+    let said = if typing(s) { crate::talk::ask_yes_no(s.host.as_ref(), &question, true) } else { None };
+    match said {
+        Some(true) => {
+            if let Err(why) = beszel::agent::let_through(s.host.as_ref(), &blocked) {
+                s.tell(&format!("{why}: the agent still cannot reach its socket."));
+            }
+        }
+        Some(false) => {}
+        None => s.tell(&format!(
+            "{}. `sudo moi init beszel` at a terminal asks to {}.",
+            capital(&now.join("; ")),
+            yes.join("; ")
+        )),
+    }
+    Ok(())
+}
+
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
 /// Step three: the agent, the relay and the systems, and the devbox's agent where there is a devbox.
 fn settle(s: &mut Session<'_>) -> Result<(), Error> {
     let look = |s: &mut Session<'_>| -> Result<beszel::Kept, Error> {
@@ -603,6 +648,7 @@ fn settle(s: &mut Session<'_>) -> Result<(), Error> {
         }
         Ok(kept)
     };
+    let_through(s)?;
     let mut kept = look(s)?;
     if let Some(pool) = pools(s.host.as_ref()) {
         s.tell(&format!(

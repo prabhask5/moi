@@ -238,6 +238,18 @@ impl Services {
             if crate::beszel::relay::there(host) && !crate::beszel::relay::listening(host) {
                 bad.entry(crate::beszel::relay::SOCKET_UNIT, "not listening");
             }
+            // the hub's own word, from the daemon's look of the last minutes: a system without a
+            // reading, the devbox's down while it sleeps or paused while it is awake
+            let state = crate::state::StateDir::new(std::path::PathBuf::from(&cx.config.state.dir));
+            if host.exists(&state.db())
+                && let Ok(db) = state.open_db(host)
+                && let Some(standing) = crate::beszel::standing(&db)
+            {
+                let now = crate::host::unix_seconds(host.now());
+                for (name, reason) in standing.unread(&cx.config.server.name, now) {
+                    bad.entry(&name, &reason);
+                }
+            }
         }
         // 4a. containers that must be on a network (a proxy that lost it answers 502 for everything)
         for rule in &cx.config.heal {

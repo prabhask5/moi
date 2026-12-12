@@ -39,6 +39,10 @@ const PAUSED: &str = "beszel.paused";
 /// The hub's public key as moi last saw it: a hub that comes back from a backup without its key file
 /// makes a new one, and this is how moi notices.
 const KEY: &str = "beszel.key";
+/// When moi first saw the devbox asleep, in Unix seconds: the time its journal line gives.
+const ASLEEP: &str = "beszel.asleep";
+/// What moi was last told, where it neither paused nor resumed: said once for each change.
+const SAID: &str = "beszel.said";
 
 /// How the parts stand: `None` is "works".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,8 +54,15 @@ pub struct Standing {
     pub relay: Option<String>,
     /// There is a devbox, so the relay is one of the parts.
     pub devbox: bool,
-    /// The devbox sleeps and moi paused its system: not a problem.
+    /// The devbox sleeps and its system is paused: not a problem.
     pub asleep: bool,
+    /// Since when the devbox sleeps, as moi first saw it (Unix seconds).
+    pub since: Option<i64>,
+    /// What is wrong with this server's system in the hub: no reading, and the agent's own words.
+    pub server: Option<String>,
+    /// What is wrong with the devbox's system in the hub: down while the VM sleeps, paused while it
+    /// is awake.
+    pub vm: Option<String>,
     /// What is the owner's to do: the words, and the command.
     pub waiting: Vec<(String, String)>,
 }
@@ -63,7 +74,30 @@ impl Standing {
             .as_ref()
             .map(|why| format!("the hub: {why}"))
             .or_else(|| self.agent.as_ref().map(|why| format!("the agent: {why}")))
+            .or_else(|| self.server.as_ref().map(|why| format!("this server's system: {why}")))
             .or_else(|| self.relay.as_ref().map(|why| format!("the relay to the devbox: {why}")))
+            .or_else(|| self.vm.as_ref().map(|why| format!("the devbox's system: {why}")))
+    }
+
+    /// What the `services` check says of moi's systems in the hub, from this look when it is at most
+    /// [`READING`] seconds old at `now`: each as `(name, reason)`, with reasons that stay the same from
+    /// one minute to the next, so that Uptime Kuma tells once.
+    pub fn unread(&self, server: &str, now: i64) -> Vec<(String, String)> {
+        if now - self.at > READING {
+            return Vec::new();
+        }
+        let short = |why: &str| {
+            let first = why.split(':').next().unwrap_or(why);
+            if first.contains("no reading") { "no reading in Beszel".to_string() } else { first.to_string() }
+        };
+        let mut out = Vec::new();
+        if let Some(why) = &self.server {
+            out.push((format!("{server} in Beszel"), short(why)));
+        }
+        if let Some(why) = &self.vm {
+            out.push(("the devbox in Beszel".to_string(), short(why)));
+        }
+        out
     }
 
     /// What works, in words for the screen.
@@ -71,7 +105,7 @@ impl Standing {
         match (self.devbox, self.asleep) {
             (false, _) => "hub and agent".to_string(),
             (true, false) => "hub, agent and relay".to_string(),
-            (true, true) => "hub, agent and relay; the devbox sleeps".to_string(),
+            (true, true) => "hub, agent and relay; devbox: asleep, paused in Beszel".to_string(),
         }
     }
 }
@@ -265,6 +299,13 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
             Err(why) => kept.standing.hub = Some(why),
         }
     }
+    let now = host::unix_seconds(h.now());
+    if let Some(why) = systems.iter().find(|system| system.host == server).and_then(|system| unread(system, now)) {
+        kept.standing.server = Some(match agent::last_error(h) {
+            Some(said) => format!("{why}; {said}"),
+            None => why,
+        });
+    }
     let theirs = systems.iter().find(|system| system.host == vm);
     match devbox {
         Some((name, address, vm_key)) => {
@@ -291,7 +332,12 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
                 }
             };
             match theirs {
-                Some(system) => sleep_or_wake(host, config, db, &open.hub, system, kept),
+                Some(system) => {
+                    sleep_or_wake(host, config, db, &open.hub, system, kept);
+                    if kept.standing.vm.is_none() && !kept.standing.asleep {
+                        kept.standing.vm = unread(system, now);
+                    }
+                }
                 None if fits && blocked.is_none() => match open.hub.add(&name, &vm) {
                     Ok(_) => changed(
                         h,
@@ -330,46 +376,64 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
 
 /// Asleep is not down: while the VM sleeps its system is `paused`, so the hub neither asks it nor
 /// calls it down; once it is awake the system is `pending`, which is how the hub dials again. Only
-/// what moi paused is resumed: a system its owner paused stays paused. The gateway is asked, which
-/// wakes no VM.
+/// what moi paused is resumed: a system its owner paused stays paused, and is said while the VM is
+/// awake. Whether the VM sleeps is devbox's own word ([`crate::devbox::sleeps`], the call `devbox
+/// status` makes), whatever the gateway calls it; each pause and resume is said in the journal, and
+/// when moi pauses nothing because of another answer, that answer is said once for each change.
 fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, system: &hub::System, kept: &mut Kept) {
+    let h = host.as_ref();
     let ours = db.setting(PAUSED).as_deref() == Some(system.id.as_str());
-    let Some((vm, phase)) = crate::devbox::vm_now(host, config, db) else {
-        kept.standing.asleep = ours && system.status == "paused";
-        return;
-    };
-    match (vm.as_str(), phase.as_str()) {
-        ("stopped", "idle") => {
+    let now = host::unix_seconds(h.now());
+    let vm = crate::devbox::sleeps(host, config)
+        .unwrap_or_else(|| crate::devbox::Vm::Other(format!("{} does not read", crate::devbox::CONFIG)));
+    match vm {
+        crate::devbox::Vm::Asleep { .. } => {
+            db.unset_setting(SAID);
+            let since = db.setting(ASLEEP).and_then(|at| at.parse::<i64>().ok()).unwrap_or_else(|| {
+                db.set_setting(ASLEEP, &now.to_string());
+                now
+            });
+            let clock = crate::monitors::clock(&crate::daemon::zone::Zone::load(h), since);
+            kept.standing.since = Some(since);
             if system.status == "paused" {
-                kept.standing.asleep = ours;
-            } else {
-                match hub.set_status(&system.id, "paused") {
-                    Ok(()) => {
-                        db.set_setting(PAUSED, &system.id);
-                        kept.standing.asleep = true;
-                        changed(
-                            host.as_ref(),
-                            Change::new(
-                                Place::Beszel,
-                                format!("system {}", system.name),
-                                "the devbox sleeps, and the hub would call it down while it does",
-                            )
-                            .before(format!("{}: the hub asks it every minute", system.status))
-                            .after("paused: the hub does not ask it")
-                            .undo("none needed: moi resumes it when the devbox wakes"),
-                        );
-                    }
-                    Err(why) => kept.standing.hub = Some(why),
+                kept.standing.asleep = true;
+                return;
+            }
+            match hub.set_status(&system.id, "paused") {
+                Ok(()) => {
+                    db.set_setting(PAUSED, &system.id);
+                    kept.standing.asleep = true;
+                    kept.done.push(format!("the devbox sleeps (since {clock}): its system paused in the hub"));
+                    changed(
+                        h,
+                        Change::new(
+                            Place::Beszel,
+                            format!("system {}", system.name),
+                            format!("the devbox sleeps (since {clock}), and the hub would call it down while it does"),
+                        )
+                        .before(format!("{}: the hub asks it every minute", system.status))
+                        .after("paused: the hub does not ask it")
+                        .undo("none needed: moi resumes it when the devbox wakes"),
+                    );
+                }
+                Err(why) => {
+                    kept.standing.vm = Some(format!(
+                        "{} while the devbox sleeps, not paused: the hub refused the pause ({why})",
+                        system.status
+                    ));
                 }
             }
         }
-        ("running", _) if ours => {
-            if system.status == "paused" {
-                match hub.set_status(&system.id, "pending") {
+        crate::devbox::Vm::Awake => {
+            db.unset_setting(ASLEEP);
+            db.unset_setting(SAID);
+            match (system.status.as_str(), ours) {
+                ("paused", true) => match hub.set_status(&system.id, "pending") {
                     Ok(()) => {
                         db.unset_setting(PAUSED);
+                        kept.done.push("the devbox is awake: its system resumed in the hub".to_string());
                         changed(
-                            host.as_ref(),
+                            h,
                             Change::new(
                                 Place::Beszel,
                                 format!("system {}", system.name),
@@ -380,15 +444,57 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
                             .undo("none needed: moi pauses it again when the devbox sleeps"),
                         );
                     }
-                    Err(why) => kept.standing.hub = Some(why),
+                    Err(why) => {
+                        kept.standing.vm =
+                            Some(format!("paused while the devbox is awake: the hub refused to resume it ({why})"));
+                    }
+                },
+                ("paused", false) => {
+                    kept.standing.vm = Some(
+                        "paused in Beszel while the devbox is awake: somebody paused it there, so moi leaves it; resume it in the hub"
+                            .to_string(),
+                    );
                 }
-            } else {
                 // somebody resumed it by hand
-                db.unset_setting(PAUSED);
+                (_, true) => db.unset_setting(PAUSED),
+                _ => {}
             }
         }
-        // waking, going to sleep, or the gateway does not know: wait for the next look
-        _ => kept.standing.asleep = ours && system.status == "paused",
+        crate::devbox::Vm::Other(said) => {
+            let gateway = crate::devbox::vm_now(host, config, db)
+                .map_or("the gateway does not answer".to_string(), |(vm, phase)| {
+                    format!("the gateway says vm {vm}, phase {phase}")
+                });
+            let word = format!("{said}; {gateway}");
+            if db.setting(SAID).as_deref() != Some(word.as_str()) {
+                db.set_setting(SAID, &word);
+                kept.done.push(format!("the devbox's system is neither paused nor resumed: {word}"));
+            }
+            kept.standing.asleep = ours && system.status == "paused";
+            if system.status == "down" {
+                kept.standing.vm = Some(format!("down, and not paused, because devbox did not say it sleeps: {word}"));
+            }
+        }
+    }
+}
+
+/// How long a system may go without a reading before it counts as not read: the hub asks every
+/// minute, so three missed rounds.
+pub const READING: i64 = 180;
+
+/// What is wrong with one of moi's systems as the hub holds it: `None` while the hub has a reading
+/// from it in the last [`READING`] seconds (or it was added, or paused, that recently). A system
+/// whose time the hub does not give is judged by its status alone.
+pub fn unread(system: &hub::System, now: i64) -> Option<String> {
+    let age = system.updated.map(|at| now - at);
+    let fresh = age.is_none_or(|age| age <= READING);
+    let minutes = age.map(|age| age / 60).unwrap_or_default();
+    match (system.status.as_str(), fresh) {
+        ("up" | "pending", true) | ("paused", _) => None,
+        ("up", false) => Some(format!("no reading: up in the hub, but nothing read for {minutes} minutes")),
+        ("pending", false) => Some(format!("no reading: the hub has not reached it in {minutes} minutes")),
+        ("down", _) => Some("no reading: down, the hub cannot reach it".to_string()),
+        (other, _) => Some(format!("{other} in the hub")),
     }
 }
 
@@ -474,7 +580,7 @@ pub fn off(host: &Arc<dyn Host>, config: &Config, db: &Db, systems: bool) -> Res
                 .undo("`sudo moi init beszel` installs it again"),
         );
     }
-    for key in [STANDING, PAUSED, KEY] {
+    for key in [STANDING, PAUSED, KEY, ASLEEP, SAID] {
         db.unset_setting(key);
     }
     Ok(done)

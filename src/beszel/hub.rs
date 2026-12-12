@@ -41,6 +41,9 @@ pub struct System {
     pub host: String,
     /// `up`, `down`, `paused` or `pending`.
     pub status: String,
+    /// When the hub last wrote the record, in Unix seconds: each reading it takes from the agent,
+    /// and each change of its status. `None` where the hub does not say.
+    pub updated: Option<i64>,
 }
 
 /// What the hub says of itself to somebody signed in.
@@ -212,7 +215,7 @@ impl Hub {
     /// The hub does not answer as expected.
     pub fn systems(&self) -> Result<Vec<System>, String> {
         let answer =
-            self.call("GET", "/api/collections/systems/records?perPage=500&fields=id,name,host,status", None)?;
+            self.call("GET", "/api/collections/systems/records?perPage=500&fields=id,name,host,status,updated", None)?;
         let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
         let items = answer["items"].as_array().ok_or("the hub gave no list of systems")?;
         Ok(items
@@ -222,6 +225,8 @@ impl Hub {
                 name: text(&item["name"]),
                 host: text(&item["host"]),
                 status: text(&item["status"]),
+                // PocketBase writes `2026-12-11 22:20:00.123Z`
+                updated: item["updated"].as_str().and_then(crate::host::parse_rfc3339).map(crate::host::unix_seconds),
             })
             .collect())
     }

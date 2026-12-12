@@ -13,7 +13,7 @@ use std::sync::Arc;
 use cestmoi::beszel::{self, agent, install, relay};
 use cestmoi::cli;
 use cestmoi::config::{self, Config, Paths};
-use cestmoi::host::HttpHandler;
+use cestmoi::host::{Conn, HttpHandler};
 use cestmoi::init::beszel::{self as group, Answers};
 use cestmoi::init::groups::{Flags, Session};
 use cestmoi::pinned::Pinned;
@@ -153,15 +153,69 @@ fn devbox(server: &Server, key: Option<&str>, vm: &Arc<std::sync::Mutex<&'static
     );
     server.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
     server.host.write(Path::new("/etc/devbox/devbox.toml"), text.as_bytes(), 0o644).unwrap();
-    let vm = Arc::clone(vm);
+    let gateway = Arc::clone(vm);
     let handler: HttpHandler = Arc::new(move |_, _| {
-        let (state, phase) = vm.lock().unwrap().split_once(' ').unwrap();
+        let (state, phase) = gateway.lock().unwrap().split_once(' ').unwrap();
         let body = format!(
             "{{\"v\":1,\"status\":\"ok\",\"problems\":[],\"vm\":\"{state}\",\"phase\":\"{phase}\",\"checkedAt\":1}}"
         );
         format!("HTTP/1.1 200 X\r\nContent-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
     });
     server.fixture.set_http_at(GATEWAY, handler);
+    // Incus, which says whether the VM sleeps, as `devbox status` asks it: from the same word
+    let vm = Arc::clone(vm);
+    server.fixture.set_unix(
+        Path::new(INCUS),
+        Arc::new(move || Ok(Box::new(Incus { asked: Vec::new(), answer: None, vm: Arc::clone(&vm) }) as Box<dyn Conn>)),
+    );
+}
+
+const INCUS: &str = "/var/lib/incus/unix.socket";
+
+/// Incus's socket, answering `GET /1.0/instances/devbox` with the VM's state: `running` is
+/// `Running`, `stopped` is `Stopped` with its memory saved, anything else is that word.
+#[derive(Debug)]
+struct Incus {
+    asked: Vec<u8>,
+    answer: Option<std::io::Cursor<Vec<u8>>>,
+    vm: Arc<std::sync::Mutex<&'static str>>,
+}
+
+impl std::io::Read for Incus {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let vm = Arc::clone(&self.vm);
+        let answer = self.answer.get_or_insert_with(|| {
+            let word = vm.lock().unwrap().split(' ').next().unwrap().to_string();
+            let status = match word.as_str() {
+                "running" => "Running".to_string(),
+                "stopped" => "Stopped".to_string(),
+                other => other.to_string(),
+            };
+            let body = serde_json::json!({"type": "sync", "status": "Success", "status_code": 200, "metadata": {"name": "devbox", "status": status, "type": "virtual-machine", "stateful": true}}).to_string();
+            std::io::Cursor::new(
+                format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    .into_bytes(),
+            )
+        });
+        answer.read(buffer)
+    }
+}
+
+impl std::io::Write for Incus {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.asked.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Conn for Incus {
+    fn set_timeout(&mut self, _: Option<std::time::Duration>) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Run the group. Returns what it printed and what it left open.
@@ -649,7 +703,16 @@ fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
     assert_eq!(devbox_status(), "paused");
     assert_eq!(asleep.standing.problem(), None);
     assert!(asleep.standing.asleep);
-    assert_eq!(asleep.standing.parts(), "hub, agent and relay; the devbox sleeps");
+    assert_eq!(asleep.standing.parts(), "hub, agent and relay; devbox: asleep, paused in Beszel");
+    // said in the journal at info, with since when
+    assert!(
+        asleep
+            .done
+            .iter()
+            .any(|line| line.starts_with("the devbox sleeps (since ")
+                && line.ends_with("): its system paused in the hub")),
+        "{asleep:?}"
+    );
     // what the daemon's look did is recorded as a change, there for `moi log`
     let changes = server.host.changes().take();
     let paused = changes.last().expect("recorded");
@@ -657,14 +720,27 @@ fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
         (paused.what.as_str(), paused.after.as_deref()),
         ("system devbox", Some("paused: the hub does not ask it"))
     );
-    assert_eq!(paused.why, "the devbox sleeps, and the hub would call it down while it does");
-    assert!(asleep.done.is_empty());
-    look();
+    assert!(paused.why.starts_with("the devbox sleeps (since "), "{paused:?}");
+    let again = look();
     assert!(server.host.changes().take().is_empty());
-    // waking: wait; awake: `pending`, which is how the hub dials again
-    *vm.lock().unwrap() = "stopped waking";
+    assert!(again.done.is_empty(), "said once: {again:?}");
+    // asleep is devbox's own word, whatever the gateway calls it: stopped with its memory saved and
+    // the gateway still saying it runs, as seen on a real server
+    *vm.lock().unwrap() = "stopped running";
     look();
     assert_eq!(devbox_status(), "paused");
+    // neither asleep nor awake: nothing changes, and what was said is said once
+    *vm.lock().unwrap() = "Frozen idle";
+    let frozen = look();
+    assert_eq!(devbox_status(), "paused");
+    assert_eq!(
+        frozen.done,
+        [
+            "the devbox's system is neither paused nor resumed: Incus says the VM devbox is frozen; the gateway says vm Frozen, phase idle"
+        ]
+    );
+    assert!(look().done.is_empty());
+    // awake: `pending`, which is how the hub dials again
     *vm.lock().unwrap() = "running idle";
     look();
     let changes = server.host.changes().take();
@@ -672,11 +748,20 @@ fn the_devbox_gets_a_relay_and_a_system_and_is_paused_while_it_sleeps() {
     assert_eq!(changes[0].before.as_deref(), Some("paused while the devbox slept"));
     assert_eq!(changes[0].after.as_deref(), Some("pending: the hub asks it again from its next round"));
     assert_eq!(devbox_status(), "pending");
-    // only what moi paused is resumed: a system its owner paused stays paused
+    // only what moi paused is resumed: a system its owner paused stays paused, and is said while the
+    // devbox is awake
     hub.set_status(DEVBOX_SOCKET, "paused");
     let theirs = look();
     assert_eq!(devbox_status(), "paused");
     assert!(!theirs.standing.asleep);
+    assert!(
+        theirs
+            .standing
+            .problem()
+            .unwrap()
+            .starts_with("the devbox's system: paused in Beszel while the devbox is awake"),
+        "{theirs:?}"
+    );
     // the server's own system is never paused
     assert_eq!(hub.systems()[0].2, "pending");
 }
@@ -785,6 +870,96 @@ fn what_does_not_work_is_one_line_named_by_its_part_and_the_check_says_it_too() 
     assert!(kept.standing.problem().unwrap().starts_with("the hub: "), "{kept:?}");
     let (_, check) = moi(&server, &["check", "services"]);
     assert!(check.contains("beszel (Beszel's hub does not answer) "), "{check}");
+}
+
+#[test]
+fn a_shared_folder_only_root_may_pass_is_said_asked_about_and_let_through_after_a_yes() {
+    // seen on a real server: the folder the hub shares was `drwx------ root root`, so the agent could
+    // not make its socket inside moi's own folder, and the hub had no reading all day
+    let (server, hub) = set_up("beszel-root-only", &|_| {});
+    let shared = Path::new("/opt/services/beszel/beszel_socket");
+    server.host.create_dir_all(shared.parent().unwrap(), 0o755).unwrap();
+    server.host.create_dir_all(shared, 0o700).unwrap();
+    server.host.set_mode(shared, 0o700).unwrap();
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    let problem = kept.standing.problem().unwrap();
+    assert_eq!(
+        problem,
+        "the agent: /opt/services/beszel/beszel_socket is drwx------ root root (0700): the agent (user moi-metrics) cannot reach its socket through it; `sudo moi init beszel` asks to add o+x to /opt/services/beszel/beszel_socket (others may pass through, not list or read it)"
+    );
+    // nothing is changed without a question, and `moi status` says it
+    assert_eq!(server.host.metadata(shared).unwrap().mode & 0o777, 0o700);
+    let (_, status) = moi(&server, &["status"]);
+    assert!(
+        status.contains("metrics: the agent: /opt/services/beszel/beszel_socket is drwx------ root root"),
+        "{status}"
+    );
+    // without a terminal nothing is asked and nothing changes
+    run(&server, Answers::default(), true, false);
+    assert_eq!(server.host.metadata(shared).unwrap().mode & 0o777, 0o700);
+    // a no changes nothing
+    answers(&server, &["n"]);
+    run(&server, Answers::default(), false, false);
+    assert_eq!(server.host.metadata(shared).unwrap().mode & 0o777, 0o700);
+    let asked = server.fixture.asked();
+    let question = asked.iter().find(|q| q.contains("Let the agent through?")).expect("asked");
+    assert!(flat(question).contains("If yes: Add o+x to /opt/services/beszel/beszel_socket (others may pass through, not list or read it); nothing else of the folder changes."), "{question}");
+    // a yes adds o+x and nothing else, recorded as a change, and the agent is set up behind it
+    server.host.changes().take();
+    answers(&server, &["y"]);
+    run(&server, Answers::default(), false, false);
+    assert_eq!(server.host.metadata(shared).unwrap().mode & 0o777, 0o701);
+    let changes = server.host.changes().take();
+    let let_in = changes.iter().find(|c| c.what == "/opt/services/beszel/beszel_socket").expect("recorded");
+    assert_eq!(let_in.before.as_deref(), Some("drwx------ (0700)"));
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(kept.standing.problem(), None, "{kept:?}");
+    assert_eq!(hub.systems().len(), 1);
+}
+
+#[test]
+fn a_system_the_hub_has_no_reading_from_is_a_problem_with_the_agents_own_words() {
+    let (server, hub) = set_up("beszel-no-reading", &|_| {});
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    // the agent runs, as systemd says, and the hub has had no reading for ten minutes
+    let now = cestmoi::host::unix_seconds(server.host.now());
+    let ten_minutes_ago = cestmoi::host::format_rfc3339(
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(now - 600).unwrap()),
+    )
+    .replace('T', " ");
+    for system in &mut hub.state().systems {
+        system["status"] = serde_json::json!("down");
+        system["updated"] = serde_json::json!(ten_minutes_ago);
+    }
+    server.fixture.add_command(
+        "journalctl -u moi-metrics-agent.service -n 50 -o cat --no-pager",
+        0,
+        "INFO Starting SSH server addr=/beszel_socket/moi/moi-server.sock network=unix\nWARN SSH server failed to start err=\"remove /beszel_socket/moi/moi-server.sock: permission denied\"\n",
+    );
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(
+        kept.standing.problem().as_deref(),
+        Some(
+            "this server's system: no reading: down, the hub cannot reach it; the agent cannot make its socket: permission denied on /beszel_socket/moi"
+        )
+    );
+    // `metrics: ok` is the hub's word, not systemd's
+    let (_, status) = moi(&server, &["status"]);
+    assert!(status.contains("metrics: this server's system: no reading"), "{status}");
+    // the check says it in words that stay the same from one minute to the next: Uptime Kuma tells once
+    let (code, check) = moi(&server, &["check", "services"]);
+    assert_eq!(code, 1, "{check}");
+    assert!(check.contains("myserver in Beszel (no reading in Beszel) "), "{check}");
+    // up, with a reading a minute ago: fine again
+    let a_minute_ago = cestmoi::host::format_rfc3339(
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(now - 60).unwrap()),
+    );
+    for system in &mut hub.state().systems {
+        system["status"] = serde_json::json!("up");
+        system["updated"] = serde_json::json!(a_minute_ago);
+    }
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(kept.standing.problem(), None, "{kept:?}");
 }
 
 #[test]

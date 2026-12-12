@@ -62,23 +62,58 @@ pub fn host_shell(host: &dyn Host, config: &Config) -> Option<Option<String>> {
     Some(Some(format!("ssh {}@{ssh}", devbox_core::setup::host_shell::SSH_USER)))
 }
 
-/// Whether devbox's VM is awake, from the gateway's answer kept in `moi.db` ([`health_kept`]); only
-/// where that answer does not say (no answer, or a gateway that does not tell), Incus is asked, which
-/// never wakes the VM (ARCHITECTURE.md § The whole). `None` without devbox, `Some(None)` when neither says.
-pub fn awake(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<Option<bool>> {
-    let found = host_config(host.as_ref(), config)?;
-    let said = health_kept(host, config, db).and_then(|h| match h["vm"].as_str()? {
-        "running" => Some(true),
-        "stopped" => Some(false),
-        _ => None,
-    });
-    if said.is_some() {
-        return Some(said);
+/// Whether devbox's VM is awake, from [`sleeps`]: what Incus says, as `devbox status` asks it, which
+/// never wakes the VM (ARCHITECTURE.md § The whole). `None` without devbox, `Some(None)` when Incus
+/// says neither.
+pub fn awake(host: &Arc<dyn Host>, config: &Config, _db: &Db) -> Option<Option<bool>> {
+    Some(match sleeps(host, config)? {
+        Vm::Awake => Some(true),
+        Vm::Asleep { .. } => Some(false),
+        Vm::Other(_) => None,
+    })
+}
+
+/// How the VM is, as `devbox status` says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Vm {
+    /// It sleeps: stopped, with its memory saved or not.
+    Asleep { memory_saved: bool },
+    /// It runs.
+    Awake,
+    /// Anything else Incus says (`Frozen`, `Error`, a VM that is missing), or why Incus could not be
+    /// asked: the words of the answer.
+    Other(String),
+}
+
+impl Vm {
+    /// The state in `devbox status`'s own words.
+    pub fn words(&self) -> String {
+        match self {
+            Self::Asleep { memory_saved: true } => "asleep, its memory saved".to_string(),
+            Self::Asleep { memory_saved: false } => "stopped (it will boot fresh)".to_string(),
+            Self::Awake => "running".to_string(),
+            Self::Other(said) => said.clone(),
+        }
     }
+}
+
+/// Whether the VM sleeps: the instance as Incus has it, asked through devbox's own client exactly as
+/// `devbox status` asks it (`devbox_core::incus::Incus::instance`), so that moi and devbox cannot
+/// disagree (docs/sources.md). Incus answers from what it knows and wakes no VM. `None` without devbox.
+pub fn sleeps(host: &Arc<dyn Host>, config: &Config) -> Option<Vm> {
+    let found = host_config(host.as_ref(), config)?;
     let name = found.get("instance").and_then(toml::Value::as_str).unwrap_or("devbox");
     let paths = Paths::default();
-    let found = devbox_core::incus::Incus::new(&DevboxHost(host.as_ref()), &paths.incus_socket).instance(name);
-    Some(found.ok().flatten().map(|instance| instance.status == "Running"))
+    let asked = devbox_core::incus::Incus::new(&DevboxHost(host.as_ref()), &paths.incus_socket).instance(name);
+    Some(match asked {
+        Ok(Some(instance)) => match instance.status.as_str() {
+            "Stopped" => Vm::Asleep { memory_saved: instance.stateful },
+            "Running" => Vm::Awake,
+            other => Vm::Other(format!("Incus says the VM {name} is {}", other.to_lowercase())),
+        },
+        Ok(None) => Vm::Other(format!("Incus has no VM {name}")),
+        Err(e) => Vm::Other(format!("Incus could not be asked ({e})")),
+    })
 }
 
 /// Where devbox's gateway says how it is: asleep counts as healthy there.
