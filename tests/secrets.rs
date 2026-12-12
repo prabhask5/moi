@@ -150,7 +150,7 @@ fn unset_removes_the_key_and_only_it() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
-        "\nWhat changed in this run (1 change):\n  This server\n    - secret a in /etc/moi/secrets.toml: a value (not shown) → gone; because\n      you ran `moi secret unset`; undo: `moi secret set a` with the\n      value\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+        "\nWhat changed in this run (1 change):\n  This server\n    - secret a in /etc/moi/secrets.toml: a value (not shown) → gone; because\n      you ran `moi secret unset`; undo: `moi secret set a` with the value\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
     assert_eq!(secrets(&host), "[secrets]\n# a's comment\nb = \"FAKE-2\" # b\n");
     let (code, out) = moi(&host, &["secret", "unset", "a"]);
