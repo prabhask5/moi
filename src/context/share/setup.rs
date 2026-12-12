@@ -151,6 +151,10 @@ fn place_of(host: &dyn Host, config: &Config) -> Result<Place, Error> {
             "moi writes a small file into it with its keys and deletes it again, before anything is stored.",
             "moi says what the bucket answered and asks again.",
         )
+        .why("moi has steps for Cloudflare R2 only: every other S3-compatible service names its pages its own way, and its own documentation says where they are.")
+        .step(format!("Make a bucket named {usual}, or another name you type below, with no public access."))
+        .step("Make an access key and its secret that may read and write in that bucket (S3 access keys): moi asks for them next.")
+        .careful("Leave the bucket private.", "no public access, no website, no public link: anybody could then read the descriptions of this server.")
     };
     let question = Question::text(
         "The bucket for shared links",

@@ -1763,7 +1763,7 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
          echo \"  sudo moi ssh authorize '$(cat \"$pub\")'\"\n\
          fi\n\
          )\n{steps}",
-        steps = connect_steps(alias, hostname, &known).render(crate::talk::width()),
+        steps = connect_steps(alias, hostname, &known, &settings.user).render(crate::talk::width()),
         pin = quoted(&format!("{hostname} {}", host_key.join(" "))),
         user = settings.user,
     ))
@@ -1772,7 +1772,7 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
 /// What the owner does on each computer, around the command [`connect`] prints: install cloudflared,
 /// run the command, let the computer's key in (Cloudflare's documentation, "SSH with client-side
 /// cloudflared" and "Downloads"; macOS and Linux first, Windows through WSL as the other way).
-fn connect_steps(alias: &str, hostname: &str, known: &str) -> Steps {
+fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str) -> Steps {
     let check = format!(
         "the command ends with `Done. Connect with: ssh {alias}`. Then `ssh {alias}` opens a browser at Cloudflare's sign-in for {hostname} (the first time, then once a month): type your e-mail address, select Send login code, and type the code Cloudflare e-mails you (from noreply@notify.cloudflare.com), then Sign in."
     );
@@ -1791,12 +1791,22 @@ fn connect_steps(alias: &str, hostname: &str, known: &str) -> Steps {
         ))
         .step("If this computer is not let in yet, its last line is a `sudo moi ssh authorize '…'`: run that on the server.")
         .step(format!("Then type `ssh {alias}`."));
+    // Windows 10 and 11 have OpenSSH's client; cloudflared comes from winget (Cloudflare's "Downloads")
     let windows = Steps::new("On Windows", check, fails)
-        .step("The command is for a Unix shell: open WSL (Windows Subsystem for Linux), install cloudflared there the way for Linux above, and run the command in it.")
+        .step("Open PowerShell (Start, type PowerShell, Enter). Type `ssh -V`: it shows OpenSSH's version. If it says ssh is not recognised: Settings → System → Optional features → View features, find OpenSSH Client, Add.")
+        .at("Install cloudflared, then close PowerShell and open it again:", "winget install --id Cloudflare.cloudflared")
+        .at("Make this computer's key, if it has none (press Enter at each question):", "ssh-keygen -t ed25519")
+        .at("Open the SSH settings in Notepad (say yes if it asks to make the file):", "notepad $env:USERPROFILE\\.ssh\\config")
         .at(
-            "Or, for cloudflared on Windows itself (to use with an SSH program of your own, its ProxyCommand `cloudflared access ssh --hostname %h`), Cloudflare's installer:",
-            "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.msi",
-        );
+            "Paste this block at the top, then save and close Notepad:",
+            // the address is indented by the steps' own margin on its first line only
+            format!(
+                "Host {alias}\n       HostName {hostname}\n       User {user}\n       ProxyCommand cloudflared access ssh --hostname %h\n       ServerAliveInterval 15"
+            ),
+        )
+        .at("Show this computer's key:", "type $env:USERPROFILE\\.ssh\\id_ed25519.pub")
+        .step("On the server, run `sudo moi ssh authorize '<that whole line>'`.")
+        .step(format!("Then type `ssh {alias}`: the first time it asks whether to trust the server's key; type yes. Or use WSL (Windows Subsystem for Linux) and the command above, as on Linux."));
     unix.instead(windows)
 }
 

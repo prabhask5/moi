@@ -853,6 +853,10 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     }
     if entry.home == Some(true) {
         lines.push("at home AdGuard Home answers it with this server's own address, and the proxy gets a certificate from Let's Encrypt for it: nothing goes through Cloudflare at home".to_string());
+        lines.push(format!(
+            "then try {} on the TV at home, at https://{name}: a TV whose app does not accept that certificate shows an error or a blank page, and `sudo moi route edit {name} --at-home cloudflare` switches it back to going through Cloudflare",
+            entry.app
+        ));
     }
     for f in &foreign {
         lines.push(format!("replaced: {}", f.describe()));

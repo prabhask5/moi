@@ -67,6 +67,7 @@ pub fn switch_on() -> Steps {
     .why("moi keeps its buckets in R2, Cloudflare's storage, and Cloudflare wants each account to switch it on once; moi refuses uploads before the account reaches the free limits.")
     .at("What is free and what costs, on Cloudflare's own page:", PRICING)
     .open("Storage & databases → R2 → Overview", OVERVIEW)
+    .step("On a phone it is easier to type dash.cloudflare.com, sign in, and choose Storage & databases → R2 → Overview in its menu.")
     .step("Go through Cloudflare's checkout for R2: it adds the R2 subscription to the account (it may ask for a payment method even when you stay within the free amount).")
 }
 

@@ -56,6 +56,11 @@ the end of the run and in `moi log`.
 
 From the later QA pass:
 
+- **Steps that were one sentence**: `moi ssh connect` has real Windows steps (PowerShell, winget,
+  the `Host` block for Notepad, the key for `moi ssh authorize`); a storage service other than R2 for
+  `moi context share` gets its steps and says moi knows no page of it; a name answered at home says to
+  try the app on the TV and how `route edit --at-home cloudflare` switches back; the token link and R2's
+  checkout say the short address to type on a phone.
 - **Names saved before their checks are asked again**, by the daemon's look and by `moi doctor`: a name
   at home whose page answers on another port than the one saved, and a public name whose app answers
   its saved health path wrongly, are problems on the screen with the `moi route edit` that puts them
