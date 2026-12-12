@@ -153,16 +153,18 @@ pub enum Command {
     Man,
 }
 
+/// `devbox`'s host commands, with its flags, defaults and help (`--json` is moi's global flag):
+/// `tests/devbox.rs` (`moi_devbox_is_devbox`) holds the two together.
 #[derive(Debug, Subcommand)]
 pub enum DevboxCommand {
-    /// Set up the VM, the gateway, routing, the firewall rules and the monitors
+    /// Set up or rebuild everything on this host
     Up(Box<DevboxUpArgs>),
-    /// Remove what `up` made on this server; asks whether the VM goes too
+    /// Remove what `devbox up` set up on this host; the VM stays unless you ask for it to go
     Down {
         /// Show what would be removed and change nothing
         #[arg(long)]
         dry_run: bool,
-        /// Do not ask before removing; the VM is kept
+        /// Do not ask: remove it, and keep the VM
         #[arg(long)]
         yes: bool,
     },
@@ -178,15 +180,42 @@ pub enum DevboxCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Show the VM, gateway, release, routing and health on one screen
-    Status,
-    /// Run every check and print the fix for each failure; `--fix` fixes what devbox can
+    /// Show the VM, gateway, routing and health on one screen
+    Status {
+        /// Show instead what the gateway decided about sleep and waking in the last 24 hours,
+        /// with the reason for each
+        #[arg(long)]
+        why: bool,
+    },
+    /// Put the VM to sleep now, its memory saved; the editor or Rex wakes it
+    Sleep {
+        /// Do not ask when an agent is at work or a program runs: sleep anyway
+        #[arg(long, conflicts_with = "if_idle")]
+        yes: bool,
+        /// Sleep only when nothing would stop an idle sleep
+        #[arg(long)]
+        if_idle: bool,
+    },
+    /// Run every check and print the fix for each failure
     Doctor {
-        /// Fix what loses nothing at once, and ask before the rest; then check again
+        /// Then fix what devbox can: at once what loses nothing and needs no decision, and the
+        /// rest after a question each; then check again
         #[arg(long)]
         fix: bool,
     },
-    /// SSH to the devbox VM: the keys that may log in, a computer's setup, and how it stands (this server itself: `moi ssh`)
+    /// Let a phone or a computer in: to the devbox, to this server's shell, or both
+    Pair {
+        /// What the device may reach: devbox, server or both [asked]
+        #[arg(long, value_name = "WHERE", value_parser = devbox_reach)]
+        to: Option<devbox_core::setup::pair::Reach>,
+        /// Which kind of device: phone (or tablet) or computer [asked]
+        #[arg(long, value_parser = devbox_device)]
+        device: Option<devbox_core::setup::pair::Device>,
+        /// The name its key gets [default: phone or computer]
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// The keys that may log in over SSH, and how SSH stands: SSH to the devbox VM (this server itself: `moi ssh`)
     #[command(subcommand)]
     Ssh(DevboxSshCommand),
     /// Where pushes to your phone go: how to subscribe, a test push, a new topic
@@ -202,12 +231,23 @@ pub enum DevboxCommand {
     },
 }
 
+fn devbox_reach(given: &str) -> Result<devbox_core::setup::pair::Reach, String> {
+    devbox_core::setup::pair::Reach::parse(given)
+}
+
+fn devbox_device(given: &str) -> Result<devbox_core::setup::pair::Device, String> {
+    devbox_core::setup::pair::Device::parse(given)
+}
+
 #[derive(Debug, Subcommand)]
 pub enum DevboxSshCommand {
-    /// List the keys that are let in, add one, pair the phone, or remove one
+    /// List the keys that are let in, add one or remove one
     Keys {
         #[command(subcommand)]
         action: Option<DevboxKeysAction>,
+        /// The keys that may reach this server's own shell as host@, a list apart from the VM's
+        #[arg(long, global = true)]
+        host: bool,
     },
     /// Print one block to paste on a computer: it pins the gateway's host key and writes
     /// `Host <name>` into ~/.ssh/config
@@ -221,6 +261,11 @@ pub enum DevboxSshCommand {
     },
     /// The SSH host, the gateway's host key and whether the VM lets the gateway in
     Status,
+    /// Lift the gateway's SSH ban of an address (`moi devbox status` lists the banned ones)
+    Unban {
+        /// The address, like 203.0.113.7
+        address: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -234,16 +279,19 @@ pub enum DevboxKeysAction {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Let the phone in: a QR code of a one-time link where it pastes its public key
+    /// Let a device in: the same as `moi devbox pair`
     Pair {
-        /// The name the key gets
-        #[arg(long, default_value = "phone")]
-        name: String,
+        /// The name the key gets [default: phone or computer]
+        #[arg(long)]
+        name: Option<String>,
     },
     /// Take a key away, by its name or its fingerprint
     Remove {
         /// The name or the fingerprint
         which: String,
+        /// Where to take it away from: devbox, server or both [asked when it is in both]
+        #[arg(long, value_name = "WHERE", value_parser = devbox_reach)]
+        from: Option<devbox_core::setup::pair::Reach>,
     },
 }
 
@@ -992,7 +1040,10 @@ impl Command {
             Command::Ssh(_) => ("Working on SSH to this server", None),
             Command::Devbox(DevboxCommand::Down { .. }) => ("Taking devbox down", None),
             Command::Devbox(DevboxCommand::Update { .. }) => ("Updating devbox", None),
-            Command::Devbox(DevboxCommand::Status) => ("Asking the gateway and Incus how things are", None),
+            Command::Devbox(DevboxCommand::Status { .. }) => (
+                "Asking the gateway and Incus how things are",
+                Some("Reading the VM's state, the gateway's health and the release"),
+            ),
             Command::Devbox(DevboxCommand::Doctor { .. }) => (
                 "Checking everything devbox depends on",
                 Some("Incus, the VM, the gateway, routing, the firewall and the SSH port, one by one"),
@@ -3359,7 +3410,8 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         run(&mut session, groups::Stage::Running)?;
     } else if plan.iter().any(|p| p.group.key == "cleanup") {
         session.cleanup = Some(
-            "moi is not installed where a service can start it, so the cleanup did not run: `moi clean` once it is".to_string(),
+            "moi is not installed where a service can start it, so the cleanup did not run: `moi clean` once it is"
+                .to_string(),
         );
     }
     let open = std::mem::take(&mut session.open);
@@ -4314,27 +4366,50 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             };
             devbox::run(host.as_ref(), |front| commands::update(front, &options, (*yes, json), out))?
         }
-        DevboxCommand::Status => devbox::run(host.as_ref(), |front| commands::status(front, json, out))?,
+        DevboxCommand::Status { why: false } => devbox::run(host.as_ref(), |front| commands::status(front, json, out))?,
+        DevboxCommand::Status { why: true } => {
+            devbox::run(host.as_ref(), |front| commands::status_why(front, json, out))?
+        }
+        DevboxCommand::Sleep { yes, if_idle } => devbox::run(host.as_ref(), |front| {
+            commands::sleep(front, commands::SleepAsked { yes: *yes, if_idle: *if_idle }, out)
+        })?,
         DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
         DevboxCommand::Doctor { fix: true } => devbox::run(host.as_ref(), |front| commands::doctor_fix(front, out))?,
+        DevboxCommand::Pair { to, device, name } => {
+            state.ensure(host.as_ref())?;
+            let asked = commands::PairAsk { to: *to, device: *device, name: name.as_deref() };
+            devbox::pair(&cx, &asked, json, out)?
+        }
         DevboxCommand::Ssh(DevboxSshCommand::Status) => {
             devbox::run(host.as_ref(), |front| commands::ssh_status(front, json, out))?
         }
         DevboxCommand::Ssh(DevboxSshCommand::Connect { name, port }) => {
             devbox::run(host.as_ref(), |front| commands::ssh_connect(front, (name, *port), json, out))?
         }
-        DevboxCommand::Ssh(DevboxSshCommand::Keys { action }) => {
+        DevboxCommand::Ssh(DevboxSshCommand::Unban { address }) => {
+            devbox::run(host.as_ref(), |front| commands::ssh_unban(front, address, json, out))?
+        }
+        DevboxCommand::Ssh(DevboxSshCommand::Keys { action, host: shell }) => {
             let keys = match action {
                 None => devbox::Keys::List,
                 Some(DevboxKeysAction::Add { key, name }) => devbox::Keys::Add { key, name: name.as_deref() },
-                Some(DevboxKeysAction::Remove { which }) => devbox::Keys::Remove(which),
-                Some(DevboxKeysAction::Pair { name }) => devbox::Keys::Pair(name),
+                Some(DevboxKeysAction::Remove { which, from }) => devbox::Keys::Remove { which, from: *from },
+                Some(DevboxKeysAction::Pair { name }) => devbox::Keys::Pair(name.as_deref().unwrap_or("")),
             };
             if matches!(keys, devbox::Keys::Add { key: "-", .. }) {
                 // as devbox says it: the prompt is for people, so it goes to stderr
                 eprintln!("Reading the public key from standard input: paste it, then Enter and Ctrl-D.");
             }
-            devbox::run(host.as_ref(), |front| commands::ssh_keys(front, keys, json, out))?
+            match keys {
+                // pairing may turn the server's shell on through `up`: moi's part of it goes along
+                devbox::Keys::Pair(name) if !*shell => {
+                    state.ensure(host.as_ref())?;
+                    let name = (!name.is_empty()).then_some(name);
+                    devbox::pair(&cx, &commands::PairAsk { name, ..commands::PairAsk::default() }, json, out)?
+                }
+                keys if *shell => devbox::run(host.as_ref(), |front| commands::ssh_host_keys(front, keys, json, out))?,
+                keys => devbox::run(host.as_ref(), |front| commands::ssh_keys(front, keys, json, out))?,
+            }
         }
         DevboxCommand::Ntfy(what) => {
             let what = match what {
@@ -4528,10 +4603,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 );
                 say(out, "Without it, everything is put back as it was.");
             } else {
-                say(
-                    out,
-                    "next: `moi ssh connect` prints the command that sets up a computer to reach this server",
-                );
+                say(out, "next: `moi ssh connect` prints the command that sets up a computer to reach this server");
             }
             if verified && sshd.iter().all(Result::is_ok) { Ok(()) } else { Err(Error::ProblemsFound) }
         }

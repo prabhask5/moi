@@ -91,6 +91,12 @@
       "title": "devbox.example.com port 22 is the gateway, from the internet"
     },
     {
+      "detail": "a login through the gateway works",
+      "id": "ssh-key-FAKEkeyFAKEkeyFAKEkey",
+      "result": "ok",
+      "title": "The key devbox up may reach the devbox (dev@)"
+    },
+    {
       "detail": "active",
       "id": "code-server",
       "result": "ok",

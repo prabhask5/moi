@@ -455,11 +455,21 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     let same = |text: &str| -> Vec<String> {
         steps(text)
             .lines()
-            .filter(|l| !l.starts_with("    + moi: ") && !l.contains("left to you: allow") && !l.contains("changes."))
+            .filter(|l| {
+                !l.starts_with("    + moi: allow ") && !l.contains("left to you: allow") && !l.contains("changes.")
+            })
             .filter(|l| !l.starts_with("      moi does this for you with a Cloudflare API token"))
             .map(|l| l.replace("firewall: none", "firewall: moi"))
+            // the commands it names are the one the owner ran: the same but for the program
+            .map(|l| l.replace("moi devbox ", "devbox "))
             .collect()
     };
+    // no line under moi says that what moi does is left to the owner, or names a command with sudo
+    for contradicts in
+        ["routing left to you", "left to you: route", "Uptime Kuma push monitor \"Devbox updates\"", "sudo "]
+    {
+        assert!(!plan.contains(contradicts), "{contradicts}: {plan}");
+    }
     let (ours, theirs) = (same(&plan), same(&theirs));
     // … and the routing, which is moi's: the gateway on the proxy's bridge network, no file of devbox's
     let differ: Vec<&str> =
@@ -468,10 +478,11 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert_eq!(
         differ,
         [
-            "ok: root, Incus 6.0.5, routing left to you, firewall: moi",
+            "ok: root, Incus 6.0.5, routing: moi's, firewall: moi",
             "Traefik network: homelab (172.19.0.1; from --traefik-network)",
             "check that it answers at http://172.19.0.1:8080/__devbox/health",
-            "left to you: route https://code.example.com to http://172.19.0.1:8080",
+            "moi: https://code.example.com becomes a public name of moi's, only for you, to http://172.19.0.1:8080, once moi has a Cloudflare API token: `devbox up` at a terminal asks for one",
+            "+ moi: an Uptime Kuma push monitor \"Devbox Updates\" (heartbeat interval 26 h), which every update reports to",
         ]
     );
 
@@ -498,12 +509,23 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     // doctor: devbox's golden was made on a host without a firewall manager, where that one check is
     // skipped; here it is moi's and it passes, and the routing is moi's too. Every other check is
     // devbox's golden, byte for byte.
+    // the gateway lets the key `up` let in reach the devbox, as a device's client asks it
+    s.fixture.add_command_then(
+        "/usr/local/lib/devbox/current/devbox-gateway probe-key ...",
+        0,
+        "{\"accepted\":true}\n",
+    );
     let (code, doctor) = s.moi(&["devbox", "doctor", "--json"]);
     assert_eq!(code, 0, "{doctor}");
     common::assert_golden(&mine("doctor.json"), &doctor);
     let checks = |text: &str| -> Vec<serde_json::Value> {
         let v: serde_json::Value = serde_json::from_str(text).unwrap();
-        let moi_s = |c: &serde_json::Value| c["id"] == "firewall" || c["id"] == "routing";
+        // devbox's golden host lets no key in, so it has no check of one
+        let moi_s = |c: &serde_json::Value| {
+            c["id"] == "firewall"
+                || c["id"] == "routing"
+                || c["id"].as_str().is_some_and(|id| id.starts_with("ssh-key-"))
+        };
         v["checks"].as_array().unwrap().iter().filter(|c| !moi_s(c)).cloned().collect()
     };
     assert_eq!(checks(&doctor), checks(&golden("doctor-healthy.json")));
@@ -525,10 +547,21 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     let asked = s.fixture.asked().len();
     let (code, again) = s.moi(&["devbox", "up"]);
     assert_eq!(code, 0, "{again}");
-    assert!(again.contains("\nEverything is already up to date.\n"), "{again}");
+    // devbox's part is done; the push monitor this server's Uptime Kuma could not make is moi's to
+    // try again, and the one change left
+    assert!(again.contains("\n1 change.\n"), "{again}");
+    assert_eq!(
+        again.lines().filter(|l| l.starts_with("    + ")).collect::<Vec<_>>(),
+        [
+            "    + moi: an Uptime Kuma push monitor \"Devbox Updates\" (heartbeat interval 26 h), which every update reports to"
+        ]
+    );
     assert!(again.contains("10. Firewall\n    up to date: moi: allow tcp 2222 from anywhere"), "{again}");
     assert!(s.fixture.asked()[asked].starts_with("\nSet: domain example.com · user dev · dotfiles none\n"));
-    assert_eq!(s.asked_from(asked), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
+    assert_eq!(
+        s.asked_from(asked),
+        [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()]
+    );
     assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
     // the release that was installed is the one in use: `up` does not update it
     assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v2.0.0"));
@@ -861,18 +894,125 @@ fn gateway_says(s: &Server, problems: &[&str]) {
 
 /// The same, for a VM that is `running` or `stopped`.
 fn gateway_says_of(s: &Server, vm: &str, problems: &[&str]) {
-    let status = if problems.is_empty() { "ok" } else { "problem" };
-    let body = serde_json::json!({ "v": 1, "status": status, "problems": problems, "vm": vm, "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
+    gateway_answers(s, vm, problems, None);
+}
+
+/// The gateway's `/__devbox/health` (`vm`, `problems`) and, when given, its `/__devbox/status`; an
+/// older gateway's 404 without one.
+fn gateway_answers(s: &Server, vm: &str, problems: &[&str], status: Option<serde_json::Value>) {
+    let health = if problems.is_empty() { "ok" } else { "problem" };
+    let body = serde_json::json!({ "v": 1, "status": health, "problems": problems, "vm": vm, "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
+    let status = status.map(|status| status.to_string());
     s.fixture.set_http_at(
         "172.19.0.1:8080",
         Arc::new(move |_, request| {
+            let reply = |code: &str, body: &str| {
+                format!(
+                    "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .into_bytes()
+            };
+            if request.starts_with(b"GET /__devbox/status ") {
+                return match &status {
+                    Some(status) => reply("200 OK", status),
+                    None => reply("404 Not Found", "{}"),
+                };
+            }
             assert!(request.starts_with(b"GET /__devbox/health "), "{}", String::from_utf8_lossy(request));
             // unhealthy is not 200 for a monitor: what is wrong is in the body all the same
-            let code = if body.contains("\"ok\"") { "200 OK" } else { "503 Service Unavailable" };
-            format!("HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len())
-                .into_bytes()
+            reply(if body.contains("\"ok\"") { "200 OK" } else { "503 Service Unavailable" }, &body)
         }),
     );
+}
+
+#[test]
+fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_banned() {
+    use cestmoi::screen::{self, State};
+    let s = server("devbox-screen-why");
+    assert_eq!(s.up().0, 0);
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let look = || {
+        s.fixture.advance(std::time::Duration::from_secs(61));
+        screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker)
+    };
+    let line = |facts: &screen::Facts| {
+        let devbox = facts.services.iter().find(|service| service.name == "devbox").unwrap();
+        (devbox.state, devbox.says.clone())
+    };
+    // the keys that are let in, and where each reaches, as `devbox ssh keys` lists them
+    let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", "ssh-ed25519 AAAAphoneFAKEFAKE", "--name", "iPhone"]);
+    assert_eq!(code, 0, "{out}");
+    let (_, keys) = s.moi(&["devbox", "ssh", "keys", "--json"]);
+    let keys: serde_json::Value = serde_json::from_str(&keys).unwrap();
+    let devices: Vec<String> = keys["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| {
+            let reaches: Vec<&str> = key["reaches"].as_array().unwrap().iter().map(|r| r.as_str().unwrap()).collect();
+            format!("{} ({})", key["name"].as_str().unwrap(), reaches.join(", "))
+        })
+        .collect();
+    assert!(devices.iter().any(|d| d.starts_with("iPhone (")), "{devices:?}");
+    let devices =
+        format!("{} device{}: {}", devices.len(), if devices.len() == 1 { "" } else { "s" }, devices.join(", "));
+
+    // awake, nothing runs: the minutes until it sleeps, and what last kept it up
+    let now_ms = cestmoi::host::unix_seconds(s.host.now()) * 1000;
+    let awake = serde_json::json!({
+        "v": 1, "state": "awake",
+        "idle": { "idleMs": 120_000, "limitMs": 900_000, "sleepsAt": now_ms + 780_000,
+                  "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
+        "ssh": { "banned": 0, "bannedAddresses": [], "bans": 0, "failures": 0 }
+    });
+    gateway_answers(&s, "running", &[], Some(awake.clone()));
+    let facts = look();
+    assert_eq!(
+        line(&facts),
+        (
+            State::Good,
+            format!("awake: 13 min until it sleeps (last: typing in a terminal of the VM (laptop)) · {devices}")
+        )
+    );
+
+    // something runs in the VM: that is why
+    let mut busy = awake.clone();
+    busy["idle"]["vmBusy"] = serde_json::json!(["cargo build"]);
+    gateway_answers(&s, "running", &[], Some(busy));
+    assert_eq!(line(&look()).1, format!("awake: running cargo build · {devices}"));
+
+    // a banned address is a problem, with the command that lifts the ban
+    let mut banned = awake.clone();
+    banned["ssh"]["bannedAddresses"] = serde_json::json!([
+        { "address": "198.51.100.7", "until": now_ms + 600_000, "after": "5 logins that failed: not a key of the devbox", "house": false }
+    ]);
+    gateway_answers(&s, "running", &[], Some(banned));
+    let facts = look();
+    assert_eq!(line(&facts).0, State::Bad);
+    let ban = facts.problems.iter().find(|p| p.command.starts_with("moi devbox ssh unban")).unwrap();
+    assert_eq!(ban.command, "moi devbox ssh unban 198.51.100.7");
+    assert!(ban.what.starts_with("devbox's SSH has banned 198.51.100.7 until "), "{}", ban.what);
+
+    // asleep: since when, as the gateway put it to sleep
+    s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
+    let zone = cestmoi::daemon::zone::Zone::load(s.host.as_ref());
+    let stopped = now_ms - 3_600_000;
+    gateway_answers(
+        &s,
+        "stopped",
+        &[],
+        Some(serde_json::json!({ "v": 1, "state": "asleep", "lastStop": { "at": stopped, "by": "idle" } })),
+    );
+    let since = cestmoi::monitors::clock(&zone, stopped / 1000);
+    assert_eq!(line(&look()), (State::Resting, format!("asleep since {since} · {devices}")));
+
+    // an older gateway without a status: Incus's word alone
+    gateway_answers(&s, "stopped", &[], None);
+    assert_eq!(line(&look()), (State::Resting, format!("asleep · {devices}")));
 }
 
 #[test]
@@ -896,13 +1036,15 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
         (devbox.state, devbox.says.clone())
     };
 
+    // the key `up` let in is the one device
+    const DEVICES: &str = " · 1 device: devbox up (devbox)";
     // a healthy gateway, and one that does not answer: the line is what Incus says, and nothing is a problem
     for healthy in [false, true] {
         if healthy {
             gateway_says(&s, &[]);
         }
         let facts = look();
-        assert_eq!(line(&facts), (State::Good, "awake".to_string()));
+        assert_eq!(line(&facts), (State::Good, format!("awake{DEVICES}")));
         assert!(!facts.problems.iter().any(|p| p.command == "moi devbox doctor"), "{:?}", facts.problems);
         let (_, status) = s.moi(&["status"]);
         assert!(!status.contains("storage pool"), "{status}");
@@ -914,7 +1056,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     // the pool is nearly full: devbox's sentence, word for word, with the command that says what helps
     gateway_says(&s, &[POOL]);
     let facts = look();
-    assert_eq!(line(&facts), (State::Bad, "awake, 1 problem".to_string()));
+    assert_eq!(line(&facts), (State::Bad, format!("awake{DEVICES}, 1 problem")));
     let problem = facts.problems.iter().find(|p| p.command == "moi devbox doctor").unwrap();
     assert_eq!((problem.what.as_str(), problem.command.as_str()), (&*format!("devbox: {POOL}"), "moi devbox doctor"));
     let (_, status) = s.moi(&["status"]);
@@ -927,7 +1069,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
     gateway_says_of(&s, "stopped", &["the VM's sshd does not answer", POOL]);
     let facts = look();
-    assert_eq!(line(&facts), (State::Bad, "asleep, 2 problems".to_string()));
+    assert_eq!(line(&facts), (State::Bad, format!("asleep{DEVICES}, 2 problems")));
     assert!(facts.problems.iter().any(|p| p.what == format!("devbox: {POOL}")), "{:?}", facts.problems);
 }
 
@@ -1288,6 +1430,133 @@ fn the_two_ssh_commands_say_which_is_which() {
     );
     let devbox = flat(top.find_subcommand_mut("devbox").unwrap().render_help().to_string());
     assert!(devbox.contains("SSH to the devbox VM") && devbox.contains("(this server itself: `moi ssh`)"), "{devbox}");
+}
+
+/// devbox's host commands at 0.9.11, each with its flags (`--json` is moi's global flag, and every
+/// one of devbox's that has it is held to the same keys below). What runs in the VM (`sync`, `busy`,
+/// `awake`, `wake`, `maintain`, `alerts`, `clean`, `session`, `agents`, `dotfiles`, `docker-proxy`,
+/// `context`) is not a host command. ARCHITECTURE.md § devbox lists the same.
+const DEVBOX_HOST_COMMANDS: [(&str, &[&str]); 17] = [
+    (
+        "up",
+        &[
+            "dry-run",
+            "yes",
+            "domain",
+            "code-host",
+            "ssh-host",
+            "instance",
+            "cpu",
+            "memory",
+            "disk",
+            "image",
+            "user",
+            "dotfiles",
+            "idle",
+            "no-agents",
+            "traefik-network",
+            "kuma-updates-url",
+            "ntfy-url",
+            "ntfy-topic",
+            "ntfy-token-file",
+            "wake-password-file",
+            "github-token-from",
+            "release",
+            "no-install",
+            "metrics-key",
+            "no-metrics",
+            "ssh-port",
+            "http-port",
+            "cleanup",
+            "host-shell",
+            "no-host-shell",
+            "host-shell-key",
+            "host-user",
+            "ssh-keys",
+            "binaries",
+            "keep-asleep",
+        ],
+    ),
+    ("down", &["dry-run", "yes"]),
+    ("update", &["release", "dry-run", "yes"]),
+    ("status", &["why"]),
+    ("sleep", &["yes", "if-idle"]),
+    ("doctor", &["fix"]),
+    ("pair", &["to", "device", "name"]),
+    ("ssh keys", &["host"]),
+    ("ssh keys add", &["name"]),
+    ("ssh keys pair", &["name"]),
+    ("ssh keys remove", &["from"]),
+    ("ssh connect", &["name", "port"]),
+    ("ssh status", &[]),
+    ("ssh unban", &[]),
+    ("ntfy show", &[]),
+    ("ntfy test", &[]),
+    ("password", &["password-file"]),
+];
+
+/// devbox's `up` flags that moi does not take, and why: moi does that part itself.
+const NOT_UNDER_MOI: [&str; 4] = ["routing", "traefik-file", "firewall", "kuma-monitor"];
+
+#[test]
+fn moi_devbox_is_devbox() {
+    use clap::CommandFactory;
+    // every host command of devbox's is `moi devbox <the same>`, with its flags
+    let mut top = cestmoi::cli::Cli::command();
+    let devbox = top.find_subcommand_mut("devbox").unwrap().clone();
+    for (path, flags) in DEVBOX_HOST_COMMANDS {
+        let mut command = &devbox;
+        for word in path.split(' ') {
+            command = command.find_subcommand(word).unwrap_or_else(|| panic!("moi devbox {path}: missing"));
+        }
+        let have: BTreeSet<String> = command
+            .get_arguments()
+            .chain(devbox.get_arguments())
+            .filter_map(|a| a.get_long().map(str::to_string))
+            .collect();
+        for flag in flags {
+            assert!(have.contains(*flag), "moi devbox {path} --{flag}: missing");
+        }
+        for flag in NOT_UNDER_MOI {
+            assert!(!have.contains(flag), "moi devbox {path} --{flag}: moi does that part itself");
+        }
+    }
+    let architecture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ARCHITECTURE.md")).unwrap();
+    for (path, _) in DEVBOX_HOST_COMMANDS {
+        assert!(architecture.contains(&format!("`moi devbox {path}`")), "ARCHITECTURE.md § devbox lists {path}");
+    }
+
+    // and says the same, byte for byte but for the command's name: what only looks, run as `devbox`
+    // and as `moi devbox` on one server
+    let s = server("devbox-parity");
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    use devbox_core::commands;
+    type Run = fn(&devbox_core::commands::Front<'_>, bool, &mut dyn Write) -> Result<commands::Done, commands::Failed>;
+    let runs: [(&[&str], Run); 6] = [
+        (&["status"], |f, json, out| commands::status(f, json, out)),
+        (&["status", "--why"], |f, json, out| commands::status_why(f, json, out)),
+        (&["ssh", "status"], |f, json, out| commands::ssh_status(f, json, out)),
+        (&["ssh", "connect"], |f, json, out| commands::ssh_connect(f, ("devbox", 22), json, out)),
+        (&["ssh", "keys"], |f, json, out| commands::ssh_keys(f, commands::Keys::List, json, out)),
+        (&["ntfy", "show"], |f, json, out| commands::ntfy(f, commands::Ntfy::Show, json, out)),
+    ];
+    for (args, run) in runs {
+        for json in [false, true] {
+            let mut theirs = Vec::new();
+            devbox::run_as(s.host.as_ref(), "devbox", |front| run(front, json, &mut theirs)).unwrap();
+            let theirs = String::from_utf8(theirs).unwrap();
+            let mut line = vec!["devbox"];
+            line.extend_from_slice(args);
+            if json {
+                line.push("--json");
+            }
+            let (code, ours) = s.moi(&line);
+            assert_eq!(code, 0, "moi {}: {ours}", line.join(" "));
+            assert_eq!(ours.replace("moi devbox ", "devbox "), theirs, "moi {} is not devbox's", line.join(" "));
+            assert!(!ours.contains("moi") && !ours.contains("sudo devbox"), "moi {}: {ours}", line.join(" "));
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ what moi observes

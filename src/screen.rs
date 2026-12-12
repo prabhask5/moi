@@ -408,15 +408,24 @@ fn services(
         add("firewall", good(!missing), if missing { "rules missing" } else { "in place" }.to_string(), None);
     }
     if let Some(running) = crate::devbox::awake(host, config, db) {
-        // what its gateway says is wrong counts awake and asleep: each problem is among the problems
-        let how = match running {
-            Some(true) => "awake",
-            Some(false) => "asleep",
-            None => "unknown",
+        // what its gateway says is wrong counts awake and asleep: each problem is among the problems.
+        // Asleep or awake is Incus's word, as `devbox status` has it; the gateway says since when, or
+        // why it is up, and which devices may reach what.
+        let seen = crate::devbox::seen(host, config, db);
+        let state = match running {
+            Some(true) => seen.how.clone().filter(|how| how.starts_with("awake")).unwrap_or_else(|| "awake".into()),
+            Some(false) => seen.how.clone().filter(|how| how.starts_with("asleep")).unwrap_or_else(|| "asleep".into()),
+            None => "unknown".to_string(),
         };
-        // the server's own shell through the gateway, from devbox's file: nothing is asked for it
-        let shell = crate::devbox::host_shell(host.as_ref(), config).flatten().is_some();
-        let how = if shell { format!("{how}, host shell on") } else { how.to_string() };
+        let devices = seen.devices_line();
+        let how = if devices.is_empty() {
+            // the server's own shell through the gateway, from devbox's file: nothing is asked for it
+            let shell = crate::devbox::host_shell(host.as_ref(), config).flatten().is_some();
+            if shell { format!("{state}, host shell on") } else { state }
+        } else {
+            format!("{state} · {devices}")
+        };
+        let wrong = wrong + seen.bans.len();
         let how = how.as_str();
         match running {
             _ if wrong > 0 => {
@@ -801,6 +810,16 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
                         since: None,
                         // what moi can install, `--fix` installs; what cannot be here, doctor says why
                         command: if part.install.is_empty() { "moi doctor" } else { "moi doctor --fix" }.into(),
+                    });
+                }
+            }
+            // an address the gateway's SSH server has banned: devices behind it cannot get in
+            if crate::devbox::enabled(host.as_ref(), config) {
+                for ban in crate::devbox::seen(host, config, db).bans {
+                    all.push(Problem {
+                        what: format!("devbox's SSH has banned {}", ban.sentence()),
+                        since: None,
+                        command: format!("moi devbox ssh unban {}", ban.address),
                     });
                 }
             }

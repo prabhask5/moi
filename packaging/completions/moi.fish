@@ -635,21 +635,23 @@ complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_sub
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "up" -d 'Set up the VM, the gateway, routing, the firewall rules and the monitors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "password" -d 'Rotate the password that wakes the VM'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "up" -d 'Set up or rebuild everything on this host'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "down" -d 'Remove what `devbox up` set up on this host; the VM stays unless you ask for it to go'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "status" -d 'Show the VM, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "sleep" -d 'Put the VM to sleep now, its memory saved; the editor or Rex wakes it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox VM (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "password" -d 'Rotate the password that wakes the VM'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l domain -d 'The domain: the editor is at code.<domain>, SSH at devbox.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l code-host -d 'The editor\'s host, when it is not code.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-host -d 'The SSH host, when it is not devbox.<domain>' -r
@@ -698,7 +700,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l dry-run -d 'Show what would be removed and change nothing'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l yes -d 'Do not ask before removing; the VM is kept'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l yes -d 'Do not ask: remove it, and keep the VM'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -s h -l help -d 'Print help'
@@ -714,26 +716,45 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from update" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -l why -d 'Show instead what the gateway decided about sleep and waking in the last 24 hours, with the reason for each'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l yes -d 'Do not ask when an agent is at work or a program runs: sleep anyway'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l if-idle -d 'Sleep only when nothing would stop an idle sleep'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l fix -d 'Fix what loses nothing at once, and ask before the rest; then check again'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l fix -d 'Then fix what devbox can: at once what loses nothing and needs no decision, and the rest after a question each; then check again'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l to -d 'What the device may reach: devbox, server or both [asked]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l device -d 'Which kind of device: phone (or tablet) or computer [asked]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l name -d 'The name its key gets [default: phone or computer]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "keys" -d 'List the keys that are let in, add one, pair the phone, or remove one'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "keys" -d 'List the keys that are let in, add one or remove one'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "connect" -d 'Print one block to paste on a computer: it pins the gateway\'s host key and writes `Host <name>` into ~/.ssh/config'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "status" -d 'The SSH host, the gateway\'s host key and whether the VM lets the gateway in'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "unban" -d 'Lift the gateway\'s SSH ban of an address (`moi devbox status` lists the banned ones)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -752,12 +773,14 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "up" -d 'Set up the VM, the gateway, routing, the firewall rules and the monitors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "up" -d 'Set up or rebuild everything on this host'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `devbox up` set up on this host; the VM stays unless you ask for it to go'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show the VM, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "sleep" -d 'Put the VM to sleep now, its memory saved; the editor or Rex wakes it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox VM (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "password" -d 'Rotate the password that wakes the VM'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -843,11 +866,13 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "status" -d 'The names it is for, until when it holds, and why the last try failed'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "up" -d 'Set up the VM, the gateway, routing, the firewall rules and the monitors'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "up" -d 'Set up or rebuild everything on this host'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "down" -d 'Remove what `devbox up` set up on this host; the VM stays unless you ask for it to go'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "status" -d 'Show the VM, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "sleep" -d 'Put the VM to sleep now, its memory saved; the editor or Rex wakes it'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox VM (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "password" -d 'Rotate the password that wakes the VM'

@@ -819,6 +819,13 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 | cli.rs (devbox off) | `the devbox integration is switched off ([devbox] enabled = false in moi.toml)` | 2 | `… : set it to true there to use `moi devbox`` |
 | cli.rs (devbox down) | token: `secret::ask_and_store(prompt)` | 1, 2 | Question::secret with the token Steps |
 | src/devbox.rs (devbox's questions) | `host.ask` / `host.ask_secret` | — | devbox's own text, passed through unchanged (`devbox_question`, UFCS `Host::ask`) |
+| src/devbox.rs `under_moi` (new) | devbox's plan: `left to you: route https://X to Y` | 1 | `moi: https://X is a public name of moi's, only for you, to Y (`moi route test X`)`; before one is made `+ moi: make https://X a public name of its own, only for you, to Y, with its monitor`; without a token `… once moi has a Cloudflare API token: `moi devbox up` at a terminal asks for one` |
+| src/devbox.rs `under_moi` (new) | devbox's plan: the Kuma push monitor `left to you` | 1 | `+ moi: an Uptime Kuma push monitor "Devbox Updates" (heartbeat interval 26 h), which every update reports to` |
+| src/devbox.rs `under_moi` (new) | devbox's plan: `routing left to you` | 1 | `routing: moi's` |
+| src/devbox.rs `commands_here` (new) | devbox's plan names `devbox <command>`, `sudo devbox <command>` | 2 | `moi devbox <command>`: the program the owner typed, without sudo |
+| everywhere (`sudo moi …`, 450 strings) | `sudo moi init`, `sudo moi doctor --fix`, … | 2 | `moi init`, `moi doctor --fix`: moi starts itself again through sudo (src/elevate.rs), so the command is typed as it is; `tests/talk.rs` `no_command_moi_names_starts_with_sudo` |
+| src/screen.rs, the devbox line (new) | `awake` / `asleep` | 1 | `awake: 13 min until it sleeps (last: <devbox's words>)`, `awake: running <what>`, `asleep since 22:14`, then ` · 2 devices: iPhone (devbox, server), Mac (server)` |
+| src/screen.rs, a problem (new) | — | 2 | `devbox's SSH has banned <devbox's sentence of the ban>`, command `moi devbox ssh unban <address>` |
 
 ### moi firewall (src/firewall.rs, src/firewall/*, cli.rs `firewall`)
 

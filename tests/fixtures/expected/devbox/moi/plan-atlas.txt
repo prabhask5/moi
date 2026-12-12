@@ -1,5 +1,5 @@
  1. Preflight
-    ok: root, Incus 6.0.5, routing left to you, firewall: moi
+    ok: root, Incus 6.0.5, routing: moi's, firewall: moi
     Traefik network: homelab (172.19.0.1; from --traefik-network)
  2. Gateway user and keys
     + create the system user devbox-gateway, which the gateway runs as
@@ -12,12 +12,13 @@
  5. Provision the VM
     + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v2.0.0, as on this host) and its timer, agent instructions
     + let the gateway's SSH key into the VM, from 10.77.0.1 only, and record the VM's SSH host key
-    no GitHub token on this host: your repositories are not cloned or kept current. Run devbox up on a terminal to be asked for one, or sign in with `gh auth login`
+    no GitHub token on this host: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`
  6. Dotfiles
-    none given: `devbox up --dotfiles` followed by your dotfiles repository's clone URL (GitHub's Code button shows it) brings your shell, editor and agent setup
+    none given: `moi devbox up --dotfiles` followed by your dotfiles repository's clone URL (GitHub's Code button shows it) brings your shell, editor and agent setup
  7. Host config
     + write /etc/devbox/devbox.toml: code.example.com → devbox (10.77.0.10)
     + write /etc/devbox/gateway.toml: what the gateway reads of it
+    + write /etc/devbox/ssh-host.json: the SSH host's name, for the gateway's SSH server
     + let 1 SSH key(s) of yours in through the gateway (/etc/devbox/authorized_keys)
     + write /etc/devbox/ntfy.toml: pushes to your phone through https://ntfy.sh, on a new unguessable topic (mode 0600)
     + copy them into the VM as ~dev/.config/devbox/ntfy.toml, for agent alerts
@@ -29,10 +30,11 @@
     + start the gateway, and the daily update, now and with the host
     check that it answers at http://172.19.0.1:8080/__devbox/health
  9. Routing
-    left to you: route https://code.example.com to http://172.19.0.1:8080
+    moi: https://code.example.com becomes a public name of moi's, only for you, to http://172.19.0.1:8080, once moi has a Cloudflare API token: `moi devbox up` at a terminal asks for one
 10. Firewall
     + moi: allow tcp 2222 from anywhere, tcp 172.19.0.1:8080 from 172.19.0.0/16 in /etc/moi/firewall/rules4.txt (moi's rules file, applied by moi with its rollback)
 11. From the internet
+    left to you: on your router's DHCP page ("address reservation", "static lease" or "DHCP binding"), reserve 192.168.1.20 for this server, so that the forwarding still leads to it after the router or the server restarts
     left to you: on your router's port forwarding page, forward TCP port 22 (external) to 192.168.1.20 port 2222 (this server, where the gateway listens)
     On your router: forward TCP port 22 to this server's port 2222
       Why:  devbox's SSH (`ssh devbox`, the Rex app) comes in at your home
@@ -65,11 +67,12 @@
                   work: ask the provider for a public address.
     left to you: at your DNS provider: an A record for devbox.example.com with the address 203.0.113.7, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current
       moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `moi devbox up` at a terminal asks for one ([devbox] dns = "off" in moi.toml: never)
-    then `devbox doctor` checks both from outside, and `devbox ssh status` shows the host key your computers pin
+    if the internet address on your router's status page is not 203.0.113.7, or is between 100.64.0.0 and 100.127.255.255, your provider shares one address among several homes (CGNAT) and no forwarding reaches this server: ask them for a public IPv4 address
+    the port counts as open once a connection from the internet reaches the gateway, which `moi devbox status` shows; `moi devbox doctor` checks both from outside, and `moi devbox ssh status` shows the host key your computers pin
 12. Monitors
     the health URL for a monitor is https://code.example.com/__devbox/health
-    left to you: an Uptime Kuma push monitor "Devbox updates" (heartbeat interval 26 h); pass its URL with --kuma-updates-url, and every update reports to it
+    + moi: an Uptime Kuma push monitor "Devbox Updates" (heartbeat interval 26 h), which every update reports to
 13. Verify
     ask https://code.example.com/__devbox/health through the public path, as a browser would
 
-17 changes.
+19 changes.

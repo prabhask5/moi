@@ -13,6 +13,7 @@
   ✓ The gateway is healthy, asked through the public host — ok
   ✓ devbox.example.com points at this server's public address — 203.0.113.7
   ✓ devbox.example.com port 22 is the gateway, from the internet — 203.0.113.7:22 answers with the gateway's host key
+  ✓ The key devbox up may reach the devbox (dev@) — a login through the gateway works
   ✓ code-server runs — active
   ✓ The developer context is refreshed on a timer — active
   ✓ claude is installed — yes

@@ -45,6 +45,17 @@ the end of the run and in `moi log`.
   updates in place, history kept. Alerts and status pages matched by name see the new names.
 - **The `services` check names why a name at home answers 400**: `HTTP 400: Homepage answers only to
   the names in HOMEPAGE_ALLOWED_HOSTS (…)` where it was `HTTP 400`. Monitors read this message.
+- **No command moi names starts with `sudo`**: `moi init`, `moi doctor --fix`, `moi devbox up` and
+  the rest are printed as they are typed, because moi starts itself again through sudo where it needs
+  root. `moi ssh connect`'s block for a computer changes with it (`moi ssh authorize '…'`). Commands
+  that do not raise themselves (`sudo systemctl …`) keep it.
+- **`moi devbox` is `devbox`**: the host commands of devbox 0.9.11 are all there with the same flags,
+  defaults and `--json`: `moi devbox status --why`, `moi devbox sleep [--yes | --if-idle]`,
+  `moi devbox pair [--to devbox|server|both] [--device D] [--name N]`, `moi devbox ssh keys --host`,
+  `moi devbox ssh keys remove … --from`, `moi devbox ssh unban <address>`; `moi devbox ssh keys pair`
+  is devbox's pair. `--routing`, `--traefik-file`, `--firewall` and `--kuma-monitor` stay out: moi
+  does those parts. devbox's plan under moi says what moi does instead of "left to you" (the editor's
+  public name, the "Devbox Updates" monitor, `routing: moi's`), and every command in it is `moi devbox …`.
 - **`moi status` exits 1** when a record is fought over (put back twice within an hour), when a push
   monitor of moi's gets reports moi did not send, and when the router's port is not reached from
   outside. `--json` adds `paused_monitors` and `fights`.
@@ -98,6 +109,10 @@ From the later QA pass:
 - **Every folder on the way to the agent's sockets is checked.** One the agent's user cannot pass
   through (the hub's shared folder made `drwx------ root`) is said with its owner and mode, and
   `moi init beszel` asks before it adds `o+x` to it, nothing else; `--yes` never answers that.
+- **The screen's devbox line says why**: `awake: 13 min until it sleeps (last: …)`, `awake: running …`
+  or `asleep since 22:14`, from the gateway, then the devices let in and where each reaches
+  (`2 devices: iPhone (devbox, server), Mac (server)`). An address devbox's SSH banned is a problem
+  with `moi devbox ssh unban <address>`.
 - **The devbox's system is paused whenever devbox says the VM sleeps**: Incus is asked as `devbox
   status` asks it, whatever the gateway calls it, and the screen's devbox line asks the same. Each
   pause and resume is said in the journal ("the devbox sleeps (since 22:14): its system paused in the
