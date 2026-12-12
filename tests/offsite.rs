@@ -588,11 +588,13 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
     assert_eq!(code, 0, "{card}");
     assert!(card.starts_with("Recovery card for atlas\n"), "{card}");
     for line in [
-        "[ ] restic repository URL      secret `restic_repository` in /etc/moi/secrets.toml",
-        "[ ] restic repository password secret `restic_password` in /etc/moi/secrets.toml",
-        "[ ] AWS_ACCESS_KEY_ID          secret `r2_access_key_id` in /etc/moi/secrets.toml",
-        "[ ] AWS_SECRET_ACCESS_KEY      secret `r2_secret_access_key` in /etc/moi/secrets.toml",
+        "[ ] restic repository URL      secret `restic_repository`",
+        "[ ] restic repository password secret `restic_password`",
+        "[ ] AWS_ACCESS_KEY_ID          secret `r2_access_key_id`",
+        "[ ] AWS_SECRET_ACCESS_KEY      secret `r2_secret_access_key`",
         "    backups are tagged `nightly`, the state bundle `moi-bundle`, host `atlas`",
+        "    The values of these secrets are on this server only, in /etc/moi/secrets.toml, and that file is inside",
+        "    the backup they unlock: keep the values themselves. At a terminal, `sudo moi recovery-card`",
         "[ ] Uptime Kuma login          http://uptime.home (Kuma's own data comes back with the backup)",
         "[ ] not backed up: /mnt/storage/media — media library — temporary, re-downloadable",
     ] {
@@ -619,6 +621,49 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
             .1
             .contains("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n")
     );
+}
+
+#[test]
+fn the_recovery_card_shows_the_values_once_after_a_yes_and_remembers_they_are_kept() {
+    let s = server("bundle-card-values");
+    let secrets = std::fs::read_to_string(common::fixture_dir("atlas").join("root/etc/moi/secrets.toml")).unwrap();
+    let password = secrets
+        .lines()
+        .find_map(|l| l.strip_prefix("restic_password = \""))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .expect("the fixture's restic password")
+        .to_string();
+    // moi status reminds while nobody said the values are kept off the server
+    let (_, status) = s.moi(&["status"]);
+    assert!(
+        status.contains("recovery card: the values of restic_repository, restic_password, r2_access_key_id, r2_secret_access_key are on this server only"),
+        "{status}"
+    );
+    // at a terminal: a no shows nothing, and a no to "kept" changes nothing
+    s.fixture.answer("n");
+    s.fixture.answer("n");
+    let (_, card) = s.moi(&["recovery-card"]);
+    assert!(!card.contains(&password), "{card}");
+    assert!(s.moi(&["status"]).1.contains("recovery card:"));
+    // a yes shows each value once, and a yes to "kept" stops the reminder
+    s.fixture.answer("y");
+    s.fixture.answer("y");
+    let (_, card) = s.moi(&["recovery-card"]);
+    assert_eq!(card.matches(&password).count(), 1, "{card}");
+    assert!(card.contains(&format!("  restic repository password (restic_password): {password}\n")), "{card}");
+    assert!(card.contains("Remembered: `moi status` no longer reminds you of the recovery card."), "{card}");
+    assert!(!s.moi(&["status"]).1.contains("recovery card:"));
+    // the next card says so, and asks nothing
+    let asked = s.fixture.asked().len();
+    let (_, card) = s.moi(&["recovery-card"]);
+    assert!(
+        card.contains("You said on Nov 26 that their values are kept somewhere that is not this server."),
+        "{card}"
+    );
+    assert_eq!(s.fixture.asked().len(), asked);
+    // --json never asks and never shows a value
+    let json = s.moi(&["recovery-card", "--json"]).1;
+    assert!(!json.contains(&password), "{json}");
 }
 
 #[test]

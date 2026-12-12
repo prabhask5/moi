@@ -213,8 +213,13 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
     })
 }
 
-/// What the owner must keep somewhere that is not this server. Names of secrets, never their values.
-pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> String {
+/// The secrets the recovery card names, in its order: what each is for, and the secret's name. Their
+/// values are only on this server, in a file inside the backup they unlock.
+pub fn card_secrets(host: &dyn Host, config: &Config, config_path: &Path) -> Vec<(String, String)> {
+    let offsite = &config.backup.offsite;
+    if !offsite.enabled {
+        return Vec::new();
+    }
     // which secret holds what: the names are in moi.toml, the values only in secrets.toml
     let text = host.read_to_string(config_path).unwrap_or_default();
     let offsite_section = text.find("[backup.offsite]").map_or("", |start| &text[start..]);
@@ -229,11 +234,52 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
         })?;
         Some(at.strip_prefix("\"secret:")?.split('"').next()?.to_string())
     };
-    let named = |key: &str| {
-        secret_of(key).map_or_else(
-            || "(not configured)".to_string(),
-            |name| format!("secret `{name}` in {}", config_path.with_file_name("secrets.toml").display()),
-        )
+    let mut out = Vec::new();
+    for (label, key) in [("restic repository URL", "repository"), ("restic repository password", "password")] {
+        if let Some(name) = secret_of(key) {
+            out.push((label.to_string(), name));
+        }
+    }
+    for key in offsite.env.keys() {
+        if let Some(name) = secret_of(key) {
+            out.push((key.clone(), name));
+        }
+    }
+    out
+}
+
+/// The owner's word that the card's secrets are kept off this server: when, and which (moi.db).
+const KEPT_OFF: &str = "recovery.kept_off";
+
+/// When the owner said the values of these secrets are kept off this server, and which they were.
+pub fn kept_off(db: &crate::state::db::Db) -> Option<(i64, Vec<String>)> {
+    let text = db.setting(KEPT_OFF)?;
+    let mut lines = text.lines();
+    let at = lines.next()?.parse().ok()?;
+    Some((at, lines.map(str::to_string).collect()))
+}
+
+/// Remember that the values of `names` are kept off this server.
+pub fn keep_off(host: &dyn Host, db: &crate::state::db::Db, names: &[String]) {
+    let at = host::unix_seconds(host.now());
+    db.set_setting(KEPT_OFF, &format!("{at}\n{}", names.join("\n")));
+}
+
+/// The card's secrets whose values the owner has not said are kept off this server: what `moi
+/// status` reminds of.
+pub fn not_kept_off(host: &dyn Host, config: &Config, config_path: &Path, db: &crate::state::db::Db) -> Vec<String> {
+    let kept = kept_off(db).map(|(_, names)| names).unwrap_or_default();
+    card_secrets(host, config, config_path).into_iter().map(|(_, name)| name).filter(|n| !kept.contains(n)).collect()
+}
+
+/// What the owner must keep somewhere that is not this server. Names of secrets, never their values.
+pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> String {
+    let secrets = card_secrets(host, config, config_path);
+    let named = |label: &str| {
+        secrets
+            .iter()
+            .find(|(l, _)| l == label)
+            .map_or_else(|| "(not configured)".to_string(), |(_, name)| format!("secret `{name}`"))
     };
     let mut out = format!(
         "Recovery card for {}\n\nRebuilding this server on new hardware needs these, kept somewhere that is NOT this server\n(a password manager, a printed sheet). This card names them; it does not contain them.\n\n",
@@ -241,8 +287,8 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
     );
     let offsite = &config.backup.offsite;
     if offsite.enabled {
-        out.push_str(&format!("[ ] restic repository URL      {}\n", named("repository")));
-        out.push_str(&format!("[ ] restic repository password {}\n", named("password")));
+        out.push_str(&format!("[ ] restic repository URL      {}\n", named("restic repository URL")));
+        out.push_str(&format!("[ ] restic repository password {}\n", named("restic repository password")));
         for key in offsite.env.keys() {
             out.push_str(&format!("[ ] {key:<26} {}\n", named(key)));
         }
@@ -250,6 +296,12 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
             "    backups are tagged `{}`, the state bundle `moi-bundle`, host `{}`\n",
             offsite.tag, config.server.name
         ));
+        if !secrets.is_empty() {
+            out.push_str(&format!(
+                "    The values of these secrets are on this server only, in {}, and that file is inside\n    the backup they unlock: keep the values themselves. At a terminal, `sudo moi recovery-card`\n    shows them once.\n",
+                config_path.with_file_name("secrets.toml").display()
+            ));
+        }
     } else {
         out.push_str("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n    On this server: sudo moi cloudflare r2 --backup makes one in Cloudflare R2 (free up to 10 GB).\n");
     }
