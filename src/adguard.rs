@@ -356,7 +356,7 @@ fn look(http: &net::Client, web: &str) -> (State, Option<String>) {
             }
             401 | 403 => (State::NeedsLogin, None),
             302 if response.header("location").is_some_and(|l| l.contains("install.html")) => (State::NotSetUp, None),
-            other => (State::NotAnswering(format!("it answered {other}")), None),
+            other => (State::NotAnswering(format!("{web} answered {other}")), None),
         },
     }
 }

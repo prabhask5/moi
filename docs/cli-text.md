@@ -1096,3 +1096,7 @@ Strings that are new or changed by the fixes of the later QA pass (all new unles
 | src/cloudflare/token.rs | — | — | permission row `Account → Workers Scripts → Edit` (for `a small Worker that tries devbox's SSH port from outside your home`), group devbox |
 | src/uninstall.rs `worker` | — | — | Question "The Worker moi-{server}-reach at Cloudflare" / `Delete it?` |
 | src/cli.rs doctor | — | — | `Router: {line}.` |
+| src/routes.rs `address_of` | `{name} has no address: is it running?` | 1 | the same, and `{name} is only on overlay networks ({list}), which this server cannot reach` |
+| src/routes/test.rs | — | — | container step: `{why}: the proxy reaches it; only this server's own check couldn't` |
+| src/apps.rs `asks_key`, src/routes/test.rs, src/routes.rs | `https://{name}{health} answers HTTP 401` | 1 | `https://{name}{health} answers HTTP 401: Supabase's gateway asks for its key: 401 means it answers` |
+| src/adguard.rs `look` | `it answered {status}` | 1 | `{address} answered {status}`: where it asked, since another app may answer on AdGuard Home's first-time port |
