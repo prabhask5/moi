@@ -310,11 +310,13 @@ pub fn health_answers(
     let text = answer.text();
     let start: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
     let said = if start.is_empty() { String::new() } else { format!(": \"{start}\"") };
-    // a gateway that asks for its key there answers; the key itself never goes into a monitor
-    if answer.status == 401
-        && let Some(why) = crate::apps::asks_key(app, health)
-    {
-        return Ok(format!("{what} answers HTTP 401 at {health}: {why}"));
+    // a path behind the app's key can only fail for a monitor, which never holds the key
+    if matches!(answer.status, 401 | 403) {
+        let why = crate::apps::asks_key(app, health).unwrap_or_else(|| "this path needs the app's key".to_string());
+        return Err(format!(
+            "{what} answers HTTP {} at {health}: {why}, and moi never puts an app's key into a monitor",
+            answer.status
+        ));
     }
     if !answer.is_success() {
         return Err(format!("{what} answers HTTP {} at {health}{said}", answer.status));

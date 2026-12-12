@@ -60,7 +60,7 @@ pub struct Front {
     pub port: u16,
     /// Answered with success through the gateway without a key.
     pub health: &'static str,
-    /// Paths behind the gateway that want the project's key: a 401 there means the gateway answers.
+    /// Paths behind the gateway that want the project's key: a 401 there is why, never a health.
     pub keyed: &'static [&'static str],
 }
 
@@ -573,15 +573,16 @@ pub fn fronted<'a>(image: &str, others: impl IntoIterator<Item = &'a str>) -> Op
         .find_map(|app| app.front.filter(|f| f.images.contains(&image)).map(|f| (app, f)))
 }
 
-/// Why a 401 at `path` of the app called `app` means its gateway answers: the path wants the
-/// project's key, which moi never puts into a monitor (Uptime Kuma is no place for secrets).
+/// Why `path` of the app called `app` answers 401: it is behind the project's key, which moi never
+/// puts into a monitor (Uptime Kuma is no place for secrets). `None` where the table does not say.
 pub fn asks_key(app: &str, path: &str) -> Option<String> {
     let front = APPS.iter().find(|a| a.name == app)?.front.as_ref()?;
-    front
-        .keyed
-        .iter()
-        .any(|prefix| path.starts_with(prefix))
-        .then(|| format!("{app}'s gateway asks for its key: 401 means it answers"))
+    front.keyed.iter().any(|prefix| path.starts_with(prefix)).then(|| {
+        format!(
+            "{app}'s gateway asks for its key there (401 means it answers, not that it is well); {} needs no key",
+            front.health
+        )
+    })
 }
 
 pub fn lookup(image: &str) -> Option<&'static App> {

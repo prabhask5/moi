@@ -1998,12 +1998,14 @@ fn the_container_is_asked_on_the_network_the_proxy_uses_never_on_an_overlay_netw
 }
 
 #[test]
-fn supabases_gateway_asking_for_its_key_is_an_answer_and_the_key_never_goes_into_a_monitor() {
+fn supabases_gateway_asks_for_its_key_on_auth_and_its_table_path_needs_none() {
     assert_eq!(
         cestmoi::apps::asks_key("Supabase", "/auth/v1/health").as_deref(),
-        Some("Supabase's gateway asks for its key: 401 means it answers")
+        Some(
+            "Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key"
+        )
     );
-    // the storage service's status wants no key: a 401 there is no answer
+    // the storage service's status wants no key
     assert_eq!(cestmoi::apps::asks_key("Supabase", "/storage/v1/status"), None);
     assert_eq!(cestmoi::apps::asks_key("Outline", "/auth/v1/health"), None);
     // the table's path through the gateway is the one that wants no key
@@ -2011,16 +2013,6 @@ fn supabases_gateway_asking_for_its_key_is_an_answer_and_the_key_never_goes_into
     let front = supabase.front.as_ref().unwrap();
     assert_eq!(front.health, "/storage/v1/status");
     assert!(cestmoi::apps::asks_key("Supabase", front.health).is_none());
-}
-
-/// The edge where `path` answers `status` and everything else 200: Cloudflare in front, no sign-in.
-fn edge_answering(path: &'static str, status: u16) -> HttpHandler {
-    Arc::new(move |_, raw| {
-        let (_, asked) = asked_for(raw);
-        let status = if asked == path { status } else { 200 };
-        format!("HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-            .into_bytes()
-    })
 }
 
 #[test]
@@ -2053,11 +2045,8 @@ fn route_test_says_when_only_this_servers_own_check_cannot_reach_a_container_the
 }
 
 #[test]
-fn route_test_takes_a_401_from_supabases_gateway_as_its_answer() {
-    let s = Server::open("routes-test-supabase");
-    s.public();
-    s.keep();
-    let (code, out) = s.moi(&[
+fn a_health_path_behind_the_apps_key_is_refused_and_the_tables_path_is_offered() {
+    let flags = [
         "route",
         "add",
         "supabase-envoy",
@@ -2077,14 +2066,29 @@ fn route_test_takes_a_401_from_supabases_gateway_as_its_answer() {
         "/pg/",
         "--only",
         "none",
-        "--yes",
-    ]);
-    assert_eq!(code, 0, "{out}");
-    s.fixture.set_http_at("supa.example.com:443", edge_answering("/auth/v1/health", 401));
-    let (code, out) = s.moi(&["route", "test", "supa.example.com"]);
-    assert_eq!(code, 0, "{out}");
+    ];
+    // nobody to ask: refused, with why and the path that works
+    let s = Server::open("routes-health-keyed");
+    s.public();
+    s.keep();
+    let mut with_yes = flags.to_vec();
+    with_yes.push("--yes");
+    let (code, out) = s.moi(&with_yes);
+    assert_ne!(code, 0, "{out}");
     assert!(
-        out.contains("https://supa.example.com/auth/v1/health answers HTTP 401: Supabase's gateway asks for its key: 401 means it answers"),
+        out.contains("the health path /auth/v1/health does not work through moi's route, so nothing was saved: supabase-envoy answers HTTP 401 at /auth/v1/health: Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key, and moi never puts an app's key into a monitor. Supabase's own health path is /storage/v1/status: `--health /storage/v1/status`"),
         "{out}"
     );
+    assert!(s.book().entry("supa.example.com").is_none(), "nothing saved");
+    // at a terminal, the table's path is offered and a yes takes it
+    let s = Server::open("routes-health-keyed-asked");
+    s.public();
+    s.keep();
+    for answer in ["y", "y", "y"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&flags);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.fixture.asked().iter().any(|q| q.contains("Use /storage/v1/status instead?")), "{:?}", s.fixture.asked());
+    assert_eq!(s.book().entry("supa.example.com").unwrap().health, "/storage/v1/status");
 }

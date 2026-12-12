@@ -1098,5 +1098,7 @@ Strings that are new or changed by the fixes of the later QA pass (all new unles
 | src/cli.rs doctor | — | — | `Router: {line}.` |
 | src/routes.rs `address_of` | `{name} has no address: is it running?` | 1 | the same, and `{name} is only on overlay networks ({list}), which this server cannot reach` |
 | src/routes/test.rs | — | — | container step: `{why}: the proxy reaches it; only this server's own check couldn't` |
-| src/apps.rs `asks_key`, src/routes/test.rs, src/routes.rs | `https://{name}{health} answers HTTP 401` | 1 | `https://{name}{health} answers HTTP 401: Supabase's gateway asks for its key: 401 means it answers` |
+| src/routes.rs `health_answers`, src/apps.rs `asks_key` | — | — | `{container} answers HTTP 401 at {path}: this path needs the app's key, and moi never puts an app's key into a monitor`; for Supabase's gateway `Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key` |
+| src/routes/public.rs | — | — | Question "The health path of {name}" / `Use {path} instead?` (default yes): Now `{path} does not work through moi's route: {why}`; If yes `the monitor asks https://{name}{path}, which {app} answers through moi's route without a key`; If no `nothing is saved, and the command stops here.` |
+| src/routes/test.rs | `https://{name}{health} answers HTTP 401` | 1 | `https://{name}{health} answers HTTP 401: {why}, and a monitor holds no key, so it can only be down: `moi route edit {name} --health {path}`` |
 | src/adguard.rs `look` | `it answered {status}` | 1 | `{address} answered {status}`: where it asked, since another app may answer on AdGuard Home's first-time port |

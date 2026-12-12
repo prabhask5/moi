@@ -190,10 +190,24 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
             Ok(answer) if answer.is_success() => {
                 Ok(format!("https://{name}{health} answers HTTP {} without a sign-in", answer.status))
             }
-            Ok(answer) if answer.status == 401 && crate::apps::asks_key(&entry.app, health).is_some() => Ok(format!(
-                "https://{name}{health} answers HTTP 401: {}",
-                crate::apps::asks_key(&entry.app, health).unwrap_or_default()
-            )),
+            Ok(answer) if matches!(answer.status, 401 | 403) => {
+                let why = crate::apps::asks_key(&entry.app, health)
+                    .unwrap_or_else(|| "this path needs the app's key".to_string());
+                let instead = crate::apps::APPS
+                    .iter()
+                    .find(|a| a.name == entry.app)
+                    .map(|app| match (&app.front, &entry.to) {
+                        (Some(front), To::Container { port, .. }) if *port == front.port => front.health,
+                        _ => app.health,
+                    })
+                    .filter(|path| *path != health && *path != "/")
+                    .map(|path| format!(": `moi route edit {name} --health {path}`"))
+                    .unwrap_or_default();
+                Err(format!(
+                    "https://{name}{health} answers HTTP {}: {why}, and a monitor holds no key, so it can only be down{instead}",
+                    answer.status
+                ))
+            }
             Ok(answer) if to_access(&answer) => Err(format!(
                 "https://{name}{health} asks for the sign-in: the monitor cannot reach it (its bypass application is missing)"
             )),

@@ -643,28 +643,60 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         return stop(e.to_string());
     }
     // the monitor asks the health path through moi's route, which passes the path on as it is: a
-    // path that only another proxy's rewrite made work would leave a monitor that can only be down
-    if !entry.health.is_empty()
-        && let Err(why) = super::health_answers(
+    // path that only another proxy's rewrite made work, or one behind the app's key, would leave a
+    // monitor that can only be down
+    let probe = |health: &str| {
+        super::health_answers(
             host,
             docker,
             config.network.shared.as_deref(),
             &entry.to,
             &name,
             &entry.app,
-            &entry.health,
+            health,
             entry.keyword.as_deref(),
         )
+    };
+    if !entry.health.is_empty()
+        && let Err(why) = probe(&entry.health)
     {
-        let table = Some(own_health.as_str()).filter(|path| !path.is_empty() && *path != entry.health && *path != "/");
-        let instead = match table {
-            Some(path) => format!(" {}'s own health path is {path}: `--health {path}`", entry.app),
-            None => " Give the path the app itself answers on with `--health`, or `--health none`".to_string(),
+        let table = Some(own_health.as_str())
+            .filter(|path| !path.is_empty() && *path != entry.health && *path != "/")
+            .filter(|path| probe(path).is_ok());
+        let keyed = why.contains("HTTP 401") || why.contains("HTTP 403");
+        let because = if keyed {
+            String::new()
+        } else {
+            " moi's route passes a path on as it is, without another proxy's rewrites, and a monitor that asks it could only be down.".to_string()
         };
-        return stop(format!(
-            "the health path {} does not work through moi's route, so nothing was saved: {why}. moi's route passes a path on as it is, without another proxy's rewrites, and a monitor that asks it could only be down.{instead}",
-            entry.health
-        ));
+        // at a terminal the path the table knows is offered, and taken after a yes
+        let offered = table.filter(|_| !asked.yes && host.at_terminal()).and_then(|path| {
+            let question = Question::yes_no(
+                format!("The health path of {name}"),
+                format!("Use {path} instead?"),
+                "nothing is saved, and the command stops here.",
+            )
+            .now(format!("{} does not work through moi's route: {why}.{because}", entry.health))
+            .yes(format!(
+                "the monitor asks https://{name}{path}, which {} answers through moi's route without a key",
+                entry.app
+            ))
+            .undo(format!("`moi route edit {name} --health <path>`"));
+            (crate::talk::ask_yes_no(host.as_ref(), &question, true) == Some(true)).then(|| path.to_string())
+        });
+        match offered {
+            Some(path) => entry.health = path,
+            None => {
+                let instead = match table {
+                    Some(path) => format!(" {}'s own health path is {path}: `--health {path}`", entry.app),
+                    None => " Give the path the app itself answers on with `--health`, or `--health none`".to_string(),
+                };
+                return stop(format!(
+                    "the health path {} does not work through moi's route, so nothing was saved: {why}.{because}{instead}",
+                    entry.health
+                ));
+            }
+        }
     }
 
     // another program that keeps the same DNS record would undo moi's: asked about first

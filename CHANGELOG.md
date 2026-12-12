@@ -95,10 +95,11 @@ From the later QA pass:
 - **`moi route test` asks the container where the proxy reaches it**: on the shared network, never on
   an overlay network this server cannot reach. When only this server's own check fails and the name
   answers from outside, it says "the proxy reaches it; only this server's own check couldn't".
-- **Supabase's gateway asking for its key is an answer**: a public name whose health path wants
-  Supabase's key (`/auth/v1/health`) counts a 401 as up, in `moi route test`, in the check before
-  saving and in the monitor's accepted codes; the key never goes into a monitor. The table's path
-  through the gateway stays `/storage/v1/status`, which wants no key.
+- **A health path behind the app's key is refused before it is saved**: a path that answers 401 or
+  403 through moi's route (`--health /auth/v1/health` for Supabase) can only leave a monitor that is
+  down, since moi never puts an app's key into a monitor. `route add` and `route edit` say why and
+  offer the known app's path (`/storage/v1/status` for Supabase's gateway), as a question at a
+  terminal; `moi route test` says the same of a route saved before.
 - **Swarm services get names**: a service whose port is not published is routed to
   `http://<service>:<port>` where the proxy shares an overlay network with it; `moi route add dokploy`
   takes a service's name, and a task's container name stands for its service.
