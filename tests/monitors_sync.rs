@@ -737,8 +737,9 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
     s.fixture.set_docker(&format!("/containers/{id}/json"), &container.to_string());
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 1);
-    assert!(out.contains("failed: AdGuard Home: Uptime Kuma has no docker host \"local\" and its container does not mount /var/run/docker.sock"), "{out}");
-    assert_eq!(report(&out), "2 created, 34 failed", "{out}");
+    assert!(out.contains("failed: Docker: AdGuard Home: Uptime Kuma has no docker host \"local\" and its container does not mount /var/run/docker.sock"), "{out}");
+    // every container moi watches, Dokploy's among them (`Docker: <App>`)
+    assert_eq!(report(&out), "2 created, 37 failed", "{out}");
     assert!(s.kuma.state().docker_hosts.is_empty());
     // a docker host of that name that already exists is used as it is
     s.kuma
@@ -746,7 +747,7 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
         .docker_hosts
         .push(json!({ "id": 7, "name": "local", "dockerDaemon": "tcp://10.0.0.1:2375", "dockerType": "tcp" }));
     let (code, out) = s.moi(&["monitors", "sync"]);
-    assert_eq!((code, report(&out)), (0, "34 created"));
+    assert_eq!((code, report(&out)), (0, "37 created"));
     assert_eq!(s.mine("container:adguard")["docker_host"], 7);
 }
 
