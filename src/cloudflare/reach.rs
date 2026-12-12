@@ -134,8 +134,8 @@ pub fn ensure(host: &Arc<dyn Host>, api: &Api, db: &Db, server: &str) -> Result<
     Ok(worker)
 }
 
-/// Ask the Worker to connect to `address:port`.
-pub fn ask(host: &Arc<dyn Host>, worker: &Worker, address: &str, port: u16) -> Reach {
+/// Have the Worker connect to `address:port`, from outside.
+pub fn connect_from_outside(host: &Arc<dyn Host>, worker: &Worker, address: &str, port: u16) -> Reach {
     // without an address the Worker connects back to the one asking: this server's, seen from outside
     let url = if address.is_empty() {
         format!("{}?port={port}", worker.url)
@@ -184,7 +184,7 @@ pub fn try_from_outside(
     };
     let api = Api::new(host, token);
     match ensure(host, &api, db, &config.server.name) {
-        Ok(worker) => ask(host, &worker, address, port),
+        Ok(worker) => connect_from_outside(host, &worker, address, port),
         Err(why) => Reach::Cannot(why),
     }
 }
