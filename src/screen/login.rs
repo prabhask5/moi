@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use crate::error::Error;
-use crate::host::{FileKind, Host};
+use crate::host::{Cmd, FileKind, Host};
 use crate::talk::Question;
 
 /// What login shells of the `sh` family read.
@@ -42,6 +42,17 @@ const COCKPIT: &str = "/etc/motd.d/cockpit";
 /// `/dev/null` silences it (pam_motd(8)): moi adds that link and changes nothing of the package's.
 const WELCOME: &str = "/usr/lib/motd.d/welcome";
 const WELCOME_OFF: &str = "/etc/motd.d/welcome";
+
+/// Ubuntu's timer that fetches news for the login message (`50-motd-news`, above): with moi's screen
+/// in its place it has nothing to show, and when it fails `moi verify` would count it.
+pub const NEWS_TIMER: &str = "motd-news.timer";
+
+/// Whether a unit is enabled: `systemctl is-enabled` says `enabled`. Without systemctl, or without the
+/// unit, it is not.
+fn enabled(host: &dyn Host, unit: &str) -> bool {
+    host.run(&Cmd::new("systemctl").args(["is-enabled", unit]))
+        .is_ok_and(|out| out.success() && String::from_utf8_lossy(&out.stdout).trim() == "enabled")
+}
 
 pub fn installed(host: &dyn Host) -> bool {
     host.exists(Path::new(SCRIPT))
@@ -99,6 +110,11 @@ pub fn question(host: &dyn Host) -> Question {
     if zsh_needs_it(host).is_some() {
         yes.push_str(&format!(" A line is added to {ZSH}, so that zsh shows it too."));
     }
+    if enabled(host, NEWS_TIMER) {
+        yes.push_str(&format!(
+            " {NEWS_TIMER}, which fetches Ubuntu's news for that text, is switched off: nothing would show it."
+        ));
+    }
     let now = if texts.is_empty() {
         "when you log in, you see the text the system shows by itself.".to_string()
     } else {
@@ -122,13 +138,16 @@ fn script(binary: &str, record: &[String]) -> String {
 }
 
 /// What moi's script says was changed: `off <path> <mode>`, `link <path> <target>` (a link that was
-/// removed) and `mask <path> <target>` (a link moi added).
+/// removed), `mask <path> <target>` (a link moi added) and `timer <unit> enabled` (a timer moi
+/// switched off).
 fn recorded(host: &dyn Host) -> Vec<String> {
     host.read_to_string(Path::new(SCRIPT))
         .unwrap_or_default()
         .lines()
         .filter_map(|l| l.strip_prefix("# "))
-        .filter(|l| l.starts_with("off /") || l.starts_with("link /") || l.starts_with("mask /"))
+        .filter(|l| {
+            l.starts_with("off /") || l.starts_with("link /") || l.starts_with("mask /") || l.starts_with("timer ")
+        })
         .map(str::to_string)
         .collect()
 }
@@ -174,6 +193,14 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
             record.push(line);
         }
     }
+    // Ubuntu's news for the login message: nothing shows it any more
+    let news = enabled(host, NEWS_TIMER);
+    if news {
+        let line = format!("timer {NEWS_TIMER} enabled");
+        if !record.contains(&line) {
+            record.push(line);
+        }
+    }
     // the record first: whatever happens next can be undone
     host.create_dir_all(Path::new("/etc/profile.d"), 0o755)
         .map_err(|e| Error::host("cannot create /etc/profile.d", e))?;
@@ -205,6 +232,20 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
             ),
         )?;
     }
+    // a timer that will not stop is left as it is: `moi verify` names its failures as harmless
+    if news && host.run(&Cmd::new("systemctl").args(["disable", "--now", NEWS_TIMER])).is_ok_and(|o| o.success()) {
+        crate::talk::changed(
+            host,
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                format!("timer {NEWS_TIMER}"),
+                "it fetches Ubuntu's news for the login message, which moi's screen replaces: nothing would show it, and when it fails it counts as a failed unit",
+            )
+            .before("enabled: Ubuntu's news fetched for the login message")
+            .after("disabled and stopped")
+            .undo(format!("`sudo moi init login` and answer no, or `sudo moi uninstall`, switches it on again (`sudo systemctl enable --now {NEWS_TIMER}`)")),
+        );
+    }
     // the screen says how the last boot went, and keeps saying it truthfully
     let _ = host.remove_file(Path::new(MESSAGE));
     Ok(())
@@ -227,6 +268,24 @@ pub fn remove(host: &dyn Host) -> Result<Option<String>, String> {
             // moi's own link goes; one that became something else since is not moi's any more
             "mask" if !host.read_link(file).is_ok_and(|target| target == Path::new(was)) => continue,
             "mask" => host.remove_file(file).is_ok(),
+            // a timer moi switched off is switched on again; one that is gone since stays gone
+            "timer" => {
+                let on = host.run(&Cmd::new("systemctl").args(["enable", "--now", path])).is_ok_and(|o| o.success());
+                if on {
+                    crate::talk::changed(
+                        host,
+                        crate::talk::Change::new(
+                            crate::talk::Place::Server,
+                            format!("timer {path}"),
+                            "moi's screen at login is gone, and the system's news for the login message comes back",
+                        )
+                        .before("disabled by moi")
+                        .after("enabled and started")
+                        .undo(format!("`sudo systemctl disable --now {path}`")),
+                    );
+                }
+                on || !host.run(&Cmd::new("systemctl").args(["cat", path])).is_ok_and(|o| o.success())
+            }
             _ if host.symlink_metadata(file).is_ok() => continue,
             // a link into a package that was removed since stays away; one into `/run` (or beside
             // itself) leads to what its service writes while it runs, there or not

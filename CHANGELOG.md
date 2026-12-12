@@ -95,6 +95,12 @@ From the later QA pass:
 - **`moi route test` asks the container where the proxy reaches it**: on the shared network, never on
   an overlay network this server cannot reach. When only this server's own check fails and the name
   answers from outside, it says "the proxy reaches it; only this server's own check couldn't".
+- **A skipped upload says so**: `moi backup` shows `· Off-site: not this time (the last upload was
+  18 h ago; once a day at most, next after 01:00)` instead of a done upload. The log line changed from
+  `offsite: skipped: last upload was 18h ago (minimum 20h)`.
+- **Ubuntu's login news is no failure**: turning moi's screen at login on switches `motd-news.timer`
+  off (a change with its undo; `moi uninstall` switches it on again), and `moi verify` names a failed
+  `motd-news.service` as harmless.
 - **An app on the host's network is routed to the port it listens on**: its `.home` name and a
   route to it go to a port its own processes listen on (`ss`, matched to the container), the one its
   settings give first (AdGuard Home's `http.address`); the table's port is only a fallback, tried

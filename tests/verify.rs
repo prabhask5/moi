@@ -460,3 +460,23 @@ fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
     assert!(out.contains("✗ Cloudflare: record CNAME notes.example.com: gone\n"), "{out}");
     assert!(!out.contains("services: notes (exited)"), "a check's problem is its own line: {out}");
 }
+
+#[test]
+fn ubuntus_login_news_failing_is_named_as_harmless() {
+    let s = Server::healthy("verify-motd-news");
+    let failed = "systemctl list-units --failed --no-legend --no-pager --plain";
+    s.fixture.add_command(failed, 0, "motd-news.service loaded failed failed Message of the Day\n");
+    let (_, out) = s.moi(&["verify"]);
+    assert!(
+        out.contains("✓ no failed units (motd-news.service failed: Ubuntu's news for the login message, which moi's screen at login replaces; harmless)\n"),
+        "{out}"
+    );
+    // with a unit that matters, only that one is the failure
+    s.fixture.add_command(
+        failed,
+        0,
+        "certbot.service loaded failed failed Certbot\nmotd-news.service loaded failed failed Message of the Day\n",
+    );
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✗ failed units: certbot.service (motd-news.service failed:"), "{out}");
+}

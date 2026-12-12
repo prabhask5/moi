@@ -637,3 +637,27 @@ fn the_login_script_greets_people_only_and_once() {
     assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.stderr.len()), ("done\n", 0));
     assert!(!dir.join("greeted").exists());
 }
+
+#[test]
+fn moi_s_screen_at_login_switches_ubuntus_login_news_off_and_uninstall_switches_it_on_again() {
+    let s = ubuntu("screen-login-news");
+    s.fixture.add_command("systemctl is-enabled motd-news.timer", 0, "enabled\n");
+    s.fixture.add_command("systemctl disable --now motd-news.timer", 0, "");
+    s.fixture.add_command("systemctl enable --now motd-news.timer", 0, "");
+    // the question says so before the yes
+    let asked = login::question(s.host.as_ref()).render("[Y/n]", 400).split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.contains("motd-news.timer, which fetches Ubuntu's news for that text, is switched off"), "{asked}");
+    s.host.changes().take();
+    login::install(s.host.as_ref(), "/usr/local/bin/moi").unwrap();
+    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl disable --now motd-news.timer"));
+    // the record is written before, and the change is kept with its undo
+    assert!(s.host.read_to_string(Path::new(login::SCRIPT)).unwrap().contains("# timer motd-news.timer enabled\n"));
+    let changes = s.host.changes().take();
+    let news = changes.iter().find(|c| c.what == "timer motd-news.timer").expect("the timer's change");
+    assert!(news.undo.as_deref().is_some_and(|u| u.contains("sudo moi uninstall")), "{news:?}");
+    // uninstall puts it back
+    let (code, out) = s.moi(&["uninstall"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl enable --now motd-news.timer"), "{out}");
+    assert!(!login::installed(s.host.as_ref()));
+}

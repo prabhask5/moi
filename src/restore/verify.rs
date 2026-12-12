@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// A failed unit that is no reason to doubt the rebuild: Ubuntu's job that fetches news for the login
+/// message, which moi's screen at login switches off (`screen::login::NEWS_TIMER`).
+const HARMLESS: &str = "motd-news.service";
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -445,12 +449,22 @@ pub fn verify(
         ));
     }
     if let Some(failed) = tool(h, "systemctl", &["list-units", "--failed", "--no-legend", "--no-pager", "--plain"]) {
-        let units: Vec<&str> = failed.lines().filter_map(|l| l.split_whitespace().next()).collect();
+        let all: Vec<&str> = failed.lines().filter_map(|l| l.split_whitespace().next()).collect();
+        // Ubuntu's news for the login message: moi's screen at login replaces it, and its failure
+        // (no network yet, its server away) harms nothing
+        let (harmless, units): (Vec<&str>, Vec<&str>) = all.into_iter().partition(|u| *u == HARMLESS);
+        let also = if harmless.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " ({HARMLESS} failed: Ubuntu's news for the login message, which moi's screen at login replaces; harmless)"
+            )
+        };
         items.push(if units.is_empty() {
-            good("no failed units")
+            good(format!("no failed units{also}"))
         } else {
             bad(
-                format!("failed units: {}", units.join(", ")),
+                format!("failed units: {}{also}", units.join(", ")),
                 format!(
                     "on this server: {}",
                     units.iter().map(|unit| format!("sudo systemctl status {unit}")).collect::<Vec<_>>().join("; ")
