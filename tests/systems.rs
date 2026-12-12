@@ -69,7 +69,9 @@ fn doctor_says_what_each_system_is_before_moi_is_set_up() {
         assert_eq!(code, 0, "nothing is in use yet: {out}");
         assert!(out.lines().next().unwrap().ends_with("Tested with moi."), "{out}");
         golden(name, "doctor.txt", &out);
-        assert!(host.commands_run().is_empty(), "it only looked: {:?}", host.commands_run());
+        // what it runs only reads: how moi.service stands, for the parts table
+        let run = host.commands_run();
+        assert!(run.iter().all(|c| c.starts_with("systemctl show ")), "it only looked: {run:?}");
     }
 }
 
