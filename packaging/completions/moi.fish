@@ -177,6 +177,7 @@ complete -c moi -n "__fish_moi_using_subcommand notes" -l json -d 'Machine-reada
 complete -c moi -n "__fish_moi_using_subcommand notes" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand notes" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand notes" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand audit" -l forget -d 'Take a path in /etc (and what is under it) out of the backup again' -r
 complete -c moi -n "__fish_moi_using_subcommand audit" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand audit" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand audit" -l json -d 'Machine-readable JSON output where supported'

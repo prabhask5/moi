@@ -220,6 +220,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (audit)
 _arguments "${_arguments_options[@]}" : \
+'--forget=[Take a path in /etc (and what is under it) out of the backup again]:PATH:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--json[Machine-readable JSON output where supported]' \

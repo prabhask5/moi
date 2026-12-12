@@ -74,7 +74,11 @@ pub enum Command {
     /// Edit the owner's notes merged into CONTEXT.md
     Notes,
     /// Find what is not backed up, not restorable, lost on reboot, or on the wrong disk
-    Audit,
+    Audit {
+        /// Take a path in /etc (and what is under it) out of the backup again
+        #[arg(long, value_name = "PATH")]
+        forget: Option<String>,
+    },
     /// Show what is left over that is nobody's, and remove what you say
     Clean,
     /// Run health checks
@@ -936,7 +940,7 @@ impl Command {
                 "Taking a snapshot of the server",
                 Some("Recording packages, units, Docker, files, disks and the network into the versioned state"),
             ),
-            Command::Audit => ("Auditing what is backed up, restorable and kept across reboots", None),
+            Command::Audit { .. } => ("Auditing what is backed up, restorable and kept across reboots", None),
             Command::Context { action: None } => {
                 ("Writing CONTEXT.md", Some("Describing what this server runs, for AI assistants"))
             }
@@ -1137,7 +1141,8 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Log { count } => log(cli, *count, host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
         Command::Notes => notes(cli, host, out),
-        Command::Audit => audit(cli, host, out),
+        Command::Audit { forget: Some(path) } => audit_forget(cli, path, host, out),
+        Command::Audit { forget: None } => audit(cli, host, out),
         Command::Clean => clean(cli, host, out),
         Command::Context { action: None } => context(cli, host, out),
         Command::Context { action: Some(ContextCommand::Share { ttl, revoke, list }) } => {
@@ -1166,6 +1171,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
                 print_json(out, &json!({ "ok": true, "card": card }));
             } else {
                 let _ = write!(out, "{card}");
+                recovery_values(cli, &loaded, host.as_ref(), out)?;
             }
             Ok(())
         }
@@ -1683,8 +1689,105 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         }
         let reviews = audit.findings(crate::audit::Level::Review).len();
         let _ = writeln!(out, "{gaps} gap(s), {reviews} to review — full report: {}", state.audit().display());
+        // the custom files in /etc: kept after a yes, a group at a time; nobody edits moi.toml for it
+        if host.at_terminal() && !cli.quiet && !audit.etc.is_empty() {
+            let db = state.open_db(host.as_ref())?;
+            let added = crate::audit::etc::offer(host.as_ref(), &loaded.paths, &db, &audit.etc)?;
+            if added > 0 {
+                let _ = writeln!(
+                    out,
+                    "{added} file(s) in /etc are kept in the backup from the next one on, and put back by a restore."
+                );
+            }
+        }
     }
     if gaps > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// After the card, at a terminal: the values of its secrets once, for a password manager, after a
+/// yes; then whether they are kept off this server, which moi remembers so `moi status` stops
+/// reminding.
+fn recovery_values(
+    cli: &Cli,
+    loaded: &crate::config::Loaded,
+    host: &dyn Host,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    use crate::talk::Question;
+    let paths = cli.paths();
+    let secrets = crate::bundle::card_secrets(host, &loaded.config, &paths.config);
+    if secrets.is_empty() {
+        return Ok(());
+    }
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    state.ensure(host)?;
+    let db = state.open_db(host)?;
+    let missing = crate::bundle::not_kept_off(host, &loaded.config, &paths.config, &db);
+    if missing.is_empty() {
+        if let Some((at, _)) = crate::bundle::kept_off(&db) {
+            let zone = crate::daemon::zone::Zone::load(host);
+            let _ = writeln!(
+                out,
+                "\nYou said on {} that their values are kept somewhere that is not this server.",
+                crate::monitors::day(&zone, at)
+            );
+        }
+        return Ok(());
+    }
+    if !host.at_terminal() {
+        return Ok(());
+    }
+    let names = missing.join(", ");
+    let show = Question::yes_no(
+        "The values of the card's secrets",
+        "Show them now, once?",
+        "nothing is shown; the card names them only, and `sudo moi recovery-card` asks again.",
+    )
+    .now(format!(
+        "{names}: their values are on this server only, in {}, and that file is inside the backup they unlock.",
+        paths.secrets.display()
+    ))
+    .yes("moi prints them here, once, for your password manager; nothing is written anywhere, and the screen keeps them only until you clear it.");
+    if crate::talk::ask_yes_no(host, &show, false) == Some(true) {
+        let _ = writeln!(out);
+        for (label, name) in &secrets {
+            let value = crate::config::secret_named(host, &paths, name)
+                .map_or_else(|| "(not set on this server)".to_string(), |v| v.expose().to_string());
+            let _ = writeln!(out, "  {label} ({name}): {value}");
+        }
+        let _ = writeln!(out);
+    }
+    let kept = Question::yes_no(
+        "Where the card's secrets are kept",
+        "Are their values kept somewhere that is not this server?",
+        "`moi status` goes on reminding you, until `sudo moi recovery-card` hears a yes.",
+    )
+    .now(format!("{names}: without their values, no backup of this server can be read on a new one."))
+    .yes("moi remembers it, and `moi status` stops reminding you.");
+    if crate::talk::ask_yes_no(host, &kept, false) == Some(true) {
+        let all: Vec<String> = secrets.into_iter().map(|(_, name)| name).collect();
+        crate::bundle::keep_off(host, &db, &all);
+        let _ = writeln!(out, "Remembered: `moi status` no longer reminds you of the recovery card.");
+    }
+    Ok(())
+}
+
+/// `moi audit --forget PATH`: the undo of a yes to keeping files in /etc.
+fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let gone = crate::audit::etc::forget(host.as_ref(), &loaded.paths, &loaded.config.restore.etc_paths, path)?;
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "forgotten": gone }));
+    } else if gone.is_empty() {
+        let _ = writeln!(out, "nothing under {path} is in `restore.etc_paths`, so nothing changed");
+    } else {
+        let _ = writeln!(
+            out,
+            "out of the backup from the next one on: {}. `sudo moi audit` at a terminal offers them again",
+            gone.join(", ")
+        );
+    }
+    Ok(())
 }
 
 /// `moi clean`: what is left over, and at a terminal the same step `moi init` ends with.
@@ -2272,6 +2375,25 @@ fn screen(cli: &Cli, host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> 
     Ok(())
 }
 
+/// What the owner has still to do that is no fault: the recovery card's secrets, until the owner
+/// says their values are kept off this server.
+fn reminders(host: &dyn Host, cli: &Cli, config: Option<&crate::config::Config>) -> Vec<String> {
+    let Some(config) = config else { return Vec::new() };
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    if !host.exists(&state.db()) {
+        return Vec::new();
+    }
+    let Ok(db) = state.open_db(host) else { return Vec::new() };
+    let missing = crate::bundle::not_kept_off(host, config, &cli.paths().config, &db);
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    vec![format!(
+        "recovery card: the values of {} are on this server only, inside the backup they unlock: `sudo moi recovery-card` shows them once, for a password manager",
+        missing.join(", ")
+    )]
+}
+
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let asked = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }));
     let Some(status) = asked else {
@@ -2303,6 +2425,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 "ok": true, "running": false, "jobs": last, "not_working": not_working, "alerts": told,
                 "paused_monitors": paused_monitors(&host, Some(&loaded.config)),
                 "fights": fought(&host, Some(&loaded.config)),
+                "reminders": reminders(host.as_ref(), cli, Some(&loaded.config)),
             });
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
@@ -2326,8 +2449,10 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
             }
-            for line in
-                paused_monitors(&host, Some(&loaded.config)).into_iter().chain(fought(&host, Some(&loaded.config)))
+            for line in paused_monitors(&host, Some(&loaded.config))
+                .into_iter()
+                .chain(fought(&host, Some(&loaded.config)))
+                .chain(reminders(host.as_ref(), cli, Some(&loaded.config)))
             {
                 let _ = writeln!(out, "{line}");
             }
@@ -2358,6 +2483,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         status["alerts"] = json!(told);
         status["paused_monitors"] = json!(paused_monitors(&host, config.as_ref()));
         status["fights"] = json!(fought(&host, config.as_ref()));
+        status["reminders"] = json!(reminders(host.as_ref(), cli, config.as_ref()));
         if let Some(problems) = &devbox {
             status["devbox_problems"] = json!(problems);
         }
@@ -2401,7 +2527,11 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         let _ = writeln!(out, "devbox: {problem}");
     }
     let fights = fought(&host, config.as_ref());
-    for line in paused_monitors(&host, config.as_ref()).into_iter().chain(fights.iter().cloned()) {
+    for line in paused_monitors(&host, config.as_ref()).into_iter().chain(fights.iter().cloned()).chain(reminders(
+        host.as_ref(),
+        cli,
+        config.as_ref(),
+    )) {
         let _ = writeln!(out, "{line}");
     }
     if let Some(line) = host_shell_line(host.as_ref(), config.as_ref()) {

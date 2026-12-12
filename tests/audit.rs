@@ -127,7 +127,11 @@ fn nothing_that_is_fine_is_reported_as_a_gap() {
     // AdGuard listens on the host, but its container brings it back
     assert_eq!(
         texts(&audit, "listeners", Level::Ok),
-        ["udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)"]
+        [
+            "tcp *:53 — AdGuardHome: provided by container adguard (host network)",
+            "tcp *:8085 — AdGuardHome: provided by container adguard (host network)",
+            "udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)",
+        ]
     );
     assert_eq!(texts(&audit, "listeners", Level::Review), Vec::<String>::new());
 }
@@ -508,7 +512,7 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
     );
     assert!(text.contains("\n  review "), "{text}");
     // a finding's list is shown under it, not only in the report
-    assert!(text.contains("restore.etc_paths`:\n      /etc/sysctl.d/99-homelab.conf\n"), "{text}");
+    assert!(text.contains("offers to keep them, by group:\n      /etc/sysctl.d/99-homelab.conf\n"), "{text}");
     assert!(text.ends_with("6 gap(s), 20 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
     assert!(s.host.exists(&s.state.snapshot().join("meta/hostname")), "the audit took the missing snapshot itself");
 
@@ -592,4 +596,60 @@ fn an_app_moi_installed_is_backed_up_as_its_compose_stack_even_outside_backup_pa
         "{:#?}",
         texts(&a, "pieces", Level::Gap)
     );
+}
+
+/// `moi audit` as the owner runs it, with what they answer.
+fn audit_at_terminal(s: &Server, answers: &[&str], args: &[&str]) -> String {
+    for answer in answers {
+        s.fixture.answer(answer);
+    }
+    let mut out = Vec::new();
+    let _ = cli::execute(&cli::parse(args).unwrap(), s.host.clone(), &mut out);
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
+    let s = server("audit-etc-offer");
+    // a file of the owner's that nothing reads that moi can see (the fixture's scripts read /etc/docker)
+    s.host.create_dir_all(Path::new("/etc/homelab"), 0o755).unwrap();
+    s.host.write(Path::new("/etc/homelab/tuning.conf"), b"fans = quiet\n", 0o644).unwrap();
+    // Dokploy writes these again when it starts: named, never offered
+    s.host.create_dir_all(Path::new("/etc/dokploy/monitoring"), 0o755).unwrap();
+    s.host.write(Path::new("/etc/dokploy/monitoring/monitoring.json"), b"{}\n", 0o644).unwrap();
+    // yes to /etc/homelab, no to /etc/sysctl.d
+    let out = audit_at_terminal(&s, &["y", "n"], &["audit"]);
+    let asked = s.fixture.asked();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    assert!(
+        asked[0].contains("Custom files in /etc/homelab") && asked[0].contains("/etc/homelab/tuning.conf"),
+        "{}",
+        asked[0]
+    );
+    assert!(asked[1].contains("Custom files in /etc/sysctl.d"), "{}", asked[1]);
+    assert!(!asked.iter().any(|q| q.contains("monitoring")), "{asked:#?}");
+    assert!(out.contains("1 file(s) in /etc are kept in the backup from the next one on"), "{out}");
+    let toml = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(toml.contains("\"/etc/homelab/tuning.conf\""), "{toml}");
+    assert!(!toml.contains("99-homelab"), "{toml}");
+    // the change is said with its undo, and kept for `moi log`
+    let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("restore.etc_paths in /etc/moi/moi.toml")
+            && said.contains("`sudo moi audit --forget /etc/homelab`"),
+        "{out}"
+    );
+    let file = s.host.read_to_string(&s.state.audit()).unwrap();
+    assert!(
+        file.contains("`/etc/dokploy/monitoring/` (1 file(s)) is made again by itself, so a restore needs none of it: Dokploy writes them again when it starts"),
+        "{file}"
+    );
+    // asked again: neither the kept group nor the one said no to
+    let _ = audit_at_terminal(&s, &["y"], &["audit"]);
+    assert_eq!(s.fixture.asked().len(), 2, "nothing more was asked");
+    // the undo
+    let out = audit_at_terminal(&s, &[], &["audit", "--forget", "/etc/homelab"]);
+    assert!(out.contains("out of the backup from the next one on: /etc/homelab/tuning.conf"), "{out}");
+    let toml = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(!toml.contains("/etc/homelab/tuning.conf"), "{toml}");
 }

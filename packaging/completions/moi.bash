@@ -792,12 +792,16 @@ _moi() {
             return 0
             ;;
         moi__subcmd__audit)
-            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --forget --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --forget)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
