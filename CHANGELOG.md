@@ -95,6 +95,14 @@ From the later QA pass:
 - **`moi route test` asks the container where the proxy reaches it**: on the shared network, never on
   an overlay network this server cannot reach. When only this server's own check fails and the name
   answers from outside, it says "the proxy reaches it; only this server's own check couldn't".
+- **`moi audit` offers the custom files in /etc**: at a terminal it asks a group at a time whether to
+  keep them in the backup, and adds a yes to `restore.etc_paths` as a change; `moi audit --forget
+  <path>` takes them out again. Files a program writes again by itself (Dokploy's
+  `/etc/dokploy/monitoring/`) are named and never offered. The audit no longer tells you to edit
+  moi.toml.
+- **The recovery card can give the values it names**: they are only on this server, inside the
+  backup they unlock, so at a terminal `moi recovery-card` offers to show them once for a password
+  manager, then asks whether they are kept elsewhere; `moi status` reminds you until it hears a yes.
 - **A skipped upload says so**: `moi backup` shows `· Off-site: not this time (the last upload was
   18 h ago; once a day at most, next after 01:00)` instead of a done upload. The log line changed from
   `offsite: skipped: last upload was 18h ago (minimum 20h)`.
