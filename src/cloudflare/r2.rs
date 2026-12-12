@@ -40,11 +40,11 @@ pub fn keys(buckets: &str) -> Steps {
         "moi says which bucket refused them and asks again: check that the token's permission is Object Read & Write and that every bucket above is among its buckets, or make another token the same way.",
     )
     .why("the API token can make buckets, but not the keys that read and write what is in them: Cloudflare makes those only on its page. You make them this once; moi asks again only when they stop working.")
-    .open("R2 Object Storage → Overview", OVERVIEW)
-    .step("Under Account Details, click Manage next to API Tokens.")
+    .open("Storage & databases → R2 → Overview", OVERVIEW)
+    .step("Under Account Details, click Manage next to API Tokens (on some pages it is one button: Manage API tokens).")
     .step("Click Create Account API token (it stays valid until you revoke it; a User API token stops working if your user ever leaves the account).")
     .step(format!(
-        "Token name: moi. Permissions: Object Read & Write. Scope it to these buckets only: {buckets}. Expiry (TTL): Forever, or a day you choose."
+        "Token name: moi. Permissions: Object Read & Write. Scope it to these buckets only: {buckets}. Leave it without an end date (it then lasts until you revoke it), or choose one."
     ))
     .careful(
         "Click Create Account API token. Cloudflare then shows the Access Key ID and the Secret Access Key.",
@@ -66,7 +66,7 @@ pub fn switch_on() -> Steps {
     )
     .why("moi keeps its buckets in R2, Cloudflare's storage, and Cloudflare wants each account to switch it on once; moi refuses uploads before the account reaches the free limits.")
     .at("What is free and what costs, on Cloudflare's own page:", PRICING)
-    .open("R2 Object Storage → Overview", OVERVIEW)
+    .open("Storage & databases → R2 → Overview", OVERVIEW)
     .step("Go through Cloudflare's checkout for R2: it adds the R2 subscription to the account (it may ask for a payment method even when you stay within the free amount).")
 }
 

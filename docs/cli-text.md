@@ -1124,3 +1124,26 @@ Strings that are new or changed by the fixes of the later QA pass (all new unles
 | src/beszel.rs `sleep_or_wake` (journal, info) | — | — | `metrics: the devbox sleeps (since 22:14): its system paused in the hub`; `metrics: the devbox is awake: its system resumed in the hub`; once per change: `metrics: the devbox's system is neither paused nor resumed: {Incus's word}; the gateway says …` |
 | src/beszel.rs `Standing::parts` | `hub, agent and relay; the devbox sleeps` | 1 | `hub, agent and relay; devbox: asleep, paused in Beszel` |
 | src/checks/services.rs (Beszel) | — | 1 | `{server} in Beszel (no reading in Beszel) `, `the devbox in Beszel ({first clause}) `: new entries of the `services` check, from the daemon's look of the last 3 minutes |
+
+### Vendor labels, and where they were checked
+
+Every label moi names on another's page, with the page it was checked against and when. Check them again
+there; a label marked *not in the documentation* needs a look at the live page.
+
+| Vendor | Where in moi | Checked against (2026-12-12) | Result |
+|---|---|---|---|
+| Cloudflare API tokens: Create token, Start from scratch, Continue to summary, My Profile → API Tokens | src/cloudflare/token.rs | developers.cloudflare.com/fundamentals/api/get-started/create-token/ | matches |
+| Cloudflare: ⋯ → Roll → Confirm | src/cloudflare/token.rs | developers.cloudflare.com/fundamentals/api/how-to/roll-token/ | was `⋯ → Roll`; Confirm added |
+| Cloudflare: ⋯ → Edit → + Add more → Update token | src/cloudflare/token.rs | create-token page says only that a token can be edited | *not in the documentation*: unchanged, to look at on the live page |
+| Cloudflare: the token link with `permissionGroupKeys`, `accountId=*`, `zoneId=all`, `name` | src/cloudflare/token.rs `link_for` | developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/ | the documented form; no shorter one is documented |
+| R2: Storage & databases → R2 → Overview | src/cloudflare/r2.rs, src/context/share/setup.rs, src/secret.rs | developers.cloudflare.com/r2/get-started/ | was `R2 Object Storage → Overview` |
+| R2: Manage next to API Tokens / Manage API tokens; Create Account API token; Object Read & Write; Access Key ID, Secret Access Key | src/cloudflare/r2.rs | developers.cloudflare.com/r2/api/tokens/ (and the button the owner saw on 2026-12-11) | the button's second name added; `Expiry (TTL): Forever` is not in the documentation and became "without an end date" |
+| R2: the checkout | src/cloudflare/r2.rs | developers.cloudflare.com/r2/get-started/ ("Complete the checkout flow") | matches in substance; no button is named there |
+| Resend: smtp.resend.com, user `resend`, the API key as password | src/monitors/alerts.rs | resend.com/docs/send-with-smtp | matches; the button "Create API Key" is *not in the documentation* |
+| Brevo: SMTP & API → Generate a new SMTP key; Senders, Domains, IPs | src/monitors/alerts.rs | help.brevo.com (search extracts; the article refused the fetch) | was `+ Generate SMTP key` and `Senders, Domains & Dedicated IPs` |
+| SMTP2GO: Sending → SMTP Users (Add SMTP User), Sending → Verified Senders | src/monitors/alerts.rs | support.smtp2go.com | matches |
+| Mailjet: account/relay, in-v3.mailjet.com:465 | src/monitors/alerts.rs | dev.mailjet.com/docs/smtp-relay/configuration | matches; "Sender domains & addresses" is *not in the documentation* |
+| ntfy: +, Use another server, Subscribe | src/init/monitors.rs | the apps' own text (Android `strings.xml`, iOS `SubscriptionAddView.swift`) | a tick on Android, a switch on iPhone: now said |
+| healthchecks.io: Checks, Add Check, Name, Period, Grace Time; Integrations | src/init/monitors.rs | its templates (github.com/healthchecks/healthchecks) | was "add a check"; now Add Check |
+| Uptime Kuma: Settings → Notifications, Edit, Delete | src/init/monitors.rs | its `en.json` and components | Delete is inside Edit: was "Delete on it" |
+| AdGuard Home: Settings → DHCP settings, Disable DHCP server; Filters → DNS rewrites | src/init/adguard.rs, src/house.rs | its `en.json` | was "Disable DHCP" |

@@ -237,7 +237,7 @@ pub fn new_token_for(server: &str, scopes: &[Scope]) -> Steps {
         .step("Under Account Resources: Include · All accounts (or only the account your domain is in). Under Zone Resources: Include · All zones, or Specific zone · your domain.")
         .careful(
             "Click Continue to summary, then Create token, and copy the value Cloudflare shows.",
-            "Cloudflare shows the value only this once. If it is lost, ⋯ → Roll on the token makes a new one (the old value stops working).",
+            "Cloudflare shows the value only this once. If it is lost, ⋯ → Roll → Confirm on the token makes a new one (the old value stops working).",
         );
     let filled = Steps::new("At Cloudflare: the same page with these permissions filled in", check, fails)
         .at("Open this link in a browser and sign in to Cloudflare (it is long: on a phone, copy all of it):", link_for(server, scopes))

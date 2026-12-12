@@ -475,7 +475,11 @@ fn the_owners_own_ntfy_server_is_used_with_its_token() {
         (&saved["ntfyAuthenticationMethod"], &saved["ntfyaccesstoken"]),
         (&json!("accessToken"), &json!("tk_FAKEtoken"))
     );
-    assert!(out.contains("Tick \"Use another server\" and type this server:"), "{out}");
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains("Turn on \"Use another server\" (a tick on Android, a switch on iPhone) and type this server:"),
+        "{out}"
+    );
     assert!(out.lines().any(|line| line.trim() == "https://ntfy.example.com"), "{out}");
     assert!(!out.contains("tk_FAKEtoken"), "{out}");
 }

@@ -986,7 +986,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     let mut change =
         Change::new(Place::Kuma, format!("the notification \"{name}\""), "you chose email, and the test arrived")
             .after(format!("email from {} to {} through {}:{}", mail.from, mail.to, mail.host, mail.port))
-            .undo("in Uptime Kuma, Settings, Notifications: Delete on it; or `sudo moi init monitors` to set it again");
+            .undo("in Uptime Kuma, Settings → Notifications: Edit on it, then Delete; or `sudo moi init monitors` to set it again");
     if had {
         change = change.before("moi's email notification, as it was");
     }
@@ -1010,7 +1010,7 @@ fn phone_steps(server: &str, topic: &str, own_server: bool) -> Steps {
         "whoever knows the topic's name can read these alerts and send to it: do not share it or post a screenshot of it. It is not shown again",
     );
     if own_server {
-        steps = steps.at("Tick \"Use another server\" and type this server:", server);
+        steps = steps.at("Turn on \"Use another server\" (a tick on Android, a switch on iPhone) and type this server:", server);
     }
     steps.step("Tap Subscribe.").instead(
         Steps::new(
@@ -1091,7 +1091,7 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
         "you chose the phone, and the test push arrived",
     )
     .after(format!("a push through {server} to the topic this server has (not shown)"))
-    .undo("in Uptime Kuma, Settings, Notifications: Delete on it; or `sudo moi init monitors` to set it again");
+    .undo("in Uptime Kuma, Settings → Notifications: Edit on it, then Delete; or `sudo moi init monitors` to set it again");
     if had {
         change = change.before("moi's phone notification, as it was");
     }
@@ -1109,7 +1109,7 @@ fn watchdog_steps(server: &str) -> Steps {
     .why("Uptime Kuma runs on this server: when the server or Uptime Kuma is down, it can tell nobody. healthchecks.io is outside it: Uptime Kuma pings it every minute, and when the pings stop, healthchecks.io tells you.")
     .at("Sign up, or sign in, at healthchecks.io:", "https://healthchecks.io")
     .at("It has a free plan; what each plan includes is on its page of prices:", "https://healthchecks.io/pricing/")
-    .step(format!("On the Checks page of your project, add a check, and give it the Name {server}."))
+    .step(format!("On the Checks page of your project, click Add Check, and give it the Name {server}."))
     .step("Set its schedule: Period 1 minute, Grace Time 5 minutes.")
     .step("Open Integrations (at the top) and check that the email or phone you want to be told on is there: that is what tells you.")
     .careful(

@@ -112,7 +112,7 @@ fn place_of(host: &dyn Host, config: &Config) -> Result<Place, Error> {
             "nothing is set up or stored.",
         )
         .now(now)
-        .yes("Cloudflare R2: your account ID, shown on the page R2 Object Storage → Overview under Account Details (32 letters and digits). Another S3-compatible service: its https:// address.");
+        .yes("Cloudflare R2: your account ID, shown on the page Storage & databases → R2 → Overview under Account Details (32 letters and digits). Another S3-compatible service: its https:// address.");
         let mut endpoint = None;
         for _ in 0..secret::TRIES {
             let answer = typed(host, &question)?;
@@ -142,7 +142,7 @@ fn place_of(host: &dyn Host, config: &Config) -> Result<Place, Error> {
             "moi writes a small file into it with its keys and deletes it again, before anything is stored.",
             "moi says what the bucket answered and asks again.",
         )
-        .open("R2 Object Storage → Overview", crate::cloudflare::r2::OVERVIEW)
+        .open("Storage & databases → R2 → Overview", crate::cloudflare::r2::OVERVIEW)
         .step(format!("Click Create bucket. Bucket name: {usual}. Location: Automatic. Click Create bucket."))
         .careful("Leave the bucket private.", "do not switch on Public Development URL or a custom domain: anybody could then read the descriptions of this server.")
     } else {

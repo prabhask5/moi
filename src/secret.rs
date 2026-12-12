@@ -327,7 +327,7 @@ pub fn howto(key: &str) -> Option<String> {
             "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.".to_string()
         }
         "backup.offsite.repository" => {
-            "The restic repository's URL. For Cloudflare R2: s3:https://<account ID>.r2.cloudflarestorage.com/<bucket> (Cloudflare dashboard → R2 Object Storage → the bucket → Settings → S3 API).".to_string()
+            "The restic repository's URL. For Cloudflare R2: s3:https://<account ID>.r2.cloudflarestorage.com/<bucket> (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
         }
         "backup.offsite.password" => {
             "The restic repository's password, chosen when the repository was made (`restic init`). It is on your recovery card (`moi recovery-card`); without it no backup can be read.".to_string()
@@ -342,7 +342,7 @@ pub fn howto(key: &str) -> Option<String> {
             "Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Account Analytics → Read (moi reads R2's usage to stay inside the free tier)".to_string()
         }
         "context.share.endpoint" => {
-            "The bucket's S3 address. For Cloudflare R2: https://<account ID>.r2.cloudflarestorage.com (Cloudflare dashboard → R2 Object Storage → the bucket → Settings → S3 API).".to_string()
+            "The bucket's S3 address. For Cloudflare R2: https://<account ID>.r2.cloudflarestorage.com (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
         }
         "context.share.access_key_id" | "context.share.secret_access_key" => {
             format!("Keys for the bucket CONTEXT.md is shared from. {r2_keys}")

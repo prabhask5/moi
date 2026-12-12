@@ -775,7 +775,7 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
             .yes(format!(
                 "Router: you type {address} as the DNS server in your router's settings (moi shows the steps, then checks that a device asks AdGuard Home). Best where the router can do it: devices still get an address while this server is down. AdGuard Home hands out the addresses: it becomes the DHCP server at home{range}, for a router that cannot set the DNS server; the router's own DHCP server is switched off first."
             ))
-            .undo("Router: type the old DNS server in again, or leave the field empty. AdGuard Home: in its page, Settings → DHCP settings, Disable DHCP, then switch the router's DHCP server on again.");
+            .undo("Router: type the old DNS server in again, or leave the field empty. AdGuard Home: in its page, Settings → DHCP settings, Disable DHCP server, then switch the router's DHCP server on again.");
             let options = [
                 format!("The router hands out {address} (best)"),
                 "AdGuard Home hands out the addresses".to_string(),
@@ -919,7 +919,7 @@ fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Err
         "AdGuard Home hands out {first} to {last} on {interface}, each for a day, with {gateway} as the router, mask {mask}, and itself ({address}) as the DNS server. Devices take it when they next join the network. The firewall lets DHCP (UDP port 67) in."
     ))
     .undo(format!(
-        "in AdGuard Home's page (http://{address}:{}), Settings → DHCP settings, Disable DHCP; then switch the router's DHCP server on again.",
+        "in AdGuard Home's page (http://{address}:{}), Settings → DHCP settings, Disable DHCP server; then switch the router's DHCP server on again.",
         adguard::WEB_PORT
     ));
     match s.confirm(&question, true) {
@@ -942,7 +942,7 @@ fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Err
                 .after(format!(
                     "on: it hands out {first} to {last}, each for a day, with {gateway} as the router and itself ({address}) as the DNS server"
                 ))
-                .undo("in AdGuard Home's page, Settings → DHCP settings, Disable DHCP; then switch the router's DHCP server on again"),
+                .undo("in AdGuard Home's page, Settings → DHCP settings, Disable DHCP server; then switch the router's DHCP server on again"),
             );
             Ok(true)
         }
