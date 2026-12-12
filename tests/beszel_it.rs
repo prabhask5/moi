@@ -293,11 +293,25 @@ fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_whi
     wait_status(&open.hub, DEVBOX_SOCKET, "up", Duration::from_secs(120));
     let seen = record(&server.host, &url, SERVER_SOCKET);
     assert_eq!(seen["info"]["v"], install::VERSION, "{seen}");
-    // a second look changes nothing
+    // the agent keeps the fingerprint it dialed with in its data directory, which on the server is
+    // the unit's state directory; here it is the container's
+    // (its image has no shell and no `cat`: the file is copied out)
+    let copy = format!("{dir}/fingerprint");
+    let out = Command::new("docker")
+        .args(["cp", "moi-it-beszel-agent:/var/lib/beszel-agent/fingerprint", &copy])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let fingerprint = std::fs::read_to_string(&copy).unwrap();
+    assert!(!fingerprint.trim().is_empty(), "the agent keeps its fingerprint");
+    server.host.create_dir_all(Path::new("/var/lib/moi-metrics-agent"), 0o700).unwrap();
+    server.host.write(Path::new(agent::FINGERPRINT), fingerprint.as_bytes(), 0o644).unwrap();
+    // a second look changes nothing: the hub's fingerprint is this agent's, and is kept
     server.host.changes().take();
     let again = beszel::keep(&server.host, &loaded.config, &db);
     assert!(again.done.is_empty(), "{again:?}");
-    assert!(server.host.changes().take().is_empty());
+    let changes = server.host.changes().take();
+    assert!(changes.is_empty(), "{changes:#?}");
     assert_eq!(open.hub.systems().unwrap().len(), 2);
 
     // asleep is not down: the VM's agent answers nothing (its container frozen, as a VM that sleeps

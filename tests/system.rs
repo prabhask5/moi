@@ -472,12 +472,16 @@ fn at_a_terminal_doctor_installs_what_is_missing_only_after_a_yes() {
     assert!(asked[0].ends_with("Install them now? [Y/n] "), "{asked:#?}");
     // and the installation is a change, kept for `moi log`
     assert!(out.contains("    - the packages smartmontools, restic: not installed → installed by dnf;"), "{out}");
-    assert_eq!(host.commands_run(), [install]);
+    // besides what only reads (how moi.service stands, for the parts table), the installation alone
+    let changing = |host: &FixtureHost| -> Vec<String> {
+        host.commands_run().into_iter().filter(|c| !c.starts_with("systemctl show ")).collect()
+    };
+    assert_eq!(changing(&host), [install]);
     // the answer no, and nothing is run
     let host = fedora("system-offer-no");
     host.answer("n");
     moi(&host, &["doctor"]);
-    assert!(host.commands_run().is_empty());
+    assert!(changing(&host).is_empty());
 }
 
 #[test]
