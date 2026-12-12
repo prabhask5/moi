@@ -150,6 +150,20 @@ grep -q 'notes' /opt/services/homepage/config/services.yaml
 # Beszel: the hub knows this server, and the agent answers it
 for _ in $(seq 30); do moi status > /root/status.txt 2>&1 && grep -qi 'beszel' /root/status.txt && break; sleep 5; done
 cat /root/status.txt
+# Beszel: the folder the hub shares made root-only, as on a real server, before `moi init beszel`.
+# Without a terminal it is said with its owner and mode, and left as it is (--yes never answers);
+# the owner's own chmod lets the agent through again
+shared=/opt/services/beszel/beszel_socket
+chmod 0700 "$shared"
+moi init beszel --yes 2>&1 | tee /root/init-beszel-0700.txt
+grep -qF "$shared is drwx------ root root (0700): the agent (user moi-metrics) cannot reach its socket through it" /root/init-beszel-0700.txt
+grep -qF "\`moi init beszel\` at a terminal asks to add o+x to $shared" /root/init-beszel-0700.txt
+test "$(stat -c %a "$shared")" = 700
+chmod 0711 "$shared"
+systemctl restart moi-metrics-agent.service
+for _ in $(seq 24); do moi check metrics > /root/metrics-0711.txt 2>&1 && break; sleep 5; done
+cat /root/metrics-0711.txt
+moi check metrics
 # Cloudflare: what the domain group made, and the owner's record untouched
 cloudflare_state | tee /root/cf-state-old.json
 cloudflare_state | python3 -c 'import json, sys; records = json.load(sys.stdin)["result"]["records"]; assert [r for r in records if r["type"] == "CNAME" and r["name"] == "*.'"$zone"'"], records'
