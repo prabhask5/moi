@@ -711,6 +711,24 @@ fn the_watchdog_is_offered_with_its_reason_tried_and_made_as_a_monitor_of_mois()
 }
 
 #[test]
+fn the_watchdog_offers_the_phones_ntfy_topic_as_its_integration_at_healthchecks_io() {
+    let (server, kuma) = with_kuma("alerts-watchdog-ntfy");
+    healthchecks(&server, "200 OK");
+    // phone; ntfy's own server; subscribed; it arrived; not the default; the ping address; no status page
+    answers(&server, &["2", "", "", "y", "n", PING, "n"]);
+    let (out, _) = run(&server, Answers::default(), false, false);
+    let topic = settings_of(&kuma, "Phone (moi)").unwrap()["ntfytopic"].as_str().unwrap().to_string();
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains(&format!(
+            "Open Integrations (at the top), find ntfy and click Add Integration. Topic: {topic}. Server URL: https://ntfy.sh. Priority for \"down\" events: 5 (max); for \"up\" events: 3. Click Save Integration"
+        )),
+        "{out}"
+    );
+    assert!(!words.contains("check that the email or phone you want to be told on is there"), "{out}");
+}
+
+#[test]
 fn a_ping_address_that_does_not_answer_is_not_kept_and_enter_means_no_watchdog() {
     let (server, kuma) = with_kuma("alerts-watchdog-bad");
     healthchecks(&server, "404 Not Found");

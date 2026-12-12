@@ -1100,8 +1100,24 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     Ok(Branch::Set(name))
 }
 
-/// The steps at healthchecks.io, for a watchdog.
-fn watchdog_steps(server: &str) -> Steps {
+/// The ntfy server and topic of moi's phone notification in Uptime Kuma, where there is one.
+fn phone_topic(s: &Session<'_>) -> Option<(String, String)> {
+    let (_, _, db) = s.state().ok()?;
+    let made = alerts::made(&db).phone?;
+    let there = connect(s).and_then(|mut kuma| kuma.notifications()).ok()?;
+    let mine = there.into_iter().find(|n| n.id == made)?;
+    Some((mine.config["ntfyserverurl"].as_str()?.to_string(), mine.config["ntfytopic"].as_str()?.to_string()))
+}
+
+/// The steps at healthchecks.io, for a watchdog; with the phone's ntfy topic, how healthchecks.io
+/// pushes to it too (its integration "ntfy": Topic, Server URL, the two priorities; its own form).
+fn watchdog_steps(server: &str, ntfy: Option<&(String, String)>) -> Steps {
+    let tell = match ntfy {
+        Some((at, topic)) => format!(
+            "Open Integrations (at the top), find ntfy and click Add Integration. Topic: {topic}. Server URL: {at}. Priority for \"down\" events: 5 (max); for \"up\" events: 3. Click Save Integration: your phone hears from healthchecks.io on the same topic as from Uptime Kuma. Then, on the check's page, make sure ntfy is among the integrations it notifies."
+        ),
+        None => "Open Integrations (at the top) and check that the email or phone you want to be told on is there: that is what tells you.".to_string(),
+    };
     Steps::new(
         "At healthchecks.io: a check that tells you when this server goes quiet",
         "moi pings the address once and sees healthchecks.io accept it; the check there shows its first ping",
@@ -1112,7 +1128,7 @@ fn watchdog_steps(server: &str) -> Steps {
     .at("It has a free plan; what each plan includes is on its page of prices:", "https://healthchecks.io/pricing/")
     .step(format!("On the Checks page of your project, click Add Check, and give it the Name {server}."))
     .step("Set its schedule: Period 1 minute, Grace Time 5 minutes.")
-    .step("Open Integrations (at the top) and check that the email or phone you want to be told on is there: that is what tells you.")
+    .step(tell)
     .careful(
         "Copy the check's ping address: it starts with https://hc-ping.com/ and goes on with a long code.",
         "whoever has the address can ping the check and keep it quiet: moi keeps it in secrets.toml, readable by root only, and never shows it",
@@ -1164,7 +1180,8 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         crate::secret::set(s.host.as_ref(), s.paths, PING_SECRET, &url)?;
         true
     } else if typing(s) {
-        s.say(&watchdog_steps(&server).render(crate::talk::width()));
+        let ntfy = phone_topic(s);
+        s.say(&watchdog_steps(&server, ntfy.as_ref()).render(crate::talk::width()));
         let mut stored = false;
         let mut refused: Option<String> = None;
         for _ in 0..crate::secret::TRIES {

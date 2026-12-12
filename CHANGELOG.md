@@ -56,6 +56,9 @@ the end of the run and in `moi log`.
 
 From the later QA pass:
 
+- **The watchdog tells the phone too**: where alerts go to the phone, the steps at healthchecks.io add
+  moi's ntfy topic there as its ntfy integration (topic, server, priorities), instead of "check that
+  the email or phone is there".
 - **Steps that were one sentence**: `moi ssh connect` has real Windows steps (PowerShell, winget,
   the `Host` block for Notepad, the key for `moi ssh authorize`); a storage service other than R2 for
   `moi context share` gets its steps and says moi knows no page of it; a name answered at home says to

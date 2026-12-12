@@ -1133,6 +1133,7 @@ Strings that are new or changed by the fixes of the later QA pass (all new unles
 | src/routes/public.rs (answered at home) | — | — | plan line `then try {app} on the TV at home, at https://{name}: a TV whose app does not accept that certificate shows an error or a blank page, and `sudo moi route edit {name} --at-home cloudflare` switches it back to going through Cloudflare` |
 | src/cloudflare/token.rs (the filled link) | `… (it is long: on a phone, copy all of it):` | 2 | `… copy all of it, or type dash.cloudflare.com/profile/api-tokens and make the rows by hand as above):` |
 | src/cloudflare/r2.rs `switch_on` | — | 2 | `On a phone it is easier to type dash.cloudflare.com, sign in, and choose Storage & databases → R2 → Overview in its menu.` |
+| src/init/monitors.rs `watchdog_steps` | `Open Integrations (at the top) and check that the email or phone you want to be told on is there: that is what tells you.` | 2 | where the phone has moi's ntfy topic: `Open Integrations (at the top), find ntfy and click Add Integration. Topic: {topic}. Server URL: {server}. Priority for "down" events: 5 (max); for "up" events: 3. Click Save Integration: your phone hears from healthchecks.io on the same topic as from Uptime Kuma. Then, on the check's page, make sure ntfy is among the integrations it notifies.` (healthchecks.io's ntfy form, checked 2026-12-12); else as before |
 
 ### Vendor labels, and where they were checked
 
