@@ -110,7 +110,7 @@ fn web_fields(web: &super::Web) -> Vec<(&'static str, Value)> {
     let mut fields = vec![
         ("retryInterval", json!(web.retry)),
         ("timeout", json!(web.timeout)),
-        ("accepted_statuscodes", json!(["200-299"])),
+        ("accepted_statuscodes", if web.key_401 { json!(["200-299", "401"]) } else { json!(["200-299"]) }),
         ("expiryNotification", json!(true)),
     ];
     if let Some(keyword) = &web.keyword {

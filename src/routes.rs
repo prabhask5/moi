@@ -243,17 +243,43 @@ impl Book {
     }
 }
 
-/// Where a route's container is reached from this server: the container's address, or for a swarm
-/// service (a route by its name) the address of its running task.
-pub fn address_of(docker: &Docker, name: &str) -> Option<String> {
-    crate::heal::on_network(docker, name, None).or_else(|| {
-        let task = docker.containers_inspect().ok()?.into_iter().find(|c| {
-            c["Config"]["Labels"]["com.docker.swarm.service.name"] == name && c["State"]["Running"] == true
-        })?;
-        task["NetworkSettings"]["Networks"]
-            .as_object()?
-            .values()
-            .find_map(|n| n["IPAddress"].as_str().filter(|ip| !ip.is_empty()).map(str::to_string))
+/// Where a route's container is reached from this server: its address on the shared network
+/// (`[network] shared`), else on another network that is not an overlay network, which this server
+/// cannot reach (Docker's overlay networks live between swarm nodes). For a swarm service (a route
+/// by its name) the container is its running task. `Err` says why there is no address to ask.
+pub fn address_of(docker: &Docker, name: &str, shared: Option<&str>) -> Result<String, String> {
+    let container =
+        docker.container(name).ok().filter(|c| !c.is_null()).or_else(|| {
+            docker.containers_inspect().ok()?.into_iter().find(|c| {
+                c["Config"]["Labels"]["com.docker.swarm.service.name"] == name && c["State"]["Running"] == true
+            })
+        });
+    let Some(container) = container else { return Err(format!("{name} has no address: is it running?")) };
+    let overlay: Vec<String> = docker
+        .networks()
+        .unwrap_or_default()
+        .iter()
+        .filter(|n| n["Driver"] == "overlay")
+        .filter_map(|n| n["Name"].as_str().map(str::to_string))
+        .collect();
+    let mut networks: Vec<(String, String)> = container["NetworkSettings"]["Networks"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(network, n)| {
+            n["IPAddress"].as_str().filter(|ip| !ip.is_empty()).map(|ip| (network.clone(), ip.to_string()))
+        })
+        .collect();
+    if networks.is_empty() {
+        return Err(format!("{name} has no address: is it running?"));
+    }
+    // the shared network first, then the others in a stable order
+    networks.sort_by_key(|(network, _)| (Some(network.as_str()) != shared, network.clone()));
+    networks.iter().find(|(network, _)| !overlay.contains(network)).map(|(_, ip)| ip.clone()).ok_or_else(|| {
+        format!(
+            "{name} is only on overlay networks ({}), which this server cannot reach",
+            networks.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ")
+        )
     })
 }
 
@@ -261,20 +287,19 @@ pub fn address_of(docker: &Docker, name: &str) -> Option<String> {
 /// container's port (or the server's), with the name as the `Host`. Moi's route rewrites nothing, so
 /// what another proxy's router once did to a path (`/status` → `/api/health`) does not count. Success
 /// is a 2xx, holding `keyword` where there is one. `Err` says what the app answered.
+#[allow(clippy::too_many_arguments)]
 pub fn health_answers(
     host: &std::sync::Arc<dyn Host>,
     docker: &Docker,
+    shared: Option<&str>,
     to: &To,
     name: &str,
+    app: &str,
     health: &str,
     keyword: Option<&str>,
 ) -> Result<String, String> {
     let (at, port, what) = match to {
-        To::Container { name: container, port } => {
-            let at =
-                address_of(docker, container).ok_or_else(|| format!("{container} has no address: is it running?"))?;
-            (at, *port, container.clone())
-        }
+        To::Container { name: container, port } => (address_of(docker, container, shared)?, *port, container.clone()),
         To::Host { port } => ("127.0.0.1".to_string(), *port, "this server".to_string()),
         To::Redirect(_) => return Ok("a redirect: nothing behind it".to_string()),
     };
@@ -285,6 +310,12 @@ pub fn health_answers(
     let text = answer.text();
     let start: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
     let said = if start.is_empty() { String::new() } else { format!(": \"{start}\"") };
+    // a gateway that asks for its key there answers; the key itself never goes into a monitor
+    if answer.status == 401
+        && let Some(why) = crate::apps::asks_key(app, health)
+    {
+        return Ok(format!("{what} answers HTTP 401 at {health}: {why}"));
+    }
     if !answer.is_success() {
         return Err(format!("{what} answers HTTP {} at {health}{said}", answer.status));
     }

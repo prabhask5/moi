@@ -447,6 +447,14 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
     };
     let strings = |paths: &[&str]| paths.iter().map(ToString::to_string).collect::<Vec<String>>();
+    // the table's path for what the route leads to: the gateway's own where it is a gateway
+    let own_health = match (editing, table) {
+        (Some(entry), Some(app)) => match (&app.front, &entry.to) {
+            (Some(front), To::Container { port, .. }) if *port == front.port => front.health.to_string(),
+            _ => app.health.to_string(),
+        },
+        _ => table_health.clone(),
+    };
     let default_health = editing.map_or(table_health, |e| e.health.clone());
     let health = asked.health.clone().unwrap_or_else(|| {
         let question = Question::text(
@@ -637,9 +645,18 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     // the monitor asks the health path through moi's route, which passes the path on as it is: a
     // path that only another proxy's rewrite made work would leave a monitor that can only be down
     if !entry.health.is_empty()
-        && let Err(why) = super::health_answers(host, docker, &entry.to, &name, &entry.health, entry.keyword.as_deref())
+        && let Err(why) = super::health_answers(
+            host,
+            docker,
+            config.network.shared.as_deref(),
+            &entry.to,
+            &name,
+            &entry.app,
+            &entry.health,
+            entry.keyword.as_deref(),
+        )
     {
-        let table = table.map(|app| app.health).filter(|path| *path != entry.health && *path != "/");
+        let table = Some(own_health.as_str()).filter(|path| !path.is_empty() && *path != entry.health && *path != "/");
         let instead = match table {
             Some(path) => format!(" {}'s own health path is {path}: `--health {path}`", entry.app),
             None => " Give the path the app itself answers on with `--health`, or `--health none`".to_string(),

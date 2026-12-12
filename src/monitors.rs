@@ -232,6 +232,9 @@ pub struct Web {
     pub timeout: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keyword: Option<String>,
+    /// The path wants the app's key, which no monitor holds: 401 counts as up (`apps::asks_key`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub key_401: bool,
 }
 
 impl Desired {
@@ -408,7 +411,12 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
         let title = public_title(&entry.name, out);
         out.push(Desired {
             url: Some(format!("https://{}{path}", entry.name)),
-            web: Some(Web { retry: 20, timeout: 48, keyword: entry.keyword.clone() }),
+            web: Some(Web {
+                retry: 20,
+                timeout: 48,
+                keyword: entry.keyword.clone(),
+                key_401: crate::apps::asks_key(&entry.app, path).is_some(),
+            }),
             ..Desired::new(entry.monitor(), title, kind, 60, 2)
         });
     }

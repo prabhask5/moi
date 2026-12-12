@@ -60,6 +60,8 @@ pub struct Front {
     pub port: u16,
     /// Answered with success through the gateway without a key.
     pub health: &'static str,
+    /// Paths behind the gateway that want the project's key: a 401 there means the gateway answers.
+    pub keyed: &'static [&'static str],
 }
 
 /// A key of a YAML file of the app's, in a directory the container mounts, that holds the port of its
@@ -403,7 +405,14 @@ pub static APPS: &[App] = &[
         // the page publishes no port; the gateway (Kong, in newer releases Envoy) is what a proxy is
         // pointed at, and answers `/` with the dashboard's sign-in. The
         // storage service's status is the one address behind it that wants no key
-        front: Some(Front { images: &["kong", "envoyproxy/envoy"], port: 8000, health: "/storage/v1/status" }),
+        // (Kong's `kong.yml` and Envoy's `lds.template.yaml` in Supabase's docker/ both leave
+        // `/storage/v1/` without the key, read 2026-12-11)
+        front: Some(Front {
+            images: &["kong", "envoyproxy/envoy"],
+            port: 8000,
+            health: "/storage/v1/status",
+            keyed: &["/auth/v1/", "/rest/v1/", "/graphql/v1/", "/realtime/v1/", "/analytics/v1/", "/pg/"],
+        }),
         ..APP
     },
     App {
@@ -562,6 +571,17 @@ pub fn fronted<'a>(image: &str, others: impl IntoIterator<Item = &'a str>) -> Op
         .into_iter()
         .filter_map(lookup)
         .find_map(|app| app.front.filter(|f| f.images.contains(&image)).map(|f| (app, f)))
+}
+
+/// Why a 401 at `path` of the app called `app` means its gateway answers: the path wants the
+/// project's key, which moi never puts into a monitor (Uptime Kuma is no place for secrets).
+pub fn asks_key(app: &str, path: &str) -> Option<String> {
+    let front = APPS.iter().find(|a| a.name == app)?.front.as_ref()?;
+    front
+        .keyed
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+        .then(|| format!("{app}'s gateway asks for its key: 401 means it answers"))
 }
 
 pub fn lookup(image: &str) -> Option<&'static App> {

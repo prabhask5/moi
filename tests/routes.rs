@@ -1027,7 +1027,7 @@ fn a_name_that_is_taken_is_refused_or_asked_about() {
     let s = Server::open("routes-public-taken");
     s.public();
     // a name a Dokploy application serves is Dokploy's
-    let (code, out) = s.moi(&["route", "add", "supabase-envoy", "--name", "database", "--email", EMAIL, "--yes"]);
+    let (code, out) = s.moi(&["route", "add", "supabase-envoy", "--name", "supa", "--email", EMAIL, "--yes"]);
     assert_eq!(code, 2, "{out}");
     assert_eq!(
         out,
@@ -1960,4 +1960,131 @@ fn the_daemon_puts_back_a_record_somebody_else_changed_and_twice_in_an_hour_is_a
     let fights = cestmoi::cloudflare::rivals::fights(&db, routes::unix(s.host.as_ref()));
     assert_eq!(fights.len(), 1, "{fights:?}");
     assert!(fights[0].starts_with(&format!("something else changes {NAME}")), "{fights:?}");
+}
+
+// ------------------------------------------------------------------------------------------------ the container's address
+
+/// Uptime Kuma's container on the overlay network `dokploy-network` first and the shared network
+/// `homelab` second, as Docker lists them on a real server that runs Dokploy.
+fn kuma_on_two_networks(s: &Server) {
+    let id = s.id_of("uptime-kuma");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    let mut networks = serde_json::Map::new();
+    networks.insert("dokploy-network".to_string(), json!({ "IPAddress": "10.0.1.37" }));
+    networks.insert("homelab".to_string(), json!({ "IPAddress": "172.19.0.10" }));
+    inspect["NetworkSettings"]["Networks"] = Value::Object(networks);
+    for at in [id.as_str(), "uptime-kuma"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+}
+
+#[test]
+fn the_container_is_asked_on_the_network_the_proxy_uses_never_on_an_overlay_network() {
+    let s = Server::open("routes-address-overlay");
+    kuma_on_two_networks(&s);
+    let docker = cestmoi::docker::Docker::new(Arc::clone(&s.host));
+    assert_eq!(cestmoi::routes::address_of(&docker, "uptime-kuma", Some("homelab")).unwrap(), "172.19.0.10");
+    // without a shared network chosen, any network but an overlay one
+    assert_eq!(cestmoi::routes::address_of(&docker, "uptime-kuma", None).unwrap(), "172.19.0.10");
+    // only on an overlay network: there is nothing this server can ask, and it says why
+    let id = s.id_of("uptime-kuma");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    inspect["NetworkSettings"]["Networks"] = json!({ "dokploy-network": { "IPAddress": "10.0.1.37" } });
+    s.fixture.set_docker("/containers/uptime-kuma/json", &inspect.to_string());
+    assert_eq!(
+        cestmoi::routes::address_of(&docker, "uptime-kuma", None).unwrap_err(),
+        "uptime-kuma is only on overlay networks (dokploy-network), which this server cannot reach"
+    );
+}
+
+#[test]
+fn supabases_gateway_asking_for_its_key_is_an_answer_and_the_key_never_goes_into_a_monitor() {
+    assert_eq!(
+        cestmoi::apps::asks_key("Supabase", "/auth/v1/health").as_deref(),
+        Some("Supabase's gateway asks for its key: 401 means it answers")
+    );
+    // the storage service's status wants no key: a 401 there is no answer
+    assert_eq!(cestmoi::apps::asks_key("Supabase", "/storage/v1/status"), None);
+    assert_eq!(cestmoi::apps::asks_key("Outline", "/auth/v1/health"), None);
+    // the table's path through the gateway is the one that wants no key
+    let supabase = cestmoi::apps::APPS.iter().find(|a| a.name == "Supabase").unwrap();
+    let front = supabase.front.as_ref().unwrap();
+    assert_eq!(front.health, "/storage/v1/status");
+    assert!(cestmoi::apps::asks_key("Supabase", front.health).is_none());
+}
+
+/// The edge where `path` answers `status` and everything else 200: Cloudflare in front, no sign-in.
+fn edge_answering(path: &'static str, status: u16) -> HttpHandler {
+    Arc::new(move |_, raw| {
+        let (_, asked) = asked_for(raw);
+        let status = if asked == path { status } else { 200 };
+        format!("HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .into_bytes()
+    })
+}
+
+#[test]
+fn route_test_says_when_only_this_servers_own_check_cannot_reach_a_container_the_proxy_reaches() {
+    let s = Server::open("routes-test-overlay");
+    s.public();
+    s.keep();
+    for answer in ["y", "y"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&[
+        "route", "add", "outline", "--name", "notes", "--who", "me", "--email", EMAIL, "--port", "3000", "--health",
+        "/_health", "--public", "none", "--block", "none", "--only", "none",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    s.fixture.set_http_at("notes.example.com:443", played_edge(true, "/_health"));
+    // outline is on an overlay network only now: this server cannot ask it, visitors still reach it
+    let id = s.id_of("outline");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    inspect["NetworkSettings"]["Networks"] = json!({ "dokploy-network": { "IPAddress": "10.0.1.41" } });
+    for at in [id.as_str(), "outline"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+    let (code, out) = s.moi(&["route", "test", "notes.example.com"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("outline is only on overlay networks (dokploy-network), which this server cannot reach: the proxy reaches it; only this server's own check couldn't"),
+        "{out}"
+    );
+}
+
+#[test]
+fn route_test_takes_a_401_from_supabases_gateway_as_its_answer() {
+    let s = Server::open("routes-test-supabase");
+    s.public();
+    s.keep();
+    let (code, out) = s.moi(&[
+        "route",
+        "add",
+        "supabase-envoy",
+        "--name",
+        "supa",
+        "--who",
+        "anyone",
+        "--email",
+        EMAIL,
+        "--port",
+        "8000",
+        "--health",
+        "/auth/v1/health",
+        "--public",
+        "none",
+        "--block",
+        "/pg/",
+        "--only",
+        "none",
+        "--yes",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    s.fixture.set_http_at("supa.example.com:443", edge_answering("/auth/v1/health", 401));
+    let (code, out) = s.moi(&["route", "test", "supa.example.com"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("https://supa.example.com/auth/v1/health answers HTTP 401: Supabase's gateway asks for its key: 401 means it answers"),
+        "{out}"
+    );
 }

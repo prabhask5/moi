@@ -59,6 +59,9 @@ dns shelfmark.example.com 203.0.113.16 took=0.004
 tcp 203.0.113.16:443 ok connect=0.012 tls=0.050 first=0.300 rest=0.046
 http shelfmark.example.com/api/health 200
 dns compass.example.com 203.0.113.17 took=0.004
+# Supabase's gateway under a name of its own, which asks for its key on /auth/v1/health
+dns supa.example.com 203.0.113.18 took=0.004
+http supa.example.com/auth/v1/health 401
 tcp 203.0.113.17:443 ok connect=0.012 tls=0.050 first=0.300 rest=0.046
 http compass.example.com/healthz 200
 
