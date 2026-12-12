@@ -1967,7 +1967,7 @@ fn a_vm_that_is_not_devboxs_stops_up_and_is_set_aside_only_by_an_answer() {
         let (code, out) = s
             .moi(&[&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"], flags].concat());
         assert_eq!(code, 2, "{out}");
-        assert!(out.contains("an instance named devbox is on this host, and devbox did not make it. On a terminal, `devbox up` asks whether to set it aside (stopped and renamed devbox-old, never deleted)") && out.ends_with("Nothing was changed."), "{out}");
+        assert!(out.contains("an instance named devbox is on this host, and devbox did not make it. On a terminal, `moi devbox up` asks whether to set it aside (stopped and renamed devbox-old, never deleted)") && out.ends_with("Nothing was changed."), "{out}");
     }
     assert!(s.fixture.asked().is_empty());
     assert!(!s.host.exists(Path::new("/etc/devbox/devbox.toml")));
