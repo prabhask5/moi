@@ -602,6 +602,17 @@ impl App {
         value.rsplit(':').next()?.trim().parse::<u16>().ok().filter(|port| *port != 0)
     }
 
+    /// The port the app's own configuration file gives, read through the container's mount of its
+    /// directory (`port_file`: AdGuard Home's `http.address`).
+    pub fn port_written(&self, host: &dyn crate::host::Host, container: &serde_json::Value) -> Option<u16> {
+        let file = self.port_file?;
+        let dir = container["Mounts"]
+            .as_array()?
+            .iter()
+            .find_map(|m| (m["Destination"].as_str() == Some(file.dir)).then(|| m["Source"].as_str())?)?;
+        self.port_from(&host.read_to_string(&std::path::Path::new(dir).join(file.file)).ok()?)
+    }
+
     /// The `Host` to ask the app under in a container with this environment, where the address it is
     /// asked at would be refused: the first name its variable lists, `localhost:<port>` when it lists
     /// none. `None` when it answers to every name.

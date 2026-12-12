@@ -106,6 +106,8 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 - review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)
 
 ## Programs listening on the host outside Docker
+- ✓ tcp *:53 — AdGuardHome: provided by container adguard (host network)
+- ✓ tcp *:8085 — AdGuardHome: provided by container adguard (host network)
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)
 
 ## Monitoring integrity

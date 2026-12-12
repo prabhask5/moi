@@ -2092,3 +2092,91 @@ fn a_health_path_behind_the_apps_key_is_refused_and_the_tables_path_is_offered()
     assert!(s.fixture.asked().iter().any(|q| q.contains("Use /storage/v1/status instead?")), "{:?}", s.fixture.asked());
     assert_eq!(s.book().entry("supa.example.com").unwrap().health, "/storage/v1/status");
 }
+
+// ---------------------------------------------------------------- an app on the host's network
+
+/// AdGuard Home's answer on its page's port: its sign-in page at `/`, and `health` at its health path.
+fn adguard_page(health: u16) -> HttpHandler {
+    Arc::new(move |_, raw| {
+        let (_, path) = asked_for(raw);
+        let (status, body) = if path == "/" { (200, "<!doctype html><title>Login</title>") } else { (health, "") };
+        format!(
+            "HTTP/1.1 {status} X\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    })
+}
+
+impl Server {
+    fn to_of(&self, name: &str) -> Option<cestmoi::proxy::To> {
+        self.book().entry(name).map(|e| e.to.clone())
+    }
+
+    /// The machine without `ss`'s answer: nobody is seen listening.
+    fn no_sockets(&self) {
+        self.fixture.add_command("ss -tulpnH", 0, "");
+    }
+}
+
+#[test]
+fn an_app_on_the_hosts_network_is_routed_to_the_port_its_processes_listen_on() {
+    // AdGuard Home on the host's network listens on 53 and 8085 and on nothing at 80, the table's port
+    let s = Server::open("routes-host-network-listening");
+    let kept = s.keep();
+    assert!(kept.added.iter().any(|n| n == "adguard.home"), "{kept:?}");
+    assert_eq!(s.to_of("adguard.home"), Some(cestmoi::proxy::To::Host { port: 8085 }));
+    assert_eq!(s.book().entry("adguard.home").unwrap().problem, None);
+}
+
+#[test]
+fn an_app_on_the_hosts_network_is_routed_to_the_port_its_own_settings_give() {
+    // nobody seen listening: AdGuard Home's own http.address says where its page is
+    let s = Server::open("routes-host-network-settings");
+    s.no_sockets();
+    s.write("/opt/services/adguard/conf/AdGuardHome.yaml", "http:\n  address: 0.0.0.0:8085\n", 0o600);
+    s.keep();
+    assert_eq!(s.to_of("adguard.home"), Some(cestmoi::proxy::To::Host { port: 8085 }));
+}
+
+#[test]
+fn the_tables_port_of_an_app_on_the_hosts_network_is_tried_before_it_is_used() {
+    // neither its settings nor its sockets say: 80 is the proxy's own port on this server, and no
+    // port of the table answers with AdGuard Home's page, so it gets no name, and the list says why
+    let s = Server::open("routes-host-network-guessed");
+    s.no_sockets();
+    let kept = s.keep();
+    assert_eq!(s.to_of("adguard.home"), None, "{kept:?}");
+    let (_, list) = s.moi(&["route", "list"]);
+    assert!(
+        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: sudo moi route edit adguard.home --port <port>"),
+        "{list}"
+    );
+}
+
+#[test]
+fn a_name_on_the_lan_that_does_not_answer_is_a_problem_on_the_screen_with_why() {
+    // AdGuard Home's page is there, but its health path fails: the daemon's look after making the
+    // name asks it as `moi route test` does, and says so
+    let s = Server::open("routes-lan-unanswered");
+    s.fixture.set_http_at("127.0.0.1:8085", adguard_page(503));
+    let kept = s.keep();
+    let why = "it does not answer (container: this server answers HTTP 503 at /login.html on port 8085)";
+    assert!(kept.problems.contains(&format!("adguard.home: {why}")), "{kept:?}");
+    assert_eq!(s.book().entry("adguard.home").unwrap().problem.as_deref(), Some(why));
+    let loaded = s.loaded();
+    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+    let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
+    assert!(
+        facts
+            .problems
+            .iter()
+            .any(|p| p.what == format!("adguard.home: {why}") && p.command == "moi route test adguard.home"),
+        "{:?}",
+        facts.problems
+    );
+    // once it answers, the next look says nothing more
+    s.fixture.set_http_at("127.0.0.1:8085", adguard_page(200));
+    s.keep();
+    assert_eq!(s.book().entry("adguard.home").unwrap().problem, None);
+}

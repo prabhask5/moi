@@ -1,5 +1,5 @@
 NAME            CONTAINER       PORT  WHO  HEALTH              OPEN TO ALL  BLOCKED  ONLY
-adguard.home    adguard         80    lan  /login.html         -            -        -
+adguard.home    adguard         8085  lan  /login.html         -            -        -
 bazarr.home     bazarr          6767  lan  /api/system/ping    -            -        -
 bookorbit.home  bookorbit       3000  lan  /api/v1/health      -            -        -
 dozzle.home     dozzle          8080  lan  /healthcheck        -            -        -

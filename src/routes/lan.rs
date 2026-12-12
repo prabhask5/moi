@@ -100,6 +100,49 @@ fn address(container: &Value) -> Option<String> {
         .find_map(|n| n["IPAddress"].as_str().filter(|ip| !ip.is_empty()).map(str::to_string))
 }
 
+/// Why a name on the LAN does not answer, asked as `moi route test` asks it; `None` when it does.
+fn proven(cx: &Cx<'_>, docker: &Docker, opened: &Opened, entry: &Entry) -> Option<String> {
+    let way = super::test::follow(cx, docker, Ok(opened), entry);
+    let stage = way.stages.into_iter().find(|s| s.ok == Some(false))?;
+    Some(format!("it does not answer ({}: {})", stage.name, stage.said))
+}
+
+/// Where an app on the host's network may have its page, best first, and whether that was read
+/// rather than guessed.
+struct Ports {
+    ports: Vec<u16>,
+    read: bool,
+}
+
+/// The ports of a container on the host's network (ARCHITECTURE.md § Routes, Names on the LAN):
+/// those its own processes listen on (`crate::sockets`), the one the app's settings give first
+/// (AdGuard Home's `http.address`), then the table's where its processes hold it. Where `ss` shows
+/// none of its processes, the settings' port counts as read, and the table's is only a guess, tried
+/// before it is used: on the host's network the table's port is often another program's.
+fn host_ports(host: &dyn Host, sockets: &[crate::sockets::Socket], c: &Value, app: Option<&App>) -> Ports {
+    let held = crate::sockets::of_container(host, sockets, text(c, &["Id"]));
+    let written = app.and_then(|app| app.port_written(host, c));
+    let table = app.map(|app| app.port_in(&c["Config"]["Env"]));
+    if held.is_empty() {
+        let read = written.is_some();
+        let mut ports: Vec<u16> = written.into_iter().chain(table).collect();
+        ports.extend(app.into_iter().flat_map(|app| app.ports.iter().copied()));
+        ports.extend(exposed(c));
+        let mut seen = Vec::new();
+        ports.retain(|p| {
+            !seen.contains(p) && {
+                seen.push(*p);
+                true
+            }
+        });
+        return Ports { ports, read };
+    }
+    let first = [written, table].into_iter().flatten().find(|p| held.contains(p));
+    let mut ports: Vec<u16> = first.into_iter().collect();
+    ports.extend(held.iter().copied().filter(|p| Some(*p) != first));
+    Ports { ports, read: first.is_some() }
+}
+
 /// Whether a port answers a browser under the name it would get: a page, a redirect to one, or a
 /// sign-in prompt.
 fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -> bool {
@@ -213,10 +256,27 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         let front = apps::fronted(&image(c), others.iter().map(String::as_str));
         (front, apps::lookup(&image(c)))
     };
+    // an app on the host's network: where its processes listen, and where its own settings say
+    let sockets = if containers.iter().any(|c| running(c) && on_host_network(c)) {
+        crate::sockets::listening(host.as_ref())
+    } else {
+        Vec::new()
+    };
+    let on_host: BTreeMap<String, Ports> = containers
+        .iter()
+        .filter(|c| running(c) && on_host_network(c))
+        .map(|c| {
+            let app = found(c).1;
+            (name_of(c), host_ports(host.as_ref(), &sockets, c, app))
+        })
+        .collect();
     // the ports each container says are its own: by the owner's word, the table, or its image
     let claims = |c: &Value| -> Vec<u16> {
         if let Some(port) = book.ports.get(&name_of(c)) {
             return vec![*port];
+        }
+        if let Some(ports) = on_host.get(&name_of(c)) {
+            return ports.ports.clone();
         }
         match found(c) {
             (Some((_, front)), _) => vec![front.port],
@@ -373,10 +433,14 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             ));
             continue;
         }
-        // the port of its page: said, known, or found by asking
+        // the port of its page: said, known, or found by asking; on the host's network a port that
+        // was neither read from the app's settings nor seen held by its processes is tried first
+        let guessed = !book.ports.contains_key(&container) && on_host.get(&container).is_some_and(|p| !p.read);
         let known = book.ports.contains_key(&container) || one.app.is_some();
-        let port = if known {
+        let port = if known && !guessed {
             free.first().copied()
+        } else if guessed {
+            free.iter().copied().find(|port| page(host, "127.0.0.1", *port, &name))
         } else {
             let key = format!("{}@{}", text(c, &["Id"]), text(c, &["State", "StartedAt"]));
             let found = match book.pages.get(&key) {
@@ -387,7 +451,15 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             found
         };
         let Some(port) = port else {
-            seen.push(no(one, true, "no web page was found on its ports".to_string()));
+            let why = match (guessed, one.app) {
+                (true, Some(app)) => format!(
+                    "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: sudo moi route edit {name} --port <port>",
+                    app.name,
+                    free.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+                ),
+                _ => "no web page was found on its ports".to_string(),
+            };
+            seen.push(no(one, !guessed, why));
             continue;
         };
         // how the proxy reaches it
@@ -635,7 +707,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             home: None,
         };
         wanted.push(name.clone());
-        let new = book.entry(name).is_none();
+        let booked = book.entry(name).cloned();
+        let new = booked.is_none();
         let mut written = false;
         let problem = match opened.proxy.put(&entry.route()) {
             Ok(applied) => {
@@ -661,8 +734,14 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     }
                     crate::talk::changed(host.as_ref(), change);
                 }
-                (!applied.in_force)
-                    .then(|| applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into()))
+                if applied.in_force {
+                    // asked the way `moi route test` asks it, once after it is made or changed, and
+                    // again while it did not answer: a name that leads nowhere is a problem, with why
+                    let unproven = booked.as_ref().is_none_or(|b| b.to != entry.to || b.problem.is_some());
+                    unproven.then(|| proven(cx, docker, &opened, &entry)).flatten()
+                } else {
+                    Some(applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into()))
+                }
             }
             Err(e) => Some(e.to_string()),
         };

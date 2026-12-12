@@ -95,6 +95,12 @@ From the later QA pass:
 - **`moi route test` asks the container where the proxy reaches it**: on the shared network, never on
   an overlay network this server cannot reach. When only this server's own check fails and the name
   answers from outside, it says "the proxy reaches it; only this server's own check couldn't".
+- **An app on the host's network is routed to the port it listens on**: its `.home` name and a
+  route to it go to a port its own processes listen on (`ss`, matched to the container), the one its
+  settings give first (AdGuard Home's `http.address`); the table's port is only a fallback, tried
+  before it is used. AdGuard Home on the host's network with its page on 8085 was sent to port 80.
+- **A name at home is asked once it is made**: the daemon asks it as `moi route test` does, and a
+  name that does not answer is a problem on the screen with why, not a quiet 404.
 - **A health path behind the app's key is refused before it is saved**: a path that answers 401 or
   403 through moi's route (`--health /auth/v1/health` for Supabase) can only leave a monitor that is
   down, since moi never puts an app's key into a monitor. `route add` and `route edit` say why and

@@ -246,12 +246,7 @@ pub fn discover(host: &Arc<dyn Host>) -> Found {
                     (Some(app), Some(target)) => {
                         // the port: the app's variable, its own configuration file, the table
                         let moved = Some(app.port_in(env)).filter(|port| *port != app.port);
-                        let written = app.port_file.and_then(|file| {
-                            let dir = container["Mounts"].as_array()?.iter().find_map(|m| {
-                                (m["Destination"].as_str() == Some(file.dir)).then(|| m["Source"].as_str())?
-                            })?;
-                            app.port_from(&h.read_to_string(&Path::new(dir).join(file.file)).ok()?)
-                        });
+                        let written = app.port_written(h, &container);
                         let port = moved.or(written).unwrap_or(app.port);
                         let known = Known {
                             app: app.name,

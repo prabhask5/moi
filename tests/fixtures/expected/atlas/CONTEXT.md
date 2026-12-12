@@ -149,8 +149,10 @@ Link 2 (enp1s0): 192.168.7.1
 | Proto | Address | Port | Process |
 |---|---|---|---|
 | tcp | 0.0.0.0 | 22 | sshd, systemd |
+| tcp | * | 53 | AdGuardHome |
 | udp | 0.0.0.0 | 53 | AdGuardHome |
 | tcp | 0.0.0.0 | 80 | docker-proxy |
+| tcp | * | 8085 | AdGuardHome |
 
 ## Domains / reverse-proxy routes
 | Host | Target | Defined in |
@@ -751,6 +753,8 @@ _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 - review `/opt/scripts/service-check.sh`: SONARR_KEY — captured and restored as it is; move it to `secrets.toml` (moi's checks read `secret:` references)
 
 ### Programs listening on the host outside Docker
+- ✓ tcp *:53 — AdGuardHome: provided by container adguard (host network)
+- ✓ tcp *:8085 — AdGuardHome: provided by container adguard (host network)
 - ✓ udp 0.0.0.0:53 — AdGuardHome: provided by container adguard (host network)
 
 ### Monitoring integrity
