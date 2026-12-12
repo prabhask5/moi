@@ -761,7 +761,10 @@ pub(super) fn systemd(run: &mut Run<'_>) {
             run.warn(&format!("could not enable {unit}"));
         }
     }
-    let start: Vec<&String> = custom.iter().filter(|u| enabled.contains(u)).collect();
+    // Beszel's agent is started by the metrics phase, once its token for the hub is back: it is never
+    // in a snapshot, and without it the unit cannot start
+    let start: Vec<&String> =
+        custom.iter().filter(|u| enabled.contains(u) && u.as_str() != crate::beszel::agent::SERVICE).collect();
     if !start.is_empty() {
         run.say(&format!("  custom units: {}", custom.join(" ")));
         let question = Question::yes_no(

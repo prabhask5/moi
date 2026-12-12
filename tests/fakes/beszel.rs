@@ -226,7 +226,18 @@ impl FakeHub {
                     .fingerprints
                     .iter()
                     .filter(|f| query.contains(&format!("system = \"{}\"", f["system"].as_str().unwrap_or_default())))
-                    .map(|f| json!({"token": f["token"]}))
+                    // `fields=`, as PocketBase answers it: only those named
+                    .map(|f| {
+                        let fields = query
+                            .split('&')
+                            .find_map(|p| p.strip_prefix("fields="))
+                            .unwrap_or("id,system,token,fingerprint");
+                        fields
+                            .split(',')
+                            .map(|name| (name.to_string(), f[name].clone()))
+                            .collect::<serde_json::Map<_, _>>()
+                            .into()
+                    })
                     .collect();
                 respond(
                     200,
@@ -245,6 +256,21 @@ impl FakeHub {
                 state.next += 1;
                 state.fingerprints.push(record.clone());
                 respond(200, &record)
+            }
+            ("PATCH", path) if path.starts_with("/api/collections/fingerprints/records/") => {
+                let id = path.rsplit('/').next().unwrap_or_default();
+                let Some(at) = state.fingerprints.iter().position(|f| f["id"] == id) else {
+                    return respond(
+                        404,
+                        &json!({"message": "The requested resource wasn't found.", "status": 404, "data": {}}),
+                    );
+                };
+                for key in ["fingerprint", "token"] {
+                    if let Some(value) = body[key].as_str() {
+                        state.fingerprints[at][key] = json!(value);
+                    }
+                }
+                respond(200, &state.fingerprints[at])
             }
             (method @ ("PATCH" | "DELETE"), path) if path.starts_with("/api/collections/systems/records/") => {
                 let id = path.rsplit('/').next().unwrap_or_default();

@@ -32,6 +32,15 @@ const USER_MARK: &str = "moi's metrics agent";
 pub const SOCKET: &str = "moi-server.sock";
 /// The token the agent dials the hub with, root's alone; the unit hands it to the agent.
 pub const TOKEN: &str = "/etc/moi/beszel-agent-token";
+
+/// Where the agent keeps the fingerprint it dials the hub with: made once from the machine's id, in
+/// its own state directory (Beszel's `agent/fingerprint.go`).
+pub const FINGERPRINT: &str = "/var/lib/moi-metrics-agent/fingerprint";
+
+/// The fingerprint the agent on this machine dials with, once it made one.
+pub fn fingerprint(host: &dyn Host) -> Option<String> {
+    host.read_to_string(Path::new(FINGERPRINT)).ok().map(|text| text.trim().to_string()).filter(|f| !f.is_empty())
+}
 /// At most this many other file systems are named to the agent.
 const MOST_DRIVES: usize = 16;
 

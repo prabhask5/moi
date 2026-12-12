@@ -304,7 +304,27 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
     let token = own.as_deref().and_then(|id| {
         let new = h.random_bytes(16).ok()?.iter().map(|b| format!("{b:02x}")).collect::<String>();
         match open.hub.token(id, &new) {
-            Ok(token) => Some(token),
+            Ok(token) => {
+                // the hub takes the token only from the machine it first came from: after this server
+                // was rebuilt elsewhere, its agent is another machine and is refused until it is forgotten
+                if !token.fingerprint.is_empty() && agent::fingerprint(h).as_deref() != Some(token.fingerprint.as_str()) {
+                    match open.hub.forget_fingerprint(&token.id) {
+                        Ok(()) => changed(
+                            h,
+                            Change::new(
+                                Place::Beszel,
+                                format!("the fingerprint of system {}", config.server.name),
+                                "the agent on this machine is not the one the hub took the token from: this server was rebuilt, or its agent made a new one",
+                            )
+                            .before("another machine's")
+                            .after("none: the next agent that dials with the token is taken, and its fingerprint kept")
+                            .undo("none needed: the hub keeps the agent's fingerprint at its first call"),
+                        ),
+                        Err(why) => kept.standing.hub = Some(format!("it refuses this server's agent as another machine, and would not forget the old one: {why}")),
+                    }
+                }
+                Some(token.token)
+            }
             Err(why) => {
                 kept.standing.hub = Some(format!("it gives no token for this server's agent to dial it with: {why}"));
                 None

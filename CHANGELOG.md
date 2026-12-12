@@ -93,7 +93,8 @@ From the later QA pass:
   unit as a credential, never in it). Seen on Fedora with SELinux enforcing: the hub in its container
   may not connect to the agent's socket, so the server's system stayed down. The agent still answers
   on its socket too. `moi doctor` no longer offers `restorecon` for such a refusal, which no label
-  changes, and says what helps instead.
+  changes, and says what helps instead. On a server rebuilt elsewhere, the hub's fingerprint of the old
+  machine is forgotten, as its "Reset fingerprint" does, so the new machine's agent is taken.
 - **Every folder on the way to the agent's sockets is checked.** One the agent's user cannot pass
   through (the hub's shared folder made `drwx------ root`) is said with its owner and mode, and
   `moi init beszel` asks before it adds `o+x` to it, nothing else; `--yes` never answers that.

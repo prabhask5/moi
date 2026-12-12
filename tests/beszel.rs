@@ -426,6 +426,27 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
     run(&server, Answers { beszel: true, beszel_email: Some(EMAIL.to_string()), ..Answers::default() }, true, false);
     assert_eq!(read(&server, agent::TOKEN), "FAKE-token-made-in-the-hub");
     assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), 2);
+    // the hub took the token from a machine whose agent saved its fingerprint: the same agent changes
+    // nothing; another machine's (this server rebuilt elsewhere) has the old one forgotten, once
+    hub.state().fingerprints[0]["fingerprint"] = serde_json::json!("FAKEfp0this0machine");
+    server.host.create_dir_all(Path::new("/var/lib/moi-metrics-agent"), 0o700).unwrap();
+    server.host.write(Path::new(agent::FINGERPRINT), b"FAKEfp0this0machine", 0o644).unwrap();
+    let flags = Answers { beszel: true, beszel_email: Some(EMAIL.to_string()), ..Answers::default() };
+    run(&server, flags.clone(), true, false);
+    let patched =
+        || hub.state().requests.iter().filter(|r| r.starts_with("PATCH /api/collections/fingerprints/")).count();
+    assert_eq!(patched(), 0);
+    let record = hub.state().fingerprints[0].clone();
+    assert_eq!(record["fingerprint"], "FAKEfp0this0machine");
+    hub.state().fingerprints[0]["fingerprint"] = serde_json::json!("FAKEfp0old0machine");
+    server.host.changes().take();
+    run(&server, flags.clone(), true, false);
+    let forgotten = hub.state().fingerprints[0]["fingerprint"].clone();
+    assert_eq!(forgotten, "");
+    assert_eq!(patched(), 1);
+    assert_eq!(hub.state().fingerprints[0]["token"], record["token"], "the token stays");
+    let whats: Vec<String> = server.host.changes().take().iter().map(|c| c.what.clone()).collect();
+    assert!(whats.contains(&"the fingerprint of system myserver".to_string()), "{whats:#?}");
     // the token is never in moi's history, which copies /etc in plain text
     assert_eq!(moi(&server, &["snapshot", "--quiet"]).0, 0);
     assert!(server.host.exists(Path::new("/var/lib/moi/state/snapshot/files/etc/moi/moi.toml")));
