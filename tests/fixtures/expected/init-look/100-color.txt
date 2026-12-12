@@ -125,9 +125,8 @@ left open:
     backup` at a terminal
   moi has no Uptime Kuma login, so it made no monitors: `sudo moi monitors sync` at a terminal
     asks for it
-  AdGuard Home (the container adguard) does not answer (fixture host has no network: cannot
-    connect to 127.0.0.1:3000 (no `tcp` or `http` line for it in a net file)): `sudo moi init
-    adguard` once it does
+  AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `sudo
+    moi init adguard` once it does
   whether you want Homepage, a page that shows your apps: `sudo moi init homepage` at a terminal
     asks; `--homepage` says yes, `--no-homepage` no
   whether moi's screen greets you at login: `sudo moi init --login-screen`, or `sudo moi init
@@ -279,9 +278,8 @@ left open:
     backup` at a terminal
   moi has no Uptime Kuma login, so it made no monitors: `sudo moi monitors sync` at a terminal
     asks for it
-  AdGuard Home (the container adguard) does not answer (fixture host has no network: cannot
-    connect to 127.0.0.1:3000 (no `tcp` or `http` line for it in a net file)): `sudo moi init
-    adguard` once it does
+  AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `sudo
+    moi init adguard` once it does
   whether you want Homepage, a page that shows your apps: `sudo moi init homepage` at a terminal
     asks; `--homepage` says yes, `--no-homepage` no
   whether moi's screen greets you at login: `sudo moi init --login-screen`, or `sudo moi init
