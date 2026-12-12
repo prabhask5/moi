@@ -56,6 +56,10 @@ the end of the run and in `moi log`.
 
 From the later QA pass:
 
+- **Before the router's DHCP goes off, this server keeps its address**: `moi init adguard` reads
+  whether the address is set on the server or a lease (`ip -j addr`), says which, and for a lease
+  gives the steps for netplan, NetworkManager or systemd-networkd and asks again before the router is
+  touched. A reservation on the router does not count: with its DHCP server off it hands out nothing.
 - **The watchdog tells the phone too**: where alerts go to the phone, the steps at healthchecks.io add
   moi's ntfy topic there as its ntfy integration (topic, server, priorities), instead of "check that
   the email or phone is there".

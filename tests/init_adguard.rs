@@ -552,6 +552,43 @@ fn adguard_hands_out_addresses_only_when_no_other_dhcp_server_answers() {
 }
 
 #[test]
+fn before_the_routers_dhcp_goes_off_this_server_keeps_its_address_set_on_itself() {
+    let (server, fake, mut flags) = used("init-adguard-dhcp-fixed");
+    flags.adguard_devices = Some("dhcp".to_string());
+    fake::network(&server.fixture, "eth0", "192.168.1.10/24", &[]);
+    fake.state().other_dhcp = json!({ "found": "yes" });
+    let lease = r#"[{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.168.1.10","prefixlen":24,"dynamic":true,"valid_life_time":86000}]}]"#;
+    server.fixture.add_command("ip -j -4 addr show dev eth0", 0, lease);
+    run(&server, flags.clone(), true, &[]);
+    // a lease from the router: the steps that set it on the server come first, and a lease that is
+    // still one after them stops the group before the router is touched
+    let (out, open) = run(&server, flags.clone(), false, &[""]);
+    let words = flat(&out);
+    assert!(words.contains("On this server: keep the address 192.168.1.10 for good"), "{out}");
+    assert!(words.contains("A reservation on the router does not help"), "{out}");
+    assert!(!words.contains("On your router: switch its DHCP server off"), "{out}");
+    assert_eq!(
+        open,
+        [
+            "AdGuard Home hands out no addresses: this server's address 192.168.1.10 is a lease from the router, which it would lose. `sudo moi init adguard --adguard-devices dhcp` once it is set on the server"
+        ]
+    );
+    assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);
+    // set on the server: said, and the router's steps follow
+    let fixed = r#"[{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.168.1.10","prefixlen":24,"valid_life_time":4294967295}]}]"#;
+    server.fixture.add_command("ip -j -4 addr show dev eth0", 0, fixed);
+    let (out, _) = run(&server, flags, false, &["later"]);
+    let words = flat(&out);
+    assert!(
+        words.contains(
+            "This server keeps its address 192.168.1.10: it is set on the server itself, not handed out by the router."
+        ),
+        "{out}"
+    );
+    assert!(words.contains("On your router: switch its DHCP server off"), "{out}");
+}
+
+#[test]
 fn an_adguard_home_that_hands_out_addresses_already_is_left_as_it_is() {
     let (server, fake, flags) = used("init-adguard-dhcp-already");
     fake.state().dhcp["enabled"] = json!(true);
