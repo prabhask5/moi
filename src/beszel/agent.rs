@@ -385,7 +385,7 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &s
         return Err("what the hub gave as its public key is not one: the agent was not changed".to_string());
     }
     let done = Vec::new();
-    let undo = "`sudo moi init beszel --no-beszel` removes the agent, its service and its user";
+    let undo = "`moi init beszel --no-beszel` removes the agent, its service and its user";
     if !PROGRAM.installed(h) {
         PROGRAM.install(host)?;
         changed(

@@ -535,7 +535,7 @@ fn the_question_is_asked_and_yes_without_a_word_about_it_leaves_it_open() {
     assert_eq!(
         open,
         [
-            "whether you want Homepage, a page that shows your apps: `sudo moi init homepage` at a terminal asks; `--homepage` says yes, `--no-homepage` no"
+            "whether you want Homepage, a page that shows your apps: `moi init homepage` at a terminal asks; `--homepage` says yes, `--no-homepage` no"
         ]
     );
     assert_eq!((enabled(&server), file(&server).as_str()), (None, OWNERS));

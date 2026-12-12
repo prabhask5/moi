@@ -276,7 +276,7 @@ fn write(host: &dyn Host, paths: &Paths, share: &ContextShare) -> Result<Loaded,
                 format!("the bucket {} took a file with these keys and deleted it again", share.bucket),
             )
             .after("the value typed (not shown)")
-            .undo(format!("`sudo moi secret unset {name}`")),
+            .undo(format!("`moi secret unset {name}`")),
         );
         section.push_str(&format!("{key} = \"secret:{name}\"\n"));
     }

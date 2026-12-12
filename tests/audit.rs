@@ -472,7 +472,7 @@ fn without_nice_and_ionice_sizes_are_skipped_not_measured_at_full_priority() {
     // no snapshot yet: the audit says what to do
     assert_eq!(
         audit::run(&host, &config, &state, &loaded.masker).unwrap_err().to_string(),
-        "moi has not recorded this server's setup yet, and the audit works from that record: `sudo moi snapshot` records it"
+        "moi has not recorded this server's setup yet, and the audit works from that record: `moi snapshot` records it"
     );
     host.create_dir_all(&state.snapshot(), 0o700).unwrap();
     host.create_dir_all(Path::new("/opt"), 0o755).unwrap();
@@ -635,8 +635,7 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
     // the change is said with its undo, and kept for `moi log`
     let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        said.contains("restore.etc_paths in /etc/moi/moi.toml")
-            && said.contains("`sudo moi audit --forget /etc/homelab`"),
+        said.contains("restore.etc_paths in /etc/moi/moi.toml") && said.contains("`moi audit --forget /etc/homelab`"),
         "{out}"
     );
     let file = s.host.read_to_string(&s.state.audit()).unwrap();

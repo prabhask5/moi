@@ -459,7 +459,7 @@ fn firewall(core: &Arc<Core>, chains: &[String], why: &str) -> Result<String, Er
             why,
         )
         .after(format!("{rules} rules, as configured"))
-        .undo("none needed: these are the rules that were in force before the boot (`sudo moi firewall status` shows them)"),
+        .undo("none needed: these are the rules that were in force before the boot (`moi firewall status` shows them)"),
     );
     Ok(format!("firewall: {rules} rules in {}", chains.join(", ")))
 }

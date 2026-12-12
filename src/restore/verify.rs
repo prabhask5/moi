@@ -731,11 +731,11 @@ fn again(opened: &crate::firewall::ports::Opened) -> String {
     match opened.owner.as_str() {
         "owner" => {
             let from = port.from.as_ref().map(|from| format!(" --from {from}")).unwrap_or_default();
-            format!("sudo moi firewall open {}{from}", port.short())
+            format!("moi firewall open {}{from}", port.short())
         }
-        "devbox" => "sudo moi devbox up".to_string(),
-        group if crate::init::groups::askable().contains(&group) => format!("sudo moi init {group}"),
-        _ => "sudo moi init".to_string(),
+        "devbox" => "moi devbox up".to_string(),
+        group if crate::init::groups::askable().contains(&group) => format!("moi init {group}"),
+        _ => "moi init".to_string(),
     }
 }
 

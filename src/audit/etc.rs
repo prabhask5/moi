@@ -50,7 +50,7 @@ pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, files: &[String]) -> Resul
         )
         .now(format!("{list}: no package owns them, and a restore would not put them back."))
         .yes("they are added to `restore.etc_paths` in moi.toml: the backup keeps them, and a restore puts them back.")
-        .undo(format!("`sudo moi audit --forget {group}`"));
+        .undo(format!("`moi audit --forget {group}`"));
         match talk::ask_yes_no(host, &question, true) {
             Some(true) => {
                 crate::init::edit::apply(host, paths, |text| {
@@ -67,7 +67,7 @@ pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, files: &[String]) -> Resul
                     )
                     .before("not in the backup")
                     .after(format!("in the backup, and put back by a restore: {list}"))
-                    .undo(format!("`sudo moi audit --forget {group}`")),
+                    .undo(format!("`moi audit --forget {group}`")),
                 );
                 added += files.len();
             }
@@ -103,7 +103,7 @@ pub fn forget(host: &dyn Host, paths: &Paths, kept: &[String], path: &str) -> Re
         )
         .before(format!("in the backup: {}", gone.join(", ")))
         .after("not in the backup from the next one on")
-        .undo("`sudo moi audit` at a terminal offers them again"),
+        .undo("`moi audit` at a terminal offers them again"),
     );
     Ok(gone)
 }

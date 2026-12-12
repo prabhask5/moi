@@ -321,7 +321,7 @@ fn record_changes(host: &dyn Host, homepage: &Homepage, wants: &[Want], before: 
                 format!("{} has the name {name} at home, and every app with one gets a card", of(name)),
             )
             .after(format!("a card in the group {GROUP} of {file}, opening http://{name}"))
-            .undo(format!("`sudo moi route edit {name} --homepage no` takes it away, and moi makes none again")),
+            .undo(format!("`moi route edit {name} --homepage no` takes it away, and moi makes none again")),
         );
     }
     for name in &synced.removed {
@@ -344,11 +344,16 @@ fn record_changes(host: &dyn Host, homepage: &Homepage, wants: &[Want], before: 
             Change::new(
                 Place::Homepage,
                 format!("card {name}"),
-                format!("the card of {} opened another address, and a card of moi's opens its app's name at home", of(name)),
+                format!(
+                    "the card of {} opened another address, and a card of moi's opens its app's name at home",
+                    of(name)
+                ),
             )
             .before("another address")
             .after(format!("it opens http://{name}; its name, icon and place stay as they were"))
-            .undo(format!("`sudo moi route edit {name} --homepage no`: moi then leaves the card alone, and its address is yours to set")),
+            .undo(format!(
+                "`moi route edit {name} --homepage no`: moi then leaves the card alone, and its address is yours to set"
+            )),
         );
     }
 }

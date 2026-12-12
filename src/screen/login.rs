@@ -127,7 +127,7 @@ pub fn question(host: &dyn Host) -> Question {
     )
     .now(now)
     .yes(yes)
-    .undo("`sudo moi init login` and answer no puts the system's text back as it was (moi wrote down what it turned off); `sudo moi uninstall` does it as well.")
+    .undo("`moi init login` and answer no puts the system's text back as it was (moi wrote down what it turned off); `moi uninstall` does it as well.")
 }
 
 fn script(binary: &str, record: &[String]) -> String {
@@ -243,7 +243,7 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
             )
             .before("enabled: Ubuntu's news fetched for the login message")
             .after("disabled and stopped")
-            .undo(format!("`sudo moi init login` and answer no, or `sudo moi uninstall`, switches it on again (`sudo systemctl enable --now {NEWS_TIMER}`)")),
+            .undo(format!("`moi init login` and answer no, or `moi uninstall`, switches it on again (`sudo systemctl enable --now {NEWS_TIMER}`)")),
         );
     }
     // the screen says how the last boot went, and keeps saying it truthfully
@@ -306,7 +306,7 @@ pub fn remove(host: &dyn Host) -> Result<Option<String>, String> {
     if !left.is_empty() {
         // the script holds the record, so it stays until everything is back
         return Err(format!(
-            "could not put back {}, so {SCRIPT} stays: it holds the record of what moi turned off. `sudo moi uninstall` tries again",
+            "could not put back {}, so {SCRIPT} stays: it holds the record of what moi turned off. `moi uninstall` tries again",
             left.join(", ")
         ));
     }

@@ -467,7 +467,7 @@ fn the_firewall_is_never_applied_on_yes_alone() {
     let host = over_ssh("restore-firewall-unasked");
     let (_, out) = run(&host, &only(&["firewall"]));
     assert!(
-        out.contains("the firewall was not changed: on this server, `sudo moi firewall apply` when you are ready"),
+        out.contains("the firewall was not changed: on this server, `moi firewall apply` when you are ready"),
         "{out}"
     );
     assert!(firewall_commands(&host).is_empty(), "{:?}", firewall_commands(&host));
@@ -735,7 +735,7 @@ fn without_a_bundle_named_restore_takes_the_newest_one_pulled() {
     let error = cli::execute(&cli::parse(&["restore", "--dry-run"]).unwrap(), dynamic.clone(), &mut Vec::new())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("`sudo moi pull` downloads the newest"), "{error}");
+    assert!(error.contains("`moi pull` downloads the newest"), "{error}");
     for time in ["20261201T080000Z", "20261202T080000Z"] {
         host.create_dir_all(&Path::new("/var/lib/moi/restore").join(time), 0o700).unwrap();
     }
@@ -762,7 +762,7 @@ fn the_old_servers_ports_are_opened_in_the_firewall_in_charge_after_a_yes() {
     let host = same_machine("restore-firewall-theirs-unasked", Some(&case));
     let (_, out) = run(&host, &only(&["firewall"]));
     assert!(
-        out.contains("the ports stay closed. To open them later, on this server: sudo moi firewall open 22/tcp"),
+        out.contains("the ports stay closed. To open them later, on this server: moi firewall open 22/tcp"),
         "{out}"
     );
     assert_eq!(added(&host), 0);

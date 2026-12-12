@@ -358,7 +358,7 @@ pub fn apply_guarded(
             host.run(&timer).map_err(|e| Error::host("cannot schedule the automatic rollback (systemd-run)", e))?;
         if scheduled.status != 0 {
             return Err(Error::Usage(format!(
-                "nothing was applied: over SSH moi applies rules only with a way back, and systemd-run could not schedule the automatic rollback ({}). Run `sudo moi firewall apply` at the server's own console instead",
+                "nothing was applied: over SSH moi applies rules only with a way back, and systemd-run could not schedule the automatic rollback ({}). Run `moi firewall apply` at the server's own console instead",
                 scheduled.stderr_str().trim()
             )));
         }
@@ -396,7 +396,7 @@ pub fn apply_guarded(
             }
             let _ = stop_timer();
             return Err(Error::Usage(format!(
-                "not confirmed within {} seconds: the firewall rules there were before are back in place, as they were. `sudo moi firewall diff` shows what the rules files would change; `sudo moi firewall apply` tries again",
+                "not confirmed within {} seconds: the firewall rules there were before are back in place, as they were. `moi firewall diff` shows what the rules files would change; `moi firewall apply` tries again",
                 CONFIRM.as_secs()
             )));
         }
@@ -432,10 +432,10 @@ impl State {
             State::InSync => "in sync",
             State::NeverApplied => "never applied by moi",
             State::Pending => {
-                "the rules file changed since moi applied it: `sudo moi firewall diff` shows how, `sudo moi firewall apply` puts it in force"
+                "the rules file changed since moi applied it: `moi firewall diff` shows how, `moi firewall apply` puts it in force"
             }
             State::Drifted => {
-                "something else changed the rules in force since moi applied them: `sudo moi firewall diff` shows how"
+                "something else changed the rules in force since moi applied them: `moi firewall diff` shows how"
             }
             State::Unavailable => "cannot be read here (iptables is not installed)",
         }
@@ -473,7 +473,7 @@ pub fn diff(host: &dyn Host, config: &Config, db: &Db, family: Family) -> Result
             let wanted = rules(host, config, family)?;
             if Some(digest(&wanted)) != setting(db, &format!("firewall.{name}.file")) {
                 out.push_str(&format!(
-                    "{name}: {} changed since it was applied; `sudo moi firewall apply` replaces the chains with:\n",
+                    "{name}: {} changed since it was applied; `moi firewall apply` replaces the chains with:\n",
                     family.rules_file(config)
                 ));
                 for rule in wanted {

@@ -59,7 +59,7 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
     let offsite = &config.backup.offsite;
     if !offsite.enabled {
         return Err(Error::Usage(
-            "nothing was uploaded: backups have no place off this server yet, so moi's state (its configuration and history, what a new server is rebuilt from) exists only here. On this server, `sudo moi cloudflare r2 --backup` makes a bucket for them in Cloudflare R2 (free up to 10 GB) and sets it up".to_string(),
+            "nothing was uploaded: backups have no place off this server yet, so moi's state (its configuration and history, what a new server is rebuilt from) exists only here. On this server, `moi cloudflare r2 --backup` makes a bucket for them in Cloudflare R2 (free up to 10 GB) and sets it up".to_string(),
         ));
     }
     let now = fingerprint(host.as_ref(), state);
@@ -73,11 +73,11 @@ pub fn push(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, fo
     let failed = |what: &str, out: std::io::Result<host::CmdOutput>| match out {
         Ok(out) if out.status == 0 || out.status == 3 => Ok(()),
         Ok(out) => Err(Error::Usage(format!(
-            "the copy of moi's state was not uploaded: restic {what} stopped with exit code {}: {}. `sudo moi backup` says whether the off-site backups work",
+            "the copy of moi's state was not uploaded: restic {what} stopped with exit code {}: {}. `moi backup` says whether the off-site backups work",
             out.status,
             out.stderr_str().lines().last().unwrap_or_default().trim()
         ))),
-        Err(e) => Err(Error::host("cannot run restic (`sudo moi doctor` installs it)", e)),
+        Err(e) => Err(Error::host("cannot run restic (`moi doctor` installs it)", e)),
     };
     failed(
         "backup",
@@ -169,12 +169,12 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
     let run = |args: &[&str]| {
         restic
             .run(args, Some(Duration::from_secs(1800)))
-            .map_err(|e| Error::host("cannot run restic (`sudo moi doctor` installs it)", e))
+            .map_err(|e| Error::host("cannot run restic (`moi doctor` installs it)", e))
     };
     let listed = run(&["snapshots", "--tag", BUNDLE_TAG, "--json"])?;
     if listed.status != 0 {
         return Err(Error::Usage(format!(
-            "the backups could not be read, and nothing was downloaded: {}. Check the address, password and keys on your recovery card, and run `sudo moi pull` again",
+            "the backups could not be read, and nothing was downloaded: {}. Check the address, password and keys on your recovery card, and run `moi pull` again",
             listed.stderr_str().lines().last().unwrap_or("restic gave no reason").trim()
         )));
     }
@@ -183,7 +183,7 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
     let latest =
         snapshots.iter().max_by_key(|s| s["time"].as_str().unwrap_or_default().to_string()).ok_or_else(|| {
             Error::Usage(
-                "this repository holds no copy of moi's state (no snapshot tagged moi-bundle), and nothing was downloaded: check that the address is the one on your recovery card, and run `sudo moi pull` again"
+                "this repository holds no copy of moi's state (no snapshot tagged moi-bundle), and nothing was downloaded: check that the address is the one on your recovery card, and run `moi pull` again"
                     .to_string(),
             )
         })?;
@@ -194,7 +194,7 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
     let target = dir.to_string_lossy().into_owned();
     let restored = restic
         .restore(id, target.as_str(), Some(Duration::from_secs(1800)))
-        .map_err(|e| Error::host("cannot run restic (`sudo moi doctor` installs it)", e))?;
+        .map_err(|e| Error::host("cannot run restic (`moi doctor` installs it)", e))?;
     if restored.status != 0 {
         // restic's last line only counts the errors; the first ones say what they are
         let said = restored.stderr_str();
@@ -203,7 +203,7 @@ pub fn pull(host: &Arc<dyn Host>, restic: &Restic, root: &Path) -> Result<Pulled
         let last = lines.last().copied().unwrap_or_default();
         let between = if first.is_empty() { String::new() } else { format!("\n  {first}") };
         return Err(Error::Usage(format!(
-            "the copy of moi's state could not be downloaded completely ({last}){between}\n`sudo moi pull` tries again"
+            "the copy of moi's state could not be downloaded completely ({last}){between}\n`moi pull` tries again"
         )));
     }
     Ok(Pulled {
@@ -298,12 +298,12 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
         ));
         if !secrets.is_empty() {
             out.push_str(&format!(
-                "    The values of these secrets are on this server only, in {}, and that file is inside\n    the backup they unlock: keep the values themselves. At a terminal, `sudo moi recovery-card`\n    shows them once.\n",
+                "    The values of these secrets are on this server only, in {}, and that file is inside\n    the backup they unlock: keep the values themselves. At a terminal, `moi recovery-card`\n    shows them once.\n",
                 config_path.with_file_name("secrets.toml").display()
             ));
         }
     } else {
-        out.push_str("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n    On this server: sudo moi cloudflare r2 --backup makes one in Cloudflare R2 (free up to 10 GB).\n");
+        out.push_str("[!] No off-site backup is configured: if this machine is lost, so is everything on it.\n    On this server: moi cloudflare r2 --backup makes one in Cloudflare R2 (free up to 10 GB).\n");
     }
     if config.monitors.kuma.enabled {
         out.push_str(&format!(
@@ -320,6 +320,6 @@ pub fn recovery_card(host: &dyn Host, config: &Config, config_path: &Path) -> St
             .unwrap_or_else(|| "declared replaceable, no note on how to get it back".to_string());
         out.push_str(&format!("[ ] not backed up: {path} — {reason}\n"));
     }
-    out.push_str("\nOn the new machine, in a terminal there, with this card at hand:\n  1. curl -fsSL https://get.prabhas.io/moi/install.sh | sh\n  2. sudo moi doctor --fix              (installs restic and what moi needs, after a yes)\n  3. sudo moi pull                      (asks for the repository URL, its password and keys above)\n  4. sudo moi restore --dry-run         (shows every step; nothing changes)\n  5. sudo moi restore                   (asks before each step)\n");
+    out.push_str("\nOn the new machine, in a terminal there, with this card at hand:\n  1. curl -fsSL https://get.prabhas.io/moi/install.sh | sh\n  2. moi doctor --fix              (installs restic and what moi needs, after a yes)\n  3. moi pull                      (asks for the repository URL, its password and keys above)\n  4. moi restore --dry-run         (shows every step; nothing changes)\n  5. moi restore                   (asks before each step)\n");
     out
 }

@@ -463,7 +463,7 @@ fn a_new_hub_without_an_address_for_its_user_is_left_open_and_the_flag_names_it(
     assert_eq!(
         open,
         [
-            "Beszel's hub has no user yet, so anybody at home who opens its page could make one: `sudo moi init beszel` at a terminal asks for your email address (or `--beszel-email`)"
+            "Beszel's hub has no user yet, so anybody at home who opens its page could make one: `moi init beszel` at a terminal asks for your email address (or `--beszel-email`)"
         ]
     );
     assert!(hub.state().users.is_empty());
@@ -529,10 +529,7 @@ fn a_hub_that_runs_is_used_where_it_is_and_what_its_owner_added_is_never_touched
     answers(&wrong, &["y", EMAIL, "FAKE-wrong-pw"]);
     let (out, open) = run(&wrong, Answers::default(), false, false);
     assert!(flat(&out).contains("That login does not work"), "{out}");
-    assert_eq!(
-        open,
-        ["no login to Beszel's hub, so moi cannot add this server to it: `sudo moi init beszel` asks again"]
-    );
+    assert_eq!(open, ["no login to Beszel's hub, so moi cannot add this server to it: `moi init beszel` asks again"]);
     assert!(!read(&wrong, "/etc/moi/secrets.toml").contains("FAKE-wrong-pw"));
 }
 
@@ -649,7 +646,7 @@ fn a_hub_that_refuses_the_login_is_said_and_the_new_one_is_asked_for() {
     assert_eq!(
         open,
         [
-            "Beszel's hub does not take the login moi has, so moi cannot keep this server in it: `sudo moi init beszel` at a terminal asks for the new one"
+            "Beszel's hub does not take the login moi has, so moi cannot keep this server in it: `moi init beszel` at a terminal asks for the new one"
         ]
     );
     answers(&server, &[EMAIL, "FAKE-new-pw", ""]);
@@ -879,7 +876,7 @@ fn a_shared_folder_only_root_may_pass_is_said_asked_about_and_let_through_after_
     let problem = kept.standing.problem().unwrap();
     assert_eq!(
         problem,
-        "the agent: /opt/services/beszel/beszel_socket is drwx------ root root (0700): the agent (user moi-metrics) cannot reach its socket through it; `sudo moi init beszel` asks to add o+x to /opt/services/beszel/beszel_socket (others may pass through, not list or read it)"
+        "the agent: /opt/services/beszel/beszel_socket is drwx------ root root (0700): the agent (user moi-metrics) cannot reach its socket through it; `moi init beszel` asks to add o+x to /opt/services/beszel/beszel_socket (others may pass through, not list or read it)"
     );
     // nothing is changed without a question, and `moi status` says it
     assert_eq!(server.host.metadata(shared).unwrap().mode & 0o777, 0o700);

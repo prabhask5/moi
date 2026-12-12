@@ -79,6 +79,23 @@ fn every_question_in_the_source_goes_through_the_question_type() {
     assert!(faults.is_empty(), "questions that bypass talk::Question:\n{}", faults.join("\n"));
 }
 
+/// A command moi names for the owner to type is typed as it is: moi starts itself again through sudo
+/// where it needs root (`src/elevate.rs`), so no text puts `sudo` before `moi` or `devbox`. What
+/// does not raise itself (`sudo systemctl …`) keeps it.
+#[test]
+fn no_command_moi_names_starts_with_sudo() {
+    let faults: Vec<String> = source_files()
+        .iter()
+        .flat_map(|(path, text)| {
+            text.lines()
+                .enumerate()
+                .filter(|(_, line)| ["sudo moi", "sudo devbox"].iter().any(|said| line.contains(said)))
+                .map(move |(n, line)| format!("{path}:{}: {}", n + 1, line.trim()))
+        })
+        .collect();
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
 #[test]
 fn a_question_that_bypasses_the_type_is_found() {
     let mut files = source_files();

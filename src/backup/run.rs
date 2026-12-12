@@ -247,7 +247,7 @@ pub fn run(
 ) -> Result<Report, Error> {
     let backup = &config.backup;
     let (Some(local_dir), true) = (&backup.local_dir, backup.enabled) else {
-        return Err(Error::Usage("backups are not configured: on this server, sudo moi init backup asks where they go (`moi backup --dry-run` shows what would be covered)".to_string()));
+        return Err(Error::Usage("backups are not configured: on this server, moi init backup asks where they go (`moi backup --dry-run` shows what would be covered)".to_string()));
     };
     let started = host::unix_seconds(host.now());
     let zone = Zone::load(host.as_ref());
@@ -267,7 +267,7 @@ pub fn run(
         host.lock(Path::new(LOCK)).map_err(|e| Error::host(format!("cannot take the backup lock {LOCK}"), e))?
     else {
         return Err(Error::Usage(
-            "another backup is running now, and only one runs at a time: nothing was changed. `moi status` shows it; run `sudo moi backup` again once it has finished".to_string(),
+            "another backup is running now, and only one runs at a time: nothing was changed. `moi status` shows it; run `moi backup` again once it has finished".to_string(),
         ));
     };
     let mounted = |mount: &String| crate::snapshot::mounts(host.as_ref()).iter().any(|m| m.target == *mount);

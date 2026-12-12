@@ -27,7 +27,7 @@ pub(super) fn owner_notes(doc: &mut Doc<'_>) {
         doc.used_notes.insert(heading.to_string());
     }
     if general.is_empty() {
-        doc.line("_No notes yet: run `sudo moi notes` to say what this server is for._");
+        doc.line("_No notes yet: run `moi notes` to say what this server is for._");
     }
     for (heading, body) in general {
         doc.used_notes.insert(heading.clone());

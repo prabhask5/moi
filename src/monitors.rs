@@ -665,10 +665,10 @@ pub fn sign_in(
         let mut user = Question::text(
             format!("Uptime Kuma's login, at {url}"),
             "Uptime Kuma username (Enter to skip):",
-            "moi makes and changes no monitors until it has a login; `sudo moi monitors sync` asks again",
+            "moi makes and changes no monitors until it has a login; `moi monitors sync` asks again",
         )
         .yes("moi tries it at once, then keeps the username in moi.toml and the password in secrets.toml (readable by root only)")
-        .undo("`sudo moi secret unset kuma_password`");
+        .undo("`moi secret unset kuma_password`");
         if let Some(why) = &why {
             user = user.now(why.clone());
         }
@@ -1535,7 +1535,7 @@ fn unreached(db: &Db, now: i64) {
 pub fn local_inventory(host: &dyn Host, config: &Config, docker: &Docker) -> Result<Inventory, Error> {
     if !config.monitors.kuma.enabled {
         return Err(Error::Usage(
-            "monitors are not configured: `sudo moi init monitors` on this server sets up Uptime Kuma (it uses the one that runs, or installs one)"
+            "monitors are not configured: `moi init monitors` on this server sets up Uptime Kuma (it uses the one that runs, or installs one)"
                 .to_string(),
         ));
     }
@@ -1554,7 +1554,7 @@ pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma:
     let settings = &config.monitors.kuma;
     if !settings.enabled {
         return Err(Error::Usage(
-            "monitors are not configured: `sudo moi init monitors` on this server sets up Uptime Kuma".to_string(),
+            "monitors are not configured: `moi init monitors` on this server sets up Uptime Kuma".to_string(),
         ));
     }
     let url = url(host, config).ok_or_else(|| {
@@ -1565,7 +1565,7 @@ pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma:
     })?;
     let (Some(username), Some(password)) = (&settings.username, &settings.password) else {
         return Err(Error::Usage(
-            "changing monitors needs an Uptime Kuma login: `sudo moi init monitors` on this server, at a terminal, asks for it and tries it (`moi monitors sync --dry-run` works without)".to_string(),
+            "changing monitors needs an Uptime Kuma login: `moi init monitors` on this server, at a terminal, asks for it and tries it (`moi monitors sync --dry-run` works without)".to_string(),
         ));
     };
     let mut kuma = kuma::Kuma::connect(host, &url).map_err(Error::Monitors)?;

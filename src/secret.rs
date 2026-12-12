@@ -280,7 +280,7 @@ pub fn render(entries: &[Entry]) -> String {
             (State::Set, true) => "unused".to_string(),
             (State::Set, false) => format!("used by {used}"),
             (State::Environment, _) => format!("from {}, used by {used}", env_name(&e.name)),
-            (State::Missing, _) => format!("missing: used by {used} — sudo moi secret set {}", e.name),
+            (State::Missing, _) => format!("missing: used by {used} — moi secret set {}", e.name),
         };
         out.push_str(&format!("{:width$}  {what}\n", e.name));
     }
@@ -401,9 +401,9 @@ pub fn question(host: &dyn Host, paths: &Paths, name: &str, what: Option<&str>, 
         format!("{file} has no value for {name} yet.")
     };
     let undo = if there {
-        format!("the value before is not kept: `sudo moi secret set {name}` with that value puts it back.")
+        format!("the value before is not kept: `moi secret set {name}` with that value puts it back.")
     } else {
-        format!("`sudo moi secret unset {name}` takes it out again.")
+        format!("`moi secret unset {name}` takes it out again.")
     };
     Question::secret(format!("The secret {name}{used}"), prompt, no)
         .now(now)
@@ -416,9 +416,9 @@ pub fn stored(host: &dyn Host, paths: &Paths, name: &str, was: bool, why: &str) 
     let mut change = Change::new(Place::Server, format!("secret {name} in {}", paths.secrets.display()), why)
         .after("a new value (not shown)");
     change = if was {
-        change.before("another value").undo(format!("`sudo moi secret set {name}` with the value before"))
+        change.before("another value").undo(format!("`moi secret set {name}` with the value before"))
     } else {
-        change.undo(format!("`sudo moi secret unset {name}`"))
+        change.undo(format!("`moi secret unset {name}`"))
     };
     crate::talk::changed(host, change);
 }
@@ -483,7 +483,7 @@ pub fn ask_and_store(
     }
     let Some(value) = typed(host, question) else {
         return Err(Error::Usage(format!(
-            "{name} is needed ({what}): run this again and type it when asked, or `sudo moi secret set {name}` first"
+            "{name} is needed ({what}): run this again and type it when asked, or `moi secret set {name}` first"
         )));
     };
     let was = has(host, paths, name);
@@ -558,7 +558,7 @@ pub fn kuma_login(
         let user = Question::text(
             "Your Uptime Kuma login",
             "Uptime Kuma username",
-            "moi does not sign in: nothing changes in Uptime Kuma, and `sudo moi monitors sync` asks again.",
+            "moi does not sign in: nothing changes in Uptime Kuma, and `moi monitors sync` asks again.",
         )
         .now(format!(
             "{said} It is the login you sign in to Uptime Kuma's web page with ({url}), for a user without two-factor sign-in."
@@ -695,7 +695,7 @@ pub fn read_value(
     }
     let no_terminal = || {
         Error::Usage(format!(
-            "no terminal to ask for {name} on: pipe the value with `sudo moi secret set {name} --stdin`, or use --from-file"
+            "no terminal to ask for {name} on: pipe the value with `moi secret set {name} --stdin`, or use --from-file"
         ))
     };
     if !host.at_terminal() {

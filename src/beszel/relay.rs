@@ -90,7 +90,7 @@ pub fn up(host: &dyn Host, socket: &Path, address: &str) -> Result<Vec<String>, 
             rewritten = true;
         }
     }
-    let undo = "none needed: moi removes it when the devbox goes; `sudo moi init beszel --no-beszel` removes it too";
+    let undo = "none needed: moi removes it when the devbox goes; `moi init beszel --no-beszel` removes it too";
     if rewritten {
         systemctl(host, &["daemon-reload"])?;
         systemctl(host, &["enable", SOCKET_UNIT])?;

@@ -260,7 +260,7 @@ pub fn caa(host: &Arc<dyn Host>, name: &str) -> Result<(), String> {
         }
         let allowed: Vec<&str> = issuers.into_iter().filter(|i| !i.is_empty()).collect();
         return Err(format!(
-            "{asked}'s CAA records (which say who may make certificates for it) let {} make them, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name {asked}, Flags 0, Tag \"Only allow specific hostnames\", CA domain name {ISSUER}, then Save. The daemon tries again within a day; on this server, sudo moi certificate renew tries at once",
+            "{asked}'s CAA records (which say who may make certificates for it) let {} make them, and not Let's Encrypt. In a browser: https://dash.cloudflare.com → the domain → DNS → Records → Add record, with Type CAA, Name {asked}, Flags 0, Tag \"Only allow specific hostnames\", CA domain name {ISSUER}, then Save. The daemon tries again within a day; on this server, moi certificate renew tries at once",
             if allowed.is_empty() { "nobody".to_string() } else { format!("only {}", allowed.join(", ")) }
         ));
     }
@@ -497,7 +497,7 @@ fn make(
     let host = cx.host;
     let Some(token) = crate::cloudflare::token::stored(host.as_ref(), cx.loaded) else {
         return Err(format!(
-            "a certificate for {} is proved with a record at Cloudflare, made with moi's API token, which is not there: `sudo moi init domain` on this server, at a terminal, asks for it, shows how to make it, and tries it",
+            "a certificate for {} is proved with a record at Cloudflare, made with moi's API token, which is not there: `moi init domain` on this server, at a terminal, asks for it, shows how to make it, and tries it",
             wanted.join(", ")
         ));
     };
@@ -505,7 +505,7 @@ fn make(
     for name in wanted {
         if let Ok(Some(why)) = api.lacks_dns(name) {
             return Err(format!(
-                "the Cloudflare API token cannot make the record that proves {name} is yours: {why}. `sudo moi init domain` at a terminal shows how to give the token what it lacks"
+                "the Cloudflare API token cannot make the record that proves {name} is yours: {why}. `moi init domain` at a terminal shows how to give the token what it lacks"
             ));
         }
         caa(host, name)?;
@@ -603,7 +603,7 @@ pub fn status(db: &Db, now: i64) -> Vec<String> {
     let missing: Vec<&String> = record.wanted.iter().filter(|name| !record.names.contains(name)).collect();
     if !missing.is_empty() {
         lines.push(format!(
-            "not in it yet (the daemon tries again; `sudo moi certificate renew` tries now): {}",
+            "not in it yet (the daemon tries again; `moi certificate renew` tries now): {}",
             missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
         ));
     }

@@ -39,6 +39,6 @@ left out:
 guards:
   ok   /mnt/storage is mounted
   ok   local backups use 0 B of 20.0 GB allowed
-a real run (`sudo moi backup`):
+a real run (`moi backup`):
   would change a new backup in /mnt/storage/backups: none → 4 database dumps and about 498 files; because a run keeps a copy of what makes this server itself; undo: none needed: it goes by itself once it is older than how long backups are kept here
   would change the backups in the off-site backup repository: none → one more snapshot; because a run copies what changed off this server

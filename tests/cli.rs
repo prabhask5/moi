@@ -376,7 +376,7 @@ fn snapshot_log_and_diff_tell_the_story_of_a_change() {
     assert!(shown.contains("+POSTGRES_PASSWORD=***\n") && shown.contains("+LOG_LEVEL=debug\n"), "{shown}");
     assert!(!shown.contains("FAKE"), "{shown}");
     assert!(!shown.contains("files.manifest.tsv"), "{shown}");
-    assert!(shown.ends_with("(secrets are masked; `sudo moi diff HEAD --show-secrets` shows them)\n"), "{shown}");
+    assert!(shown.ends_with("(secrets are masked; `moi diff HEAD --show-secrets` shows them)\n"), "{shown}");
 
     // --show-secrets is for root only
     let refused = moi_with_overlay(&overlay, &["diff", "--show-secrets"]);

@@ -131,7 +131,7 @@ pub(super) fn data(run: &mut Run<'_>) {
             match crate::talk::ask_line(run.host.as_ref(), &question).filter(|v| !v.is_empty()) {
                 Some(value) => env.push((name.to_string(), value)),
                 None => {
-                    run.warn(&format!("no key to the bucket {bucket} was typed, so no data came back: `sudo moi restore --from data` asks again"));
+                    run.warn(&format!("no key to the bucket {bucket} was typed, so no data came back: `moi restore --from data` asks again"));
                     return;
                 }
             }
@@ -182,7 +182,7 @@ pub(super) fn data(run: &mut Run<'_>) {
     let question = Question::yes_no(
         format!("The old server's data, from the backup {snapshot}"),
         "Put it back where it was?",
-        "no data comes back now; `sudo moi restore --only data` asks again.",
+        "no data comes back now; `moi restore --only data` asks again.",
     )
     .now(format!("the backup holds the old server's data: {}.", config.backup.paths.join(", ")))
     .yes("moi downloads it and writes each file where it was on the old server; a file that is there already is overwritten by the backup's. Then the databases are loaded from their dumps.")
@@ -1168,7 +1168,7 @@ pub(super) fn moi(run: &mut Run<'_>) {
     } else {
         match crate::init::install_service(run.host.as_ref()) {
             Ok(_) => {}
-            Err(e) => run.warn(&format!("moi's service was not installed, so nothing checks or backs up this machine yet: {e}. `sudo moi doctor --fix` installs it")),
+            Err(e) => run.warn(&format!("moi's service was not installed, so nothing checks or backs up this machine yet: {e}. `moi doctor --fix` installs it")),
         }
     }
     login(run);
@@ -1197,9 +1197,9 @@ fn login(run: &mut Run<'_>) {
             )
             .before("the system's own text at login")
             .after("moi's screen at every login")
-            .undo("`sudo moi init login` and answer no"),
+            .undo("`moi init login` and answer no"),
         ),
-        Err(e) => run.warn(&format!("moi's screen at login was not set up: {e}. `sudo moi init login` asks again")),
+        Err(e) => run.warn(&format!("moi's screen at login was not set up: {e}. `moi init login` asks again")),
     }
 }
 
@@ -1243,7 +1243,7 @@ fn open_in_charge(
     if let_in.is_empty() {
         return;
     }
-    let commands = || let_in.iter().map(|port| format!("sudo moi firewall open {port}")).collect::<Vec<_>>().join("; ");
+    let commands = || let_in.iter().map(|port| format!("moi firewall open {port}")).collect::<Vec<_>>().join("; ");
     if run.dry() {
         run.say(&format!(
             "    [dry-run] asks whether to open in {} the ports the old server let in: {}",
@@ -1265,7 +1265,7 @@ fn open_in_charge(
         "moi opens each in {}: what answered on them from outside on the old server answers here too.",
         charge.name()
     ))
-    .undo("`sudo moi firewall close <port>` closes one again.");
+    .undo("`moi firewall close <port>` closes one again.");
     let answer = run.prompt(&question);
     if answer != "yes" {
         run.warn(&format!("the ports stay closed. To open them later, on this server: {}", commands()));
@@ -1285,7 +1285,7 @@ fn open_in_charge(
         wanted.from = from;
         match door.allow("owner", &wanted) {
             Ok(change) => run.ok(&format!("{}: {}", door.name(), change.summary)),
-            Err(e) => run.warn(&format!("{text} was not opened ({e}): on this server, sudo moi firewall open {text}")),
+            Err(e) => run.warn(&format!("{text} was not opened ({e}): on this server, moi firewall open {text}")),
         }
     }
     crate::firewall::ports::record(run.host, &loaded.config, &state);
@@ -1403,13 +1403,13 @@ pub(super) fn firewall(run: &mut Run<'_>) {
     let question = Question::text(
         format!("The old server's firewall rules ({})", loaded.config.firewall.chains.join(", ")),
         "Type yes to apply them:",
-        "the rules in place now stay; `sudo moi firewall apply` applies the old server's when you are ready.",
+        "the rules in place now stay; `moi firewall apply` applies the old server's when you are ready.",
     )
     .now("this machine runs with the firewall rules it has now; the old server's are in /etc/moi.")
     .yes("moi saves the rules in place, then applies the old server's. Over SSH it asks you to confirm afterwards, and puts the saved rules back by itself when you don't, so a wrong rule cannot lock you out.")
-    .undo("the saved rules are in /var/lib/moi/archive/firewall; `sudo moi firewall apply` after editing the rules, or a reboot before they are confirmed, brings them back.");
+    .undo("the saved rules are in /var/lib/moi/archive/firewall; `moi firewall apply` after editing the rules, or a reboot before they are confirmed, brings them back.");
     if run.prompt(&question) != "yes" {
-        run.info("the firewall was not changed: on this server, `sudo moi firewall apply` when you are ready");
+        run.info("the firewall was not changed: on this server, `moi firewall apply` when you are ready");
         return;
     }
     let state = StateDir::new(loaded.config.state.dir.clone());

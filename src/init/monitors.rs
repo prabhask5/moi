@@ -146,7 +146,7 @@ fn secret(s: &mut Session<'_>, file: Option<&PathBuf>, question: &Question) -> R
 fn config_change(s: &mut Session<'_>, key: &str, before: Option<String>, after: &str, why: &str) {
     let mut change = Change::new(Place::Server, format!("{} {key}", s.paths.config.display()), why)
         .after(after.to_string())
-        .undo("`sudo moi init monitors` asks again and changes it");
+        .undo("`moi init monitors` asks again and changes it");
     if let Some(before) = before {
         change = change.before(before);
     }
@@ -315,7 +315,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
             "Uptime Kuma is installed here (the container {container}) but is not running. moi uses the one you have and installs no second one."
         ));
         s.leave_open(format!(
-            "Uptime Kuma (the container {container}) is stopped, so moi made no monitors: start it (`docker start {container}`), then `sudo moi init monitors`"
+            "Uptime Kuma (the container {container}) is stopped, so moi made no monitors: start it (`docker start {container}`), then `moi init monitors`"
         ));
         return Ok(false);
     }
@@ -324,7 +324,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         let question = Question::yes_no(
             format!("Uptime Kuma at {url}"),
             "May moi make its monitors there?",
-            "moi makes no monitors, so nobody is told when something on this server breaks; `moi status` and moi's screen say so. `sudo moi init monitors` asks again",
+            "moi makes no monitors, so nobody is told when something on this server breaks; `moi status` and moi's screen say so. `moi init monitors` asks again",
         )
         .now(match &container {
             Some(container) => format!("Uptime Kuma runs on this server, in the container {container}, and has no monitors of moi's"),
@@ -363,7 +363,9 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
             }
             Some(false) => return Ok(false),
             None => {
-                s.leave_open("Uptime Kuma runs here and moi makes no monitors in it yet: `sudo moi init monitors` at a terminal asks");
+                s.leave_open(
+                    "Uptime Kuma runs here and moi makes no monitors in it yet: `moi init monitors` at a terminal asks",
+                );
                 return Ok(false);
             }
         }
@@ -377,13 +379,13 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
             "Uptime Kuma runs here (the container {container}), but moi cannot reach it: it has no address on a network of this server's. moi installs no second one."
         ));
         s.leave_open(format!(
-            "the Uptime Kuma in the container {container} cannot be reached by moi: connect it to the shared network (`docker network connect <network> {container}`), then `sudo moi init monitors`"
+            "the Uptime Kuma in the container {container} cannot be reached by moi: connect it to the shared network (`docker network connect <network> {container}`), then `moi init monitors`"
         ));
         return Ok(false);
     }
     let Some(network) = loaded.config.network.shared.clone() else {
         s.leave_open(format!(
-            "{nobody}. It is installed on the network your apps share, which `sudo moi init network` sets first"
+            "{nobody}. It is installed on the network your apps share, which `moi init network` sets first"
         ));
         return Ok(false);
     };
@@ -395,14 +397,14 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         ));
     } else if s.flags.alerts_flags.no_kuma || (declined && !typing(s)) {
         decide(s, KUMA, DECLINED);
-        s.leave_open(format!("{nobody}: `sudo moi init monitors` installs it"));
+        s.leave_open(format!("{nobody}: `moi init monitors` installs it"));
         return Ok(false);
     }
     let question = Question::yes_no(
         "Uptime Kuma, installed by moi",
         "Install it?",
         format!(
-            "nothing is installed, and {}. `moi status`, `moi audit` and moi's screen say so; `sudo moi init monitors` asks again",
+            "nothing is installed, and {}. `moi status`, `moi audit` and moi's screen say so; `moi init monitors` asks again",
             monitors::NOBODY
         ),
     )
@@ -420,13 +422,13 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         Some(false) => {
             decide(s, KUMA, DECLINED);
             s.say(&format!(
-                "No Uptime Kuma, so {}. `moi status`, `moi audit` and moi's screen say so until you run `sudo moi init monitors` again.",
+                "No Uptime Kuma, so {}. `moi status`, `moi audit` and moi's screen say so until you run `moi init monitors` again.",
                 monitors::NOBODY
             ));
             return Ok(false);
         }
         None => {
-            s.leave_open(format!("{nobody}: `sudo moi init monitors` at a terminal installs it"));
+            s.leave_open(format!("{nobody}: `moi init monitors` at a terminal installs it"));
             return Ok(false);
         }
     }
@@ -470,7 +472,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     let config = &loaded.config;
     let Some(url) = monitors::url(s.host, config) else {
         s.leave_open(
-            "Uptime Kuma's container has no address now (it is not running): `sudo moi init monitors` once it runs",
+            "Uptime Kuma's container has no address now (it is not running): `moi init monitors` once it runs",
         );
         return Ok(false);
     };
@@ -487,9 +489,9 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
             s.paths.config.display(),
             s.paths.secrets.display()
         ))
-        .undo("change the password in Uptime Kuma (Settings, Security), then `sudo moi secret set kuma_password` so moi has the new one");
+        .undo("change the password in Uptime Kuma (Settings, Security), then `moi secret set kuma_password` so moi has the new one");
         let Some(user) = value(s, s.flags.alerts_flags.kuma_user.as_ref(), &question, Some("admin")) else {
-            s.leave_open("Uptime Kuma has no user yet, and anyone who opens its page could make one: `sudo moi init monitors` at a terminal makes it");
+            s.leave_open("Uptime Kuma has no user yet, and anyone who opens its page could make one: `moi init monitors` at a terminal makes it");
             return Ok(false);
         };
         let password = alerts::password(s.host.as_ref()).map_err(Error::Monitors)?;
@@ -522,7 +524,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     let has = kuma.username.is_some() && kuma.password.is_some();
     // a Kuma that does not answer has refused nothing: the login moi has is not asked for again
     if let (true, Err(why)) = (has, &fresh) {
-        s.leave_open(format!("Uptime Kuma at {url} does not answer ({why}): `sudo moi init monitors` once it does"));
+        s.leave_open(format!("Uptime Kuma at {url} does not answer ({why}): `moi init monitors` once it does"));
         return Ok(false);
     }
     let refused = if has { monitors::connect(s.host, config).err() } else { None };
@@ -533,9 +535,9 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
     if !typing(s) {
         s.leave_open(match &refused {
             Some(why) => format!(
-                "Uptime Kuma refuses the login moi has ({why}), so moi's monitors are not kept right: `sudo moi monitors sync` at a terminal asks for the new one"
+                "Uptime Kuma refuses the login moi has ({why}), so moi's monitors are not kept right: `moi monitors sync` at a terminal asks for the new one"
             ),
-            None => "moi has no Uptime Kuma login, so it made no monitors: `sudo moi monitors sync` at a terminal asks for it".to_string(),
+            None => "moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for it".to_string(),
         });
         return Ok(false);
     }
@@ -555,12 +557,14 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                     s.paths.config.display(),
                     s.paths.secrets.display()
                 ))
-                .undo("`sudo moi secret unset kuma_password`"),
+                .undo("`moi secret unset kuma_password`"),
             );
             Ok(true)
         }
         None => {
-            s.leave_open("moi has no Uptime Kuma login, so it made no monitors: `sudo moi monitors sync` at a terminal asks for it");
+            s.leave_open(
+                "moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for it",
+            );
             Ok(false)
         }
     }
@@ -588,7 +592,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
         Ok(there) => there,
         Err(why) => {
             s.leave_open(format!(
-                "{}: Uptime Kuma could not be asked which alerts it has ({why}): `sudo moi init monitors` once it answers",
+                "{}: Uptime Kuma could not be asked which alerts it has ({why}): `moi init monitors` once it answers",
                 monitors::NOBODY
             ));
             return Ok(false);
@@ -642,7 +646,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
                     format!("moi's monitors alert through {}", before.join(", "))
                 }
             ))
-            .undo("`sudo moi init monitors` asks again; moi's own email and phone notifications stay in Uptime Kuma until you delete them there");
+            .undo("`moi init monitors` asks again; moi's own email and phone notifications stay in Uptime Kuma until you delete them there");
             let names: Vec<&str> = options.iter().map(String::as_str).collect();
             let default = if keep { 0 } else { 2 };
             let picked =
@@ -655,7 +659,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
         };
         let Some(choice) = choice else {
             s.leave_open(format!(
-                "{}: `sudo moi init monitors --alerts email|phone|both|none`, or `sudo moi init monitors` at a terminal",
+                "{}: `moi init monitors --alerts email|phone|both|none`, or `moi init monitors` at a terminal",
                 monitors::NOBODY
             ));
             return Ok(false);
@@ -698,7 +702,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
         if all || !typing(s) || round >= crate::secret::TRIES {
             if !all {
                 s.leave_open(format!(
-                    "an alert could not be set up, so {} that way: `sudo moi init monitors` asks again",
+                    "an alert could not be set up, so {} that way: `moi init monitors` asks again",
                     monitors::NOBODY
                 ));
             }
@@ -710,7 +714,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
     if names.is_empty() {
         if !choice.email && !choice.phone {
             s.say(&format!(
-                "Not now: {}. `moi status`, `moi audit` and moi's screen say so until you choose: `sudo moi init monitors`.",
+                "Not now: {}. `moi status`, `moi audit` and moi's screen say so until you choose: `moi init monitors`.",
                 monitors::NOBODY
             ));
             if !before.is_empty() {
@@ -1124,7 +1128,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
             let question = Question::text("The mail service that sends alerts", "Which one sends them?", "Resend")
                 .now("Uptime Kuma sends email through a mail service's server, with a key or password of yours from there")
                 .yes("moi shows what to do at that service, then asks for the sender, the key and where alerts go")
-                .undo("`sudo moi init monitors` asks again and changes it");
+                .undo("`moi init monitors` asks again and changes it");
             let names: Vec<&str> = options.iter().map(String::as_str).collect();
             // a mail service needs a key: nothing to take by default without somebody there
             let picked = if asking { crate::talk::ask_choice(s.host.as_ref(), &question, &names, 0) } else { None };
@@ -1225,10 +1229,13 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     let had = alerts::made(&db).email.is_some();
     let name =
         connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, Own::Email, settings)).map_err(Error::Monitors)?;
-    let mut change =
-        Change::new(Place::Kuma, format!("the notification \"{name}\""), "you chose email, and the test arrived")
-            .after(format!("email from {} to {} through {}:{}", mail.from, mail.to, mail.host, mail.port))
-            .undo("in Uptime Kuma, Settings → Notifications: Edit on it, then Delete; or `sudo moi init monitors` to set it again");
+    let mut change = Change::new(
+        Place::Kuma,
+        format!("the notification \"{name}\""),
+        "you chose email, and the test arrived",
+    )
+    .after(format!("email from {} to {} through {}:{}", mail.from, mail.to, mail.host, mail.port))
+    .undo("in Uptime Kuma, Settings → Notifications: Edit on it, then Delete; or `moi init monitors` to set it again");
     if had {
         change = change.before("moi's email notification, as it was");
     }
@@ -1334,7 +1341,7 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
         "you chose the phone, and the test push arrived",
     )
     .after(format!("a push through {server} to the topic this server has (not shown)"))
-    .undo("in Uptime Kuma, Settings → Notifications: Edit on it, then Delete; or `sudo moi init monitors` to set it again");
+    .undo("in Uptime Kuma, Settings → Notifications: Edit on it, then Delete; or `moi init monitors` to set it again");
     if had {
         change = change.before("moi's phone notification, as it was");
     }
@@ -1409,7 +1416,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
     let stored = if let Some(file) = &flags.watchdog_url_file {
         let Some(url) = secret(s, Some(file), &Question::secret("", "", ""))? else {
             return Err(Error::Usage(format!(
-                "{} is empty: no watchdog was set up. Put the ping address of your healthchecks.io check in it (https://hc-ping.com/…), or run `sudo moi init monitors` at a terminal",
+                "{} is empty: no watchdog was set up. Put the ping address of your healthchecks.io check in it (https://hc-ping.com/…), or run `moi init monitors` at a terminal",
                 file.display()
             )));
         };
@@ -1436,13 +1443,13 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
                 "moi tries it, keeps it in {} as {PING_SECRET}, and makes the monitor \"{name}\" that pings it every minute",
                 s.paths.secrets.display()
             ))
-            .undo("`sudo moi init monitors` asks again; delete the check at healthchecks.io to stop it");
+            .undo("`moi init monitors` asks again; delete the check at healthchecks.io to stop it");
             if let Some(why) = &refused {
                 question = question.now(format!("the last one does not work: {why}"));
             }
             // nobody answering is not a no: the question is asked again by the next `moi init`
             let Some(url) = crate::talk::ask_line(s.host.as_ref(), &question) else {
-                s.leave_open("no watchdog: `sudo moi init monitors` asks again");
+                s.leave_open("no watchdog: `moi init monitors` asks again");
                 return Ok(false);
             };
             if url.is_empty() {
@@ -1460,9 +1467,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         stored
     } else {
         // a ping address is a secret of the owner's making: no default
-        s.leave_open(
-            "no watchdog: `sudo moi init monitors` at a terminal asks for its ping address from healthchecks.io",
-        );
+        s.leave_open("no watchdog: `moi init monitors` at a terminal asks for its ping address from healthchecks.io");
         return Ok(false);
     };
     if !stored {
@@ -1477,7 +1482,7 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
             "you gave the watchdog's ping address, and healthchecks.io accepted a ping",
         )
         .after("the ping address (not shown)")
-        .undo(format!("`sudo moi secret unset {PING_SECRET}`")),
+        .undo(format!("`moi secret unset {PING_SECRET}`")),
     );
     let host = Arc::clone(s.host);
     super::edit::apply(host.as_ref(), s.paths, |text| {
@@ -1508,7 +1513,7 @@ fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> 
         format!("The monitor \"{theirs}\" in Uptime Kuma"),
         "Let moi take it over?",
         format!(
-            "\"{theirs}\" stays yours, as it is: moi does not keep it in sync and only warns when it is paused or gone. `sudo moi init monitors` asks again"
+            "\"{theirs}\" stays yours, as it is: moi does not keep it in sync and only warns when it is paused or gone. `moi init monitors` asks again"
         ),
     )
     .now(format!(
@@ -1536,16 +1541,14 @@ fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> 
             );
             if answer.is_none() {
                 s.leave_open(format!(
-                    "the watchdog \"{theirs}\" is yours, not kept in sync by moi: `sudo moi init monitors` at a terminal asks whether moi takes it over"
+                    "the watchdog \"{theirs}\" is yours, not kept in sync by moi: `moi init monitors` at a terminal asks whether moi takes it over"
                 ));
             }
             return Ok(false);
         }
     }
     if url.is_empty() {
-        s.leave_open(format!(
-            "\"{theirs}\" has no address moi could read: `sudo moi init monitors --watchdog-url-file F`"
-        ));
+        s.leave_open(format!("\"{theirs}\" has no address moi could read: `moi init monitors --watchdog-url-file F`"));
         return Ok(false);
     }
     crate::secret::set(s.host.as_ref(), s.paths, PING_SECRET, url)?;
@@ -1556,7 +1559,7 @@ fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> 
             format!("you said moi takes over \"{theirs}\": its ping address is the watchdog's"),
         )
         .after("the ping address (not shown)")
-        .undo(format!("`sudo moi secret unset {PING_SECRET}`")),
+        .undo(format!("`moi secret unset {PING_SECRET}`")),
     );
     let host = Arc::clone(s.host);
     super::edit::apply(host.as_ref(), s.paths, |text| {
@@ -1596,9 +1599,9 @@ fn take_over_watchdog(s: &mut Session<'_>, id: i64, theirs: &str, url: &str) -> 
                 .undo(format!("`moi monitors manual {id}`")),
             );
         }
-        Err(why) => s.leave_open(format!(
-            "\"{theirs}\" could not be marked as moi's ({why}): `sudo moi init monitors` tries again"
-        )),
+        Err(why) => {
+            s.leave_open(format!("\"{theirs}\" could not be marked as moi's ({why}): `moi init monitors` tries again"))
+        }
     }
     decide(s, WATCHDOG, "made");
     Ok(true)
@@ -1616,7 +1619,7 @@ fn sync(s: &mut Session<'_>, changed: bool) -> Result<(), Error> {
     let mut kuma = match connect(s) {
         Ok(kuma) => kuma,
         Err(why) => {
-            s.leave_open(format!("moi's monitors were not made ({why}): `sudo moi monitors sync`"));
+            s.leave_open(format!("moi's monitors were not made ({why}): `moi monitors sync`"));
             return Ok(());
         }
     };
@@ -1641,10 +1644,10 @@ fn sync(s: &mut Session<'_>, changed: bool) -> Result<(), Error> {
                 s.say(&format!("  failed: {}: {}", failure.monitor, failure.error));
             }
             if !synced.report.failed.is_empty() || !synced.plan.questions.is_empty() {
-                s.leave_open("some monitors wait for you (one failed, or one of yours watches what moi's would): `sudo moi monitors sync` says which, and asks");
+                s.leave_open("some monitors wait for you (one failed, or one of yours watches what moi's would): `moi monitors sync` says which, and asks");
             }
         }
-        Err(e) => s.leave_open(format!("moi's monitors were not made ({e}): `sudo moi monitors sync`")),
+        Err(e) => s.leave_open(format!("moi's monitors were not made ({e}): `moi monitors sync`")),
     }
     Ok(())
 }
@@ -1662,7 +1665,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
     let there = match connect(s).and_then(|mut kuma| kuma.status_page(page::SLUG)) {
         Ok(there) => there.is_some(),
         Err(why) => {
-            s.leave_open(format!("the status page was not looked at ({why}): `sudo moi init monitors`"));
+            s.leave_open(format!("the status page was not looked at ({why}): `moi init monitors`"));
             return Ok(());
         }
     };
@@ -1681,7 +1684,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
         let question = Question::yes_no(
             "A status page",
             "Make it?",
-            "no status page; `sudo moi init monitors --status-page` makes it later",
+            "no status page; `moi init monitors --status-page` makes it later",
         )
         .now("Uptime Kuma has no status page: how this server is shows only on Uptime Kuma's own page, behind its sign-in")
         .yes(format!(
@@ -1698,7 +1701,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
             return Ok(());
         }
         None => {
-            s.leave_open("whether there is a status page: `sudo moi init monitors --status-page`, or `sudo moi init monitors` at a terminal");
+            s.leave_open("whether there is a status page: `moi init monitors --status-page`, or `moi init monitors` at a terminal");
             return Ok(());
         }
     }
@@ -1742,7 +1745,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
                 route(s, name)?;
             }
         }
-        Err(why) => s.leave_open(format!("the status page could not be made ({why}): `sudo moi init monitors`")),
+        Err(why) => s.leave_open(format!("the status page could not be made ({why}): `moi init monitors`")),
     }
     Ok(())
 }
@@ -1757,7 +1760,7 @@ fn public_name(s: &mut Session<'_>, flags: &Answers) -> Option<String> {
     else {
         if let Some(name) = wanted {
             s.say(&format!(
-                "{name} was not made: a public name needs a public domain (`sudo moi init domain` on this server) and an Uptime Kuma in a container on this server."
+                "{name} was not made: a public name needs a public domain (`moi init domain` on this server) and an Uptime Kuma in a container on this server."
             ));
         }
         return None;
@@ -1778,7 +1781,7 @@ fn public_name(s: &mut Session<'_>, flags: &Answers) -> Option<String> {
     .yes(format!(
         "anyone on the internet reaches the status page at a name such as {proposed} (asked next): moi makes a public name for it through Cloudflare, open to anyone, that leads only to the page and never to Uptime Kuma's sign-in or settings"
     ))
-    .undo(format!("`sudo moi route remove {proposed}` (or the name you give)"));
+    .undo(format!("`moi route remove {proposed}` (or the name you give)"));
     if s.confirm(&question, false) != Some(true) {
         return None;
     }
@@ -1823,7 +1826,7 @@ fn route(s: &mut Session<'_>, name: &str) -> Result<(), Error> {
             let why = loaded.masker.mask(&why);
             s.say(&format!("{name} has no route yet: {why}"));
             s.leave_open(format!(
-                "the status page's public name {name}: `sudo moi route add {container} --name {name} --who anyone --health /api/entry-page --only \"{only}\"`"
+                "the status page's public name {name}: `moi route add {container} --name {name} --who anyone --health /api/entry-page --only \"{only}\"`"
             ));
         }
     }

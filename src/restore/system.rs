@@ -818,7 +818,7 @@ pub(super) fn cron(run: &mut Run<'_>) {
         let question = Question::yes_no(
             "The old server's scheduled jobs (cron), with backup jobs among them",
             "Put them back?",
-            "no scheduled job comes back now; `sudo moi restore --only cron` asks again.",
+            "no scheduled job comes back now; `moi restore --only cron` asks again.",
         )
         .now("the jobs above back up somewhere: if the old server still runs, both machines would write into the same backups, which damages them.")
         .yes("moi puts every crontab and /etc/cron.* back: the jobs above run on this machine from now on. Switch off the old server's first.")

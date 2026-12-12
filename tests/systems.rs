@@ -304,7 +304,7 @@ fn the_welcome_texts_of_these_systems_go_at_login_and_uninstall_puts_them_back()
         let question = login::question(host.as_ref());
         let yes = question.yes.clone().unwrap_or_default();
         assert!(yes.contains("The system's own text at login is turned off (/etc/motd.d/cockpit)."), "{name}: {yes}");
-        assert!(question.undo.as_deref().is_some_and(|u| u.contains("`sudo moi uninstall`")), "{name}: {question:?}");
+        assert!(question.undo.as_deref().is_some_and(|u| u.contains("`moi uninstall`")), "{name}: {question:?}");
         login::install(host.as_ref(), "/usr/bin/moi").unwrap();
         assert!(host.symlink_metadata(cockpit).is_err(), "{name}: the link is gone");
         let script = host.read_to_string(Path::new(login::SCRIPT)).unwrap();

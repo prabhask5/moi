@@ -658,7 +658,7 @@ pub fn install_service(host: &dyn Host) -> Result<String, Error> {
         "moi runs as a service: it checks the server every few minutes, takes the backups and keeps the monitors",
     )
     .after(format!("enabled at boot and running: {binary} daemon"))
-    .undo("`sudo moi uninstall` stops and removes it");
+    .undo("`moi uninstall` stops and removes it");
     if let Some(before) = before {
         change = change.before(before);
     }
@@ -734,7 +734,7 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
     let removed = |done: &mut Uninstalled, what: String, before: &str, line: String| {
         changed(
             host,
-            Change::new(Place::Server, what, why).before(before).undo("install moi again and run `sudo moi init`"),
+            Change::new(Place::Server, what, why).before(before).undo("install moi again and run `moi init`"),
         );
         done.removed.push(line);
     };
@@ -769,7 +769,7 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
                 Change::new(Place::Server, "moi's screen at login", why)
                     .before("shown when you log in, in place of the system's own text")
                     .after("the system's own text at login is back, as it was before moi")
-                    .undo("install moi again and run `sudo moi init`"),
+                    .undo("install moi again and run `moi init`"),
             );
             done.removed.push(line);
         }

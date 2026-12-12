@@ -487,7 +487,7 @@ pub struct RouteAddArgs {
     #[arg(long, value_enum)]
     pub video: Option<crate::routes::public::Video>,
     /// Your domain at Cloudflare (example.com) for this name, when moi does not know it yet
-    /// (`sudo moi init domain` sets it for good)
+    /// (`moi init domain` sets it for good)
     #[arg(long, value_name = "DOMAIN")]
     pub domain: Option<String>,
 }
@@ -1412,7 +1412,7 @@ fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Wri
                         why,
                     )
                     .before("a value (not shown)")
-                    .undo(format!("`sudo moi secret set {name}` with the value")),
+                    .undo(format!("`moi secret set {name}` with the value")),
                 );
             }
             if cli.json {
@@ -1587,7 +1587,7 @@ fn diff(cli: &Cli, rev: &str, show_secrets: bool, host: Arc<dyn Host>, out: &mut
         let _ = write!(out, "\n--- {old}\n+++ {new}\n{body}");
     }
     if !show_secrets {
-        let _ = writeln!(out, "\n(secrets are masked; `sudo moi diff {rev} --show-secrets` shows them)");
+        let _ = writeln!(out, "\n(secrets are masked; `moi diff {rev} --show-secrets` shows them)");
     }
     Ok(())
 }
@@ -1741,7 +1741,7 @@ fn recovery_values(
     let show = Question::yes_no(
         "The values of the card's secrets",
         "Show them now, once?",
-        "nothing is shown; the card names them only, and `sudo moi recovery-card` asks again.",
+        "nothing is shown; the card names them only, and `moi recovery-card` asks again.",
     )
     .now(format!(
         "{names}: their values are on this server only, in {}, and that file is inside the backup they unlock.",
@@ -1760,7 +1760,7 @@ fn recovery_values(
     let kept = Question::yes_no(
         "Where the card's secrets are kept",
         "Are their values kept somewhere that is not this server?",
-        "`moi status` goes on reminding you, until `sudo moi recovery-card` hears a yes.",
+        "`moi status` goes on reminding you, until `moi recovery-card` hears a yes.",
     )
     .now(format!("{names}: without their values, no backup of this server can be read on a new one."))
     .yes("moi remembers it, and `moi status` stops reminding you.");
@@ -1783,7 +1783,7 @@ fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write)
     } else {
         let _ = writeln!(
             out,
-            "out of the backup from the next one on: {}. `sudo moi audit` at a terminal offers them again",
+            "out of the backup from the next one on: {}. `moi audit` at a terminal offers them again",
             gone.join(", ")
         );
     }
@@ -2191,7 +2191,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             let names = &config.monitors.kuma.notifications;
             if names.is_empty() {
                 return Err(Error::Usage(format!(
-                    "{}: no place for alerts (an email address, a phone) is chosen for moi's monitors. `sudo moi init monitors` on this server asks how it should tell you",
+                    "{}: no place for alerts (an email address, a phone) is chosen for moi's monitors. `moi init monitors` on this server asks how it should tell you",
                     monitors::NOBODY
                 )));
             }
@@ -2212,12 +2212,12 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 let _ = if failed == 0 {
                     writeln!(
                         out,
-                        "Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `sudo moi init monitors` on this server sets it up again"
+                        "Uptime Kuma sent a test through every place moi's alerts go: look whether each arrived (an email can take a minute, and may be in the spam folder). One that did not arrive: `moi init monitors` on this server sets it up again"
                     )
                 } else {
                     writeln!(
                         out,
-                        "{failed} of {} could not be sent, so alerts would not arrive that way either: `sudo moi init monitors` on this server sets them up again",
+                        "{failed} of {} could not be sent, so alerts would not arrive that way either: `moi init monitors` on this server sets them up again",
                         tested.len()
                     )
                 };
@@ -2389,7 +2389,7 @@ fn reminders(host: &dyn Host, cli: &Cli, config: Option<&crate::config::Config>)
         return Vec::new();
     }
     vec![format!(
-        "recovery card: the values of {} are on this server only, inside the backup they unlock: `sudo moi recovery-card` shows them once, for a password manager",
+        "recovery card: the values of {} are on this server only, inside the backup they unlock: `moi recovery-card` shows them once, for a password manager",
         missing.join(", ")
     )]
 }
@@ -2659,7 +2659,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         if exists && config.is_none() {
             let _ = writeln!(
                 out,
-                "\n{} does not load, so no part counts as in use: `sudo moi config check` says what is wrong in it.",
+                "\n{} does not load, so no part counts as in use: `moi config check` says what is wrong in it.",
                 paths.config.display()
             );
         }
@@ -2711,7 +2711,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             } else {
                 let _ = writeln!(
                     out,
-                    "`sudo moi doctor --fix` takes a free port for it, starts it again and waits until it connects."
+                    "`moi doctor --fix` takes a free port for it, starts it again and waits until it connects."
                 );
             }
         }
@@ -2747,7 +2747,7 @@ fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool
             continue;
         };
         if !fix {
-            let _ = writeln!(out, "`sudo {}` puts it right (`sudo moi doctor --fix` asks first).", one.command());
+            let _ = writeln!(out, "`sudo {}` puts it right (`moi doctor --fix` asks first).", one.command());
             continue;
         }
         let question = crate::talk::Question::yes_no(
@@ -2760,7 +2760,7 @@ fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool
         )
         .now(format!("{}.", one.why))
         .yes(format!("`moi route edit {} {flag} {value}`: the name leads where its app answers.", one.name))
-        .undo(format!("`sudo moi route edit {} {flag} <the old value>`", one.name));
+        .undo(format!("`moi route edit {} {flag} <the old value>`", one.name));
         if crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(true) {
             continue;
         }
@@ -2967,7 +2967,7 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             if config.firewall.manage {
                 let _ = writeln!(
                     out,
-                    "moi.toml says moi manages the firewall (firewall.manage), but moi applies no rules of its own beside {}: on this server, sudo moi doctor --fix turns that setting off",
+                    "moi.toml says moi manages the firewall (firewall.manage), but moi applies no rules of its own beside {}: on this server, moi doctor --fix turns that setting off",
                     standing.in_charge.name()
                 );
             }
@@ -2981,7 +2981,7 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             FirewallCommand::Status => Ok(()),
             _ if theirs => Err(Error::Usage(ports::left_alone(standing.in_charge))),
             _ => Err(Error::Usage(
-                "moi does not manage this server's firewall (firewall.manage is off), so it has no rules to apply or compare. `sudo moi init` writes the rules files from the rules in force when it first runs; then set firewall.manage = true in moi.toml"
+                "moi does not manage this server's firewall (firewall.manage is off), so it has no rules to apply or compare. `moi init` writes the rules files from the rules in force when it first runs; then set firewall.manage = true in moi.toml"
                     .to_string(),
             )),
         };
@@ -3139,7 +3139,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                         "moi runs as a service: its checks, backups and monitors",
                     )
                     .after("enabled and running")
-                    .undo("`sudo moi uninstall`"),
+                    .undo("`moi uninstall`"),
                 );
             }
             for change in &would {
@@ -3327,7 +3327,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
                     "the first `moi init`: every later change of the server is told from this one",
                 )
                 .after(format!("a first snapshot: {} files of its setup", report.stable_files))
-                .undo("`sudo moi uninstall` asks whether the history goes too"),
+                .undo("`moi uninstall` asks whether the history goes too"),
             );
         }
         // the service last: its first act is a check cycle, and it should find the snapshot there; this
@@ -3359,7 +3359,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         run(&mut session, groups::Stage::Running)?;
     } else if plan.iter().any(|p| p.group.key == "cleanup") {
         session.cleanup = Some(
-            "moi is not installed where a service can start it, so the cleanup did not run: `sudo moi clean` once it is".to_string(),
+            "moi is not installed where a service can start it, so the cleanup did not run: `moi clean` once it is".to_string(),
         );
     }
     let open = std::mem::take(&mut session.open);
@@ -3394,7 +3394,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         session.tell(&format!("\nThe cleanup: {cleanup}."));
     }
     if !still.is_empty() {
-        session.tell(&format!("\nstill missing: {}: sudo moi init", still.join(", ")));
+        session.tell(&format!("\nstill missing: {}: moi init", still.join(", ")));
     }
     if first {
         session.say("\nnext:");
@@ -3596,7 +3596,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
     let backup = &config.backup;
     let mut guards: Vec<(bool, String)> = Vec::new();
     if !backup.enabled {
-        guards.push((false, "backups are not switched on yet: `sudo moi init backup` sets them up".to_string()));
+        guards.push((false, "backups are not switched on yet: `moi init backup` sets them up".to_string()));
     }
     if let Some(mount) = &backup.require_mount {
         let mounted = crate::snapshot::mounts(host.as_ref()).iter().any(|m| m.target == *mount);
@@ -3689,7 +3689,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
             );
         }
         if !would.is_empty() {
-            let _ = writeln!(out, "a real run (`sudo moi backup`):");
+            let _ = writeln!(out, "a real run (`moi backup`):");
             for change in &would {
                 let _ = writeln!(out, "  {}", change.would());
             }
@@ -3774,7 +3774,7 @@ fn push(cli: &Cli, force: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             "moi's state (configuration, history and records) is saved off this server, for `moi pull` on a new one"
         }
         Pushed::Unchanged => {
-            "nothing was uploaded: moi's state has not changed since the last upload (`sudo moi push --force` uploads it anyway)"
+            "nothing was uploaded: moi's state has not changed since the last upload (`moi push --force` uploads it anyway)"
         }
     };
     if cli.json {
@@ -3795,7 +3795,7 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
         let question = crate::talk::Question::text(
             "Where this server's backups are (the restic repository)",
             "Repository:",
-            "nothing is downloaded; `sudo moi pull --repository <address>` names it on the command line instead.",
+            "nothing is downloaded; `moi pull --repository <address>` names it on the command line instead.",
         )
         .now("this machine has no moi configuration yet, so moi does not know where the old server's backups are.")
         .yes("moi downloads the newest copy of the old server's moi state from there (its configuration, history and records), for `moi restore`. Your recovery card has it on the line \"restic repository URL\"; for Cloudflare R2 it starts with s3:https://.");
@@ -3825,7 +3825,7 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
                     Some(password) => env.push(("RESTIC_PASSWORD".to_string(), password)),
                     None => {
                         return Err(Error::Usage(
-                            "the backups cannot be opened without their password, and nothing was downloaded: run `sudo moi pull` again at a terminal and type it (it is on your recovery card), or set RESTIC_PASSWORD (and for R2 the keys AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY) before it"
+                            "the backups cannot be opened without their password, and nothing was downloaded: run `moi pull` again at a terminal and type it (it is on your recovery card), or set RESTIC_PASSWORD (and for R2 the keys AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY) before it"
                                 .to_string(),
                         ));
                     }
@@ -3865,7 +3865,7 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
         }
         (None, None) => {
             return Err(Error::Usage(
-                "moi does not know where this server's backups are, and nothing was downloaded: run `sudo moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `sudo moi pull --repository <address>`".to_string(),
+                "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `moi pull --repository <address>`".to_string(),
             ));
         }
     };
@@ -3894,7 +3894,7 @@ fn pull_with(
         );
         let _ = writeln!(
             out,
-            "next, on this machine: `sudo moi restore --dry-run` shows what a rebuild from it would do, and changes nothing"
+            "next, on this machine: `moi restore --dry-run` shows what a rebuild from it would do, and changes nothing"
         );
     }
     Ok(())
@@ -3931,7 +3931,7 @@ fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Wri
     let newest = if args.bundle.is_none() { newest_bundle(host.as_ref(), cli) } else { None };
     let Some(bundle) = args.bundle.as_ref().or(newest.as_ref()) else {
         return Err(Error::Usage(
-            "nothing to rebuild from yet: this machine has no copy of the old server's moi state. On this machine, `sudo moi pull` downloads the newest (it asks for what your recovery card holds), then `sudo moi restore --dry-run` shows what a rebuild would do".to_string(),
+            "nothing to rebuild from yet: this machine has no copy of the old server's moi state. On this machine, `moi pull` downloads the newest (it asks for what your recovery card holds), then `moi restore --dry-run` shows what a rebuild would do".to_string(),
         ));
     };
     if newest.is_some() && !cli.json {
@@ -4003,7 +4003,7 @@ fn devbox_monitors(
             synced.report.failed.iter().map(|f| f.error.clone()).collect::<Vec<_>>().join("; ")
         ),
         Err(e) => {
-            writeln!(out, "moi: monitor not changed ({e}): `sudo moi monitors sync` does it once Kuma can be reached")
+            writeln!(out, "moi: monitor not changed ({e}): `moi monitors sync` does it once Kuma can be reached")
         }
     };
 }
@@ -4062,7 +4062,7 @@ fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool
     if crate::cloudflare::token::stored(host.as_ref(), &loaded).is_none() {
         let _ = writeln!(
             out,
-            "moi: {code} has no public name yet: that takes the Cloudflare API token `sudo moi devbox up` asks for at a terminal"
+            "moi: {code} has no public name yet: that takes the Cloudflare API token `moi devbox up` asks for at a terminal"
         );
         return;
     }
@@ -4177,7 +4177,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
     if !matches!(command, DevboxCommand::Up(_)) && !host.exists(Path::new(devbox::CONFIG)) {
         let domain = loaded.config.cloudflare.domain.as_deref().unwrap_or("example.com");
         return Err(Error::Usage(format!(
-            "devbox is not set up on this server (no {}).\nOn this server, sudo moi devbox up --domain {domain} --dry-run shows what setting it up would do{}: an Incus VM that sleeps when idle, VS Code in the browser and `ssh devbox` — see https://github.com/prabhask5/devbox",
+            "devbox is not set up on this server (no {}).\nOn this server, moi devbox up --domain {domain} --dry-run shows what setting it up would do{}: an Incus VM that sleeps when idle, VS Code in the browser and `ssh devbox` — see https://github.com/prabhask5/devbox",
             devbox::CONFIG,
             if loaded.config.cloudflare.domain.is_some() {
                 ""
@@ -4296,7 +4296,7 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 ))
                 .now("moi made the DNS record of devbox's SSH host at Cloudflare, and has no token stored to delete it with.")
                 .yes(format!("moi keeps the token as the secret {key} and deletes the record with it, with the rest of devbox."))
-                .undo(format!("`sudo moi secret unset {key}` forgets the token; `sudo moi devbox up` makes the record again."));
+                .undo(format!("`moi secret unset {key}` forgets the token; `moi devbox up` makes the record again."));
                 let what = "to delete devbox's DNS record at Cloudflare";
                 token = crate::secret::ask_and_store(host.as_ref(), &cli.paths(), (key, what), &question)?;
                 if token.is_some() {
@@ -4460,7 +4460,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 .yes(format!(
                     "moi makes them in that order: the tunnel first, the sign-in next, the DNS record of {name} last, so the name never leads to this server without its sign-in. Each change is shown as it is made."
                 ))
-                .undo("`sudo moi ssh down` removes what moi made (it puts back nothing it replaced, and asks before turning passwords on again).");
+                .undo("`moi ssh down` removes what moi made (it puts back nothing it replaced, and asks before turning passwords on again).");
                 if crate::talk::ask_yes_no(host.as_ref(), &question, false) != Some(true) {
                     say(out, "nothing was changed");
                     return Ok(());
@@ -4510,7 +4510,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                     say(
                         out,
                         &format!(
-                            "  ✗ the look from outside failed ({}: {}). A new DNS record can take a minute: `sudo moi ssh status` looks again; `sudo moi ssh down` removes everything again",
+                            "  ✗ the look from outside failed ({}: {}). A new DNS record can take a minute: `moi ssh status` looks again; `moi ssh down` removes everything again",
                             e.stage, e.error
                         ),
                     );
@@ -4521,7 +4521,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 say(
                     out,
                     &format!(
-                        "Now open a NEW connection (`ssh {}`) and run `sudo moi ssh confirm` within {} minutes.",
+                        "Now open a NEW connection (`ssh {}`) and run `moi ssh confirm` within {} minutes.",
                         plan.settings.alias,
                         ssh::CONFIRM.as_secs() / 60
                     ),
@@ -4530,7 +4530,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
             } else {
                 say(
                     out,
-                    "next: `sudo moi ssh connect` prints the command that sets up a computer to reach this server",
+                    "next: `moi ssh connect` prints the command that sets up a computer to reach this server",
                 );
             }
             if verified && sshd.iter().all(Result::is_ok) { Ok(()) } else { Err(Error::ProblemsFound) }

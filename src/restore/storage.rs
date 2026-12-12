@@ -109,7 +109,7 @@ pub(super) fn storage(run: &mut Run<'_>) {
     let arrays = Question::yes_no(
         "The old server's RAID arrays (mdadm)",
         "Assemble them now?",
-        "nothing is done with the disks; `sudo moi restore --only storage` asks again.",
+        "nothing is done with the disks; `moi restore --only storage` asks again.",
     )
     .now("the old server kept data on mdadm RAID arrays; their disks are in the list above only if they were moved into this machine.")
     .yes("moi runs `mdadm --assemble --scan`: arrays whose disks are here come together as they were, and nothing on them is erased.")
@@ -124,7 +124,7 @@ pub(super) fn storage(run: &mut Run<'_>) {
     let import = Question::yes_no(
         format!("The old server's ZFS pools ({})", pools.iter().filter_map(|l| l.split_whitespace().next()).collect::<Vec<_>>().join(", ")),
         "Import them now?",
-        "nothing is done with the disks; `sudo moi restore --only storage` asks again.",
+        "nothing is done with the disks; `moi restore --only storage` asks again.",
     )
     .now("the old server kept data in these ZFS pools; their disks are here only if they were moved into this machine.")
     .yes("moi runs `zpool import -f` for each: a pool whose disks are here is used as it was, and nothing on it is erased.")

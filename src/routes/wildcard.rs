@@ -107,7 +107,7 @@ fn question(
         "the same names go to {proxy} through this server's Cloudflare tunnel {tunnel} instead: same {proxy}, same sites; visitors notice nothing, and nothing on your router needs to be open for them. First moi starts the tunnel and points it at {proxy}; only then is the record changed in place, so there is no moment without an answer."
     ))
     .undo(format!(
-        "the old record is saved in {} first. `sudo moi init domain`, answered with `none`, takes moi's record away and puts that one back.",
+        "the old record is saved in {} first. `moi init domain`, answered with `none`, takes moi's record away and puts that one back.",
         undo_file.display()
     ))
 }
@@ -257,9 +257,8 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Out
         )
         .before(pieces::describe_record(other));
         if let Some(kept) = &kept_dir {
-            change = change
-                .copy(kept.display().to_string())
-                .undo("`sudo moi init domain`, answered with `none`, puts it back");
+            change =
+                change.copy(kept.display().to_string()).undo("`moi init domain`, answered with `none`, puts it back");
         }
         crate::talk::changed(host.as_ref(), change);
     }

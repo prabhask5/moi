@@ -135,7 +135,7 @@ pub fn session(cx: &Cx<'_>, docker: &Docker) -> Result<(Found, Client), String> 
         }
         State::NeedsLogin if record.login_refused => {
             return Err(
-                "AdGuard Home refused the login moi has, and it is not tried again: `sudo moi init adguard` on this server asks for the new one".to_string(),
+                "AdGuard Home refused the login moi has, and it is not tried again: `moi init adguard` on this server asks for the new one".to_string(),
             );
         }
         State::NeedsLogin | State::Open => {}
@@ -302,7 +302,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                         done.lines.push(format!("kept: AdGuard Home answers {name} with {}", to.join(", ")));
                     }
                     None => done.open.push(format!(
-                        "AdGuard Home answers {name} with {}, which moi did not make: `sudo moi init adguard` on this server, at a terminal, asks whether {address} takes its place",
+                        "AdGuard Home answers {name} with {}, which moi did not make: `moi init adguard` on this server, at a terminal, asks whether {address} takes its place",
                         to.join(", ")
                     )),
                 }
@@ -335,7 +335,7 @@ fn rewrite_made(name: &str, address: IpAddr, ending: &str) -> Change {
     };
     Change::new(Place::AdGuard, format!("DNS rewrite {name}"), why)
         .after(format!("devices at home that ask for {name} get {address}, this server"))
-        .undo("none needed while moi wants it; `sudo moi uninstall` asks about it")
+        .undo("none needed while moi wants it; `moi uninstall` asks about it")
 }
 
 /// Somebody else's rewrite goes, after a yes: a copy into the archive, then moi's in its place. The
@@ -457,7 +457,7 @@ pub fn code_put(cx: &Cx<'_>, docker: &Docker, public: &str) -> Result<Option<Str
                 format!("the editor of this server's devbox is at https://{public}, and {name} is the short way to it at home"),
             )
             .after(format!("a browser at home that opens {name} is sent on to https://{public}"))
-            .undo("`sudo moi devbox down` removes it"),
+            .undo("`moi devbox down` removes it"),
         );
     }
     Ok(None)
@@ -570,7 +570,7 @@ pub fn own_dns(host: &dyn Host, db: &Db, stub_off: bool) -> Result<Vec<String>, 
             )
             .before(format!("leads to {old}"))
             .after(format!("leads to {RESOLVED_UPSTREAM}: the DNS servers systemd-resolved asks itself"))
-            .undo(format!("`sudo moi uninstall` points it at {old} again")),
+            .undo(format!("`moi uninstall` points it at {old} again")),
         );
         resolved.link = Some(old);
     }
@@ -590,7 +590,7 @@ pub fn own_dns(host: &dyn Host, db: &Db, stub_off: bool) -> Result<Vec<String>, 
             OWN_DNS.join(" and "),
             if stub_off { ", and systemd-resolved no longer listens on port 53" } else { "" }
         ))
-        .undo("`sudo moi uninstall` removes the file and restarts systemd-resolved");
+        .undo("`moi uninstall` removes the file and restarts systemd-resolved");
     if let Some(before) = &before {
         file = file.before(if before.contains("DNSStubListener=no") {
             "moi's, with systemd-resolved's listener off"

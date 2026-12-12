@@ -317,7 +317,7 @@ pub fn repair(host: &Arc<dyn Host>) -> Result<u64, String> {
     let h = host.as_ref();
     let token = h
         .read_to_string(Path::new(TOKEN_FILE))
-        .map_err(|_| format!("{TOKEN_FILE}, the tunnel's secret, is gone: `sudo moi init domain` puts it back"))?;
+        .map_err(|_| format!("{TOKEN_FILE}, the tunnel's secret, is gone: `moi init domain` puts it back"))?;
     connect(host, &Secret::new(token.trim().to_string()))?;
     // `connect` restarts only what changed: one that runs as it should but is not connected is
     // started again here

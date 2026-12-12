@@ -318,9 +318,8 @@ fn keys_that_do_not_work_are_asked_for_again_and_nothing_is_written_before_they_
     assert!(
         refused.starts_with("the keys do not work (")
             && refused.contains("AccessDenied")
-            && refused.contains(
-                "so nothing was written to moi.toml: make them again as above, then `sudo moi cloudflare r2`"
-            ),
+            && refused
+                .contains("so nothing was written to moi.toml: make them again as above, then `moi cloudflare r2`"),
         "{refused}"
     );
     assert_eq!((s.text(CONFIG), s.text("/etc/moi/secrets.toml")), before);
@@ -364,7 +363,7 @@ fn init_says_that_the_token_comes_first_and_asks_nothing_more() {
     r2::setup::group(&s.host, &cli::parse(&["status"]).unwrap().paths(), &mut out, &answers).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "A copy of the backups off this server, and links to its description for AI chats, are kept in Cloudflare R2, which moi reaches with a Cloudflare API token it does not have yet: `sudo moi cloudflare r2` on this server asks for the token, shows how to make it, then asks about these two. Nothing was changed.\n"
+        "A copy of the backups off this server, and links to its description for AI chats, are kept in Cloudflare R2, which moi reaches with a Cloudflare API token it does not have yet: `moi cloudflare r2` on this server asks for the token, shows how to make it, then asks about these two. Nothing was changed.\n"
     );
     assert!(s.fixture.asked().is_empty() && s.api.state().requests.is_empty());
 }
@@ -441,7 +440,12 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     let out = s.moi(&["cloudflare", "r2", "--backup", "--yes", "--keys-from", "/etc/moi/r2-keys"]).unwrap();
     assert!(flat(&out).contains("R2 bucket moi-atlas-backup: none → made"), "{out}");
     assert!(out.contains("The backup is in moi-atlas-backup and reads back whole."), "{out}");
-    assert!(out.contains("old-backups was kept, and nothing was changed: `sudo moi cloudflare r2` at a terminal asks about it again.\n"), "{out}");
+    assert!(
+        out.contains(
+            "old-backups was kept, and nothing was changed: `moi cloudflare r2` at a terminal asks about it again.\n"
+        ),
+        "{out}"
+    );
     assert!(s.fixture.asked().is_empty(), "--yes asks nothing");
     // the old bucket and what is in it are as they were
     assert_eq!(s.api.buckets(), ["old-backups", "moi-atlas-backup"]);

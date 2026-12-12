@@ -85,12 +85,12 @@ impl Scope {
     /// The command that sets it up, and asks for the token's permissions for it.
     pub fn command(self) -> &'static str {
         match self {
-            Self::Domain => "sudo moi init domain",
-            Self::Route => "sudo moi route add",
-            Self::Ssh => "sudo moi ssh up",
-            Self::R2 => "sudo moi init r2",
-            Self::Devbox => "sudo moi devbox up",
-            Self::All => "sudo moi init",
+            Self::Domain => "moi init domain",
+            Self::Route => "moi route add",
+            Self::Ssh => "moi ssh up",
+            Self::R2 => "moi init r2",
+            Self::Devbox => "moi devbox up",
+            Self::All => "moi init",
         }
     }
 }
@@ -575,7 +575,7 @@ pub fn request_for(
                     )
                     .before(if stored.is_some() { "the token before (not shown)" } else { "none" })
                     .after("the token typed (not shown)")
-                    .undo(format!("`sudo moi secret set {key}` puts another value in its place")),
+                    .undo(format!("`moi secret set {key}` puts another value in its place")),
                 );
                 return Ok(Some((token, trial)));
             }
@@ -623,9 +623,7 @@ fn missing_question(paths: &Paths, server: &str, key: &str, said: &str, scopes: 
     .after_steps(new_token_for(server, scopes))
     .now(format!("{said} moi has no Cloudflare API token on this server."))
     .yes(format!("moi tests the token, and only when it works keeps it as the secret {key} in {place}."))
-    .undo(format!(
-        "`sudo moi secret unset {key}` forgets it; the token itself is deleted at {TOKENS_PAGE} (⋯ → Delete)."
-    ))
+    .undo(format!("`moi secret unset {key}` forgets it; the token itself is deleted at {TOKENS_PAGE} (⋯ → Delete)."))
 }
 
 /// The question when the stored token is not good enough: what it is and what it may do, the steps
@@ -670,7 +668,7 @@ fn stored_question(
     .yes(format!(
         "moi tests the token typed and, when it works, keeps it as the secret {key} in {place} instead of the one there. {SKIP}: nothing changes, and what needs the token is left open. Cloudflare shows a token's value only when it is made or rolled; the one moi has is in that file (`sudo grep {key} {place}` shows it)."
     ))
-    .undo(format!("`sudo moi secret set {key}` puts another value in its place."))
+    .undo(format!("`moi secret set {key}` puts another value in its place."))
 }
 
 /// `[cloudflare]` in `moi.toml`: the domain and the reference to the token. A section that is there

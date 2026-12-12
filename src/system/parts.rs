@@ -184,7 +184,7 @@ impl Finding {
             if self.install.is_empty() {
                 "`moi doctor` says why"
             } else {
-                "`sudo moi doctor --fix` on this server installs it"
+                "`moi doctor --fix` on this server installs it"
             }
         )
     }
@@ -457,7 +457,7 @@ pub fn offer(
     if !host.at_terminal() {
         let _ = writeln!(
             out,
-            "\nNothing was installed. To install what is missing, run this on this server: sudo moi doctor --fix\n(it runs, as root:)"
+            "\nNothing was installed. To install what is missing, run this on this server: moi doctor --fix\n(it runs, as root:)"
         );
         for command in &commands {
             let _ = writeln!(out, "  {}", command.line());
@@ -471,7 +471,7 @@ pub fn offer(
     let question = Question::yes_no(
         format!("Install {}", names.join(" and ")),
         "Install them now?",
-        "nothing is installed; these parts say `missing` in `moi doctor` until they are, and `sudo moi doctor --fix` installs them later.",
+        "nothing is installed; these parts say `missing` in `moi doctor` until they are, and `moi doctor --fix` installs them later.",
     )
     .now(format!("{} {} not installed, and {} need{} them.", names.join(", "), if names.len() == 1 { "is" } else { "are" }, parts.join(", "), if parts.len() == 1 { "s" } else { "" }))
     .yes(format!("moi runs, as root: {}", lines.join("; then ")))

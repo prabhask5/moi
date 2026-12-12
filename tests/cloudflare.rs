@@ -228,7 +228,7 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
         (code, out.as_str()),
         (
             0,
-            "moi has nothing at Cloudflare yet: `sudo moi ssh up` makes this server's tunnel for SSH, `sudo moi route add` a public name for an app, `sudo moi cloudflare r2` the buckets for backups and shared links\n"
+            "moi has nothing at Cloudflare yet: `moi ssh up` makes this server's tunnel for SSH, `moi route add` a public name for an app, `moi cloudflare r2` the buckets for backups and shared links\n"
         )
     );
     assert!(s.api.changes().is_empty());
@@ -269,7 +269,7 @@ fn status_shows_every_piece_what_is_wrong_and_what_the_token_lacks() {
     assert_eq!(s.api.changes().len(), made, "status only looks");
     // and `moi ssh status` points here
     let (_, out) = s.moi(&["ssh", "status"]);
-    assert!(out.ends_with("  everything moi has at Cloudflare: `sudo moi cloudflare status`\n"), "{out}");
+    assert!(out.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"), "{out}");
 }
 
 #[test]

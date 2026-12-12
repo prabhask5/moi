@@ -58,7 +58,7 @@ if [ -z "$up" ]; then cat "$work/bridge.log"; echo "the WebSocket origin did not
 sudo install -m 755 "$moi" /usr/local/bin/moi
 sudo mkdir -p /etc/moi
 printf '[server]\nname = "e2e"\n\n[ssh]\nhostname = "%s"\nuser = "%s"\n' "$name" "$me" | sudo tee /etc/moi/moi.toml
-sudo moi config check > /dev/null
+moi config check > /dev/null
 
 # moi's own look from outside, through a real TLS handshake and a WebSocket server it has never met
 MOI_IT=1 MOI_IT_SSH_HOST=$name cargo test --test ssh_it -- --ignored --nocapture
@@ -69,7 +69,7 @@ MOI_IT=1 MOI_IT_SSH_HOST=$name cargo test --test ssh_it -- --ignored --nocapture
 sudo useradd -m -d /srv/laptop -s /bin/bash laptop
 sudo -u laptop -H ssh-keygen -q -t ed25519 -N '' -f /srv/laptop/.ssh/id_ed25519
 
-sudo moi ssh connect | tee "$work/connect.txt"
+moi ssh connect | tee "$work/connect.txt"
 # the command is everything up to the first empty line
 sed '/^$/q' "$work/connect.txt" > "$work/command.sh"
 grep -q "HostName $name" "$work/command.sh"

@@ -224,7 +224,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
         }
         if !custom.is_empty() {
             s.gap(format!(
-                "{} custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `sudo moi audit` offers to keep them, by group:",
+                "{} custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:",
                 custom.len()
             ));
             s.code(custom, 120);

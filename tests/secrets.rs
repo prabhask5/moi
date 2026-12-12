@@ -39,7 +39,7 @@ fn set_appends_a_new_key_and_keeps_comments_and_order() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
-        "no setting in /etc/moi/moi.toml refers to kuma_password yet: a setting uses it as \"secret:kuma_password\"\n\nWhat changed in this run (1 change):\n  This server\n    - secret kuma_password in /etc/moi/secrets.toml: none → a new value (not\n      shown); because you ran `moi secret set`; undo: `sudo moi secret unset\n      kuma_password`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+        "no setting in /etc/moi/moi.toml refers to kuma_password yet: a setting uses it as \"secret:kuma_password\"\n\nWhat changed in this run (1 change):\n  This server\n    - secret kuma_password in /etc/moi/secrets.toml: none → a new value (not\n      shown); because you ran `moi secret set`; undo: `moi secret unset\n      kuma_password`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
     assert_eq!(
         secrets(&host),
@@ -150,7 +150,7 @@ fn unset_removes_the_key_and_only_it() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
-        "\nWhat changed in this run (1 change):\n  This server\n    - secret a in /etc/moi/secrets.toml: a value (not shown) → gone; because\n      you ran `moi secret unset`; undo: `sudo moi secret set a` with the\n      value\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+        "\nWhat changed in this run (1 change):\n  This server\n    - secret a in /etc/moi/secrets.toml: a value (not shown) → gone; because\n      you ran `moi secret unset`; undo: `moi secret set a` with the\n      value\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
     assert_eq!(secrets(&host), "[secrets]\n# a's comment\nb = \"FAKE-2\" # b\n");
     let (code, out) = moi(&host, &["secret", "unset", "a"]);
@@ -178,7 +178,7 @@ fn list_says_used_unused_and_missing_and_never_a_value() {
          kuma_username    used by monitors.kuma.username\n\
          leftover         unused\n\
          repo             from MOI_SECRET_REPO, used by backup.offsite.repository\n\
-         restic_password  missing: used by backup.offsite.password — sudo moi secret set restic_password\n\
+         restic_password  missing: used by backup.offsite.password — moi secret set restic_password\n\
          problems found"
     );
     for value in ["FAKE-u", "FAKE-p", "FAKE-l", "FAKE-from-env"] {
@@ -302,7 +302,7 @@ fn an_unanswered_prompt_exits_2_and_the_next_run_asks_again() {
     assert_eq!(code, 2, "{out}");
     assert_eq!(
         out,
-        "kuma_password is needed (monitors.kuma.password): run this again and type it when asked, or `sudo moi secret set kuma_password` first"
+        "kuma_password is needed (monitors.kuma.password): run this again and type it when asked, or `moi secret set kuma_password` first"
     );
     assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"admin\"\n");
 }

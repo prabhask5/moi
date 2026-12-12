@@ -84,7 +84,7 @@ pub fn settings_of(host: &dyn Host, config: &crate::config::Config) -> Option<Se
 
 pub fn settings(host: &dyn Host, loaded: &Loaded) -> Result<Settings, Error> {
     settings_of(host, &loaded.config).ok_or_else(|| {
-        Error::Usage("SSH from anywhere is not set up on this server: `sudo moi ssh up` sets it up".to_string())
+        Error::Usage("SSH from anywhere is not set up on this server: `moi ssh up` sets it up".to_string())
     })
 }
 
@@ -286,7 +286,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                 None => {
                     return Ok(plan.stop(
                         "token",
-                        format!("{why}. Nothing was changed. At a terminal on this server, `sudo moi ssh up` shows how to give the token what it lacks (an edit keeps its value) or make a new one; it needs:\n{}", token::permissions()),
+                        format!("{why}. Nothing was changed. At a terminal on this server, `moi ssh up` shows how to give the token what it lacks (an edit keeps its value) or make a new one; it needs:\n{}", token::permissions()),
                     ));
                 }
             }
@@ -296,7 +296,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
     let Some(first) = trial.zone.clone() else {
         return Ok(plan.stop(
             "token",
-            "the API token sees no domain at Cloudflare: add your domain to the account (https://dash.cloudflare.com → Add a domain), or include it in the token's Zone Resources; then `sudo moi ssh up` again",
+            "the API token sees no domain at Cloudflare: add your domain to the account (https://dash.cloudflare.com → Add a domain), or include it in the token's Zone Resources; then `moi ssh up` again",
         ));
     };
     // the name: given, else `ssh.` the domain of `[cloudflare]`, else of the one zone there is
@@ -309,7 +309,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                 return Ok(plan.stop(
                     "name",
                     format!(
-                        "which name should SSH to this server go through? Your Cloudflare account has the domains {}: choose with `sudo moi ssh up --hostname ssh.<one of them>`",
+                        "which name should SSH to this server go through? Your Cloudflare account has the domains {}: choose with `moi ssh up --hostname ssh.<one of them>`",
                         names.join(", ")
                     ),
                 ));
@@ -333,7 +333,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
     }
     plan.step("token", Action::Ok, said);
     if !pieces.account.is_empty() && pieces.account != zone.account {
-        return Ok(plan.stop("token", format!("{} is in another Cloudflare account than the one this server's tunnel is in: `sudo moi ssh down` removes what moi made in that one first, or give a name in that account with --hostname", zone.name)));
+        return Ok(plan.stop("token", format!("{} is in another Cloudflare account than the one this server's tunnel is in: `moi ssh down` removes what moi made in that one first, or give a name in that account with --hostname", zone.name)));
     }
     pieces.account.clone_from(&zone.account);
     let account = Account { api: &api, id: &zone.account, server };
@@ -353,7 +353,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
         }
         tries += 1;
         if asking != Asking::Owner || tries > 5 {
-            return stop(plan, "access", organisation_steps(server, "`sudo moi ssh up`"));
+            return stop(plan, "access", organisation_steps(server, "`moi ssh up`"));
         }
         let question = Question::text(
             "Cloudflare Zero Trust, for the sign-in in front of the name",
@@ -392,7 +392,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                     format!("{hostname} is in use at Cloudflare, by something moi did not make"),
                     "Replace it with moi's?",
                     format!(
-                        "nothing changes at Cloudflare, and `moi ssh up` stops. Another name works at once: `sudo moi ssh up --hostname {other}`."
+                        "nothing changes at Cloudflare, and `moi ssh up` stops. Another name works at once: `moi ssh up --hostname {other}`."
                     ),
                 )
                 .now(format!("{}. Whatever it leads to is reached through {hostname} today.", things.join("; ")))
@@ -400,7 +400,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                     "moi makes this server's tunnel and the sign-in for {hostname} first; only when they stand does it delete or change what is listed, at Cloudflare, so that {hostname} leads to this server's SSH. What it led to before is no longer reached through {hostname}."
                 ))
                 .undo(format!(
-                    "each thing replaced is kept as Cloudflare had it, in {}/<time>/record.json; made over an SSH connection and not confirmed, it is put back from there by itself. `sudo moi ssh down` removes moi's, and puts nothing back.",
+                    "each thing replaced is kept as Cloudflare had it, in {}/<time>/record.json; made over an SSH connection and not confirmed, it is put back from there by itself. `moi ssh down` removes moi's, and puts nothing back.",
                     archive_root(cx.state).display()
                 ));
                 crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true)
@@ -418,7 +418,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                 plan,
                 "name",
                 format!(
-                    "{hostname} is in use, by something moi did not make:\n{list}\n      moi replaces it only when you say yes to its question at a terminal; nothing was changed. Another name works at once: `sudo moi ssh up --hostname {other}`"
+                    "{hostname} is in use, by something moi did not make:\n{list}\n      moi replaces it only when you say yes to its question at a terminal; nothing was changed. Another name works at once: `moi ssh up --hostname {other}`"
                 ),
             );
         }
@@ -480,20 +480,20 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
         let question = Question::text(
             format!("Your e-mail address, for the sign-in in front of {hostname}"),
             "E-mail address",
-            "nothing is made: moi must know whose address may pass the sign-in. `sudo moi ssh up` asks again.",
+            "nothing is made: moi must know whose address may pass the sign-in. `moi ssh up` asks again.",
         )
         .now(format!(
             "Cloudflare Access is to stand in front of {hostname}: whoever connects signs in first, before anything reaches this server's SSH. moi does not know your address yet."
         ))
         .yes("only this address passes the sign-in. At each sign-in (once a month) Cloudflare e-mails a code to it, from noreply@notify.cloudflare.com, which is typed on the sign-in page.")
-        .undo("`sudo moi ssh down` removes the sign-in with the rest.");
+        .undo("`moi ssh down` removes the sign-in with the rest.");
         pieces.email = crate::talk::ask_line(host.as_ref(), &question).filter(|a| a.contains('@'));
     }
     let Some(email) = pieces.email.clone() else {
         return stop(
             plan,
             "access",
-            "moi does not know yet whose e-mail address may pass the sign-in: `sudo moi ssh up` at a terminal asks for it once"
+            "moi does not know yet whose e-mail address may pass the sign-in: `moi ssh up` at a terminal asks for it once"
                 .to_string(),
         );
     };
@@ -731,7 +731,7 @@ impl Sshd {
         // a key with options may be for one command only, or from one address: it is no way in
         if !authorized_key_lines(host, user).iter().any(|line| valid_key(line).is_ok()) {
             return Some(format!(
-                "no key may log in as {user} yet, and without passwords nobody could: on this server, sudo moi ssh connect prints the command for your computer; run it there, then the line it ends with here, then sudo moi ssh up again"
+                "no key may log in as {user} yet, and without passwords nobody could: on this server, moi ssh connect prints the command for your computer; run it there, then the line it ends with here, then moi ssh up again"
             ));
         }
         None
@@ -783,7 +783,7 @@ fn sshd_step(host: &dyn Host, plan: &mut Plan) {
         "sshd",
         Action::Change,
         format!(
-            "turn password logins off for every user ({}; sshd is reloaded, open sessions stay): from then on only a computer whose key is let in (`sudo moi ssh authorize`) logs in",
+            "turn password logins off for every user ({}; sshd is reloaded, open sessions stay): from then on only a computer whose key is let in (`moi ssh authorize`) logs in",
             SSHD_DROP_IN
         ),
     );
@@ -866,7 +866,7 @@ pub fn apply_path(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String
             Change::new(Place::Cloudflare, what, format!("you said yes to replacing what was on {hostname}"))
                 .before(before)
                 .copy(copy.clone())
-                .undo("within the 5 minutes of a change made over SSH, `sudo moi ssh down --rollback <that directory>` puts it back"),
+                .undo("within the 5 minutes of a change made over SSH, `moi ssh down --rollback <that directory>` puts it back"),
         );
     };
     // the name first: whatever is made from here on, `down` knows what it was for
@@ -996,7 +996,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
                 format!("Cloudflare's terminal in the browser logs in as the part before @ of {}", plan.email),
             )
             .after(format!("{alias}, with {user}'s id {uid}, its password locked"))
-            .undo(format!("`sudo moi ssh down` (or `sudo userdel {alias}`: the home stays)")),
+            .undo(format!("`moi ssh down` (or `sudo userdel {alias}`: the home stays)")),
         );
     }
     let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
@@ -1027,7 +1027,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
             format!("the terminal in the browser at https://{hostname}/ logs in with a short-lived certificate Cloudflare Access signs"),
         )
         .after("sshd trusts certificates from Cloudflare Access for this name (reloaded; open sessions stayed)")
-        .undo("`sudo moi ssh down`, or `[ssh] browser = false` in moi.toml and `sudo moi ssh up`"),
+        .undo("`moi ssh down`, or `[ssh] browser = false` in moi.toml and `moi ssh up`"),
     );
     Ok(Some(format!(
         "a terminal in the browser: open https://{hostname}/ and sign in with the code Cloudflare e-mails you"
@@ -1073,7 +1073,7 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
     let mut text = remove_block(&existing);
     if cx.loaded.config.ssh.enabled && text == existing {
         return Err(format!(
-            "{config_path} has an [ssh] section you wrote, which names another host: moi does not rewrite a section it did not write. Change `hostname` there to the new name, then `sudo moi ssh up` again"
+            "{config_path} has an [ssh] section you wrote, which names another host: moi does not rewrite a section it did not write. Change `hostname` there to the new name, then `moi ssh up` again"
         ));
     }
     if !text.is_empty() && !text.ends_with('\n') {
@@ -1095,7 +1095,7 @@ pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
             "moi's daemon, check and monitor follow what is set up for SSH",
         )
         .after(format!("hostname {}, alias {}, user {}", settings.hostname, settings.alias, settings.user))
-        .undo("`sudo moi ssh down` takes it out with the rest"),
+        .undo("`moi ssh down` takes it out with the rest"),
     );
     Ok(Vec::new())
 }
@@ -1118,7 +1118,7 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
     if !(host.env("SSH_CONNECTION").is_some() && plan.touches_the_path) {
         let done = apply_path(cx, plan, &archive).map_err(|why| {
             usage(format!(
-                "{why}\n`sudo moi ssh up` again goes on from where this stopped; `sudo moi ssh down` removes what was made so far"
+                "{why}\n`moi ssh up` again goes on from where this stopped; `moi ssh down` removes what was made so far"
             ))
         })?;
         return Ok((Outcome::Applied(done), archive));
@@ -1146,7 +1146,7 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
         archive_text.as_str(),
     ]);
     if !host.run(&timer).is_ok_and(|o| o.status == 0) {
-        return Err(usage("nothing was changed: you are connected through the way in this changes, and moi changes it only with a way back, but systemd-run could not schedule the automatic rollback. Run `sudo moi ssh up` at the server's own console instead".to_string()));
+        return Err(usage("nothing was changed: you are connected through the way in this changes, and moi changes it only with a way back, but systemd-run could not schedule the automatic rollback. Run `moi ssh up` at the server's own console instead".to_string()));
     }
     crate::talk::changed(
         host,
@@ -1156,10 +1156,12 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
             "you are connected over SSH, through the way in this changes: if the change cuts you off, it undoes itself",
         )
         .after(format!(
-            "armed: in {} minutes it puts back what was there, unless `sudo moi ssh confirm` is run from a new connection",
+            "armed: in {} minutes it puts back what was there, unless `moi ssh confirm` is run from a new connection",
             CONFIRM.as_secs() / 60
         ))
-        .undo(format!("`sudo moi ssh confirm` stops it (keeping the change); `sudo systemctl stop {ROLLBACK_UNIT}.timer` too")),
+        .undo(format!(
+            "`moi ssh confirm` stops it (keeping the change); `sudo systemctl stop {ROLLBACK_UNIT}.timer` too"
+        )),
     );
     // the change in a unit of its own: a session that drops does not stop it halfway
     let inner = Cmd::new("systemd-run")
@@ -1185,8 +1187,7 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
             "the change failed (`journalctl -u {APPLY_UNIT}` says why); {}",
             match put_back {
                 Ok(_) => "everything is as it was".to_string(),
-                Err(e) =>
-                    format!("putting it back failed too: {e} — run `sudo moi ssh down --rollback {archive_text}`"),
+                Err(e) => format!("putting it back failed too: {e} — run `moi ssh down --rollback {archive_text}`"),
             }
         )));
     }
@@ -1225,7 +1226,7 @@ pub fn confirm(cx: &Cx<'_>) -> Result<String, Error> {
             .before("armed, to undo the change made over SSH")
             .after("stopped: the change is kept")
             .copy(archive.join("record.json").display().to_string())
-            .undo(format!("`sudo moi ssh down --rollback {}` puts back what that change replaced", archive.display())),
+            .undo(format!("`moi ssh down --rollback {}` puts back what that change replaced", archive.display())),
     );
     Ok("kept: the change stays as it is".to_string())
 }
@@ -1295,7 +1296,7 @@ fn remove_route(
     if let Some(id) = &route.record {
         let change = Change::new(Place::Cloudflare, format!("DNS record {hostname}"), why)
             .before(format!("CNAME → the tunnel {tunnel_name} (proxied through Cloudflare)"))
-            .undo("`sudo moi ssh up` makes it again");
+            .undo("`moi ssh up` makes it again");
         say.change(host, change, || gone(api.delete_record(&route.zone, id)))?;
     }
     if let Some(tunnel) = &pieces.tunnel
@@ -1309,13 +1310,13 @@ fn remove_route(
         let change =
             Change::new(Place::Cloudflare, format!("Access application \"{}\"", pieces::app_name(hostname)), why)
                 .before(format!("the sign-in in front of {hostname}"))
-                .undo("`sudo moi ssh up` makes it again");
+                .undo("`moi ssh up` makes it again");
         say.change(host, change, || gone(api.delete_access(account.id, "apps", id)))?;
     }
     if host.exists(Path::new(ACCESS_DROP_IN)) || host.exists(Path::new(ACCESS_CA)) {
         let change = Change::new(Place::Server, format!("sshd: {ACCESS_DROP_IN} and {ACCESS_CA}"), why)
             .before("sshd trusts certificates from Cloudflare Access (the terminal in the browser)")
-            .undo("`sudo moi ssh up` writes them again");
+            .undo("`moi ssh up` writes them again");
         say.change(host, change, || remove_access_files(host).and_then(|_| reload_sshd(cx)))?;
     }
     for alias in alias_users(host) {
@@ -1325,7 +1326,7 @@ fn remove_route(
             why,
         )
         .before("there, for the terminal in the browser")
-        .undo("`sudo moi ssh up` makes it again");
+        .undo("`moi ssh up` makes it again");
         say.change(host, change, || cx.run("userdel", &[alias.as_str()]))?;
     }
     // in the caller's copy also on a dry run, which then says what goes with the last name
@@ -1425,7 +1426,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
         cx.host,
         secret.ok_or_else(|| {
             format!(
-                "the Cloudflare API token is needed to remove what moi made there (the secret {}): `sudo moi ssh down` at a terminal asks for it",
+                "the Cloudflare API token is needed to remove what moi made there (the secret {}): `moi ssh down` at a terminal asks for it",
                 token::SECRET
             )
         })?,
@@ -1435,7 +1436,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
         Some(zone) => zone,
         None => {
             return Err(format!(
-                "the API token does not see the domain of {hostname}: what moi made there cannot be removed with it. Include the domain in the token's Zone Resources (https://dash.cloudflare.com/profile/api-tokens → ⋯ → Edit), then `sudo moi ssh down` again"
+                "the API token does not see the domain of {hostname}: what moi made there cannot be removed with it. Include the domain in the token's Zone Resources (https://dash.cloudflare.com/profile/api-tokens → ⋯ → Edit), then `moi ssh down` again"
             ));
         }
     };
@@ -1453,10 +1454,10 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
         .yes(format!(
             "the tunnel, its sign-in and the DNS record of {hostname} go: this session ends with them, and `ssh` through {hostname} stops working. Reach the server another way (at home, or its console) afterwards."
         ))
-        .undo("`sudo moi ssh up`, from another way in, makes it all again.");
+        .undo("`moi ssh up`, from another way in, makes it all again.");
         if crate::talk::ask_line(host, &question) != Some(hostname.clone()) {
             return Err(format!(
-                "nothing was removed: this session came in through {hostname}, and removing it ends the session. `sudo moi ssh down` at a terminal removes it once {hostname} is typed"
+                "nothing was removed: this session came in through {hostname}, and removing it ends the session. `moi ssh down` at a terminal removes it once {hostname} is typed"
             ));
         }
     }
@@ -1481,7 +1482,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
         .yes(format!(
             "{SSHD_DROP_IN} is deleted and sshd reloaded: passwords work as they did before `moi ssh up` (open sessions stay)."
         ))
-        .undo("`sudo moi ssh up` turns them off again.");
+        .undo("`moi ssh up` turns them off again.");
         if !dry_run && crate::talk::ask_yes_no(host, &question, false) == Some(true) {
             let change = Change::new(
                 Place::Server,
@@ -1490,7 +1491,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
             )
             .before("keys only")
             .after("passwords accepted, as before `moi ssh up` (sshd reloaded)")
-            .undo("`sudo moi ssh up` turns them off again");
+            .undo("`moi ssh up` turns them off again");
             say.change(host, change, || {
                 host.remove_file(Path::new(SSHD_DROP_IN))
                     .map_err(|e| format!("cannot remove {SSHD_DROP_IN}: {e}"))
@@ -1507,7 +1508,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
     if remove_block(&text) != text {
         let change = Change::new(Place::Server, format!("[ssh] in {}", path.display()), why)
             .before("the block `moi ssh up` wrote")
-            .undo("`sudo moi ssh up` writes it again");
+            .undo("`moi ssh up` writes it again");
         say.change(host, change, || {
             host.write(&path, remove_block(&text).as_bytes(), 0o644).map_err(|e| e.to_string())
         })?;
@@ -1663,7 +1664,7 @@ pub fn close_passwords(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Optio
         )
         .before("passwords accepted")
         .after("keys only, for every user (sshd reloaded; open sessions stayed)")
-        .undo(format!("`sudo moi ssh down` asks whether to turn passwords on again (it deletes {SSHD_DROP_IN})")),
+        .undo(format!("`moi ssh down` asks whether to turn passwords on again (it deletes {SSHD_DROP_IN})")),
     );
     Ok(None)
 }
@@ -1760,7 +1761,7 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
          echo 'Done. Connect with: ssh {alias}'\n\
          if [ -n \"$pub\" ]; then\n\
          echo 'If this computer is not let in yet, run this on the server, then ssh {alias} here:'\n\
-         echo \"  sudo moi ssh authorize '$(cat \"$pub\")'\"\n\
+         echo \"  moi ssh authorize '$(cat \"$pub\")'\"\n\
          fi\n\
          )\n{steps}",
         steps = connect_steps(alias, hostname, &known, &settings.user).render(crate::talk::width()),
@@ -1777,7 +1778,7 @@ fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str) -> Steps 
         "the command ends with `Done. Connect with: ssh {alias}`. Then `ssh {alias}` opens a browser at Cloudflare's sign-in for {hostname} (the first time, then once a month): type your e-mail address, select Send login code, and type the code Cloudflare e-mails you (from noreply@notify.cloudflare.com), then Sign in."
     );
     let fails = format!(
-        "`cloudflared: command not found`: step 1 is missing, or the terminal was open before it (open a new one). `Permission denied (publickey)`: run on the server the line the command printed last, then `ssh {alias}` again. `That account does not have access.` at the sign-in: the address typed is not the one let in (`sudo moi ssh status` on the server names it)."
+        "`cloudflared: command not found`: step 1 is missing, or the terminal was open before it (open a new one). `Permission denied (publickey)`: run on the server the line the command printed last, then `ssh {alias}` again. `That account does not have access.` at the sign-in: the address typed is not the one let in (`moi ssh status` on the server names it)."
     );
     let unix = Steps::new(format!("On each computer that should reach the server with `ssh {alias}`"), check.clone(), fails.clone())
         .why("SSH reaches this server only through its Cloudflare tunnel, behind Cloudflare's sign-in; Cloudflare's program cloudflared carries it there from the computer.")
@@ -1789,7 +1790,7 @@ fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str) -> Steps 
         .step(format!(
             "It writes one block at the top of ~/.ssh/config (between `# >>> moi ssh {alias}` and `# <<< moi ssh {alias}`) and the server's key to {known}; a computer without an SSH key gets one (~/.ssh/id_ed25519). To undo: delete that block and {known}."
         ))
-        .step("If this computer is not let in yet, its last line is a `sudo moi ssh authorize '…'`: run that on the server.")
+        .step("If this computer is not let in yet, its last line is a `moi ssh authorize '…'`: run that on the server.")
         .step(format!("Then type `ssh {alias}`."));
     // Windows 10 and 11 have OpenSSH's client; cloudflared comes from winget (Cloudflare's "Downloads")
     let windows = Steps::new("On Windows", check, fails)
@@ -1805,7 +1806,7 @@ fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str) -> Steps 
             ),
         )
         .at("Show this computer's key:", "type $env:USERPROFILE\\.ssh\\id_ed25519.pub")
-        .step("On the server, run `sudo moi ssh authorize '<that whole line>'`.")
+        .step("On the server, run `moi ssh authorize '<that whole line>'`.")
         .step(format!("Then type `ssh {alias}`: the first time it asks whether to trust the server's key; type yes. Or use WSL (Windows Subsystem for Linux) and the command above, as on Linux."));
     unix.instead(windows)
 }
@@ -2078,9 +2079,9 @@ pub fn render_status(status: &Status) -> String {
         out.push_str(&format!("             {fingerprint} {comment}\n"));
     }
     if status.awaiting_confirmation {
-        out.push_str("  ⚠ a change made over the tunnel waits for `sudo moi ssh confirm` (from a new connection); without it, it is undone\n");
+        out.push_str("  ⚠ a change made over the tunnel waits for `moi ssh confirm` (from a new connection); without it, it is undone\n");
     }
-    out.push_str("  everything moi has at Cloudflare: `sudo moi cloudflare status`\n");
+    out.push_str("  everything moi has at Cloudflare: `moi cloudflare status`\n");
     out
 }
 

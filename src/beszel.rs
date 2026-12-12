@@ -614,7 +614,7 @@ pub fn off(host: &Arc<dyn Host>, config: &Config, db: &Db, systems: bool) -> Res
             Change::new(Place::Server, format!("the service {} ({})", agent::SERVICE, agent::UNIT), why)
                 .before(format!("Beszel's agent running as the user {}", agent::USER))
                 .after("gone, with its program and its user")
-                .undo("`sudo moi init beszel` installs it again"),
+                .undo("`moi init beszel` installs it again"),
         );
     }
     for key in [STANDING, PAUSED, KEY, ASLEEP, SAID] {
@@ -627,14 +627,14 @@ pub fn off(host: &Arc<dyn Host>, config: &Config, db: &Db, systems: bool) -> Res
 fn system_added(name: &str, socket: &str, why: &str) -> Change {
     Change::new(Place::Beszel, format!("system {name}"), why)
         .after(format!("in the hub, asked every minute through {socket}"))
-        .undo("`sudo moi init beszel --no-beszel --beszel-remove systems` removes it, with its history")
+        .undo("`moi init beszel --no-beszel --beszel-remove systems` removes it, with its history")
 }
 
 /// A system moi took out of the hub, as a change: its history goes with it.
 fn system_removed(name: &str, why: &str) -> Change {
     Change::new(Place::Beszel, format!("system {name}"), why)
         .before("in the hub, with everything it recorded")
-        .undo("`sudo moi init beszel` adds it again; what it recorded before is gone")
+        .undo("`moi init beszel` adds it again; what it recorded before is gone")
 }
 
 /// The relay to the devbox's agent, removed, as a change.

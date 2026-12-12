@@ -416,7 +416,7 @@ fn npm_login(cx: &Cx<'_>, docker: &Docker, api: &str, why: &str) -> Result<Optio
             "nothing is kept, and the command stops here.",
         )
         .yes(format!("moi signs in with it, and keeps it as the secret {name} only when it is let in."))
-        .undo(format!("`sudo moi secret unset {name}` forgets it."));
+        .undo(format!("`moi secret unset {name}` forgets it."));
         if let Some(said) = &said {
             question = question.now(format!("That one does not work: {said}."));
         }

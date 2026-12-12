@@ -92,7 +92,7 @@ const APPS: [App; 4] = [
         ours: crate::monitors::install::installed,
         does: "watches this server's checks, containers and backups, and sends your alerts",
         means: "every monitor's history, the notifications and the status page go with it",
-        again: "`sudo moi init monitors` installs a new one (empty)",
+        again: "`moi init monitors` installs a new one (empty)",
     },
     App {
         name: "AdGuard Home",
@@ -100,7 +100,7 @@ const APPS: [App; 4] = [
         ours: crate::init::adguard::installed,
         does: "answers the devices at home when they look up names (and, if you chose it, hands out their addresses)",
         means: "its settings, its lists and its query log go with it",
-        again: "`sudo moi init adguard` installs a new one (empty)",
+        again: "`moi init adguard` installs a new one (empty)",
     },
     App {
         name: "Homepage",
@@ -108,7 +108,7 @@ const APPS: [App; 4] = [
         ours: crate::homepage::install::installed,
         does: "shows a page with a card for each of your apps",
         means: "its configuration (services.yaml and the rest), with every change you made to it, goes with it",
-        again: "`sudo moi init homepage` installs a new one with moi's cards",
+        again: "`moi init homepage` installs a new one with moi's cards",
     },
     App {
         name: "Beszel's hub",
@@ -116,7 +116,7 @@ const APPS: [App; 4] = [
         ours: crate::beszel::install::installed,
         does: "shows the CPU, memory and disks of this server (and the devbox) over time",
         means: "every system's history and the hub's users go with it",
-        again: "`sudo moi init beszel` installs a new one (empty)",
+        again: "`moi init beszel` installs a new one (empty)",
     },
 ];
 
@@ -153,7 +153,7 @@ pub fn outside(host: &Arc<dyn Host>, loaded: Option<&Loaded>, state: &StateDir) 
             return out;
         }
         out.kept.push(
-            "everything moi made outside itself (names, Cloudflare, monitors, the apps it installed): nobody was at a terminal to answer for each, so all of it stays. `sudo moi uninstall` at a terminal asks about each"
+            "everything moi made outside itself (names, Cloudflare, monitors, the apps it installed): nobody was at a terminal to answer for each, so all of it stays. `moi uninstall` at a terminal asks about each"
                 .to_string(),
         );
         return out;
@@ -226,7 +226,7 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         .yes(format!(
             "{name} stops answering: moi takes its route out of {proxy}, and deletes its DNS record and its sign-in page (Access application) at Cloudflare. The app itself keeps running."
         ))
-        .undo("`sudo moi route add` gives the app a public name again (once moi is installed again).");
+        .undo("`moi route add` gives the app a public name again (once moi is installed again).");
         if ask(h, &question, None) {
             match crate::routes::public::remove(cx, &opened, name, false) {
                 Ok(lines) => out.did(lines),
@@ -244,7 +244,7 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         )
         .now(format!("{} lead devices at home to their apps, through the reverse proxy {proxy}.", some(&home)))
         .yes("these names stop answering at home. The apps keep running, and their own addresses (this server's address and their ports) still work.".to_string())
-        .undo("installing moi again and `sudo moi init` make them again.");
+        .undo("installing moi again and `moi init` make them again.");
         if ask(h, &question, None) {
             let mut book = Book::load(cx.db);
             for name in &home {
@@ -255,7 +255,7 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
                             h,
                             Change::new(Place::Proxy, format!("the name {name} in {proxy}"), WHY)
                                 .before(format!("{name} → its app, at home"))
-                                .undo("`sudo moi init` makes it again (once moi is installed again)"),
+                                .undo("`moi init` makes it again (once moi is installed again)"),
                         );
                     }
                     Err(why) => out.failed(name, why),
@@ -274,7 +274,7 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         )
         .now(format!("{code} opens the devbox's editor in a browser at home, through the reverse proxy {proxy}."))
         .yes(format!("{code} stops answering at home. The devbox and its editor keep running, and its public name (if it has one) is not touched."))
-        .undo("`sudo moi devbox up` makes it again (once moi is installed again).");
+        .undo("`moi devbox up` makes it again (once moi is installed again).");
         if ask(h, &question, None) {
             out.did(crate::house::code_remove(cx, docker));
         } else {
@@ -294,7 +294,7 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         .yes(format!(
             "moi takes it out of {proxy} and deletes its files: browsers then warn that {names} is not secure, or do not open it."
         ))
-        .undo("`sudo moi certificate renew` gets a new one (once moi is installed again).");
+        .undo("`moi certificate renew` gets a new one (once moi is installed again).");
         if ask(h, &question, None) {
             out.did(crate::certificate::remove(cx, docker));
         } else {
@@ -319,7 +319,7 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
         .yes(format!(
             "moi deletes it at Cloudflare: those names stop answering. Names in {domain} with a record of their own are not touched."
         ))
-        .undo("`sudo moi init domain` makes it again (once moi is installed again).");
+        .undo("`moi init domain` makes it again (once moi is installed again).");
         if ask(h, &question, None) {
             match crate::routes::wildcard::remove(cx, domain) {
                 Ok(lines) => out.did(lines),
@@ -345,7 +345,7 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
         .yes(format!(
             "moi deletes the tunnel, its connector here, the sign-in page (Access application) and the DNS record {hostname} at Cloudflare. SSH then works only where this server's own address can be reached, such as at home.{warning}"
         ))
-        .undo("`sudo moi ssh up` makes it again (once moi is installed again).");
+        .undo("`moi ssh up` makes it again (once moi is installed again).");
         if ask(h, &question, None) {
             match crate::ssh::down(cx, crate::cloudflare::token::stored(h, cx.loaded), false) {
                 Ok(lines) => out.did(lines),
@@ -371,7 +371,7 @@ fn worker(cx: &Cx<'_>, out: &mut Outside) {
     )
     .now("moi tries devbox's SSH port from outside your home through it, once a day.")
     .yes("moi deletes it at Cloudflare.")
-    .undo("`sudo moi devbox up` makes it again (once moi is installed again).");
+    .undo("`moi devbox up` makes it again (once moi is installed again).");
     if !ask(h, &question, None) {
         out.kept.push(format!("the Worker {} at Cloudflare", worker.script));
         return;
@@ -424,7 +424,7 @@ fn tunnel(cx: &Cx<'_>, out: &mut Outside) {
         "moi deletes the tunnel at Cloudflare, and stops and removes {}, its secret and cloudflared here. Nothing you reach uses it.",
         tunnel::SERVICE
     ))
-    .undo("`sudo moi init domain` makes a new one when a public name needs it (once moi is installed again).");
+    .undo("`moi init domain` makes a new one when a public name needs it (once moi is installed again).");
     if !ask(h, &question, None) {
         out.kept.push(format!("the tunnel {name} and its connector {}", tunnel::SERVICE));
         return;
@@ -439,7 +439,7 @@ fn tunnel(cx: &Cx<'_>, out: &mut Outside) {
                 crate::ssh::leave_tunnel(cx, &account, &mut pieces, &mut say)
             }
             None => Err(format!(
-                "moi has no Cloudflare API token to remove it with (it was never stored, or was removed): `sudo moi secret set {}` stores it, then `sudo moi uninstall` again",
+                "moi has no Cloudflare API token to remove it with (it was never stored, or was removed): `moi secret set {}` stores it, then `moi uninstall` again",
                 crate::cloudflare::token::SECRET
             )),
         }
@@ -535,7 +535,7 @@ fn kuma(cx: &Cx<'_>, out: &mut Outside) {
         )
         .now(format!("{} watch this server and tell you when something breaks.", some(&names)))
         .yes("moi deletes them, with their history. Monitors of your own stay as they are.")
-        .undo("`sudo moi monitors sync` makes them again, without their history (once moi is installed again).");
+        .undo("`moi monitors sync` makes them again, without their history (once moi is installed again).");
         if ask(h, &question, None) {
             for (id, name) in &ours {
                 match kuma.delete(*id) {
@@ -543,7 +543,7 @@ fn kuma(cx: &Cx<'_>, out: &mut Outside) {
                         h,
                         Change::new(Place::Kuma, format!("the monitor {name}"), WHY)
                             .before("watching, with its history")
-                            .undo("`sudo moi monitors sync` makes it again (without its history)"),
+                            .undo("`moi monitors sync` makes it again (without its history)"),
                     ),
                     Err(why) => out.failed(&format!("the monitor {name}"), why),
                 }
@@ -563,14 +563,14 @@ fn kuma(cx: &Cx<'_>, out: &mut Outside) {
         )
         .now(format!("Uptime Kuma alerts you by {what} through it."))
         .yes(format!("moi deletes it: monitors that used it no longer alert you by {what}."))
-        .undo("`sudo moi init monitors` makes it again (once moi is installed again).");
+        .undo("`moi init monitors` makes it again (once moi is installed again).");
         if ask(h, &question, None) {
             match kuma.delete_notification(found.id) {
                 Ok(()) => out.gone(
                     h,
                     Change::new(Place::Kuma, format!("the notification \"{}\"", found.name), WHY)
                         .before(format!("alerts by {what}"))
-                        .undo("`sudo moi init monitors` makes it again"),
+                        .undo("`moi init monitors` makes it again"),
                 ),
                 Err(why) => out.failed(&found.name, why),
             }
@@ -588,7 +588,7 @@ fn kuma(cx: &Cx<'_>, out: &mut Outside) {
         )
         .now("it shows how this server is to whoever has its address.")
         .yes("moi deletes it: its address then answers that there is no such page.")
-        .undo("`sudo moi init monitors` makes it again (once moi is installed again).");
+        .undo("`moi init monitors` makes it again (once moi is installed again).");
         if ask(h, &question, None) {
             match kuma.delete_status_page(&slug) {
                 Ok(()) => {
@@ -597,7 +597,7 @@ fn kuma(cx: &Cx<'_>, out: &mut Outside) {
                         h,
                         Change::new(Place::Kuma, format!("the status page /status/{slug}"), WHY)
                             .before("showing how this server is")
-                            .undo("`sudo moi init monitors` makes it again"),
+                            .undo("`moi init monitors` makes it again"),
                     );
                 }
                 Err(why) => out.failed(&format!("/status/{slug}"), why),
@@ -626,7 +626,7 @@ fn beszel(cx: &Cx<'_>, out: &mut Outside) {
         crate::beszel::agent::UNIT
     ))
     .yes("moi stops and removes both: the hub shows this server (and the devbox) as down from then on.")
-    .undo("`sudo moi init beszel` puts them back (once moi is installed again).");
+    .undo("`moi init beszel` puts them back (once moi is installed again).");
     if !ask(h, &question, None) {
         out.kept.push("Beszel's agent and relay".to_string());
         return;
@@ -638,7 +638,7 @@ fn beszel(cx: &Cx<'_>, out: &mut Outside) {
     )
     .now("the hub keeps their history of CPU, memory and disks.")
     .yes("moi deletes both from the hub, with their history.")
-    .undo("`sudo moi init beszel` adds them again, without their history.");
+    .undo("`moi init beszel` adds them again, without their history.");
     let systems = ask(h, &question, None);
     match crate::beszel::off(cx.host, config, cx.db, systems) {
         Ok(lines) => out.did(lines),
@@ -660,7 +660,7 @@ fn homepage_cards(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
     )
     .now(format!("your Homepage shows cards moi wrote: {}.", some(&written)))
     .yes("moi takes them out of Homepage's services.yaml. Everything else in Homepage stays as you made it.")
-    .undo("`sudo moi init homepage` writes them again (once moi is installed again).");
+    .undo("`moi init homepage` writes them again (once moi is installed again).");
     if ask(h, &question, None) {
         match crate::homepage::cards::give_up(cx, docker, true) {
             Ok(names) => {
@@ -669,7 +669,7 @@ fn homepage_cards(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
                         h,
                         Change::new(Place::Homepage, format!("the card {name}"), WHY)
                             .before("on your Homepage")
-                            .undo("`sudo moi init homepage` writes it again"),
+                            .undo("`moi init homepage` writes it again"),
                     );
                 }
             }
@@ -698,7 +698,7 @@ fn rewrites(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         some(&names)
     ))
     .yes("moi deletes these rewrites: those names stop working at home. Rewrites of your own stay.")
-    .undo("`sudo moi init adguard` makes them again (once moi is installed again).");
+    .undo("`moi init adguard` makes them again (once moi is installed again).");
     if !ask(h, &question, None) {
         out.kept.push(format!("{} rewrites in AdGuard Home", names.len()));
         return;
@@ -721,7 +721,7 @@ fn router(cx: &Cx<'_>, out: &mut Outside) {
     )
     .now(format!("your router sends port {port} from the internet to this server: moi asked it to (over UPnP), for SSH to the devbox."))
     .yes(format!("moi asks the router to remove it: the devbox can no longer be reached from outside on port {port}."))
-    .undo("`sudo moi devbox up --router-port` asks the router again (once moi is installed again).");
+    .undo("`moi devbox up --router-port` asks the router again (once moi is installed again).");
     if ask(h, &question, None) {
         out.did(crate::devbox::router::close(cx.host, cx.db, false));
     } else {
@@ -745,7 +745,7 @@ fn firewall(cx: &Cx<'_>, out: &mut Outside) {
     )
     .now(format!("{list} answer from outside this server."))
     .yes("moi closes them: what uses them stops answering from outside. Ports you opened yourself are not touched.")
-    .undo("`sudo moi firewall open <port>` lets one in again (once moi is installed again).");
+    .undo("`moi firewall open <port>` lets one in again (once moi is installed again).");
     if !ask(h, &question, None) {
         out.kept.push(format!("the ports moi let in ({list})"));
         return;
@@ -760,7 +760,7 @@ fn firewall(cx: &Cx<'_>, out: &mut Outside) {
                 Change::new(Place::Server, format!("the ports for {owner} in {}", ports.name()), WHY)
                     .before(format!("open: {}", theirs.join(", ")))
                     .after("closed")
-                    .undo(format!("`sudo moi firewall open {}`", theirs.first().cloned().unwrap_or_default())),
+                    .undo(format!("`moi firewall open {}`", theirs.first().cloned().unwrap_or_default())),
             ),
             Ok(_) => {}
             Err(why) => out.failed(&format!("the ports for {owner}"), why),

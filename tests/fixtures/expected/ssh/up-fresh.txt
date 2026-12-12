@@ -11,7 +11,7 @@ moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
   a terminal in the browser: open https://ssh.example.com/ and sign in with the code Cloudflare e-mails you
 snapshot and CONTEXT.md updated
   ✓ an SSH server answers at https://ssh.example.com/ (0 ms)
-next: `sudo moi ssh connect` prints the command that sets up a computer to reach this server
+next: `moi ssh connect` prints the command that sets up a computer to reach this server
 
 What changed in this run (11 changes):
   This server
@@ -29,15 +29,14 @@ What changed in this run (11 changes):
       for example.com
     - [ssh] in /etc/moi/moi.toml: none → hostname ssh.example.com, alias
       myserver, user owner; because moi's daemon, check and monitor follow
-      what is set up for SSH; undo: `sudo moi ssh down` takes it out with
-      the rest
+      what is set up for SSH; undo: `moi ssh down` takes it out with the
+      rest
     - sshd: /etc/ssh/sshd_config.d/00-moi-access.conf and
       /etc/ssh/moi-access-ca.pub: none → sshd trusts certificates from
       Cloudflare Access for this name (reloaded; open sessions stayed);
       because the terminal in the browser at https://ssh.example.com/ logs
-      in with a short-lived certificate Cloudflare Access signs; undo: `sudo
-      moi ssh down`, or `[ssh] browser = false` in moi.toml and `sudo moi
-      ssh up`
+      in with a short-lived certificate Cloudflare Access signs; undo: `moi
+      ssh down`, or `[ssh] browser = false` in moi.toml and `moi ssh up`
   Cloudflare
     - tunnel moi-myserver: none → made (id FAKEtunn-moi-0007); Cloudflare
       keeps its rules, and this server connects to it; because you ran `moi

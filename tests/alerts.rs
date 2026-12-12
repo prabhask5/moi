@@ -192,8 +192,7 @@ fn kuma_is_installed_where_none_runs_and_gets_its_first_user() {
     assert!(kuma.state().pages.contains_key("moi"), "{out}");
     // who is told has no default: it stays open, and is said
     assert!(
-        open.iter()
-            .any(|line| line.starts_with("nobody is told when something breaks: `sudo moi init monitors --alerts")),
+        open.iter().any(|line| line.starts_with("nobody is told when something breaks: `moi init monitors --alerts")),
         "{open:?}"
     );
     // a second run installs nothing and makes no second user
@@ -220,7 +219,7 @@ fn the_install_is_asked_and_a_no_is_said_plainly_and_kept() {
     // `--yes` does not install what the owner said no to; the flag says the same without a terminal
     let (_, open) = run(&server, Answers::default(), true, false);
     assert!(!server.fixture.commands_run().contains(&UP.to_string()));
-    assert_eq!(open, ["no Uptime Kuma: nobody is told when something breaks: `sudo moi init monitors` installs it"]);
+    assert_eq!(open, ["no Uptime Kuma: nobody is told when something breaks: `moi init monitors` installs it"]);
     let (other, _) = without_kuma("alerts-install-flag");
     run(&other, Answers { no_kuma: true, ..Answers::default() }, true, false);
     assert!(!other.fixture.commands_run().contains(&UP.to_string()));
@@ -260,7 +259,7 @@ fn a_kuma_that_is_there_is_used_and_never_installed_again() {
     assert_eq!(
         open,
         [
-            "Uptime Kuma (the container kuma) is stopped, so moi made no monitors: start it (`docker start kuma`), then `sudo moi init monitors`"
+            "Uptime Kuma (the container kuma) is stopped, so moi made no monitors: start it (`docker start kuma`), then `moi init monitors`"
         ]
     );
 }
@@ -497,7 +496,7 @@ fn the_question_names_the_ways_and_not_now_says_that_nobody_is_told() {
         "{asked:?}"
     );
     assert!(asked[0].contains("Now:      Uptime Kuma watches this server, and nobody is told"), "{asked:?}");
-    assert!(out.contains("Not now: nobody is told when something breaks. `moi status`, `moi audit` and moi's screen say so until you choose: `sudo moi init monitors`.\n"), "{out}");
+    assert!(out.contains("Not now: nobody is told when something breaks. `moi status`, `moi audit` and moi's screen say so until you choose: `moi init monitors`.\n"), "{out}");
     assert!(config(&server).monitors.kuma.notifications.is_empty());
     assert_eq!(events(&kuma, "addNotification"), 0);
     // and they keep saying so
@@ -741,7 +740,7 @@ fn monitors_test_sends_through_every_place_alerts_go() {
     let (code, out) = moi(&server, &["monitors", "test"]);
     assert_eq!(
         out,
-        "sent    Email (moi) (email)\nsent    Team chat (\"Team chat\")\nfailed  Gone (\"Gone\"): Uptime Kuma has no notification of this name\n1 of 3 could not be sent, so alerts would not arrive that way either: `sudo moi init monitors` on this server sets them up again\n"
+        "sent    Email (moi) (email)\nsent    Team chat (\"Team chat\")\nfailed  Gone (\"Gone\"): Uptime Kuma has no notification of this name\n1 of 3 could not be sent, so alerts would not arrive that way either: `moi init monitors` on this server sets them up again\n"
     );
     assert_eq!(code, 1);
     // each with the settings Kuma keeps for it
@@ -842,7 +841,7 @@ fn a_ping_address_that_does_not_answer_is_not_kept_and_enter_means_no_watchdog()
     let (_, open) = run(&server, Answers { no_status_page: true, ..Answers::default() }, true, false);
     assert!(
         open.contains(
-            &"no watchdog: `sudo moi init monitors` at a terminal asks for its ping address from healthchecks.io"
+            &"no watchdog: `moi init monitors` at a terminal asks for its ping address from healthchecks.io"
                 .to_string()
         ),
         "{open:?}"
@@ -1045,7 +1044,7 @@ fn the_pages_public_name_is_asked_with_no_as_the_default_and_is_a_route_of_mois(
     assert_eq!(
         open,
         [format!(
-            "the status page's public name status.example.com: `sudo moi route add uptime-kuma --name status.example.com --who anyone --health /api/entry-page --only \"{}\"`",
+            "the status page's public name status.example.com: `moi route add uptime-kuma --name status.example.com --who anyone --health /api/entry-page --only \"{}\"`",
             page::paths().join(" ")
         )]
     );

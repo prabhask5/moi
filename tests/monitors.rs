@@ -1231,7 +1231,7 @@ fn errors_say_what_to_do() {
         (err.exit_code(), err.to_string().as_str()),
         (
             2,
-            "monitors are not configured: `sudo moi init monitors` on this server sets up Uptime Kuma (it uses the one that runs, or installs one)"
+            "monitors are not configured: `moi init monitors` on this server sets up Uptime Kuma (it uses the one that runs, or installs one)"
         )
     );
     // configured, but no Kuma container on this machine

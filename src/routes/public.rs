@@ -375,7 +375,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                     "nothing is made: an app gets a public name only under a domain of yours at Cloudflare.",
                 )
                 .now("this server has no public domain yet, so no app has a name on the internet through moi.")
-                .yes("the name is made under that domain, after moi has checked that its Cloudflare API token sees it. `sudo moi init domain` makes it this server's domain for good.");
+                .yes("the name is made under that domain, after moi has checked that its Cloudflare API token sees it. `moi init domain` makes it this server's domain for good.");
                 crate::talk::ask_line(host.as_ref(), &question)
             })
             .flatten()
@@ -384,7 +384,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     });
     let Some(domain) = domain else {
         return stop(
-            "this server has no public domain, so nothing can get a public name, and nothing was changed: `sudo moi init domain` on this server, at a terminal, asks for your domain at Cloudflare and tries it",
+            "this server has no public domain, so nothing can get a public name, and nothing was changed: `moi init domain` on this server, at a terminal, asks for your domain at Cloudflare and tries it",
         );
     };
     let mut found = match token::stored(host.as_ref(), cx.loaded) {
@@ -545,7 +545,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             }
             return stop(crate::ssh::organisation_steps(
                 server,
-                "`sudo moi route add` (or with `--who anyone`, for a name without a sign-in)",
+                "`moi route add` (or with `--who anyone`, for a name without a sign-in)",
             ));
         }
         let known = match pieces.email.clone() {
@@ -757,7 +757,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     };
     if home == Some(true) && !in_use {
         return stop(format!(
-            "{name} can be answered at home with this server's address only where AdGuard Home answers the names of your home network, and it does not here, so nothing was changed: `sudo moi init adguard` on this server sets it up"
+            "{name} can be answered at home with this server's address only where AdGuard Home answers the names of your home network, and it does not here, so nothing was changed: `moi init adguard` on this server sets it up"
         ));
     }
 
@@ -999,7 +999,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if entry.home == Some(true) {
         lines.push("at home AdGuard Home answers it with this server's own address, and the proxy gets a certificate from Let's Encrypt for it: nothing goes through Cloudflare at home".to_string());
         lines.push(format!(
-            "then try {} on the TV at home, at https://{name}: a TV whose app does not accept that certificate shows an error or a blank page, and `sudo moi route edit {name} --at-home cloudflare` switches it back to going through Cloudflare",
+            "then try {} on the TV at home, at https://{name}: a TV whose app does not accept that certificate shows an error or a blank page, and `moi route edit {name} --at-home cloudflare` switches it back to going through Cloudflare",
             entry.app
         ));
     }

@@ -184,7 +184,7 @@ pub fn question(name: &str, theirs: &[String], would: &[String]) -> Question {
     Question::yes_no(
         format!("{name} has {record} that moi did not make"),
         format!("Replace {it}?"),
-        "the record stays yours, as it is, and devbox is set up all the same: keep it on this server's address yourself (the plan says what it should be). `sudo moi devbox up` asks again.",
+        "the record stays yours, as it is, and devbox is set up all the same: keep it on this server's address yourself (the plan says what it should be). `moi devbox up` asks again.",
     )
     .now(format!("{name} answers with {} today: computers that `ssh devbox` go where it points.", theirs.join("; ")))
     .yes(format!(
@@ -192,7 +192,7 @@ pub fn question(name: &str, theirs: &[String], would: &[String]) -> Question {
         would.join("\n")
     ))
     .undo(format!(
-        "what is there now is not kept: its value is shown here and in `moi log`, and can be typed back at Cloudflare (https://dash.cloudflare.com → {} → DNS → Records). `sudo moi devbox down` deletes moi's record.",
+        "what is there now is not kept: its value is shown here and in `moi log`, and can be typed back at Cloudflare (https://dash.cloudflare.com → {} → DNS → Records). `moi devbox down` deletes moi's record.",
         name.split_once('.').map_or(name, |(_, zone)| zone)
     ))
 }
@@ -228,7 +228,7 @@ pub fn plan(
     let wanted = wanted(public);
     if wanted.is_empty() {
         return plan.stop(
-            "this server's public address could not be found (https://api.ipify.org does not answer): is the server online? `sudo moi devbox up` again tries again".to_string(),
+            "this server's public address could not be found (https://api.ipify.org does not answer): is the server online? `moi devbox up` again tries again".to_string(),
         );
     }
     let kept = kept(db).filter(|k| k.host == name);
@@ -282,11 +282,11 @@ pub fn plan(
             let (is, should) = (all_theirs.join("; "), should.join(" and "));
             if explicit {
                 return plan.stop(format!(
-                    "{name} has a record that is not moi's ({is}), and [devbox] dns = \"cloudflare\" says that moi keeps it ({should}, DNS only): `sudo moi devbox up` at a terminal asks whether moi may replace it; or set [devbox] dns = \"off\""
+                    "{name} has a record that is not moi's ({is}), and [devbox] dns = \"cloudflare\" says that moi keeps it ({should}, DNS only): `moi devbox up` at a terminal asks whether moi may replace it; or set [devbox] dns = \"off\""
                 ));
             }
             plan.say(format!("left to you: the DNS record of {name} stays yours, because moi did not make it: it is {is}; it should be {should}, DNS only (not proxied), and follow this server's address"));
-            plan.say("  moi keeps it for you once it may replace it: `sudo moi devbox up` at a terminal asks ([devbox] dns = \"off\" in moi.toml: never)");
+            plan.say("  moi keeps it for you once it may replace it: `moi devbox up` at a terminal asks ([devbox] dns = \"off\" in moi.toml: never)");
             return plan;
         }
     }
@@ -313,7 +313,7 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
     let Some(zone) = &plan.zone else { return Ok(Vec::new()) };
     let host = api.host();
     let why = format!("`moi devbox up`: devbox's SSH ({}) is reached at this server's public address", plan.host);
-    let undo = "`sudo moi devbox down` deletes moi's record".to_string();
+    let undo = "`moi devbox down` deletes moi's record".to_string();
     let before: Vec<Value> = api.dns_records(zone, &plan.host).unwrap_or_default();
     let was = |id: &str| before.iter().find(|r| text(&r["id"]) == id).map(shown);
     let mut kept = kept(db).filter(|k| k.host == plan.host && &k.zone == zone).unwrap_or(Kept {
@@ -439,7 +439,7 @@ pub fn keep_current(shared: &Arc<dyn Host>, api: &Api, db: &Db) -> Result<String
             )
             .before(shown(record))
             .after(format!("{} {address}, DNS only", mine.kind))
-            .undo("none needed: it follows the address; `sudo moi devbox down` deletes it"),
+            .undo("none needed: it follows the address; `moi devbox down` deletes it"),
         );
         if overwritten {
             let docker = crate::docker::Docker::new(Arc::clone(shared));
@@ -467,7 +467,7 @@ pub fn undo(api: &Api, db: &Db, dry_run: bool) -> Result<Vec<String>, String> {
             "you took devbox down (`moi devbox down`): its SSH host has no address of moi's any more",
         )
         .before("moi's, on this server's public address")
-        .undo("`sudo moi devbox up` makes it again");
+        .undo("`moi devbox up` makes it again");
         if dry_run {
             done.push(change.would());
             continue;

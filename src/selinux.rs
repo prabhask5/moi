@@ -271,7 +271,7 @@ pub fn report(host: &dyn Host) -> String {
         text.push_str(&format!("  {}\n", denial.line()));
     }
     if denials.iter().any(|denial| !denial.of_a_label()) {
-        text.push_str("A program in a container may not connect to a program of this server's: that is the policy itself, which no label changes. Beszel's agent dials its hub instead once `sudo moi init beszel` has run with this release.\n");
+        text.push_str("A program in a container may not connect to a program of this server's: that is the policy itself, which no label changes. Beszel's agent dials its hub instead once `moi init beszel` has run with this release.\n");
     }
     let paths: Vec<&str> = denials
         .iter()
@@ -283,7 +283,7 @@ pub fn report(host: &dyn Host) -> String {
         text.push_str("None names a file of this server, so there is no label to put right; SELinux stays on.\n");
     } else {
         text.push_str(&format!(
-            "On this server, sudo moi doctor --fix gives {} the label the policy has for it (restorecon); SELinux stays on.\n",
+            "On this server, moi doctor --fix gives {} the label the policy has for it (restorecon); SELinux stays on.\n",
             paths.join(", ")
         ));
     }

@@ -177,12 +177,12 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         None if answers.from_init || !setup.asking() => {
             if answers.from_init {
                 setup.say(
-                    "A copy of the backups off this server, and links to its description for AI chats, are kept in Cloudflare R2, which moi reaches with a Cloudflare API token it does not have yet: `sudo moi cloudflare r2` on this server asks for the token, shows how to make it, then asks about these two. Nothing was changed.",
+                    "A copy of the backups off this server, and links to its description for AI chats, are kept in Cloudflare R2, which moi reaches with a Cloudflare API token it does not have yet: `moi cloudflare r2` on this server asks for the token, shows how to make it, then asks about these two. Nothing was changed.",
                 );
                 return Ok(loaded);
             }
             return Err(usage(
-                "moi's R2 buckets are made with a Cloudflare API token, which moi does not have yet, and nobody is at a terminal to be asked for it. Nothing was changed: run `sudo moi cloudflare r2` at a terminal on this server",
+                "moi's R2 buckets are made with a Cloudflare API token, which moi does not have yet, and nobody is at a terminal to be asked for it. Nothing was changed: run `moi cloudflare r2` at a terminal on this server",
             ));
         }
         None => {
@@ -193,7 +193,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
                 token::request_for(host, paths, &server, domain.as_deref(), why, &[token::Scope::R2])?
             else {
                 return Err(usage(
-                    "no Cloudflare API token that works was typed, so nothing was changed: `sudo moi cloudflare r2` asks again",
+                    "no Cloudflare API token that works was typed, so nothing was changed: `moi cloudflare r2` asks again",
                 ));
             };
             let zone = trial.zone.map(|zone| zone.name).or(domain).unwrap_or_default();
@@ -212,7 +212,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             &Question::yes_no(
                 "A copy of the backups off this server, in Cloudflare R2",
                 "Copy the backups there?",
-                "the backups stay on this server only; `sudo moi cloudflare r2` asks again.",
+                "the backups stay on this server only; `moi cloudflare r2` asks again.",
             )
             .now(format!(
                 "the backups of this server are kept in {} on this server only: a broken disk or a lost server takes them with it.",
@@ -221,7 +221,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             .yes(format!(
                 "moi makes the private bucket {backup_bucket} in your Cloudflare account and copies every backup there with restic, encrypted with a password moi makes. Uploads are refused before the account reaches Cloudflare's free limits ({PRICING})."
             ))
-            .undo("`sudo moi uninstall` asks, one by one, whether the bucket and what is in it go."),
+            .undo("`moi uninstall` asks, one by one, whether the bucket and what is in it go."),
         ),
         Offsite::OldBucket(old) => setup.agreed(
             answers.backup,
@@ -242,7 +242,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         ),
         Offsite::NoBackup if answers.backup == Some(true) => {
             return Err(usage(
-                "backups are not switched on on this server, and the copy off the server is a copy of them, so nothing was changed: `sudo moi init backup` switches them on",
+                "backups are not switched on on this server, and the copy off the server is a copy of them, so nothing was changed: `moi init backup` switches them on",
             ));
         }
         Offsite::Elsewhere if answers.backup == Some(true) => {
@@ -258,13 +258,13 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             &Question::yes_no(
                 "Links to this server's description for AI chats (`moi context share`)",
                 "Make the bucket for them?",
-                "`moi context share` stays off; `sudo moi cloudflare r2` asks again.",
+                "`moi context share` stays off; `moi cloudflare r2` asks again.",
             )
             .now("moi writes CONTEXT.md, the description of this server for AI assistants, on this server only.")
             .yes(format!(
                 "moi makes the private bucket {context_bucket}; `moi context share` then uploads CONTEXT.md there and gives a link that expires (in an hour unless you say otherwise), to paste into an AI chat."
             ))
-            .undo("`sudo moi uninstall` asks, one by one, whether the bucket goes."),
+            .undo("`moi uninstall` asks, one by one, whether the bucket goes."),
         );
     if !want_backup && !want_context && !old_waits {
         return Ok(loaded);
@@ -355,7 +355,7 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
                     "the S3 keys you made wrote and deleted a file in every bucket of moi's",
                 )
                 .after("the key typed (not shown)")
-                .undo(format!("`sudo moi secret unset {key}`")),
+                .undo(format!("`moi secret unset {key}`")),
             );
         }
         loaded = write_config(host.as_ref(), paths, &before, &after)?;
@@ -408,7 +408,7 @@ fn standing_line(offsite: &Offsite, buckets: &Buckets) -> String {
     let made: Vec<String> = buckets.made().iter().map(|(role, made)| format!("{} ({role})", made.name)).collect();
     let backup = match offsite {
         Offsite::NoBackup => {
-            "backups are not switched on, so there is nothing to copy off this server yet (`sudo moi init backup` switches them on)"
+            "backups are not switched on, so there is nothing to copy off this server yet (`moi init backup` switches them on)"
         }
         Offsite::Elsewhere => {
             "the copy of the backups off this server goes to a repository that is not on R2, which moi leaves as it is"
@@ -468,7 +468,7 @@ impl Setup<'_> {
                 let steps =
                     token::add_permissions_for(&self.server, &which, &[token::R2.name], None, &[token::Scope::R2]);
                 Err(usage(format!(
-                    "the API token lacks {}, so it cannot make buckets. Nothing was changed.\n{}Then run `sudo moi cloudflare r2` again: moi tries the token again",
+                    "the API token lacks {}, so it cannot make buckets. Nothing was changed.\n{}Then run `moi cloudflare r2` again: moi tries the token again",
                     token::R2.name,
                     steps.render(crate::talk::width())
                 )))
@@ -512,7 +512,7 @@ impl Setup<'_> {
                                     format!("you said yes to moi's {role} bucket"),
                                 )
                                 .after("made, private, empty")
-                                .undo("`sudo moi uninstall` asks whether it goes, with its size"),
+                                .undo("`moi uninstall` asks whether it goes, with its size"),
                             );
                             return Ok(Made { name, created: text(&made["creation_date"]).to_string() });
                         }
@@ -583,12 +583,11 @@ impl Setup<'_> {
         }
         if !self.asking() {
             return Err(usage(format!(
-                "{why}{guide}Nobody is at a terminal to type them, so nothing was written to moi.toml: run `sudo moi cloudflare r2` at a terminal on this server, or give them with --keys-from FILE (the Access Key ID on the first line, the Secret Access Key on the second)"
+                "{why}{guide}Nobody is at a terminal to type them, so nothing was written to moi.toml: run `moi cloudflare r2` at a terminal on this server, or give them with --keys-from FILE (the Access Key ID on the first line, the Secret Access Key on the second)"
             )));
         }
-        let not_typed = || {
-            usage("the keys were not typed, so nothing was written to moi.toml: `sudo moi cloudflare r2` asks again")
-        };
+        let not_typed =
+            || usage("the keys were not typed, so nothing was written to moi.toml: `moi cloudflare r2` asks again");
         let mut said = why.trim_end().to_string();
         for _ in 0..secret::TRIES {
             let mut question = Question::text(
@@ -619,7 +618,7 @@ impl Setup<'_> {
             }
         }
         Err(usage(format!(
-            "the keys do not work ({why}), so nothing was written to moi.toml: make them again as above, then `sudo moi cloudflare r2`"
+            "the keys do not work ({why}), so nothing was written to moi.toml: make them again as above, then `moi cloudflare r2`"
         )))
     }
 
@@ -705,7 +704,7 @@ impl Setup<'_> {
         match self.typed(&question) {
             None => {
                 self.say(&format!(
-                    "{} was kept, and nothing was changed: `sudo moi cloudflare r2` at a terminal asks about it again.",
+                    "{} was kept, and nothing was changed: `moi cloudflare r2` at a terminal asks about it again.",
                     old.bucket
                 ));
                 Ok(loaded)
@@ -736,7 +735,7 @@ impl Setup<'_> {
                     .before(format!("the repository in {}", old.bucket)),
                 );
                 self.say(&format!(
-                    "Its keys are still among the secrets in {}: `sudo moi secret list` shows them as unused, `sudo moi secret unset <name>` removes one.",
+                    "Its keys are still among the secrets in {}: `moi secret list` shows them as unused, `moi secret unset <name>` removes one.",
                     self.paths.secrets.display()
                 ));
                 Ok(loaded)

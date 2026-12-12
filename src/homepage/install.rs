@@ -133,7 +133,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, from: &First) -> Result<()
     if !installed(host.as_ref()) {
         if !host.read_dir(dir).unwrap_or_default().is_empty() {
             return Err(format!(
-                "{DIR} is there and holds files moi did not write, so moi installs nothing over them. Start the Homepage they belong to, or move the directory away; then `sudo moi init homepage`"
+                "{DIR} is there and holds files moi did not write, so moi installs nothing over them. Start the Homepage they belong to, or move the directory away; then `moi init homepage`"
             ));
         }
         for (path, text) in first(from) {
@@ -162,7 +162,7 @@ pub fn install(host: &Arc<dyn Host>, docker: &Docker, from: &First) -> Result<()
         host.sleep(Duration::from_secs(3));
     }
     Err(format!(
-        "Homepage was started and does not answer yet ({last}): `sudo moi init homepage` goes on from here once it does"
+        "Homepage was started and does not answer yet ({last}): `moi init homepage` goes on from here once it does"
     ))
 }
 

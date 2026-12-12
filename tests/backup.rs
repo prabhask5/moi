@@ -140,7 +140,7 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
         );
     }
     assert!(
-        out.contains("guards:\n  ok   /mnt/storage is mounted\n  ok   local backups use 0 B of 20.0 GB allowed\na real run (`sudo moi backup`):\n  would change a new backup in /mnt/storage/backups: none → 4 database dumps"),
+        out.contains("guards:\n  ok   /mnt/storage is mounted\n  ok   local backups use 0 B of 20.0 GB allowed\na real run (`moi backup`):\n  would change a new backup in /mnt/storage/backups: none → 4 database dumps"),
         "{out}"
     );
     // nothing was written where backups go, no dump was run, no password is shown
@@ -410,15 +410,14 @@ fn one_backup_at_a_time_and_none_without_a_configuration() {
         Arc::new(FixtureHost::open(&common::fixture_dir("minimal")).unwrap().with_overlay(&overlay).unwrap());
     let err = cli::execute(&cli::parse(&["backup"]).unwrap(), host.clone(), &mut Vec::new()).unwrap_err();
     assert!(
-        err.to_string()
-            .starts_with("backups are not configured: on this server, sudo moi init backup asks where they go"),
+        err.to_string().starts_with("backups are not configured: on this server, moi init backup asks where they go"),
         "{err}"
     );
     let mut out = Vec::new();
     let dry = cli::execute(&cli::parse(&["backup", "--dry-run"]).unwrap(), host, &mut out);
     let out = String::from_utf8(out).unwrap();
     assert!(
-        dry.is_err() && out.contains("FAIL backups are not switched on yet: `sudo moi init backup` sets them up"),
+        dry.is_err() && out.contains("FAIL backups are not switched on yet: `moi init backup` sets them up"),
         "{out}"
     );
 }
@@ -498,7 +497,7 @@ fn the_drill_restores_every_dump_into_a_throwaway_container_and_compares_files()
         s.moi(&["backup", "--drill"]),
         (
             2,
-            "there is no backup in /mnt/storage/backups yet, so there is nothing to try a restore from: `sudo moi backup` makes one"
+            "there is no backup in /mnt/storage/backups yet, so there is nothing to try a restore from: `moi backup` makes one"
                 .to_string()
         )
     );

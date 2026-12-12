@@ -225,20 +225,18 @@ fn undo(owner: &str, before: &[Port], after: &[Port]) -> String {
             let mut commands: Vec<String> = after
                 .iter()
                 .filter(|port| !before.contains(port))
-                .map(|port| format!("`sudo moi firewall close {}{}`", port.short(), flag(port)))
+                .map(|port| format!("`moi firewall close {}{}`", port.short(), flag(port)))
                 .collect();
             commands.extend(
                 before
                     .iter()
                     .filter(|port| !after.contains(port))
-                    .map(|port| format!("`sudo moi firewall open {}{}`", port.short(), flag(port))),
+                    .map(|port| format!("`moi firewall open {}{}`", port.short(), flag(port))),
             );
             commands.join(", then ")
         }
-        super::file::DEVBOX => {
-            "`sudo moi devbox down` closes devbox's ports; `sudo moi devbox up` opens them again".to_string()
-        }
-        _ => "`sudo moi uninstall` asks whether to close the ports moi let in".to_string(),
+        super::file::DEVBOX => "`moi devbox down` closes devbox's ports; `moi devbox up` opens them again".to_string(),
+        _ => "`moi uninstall` asks whether to close the ports moi let in".to_string(),
     }
 }
 
@@ -330,7 +328,7 @@ pub fn in_charge(host: &dyn Host, config: Option<&Config>) -> Charge {
 /// Why moi's own rules are not applied on a server whose firewall is another's.
 pub fn left_alone(charge: Charge) -> String {
     format!(
-        "{name} is in charge of this server's firewall: moi leaves its rules as they are and applies no rules of its own beside them (a packet moi's rules let in would still be refused by {name}). The ports moi needs it lets in through {name} itself: `sudo moi firewall status` lists them, `sudo moi firewall open <port>` and `sudo moi firewall close <port>` change them",
+        "{name} is in charge of this server's firewall: moi leaves its rules as they are and applies no rules of its own beside them (a packet moi's rules let in would still be refused by {name}). The ports moi needs it lets in through {name} itself: `moi firewall status` lists them, `moi firewall open <port>` and `moi firewall close <port>` change them",
         name = charge.name()
     )
 }

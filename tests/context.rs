@@ -162,7 +162,7 @@ fn the_attention_list_gathers_what_needs_a_look() {
         [
             "/opt/scripts/backup.sh.bak is a stale copy that still holds a push token (…pTok): delete it",
             "Kuma monitor \"Server Backup\" last received a malformed message ([object Object]): its feeder sends an object where text belongs",
-            "audit: 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `sudo moi audit` offers to keep them, by group:",
+            "audit: 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:",
             "audit: 2 large directories are outside the backup (see the table)",
             "audit: container supabase-pooler has 350 MB written inside the container itself (not in a volume): lost when it is recreated",
             "audit: not in the backup: `/var/lib/private-app`",

@@ -224,7 +224,7 @@ pub fn section(s: &mut Session<'_>, plan: &[Planned], named: bool, n: usize, of:
             }
         } else if credential.settings.is_empty() {
             State::Unused(format!(
-                "never on this server: Uptime Kuma keeps it in its email notification{}; `sudo moi monitors test` sends a test through it",
+                "never on this server: Uptime Kuma keeps it in its email notification{}; `moi monitors test` sends a test through it",
                 asked_in.as_deref().map_or_else(String::new, |step| format!(", which {step} sets up"))
             ))
         } else if refs.is_empty() {
@@ -335,7 +335,7 @@ fn words(scopes: &[Scope]) -> String {
 fn command(scopes: &[Scope]) -> String {
     match scopes {
         [one] => one.command().to_string(),
-        _ => format!("`sudo moi init {}`", words(scopes).replace(", ", " ")),
+        _ => format!("`moi init {}`", words(scopes).replace(", ", " ")),
     }
 }
 

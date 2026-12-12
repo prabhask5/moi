@@ -654,7 +654,7 @@ fn moi_s_screen_at_login_switches_ubuntus_login_news_off_and_uninstall_switches_
     assert!(s.host.read_to_string(Path::new(login::SCRIPT)).unwrap().contains("# timer motd-news.timer enabled\n"));
     let changes = s.host.changes().take();
     let news = changes.iter().find(|c| c.what == "timer motd-news.timer").expect("the timer's change");
-    assert!(news.undo.as_deref().is_some_and(|u| u.contains("sudo moi uninstall")), "{news:?}");
+    assert!(news.undo.as_deref().is_some_and(|u| u.contains("moi uninstall")), "{news:?}");
     // uninstall puts it back
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");

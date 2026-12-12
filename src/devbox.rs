@@ -598,13 +598,13 @@ impl Cx<'_> {
             let mut plan = dns::Plan { host: name.to_string(), ..dns::Plan::default() };
             if explicit {
                 let why = format!(
-                    "[devbox] dns = \"cloudflare\" needs a Cloudflare API token with Zone → DNS → Edit: {why}. `sudo moi devbox up` at a terminal asks for one"
+                    "[devbox] dns = \"cloudflare\" needs a Cloudflare API token with Zone → DNS → Edit: {why}. `moi devbox up` at a terminal asks for one"
                 );
                 plan.lines.push(format!("STOP: {why}"));
                 plan.stop = Some(why);
             } else {
                 plan.lines.push(left.to_string());
-                plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `sudo moi devbox up` at a terminal asks for one ([devbox] dns = \"off\" in moi.toml: never)"));
+                plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `moi devbox up` at a terminal asks for one ([devbox] dns = \"off\" in moi.toml: never)"));
             }
             return Ok(Some((api, plan)));
         }
@@ -700,7 +700,7 @@ impl Cx<'_> {
                     looked.client,
                     router::DESCRIPTION
                 ))
-                .undo("`sudo moi devbox up --no-router-port` closes it and stops keeping it; `sudo moi devbox down` closes it too.");
+                .undo("`moi devbox up --no-router-port` closes it and stops keeping it; `moi devbox down` closes it too.");
                 let yes = agreed == Some(true)
                     || *asked.get_or_insert_with(|| {
                         args.flags.yes
@@ -728,12 +728,12 @@ impl Cx<'_> {
         match ports::in_charge(self.host.as_ref(), Some(self.config)) {
             Charge::Nobody => {
                 return Err(Error::Usage(
-                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `sudo moi devbox up` again. Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw|nftables|none>`".to_string(),
+                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `moi devbox up` again. Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw|nftables|none>`".to_string(),
                 ));
             }
             Charge::Moi if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") => {
                 return Err(Error::Usage(format!(
-                    "devbox's ports are let in by rules in the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, then `sudo moi devbox up` again. Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw|nftables|none>`",
+                    "devbox's ports are let in by rules in the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, then `moi devbox up` again. Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw|nftables|none>`",
                     self.config.firewall.chains, self.config.firewall.rules_v4
                 )));
             }
@@ -751,7 +751,7 @@ pub fn dns_token_question(server: &str, name: &str, why: &str, steps: Option<Ste
         format!("A Cloudflare API token, for the DNS record {name}"),
         "Cloudflare API token (Enter: keep the record yourself)",
         format!(
-            "moi leaves the record {name} to you, and devbox is set up all the same: the plan says what it should be. `sudo moi devbox up` asks again."
+            "moi leaves the record {name} to you, and devbox is set up all the same: the plan says what it should be. `moi devbox up` asks again."
         ),
     )
     .after_steps(steps.unwrap_or_else(|| crate::cloudflare::token::new_token_for(server, &[crate::cloudflare::token::Scope::Devbox])))
@@ -763,7 +763,7 @@ pub fn dns_token_question(server: &str, name: &str, why: &str, steps: Option<Ste
         crate::cloudflare::token::SECRET
     ))
     .undo(format!(
-        "`sudo moi devbox down` deletes the record; `sudo moi secret unset {}` forgets the token.",
+        "`moi devbox down` deletes the record; `moi secret unset {}` forgets the token.",
         crate::cloudflare::token::SECRET
     ))
 }
@@ -834,7 +834,7 @@ impl Cx<'_> {
             .after_steps(steps.clone())
             .now(format!("moi has {which}, and it cannot edit {name}: {why}."))
             .yes("after the edit at Cloudflare the token keeps its value: moi tries the one it has again. Or type another token.")
-            .undo(format!("`sudo moi devbox down` deletes the record; `sudo moi secret unset {key}` forgets the token."));
+            .undo(format!("`moi devbox down` deletes the record; `moi secret unset {key}` forgets the token."));
             let options = ["Try the token again (I edited it)", "Type another token", "Leave the record to me"];
             match crate::talk::ask_choice(self.host.as_ref(), &question, &options, 0) {
                 Some(0) => match check(stored) {
@@ -1038,7 +1038,7 @@ pub fn down(
             return Err(failed(
                 "down",
                 format!(
-                    "moi keeps the DNS record of {} and has no Cloudflare API token to delete it with (the secret {}): `sudo moi devbox down` at a terminal asks for it",
+                    "moi keeps the DNS record of {} and has no Cloudflare API token to delete it with (the secret {}): `moi devbox down` at a terminal asks for it",
                     kept.host,
                     crate::cloudflare::token::SECRET
                 ),

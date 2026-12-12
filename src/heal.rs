@@ -209,7 +209,7 @@ impl Healer {
         for _ in 0..RESETS {
             let before = packets_sent(host, interface).ok_or_else(|| format!("there is no interface {interface}"))?;
             let cmd = Cmd::new("ethtool").args(["-r", interface]).timeout(RUN_TIMEOUT);
-            let out = host.run(&cmd).map_err(|e| format!("cannot run ethtool (`sudo moi doctor` installs it): {e}"))?;
+            let out = host.run(&cmd).map_err(|e| format!("cannot run ethtool (`moi doctor` installs it): {e}"))?;
             if !out.success() {
                 let said = out.stderr_str();
                 return Err(format!(

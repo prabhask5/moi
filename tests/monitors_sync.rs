@@ -857,7 +857,7 @@ fn sync_says_what_it_needs_when_it_cannot_log_in() {
     let (code, err) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 2);
     assert!(
-        err.starts_with("changing monitors needs an Uptime Kuma login: `sudo moi init monitors` on this server, at a terminal, asks for it"),
+        err.starts_with("changing monitors needs an Uptime Kuma login: `moi init monitors` on this server, at a terminal, asks for it"),
         "{err}"
     );
     assert_eq!(s.moi(&["monitors", "sync", "--dry-run"]).0, 0, "the plan still works");

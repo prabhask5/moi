@@ -42,7 +42,7 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 
 ## Configuration a restore would not put back
 - ✓ read by your units, cron jobs and scripts, so restored with them: `/etc/docker`, `/etc/dokploy`, `/etc/host-firewall`, `/etc/ssh`
-- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `sudo moi audit` offers to keep them, by group:
+- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:
 ```
 /etc/sysctl.d/99-homelab.conf
 ```

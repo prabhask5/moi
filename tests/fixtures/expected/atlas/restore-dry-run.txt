@@ -297,4 +297,4 @@ WARN: these services ran images that were built on the old server and exist nowh
 ==> phase: verify — check everything against the old server; the reboot that proves it
     [dry-run] moi verify against what ran on the old server; then the reboot that proves it survives one
 
-dry run finished: nothing was changed. `sudo moi restore` does it, asking before each phase
+dry run finished: nothing was changed. `moi restore` does it, asking before each phase

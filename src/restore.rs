@@ -112,7 +112,7 @@ impl<'a> Run<'a> {
         let snap = state.join("snapshot");
         if !host.exists(&snap) {
             return Err(Error::Usage(format!(
-                "{} is not a copy of moi's state from the old server (it has no var/lib/moi/state/snapshot): give the directory `sudo moi pull` printed, or run `sudo moi pull` first",
+                "{} is not a copy of moi's state from the old server (it has no var/lib/moi/state/snapshot): give the directory `moi pull` printed, or run `moi pull` first",
                 bundle.display()
             )));
         }
@@ -525,7 +525,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         let question = Question::yes_no(
             format!("The phase {phase}: {what}"),
             "Run it?",
-            format!("it is skipped and nothing in it changes; `sudo moi restore --from {phase}` runs it later."),
+            format!("it is skipped and nothing in it changes; `moi restore --from {phase}` runs it later."),
         )
         .yes(format!("moi does it now ({what}), asking again before anything that cannot be undone."))
         .undo(format!("a file it replaces is kept next to it as <file>.pre-moi; {LOG} lists every command it runs."));
@@ -566,14 +566,14 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
     run.say("");
     let warnings = run.warnings;
     let ending = if options.dry_run {
-        "dry run finished: nothing was changed. `sudo moi restore` does it, asking before each phase".to_string()
+        "dry run finished: nothing was changed. `moi restore` does it, asking before each phase".to_string()
     } else if warnings == 0 {
         format!(
-            "restore finished, with nothing to warn about. Every step is in {LOG}; next, reboot, and after it `sudo moi verify` proves that everything came back"
+            "restore finished, with nothing to warn about. Every step is in {LOG}; next, reboot, and after it `moi verify` proves that everything came back"
         )
     } else {
         format!(
-            "restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them, `sudo moi restore --from <phase>` runs a phase again"
+            "restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them, `moi restore --from <phase>` runs a phase again"
         )
     };
     run.say(&ending);

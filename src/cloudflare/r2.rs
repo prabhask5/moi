@@ -61,7 +61,7 @@ pub fn key_steps(buckets: &str) -> String {
 pub fn switch_on() -> Steps {
     Steps::new(
         "At Cloudflare: switch R2 on for your account",
-        "moi asks Cloudflare for the account's buckets again: when you press Enter, where moi waits for you, or else when `sudo moi cloudflare r2` runs again.",
+        "moi asks Cloudflare for the account's buckets again: when you press Enter, where moi waits for you, or else when `moi cloudflare r2` runs again.",
         "Cloudflare can take a minute: try once more. If R2 is still off, open the page again and check that the checkout finished.",
     )
     .why("moi keeps its buckets in R2, Cloudflare's storage, and Cloudflare wants each account to switch it on once; moi refuses uploads before the account reaches the free limits.")

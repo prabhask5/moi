@@ -44,7 +44,7 @@ pub fn answer(config: &crate::config::Config, db: &crate::state::db::Db) -> Opti
     if config.homepage.on() { Some(true) } else { db.setting(ASKED).map(|_| false) }
 }
 
-const HOW: &str = "`sudo moi init homepage` at a terminal asks; `--homepage` says yes, `--no-homepage` no";
+const HOW: &str = "`moi init homepage` at a terminal asks; `--homepage` says yes, `--no-homepage` no";
 
 /// Why something was done, for the record of the change: the flag, `--yes`, or the answer.
 fn because(s: &Session<'_>, flag: Option<&str>) -> String {
@@ -95,12 +95,11 @@ fn question(s: &Session<'_>, was: Option<bool>) -> Question {
     let no = if was == Some(true) {
         "moi stops keeping cards in Homepage: it asks next whether the cards it wrote go, and (where moi installed it) whether Homepage goes too."
     } else {
-        "moi installs no Homepage, reads none and adds no card; names at home work the same. `sudo moi init homepage` asks again."
+        "moi installs no Homepage, reads none and adds no card; names at home work the same. `moi init homepage` asks again."
     };
-    Question::yes_no("Homepage, a page that shows your apps", "Would you like it?", no)
-        .now(now)
-        .yes(yes)
-        .undo("`sudo moi init homepage` and answer no: moi asks whether its cards go, and Homepage itself where moi installed it.")
+    Question::yes_no("Homepage, a page that shows your apps", "Would you like it?", no).now(now).yes(yes).undo(
+        "`moi init homepage` and answer no: moi asks whether its cards go, and Homepage itself where moi installed it.",
+    )
 }
 
 pub fn look(s: &Session<'_>) -> Standing {
@@ -176,7 +175,7 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
 fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
     let docker = Docker::new(Arc::clone(s.host));
     if !s.found.docker || !docker.ping() {
-        s.leave_open("Homepage runs in Docker, which does not answer here: `sudo moi init homepage` once it does");
+        s.leave_open("Homepage runs in Docker, which does not answer here: `moi init homepage` once it does");
         return Ok(());
     }
     let running = cards::find(&docker).map_err(Error::Usage)?;
@@ -208,7 +207,7 @@ fn on(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
             Change::new(Place::Server, format!("homepage.enabled in {}", s.paths.config.display()), why)
                 .before("off")
                 .after("on: moi keeps a card in Homepage for each app with a name at home")
-                .undo("`sudo moi init homepage` and answer no"),
+                .undo("`moi init homepage` and answer no"),
         );
     }
     if let Ok((_, _, db)) = s.state() {
@@ -222,7 +221,7 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
     let loaded = s.loaded()?;
     let Some(network) = loaded.config.network.shared.clone() else {
         s.leave_open(
-            "no Homepage yet: moi installs it on the Docker network your proxy and apps share, and none is chosen. `sudo moi init network` chooses one, then `sudo moi init homepage`",
+            "no Homepage yet: moi installs it on the Docker network your proxy and apps share, and none is chosen. `moi init network` chooses one, then `moi init homepage`",
         );
         return Ok(false);
     };
@@ -277,7 +276,7 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
                 homepage::DIR,
                 homepage::DIR
             ))
-            .undo("`sudo moi init homepage` and answer no: moi asks whether it goes (its files into moi's archive); `sudo moi uninstall` asks too"),
+            .undo("`moi init homepage` and answer no: moi asks whether it goes (its files into moi's archive); `moi uninstall` asks too"),
     );
     // its configuration is part of what makes this server this server
     let backup = &loaded.config.backup;
@@ -404,14 +403,12 @@ fn sync(s: &mut Session<'_>, docker: &Docker) -> Result<(), Error> {
     match (&synced.problem, &synced.homepage) {
         (Some(why), _) => {
             s.tell(&format!("moi cannot write its cards into Homepage: {why}"));
-            s.leave_open(format!(
-                "moi cannot write its cards into Homepage: {why}. `sudo moi init homepage` tries again"
-            ));
+            s.leave_open(format!("moi cannot write its cards into Homepage: {why}. `moi init homepage` tries again"));
         }
         (None, None) => {}
         (None, Some(container)) => {
             s.tell(&format!(
-                "Homepage (the container {container}) shows {}. A card follows its app's name at home; `sudo moi route edit <name> --homepage no` takes one away for good.",
+                "Homepage (the container {container}) shows {}. A card follows its app's name at home; `moi route edit <name> --homepage no` takes one away for good.",
                 count(synced.cards, "app")
             ));
         }
@@ -443,12 +440,15 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                     "moi keeps a copy of services.yaml in {}, then takes these cards out of it. Your own cards stay.",
                     archive.display()
                 ))
-                .undo(format!("copy the cards from the copy in {} back into services.yaml, or `sudo moi init homepage` and answer yes", archive.display()));
+                .undo(format!(
+                    "copy the cards from the copy in {} back into services.yaml, or `moi init homepage` and answer yes",
+                    archive.display()
+                ));
                 s.confirm(&question, true)
             }
         };
         let Some(remove) = remove else {
-            s.leave_open("Homepage stays on, because whether the cards moi wrote go was not answered: `sudo moi init --no-homepage --homepage-cards remove` (or `keep`)");
+            s.leave_open("Homepage stays on, because whether the cards moi wrote go was not answered: `moi init --no-homepage --homepage-cards remove` (or `keep`)");
             return Ok(());
         };
         let removed = cards::give_up(&cx, &docker, remove).map_err(Error::Usage)?;
@@ -508,7 +508,7 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                 Change::new(Place::Server, format!("homepage.enabled in {}", s.paths.config.display()), why)
                     .before("on: moi kept a card in Homepage for each app")
                     .after("off: moi reads and touches no Homepage")
-                    .undo("`sudo moi init homepage` and answer yes"),
+                    .undo("`moi init homepage` and answer yes"),
             );
         }
         if let Ok((_, _, db)) = s.state() {

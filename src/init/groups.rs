@@ -394,14 +394,14 @@ fn r2_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let answers = setup::Answers { from_init: true, ..setup::Answers::default() };
     if let Err(e) = setup::group(s.host, s.paths, &mut *s.out, &answers) {
         s.tell(&format!(
-            "The copy at Cloudflare R2 was not set up ({e}). The rest of `moi init` goes on; `sudo moi cloudflare r2` tries again."
+            "The copy at Cloudflare R2 was not set up ({e}). The rest of `moi init` goes on; `moi cloudflare r2` tries again."
         ));
     }
     // the copy off the server is a part of the backups, which the next group switches on
     let loaded = s.loaded()?;
     if !loaded.config.backup.enabled && crate::cloudflare::token::stored(s.host.as_ref(), &loaded).is_some() {
         s.leave_open(
-            "no copy of the backups off this server: once backups are on (`sudo moi init backup`), `sudo moi cloudflare r2` keeps one at Cloudflare R2",
+            "no copy of the backups off this server: once backups are on (`moi init backup`), `moi cloudflare r2` keeps one at Cloudflare R2",
         );
     }
     Ok(())
@@ -442,7 +442,7 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let listed: Vec<String> = additions.iter().map(|(text, _)| text.clone()).collect();
     if !s.answered() {
         s.leave_open(format!(
-            "{} of this server not checked yet ({}): `sudo moi init server` at a terminal asks",
+            "{} of this server not checked yet ({}): `moi init server` at a terminal asks",
             super::count(additions.len(), "thing", "things"),
             listed.join("; ")
         ));
@@ -475,7 +475,7 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
         }
         Some(false) => {}
         None => s.leave_open(format!(
-            "{} of this server not checked yet ({}): `sudo moi init server` at a terminal asks",
+            "{} of this server not checked yet ({}): `moi init server` at a terminal asks",
             super::count(additions.len(), "thing", "things"),
             listed.join("; ")
         )),
@@ -564,7 +564,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
             .yes(format!(
                 "they end in what you type: {HOME}, lan, internal or a word of yours (letters and digits, not an ending of the public internet like com). moi gives every app the new name within a few minutes; the old names stop working, so bookmarks need the new one."
             ))
-            .undo("`sudo moi init domain` asks again.");
+            .undo("`moi init domain` asks again.");
             match s.answer(&question) {
                 Reply::Said(answer) => Some(clean(&answer)).filter(|a| !a.is_empty()),
                 _ => None,
@@ -575,7 +575,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
     if let Some(typed) = typed.filter(|t| *t != ending) {
         lan_ending(&typed).map_err(|why| {
             Error::Usage(format!(
-                "the ending `{typed}` {why}: nothing was changed. Choose another, like {HOME} or lan: `sudo moi init domain`"
+                "the ending `{typed}` {why}: nothing was changed. Choose another, like {HOME} or lan: `moi init domain`"
             ))
         })?;
         s.set("routes", "ending", &quoted(&typed))?;
@@ -588,7 +588,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
             )
             .before(format!(".{ending}"))
             .after(format!(".{typed}: like jellyfin.{typed}"))
-            .undo(format!("`sudo moi init domain` and type {ending}")),
+            .undo(format!("`moi init domain` and type {ending}")),
         );
     }
     // the domain: asked the first time, when the owner names the group, and while it was never answered
@@ -600,7 +600,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 "Your domain:",
                 match &had {
                     Some(d) => format!("{d} stays the public domain"),
-                    None => "no public domain: your apps are reached at home only, and this is not asked again (`sudo moi init domain` asks)".to_string(),
+                    None => "no public domain: your apps are reached at home only, and this is not asked again (`moi init domain` asks)".to_string(),
                 },
             )
             .now(match &had {
@@ -610,9 +610,9 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 ),
             })
             .yes(format!(
-                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `sudo moi route add <container>`, which asks who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
+                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `moi route add <container>`, which asks who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
             ))
-            .undo("`sudo moi init domain` and type another domain, or `none`.");
+            .undo("`moi init domain` and type another domain, or `none`.");
             match s.answer(&question) {
                 Reply::Said(answer) if answer.is_empty() && had.is_none() => Some(NO_DOMAIN.to_string()),
                 Reply::Said(answer) if matches!(answer.to_lowercase().as_str(), "n" | "no") => {
@@ -622,7 +622,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 _ => {
                     if had.is_none() && !chose_none {
                         s.leave_open(
-                            "whether you have a domain for names reached from outside: `sudo moi init domain` at a terminal, or `--domain example.com` (`--domain none` for none)",
+                            "whether you have a domain for names reached from outside: `moi init domain` at a terminal, or `--domain example.com` (`--domain none` for none)",
                         );
                     }
                     None
@@ -642,7 +642,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
             let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
             if !typed.contains('.') || !typed.split('.').all(label) {
                 return Err(Error::Usage(format!(
-                    "`{typed}` is not a domain name, so nothing was changed: type it as it is at Cloudflare, like example.com (`sudo moi init domain`)"
+                    "`{typed}` is not a domain name, so nothing was changed: type it as it is at Cloudflare, like example.com (`moi init domain`)"
                 )));
             }
             domain = Some(typed.to_string());
@@ -665,7 +665,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 if names.len() == 1 { format!("{} is", names[0]) } else { format!("{} are", self::names(&names)) },
                 if names.len() == 1 { "it" } else { "them" },
                 if names.len() == 1 { "it" } else { "them" },
-                names.iter().map(|n| format!("sudo moi route remove {n}")).collect::<Vec<_>>().join("; ")
+                names.iter().map(|n| format!("moi route remove {n}")).collect::<Vec<_>>().join("; ")
             )));
         }
         let cx = crate::routes::Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
@@ -681,13 +681,13 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 s.set("cloudflare", "domain", &quoted(domain))?;
                 let mut change = crate::talk::Change::new(crate::talk::Place::Server, what, why)
                     .after(format!("{domain}: public names are made in it"))
-                    .undo("`sudo moi init domain` and type `none`, or another domain");
+                    .undo("`moi init domain` and type `none`, or another domain");
                 if let Some(had) = &had {
                     change = change.before(had.clone());
                 }
                 s.changed(change);
                 s.tell(&format!(
-                    "Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was made for one. `sudo moi route add <container>` gives one app a public name, after asking who may open it."
+                    "Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was made for one. `moi route add <container>` gives one app a public name, after asking who may open it."
                 ));
             }
             None => {
@@ -695,7 +695,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 edit::apply(host.as_ref(), s.paths, |text| edit::unset(text, "cloudflare", "domain"))?;
                 let mut change = crate::talk::Change::new(crate::talk::Place::Server, what, why)
                     .after("none: your apps are reached at home only")
-                    .undo("`sudo moi init domain` and type the domain");
+                    .undo("`moi init domain` and type the domain");
                 if let Some(had) = &had {
                     change = change.before(had.clone());
                 }
@@ -722,13 +722,13 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
             ));
             if !person {
                 s.leave_open(format!(
-                    "the catch-all record {wildcard} is not moi's: `sudo moi init domain` on this server, at a terminal, asks whether moi's takes its place"
+                    "the catch-all record {wildcard} is not moi's: `moi init domain` on this server, at a terminal, asks whether moi's takes its place"
                 ));
             }
         }
         crate::routes::wildcard::Outcome::Open(why) => {
             s.leave_open(format!(
-                "the catch-all record {wildcard} is not made yet ({why}): `sudo moi init domain` on this server, at a terminal, makes it"
+                "the catch-all record {wildcard} is not made yet ({why}): `moi init domain` on this server, at a terminal, makes it"
             ));
         }
     }
@@ -854,7 +854,7 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
                         "moi uses {}: the reverse proxy reaches every app on it by name, the apps with a web page get a name at home through it, and what moi installs later (AdGuard Home, Homepage, Beszel) joins it. Nothing on it changes now.",
                         candidate.name
                     ))
-                    .undo("`sudo moi init network` chooses again.");
+                    .undo("`moi init network` chooses again.");
                     match s.confirm(&question, true) {
                         Some(true) => Some((candidate.name, false)),
                         Some(false) => create_question(s, &survey),
@@ -874,7 +874,7 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
                     )
                     .now(now)
                     .yes("the network you choose is the shared one: the reverse proxy reaches every app on it by name, and what moi installs later joins it. Nothing on any network changes now.")
-                    .undo("`sudo moi init network` chooses again.");
+                    .undo("`moi init network` chooses again.");
                     match s.answer(&question) {
                         // with nobody to choose, none is taken: the owner decides between them
                         Reply::Default | Reply::Nobody => None,
@@ -900,7 +900,7 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
                     network::create(&docker, &db, &name, &why).map_err(Error::Usage)?;
                 } else if survey.networks.get(&name).is_some_and(|(driver, _)| driver != "bridge") {
                     return Err(Error::Usage(format!(
-                        "{name} is not a bridge network: this server cannot reach containers on it, so it cannot be the one your apps share. `sudo moi init network` chooses another"
+                        "{name} is not a bridge network: this server cannot reach containers on it, so it cannot be the one your apps share. `moi init network` chooses another"
                     )));
                 }
                 if had.as_ref() != Some(&name) {
@@ -911,7 +911,7 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
                         why,
                     )
                     .after(name.clone())
-                    .undo("`sudo moi init network` chooses again");
+                    .undo("`moi init network` chooses again");
                     if let Some(had) = &had {
                         change = change.before(had.clone());
                     }
@@ -921,7 +921,7 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
             }
             None => {
                 s.leave_open(
-                    "no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `sudo moi init network` at a terminal asks which",
+                    "no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `moi init network` at a terminal asks which",
                 );
                 return Ok(None);
             }
@@ -980,7 +980,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
     let question = Question::yes_no(
         format!("Apps with a web page that are not on {shared}"),
         format!("Connect {} to {shared}?", if off.len() == 1 { "it" } else { "them" }),
-        "they stay as they are: the reverse proxy does not reach them, and they get no name at home. Say no for a container that serves only other programs (an API, an admin port), or that you keep private on purpose. `sudo moi init network` asks again.",
+        "they stay as they are: the reverse proxy does not reach them, and they get no name at home. Say no for a container that serves only other programs (an API, an admin port), or that you keep private on purpose. `moi init network` asks again.",
     )
     .now(now.join("\n"))
     .yes(format!(
@@ -999,7 +999,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
                 match network::connect(&docker, &shared, &member.name, &why) {
                     Ok(()) => done.push(member.name.clone()),
                     Err(e) => s.tell(&format!(
-                        "{} could not be connected to {shared} ({e}): the proxy does not reach it. `sudo moi init network` tries again.",
+                        "{} could not be connected to {shared} ({e}): the proxy does not reach it. `moi init network` tries again.",
                         member.name
                     )),
                 }
@@ -1046,7 +1046,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
                     "you said no to connecting them",
                 )
                 .after(names(&kept))
-                .undo("`sudo moi init network` asks about them again");
+                .undo("`moi init network` asks about them again");
                 if !declined.is_empty() {
                     change = change.before(names(&declined));
                 }
@@ -1054,7 +1054,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
             }
         }
         None => s.leave_open(format!(
-            "{} {} a web page and {} not on {shared}, so the proxy does not reach {} and {} no name at home: `sudo moi init network` at a terminal asks to connect {}",
+            "{} {} a web page and {} not on {shared}, so the proxy does not reach {} and {} no name at home: `moi init network` at a terminal asks to connect {}",
             names(&listed),
             if listed.len() == 1 { "has" } else { "have" },
             if listed.len() == 1 { "is" } else { "are" },
@@ -1073,7 +1073,7 @@ fn create_question(s: &mut Session<'_>, survey: &network::Survey) -> Option<(Str
         why.push_str(&format!(" ({name} is {reason})"));
     }
     let own = network::OWN;
-    let no = "no network is shared: the reverse proxy reaches no app by name, and no app gets a name at home. `sudo moi init network` asks again.";
+    let no = "no network is shared: the reverse proxy reaches no app by name, and no app gets a name at home. `moi init network` asks again.";
     if survey.networks.contains_key(own) {
         // one of that name is there: moi's from an earlier run, or to be used as it is
         let question = Question::yes_no(format!("The Docker network {own}, which is there"), format!("Use {own}?"), no)
@@ -1081,7 +1081,7 @@ fn create_question(s: &mut Session<'_>, survey: &network::Survey) -> Option<(Str
             .yes(format!(
                 "moi uses {own} as the network your apps share: the reverse proxy joins it, and the apps with a web page are offered next. Nothing on it changes now."
             ))
-            .undo("`sudo moi init network` chooses again.");
+            .undo("`moi init network` chooses again.");
         return s.confirm(&question, true)?.then(|| (own.to_string(), false));
     }
     let question = Question::yes_no("A Docker network for your apps to share", format!("Make {own}?"), no)
@@ -1089,7 +1089,7 @@ fn create_question(s: &mut Session<'_>, survey: &network::Survey) -> Option<(Str
         .yes(format!(
             "moi makes a Docker bridge network called {own}; the reverse proxy joins it, and the apps with a web page are offered next. No container restarts, and the networks they are on stay."
         ))
-        .undo(format!("`docker network rm {own}` once nothing is on it, then `sudo moi init network`."));
+        .undo(format!("`docker network rm {own}` once nothing is on it, then `moi init network`."));
     s.confirm(&question, true)?.then(|| (own.to_string(), true))
 }
 
@@ -1118,7 +1118,8 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     if (on && !s.change) || s.found.backup_paths.is_empty() {
         return Ok(());
     }
-    let open = "nothing on this server is backed up: `sudo moi init --backup-dir <directory>`, or `sudo moi init backup` at a terminal";
+    let open =
+        "nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup` at a terminal";
     if s.flags.backup_dir.is_none() && (s.flags.yes || !s.answered()) {
         // where archives go has no default that is right on any server
         if !on {
@@ -1150,7 +1151,7 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
             .yes(format!(
                 "a directory from the root, like /mnt/backup/moi: every night at {schedule} moi puts these into an archive there. Best on another disk than the one they are on; when that disk is not mounted, the backup waits for it rather than fill this one. With R2 (next), a copy goes off this server too."
             ))
-            .undo("`sudo moi init backup` and type another directory, or `no` to stop them.");
+            .undo("`moi init backup` and type another directory, or `no` to stop them.");
             match s.answer(&question) {
                 Reply::Said(answer) if answer.is_empty() => Some(proposed),
                 Reply::Said(answer) if matches!(answer.to_lowercase().as_str(), "n" | "no") => {
@@ -1164,7 +1165,7 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
                             )
                             .before(format!("every night at {schedule}"))
                             .after("off: nothing is backed up; the archives made so far stay where they are")
-                            .undo("`sudo moi init backup` and type a directory"),
+                            .undo("`moi init backup` and type a directory"),
                         );
                     }
                     return Ok(());
@@ -1182,7 +1183,7 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     };
     if !dir.starts_with('/') {
         return Err(Error::Usage(format!(
-            "{dir} is not a directory from the root, so backups were not changed: type it like /mnt/backup/moi (`sudo moi init backup`)"
+            "{dir} is not a directory from the root, so backups were not changed: type it like /mnt/backup/moi (`moi init backup`)"
         )));
     }
     // never onto the system disk by accident: the archive waits for the mount it is on
@@ -1219,7 +1220,7 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         mount.as_ref().map(|m| format!(" (waits for {m} to be mounted)")).unwrap_or_default(),
         names(&s.found.backup_paths)
     ))
-    .undo("`sudo moi init backup` and type `no`");
+    .undo("`moi init backup` and type `no`");
     if on {
         change =
             change.before(format!("every night to {}", loaded.config.backup.local_dir.clone().unwrap_or_default()));
@@ -1281,7 +1282,7 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
                     crate::talk::Change::new(crate::talk::Place::Server, login::SCRIPT, why)
                         .before("the system's own text at login")
                         .after("moi's screen at every login")
-                        .undo("`sudo moi init login` and answer no"),
+                        .undo("`moi init login` and answer no"),
                 );
             }
         }
@@ -1292,7 +1293,7 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
                         crate::talk::Change::new(crate::talk::Place::Server, login::SCRIPT, because(s, None))
                             .before("moi's screen at every login")
                             .after("the system's own text again")
-                            .undo("`sudo moi init login` and answer yes"),
+                            .undo("`moi init login` and answer yes"),
                     ),
                     Err(problem) => s.tell(&format!("not put back as it was: {problem}")),
                 }
@@ -1302,7 +1303,7 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
             }
         }
         None => s.leave_open(
-            "whether moi's screen greets you at login: `sudo moi init --login-screen`, or `sudo moi init login` at a terminal",
+            "whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a terminal",
         ),
     }
     Ok(())
@@ -1345,21 +1346,21 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         }
         if !proven {
             s.cleanup = Some(
-                "a check of moi's does not run yet, so nothing left over on this server was offered for removal: `sudo moi clean` once `moi check` runs".to_string(),
+                "a check of moi's does not run yet, so nothing left over on this server was offered for removal: `moi clean` once `moi check` runs".to_string(),
             );
         } else {
             let backed_up = backup_now(s, &loaded, &state, &db);
             if !backed_up {
                 s.cleanup = Some(if loaded.config.backup.enabled {
-                    "the full backup in this run failed, so nothing left over that holds data was offered for removal: `sudo moi clean` once `sudo moi backup` works".to_string()
+                    "the full backup in this run failed, so nothing left over that holds data was offered for removal: `moi clean` once `moi backup` works".to_string()
                 } else {
-                    "backups are off, so nothing left over that holds data was offered for removal: `sudo moi clean` shows it all".to_string()
+                    "backups are off, so nothing left over that holds data was offered for removal: `moi clean` shows it all".to_string()
                 });
             }
             let (_, done) = crate::clean::run(&host, &config, &state, &db, backed_up, s.out);
             if !done.failed.is_empty() {
                 s.leave_open(format!(
-                    "{} could not be removed: `sudo moi clean` says why and asks again",
+                    "{} could not be removed: `moi clean` says why and asks again",
                     super::count(done.failed.len(), "thing", "things")
                 ));
             }
@@ -1370,12 +1371,12 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         let marked = found.items.iter().filter(|i| i.class == crate::clean::Class::Marked).count();
         if marked == 0 {
             s.cleanup = Some(
-                "nobody was at a terminal to ask, so nothing was offered for removal: `sudo moi clean` at a terminal shows what is left over"
+                "nobody was at a terminal to ask, so nothing was offered for removal: `moi clean` at a terminal shows what is left over"
                     .to_string(),
             );
         } else {
             s.leave_open(format!(
-                "{} left over on this server, nobody's ({}); nothing was removed: `sudo moi clean` at a terminal shows them and asks",
+                "{} left over on this server, nobody's ({}); nothing was removed: `moi clean` at a terminal shows them and asks",
                 super::count(marked, "thing is", "things are"),
                 crate::audit::human(found.marked_bytes())
             ));
@@ -1391,13 +1392,13 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let question = Question::yes_no(
         "Docker's leftovers, every week",
         "Clear them every week?",
-        "nothing is cleared without you; `sudo moi clean` shows what is left over, with its size, and asks.",
+        "nothing is cleared without you; `moi clean` shows what is left over, with its size, and asks.",
     )
     .now("Docker keeps what builds leave behind (its build cache), images that no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.")
     .yes(format!(
         "moi removes them every week ({schedule}). Never an image a container could go back to (one with a tag, or one a container uses), never a volume, never a running container."
     ))
-    .undo("`sudo moi init cleanup` and answer no. What was removed is not kept: an image is pulled again when it is needed.");
+    .undo("`moi init cleanup` and answer no. What was removed is not kept: an image is pulled again when it is needed.");
     let answer = if s.flags.weekly_clean { Some(true) } else { s.remove(&question, true) };
     match answer {
         Some(weekly) => {
@@ -1411,7 +1412,7 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
                     why,
                 )
                 .after(state(weekly))
-                .undo(format!("`sudo moi init cleanup` and answer {}", if weekly { "no" } else { "yes" }));
+                .undo(format!("`moi init cleanup` and answer {}", if weekly { "no" } else { "yes" }));
                 if decided {
                     change = change.before(state(was));
                 }
@@ -1419,7 +1420,7 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
             }
         }
         None => s.leave_open(
-            "whether moi may clear Docker's leftovers every week: `sudo moi init --weekly-clean`, or `sudo moi init cleanup` at a terminal",
+            "whether moi may clear Docker's leftovers every week: `moi init --weekly-clean`, or `moi init cleanup` at a terminal",
         ),
     }
     Ok(())
@@ -1447,7 +1448,7 @@ fn backup_now(s: &mut Session<'_>, loaded: &Loaded, state: &StateDir, db: &crate
         s.tell("The backup finished.");
     } else {
         s.tell(&format!(
-            "The backup did not succeed ({}), so nothing left over that holds data is offered for removal. `sudo moi backup` tries again and says more.",
+            "The backup did not succeed ({}), so nothing left over that holds data is offered for removal. `moi backup` tries again and says more.",
             why.unwrap_or_default()
         ));
     }
@@ -1548,7 +1549,7 @@ pub fn step(session: &mut Session<'_>, planned: &Planned, n: usize, of: usize, c
     {
         let what = (first.missing)(session).unwrap_or_default();
         session.tell(&format!(
-            "{} needs this first ({what}): moi asks only that, and nothing else of this group (`sudo moi init {}` asks all of it).",
+            "{} needs this first ({what}): moi asks only that, and nothing else of this group (`moi init {}` asks all of it).",
             heading(by),
             group.key
         ));

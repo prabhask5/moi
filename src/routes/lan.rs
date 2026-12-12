@@ -412,7 +412,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
                 one,
                 false,
                 format!(
-                    "it shares the network of {} with {other}, and both say port {port} is theirs: if it is its own, on this server: sudo moi route edit {name} --port {port} (else the port its own settings give its page)",
+                    "it shares the network of {} with {other}, and both say port {port} is theirs: if it is its own, on this server: moi route edit {name} --port {port} (else the port its own settings give its page)",
                     name_of(home)
                 ),
             ));
@@ -455,7 +455,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         let Some(port) = port else {
             let why = match (guessed, one.app) {
                 (true, Some(app)) => format!(
-                    "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: sudo moi route edit {name} --port <port>",
+                    "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: moi route edit {name} --port <port>",
                     app.name,
                     free.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
                 ),

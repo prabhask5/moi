@@ -34,7 +34,7 @@
         "file": "/cases/bad/moi.toml",
         "key": "backup.offsite.password",
         "line": 12,
-        "message": "secret `restic_password` is not defined: on this server, sudo moi secret set restic_password asks for it (not shown as you type) and keeps it in /cases/bad/secrets.toml"
+        "message": "secret `restic_password` is not defined: on this server, moi secret set restic_password asks for it (not shown as you type) and keeps it in /cases/bad/secrets.toml"
       }
     ],
     "exit_code": 2,

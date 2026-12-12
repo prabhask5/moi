@@ -131,7 +131,7 @@ fn init_yes_without_a_terminal_removes_nothing_moi_did_not_make() {
     let text = toml(&server);
     assert!(!text.lines().any(|l| l.trim() == "weekly = true"), "{text}");
     assert!(out.contains("left open:\n"), "{out}");
-    assert!(flat(&out).contains("nothing was removed: `sudo moi clean` at a terminal shows them and asks"), "{out}");
+    assert!(flat(&out).contains("nothing was removed: `moi clean` at a terminal shows them and asks"), "{out}");
     assert!(flat(&out).contains("whether moi may clear Docker's leftovers every week"), "{out}");
     // what has a default was taken: the one network the proxy and the apps share
     assert!(text.contains("[network]\nshared = \"web\"\n"), "{text}");
@@ -180,7 +180,7 @@ fn with_yes_two_candidate_networks_are_left_to_the_owner_and_a_flag_names_one() 
     assert_eq!(code, 0, "{out}");
     assert!(!toml(&server).contains("shared ="), "{}", toml(&server));
     assert!(
-        flat(&out).contains("no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `sudo moi init network` at a terminal asks which"),
+        flat(&out).contains("no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `moi init network` at a terminal asks which"),
         "{out}"
     );
     // the flag is how a run without a terminal says which

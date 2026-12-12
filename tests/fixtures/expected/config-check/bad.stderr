@@ -2,5 +2,5 @@
 /cases/bad/moi.toml:5:20: checks.default_interval: invalid duration "5 minutes": use a number followed by s, m, h or d (e.g. "30s", "5m", "20h", "7d")
 /cases/bad/moi.toml:8:13: checks.resources.cpu_limit: expected an integer, found string
 /cases/bad/moi.toml:10:1: backup.local_dir: missing required key
-/cases/bad/moi.toml:12:12: backup.offsite.password: secret `restic_password` is not defined: on this server, sudo moi secret set restic_password asks for it (not shown as you type) and keeps it in /cases/bad/secrets.toml
+/cases/bad/moi.toml:12:12: backup.offsite.password: secret `restic_password` is not defined: on this server, moi secret set restic_password asks for it (not shown as you type) and keeps it in /cases/bad/secrets.toml
 moi: configuration is invalid (5 errors)

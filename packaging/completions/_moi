@@ -1126,7 +1126,7 @@ anyone\:"Everybody\: nothing stands in front of the app but itself"))' \
 '--at-home=[How the public name is reached from your home network. \`direct\`\: AdGuard Home answers it with this server'\''s own address, and the proxy gets a certificate from Let'\''s Encrypt for it, so nothing goes through Cloudflare at home. \`cloudflare\`\: through Cloudflare, as from anywhere]:HOW:(direct cloudflare)' \
 '--video=[For an app that serves video (Jellyfin, Plex, …), which Cloudflare'\''s terms do not let through its network on the free plan\: \`public\` makes the name all the same, \`home\` keeps the app at home only. Default\: home]:VIDEO:((public\:"A public name all the same"
 home\:"No public name\: the app stays on the LAN"))' \
-'--domain=[Your domain at Cloudflare (example.com) for this name, when moi does not know it yet (\`sudo moi init domain\` sets it for good)]:DOMAIN:_default' \
+'--domain=[Your domain at Cloudflare (example.com) for this name, when moi does not know it yet (\`moi init domain\` sets it for good)]:DOMAIN:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--yes[Ask nothing\: what no flag says takes its default, and the plan is made without asking. It never answers whether something moi did not make (a route, a record, a sign-in) is replaced\: then nothing is made]' \

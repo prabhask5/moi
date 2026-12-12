@@ -233,7 +233,7 @@ fn two_containers_on_one_port_of_one_network_get_no_name() {
     let (_, list) = s.moi(&["route", "list"]);
     for (one, other) in [("qbittorrent", "sabnzbd"), ("sabnzbd", "qbittorrent")] {
         let why = format!(
-            "  {one}: it shares the network of gluetun with {other}, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit {one}.home --port 8080 (else the port its own settings give its page)\n"
+            "  {one}: it shares the network of gluetun with {other}, and both say port 8080 is theirs: if it is its own, on this server: moi route edit {one}.home --port 8080 (else the port its own settings give its page)\n"
         );
         assert!(list.contains(&why), "{list}");
     }
@@ -1800,7 +1800,7 @@ fn doctor_says_the_connector_is_not_connected_and_fix_moves_it_to_a_free_port() 
         out.contains("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare, so no public name of moi's reaches this server: another cloudflared on this server holds the port moi's connector reports on: cloudflared.service"),
         "{out}"
     );
-    assert!(out.contains("`sudo moi doctor --fix` takes a free port for it"), "{out}");
+    assert!(out.contains("`moi doctor --fix` takes a free port for it"), "{out}");
     assert!(s.unit().contains("--metrics 127.0.0.1:20241 run"), "doctor alone changes nothing: {}", s.unit());
     // --fix takes the next free port, starts it again and waits until it connects
     cloudflare::serve_metrics(&s.fixture, "127.0.0.1:20242", 3);
@@ -2242,7 +2242,7 @@ fn the_tables_port_of_an_app_on_the_hosts_network_is_tried_before_it_is_used() {
     assert_eq!(s.to_of("adguard.home"), None, "{kept:?}");
     let (_, list) = s.moi(&["route", "list"]);
     assert!(
-        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: sudo moi route edit adguard.home --port <port>"),
+        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: moi route edit adguard.home --port <port>"),
         "{list}"
     );
 }
@@ -2305,17 +2305,14 @@ fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_que
     // `moi doctor` finds both, and says the command that puts each right
     let (_, doctor) = s.moi(&["doctor"]);
     assert!(
-        doctor.contains("Names: adguard.home: adguard has no page on port 80, where the name leads: its page answers on port 8085.\n`sudo moi route edit adguard.home --port 8085` puts it right"),
+        doctor.contains("Names: adguard.home: adguard has no page on port 80, where the name leads: its page answers on port 8085.\n`moi route edit adguard.home --port 8085` puts it right"),
         "{doctor}"
     );
     assert!(
         doctor.contains(&format!("Names: {NAME}: its health path /status does not work through moi's route: seerr answers HTTP 404 at /status")),
         "{doctor}"
     );
-    assert!(
-        doctor.contains(&format!("`sudo moi route edit {NAME} --health /api/v1/status` puts it right")),
-        "{doctor}"
-    );
+    assert!(doctor.contains(&format!("`moi route edit {NAME} --health /api/v1/status` puts it right")), "{doctor}");
     // the screen and `moi status` say them, from what the look stored
     let (_, status) = s.moi(&["status"]);
     assert!(status.contains("routes: adguard.home: adguard has no page on port 80"), "{status}");

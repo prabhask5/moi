@@ -25,7 +25,7 @@ pub=; for k in id_ed25519 id_ecdsa id_rsa; do [ -f ~/.ssh/$k.pub ] && { pub=~/.s
 echo 'Done. Connect with: ssh atlas'
 if [ -n "$pub" ]; then
 echo 'If this computer is not let in yet, run this on the server, then ssh atlas here:'
-echo "  sudo moi ssh authorize '$(cat "$pub")'"
+echo "  moi ssh authorize '$(cat "$pub")'"
 fi
 )
 
@@ -44,7 +44,7 @@ On each computer that should reach the server with `ssh atlas`
      ~/.ssh/known_hosts_atlas; a computer without an SSH key gets one
      (~/.ssh/id_ed25519). To undo: delete that block and
      ~/.ssh/known_hosts_atlas.
-  4. If this computer is not let in yet, its last line is a `sudo moi ssh
+  4. If this computer is not let in yet, its last line is a `moi ssh
      authorize '…'`: run that on the server.
   5. Then type `ssh atlas`.
   Then:       the command ends with `Done. Connect with: ssh atlas`. Then
@@ -58,7 +58,7 @@ On each computer that should reach the server with `ssh atlas`
               denied (publickey)`: run on the server the line the command
               printed last, then `ssh atlas` again. `That account does not
               have access.` at the sign-in: the address typed is not the one
-              let in (`sudo moi ssh status` on the server names it).
+              let in (`moi ssh status` on the server names it).
 
 Or, instead:
 
@@ -81,7 +81,7 @@ On Windows
        ServerAliveInterval 15
   6. Show this computer's key:
      type $env:USERPROFILE\.ssh\id_ed25519.pub
-  7. On the server, run `sudo moi ssh authorize '<that whole line>'`.
+  7. On the server, run `moi ssh authorize '<that whole line>'`.
   8. Then type `ssh atlas`: the first time it asks whether to trust the
      server's key; type yes. Or use WSL (Windows Subsystem for Linux) and
      the command above, as on Linux.
@@ -96,4 +96,4 @@ On Windows
               denied (publickey)`: run on the server the line the command
               printed last, then `ssh atlas` again. `That account does not
               have access.` at the sign-in: the address typed is not the one
-              let in (`sudo moi ssh status` on the server names it).
+              let in (`moi ssh status` on the server names it).

@@ -396,7 +396,7 @@ fn push_stores_the_bundle_only_when_something_changed() {
         s.moi(&["push"]),
         (
             0,
-            "nothing was uploaded: moi's state has not changed since the last upload (`sudo moi push --force` uploads it anyway)\n"
+            "nothing was uploaded: moi's state has not changed since the last upload (`moi push --force` uploads it anyway)\n"
                 .to_string()
         )
     );
@@ -430,7 +430,7 @@ fn push_stores_the_bundle_only_when_something_changed() {
     let (code, err) = s.moi(&["push"]);
     assert_eq!(code, 2);
     assert!(err.starts_with("nothing was uploaded: backups have no place off this server yet"), "{err}");
-    assert!(err.contains("`sudo moi cloudflare r2 --backup`"), "the error names the command that fixes it: {err}");
+    assert!(err.contains("`moi cloudflare r2 --backup`"), "the error names the command that fixes it: {err}");
 }
 
 #[test]
@@ -495,7 +495,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     // no repository named
     assert_eq!(
         s.moi(&["pull"]),
-        (2, "moi does not know where this server's backups are, and nothing was downloaded: run `sudo moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `sudo moi pull --repository <address>`".to_string())
+        (2, "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `moi pull --repository <address>`".to_string())
     );
     s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
     s.fixture.set_env("AWS_ACCESS_KEY_ID", "FAKE-id");
@@ -506,7 +506,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     assert_eq!(
         out,
         format!(
-            "the moi state of atlas from 2026-11-26 08:41 (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `sudo moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
+            "the moi state of atlas from 2026-11-26 08:41 (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
         )
     );
     // the newest snapshot, into a private directory; the repository goes to restic in its environment
@@ -532,7 +532,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
         (code, err.as_str()),
         (
             2,
-            "this repository holds no copy of moi's state (no snapshot tagged moi-bundle), and nothing was downloaded: check that the address is the one on your recovery card, and run `sudo moi pull` again"
+            "this repository holds no copy of moi's state (no snapshot tagged moi-bundle), and nothing was downloaded: check that the address is the one on your recovery card, and run `moi pull` again"
         )
     );
     assert_eq!(
@@ -567,7 +567,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     assert_eq!(code, 2);
     assert!(
         err.starts_with(
-            "the backups cannot be opened without their password, and nothing was downloaded: run `sudo moi pull` again"
+            "the backups cannot be opened without their password, and nothing was downloaded: run `moi pull` again"
         ),
         "{err}"
     );
@@ -594,7 +594,7 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
         "[ ] AWS_SECRET_ACCESS_KEY      secret `r2_secret_access_key`",
         "    backups are tagged `nightly`, the state bundle `moi-bundle`, host `atlas`",
         "    The values of these secrets are on this server only, in /etc/moi/secrets.toml, and that file is inside",
-        "    the backup they unlock: keep the values themselves. At a terminal, `sudo moi recovery-card`",
+        "    the backup they unlock: keep the values themselves. At a terminal, `moi recovery-card`",
         "[ ] Uptime Kuma login          http://uptime.home (Kuma's own data comes back with the backup)",
         "[ ] not backed up: /mnt/storage/media — media library — temporary, re-downloadable",
     ] {
@@ -602,7 +602,7 @@ fn the_recovery_card_names_what_to_keep_and_contains_none_of_it() {
     }
     // commands to type on the new machine, with nothing to fill in
     assert!(card.contains("  1. curl -fsSL https://get.prabhas.io/moi/install.sh | sh\n"), "{card}");
-    assert!(card.ends_with("  5. sudo moi restore                   (asks before each step)\n"), "{card}");
+    assert!(card.ends_with("  5. moi restore                   (asks before each step)\n"), "{card}");
     assert!(!card.contains('<'), "{card}");
     // not one secret value, in either form of the output
     let json = s.moi(&["recovery-card", "--json"]).1;
@@ -713,6 +713,6 @@ fn where_selinux_is_on_a_restore_that_stops_over_labels_is_run_again_without_the
     assert_eq!((code, restores), (2, 1), "{out}");
     assert_eq!(
         out,
-        "the copy of moi's state could not be downloaded completely (Fatal: There were 2 errors)\n  ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\n  ignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied\n`sudo moi pull` tries again"
+        "the copy of moi's state could not be downloaded completely (Fatal: There were 2 errors)\n  ignoring error for /etc/moi/moi.toml: failed to remove xattr security.selinux: permission denied\n  ignoring error for /var/lib/moi/state/NOTES.md: failed to remove xattr security.selinux: permission denied\n`moi pull` tries again"
     );
 }

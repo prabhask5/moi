@@ -448,8 +448,8 @@ fn an_existing_configuration_is_never_overwritten_only_compared() {
         "  to do: whether you have a domain for names reached from outside your home (none is set)",
         // nobody is at a terminal: what was not asked is said, with how to go on
         "left open:",
-        "  no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `sudo moi init network` at a terminal asks which",
-        "  whether you have a domain for names reached from outside: `sudo moi init domain` at a terminal, or `--domain example.com` (`--domain none` for none)",
+        "  no Docker network is chosen for your proxy and apps to share, so no app gets a name at home: `moi init network` at a terminal asks which",
+        "  whether you have a domain for names reached from outside: `moi init domain` at a terminal, or `--domain example.com` (`--domain none` for none)",
     ] {
         assert!(flat(&out).contains(&flat(line)), "missing {line:?} in:\n{out}");
     }
@@ -553,7 +553,7 @@ fn a_cleanup_that_did_not_run_is_said_in_one_sentence_with_the_command_that_runs
     let (code, out) = s.moi(&["init", "cleanup"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        flat(&out).contains("The cleanup: nobody was at a terminal to ask, so nothing was offered for removal: `sudo moi clean` at a terminal shows what is left over."),
+        flat(&out).contains("The cleanup: nobody was at a terminal to ask, so nothing was offered for removal: `moi clean` at a terminal shows what is left over."),
         "{out}"
     );
     // without the binary where a service can start it, the cleanup does not run, and that is why
@@ -564,7 +564,7 @@ fn a_cleanup_that_did_not_run_is_said_in_one_sentence_with_the_command_that_runs
     let (code, out) = other.moi(&["init", "cleanup"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        flat(&out).contains("The cleanup: moi is not installed where a service can start it, so the cleanup did not run: `sudo moi clean` once it is."),
+        flat(&out).contains("The cleanup: moi is not installed where a service can start it, so the cleanup did not run: `moi clean` once it is."),
         "{out}"
     );
 }
@@ -1388,8 +1388,8 @@ fn init_with_a_group_asks_only_that_group_and_names_what_is_still_missing() {
     );
     let flat_out = flat(&out);
     let at = flat_out.find("still missing: ").unwrap_or_else(|| panic!("{out}"));
-    let line = &flat_out[at..flat_out[at..].find(": sudo moi init").map_or(flat_out.len(), |end| at + end + 15)];
-    assert!(line.ends_with(": sudo moi init"), "{line}");
+    let line = &flat_out[at..flat_out[at..].find(": moi init").map_or(flat_out.len(), |end| at + end + 15)];
+    assert!(line.ends_with(": moi init"), "{line}");
     for group in ["r2", "monitors"] {
         assert!(line.contains(group), "{line}");
     }

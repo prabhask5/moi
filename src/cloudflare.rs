@@ -492,7 +492,7 @@ fn look(host: &Arc<dyn Host>, loaded: &crate::config::Loaded, db: &crate::state:
             report
                 .problems
                 .push(format!(
-                    "moi has a tunnel, records or buckets at Cloudflare, and no API token (the secret {}) to look at them with: `sudo moi route add` or `sudo moi cloudflare r2` at a terminal asks for it",
+                    "moi has a tunnel, records or buckets at Cloudflare, and no API token (the secret {}) to look at them with: `moi route add` or `moi cloudflare r2` at a terminal asks for it",
                     token::SECRET
                 ));
         }
@@ -641,7 +641,7 @@ fn tunnel_pieces(
 
 pub fn render(report: &Report) -> String {
     if report.account.is_empty() && report.problems.is_empty() {
-        return "moi has nothing at Cloudflare yet: `sudo moi ssh up` makes this server's tunnel for SSH, `sudo moi route add` a public name for an app, `sudo moi cloudflare r2` the buckets for backups and shared links\n".to_string();
+        return "moi has nothing at Cloudflare yet: `moi ssh up` makes this server's tunnel for SSH, `moi route add` a public name for an app, `moi cloudflare r2` the buckets for backups and shared links\n".to_string();
     }
     let mut out = format!("What moi has in the Cloudflare account {}\n", report.account);
     for piece in &report.pieces {

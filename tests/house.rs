@@ -471,7 +471,7 @@ fn a_rewrite_moi_did_not_make_is_asked_about_and_never_changed_without_a_yes() {
     assert_eq!(
         synced.open,
         [
-            "AdGuard Home answers *.home with 192.168.1.77, which moi did not make: `sudo moi init adguard` on this server, at a terminal, asks whether 192.168.1.10 takes its place"
+            "AdGuard Home answers *.home with 192.168.1.77, which moi did not make: `moi init adguard` on this server, at a terminal, asks whether 192.168.1.10 takes its place"
         ]
     );
     assert_eq!(s.adguard.rewrites(), [("*.home".to_string(), "192.168.1.77".to_string()), pair("home")]);
@@ -523,7 +523,7 @@ fn a_login_adguard_refuses_is_sent_once_and_never_again_by_the_daemon() {
     let second = s.look();
     assert_eq!(s.adguard.state().logins, 1, "AdGuard Home locks an address out after five");
     assert!(
-        second.problems.contains(&"AdGuard Home refused the login moi has, and it is not tried again: `sudo moi init adguard` on this server asks for the new one".to_string()),
+        second.problems.contains(&"AdGuard Home refused the login moi has, and it is not tried again: `moi init adguard` on this server asks for the new one".to_string()),
         "{second:?}"
     );
     assert!(house::kept(&s.db()).login_refused);

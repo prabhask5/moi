@@ -25,7 +25,7 @@ echo "--- a release whose checksum matches is installed"
 out=$(sh "$here/install.sh" --version 9.9.9 --prefix "$work/good" 2>&1)
 echo "$out"
 "$work/good/bin/moi" --version
-grep -q "next: sudo moi init" <<<"$out"
+grep -q "next: moi init" <<<"$out"
 
 echo "--- a tarball that is not the one the checksums name is refused"
 echo tampered >> "$work/release/$name.tar.gz"

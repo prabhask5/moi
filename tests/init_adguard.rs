@@ -153,7 +153,7 @@ fn adguard_home_is_installed_where_none_runs_with_its_user_its_defaults_and_the_
         "{install}"
     );
     assert!(install.contains("If no:"), "{install}");
-    assert!(install.contains("Undo: `sudo moi uninstall` asks whether it goes"), "{install}");
+    assert!(install.contains("Undo: `moi uninstall` asks whether it goes"), "{install}");
     assert!(asked[0].ends_with("Install it? [Y/n] "), "{asked:#?}");
     assert!(asked[1].ends_with("User name [admin]: "), "{asked:#?}");
     let devices = asked[2].split_whitespace().collect::<Vec<_>>().join(" ");
@@ -288,7 +288,7 @@ fn systemd_resolveds_listener_is_switched_off_only_after_a_yes_and_never_by_yes_
     assert_eq!(
         open,
         [
-            "AdGuard Home is installed and answers no DNS: systemd-resolved holds port 53. `sudo moi init adguard --free-port-53` (or `sudo moi init adguard` at a terminal) switches its listener off"
+            "AdGuard Home is installed and answers no DNS: systemd-resolved holds port 53. `moi init adguard --free-port-53` (or `moi init adguard` at a terminal) switches its listener off"
         ],
         "{out}"
     );
@@ -311,8 +311,7 @@ fn systemd_resolveds_listener_is_switched_off_only_after_a_yes_and_never_by_yes_
     );
     assert!(question.contains("so this server asks 9.9.9.9 and 1.1.1.1 itself"), "{question}");
     assert!(
-        question
-            .contains("Undo: `sudo moi uninstall` puts it back; by hand: delete /etc/systemd/resolved.conf.d/moi.conf"),
+        question.contains("Undo: `moi uninstall` puts it back; by hand: delete /etc/systemd/resolved.conf.d/moi.conf"),
         "{question}"
     );
     assert!(question.ends_with("Switch systemd-resolved's listener off? [Y/n]"), "{question}");
@@ -413,7 +412,7 @@ fn a_wrong_login_is_tried_once_said_and_asked_again_only_by_init() {
     let (out, open) = run(&server, Answers::default(), false, &["", fake::USERNAME, "FAKEwrong", "3"]);
     assert_eq!(fake.state().logins, 1, "{out}");
     assert_eq!(open.len(), 1, "{open:?}");
-    assert!(open[0].ends_with("`sudo moi init adguard` asks again"), "{open:?}");
+    assert!(open[0].ends_with("`moi init adguard` asks again"), "{open:?}");
     assert!(!read(&server, "/etc/moi/secrets.toml").contains("FAKEwrong"), "a login that does not work is not kept");
     assert_eq!(fake.rewrites(), Vec::<(String, String)>::new());
     // without a terminal nobody is asked and nothing is tried
@@ -422,7 +421,7 @@ fn a_wrong_login_is_tried_once_said_and_asked_again_only_by_init() {
     assert_eq!(
         open,
         [
-            "no login to AdGuard Home, so moi cannot keep your apps' names in it: `sudo moi init adguard` at a terminal asks (or `--adguard-user` with `--adguard-password-file`)"
+            "no login to AdGuard Home, so moi cannot keep your apps' names in it: `moi init adguard` at a terminal asks (or `--adguard-user` with `--adguard-password-file`)"
         ]
     );
     // the flags of a script
@@ -521,7 +520,7 @@ fn adguard_hands_out_addresses_only_when_no_other_dhcp_server_answers() {
     assert_eq!(
         open,
         [
-            "AdGuard Home hands out no addresses: another DHCP server answers. `sudo moi init adguard --adguard-devices dhcp` once the router's is off"
+            "AdGuard Home hands out no addresses: another DHCP server answers. `moi init adguard --adguard-devices dhcp` once the router's is off"
         ]
     );
     assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);
@@ -570,7 +569,7 @@ fn before_the_routers_dhcp_goes_off_this_server_keeps_its_address_set_on_itself(
     assert_eq!(
         open,
         [
-            "AdGuard Home hands out no addresses: this server's address 192.168.1.10 is a lease from the router, which it would lose. `sudo moi init adguard --adguard-devices dhcp` once it is set on the server"
+            "AdGuard Home hands out no addresses: this server's address 192.168.1.10 is a lease from the router, which it would lose. `moi init adguard --adguard-devices dhcp` once it is set on the server"
         ]
     );
     assert_eq!(fake.asked("POST /control/dhcp/set_config"), 0);

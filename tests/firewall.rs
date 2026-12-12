@@ -207,11 +207,11 @@ fn status_and_diff_tell_a_changed_file_from_changed_live_rules() {
         (code, out.lines().nth(1).unwrap()),
         (
             1,
-            "v4: the rules file changed since moi applied it: `sudo moi firewall diff` shows how, `sudo moi firewall apply` puts it in force"
+            "v4: the rules file changed since moi applied it: `moi firewall diff` shows how, `moi firewall apply` puts it in force"
         )
     );
     let (_, out) = s.moi(&["firewall", "diff"]);
-    assert!(out.starts_with("v4: /etc/moi/firewall/rules4.txt changed since it was applied; `sudo moi firewall apply` replaces the chains with:\n  -A INPUT -i lo -j ACCEPT\n"), "{out}");
+    assert!(out.starts_with("v4: /etc/moi/firewall/rules4.txt changed since it was applied; `moi firewall apply` replaces the chains with:\n  -A INPUT -i lo -j ACCEPT\n"), "{out}");
     assert!(out.contains("  -A INPUT -p tcp --dport 2222 -j ACCEPT\n"));
     s.edit("/etc/moi/firewall/rules4.txt", |t| t.replace("--dport 2222", "--dport 22"));
     assert_eq!(s.moi(&["firewall", "status"]).0, 0);
@@ -374,7 +374,7 @@ fn a_firewall_moi_does_not_manage_is_left_alone() {
         (code, err.as_str()),
         (
             2,
-            "moi does not manage this server's firewall (firewall.manage is off), so it has no rules to apply or compare. `sudo moi init` writes the rules files from the rules in force when it first runs; then set firewall.manage = true in moi.toml"
+            "moi does not manage this server's firewall (firewall.manage is off), so it has no rules to apply or compare. `moi init` writes the rules files from the rules in force when it first runs; then set firewall.manage = true in moi.toml"
         )
     );
     assert_eq!(s.firewall_commands(), Vec::<String>::new());

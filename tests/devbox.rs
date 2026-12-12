@@ -1880,7 +1880,7 @@ const UP_AT_A_TERMINAL: [&str; 6] = ["devbox", "up", "--domain", "example.com", 
 #[test]
 fn a_record_that_is_not_mois_is_left_alone_without_an_answer_and_up_goes_on() {
     let theirs = serde_json::json!({ "type": "A", "name": SSH_HOST, "content": "192.0.2.1", "proxied": true, "ttl": 1, "comment": "ddns" });
-    let stays = "    left to you: the DNS record of devbox.example.com stays yours, because moi did not make it: it is A 192.0.2.1, proxied, comment \"ddns\"; it should be A 203.0.113.7, DNS only (not proxied), and follow this server's address\n      moi keeps it for you once it may replace it: `sudo moi devbox up` at a terminal asks ([devbox] dns = \"off\" in moi.toml: never)\n";
+    let stays = "    left to you: the DNS record of devbox.example.com stays yours, because moi did not make it: it is A 192.0.2.1, proxied, comment \"ddns\"; it should be A 203.0.113.7, DNS only (not proxied), and follow this server's address\n      moi keeps it for you once it may replace it: `moi devbox up` at a terminal asks ([devbox] dns = \"off\" in moi.toml: never)\n";
     // --yes and a dry run: not asked, nothing changed at Cloudflare, and `up` goes on
     let (s, api) = with_cloudflare("devbox-dns-foreign-yes");
     api.add(theirs.clone());
@@ -1942,7 +1942,7 @@ fn a_record_that_is_not_mois_is_left_alone_without_an_answer_and_up_goes_on() {
     s.write("/etc/moi/moi.toml", &format!("{config}\n[devbox]\ndns = \"cloudflare\"\n"), 0o644);
     let (code, out) = s.up();
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("STOP: devbox.example.com has a record that is not moi's (A 192.0.2.1, proxied, comment \"ddns\"), and [devbox] dns = \"cloudflare\" says that moi keeps it (A 203.0.113.7, DNS only): `sudo moi devbox up` at a terminal asks whether moi may replace it"), "{out}");
+    assert!(out.contains("STOP: devbox.example.com has a record that is not moi's (A 192.0.2.1, proxied, comment \"ddns\"), and [devbox] dns = \"cloudflare\" says that moi keeps it (A 203.0.113.7, DNS only): `moi devbox up` at a terminal asks whether moi may replace it"), "{out}");
     assert!(out.ends_with("Nothing was changed."), "{out}");
     assert!(api.changes().is_empty() && !s.host.exists(Path::new("/etc/devbox/devbox.toml")), "nothing changed at all");
 }
@@ -2185,7 +2185,7 @@ fn up_asks_for_a_cloudflare_token_where_it_needs_one_and_keeps_the_one_that_work
     let why = "the token cannot see the zone of devbox.example.com: it needs Zone → DNS → Edit, with that zone among its Zone Resources";
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains(&format!("    left to you: at your DNS provider: an A record for devbox.example.com with the address 203.0.113.7, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current\n      moi does this for you with a Cloudflare API token: {why}. `sudo moi devbox up` at a terminal asks for one ([devbox] dns = \"off\" in moi.toml: never)\n")), "{plan}");
+    assert!(plan.contains(&format!("    left to you: at your DNS provider: an A record for devbox.example.com with the address 203.0.113.7, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current\n      moi does this for you with a Cloudflare API token: {why}. `moi devbox up` at a terminal asks for one ([devbox] dns = \"off\" in moi.toml: never)\n")), "{plan}");
     assert!(s.fixture.asked().is_empty(), "a dry run asks nothing");
     // at a terminal: the steps that give the stored token the permission (its value stays), then a choice
     s.keep_the_settings();

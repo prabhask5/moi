@@ -87,7 +87,7 @@ pub fn ensure(host: &Arc<dyn Host>, api: &Api, db: &Db, server: &str) -> Result<
     }
     let why = |e: ApiError| match e {
         ApiError::Forbidden => format!(
-            "the Cloudflare token lacks {} (for devbox): add it to the token, then `sudo moi devbox up`",
+            "the Cloudflare token lacks {} (for devbox): add it to the token, then `moi devbox up`",
             super::token::WORKERS.name
         ),
         other => format!("Cloudflare: {other}"),
@@ -100,7 +100,7 @@ pub fn ensure(host: &Arc<dyn Host>, api: &Api, db: &Db, server: &str) -> Result<
     let subdomain = api.call("GET", &format!("/accounts/{account}/workers/subdomain"), None).map_err(why)?;
     let subdomain = text(&subdomain["subdomain"]).to_string();
     if subdomain.is_empty() {
-        return Err("the Cloudflare account has no workers.dev address yet: open Workers & Pages once at https://dash.cloudflare.com (it asks for one), then `sudo moi devbox up`".to_string());
+        return Err("the Cloudflare account has no workers.dev address yet: open Workers & Pages once at https://dash.cloudflare.com (it asks for one), then `moi devbox up`".to_string());
     }
     let key = host
         .random_bytes(24)
@@ -129,7 +129,7 @@ pub fn ensure(host: &Arc<dyn Host>, api: &Api, db: &Db, server: &str) -> Result<
             "it tries devbox's SSH port from outside your home: a try from inside proves nothing",
         )
         .after(format!("answers at {} (only with moi's key)", worker.url))
-        .undo("`sudo moi uninstall` removes it, or Workers & Pages at Cloudflare"),
+        .undo("`moi uninstall` removes it, or Workers & Pages at Cloudflare"),
     );
     Ok(worker)
 }
@@ -179,7 +179,7 @@ pub fn try_from_outside(
 ) -> Reach {
     let Some(token) = super::token::of(host.as_ref(), config, paths) else {
         return Reach::Cannot(
-            "moi tries the port from outside through a small Worker at Cloudflare, and has no Cloudflare token: `sudo moi devbox up` asks for one".to_string(),
+            "moi tries the port from outside through a small Worker at Cloudflare, and has no Cloudflare token: `moi devbox up` asks for one".to_string(),
         );
     };
     let api = Api::new(host, token);

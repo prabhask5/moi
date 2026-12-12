@@ -177,7 +177,7 @@ pub fn open(host: &dyn Host, db: &Db, looked: &Looked, gateway_port: u16, why: O
                     "forwarded to this server ({}) port {gateway_port}, devbox's SSH, as \"{DESCRIPTION}\": opened on the router, not yet proven from outside",
                     looked.client
                 ))
-                .undo("`sudo moi devbox up --no-router-port` closes it and stops keeping it"),
+                .undo("`moi devbox up --no-router-port` closes it and stops keeping it"),
         );
     }
     Ok(format!(
@@ -216,7 +216,7 @@ pub fn keep_open(host: &Arc<dyn Host>, db: &Db, now: i64) -> Result<Option<Strin
             crate::lan::router_page(host.as_ref())
         )),
         Standing::NoUpnp => Err(format!(
-            "the router no longer lets programs open ports (UPnP), so moi cannot keep port {EXTERNAL} open: forward TCP port {EXTERNAL} to {}:{} yourself, {}, then on this server: sudo moi devbox up --no-router-port",
+            "the router no longer lets programs open ports (UPnP), so moi cannot keep port {EXTERNAL} open: forward TCP port {EXTERNAL} to {}:{} yourself, {}, then on this server: moi devbox up --no-router-port",
             made.client,
             made.port,
             crate::lan::router_page(host.as_ref())
@@ -251,7 +251,7 @@ pub fn close(host: &Arc<dyn Host>, db: &Db, dry_run: bool) -> Vec<String> {
         )
         .before(format!("forwarded to this server ({}) port {}, by moi", made.client, made.port))
         .after("not forwarded")
-        .undo("`sudo moi devbox up --router-port` opens it again")
+        .undo("`moi devbox up --router-port` opens it again")
     };
     let line = match (&looked.standing, &looked.router) {
         (Standing::Ours(_), Some(router)) if dry_run => return vec![change(router).would()],

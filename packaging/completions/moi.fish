@@ -547,7 +547,7 @@ complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcomman
 cloudflare\t''"
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l video -d 'For an app that serves video (Jellyfin, Plex, …), which Cloudflare\'s terms do not let through its network on the free plan: `public` makes the name all the same, `home` keeps the app at home only. Default: home' -r -f -a "public\t'A public name all the same'
 home\t'No public name: the app stays on the LAN'"
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l domain -d 'Your domain at Cloudflare (example.com) for this name, when moi does not know it yet (`sudo moi init domain` sets it for good)' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l domain -d 'Your domain at Cloudflare (example.com) for this name, when moi does not know it yet (`moi init domain` sets it for good)' -r
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l yes -d 'Ask nothing: what no flag says takes its default, and the plan is made without asking. It never answers whether something moi did not make (a route, a record, a sign-in) is replaced: then nothing is made'

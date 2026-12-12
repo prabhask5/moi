@@ -70,7 +70,7 @@
                   address among customers (CGNAT) and no forwarding can
                   work: ask the provider for a public address.
     left to you: at your DNS provider: an A record for devbox.example.com with the address 203.0.113.7, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current
-      moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `sudo moi devbox up` at a terminal asks for one ([devbox] dns = "off" in moi.toml: never)
+      moi does this for you with a Cloudflare API token: there is no Cloudflare API token yet. `moi devbox up` at a terminal asks for one ([devbox] dns = "off" in moi.toml: never)
     then `devbox doctor` checks both from outside, and `devbox ssh status` shows the host key your computers pin
 13. Monitors
     the health URL for a monitor is https://code.example.com/__devbox/health

@@ -383,7 +383,7 @@ fn backup_drill_push_and_pull_with_a_real_database_and_a_real_repository() {
     // ---- pushing the bundle again never touches the data snapshots (retention is per tag)
     assert_eq!(
         s.moi(&["push"]).1,
-        "nothing was uploaded: moi's state has not changed since the last upload (`sudo moi push --force` uploads it anyway)\n"
+        "nothing was uploaded: moi's state has not changed since the last upload (`moi push --force` uploads it anyway)\n"
     );
     let (code, out) = s.moi(&["push", "--force"]);
     assert_eq!(code, 0, "{out}");

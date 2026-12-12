@@ -56,7 +56,7 @@ http://172.19.0.33:3001.
     server is down [monitors]
 [bold]The mail service's key[/]
   · never on this server: Uptime Kuma keeps it in its email notification, which step 7 (monitors)
-    sets up; `sudo moi monitors test` sends a test through it
+    sets up; `moi monitors test` sends a test through it
   - sending alerts by email, through Uptime Kuma's email notification [monitors; also moi monitors
     test]
 · Passwords and keys moi keeps: nothing changed
@@ -119,22 +119,22 @@ answer):
 · The cleanup: nothing changed
 
 left open:
-  whether you have a domain for names reached from outside: `sudo moi init domain` at a terminal,
-    or `--domain example.com` (`--domain none` for none)
-  nothing on this server is backed up: `sudo moi init --backup-dir <directory>`, or `sudo moi init
-    backup` at a terminal
-  moi has no Uptime Kuma login, so it made no monitors: `sudo moi monitors sync` at a terminal
-    asks for it
-  AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `sudo
-    moi init adguard` once it does
-  whether you want Homepage, a page that shows your apps: `sudo moi init homepage` at a terminal
-    asks; `--homepage` says yes, `--no-homepage` no
-  whether moi's screen greets you at login: `sudo moi init --login-screen`, or `sudo moi init
-    login` at a terminal
-  3 things are left over on this server, nobody's (11.1 KB); nothing was removed: `sudo moi clean`
-    at a terminal shows them and asks
-  whether moi may clear Docker's leftovers every week: `sudo moi init --weekly-clean`, or `sudo
-    moi init cleanup` at a terminal
+  whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
+    `--domain example.com` (`--domain none` for none)
+  nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup`
+    at a terminal
+  moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for
+    it
+  AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `moi
+    init adguard` once it does
+  whether you want Homepage, a page that shows your apps: `moi init homepage` at a terminal asks;
+    `--homepage` says yes, `--no-homepage` no
+  whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a
+    terminal
+  3 things are left over on this server, nobody's (11.1 KB); nothing was removed: `moi clean` at a
+    terminal shows them and asks
+  whether moi may clear Docker's leftovers every week: `moi init --weekly-clean`, or `moi init
+    cleanup` at a terminal
 
 next:
   moi                                  how the server is, at a glance
@@ -157,14 +157,13 @@ What changed in this run (7 changes):
       given; empty for now; because the first `moi init` on this server writes what it found; undo:
       delete /etc/moi/secrets.toml: the next `moi init` writes it again
     - the shared network (network.shared in /etc/moi/moi.toml): none → homelab; because `--yes`
-      takes what moi proposes; undo: `sudo moi init network` chooses again
+      takes what moi proposes; undo: `moi init network` chooses again
     - the history of this server in /var/lib/moi/state: none → a first snapshot: 161 files of its
       setup; because the first `moi init`: every later change of the server is told from this one;
-      undo: `sudo moi uninstall` asks whether the history goes too
+      undo: `moi uninstall` asks whether the history goes too
     - the service moi.service (/etc/systemd/system/moi.service): none → enabled at boot and running:
       /usr/local/bin/moi daemon; because moi runs as a service: it checks the server every few
-      minutes, takes the backups and keeps the monitors; undo: `sudo moi uninstall` stops and
-      removes it
+      minutes, takes the backups and keeps the monitors; undo: `moi uninstall` stops and removes it
 Every change is kept: `moi log` shows them again, with what made each.
 
 $ moi init --yes
@@ -234,7 +233,7 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
     server is down [monitors]
 [bold]The mail service's key[/]
   · never on this server: Uptime Kuma keeps it in its email notification, which step 4 (monitors)
-    sets up; `sudo moi monitors test` sends a test through it
+    sets up; `moi monitors test` sends a test through it
   - sending alerts by email, through Uptime Kuma's email notification [monitors; also moi monitors
     test]
 · Passwords and keys moi keeps: nothing changed
@@ -272,19 +271,19 @@ atlas: Ubuntu 26.04.1 LTS, x86_64. Tested with moi.
 · The cleanup: nothing changed
 
 left open:
-  whether you have a domain for names reached from outside: `sudo moi init domain` at a terminal,
-    or `--domain example.com` (`--domain none` for none)
-  nothing on this server is backed up: `sudo moi init --backup-dir <directory>`, or `sudo moi init
-    backup` at a terminal
-  moi has no Uptime Kuma login, so it made no monitors: `sudo moi monitors sync` at a terminal
-    asks for it
-  AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `sudo
-    moi init adguard` once it does
-  whether you want Homepage, a page that shows your apps: `sudo moi init homepage` at a terminal
-    asks; `--homepage` says yes, `--no-homepage` no
-  whether moi's screen greets you at login: `sudo moi init --login-screen`, or `sudo moi init
-    login` at a terminal
-  3 things are left over on this server, nobody's (11.1 KB); nothing was removed: `sudo moi clean`
-    at a terminal shows them and asks
-  whether moi may clear Docker's leftovers every week: `sudo moi init --weekly-clean`, or `sudo
-    moi init cleanup` at a terminal
+  whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
+    `--domain example.com` (`--domain none` for none)
+  nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup`
+    at a terminal
+  moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for
+    it
+  AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `moi
+    init adguard` once it does
+  whether you want Homepage, a page that shows your apps: `moi init homepage` at a terminal asks;
+    `--homepage` says yes, `--no-homepage` no
+  whether moi's screen greets you at login: `moi init --login-screen`, or `moi init login` at a
+    terminal
+  3 things are left over on this server, nobody's (11.1 KB); nothing was removed: `moi clean` at a
+    terminal shows them and asks
+  whether moi may clear Docker's leftovers every week: `moi init --weekly-clean`, or `moi init
+    cleanup` at a terminal
