@@ -414,7 +414,7 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &s
     }
     let dir = socket_dir(shared);
     if let Some(first) = blocked(h, shared).first() {
-        return Err(format!("{}; `sudo {}` asks to {}", first.sentence(), super::INIT, first.change()));
+        return Err(format!("{}; `{}` asks to {}", first.sentence(), super::INIT, first.change()));
     }
     if !h.exists(&dir) {
         h.create_dir_all(&dir, 0o755).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;

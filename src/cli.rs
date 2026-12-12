@@ -2677,7 +2677,7 @@ fn not_working(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<S
         lines.extend(
             crate::routes::recheck::kept(&db)
                 .iter()
-                .map(|wrong| format!("routes: {} (`sudo {}`)", wrong.line(), wrong.command())),
+                .map(|wrong| format!("routes: {} (`{}`)", wrong.line(), wrong.command())),
         );
     }
     lines
@@ -2794,20 +2794,17 @@ fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool
     for one in &wrong {
         let _ = writeln!(out, "\nNames: {}.", one.line());
         let Some((flag, value)) = &one.fix else {
-            let _ = writeln!(out, "`sudo {}` follows the name and says where it stops.", one.command());
+            let _ = writeln!(out, "`{}` follows the name and says where it stops.", one.command());
             continue;
         };
         if !fix {
-            let _ = writeln!(out, "`sudo {}` puts it right (`moi doctor --fix` asks first).", one.command());
+            let _ = writeln!(out, "`{}` puts it right (`moi doctor --fix` asks first).", one.command());
             continue;
         }
         let question = crate::talk::Question::yes_no(
             format!("The name {}", one.name),
             "Put it right?",
-            format!(
-                "it stays as it is, and the screen and `moi status` say so. `sudo {}` does it later.",
-                one.command()
-            ),
+            format!("it stays as it is, and the screen and `moi status` say so. `{}` does it later.", one.command()),
         )
         .now(format!("{}.", one.why))
         .yes(format!("`moi route edit {} {flag} {value}`: the name leads where its app answers.", one.name))

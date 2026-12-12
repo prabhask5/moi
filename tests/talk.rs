@@ -89,7 +89,8 @@ fn no_command_moi_names_starts_with_sudo() {
         .flat_map(|(path, text)| {
             text.lines()
                 .enumerate()
-                .filter(|(_, line)| ["sudo moi", "sudo devbox"].iter().any(|said| line.contains(said)))
+                // `sudo {}` is how a command of moi's is filled in (`one.command()`, `super::INIT`)
+                .filter(|(_, line)| ["sudo moi", "sudo devbox", "`sudo {}`"].iter().any(|said| line.contains(said)))
                 .map(move |(n, line)| format!("{path}:{}: {}", n + 1, line.trim()))
         })
         .collect();
