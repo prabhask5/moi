@@ -1609,9 +1609,9 @@ impl Server {
     /// answers there with connections of its own tunnel.
     fn another_cloudflared(&self) {
         self.fixture.add_command(
-            "ss -ltnpH",
+            "ss -tulpnH",
             0,
-            "LISTEN 0      4096       127.0.0.1:20241      0.0.0.0:*    users:((\"cloudflared\",pid=812,fd=7))\n",
+            "tcp   LISTEN 0      4096       127.0.0.1:20241      0.0.0.0:*    users:((\"cloudflared\",pid=812,fd=7))\n",
         );
         self.write("/proc/812/cgroup", "0::/system.slice/cloudflared.service\n", 0o444);
         cloudflare::serve_metrics(&self.fixture, METRICS, 4);

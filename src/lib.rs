@@ -45,6 +45,7 @@ pub mod screen;
 pub mod secret;
 pub mod selinux;
 pub mod snapshot;
+pub mod sockets;
 pub mod ssh;
 pub mod state;
 pub mod system;

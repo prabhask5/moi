@@ -413,18 +413,10 @@ pub fn find(host: &Arc<dyn Host>, docker: &Docker) -> Result<Vec<Found>> {
 /// Who listens on a port of this machine (`ss`; without it, nobody is named). Port 53 often belongs
 /// to `systemd-resolved`: whoever installs a DNS server says so, and frees it only after asking.
 pub fn port_holders(host: &dyn Host, port: u16) -> Vec<Holder> {
-    let sockets = crate::snapshot::run_tool(host, "ss", &["-tulpnH"]).unwrap_or_default();
-    let mut holders: Vec<Holder> = sockets
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let (protocol, (address, at)) = (*fields.first()?, fields.get(4)?.rsplit_once(':')?);
-            (at.parse() == Ok(port)).then(|| Holder {
-                protocol: protocol.to_string(),
-                address: address.to_string(),
-                process: line.split_once("users:((\"").and_then(|(_, rest)| Some(rest.split_once('"')?.0.to_string())),
-            })
-        })
+    let mut holders: Vec<Holder> = crate::sockets::listening(host)
+        .into_iter()
+        .filter(|s| s.port == port)
+        .map(|s| Holder { protocol: s.protocol, address: s.address, process: s.process })
         .collect();
     holders.dedup();
     holders

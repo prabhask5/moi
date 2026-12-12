@@ -163,35 +163,17 @@ impl Holder {
     }
 }
 
-/// Who listens on each TCP port of this machine (`ss`, with the process; its unit from its cgroup).
-/// Without `ss` nobody is named, and every port counts as free.
+/// Who listens on each TCP port of this machine (`crate::sockets`, with the process; its unit from
+/// its cgroup). Without `ss` nobody is named, and every port counts as free.
 fn listeners(host: &dyn Host) -> BTreeMap<u16, Holder> {
-    let table = crate::snapshot::run_tool(host, "ss", &["-ltnpH"]).unwrap_or_default();
-    table
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let port = fields.get(3)?.rsplit_once(':')?.1.parse().ok()?;
-            let users = line.split_once("users:((").map_or("", |(_, rest)| rest);
-            let process = users.split('"').nth(1).unwrap_or("a program").to_string();
-            let pid = users
-                .split_once("pid=")
-                .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
-            let unit = pid.and_then(|pid| unit_of(host, pid));
-            Some((port, Holder { process, pid, unit }))
+    crate::sockets::listening(host)
+        .into_iter()
+        .filter(|s| s.protocol == "tcp")
+        .map(|s| {
+            let unit = s.pid.and_then(|pid| crate::sockets::unit_of(host, pid));
+            (s.port, Holder { process: s.process.unwrap_or_else(|| "a program".to_string()), pid: s.pid, unit })
         })
         .collect()
-}
-
-/// The systemd unit a process runs in: the last part of its cgroup that is a service or a scope.
-fn unit_of(host: &dyn Host, pid: u32) -> Option<String> {
-    let cgroup = host.read_to_string(Path::new(&format!("/proc/{pid}/cgroup"))).ok()?;
-    cgroup
-        .lines()
-        .filter_map(|line| line.rsplit_once(':'))
-        .flat_map(|(_, path)| path.split('/'))
-        .rfind(|part| part.ends_with(".service") || part.ends_with(".scope"))
-        .map(str::to_string)
 }
 
 /// The port the connector is to report on, and the one it wanted first when another program holds it.
