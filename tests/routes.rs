@@ -291,6 +291,8 @@ fn a_container_its_author_hid_gets_a_name_only_after_the_owners_word() {
     for known_as in [s.id_of(id), id.to_string()] {
         s.fixture.set_docker(&format!("/containers/{known_as}/json"), &inspect.to_string());
     }
+    // the daemon asks the name's app before it calls the name working
+    s.fixture.set_http_at("172.19.0.99:3000", Arc::new(|_, _| answer(200, "{}")));
     let kept = s.keep();
     assert!(kept.problems.is_empty(), "{kept:?}");
     assert!(s.file().contains("Host(`supabase-rest.home`)"), "{}", s.file());
@@ -431,7 +433,7 @@ fn the_ending_is_the_one_the_owner_chose() {
     assert!(s.fixture.asked().is_empty() && s.api.changes().is_empty());
     let kept = s.keep();
     assert!(kept.added.iter().all(|n| n.ends_with(".lan")), "{kept:?}");
-    assert!(s.file().contains("Host(`adguard.lan`)"));
+    assert!(s.file().contains("Host(`adguard.lan`)"), "{kept:?}\n{}", s.moi(&["route", "list", "--all"]).1);
     // asked once each at a terminal the first time, the default written nowhere
     let s = Server::open("routes-lan-ending-asked");
     s.fixture.answer("");
@@ -1022,16 +1024,107 @@ fn a_step_that_fails_undoes_the_earlier_ones_in_reverse() {
     assert!(s.api.tunnel("moi-atlas").is_none(), "{out}");
 }
 
+/// Dokploy's API as the test plays it: one project with the application `database`, whose domain
+/// database.example.com goes, with its router in the proxy, when it is deleted with the key `KEY`.
+fn played_dokploy(overlay: PathBuf, deleted: Arc<Mutex<Vec<String>>>) -> HttpHandler {
+    const KEY: &str = "FAKE-dokploy-key";
+    Arc::new(move |_, raw| {
+        let request = String::from_utf8_lossy(raw).to_string();
+        let line = request.lines().next().unwrap_or_default().to_string();
+        let reply = |status: &str, body: Value| {
+            let body = body.to_string();
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes()
+        };
+        if !request.lines().any(|l| l.eq_ignore_ascii_case(&format!("x-api-key: {KEY}"))) {
+            return reply("401 Unauthorized", json!({ "message": "Unauthorized" }));
+        }
+        if line.starts_with("GET /api/project.all ") {
+            return reply(
+                "200 OK",
+                json!([{ "name": "supabase", "environments": [{ "applications": [
+                    { "applicationId": "app-1", "appName": "database", "name": "Supabase" }
+                ], "compose": [] }] }]),
+            );
+        }
+        if line.starts_with("GET /api/domain.byApplicationId?applicationId=app-1 ") {
+            return reply(
+                "200 OK",
+                json!([{ "domainId": "dom-7", "host": "database.example.com", "port": 8000, "https": true, "path": "/" }]),
+            );
+        }
+        if line.starts_with("POST /api/domain.delete ") && request.contains("\"dom-7\"") {
+            deleted.lock().unwrap().push("dom-7".to_string());
+            let file = overlay.join("etc/dokploy/traefik/dynamic/database.yml");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "http:\n  routers: {}\n").unwrap();
+            return reply("200 OK", json!(true));
+        }
+        reply("404 Not Found", json!({ "message": "not found" }))
+    })
+}
+
+#[test]
+fn a_name_dokploy_serves_is_taken_off_its_application_after_a_question() {
+    let add = ["route", "add", "supabase-envoy", "--name", "database", "--email", EMAIL, "--yes"];
+    // a no: the steps by hand, and a later leaves it Dokploy's
+    let s = Server::open("routes-public-dokploy-no");
+    s.public();
+    let deleted = Arc::new(Mutex::new(Vec::new()));
+    s.fixture.set_http_at("127.0.0.1:3000", played_dokploy(s.overlay.clone(), deleted.clone()));
+    for answer in ["n", "later"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&add);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.ends_with("or give this app another name"), "{out}");
+    let asked: Vec<String> =
+        s.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert!(asked[0].contains("Take database.example.com off the application database? [y/N]"), "{asked:?}");
+    assert!(asked[1].contains("In Dokploy: take database.example.com off the application database"), "{asked:?}");
+    assert!(
+        asked[1].contains("At database.example.com, click the bin icon, then Delete Domain to confirm."),
+        "{asked:?}"
+    );
+    assert!(deleted.lock().unwrap().is_empty());
+    // a yes: the key is asked for, tried, kept, and the domain deleted; then the name is moi's
+    let s = Server::open("routes-public-dokploy-yes");
+    s.public();
+    let deleted = Arc::new(Mutex::new(Vec::new()));
+    s.fixture.set_http_at("127.0.0.1:3000", played_dokploy(s.overlay.clone(), deleted.clone()));
+    for answer in ["y", "FAKE-wrong-key", "FAKE-dokploy-key"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&add);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(*deleted.lock().unwrap(), ["dom-7"]);
+    let asked: Vec<String> =
+        s.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert!(asked[1].contains("Generate New Key"), "{asked:?}");
+    assert!(asked[2].contains("The one typed does not work: Dokploy refuses the key (HTTP 401)"), "{asked:?}");
+    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(config.contains("dokploy_api_key = \"secret:dokploy_api_key\""), "{config}");
+    let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("Dokploy - domain database.example.com of the application Supabase (project supabase): Host database.example.com, Container Port 8000, HTTPS on → gone"),
+        "{out}"
+    );
+    assert!(s.file().contains("database.example.com"), "moi's route answers it now");
+}
+
 #[test]
 fn a_name_that_is_taken_is_refused_or_asked_about() {
     let s = Server::open("routes-public-taken");
     s.public();
     // a name a Dokploy application serves is Dokploy's
-    let (code, out) = s.moi(&["route", "add", "supabase-envoy", "--name", "supa", "--email", EMAIL, "--yes"]);
+    let (code, out) = s.moi(&["route", "add", "supabase-envoy", "--name", "database", "--email", EMAIL, "--yes"]);
     assert_eq!(code, 2, "{out}");
     assert_eq!(
         out,
-        "database.example.com is served by Dokploy's application database (/etc/dokploy/traefik/dynamic/database.yml): the name is Dokploy's. Take the domain off the application there, or give this app another name"
+        "database.example.com is served by Dokploy's application database (/etc/dokploy/traefik/dynamic/database.yml): the name is Dokploy's. Take the domain off the application there, or give this app another name; `moi route add` at a terminal on this server offers to take it off"
     );
     // a name with a record for something else: said what it is, and refused
     s.api.add(json!({ "type": "A", "name": NAME, "content": "203.0.113.7", "proxied": false, "ttl": 300 }));

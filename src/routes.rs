@@ -284,10 +284,19 @@ pub fn address_of(docker: &Docker, name: &str, shared: Option<&str>) -> Result<S
     })
 }
 
+/// Why a health path did not pass: the app answered it wrongly, or this server could not ask it (the
+/// app is down, or only on an overlay network), which says nothing about the path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Health {
+    Wrong(String),
+    Unreached(String),
+}
+
 /// Ask a name's health path the way moi's own route passes it on: the same path, unchanged, at the
 /// container's port (or the server's), with the name as the `Host`. Moi's route rewrites nothing, so
 /// what another proxy's router once did to a path (`/status` → `/api/health`) does not count. Success
-/// is a 2xx, holding `keyword` where there is one. `Err` says what the app answered.
+/// is a 2xx, holding `keyword` where there is one. `Err` says what the app answered, or that this
+/// server could not ask it.
 #[allow(clippy::too_many_arguments)]
 pub fn health_answers(
     host: &std::sync::Arc<dyn Host>,
@@ -298,33 +307,35 @@ pub fn health_answers(
     app: &str,
     health: &str,
     keyword: Option<&str>,
-) -> Result<String, String> {
+) -> Result<String, Health> {
     let (at, port, what) = match to {
-        To::Container { name: container, port } => (address_of(docker, container, shared)?, *port, container.clone()),
+        To::Container { name: container, port } => {
+            (address_of(docker, container, shared).map_err(Health::Unreached)?, *port, container.clone())
+        }
         To::Host { port } => ("127.0.0.1".to_string(), *port, "this server".to_string()),
         To::Redirect(_) => return Ok("a redirect: nothing behind it".to_string()),
     };
     let client = crate::net::Client::new(std::sync::Arc::clone(host)).with_timeout(Duration::from_secs(10));
     let answer = client
         .send_as("GET", &format!("http://{at}:{port}{health}"), Some(name), &[], None)
-        .map_err(|e| format!("{what} does not answer on port {port}: {e}"))?;
+        .map_err(|e| Health::Unreached(format!("{what} does not answer on port {port}: {e}")))?;
     let text = answer.text();
     let start: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
     let said = if start.is_empty() { String::new() } else { format!(": \"{start}\"") };
     // a path behind the app's key can only fail for a monitor, which never holds the key
     if matches!(answer.status, 401 | 403) {
         let why = crate::apps::asks_key(app, health).unwrap_or_else(|| "this path needs the app's key".to_string());
-        return Err(format!(
+        return Err(Health::Wrong(format!(
             "{what} answers HTTP {} at {health}: {why}, and moi never puts an app's key into a monitor",
             answer.status
-        ));
+        )));
     }
     if !answer.is_success() {
-        return Err(format!("{what} answers HTTP {} at {health}{said}", answer.status));
+        return Err(Health::Wrong(format!("{what} answers HTTP {} at {health}{said}", answer.status)));
     }
     match keyword {
         Some(word) if !text.contains(word) => {
-            Err(format!("{what} answers HTTP {} at {health} without \"{word}\"{said}", answer.status))
+            Err(Health::Wrong(format!("{what} answers HTTP {} at {health} without \"{word}\"{said}", answer.status)))
         }
         _ => Ok(format!("{what} answers HTTP {} at {health}", answer.status)),
     }

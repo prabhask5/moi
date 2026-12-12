@@ -22,6 +22,7 @@ pub mod daemon;
 pub mod devbox;
 pub mod dhcp;
 pub mod docker;
+pub mod dokploy;
 pub mod elevate;
 pub mod error;
 pub mod firewall;

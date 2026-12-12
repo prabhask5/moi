@@ -116,6 +116,145 @@ fn left_alone() -> Result<Planned, Error> {
     ))
 }
 
+/// A name one of Dokploy's applications serves: taken off it through Dokploy's API after a question
+/// (`--yes` does not answer it), or by hand with the steps; then the proxy is read again. `Some`: why
+/// nothing is made.
+fn take_from_dokploy(
+    cx: &Cx<'_>,
+    opened: &Opened,
+    name: &str,
+    application: &str,
+    source: &str,
+) -> Result<Option<String>, Error> {
+    let host = cx.host;
+    let refused = format!(
+        "{name} is served by Dokploy's application {application} ({source}): the name is Dokploy's. Take the domain off the application there, or give this app another name"
+    );
+    if !host.at_terminal() {
+        return Ok(Some(format!("{refused}; `moi route add` at a terminal on this server offers to take it off")));
+    }
+    let question = Question::yes_no(
+        format!("{name} in Dokploy"),
+        format!("Take {name} off the application {application}?"),
+        "moi shows the steps that take it off in Dokploy's page, and goes on once it is gone.",
+    )
+    .now(format!("Dokploy's application {application} answers {name}: Dokploy wrote its route ({source})."))
+    .yes(format!(
+        "moi asks Dokploy, through its API (with a key you make in its page, asked for next), to delete the domain {name} of {application}. The application keeps running, with its other domains; then moi's route answers {name}."
+    ))
+    .undo(format!(
+        "`moi route remove {name}`, then in Dokploy, the application {application} → Domains → Add Domain, as it was (the change in `moi log` says how)."
+    ));
+    // what keeps the name Dokploy's after an answer: the steps by hand, or a deploy
+    let mut left = String::new();
+    let taken = match agreed(host.as_ref(), &question) {
+        Some(true) => match dokploy_key(cx)? {
+            Some(dokploy) => match dokploy.find(application, name).and_then(|domain| {
+                dokploy.delete(&domain)?;
+                Ok(domain)
+            }) {
+                Ok(domain) => {
+                    let was = crate::dokploy::as_it_was(name, &domain);
+                    crate::talk::changed(
+                        host.as_ref(),
+                        Change::new(
+                            Place::Dokploy,
+                            format!(
+                                "domain {name} of the application {} (project {})",
+                                domain.application, domain.project
+                            ),
+                            "you said yes in `moi route add`, so that moi's route can answer it",
+                        )
+                        .before(was.clone())
+                        .undo(format!(
+                            "in Dokploy, the application {} → Domains → Add Domain: {was}",
+                            domain.application
+                        )),
+                    );
+                    if domain.compose {
+                        let deploy = Question::text(
+                            "Once it is deployed",
+                            format!(
+                                "{name} is taken off {application}, a compose service: click Deploy on it in Dokploy, so that the reverse proxy forgets the name.\nEnter when it is done, or type later:"
+                            ),
+                            format!("{name} stays in the reverse proxy until it is deployed, and moi makes nothing"),
+                        );
+                        if crate::talk::ask_line(host.as_ref(), &deploy).is_none_or(|said| !said.is_empty()) {
+                            return Ok(Some(format!(
+                                "{name} is taken off Dokploy's {application}, which answers it until it is deployed again: click Deploy on it in Dokploy, then `moi route add` again"
+                            )));
+                        }
+                    }
+                    true
+                }
+                Err(why) => {
+                    left = format!("Dokploy could not take it off: {why}.\n");
+                    false
+                }
+            },
+            None => false,
+        },
+        Some(false) | None => false,
+    };
+    if !taken {
+        let steps = crate::dokploy::steps(name, application);
+        let done = Question::text(
+            "Once it is deleted",
+            format!("{left}{}Enter when it is done, or type later:", steps.render(crate::talk::width())),
+            steps.fails.clone(),
+        );
+        if crate::talk::ask_line(host.as_ref(), &done).is_none_or(|said| !said.is_empty()) {
+            return Ok(Some(refused));
+        }
+    }
+    // the proxy, read again: the name must be free now
+    for _ in 0..6 {
+        let names = opened.proxy.list().map_err(|e| Error::Usage(e.to_string()))?;
+        if !names.iter().any(|n| n.host == name && matches!(n.owner, Owner::Dokploy(_))) {
+            return Ok(None);
+        }
+        host.sleep(std::time::Duration::from_secs(5));
+    }
+    Ok(Some(format!(
+        "{name} is still served by Dokploy ({source}): for a compose service, click Deploy on it in Dokploy, then `moi route add` again"
+    )))
+}
+
+/// Dokploy's API with the key kept, else asked for, tried and kept. `None`: none that works.
+fn dokploy_key(cx: &Cx<'_>) -> Result<Option<crate::dokploy::Dokploy>, Error> {
+    let host = cx.host;
+    let mut kept = None;
+    if let Some(key) = &cx.loaded.config.routes.dokploy_api_key {
+        match crate::dokploy::Dokploy::open(host, key.expose()) {
+            Ok(dokploy) => return Ok(Some(dokploy)),
+            Err(why) => kept = Some(format!("The key moi keeps does not work: {why}.")),
+        }
+    }
+    let paths = &cx.loaded.paths;
+    let name = crate::secret::name_for(host.as_ref(), paths, "routes.dokploy_api_key", crate::dokploy::SECRET);
+    let question = crate::secret::question(
+        host.as_ref(),
+        paths,
+        &name,
+        Some("taking a domain off one of Dokploy's applications"),
+        "nothing is asked of Dokploy: moi shows the steps instead.",
+    );
+    let question = match kept {
+        Some(said) => {
+            let now = question.now.clone().unwrap_or_default();
+            question.now(format!("{said} {now}"))
+        }
+        None => question,
+    };
+    let stored = crate::secret::ask_until_it_works(host.as_ref(), paths, &name, &question, &|key| {
+        crate::dokploy::Dokploy::open(host, key.expose()).err()
+    })?;
+    let Some(key) = stored else { return Ok(None) };
+    super::write_section(host.as_ref(), paths, &[("dokploy_api_key", format!("secret:{name}"))])
+        .map_err(Error::Usage)?;
+    Ok(crate::dokploy::Dokploy::open(host, key.expose()).ok())
+}
+
 fn host_label(l: &str) -> bool {
     !l.is_empty() && l.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
@@ -657,9 +796,13 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             entry.keyword.as_deref(),
         )
     };
-    if !entry.health.is_empty()
-        && let Err(why) = probe(&entry.health)
-    {
+    let tried = if entry.health.is_empty() { Ok(String::new()) } else { probe(&entry.health) };
+    // nothing to judge the path by where this server cannot ask the app: it is kept, and said
+    let untried = match &tried {
+        Err(super::Health::Unreached(why)) => Some(why.clone()),
+        _ => None,
+    };
+    if let Err(super::Health::Wrong(why)) = tried {
         let table = Some(own_health.as_str())
             .filter(|path| !path.is_empty() && *path != entry.health && *path != "/")
             .filter(|path| probe(path).is_ok());
@@ -727,10 +870,9 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                 ));
             }
             Owner::Dokploy(application) => {
-                return stop(format!(
-                    "{name} is served by Dokploy's application {application} ({}): the name is Dokploy's. Take the domain off the application there, or give this app another name",
-                    other.source
-                ));
+                if let Some(why) = take_from_dokploy(cx, &opened, &name, application, &other.source)? {
+                    return stop(why);
+                }
             }
             Owner::Other if entry.over => {}
             Owner::Other => {
@@ -846,8 +988,11 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         zone.name
     ));
     if config.monitors.kuma.enabled {
+        let not_tried = untried.map_or_else(String::new, |why| {
+            format!(" (not tried from this server, which cannot ask {}: {why})", entry.app)
+        });
         lines.push(format!(
-            "a monitor in Uptime Kuma on https://{name}{}",
+            "a monitor in Uptime Kuma on https://{name}{}{not_tried}",
             if entry.health.is_empty() { "/" } else { &entry.health }
         ));
     }

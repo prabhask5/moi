@@ -31,7 +31,7 @@ http 172.19.0.39:9696/ping 200 {"status":"OK"}
 http 172.19.0.40:6767/api/system/ping 200 {"status": "OK"}
 http 172.19.0.44:9000/api/system/status 200 {"Version":"2.33.4"}
 # AdGuard runs on the host network, its page on 8085 (its http.address), not on the table's 80
-http 127.0.0.1:8085/ 200
+http 127.0.0.1:8085/ 200 <!doctype html><title>Login</title>
 # … and under the name it gets at home, where moi looks for its page
 http adguard.home/ 200 <!doctype html><title>Login</title>
 

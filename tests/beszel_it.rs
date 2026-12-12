@@ -154,6 +154,8 @@ fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_whi
     let server = build.open("beszel-it");
     let handler = real_network(&url);
     let vm = Arc::new(Mutex::new("running"));
+    // Incus, which says whether the VM sleeps, from the same word as the gateway
+    common::incus::serve(&server.fixture, &vm);
     let played = Arc::clone(&vm);
     server.fixture.set_http(Arc::new(move |authority, raw| {
         if authority == GATEWAY {

@@ -76,12 +76,9 @@ pub fn look(host: &Arc<dyn Host>, docker: &Docker, shared: Option<&str>, book: &
                     entry.keyword.as_deref(),
                 )
             };
-            let Err(why) = probe(&entry.health) else { continue };
             // an app that does not answer at all is down, which its monitor says: here only a path
             // that it answers wrongly
-            if why.contains("does not answer on port") {
-                continue;
-            }
+            let Err(super::Health::Wrong(why)) = probe(&entry.health) else { continue };
             let image = c["Config"]["Image"].as_str().unwrap_or_default();
             let app = crate::apps::lookup(image);
             let fix = app

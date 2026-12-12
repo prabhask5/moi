@@ -56,6 +56,12 @@ the end of the run and in `moi log`.
 
 From the later QA pass:
 
+- **A name Dokploy serves can be taken off it**: `moi route add` for a name one of Dokploy's
+  applications holds asks whether to take it off; after a yes and an API key (asked for, tried and
+  kept), the domain is deleted through Dokploy's API and recorded with how it was; otherwise the
+  steps in Dokploy's page. The proxy is read again, and the name made once it is free.
+- **A health path that cannot be asked from this server is saved untried**, and said: only an
+  answer that is wrong refuses it (a Dokploy service only on its overlay network was refused).
 - **Before the router's DHCP goes off, this server keeps its address**: `moi init adguard` reads
   whether the address is set on the server or a lease (`ip -j addr`), says which, and for a lease
   gives the steps for netplan, NetworkManager or systemd-networkd and asks again before the router is

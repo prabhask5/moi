@@ -440,7 +440,9 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         let port = if known && !guessed {
             free.first().copied()
         } else if guessed {
-            free.iter().copied().find(|port| page(host, "127.0.0.1", *port, &name))
+            // asked at the address itself: under the name, the proxy on this server could answer
+            // for it on a port that is another app's
+            free.iter().copied().find(|port| page(host, "127.0.0.1", *port, &format!("127.0.0.1:{port}")))
         } else {
             let key = format!("{}@{}", text(c, &["Id"]), text(c, &["State", "StartedAt"]));
             let found = match book.pages.get(&key) {

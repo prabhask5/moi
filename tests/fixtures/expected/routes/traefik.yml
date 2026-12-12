@@ -1,5 +1,5 @@
 # moi's routes, written by moi from the records below. Change them with moi: this file is rewritten whole.
-# moi route {"route":{"host":"adguard.home","to":{"host":{"port":80}},"scheme":"http","paths":"all","key":"lan:adguard"},"at":"172.19.0.1"}
+# moi route {"route":{"host":"adguard.home","to":{"host":{"port":8085}},"scheme":"http","paths":"all","key":"lan:adguard"},"at":"172.19.0.1"}
 # moi route {"route":{"host":"bazarr.home","to":{"container":{"name":"bazarr","port":6767}},"scheme":"http","paths":"all","key":"lan:bazarr"},"at":"bazarr"}
 # moi route {"route":{"host":"bookorbit.home","to":{"container":{"name":"bookorbit","port":3000}},"scheme":"http","paths":"all","key":"lan:bookorbit"},"at":"bookorbit"}
 # moi route {"route":{"host":"books.example.com","to":{"container":{"name":"bookorbit","port":3000}},"scheme":"https","paths":"all","key":"public:books.example.com"},"at":"bookorbit"}
@@ -45,7 +45,7 @@ http:
       middlewares:
         - 'moi_probe'
       priority: '300000'
-      rule: 'Host(`adguard.home`) && Path(`/.well-known/moi-902e1a9fcfc52245`)'
+      rule: 'Host(`adguard.home`) && Path(`/.well-known/moi-7f7da69a345b0c4b`)'
       service: 'moi_adguard_home'
     moi_bazarr_home__http:
       entryPoints:
@@ -395,7 +395,7 @@ http:
     moi_adguard_home:
       loadBalancer:
         servers:
-          - url: 'http://172.19.0.1:80'
+          - url: 'http://172.19.0.1:8085'
     moi_bazarr_home:
       loadBalancer:
         servers:

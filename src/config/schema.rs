@@ -1417,6 +1417,9 @@ pub struct Routes {
     /// The user of Nginx Proxy Manager moi writes its routes as, where that is the proxy.
     pub npm_user: Option<String>,
     pub npm_password: Option<Secret>,
+    /// The API key moi takes a domain off one of Dokploy's applications with, after a yes in
+    /// `moi route add` (ARCHITECTURE.md § Routes (A name Dokploy serves)).
+    pub dokploy_api_key: Option<Secret>,
 }
 
 /// The ending of LAN names unless `[routes] ending` says another.
@@ -1451,6 +1454,7 @@ impl Routes {
             ending: t.checked(cx, "ending", lan_ending).unwrap_or_else(|| HOME.to_string()),
             npm_user: t.string_opt(cx, "npm_user"),
             npm_password: t.secret(cx, "npm_password", true),
+            dokploy_api_key: t.secret(cx, "dokploy_api_key", true),
         };
         t.finish(cx);
         this

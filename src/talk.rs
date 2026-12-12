@@ -590,6 +590,7 @@ pub enum Place {
     Homepage,
     Beszel,
     Router,
+    Dokploy,
 }
 
 impl Place {
@@ -603,6 +604,7 @@ impl Place {
             Place::Homepage => "Homepage",
             Place::Beszel => "Beszel",
             Place::Router => "The router",
+            Place::Dokploy => "Dokploy",
         }
     }
 
@@ -616,14 +618,24 @@ impl Place {
             Place::Homepage => "homepage",
             Place::Beszel => "beszel",
             Place::Router => "router",
+            Place::Dokploy => "dokploy",
         }
     }
 
     pub fn from_key(key: &str) -> Self {
-        [Place::Cloudflare, Place::Kuma, Place::Proxy, Place::AdGuard, Place::Homepage, Place::Beszel, Place::Router]
-            .into_iter()
-            .find(|p| p.key() == key)
-            .unwrap_or(Place::Server)
+        [
+            Place::Cloudflare,
+            Place::Kuma,
+            Place::Proxy,
+            Place::AdGuard,
+            Place::Homepage,
+            Place::Beszel,
+            Place::Router,
+            Place::Dokploy,
+        ]
+        .into_iter()
+        .find(|p| p.key() == key)
+        .unwrap_or(Place::Server)
     }
 }
 

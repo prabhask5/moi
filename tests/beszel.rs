@@ -13,7 +13,7 @@ use std::sync::Arc;
 use cestmoi::beszel::{self, agent, install, relay};
 use cestmoi::cli;
 use cestmoi::config::{self, Config, Paths};
-use cestmoi::host::{Conn, HttpHandler};
+use cestmoi::host::HttpHandler;
 use cestmoi::init::beszel::{self as group, Answers};
 use cestmoi::init::groups::{Flags, Session};
 use cestmoi::pinned::Pinned;
@@ -163,59 +163,7 @@ fn devbox(server: &Server, key: Option<&str>, vm: &Arc<std::sync::Mutex<&'static
     });
     server.fixture.set_http_at(GATEWAY, handler);
     // Incus, which says whether the VM sleeps, as `devbox status` asks it: from the same word
-    let vm = Arc::clone(vm);
-    server.fixture.set_unix(
-        Path::new(INCUS),
-        Arc::new(move || Ok(Box::new(Incus { asked: Vec::new(), answer: None, vm: Arc::clone(&vm) }) as Box<dyn Conn>)),
-    );
-}
-
-const INCUS: &str = "/var/lib/incus/unix.socket";
-
-/// Incus's socket, answering `GET /1.0/instances/devbox` with the VM's state: `running` is
-/// `Running`, `stopped` is `Stopped` with its memory saved, anything else is that word.
-#[derive(Debug)]
-struct Incus {
-    asked: Vec<u8>,
-    answer: Option<std::io::Cursor<Vec<u8>>>,
-    vm: Arc<std::sync::Mutex<&'static str>>,
-}
-
-impl std::io::Read for Incus {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let vm = Arc::clone(&self.vm);
-        let answer = self.answer.get_or_insert_with(|| {
-            let word = vm.lock().unwrap().split(' ').next().unwrap().to_string();
-            let status = match word.as_str() {
-                "running" => "Running".to_string(),
-                "stopped" => "Stopped".to_string(),
-                other => other.to_string(),
-            };
-            let body = serde_json::json!({"type": "sync", "status": "Success", "status_code": 200, "metadata": {"name": "devbox", "status": status, "type": "virtual-machine", "stateful": true}}).to_string();
-            std::io::Cursor::new(
-                format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
-                    .into_bytes(),
-            )
-        });
-        answer.read(buffer)
-    }
-}
-
-impl std::io::Write for Incus {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.asked.extend_from_slice(data);
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Conn for Incus {
-    fn set_timeout(&mut self, _: Option<std::time::Duration>) -> std::io::Result<()> {
-        Ok(())
-    }
+    common::incus::serve(&server.fixture, vm);
 }
 
 /// Run the group. Returns what it printed and what it left open.

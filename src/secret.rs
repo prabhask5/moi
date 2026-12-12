@@ -317,6 +317,9 @@ pub fn howto(key: &str) -> Option<String> {
     let r2_keys = r2_keys.trim_end();
     let text = match key {
         "cloudflare.api_token" => crate::cloudflare::token::howto("this server").trim_end().to_string(),
+        "routes.dokploy_api_key" => {
+            "Dokploy's page → your profile (the menu at the bottom left) → Profile → API/CLI Keys → Generate New Key; any name, no expiry. It acts as you in Dokploy: moi uses it only to delete the one domain you said yes to.".to_string()
+        }
         "monitors.healthchecks.ping_url" => {
             "healthchecks.io → your project's dashboard → the check for this server → its ping address (https://hc-ping.com/…). Uptime Kuma asks it every minute; whoever knows it can keep the watchdog quiet, so it is kept as a secret.".to_string()
         }
@@ -358,8 +361,13 @@ fn where_from(host: &dyn Host, paths: &Paths, name: &str) -> String {
     let mut keys: Vec<String> = references(host, paths)
         .map(|refs| refs.into_iter().filter(|r| r.name == name).map(|r| r.key).collect())
         .unwrap_or_default();
-    if keys.is_empty() && name == crate::cloudflare::token::SECRET {
-        keys.push("cloudflare.api_token".to_string());
+    // the secrets a command asks for before its setting is written
+    let first = [
+        (crate::cloudflare::token::SECRET, "cloudflare.api_token"),
+        (crate::dokploy::SECRET, "routes.dokploy_api_key"),
+    ];
+    if let Some((_, key)) = first.iter().find(|(secret, _)| keys.is_empty() && *secret == name) {
+        keys.push((*key).to_string());
     }
     let mut said: Vec<String> = Vec::new();
     for text in keys.iter().filter_map(|k| howto(k)) {
