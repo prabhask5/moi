@@ -47,7 +47,7 @@ pub struct Seen {
     pub steps: Option<crate::talk::Steps>,
 }
 
-fn name_of(container: &Value) -> String {
+pub(crate) fn name_of(container: &Value) -> String {
     container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
 }
 
@@ -79,7 +79,7 @@ fn publishes_anything(container: &Value) -> bool {
 }
 
 /// The ports a container says it listens on, in order.
-fn exposed(container: &Value) -> Vec<u16> {
+pub(crate) fn exposed(container: &Value) -> Vec<u16> {
     let mut ports: Vec<u16> = [&container["Config"]["ExposedPorts"], &container["NetworkSettings"]["Ports"]]
         .iter()
         .flat_map(|p| p.as_object().into_iter().flatten())
@@ -90,7 +90,7 @@ fn exposed(container: &Value) -> Vec<u16> {
     ports
 }
 
-fn address(container: &Value) -> Option<String> {
+pub(crate) fn address(container: &Value) -> Option<String> {
     if on_host_network(container) {
         return Some("127.0.0.1".to_string());
     }
@@ -145,7 +145,7 @@ fn host_ports(host: &dyn Host, sockets: &[crate::sockets::Socket], c: &Value, ap
 
 /// Whether a port answers a browser under the name it would get: a page, a redirect to one, or a
 /// sign-in prompt.
-fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -> bool {
+pub(crate) fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -> bool {
     let client = Client::new(Arc::clone(host)).with_timeout(ANSWER);
     let Ok(answer) = client.send_as("GET", &format!("http://{address}:{port}/"), Some(name), &[], None) else {
         return false;

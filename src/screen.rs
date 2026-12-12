@@ -550,6 +550,9 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     for what in crate::monitors::foreign(db) {
         out.push(Problem { what, since: None, command: "moi monitors list".to_string() });
     }
+    for wrong in crate::routes::recheck::kept(db) {
+        out.push(Problem { what: wrong.line(), since: None, command: wrong.command() });
+    }
     if let Some(boot) = verify::last(db)
         && !boot.failed.is_empty()
     {

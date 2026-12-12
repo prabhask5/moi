@@ -1010,7 +1010,8 @@ fn phone_steps(server: &str, topic: &str, own_server: bool) -> Steps {
         "whoever knows the topic's name can read these alerts and send to it: do not share it or post a screenshot of it. It is not shown again",
     );
     if own_server {
-        steps = steps.at("Turn on \"Use another server\" (a tick on Android, a switch on iPhone) and type this server:", server);
+        steps = steps
+            .at("Turn on \"Use another server\" (a tick on Android, a switch on iPhone) and type this server:", server);
     }
     steps.step("Tap Subscribe.").instead(
         Steps::new(

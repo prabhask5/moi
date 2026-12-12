@@ -56,6 +56,10 @@ the end of the run and in `moi log`.
 
 From the later QA pass:
 
+- **Names saved before their checks are asked again**, by the daemon's look and by `moi doctor`: a name
+  at home whose page answers on another port than the one saved, and a public name whose app answers
+  its saved health path wrongly, are problems on the screen with the `moi route edit` that puts them
+  right; `moi doctor --fix` asks about each and runs it after a yes.
 - **Beszel: `metrics: ok` is the hub's word.** It now means every system moi added is `up` in the hub
   with a reading from the last 3 minutes. Otherwise the screen, `moi status` and the `services` check
   (and so Uptime Kuma, once) name what is wrong: no reading from this server, with the agent's own

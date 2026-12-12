@@ -8,6 +8,7 @@
 
 pub mod lan;
 pub mod public;
+pub mod recheck;
 pub mod test;
 pub mod wildcard;
 

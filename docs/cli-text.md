@@ -1124,6 +1124,10 @@ Strings that are new or changed by the fixes of the later QA pass (all new unles
 | src/beszel.rs `sleep_or_wake` (journal, info) | — | — | `metrics: the devbox sleeps (since 22:14): its system paused in the hub`; `metrics: the devbox is awake: its system resumed in the hub`; once per change: `metrics: the devbox's system is neither paused nor resumed: {Incus's word}; the gateway says …` |
 | src/beszel.rs `Standing::parts` | `hub, agent and relay; the devbox sleeps` | 1 | `hub, agent and relay; devbox: asleep, paused in Beszel` |
 | src/checks/services.rs (Beszel) | — | 1 | `{server} in Beszel (no reading in Beszel) `, `the devbox in Beszel ({first clause}) `: new entries of the `services` check, from the daemon's look of the last 3 minutes |
+| src/routes/recheck.rs `Wrong::line`, src/screen.rs | — | — | problem `{name}: {container} has no page on port {port}, where the name leads: its page answers on port {found}` with `moi route edit {name} --port {found}`; `{name}: its health path {path} does not work through moi's route: {what the app answered}` with `moi route edit {name} --health {path}` or `moi route test {name}` |
+| src/cli.rs `not_working` (moi status) | — | — | `routes: {line} (`sudo {command}`)` |
+| src/daemon/jobs.rs (journal, warn, once) | — | — | `routes: {line} (`{command}`)` |
+| src/cli.rs `recheck_names` (moi doctor) | — | — | `Names: {line}.` then `` `sudo {command}` puts it right (`sudo moi doctor --fix` asks first). `` or `` `sudo moi route test {name}` follows the name and says where it stops. ``; with `--fix` Question "The name {name}" / `Put it right?` (default yes); Now `{why}.`; If yes `` `moi route edit {name} {flag} {value}`: the name leads where its app answers. ``; If no `it stays as it is, and the screen and `moi status` say so. `sudo {command}` does it later.`; Undo `` `sudo moi route edit {name} {flag} <the old value>` ``; `{name} was not put right: {why}` |
 
 ### Vendor labels, and where they were checked
 

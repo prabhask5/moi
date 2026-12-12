@@ -140,6 +140,16 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             let kept = crate::routes::lan::keep(&cx, &docker, false);
             let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
             let job = [("job", "routes")];
+            // the names saved, asked as they are served: a wrong one is said once, and stays on the screen
+            let before = crate::routes::recheck::kept(&db);
+            let book = crate::routes::Book::load(&db);
+            for wrong in
+                crate::routes::recheck::look(&core.host, &docker, loaded.config.network.shared.as_deref(), &book, &db)
+            {
+                if !before.contains(&wrong) {
+                    log.warn(&format!("routes: {} (`{}`)", wrong.line(), wrong.command()), &job);
+                }
+            }
             for name in &kept.added {
                 log.info(&format!("routes: {name} added"), &job);
             }

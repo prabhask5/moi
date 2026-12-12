@@ -2180,3 +2180,59 @@ fn a_name_on_the_lan_that_does_not_answer_is_a_problem_on_the_screen_with_why() 
     s.keep();
     assert_eq!(s.book().entry("adguard.home").unwrap().problem, None);
 }
+
+// ------------------------------------------------------------------------------------------------ names saved before their checks
+
+/// Seen on a real server: a name at home saved with AdGuard Home's usual port, while it listens on
+/// another, and a public name saved with a health path its app answers only with a key. The checks
+/// of `route add` and `edit` came later: the daemon's look and `moi doctor` ask every saved name
+/// again, and `moi doctor --fix` puts each right after a question.
+#[test]
+fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_question() {
+    let s = Server::open("routes-recheck");
+    s.public();
+    seerr_with_a_rewrite(&s);
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
+    s.keep();
+    // AdGuard Home's page answers on 8085 only; 80 is the reverse proxy's
+    s.fixture.set_http_at(
+        "127.0.0.1:8085",
+        Arc::new(|_, _| {
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 15\r\n\r\n<html>ok</html>".to_vec()
+        }),
+    );
+    // what an older moi saved
+    let db = s.db();
+    let mut book = Book::load(&db);
+    book.ports.insert("adguard".to_string(), 80);
+    book.names.iter_mut().find(|e| e.name == NAME).unwrap().health = "/status".to_string();
+    book.save(&db);
+    s.keep();
+    // `moi doctor` finds both, and says the command that puts each right
+    let (_, doctor) = s.moi(&["doctor"]);
+    assert!(
+        doctor.contains("Names: adguard.home: adguard has no page on port 80, where the name leads: its page answers on port 8085.\n`sudo moi route edit adguard.home --port 8085` puts it right"),
+        "{doctor}"
+    );
+    assert!(
+        doctor.contains(&format!("Names: {NAME}: its health path /status does not work through moi's route: seerr answers HTTP 404 at /status")),
+        "{doctor}"
+    );
+    assert!(
+        doctor.contains(&format!("`sudo moi route edit {NAME} --health /api/v1/status` puts it right")),
+        "{doctor}"
+    );
+    // the screen and `moi status` say them, from what the look stored
+    let (_, status) = s.moi(&["status"]);
+    assert!(status.contains("routes: adguard.home: adguard has no page on port 80"), "{status}");
+    // a no keeps it; a yes puts it right
+    s.fixture.answer("n");
+    s.fixture.answer("y");
+    let (_, fixed) = s.moi(&["doctor", "--fix"]);
+    assert!(s.fixture.asked().iter().any(|q| q.contains("Put it right?")), "{fixed}");
+    let book = s.book();
+    assert_eq!(book.ports.get("adguard"), Some(&80), "the no kept it: {fixed}");
+    assert_eq!(book.entry(NAME).unwrap().health, "/api/v1/status", "{fixed}");
+    assert_eq!(routes::recheck::kept(&s.db()).len(), 1, "{fixed}");
+}

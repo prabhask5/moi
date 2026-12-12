@@ -2619,6 +2619,16 @@ fn not_working(host: &dyn Host, config: Option<&crate::config::Config>) -> Vec<S
         lines.extend(standing.problem().map(|problem| format!("metrics: {problem}")));
         lines.extend(standing.waiting.iter().map(|(what, command)| format!("metrics: {what} `{command}`")));
     }
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    if host.exists(&state.db())
+        && let Ok(db) = state.open_db(host)
+    {
+        lines.extend(
+            crate::routes::recheck::kept(&db)
+                .iter()
+                .map(|wrong| format!("routes: {} (`sudo {}`)", wrong.line(), wrong.command())),
+        );
+    }
     lines
 }
 
@@ -2705,12 +2715,73 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 );
             }
         }
+        // the names moi keeps, asked as they are served: one saved before its checks existed is found here
+        if let Some(config) = &config {
+            fixed |= recheck_names(&host, config, fix, out);
+        }
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
             let _ = write!(out, "\n{}", parts::overview(&server, &system, &findings));
         }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi doctor`'s look at the names moi keeps (`routes::recheck`): each that does not work as it is
+/// saved, with the command that puts it right; with `fix`, that command is run after a yes at a
+/// terminal. Whether anything was put right.
+fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool, out: &mut dyn Write) -> bool {
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    if !host.exists(&state.db()) {
+        return false;
+    }
+    let Ok(db) = state.open_db(host.as_ref()) else { return false };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let book = crate::routes::Book::load(&db);
+    let wrong = crate::routes::recheck::look(host, &docker, config.network.shared.as_deref(), &book, &db);
+    let mut fixed = false;
+    for one in &wrong {
+        let _ = writeln!(out, "\nNames: {}.", one.line());
+        let Some((flag, value)) = &one.fix else {
+            let _ = writeln!(out, "`sudo {}` follows the name and says where it stops.", one.command());
+            continue;
+        };
+        if !fix {
+            let _ = writeln!(out, "`sudo {}` puts it right (`sudo moi doctor --fix` asks first).", one.command());
+            continue;
+        }
+        let question = crate::talk::Question::yes_no(
+            format!("The name {}", one.name),
+            "Put it right?",
+            format!(
+                "it stays as it is, and the screen and `moi status` say so. `sudo {}` does it later.",
+                one.command()
+            ),
+        )
+        .now(format!("{}.", one.why))
+        .yes(format!("`moi route edit {} {flag} {value}`: the name leads where its app answers.", one.name))
+        .undo(format!("`sudo moi route edit {} {flag} <the old value>`", one.name));
+        if crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(true) {
+            continue;
+        }
+        let edit = parse(&["route", "edit", &one.name, flag, value, "--yes"]).map_err(Error::Usage);
+        match edit.and_then(|edit| dispatch(&edit, Arc::clone(host), out)) {
+            Ok(()) => fixed = true,
+            Err(e) => {
+                let _ = writeln!(out, "{} was not put right: {e}", one.name);
+            }
+        }
+    }
+    if fixed {
+        crate::routes::recheck::look(
+            host,
+            &docker,
+            config.network.shared.as_deref(),
+            &crate::routes::Book::load(&db),
+            &db,
+        );
+    }
+    fixed
 }
 
 /// `moi doctor --fix`, before the packages: what loses nothing and needs no decision. moi's service
