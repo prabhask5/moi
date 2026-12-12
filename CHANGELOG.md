@@ -56,6 +56,10 @@ the end of the run and in `moi log`.
 
 From the later QA pass:
 
+- **The sender's domain gets its DNS records**: after the sender, `moi init`'s email asks for an API
+  key of the mail service (Mailjet's SMTP login is enough), reads the records it wants, adds them at
+  Cloudflare after a question where the domain is there (an SPF record that is there is merged), else
+  shows them as steps, and has the service check them.
 - **A name Dokploy serves can be taken off it**: `moi route add` for a name one of Dokploy's
   applications holds asks whether to take it off; after a yes and an API key (asked for, tried and
   kept), the domain is deleted through Dokploy's API and recorded with how it was; otherwise the

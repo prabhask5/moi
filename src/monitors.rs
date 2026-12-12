@@ -8,6 +8,7 @@ pub mod install;
 pub mod inventory;
 pub mod kuma;
 pub mod page;
+pub mod sender;
 pub mod socket;
 
 use std::collections::{BTreeMap, BTreeSet};

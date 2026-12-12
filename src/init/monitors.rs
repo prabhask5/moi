@@ -856,6 +856,247 @@ fn mail_steps(provider: &alerts::Provider) -> Steps {
     )
 }
 
+/// Where a mail service's API key for its domains is made, and what it must be allowed.
+fn domain_key_at(provider: &str) -> Option<&'static str> {
+    match provider {
+        "resend" => Some(
+            "https://resend.com/api-keys (Create API Key, permission: Full access: a sending key cannot read domains)",
+        ),
+        "brevo" => {
+            Some("https://app.brevo.com/settings/keys/api (Generate a new API key: the API key, not the SMTP key)")
+        }
+        "smtp2go" => {
+            Some("https://app.smtp2go.com, under Settings → API Keys (Add API Key, with the Domains permissions)")
+        }
+        _ => None,
+    }
+}
+
+/// The DNS records the mail service asks for on the sender's domain: read from its API, added at
+/// Cloudflare after a question where the domain is there, else the steps by hand; then the service
+/// is asked to check them. Only at a terminal; nothing of this stops the email from being set up.
+fn sender_domain(
+    s: &mut Session<'_>,
+    provider: &alerts::Provider,
+    from: &str,
+    user: &str,
+    password: &str,
+) -> Result<(), Error> {
+    use crate::monitors::sender::{self, Access};
+    if !typing(s) {
+        return Ok(());
+    }
+    let Some((_, domain)) = from.rsplit_once('@') else { return Ok(()) };
+    let domain = domain.trim().to_lowercase();
+    let name = provider.name;
+    let access = match provider.key {
+        "mailjet" => Access::Mailjet(user.to_string(), password.to_string()),
+        key @ ("resend" | "brevo" | "smtp2go") => {
+            let made = domain_key_at(key).unwrap_or_default();
+            let question = Question::secret(
+                format!("An API key of {name}'s, for the domain {domain}"),
+                format!("Made at {made}\nPaste it:"),
+                format!("moi asks {name} nothing about {domain}: add the records its page shows for it yourself"),
+            )
+            .now(format!(
+                "{name} sends from {from} only once {domain} has the DNS records it asks for. With an API key moi reads them from {name}, adds them where {domain} is at Cloudflare, and asks {name} to check them; the {} cannot do that.",
+                provider.password
+            ))
+            .yes("moi uses it in this run only and keeps it nowhere")
+            .undo(format!("delete the key at {name}: it stops working at once"));
+            match crate::talk::ask_line(s.host.as_ref(), &question).filter(|k| !k.is_empty()) {
+                Some(key_typed) => Access::Key(key, key_typed),
+                None => return Ok(()),
+            }
+        }
+        _ => return Ok(()),
+    };
+    let records = match sender::records(s.host, &access, &domain) {
+        Ok(records) if !records.is_empty() => records,
+        Ok(_) => {
+            s.tell(&format!("{name} names no DNS records for {domain}."));
+            return Ok(());
+        }
+        Err(why) => {
+            s.tell(&format!(
+                "{name} could not be asked for the records of {domain}: {why}. Add them as its page shows them."
+            ));
+            return Ok(());
+        }
+    };
+    if records.iter().all(|r| r.seen) {
+        s.tell(&format!("{name} sees every DNS record of {domain} already."));
+        return Ok(());
+    }
+    let wanted: Vec<sender::Record> = records.into_iter().filter(|r| !r.seen).collect();
+    // at Cloudflare, with the token moi keeps and DNS rights on the zone
+    let loaded = s.loaded()?;
+    let token = crate::cloudflare::token::of(s.host.as_ref(), &loaded.config, &loaded.paths);
+    let cloudflare = token.as_ref().and_then(|token| {
+        let api = crate::cloudflare::Api::new(s.host, token.clone());
+        let zone = api.zone(&domain).ok().flatten()?;
+        api.lacks_dns(&domain).ok().flatten().is_none().then_some((api, zone))
+    });
+    let by_hand = match cloudflare {
+        Some((api, zone)) => !at_cloudflare(s, &api, &zone, name, &domain, &wanted)?,
+        None => {
+            let why = if token.is_none() {
+                format!(
+                    "moi has no Cloudflare token, so it cannot tell whether {domain} is at Cloudflare: add them where its DNS is kept"
+                )
+            } else {
+                format!(
+                    "{domain} is not among the zones moi's Cloudflare token may change: add them where its DNS is kept"
+                )
+            };
+            s.tell(&format!("{why}."));
+            true
+        }
+    };
+    if by_hand {
+        let mut steps = Steps::new(
+            format!("At the DNS of {domain}: the records {name} asks for"),
+            format!("moi asks {name} to check them, and says what it sees"),
+            format!("{name} does not send from {from} yet: it checks again by itself, and its page shows each record's state"),
+        )
+        .why(format!("{name} sends from {domain} only once these records show that the domain lets it."));
+        for record in &wanted {
+            let priority = record.priority.map_or_else(String::new, |p| format!(", priority {p}"));
+            steps = steps.at(
+                format!("Add a {} record named {}{priority}, with the value:", record.kind, record.name),
+                &record.value,
+            );
+        }
+        s.tell(&steps.render(crate::talk::width()));
+        let done = Question::text("Once they are added", "Enter when it is done, or type later:", steps.fails.clone());
+        if !matches!(s.answer(&done), Reply::Said(answer) if answer.trim().is_empty()) {
+            return Ok(());
+        }
+    }
+    // the service looks, and moi reads what it sees
+    if let Err(why) = sender::check(s.host, &access, &domain) {
+        s.tell(&format!("{name} could not be asked to check {domain}: {why}."));
+        return Ok(());
+    }
+    let mut seen = Vec::new();
+    for attempt in 0..6 {
+        if attempt > 0 {
+            s.host.sleep(Duration::from_secs(10));
+        }
+        seen = sender::records(s.host, &access, &domain).unwrap_or_default();
+        if !seen.is_empty() && seen.iter().all(|r| r.seen) {
+            break;
+        }
+    }
+    let missing: Vec<String> = seen.iter().filter(|r| !r.seen).map(sender::Record::line).collect();
+    if missing.is_empty() {
+        s.tell(&format!("{name} sees every DNS record of {domain}: it may send from {from}."));
+    } else {
+        s.tell(&format!(
+            "{name} does not see these yet (DNS can take some minutes; it checks again by itself): {}.",
+            missing.join("; ")
+        ));
+    }
+    Ok(())
+}
+
+/// The records added in the zone at Cloudflare after a question; one already there is kept, an SPF
+/// record gains the service's `include:`, and one in the way is said and left. `false`: not added.
+fn at_cloudflare(
+    s: &mut Session<'_>,
+    api: &crate::cloudflare::Api,
+    zone: &crate::cloudflare::Zone,
+    name: &str,
+    domain: &str,
+    wanted: &[crate::monitors::sender::Record],
+) -> Result<bool, Error> {
+    use crate::monitors::sender;
+    let content = |v: &serde_json::Value| v["content"].as_str().unwrap_or_default().trim_matches('"').to_string();
+    // what to do with each: make it, add to an SPF record, nothing, or say what is in the way
+    let mut make = Vec::new();
+    let mut spf = Vec::new();
+    let mut way = Vec::new();
+    for record in wanted {
+        let there = api.dns_records(&zone.id, &record.name).map_err(|e| Error::Usage(e.to_string()))?;
+        if there.iter().any(|r| r["type"] == record.kind.as_str() && content(r) == record.value.trim_matches('"')) {
+            continue;
+        }
+        if record.spf()
+            && let Some(old) = there.iter().find(|r| r["type"] == "TXT" && content(r).starts_with("v=spf1"))
+        {
+            if let Some(merged) = sender::merged_spf(&content(old), &record.value) {
+                spf.push((old["id"].as_str().unwrap_or_default().to_string(), content(old), merged));
+            }
+            continue;
+        }
+        let clash = there.iter().find(|r| record.kind == "CNAME" || r["type"] == "CNAME");
+        match clash {
+            Some(other) => {
+                way.push(format!("{} {} → {}", other["type"].as_str().unwrap_or("?"), record.name, content(other)))
+            }
+            None => make.push(record.clone()),
+        }
+    }
+    if !way.is_empty() {
+        s.tell(&format!(
+            "In the way at Cloudflare, left as they are (a name with a CNAME holds nothing else): {}.",
+            way.join("; ")
+        ));
+    }
+    if make.is_empty() && spf.is_empty() {
+        return Ok(way.is_empty());
+    }
+    let mut lines: Vec<String> = make.iter().map(sender::Record::line).collect();
+    lines.extend(spf.iter().map(|(_, old, new)| format!("TXT {domain}: \"{old}\" becomes \"{new}\"")));
+    let question = Question::yes_no(
+        format!("The domain {domain} at Cloudflare"),
+        "Add them?",
+        "moi shows the same records as steps, to add by hand",
+    )
+    .now(format!("{name} asks for these DNS records before it sends from {domain}:\n  {}", lines.join("\n  ")))
+    .yes(format!(
+        "moi adds them in {domain} at Cloudflare, each marked as moi's, and asks {name} to check them. An SPF record that is there keeps what it says and gains {name}'s part."
+    ))
+    .undo(format!("in Cloudflare's DNS page of {domain}, delete each (`moi log` names them), or put the SPF record back as it was"));
+    if s.confirm(&question, true) != Some(true) {
+        return Ok(false);
+    }
+    let why = format!("you said yes, so that {name} sends alerts from {domain}");
+    for record in &make {
+        let mut body = serde_json::json!({
+            "type": record.kind,
+            "name": record.name,
+            "content": record.value,
+            "ttl": 1,
+            "comment": format!("moi: {name} sends alerts from {domain}"),
+        });
+        if record.kind == "CNAME" {
+            body["proxied"] = serde_json::json!(false);
+        }
+        if let Some(priority) = record.priority {
+            body["priority"] = serde_json::json!(priority);
+        }
+        api.create_record(&zone.id, &body)
+            .map_err(|e| Error::Usage(format!("Cloudflare refused {}: {e}", record.line())))?;
+        s.changed(
+            Change::new(Place::Cloudflare, format!("DNS record {} {}", record.kind, record.name), why.clone())
+                .after(record.value.clone())
+                .undo(format!("delete it in Cloudflare's DNS page of {domain}")),
+        );
+    }
+    for (id, old, new) in &spf {
+        api.patch_record(&zone.id, id, &serde_json::json!({ "content": new }))
+            .map_err(|e| Error::Usage(format!("Cloudflare refused the SPF record of {domain}: {e}")))?;
+        s.changed(
+            Change::new(Place::Cloudflare, format!("DNS record TXT {domain} (SPF)"), why.clone())
+                .before(old.clone())
+                .after(new.clone())
+                .undo(format!("in Cloudflare's DNS page of {domain}, set it back to \"{old}\"")),
+        );
+    }
+    Ok(true)
+}
+
 /// Email: the service, its key, sender and recipient; tested, then saved as moi's own notification.
 /// `None`: not set up.
 /// How one way of alerting came out.
@@ -933,6 +1174,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
             let Some(to) = value(s, flags.email_to.as_ref(), &to_q, None) else {
                 return Ok(Branch::NotNow);
             };
+            sender_domain(s, provider, &from, &user, &password)?;
             Mail { host: provider.host.to_string(), port: provider.port, user, password, from, to }
         }
         None => {

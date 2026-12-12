@@ -3,17 +3,19 @@
 //! Kuma. The real ones are in `tests/alerts_it.rs`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "fakes/cloudflare.rs"]
+mod cloudflare;
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use cestmoi::cli;
 use cestmoi::config::{self, Config, Paths};
 use cestmoi::docker::Docker;
 use cestmoi::init::groups::{Flags, Session};
 use cestmoi::init::monitors::{self as group, Answers};
-use cestmoi::monitors::{self, alerts, install, page};
+use cestmoi::monitors::{self, alerts, install, page, sender};
 use cestmoi::state::StateDir;
 use common::fake_kuma::FakeKuma;
 use common::server::{self, Server};
@@ -345,6 +347,100 @@ fn email_through_a_listed_service_needs_only_the_key_the_sender_and_the_recipien
     assert!(look(&server).set.contains(&"alerts go to email".to_string()), "{:?}", look(&server));
     let (_, status) = moi(&server, &["status"]);
     assert!(status.contains("\nalerts: email\n"), "{status}");
+}
+
+/// Resend's API as the test plays it: example.com, not added yet, asks for three records, which it
+/// sees once it was asked to verify them; every call needs the key `FAKE-re_full`.
+fn played_resend(verified: Arc<Mutex<bool>>) -> cestmoi::host::HttpHandler {
+    let created = Mutex::new(false);
+    Arc::new(move |_, raw| {
+        let request = String::from_utf8_lossy(raw).to_string();
+        let line = request.lines().next().unwrap_or_default().to_string();
+        let reply = |status: &str, body: Value| {
+            let body = body.to_string();
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes()
+        };
+        if !request.lines().any(|l| l.eq_ignore_ascii_case("authorization: Bearer FAKE-re_full")) {
+            return reply("401 Unauthorized", json!({ "message": "API key is invalid" }));
+        }
+        let status = if *verified.lock().unwrap() { "verified" } else { "not_started" };
+        let domain = json!({ "id": "dom_1", "name": "example.com", "status": status, "records": [
+            { "record": "SPF", "name": "send", "type": "MX", "ttl": "Auto", "status": status, "value": "feedback-smtp.us-east-1.amazonses.com", "priority": 10 },
+            { "record": "SPF", "name": "send", "type": "TXT", "ttl": "Auto", "status": status, "value": "\"v=spf1 include:amazonses.com ~all\"" },
+            { "record": "DKIM", "name": "resend._domainkey", "type": "TXT", "ttl": "Auto", "status": status, "value": "p=FAKEdkimkey" },
+        ]});
+        if line.starts_with("POST /domains ") {
+            *created.lock().unwrap() = true;
+        }
+        if line.starts_with("GET /domains?limit=100 ") {
+            let list =
+                if *created.lock().unwrap() { json!([{ "id": "dom_1", "name": "example.com" }]) } else { json!([]) };
+            return reply("200 OK", json!({ "object": "list", "has_more": false, "data": list }));
+        }
+        if line.starts_with("POST /domains ") || line.starts_with("GET /domains/dom_1 ") {
+            return reply("200 OK", domain);
+        }
+        if line.starts_with("POST /domains/dom_1/verify ") {
+            *verified.lock().unwrap() = true;
+            return reply("200 OK", json!({ "object": "domain", "id": "dom_1" }));
+        }
+        reply("404 Not Found", json!({ "message": "not found" }))
+    })
+}
+
+#[test]
+fn the_senders_domain_gets_the_records_its_mail_service_asks_for_at_cloudflare_after_a_question() {
+    let (server, _kuma) = with_kuma("alerts-sender-domain");
+    let api = cloudflare::FakeCloudflare::new();
+    api.serve(&server.fixture);
+    let secrets = server.host.read_to_string(Path::new("/etc/moi/secrets.toml")).unwrap();
+    let with_token = format!("{secrets}cloudflare_api_token = \"{}\"\n", cloudflare::API_TOKEN);
+    server.host.write(Path::new("/etc/moi/secrets.toml"), with_token.as_bytes(), 0o600).unwrap();
+    let verified = Arc::new(Mutex::new(false));
+    server.fixture.set_http_at("api.resend.com:443", played_resend(Arc::clone(&verified)));
+    answers(&server, &["FAKE-re_full", "", "y"]);
+    let (out, open) = run(&server, mail_flags(&server), false, false);
+    assert_eq!(open, Vec::<String>::new(), "{out}");
+    let asked: Vec<String> =
+        server.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert!(asked[0].contains("An API key of Resend's, for the domain example.com"), "{asked:?}");
+    assert!(asked[0].contains("permission: Full access"), "{asked:?}");
+    assert!(
+        asked[1].contains("MX send.example.com → feedback-smtp.us-east-1.amazonses.com (priority 10)"),
+        "{asked:?}"
+    );
+    assert!(asked[1].contains("TXT resend._domainkey.example.com → p=FAKEdkimkey"), "{asked:?}");
+    assert!(asked[1].ends_with("Add them? [Y/n]"), "{asked:?}");
+    let dkim = api.records_of("resend._domainkey.example.com");
+    assert_eq!(dkim.len(), 1, "{out}");
+    assert_eq!(dkim[0]["content"], "p=FAKEdkimkey");
+    assert_eq!(api.records_of("send.example.com").len(), 2, "{out}");
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains("Resend sees every DNS record of example.com: it may send from alerts@example.com."),
+        "{out}"
+    );
+    assert!(words.contains("DNS record TXT resend._domainkey.example.com: none → p=FAKEdkimkey"), "{out}");
+    assert!(!out.contains("FAKE-re_full"), "the key is used, never shown");
+    for file in ["/etc/moi/moi.toml", "/etc/moi/secrets.toml"] {
+        assert!(!server.host.read_to_string(Path::new(file)).unwrap().contains("FAKE-re_full"), "{file}");
+    }
+}
+
+#[test]
+fn a_services_spf_part_is_merged_into_the_spf_record_that_is_there() {
+    assert_eq!(
+        sender::merged_spf("v=spf1 include:_spf.google.com ~all", "v=spf1 include:spf.mailjet.com ~all").as_deref(),
+        Some("v=spf1 include:_spf.google.com include:spf.mailjet.com ~all")
+    );
+    assert_eq!(sender::merged_spf("v=spf1 include:spf.mailjet.com -all", "v=spf1 include:spf.mailjet.com ~all"), None);
+    assert_eq!(sender::full("@", "example.com"), "example.com");
+    assert_eq!(sender::full("mail._domainkey", "example.com"), "mail._domainkey.example.com");
+    assert_eq!(sender::full("links.example.com", "example.com"), "links.example.com");
 }
 
 #[test]
