@@ -545,7 +545,10 @@ pub fn run_as<T>(
     let system = DevboxHost(host);
     let ask = |question: &str, secret: bool| devbox_question(host, question, secret);
     let front = Front { system: &system, program, ask: &ask };
-    command(&front).map_err(|failed| Error::Usage(failed.message))
+    // what devbox says went wrong names the command typed here, as its plan does
+    command(&front).map_err(|failed| {
+        Error::Usage(if program.starts_with("moi") { commands_here(&failed.message) } else { failed.message })
+    })
 }
 
 /// What `moi devbox up` takes: devbox's own options and flags, and moi's DNS settings.

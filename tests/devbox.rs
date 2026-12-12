@@ -573,7 +573,7 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     // a dry run and --yes ask nothing: the plan says what is missing
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains("    no GitHub token on this host: your repositories are not cloned or kept current. Run devbox up on a terminal to be asked for one, or sign in with `gh auth login`\n"), "{plan}");
+    assert!(plan.contains("    no GitHub token on this host: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`\n"), "{plan}");
     assert!(s.fixture.asked().is_empty());
 
     // asked without echo before the plan, which then stores it and gives it to the VM
@@ -604,7 +604,12 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     // found from then on: not asked again
     let asked = s.fixture.asked().len();
     assert_eq!(s.moi(&["devbox", "up"]).0, 0);
-    assert_eq!(s.asked_from(asked), [dns_question(NO_TOKEN_YET)], "only what is still missing");
+    // (and whether to apply moi's own part, which this fixture cannot make)
+    assert_eq!(
+        s.asked_from(asked),
+        [dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()],
+        "only what is still missing"
+    );
 
     // one in the environment is used as it is, and --yes never asks
     let s = server("devbox-github-token-env");
@@ -628,7 +633,7 @@ fn the_dry_run_shows_the_release_install_the_proxy_s_network_and_the_snapshot() 
     assert_eq!(code, 0, "{plan}");
     // routing is moi's (`moi route`), and the gateway listens on the bridge network over which the
     // proxy reaches this server: moi names it to devbox
-    assert!(plan.contains("    ok: root, Incus 6.0.5, routing left to you, firewall: moi\n"), "{plan}");
+    assert!(plan.contains("    ok: root, Incus 6.0.5, routing: moi's, firewall: moi\n"), "{plan}");
     assert!(plan.contains("    Traefik network: homelab (172.19.0.1; from --traefik-network)\n"), "{plan}");
     // the owner's own word wins
     let (_, named) =
@@ -1300,9 +1305,9 @@ fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
     // what is not a key devbox accepts is refused in devbox's words, and changes nothing
     let before = s.read(KEYS);
     for (key, why) in [
-        ("ssh-rsa AAAASHORTFAKE old", "devbox ssh: an RSA key of 2048 bits is too short"),
-        ("ssh-dss AAAAFAKE old", "devbox ssh: that is not a public key devbox accepts"),
-        ("command=\"sh\" ssh-ed25519 AAAAFAKE x", "devbox ssh: that is not a public key devbox accepts"),
+        ("ssh-rsa AAAASHORTFAKE old", "moi devbox ssh: an RSA key of 2048 bits is too short"),
+        ("ssh-dss AAAAFAKE old", "moi devbox ssh: that is not a public key devbox accepts"),
+        ("command=\"sh\" ssh-ed25519 AAAAFAKE x", "moi devbox ssh: that is not a public key devbox accepts"),
     ] {
         let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", key]);
         assert!(code == 2 && out.starts_with(why), "{key}: {out}");
@@ -1319,7 +1324,7 @@ fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
     assert_eq!(s.moi(&["devbox", "ssh", "keys", "remove", "SHA256:serverFAKEFAKE"]).0, 0);
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "remove", "nobody"]);
     assert_eq!(code, 2);
-    assert!(out.starts_with("devbox ssh: no key is named nobody or has that fingerprint"), "{out}");
+    assert!(out.starts_with("moi devbox ssh: no key is named nobody or has that fingerprint"), "{out}");
     assert_eq!(s.read(KEYS), "ssh-ed25519 AAAAdeskFAKEFAKE desk paired 2026-09-21\n");
     let recorded = s.read("/var/lib/moi/state/snapshot/devbox/status.json");
     assert!(recorded.contains("\"name\": \"desk\"") && !recorded.contains("MacBook"), "{recorded}");
@@ -1353,7 +1358,7 @@ fn ssh_connect_prints_the_block_devbox_prints() {
     assert!(!out.contains("moi:"), "{out}");
     let (code, out) = s.moi(&["devbox", "ssh", "connect", "--name", "my box"]);
     assert_eq!(code, 2, "{out}");
-    assert!(out.starts_with("devbox ssh: --name `my box` cannot go into an SSH configuration"), "{out}");
+    assert!(out.starts_with("moi devbox ssh: --name `my box` cannot go into an SSH configuration"), "{out}");
 }
 
 #[test]
@@ -1368,7 +1373,7 @@ fn a_key_is_read_from_standard_input_with_a_dash() {
     // nothing on standard input: devbox's own words
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", "-", "--name", "x"]);
     assert_eq!(code, 2, "{out}");
-    assert!(out.starts_with("devbox ssh: give one public key"), "{out}");
+    assert!(out.starts_with("moi devbox ssh: give one public key"), "{out}");
 }
 
 #[test]
@@ -1385,14 +1390,21 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
         host.write(Path::new("/var/lib/devbox/gateway/pair-received.json"), sent.to_string().as_bytes(), 0o600).unwrap();
         printed(&format!("[QR of {url}]\n"))
     });
+    // the gateway tries the key it was sent: a login through it works
+    s.fixture.add_command_then(
+        "/usr/local/lib/devbox/current/devbox-gateway probe-key ...",
+        0,
+        "{\"accepted\":true}\n",
+    );
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "pair"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.starts_with("On the phone, open this link (it works once, for 10 minutes), paste Rex's public key\n(Copy Public Key in Rex) and send it. It is let in as phone.\n\n  https://code.example.com/__devbox/pair/"), "{out}");
+    // devbox's own words for its pair flow
+    assert!(out.starts_with("On the phone or tablet, open this link (it works once, for 10 minutes). In Rex:\nSettings → Keys → the key → Copy Public Key; paste it on the page and send.\nIt is let in as phone.\n\n  https://code.example.com/__devbox/pair/"), "{out}");
     assert!(
         out.contains("or scan this with the phone's camera:\n\n[QR of https://code.example.com/__devbox/pair/"),
         "{out}"
     );
-    assert!(out.contains("\nAdded phone (ED25519 SHA256:phoneFAKEFAKE)."), "{out}");
+    assert!(out.contains("\nLet in: phone (ED25519 SHA256:phoneFAKEFAKE), to the devbox (dev@).\n"), "{out}");
     assert!(out.ends_with("moi: snapshot and CONTEXT.md updated\n"), "{out}");
     assert!(s.read(KEYS).contains("\nssh-ed25519 AAAAphoneFAKEFAKE phone paired 2026-09-21\n"));
     // the link is spent
@@ -1411,7 +1423,11 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
             && out.contains("(With qrencode installed, a QR code to scan is shown here.)"),
         "{out}"
     );
-    assert!(out.contains("devbox ssh: the pairing link expired before a key came"), "{out}");
+    // devbox's words, naming the command typed here
+    assert!(
+        out.contains("moi devbox pair: the pairing link expired before a key came: run `moi devbox pair` again"),
+        "{out}"
+    );
     assert_eq!(s.read(KEYS), before);
     assert!(!s.host.exists(Path::new("/etc/devbox/pair.json")));
 }
@@ -1696,10 +1712,13 @@ fn the_updates_monitor_is_a_push_row_once_devbox_is_set_up() {
     let s = server("devbox-updates-monitor");
     // before devbox is set up, there is no row (the integration is off by itself)
     assert!(!wanted_monitors(&s).iter().any(|d| d.owner == monitors::DEVBOX_UPDATES));
-    // none in Kuma yet: the plan says devbox's own words, and moi creates it once the plan is agreed to
+    // none in Kuma yet: the plan says moi makes it, and moi creates it once the plan is agreed to
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains("left to you: an Uptime Kuma push monitor \"Devbox updates\""), "none yet: {plan}");
+    assert!(
+        plan.contains("+ moi: an Uptime Kuma push monitor \"Devbox Updates\" (heartbeat interval 26 h)"),
+        "none yet: {plan}"
+    );
     assert_eq!(s.up().0, 0);
     let row = wanted_monitors(&s)
         .into_iter()
@@ -2061,7 +2080,7 @@ fn up_makes_the_ssh_hosts_record_the_daemon_keeps_it_current_and_down_takes_it_a
     let (s, api) = with_cloudflare("devbox-dns-create");
     let (code, plan) = s.moi(&["devbox", "up", "--domain", "example.com", "--dry-run"]);
     assert_eq!(code, 0, "{plan}");
-    assert!(plan.contains("11. From the internet\n    left to you: on your router's port forwarding page, forward TCP port 22 (external) to this server's port 2222 (`hostname -I` on the server shows its address)\n    On your router: forward TCP port 22 to this server's port 2222\n"), "{plan}");
+    assert!(plan.contains("11. From the internet\n    left to you: on your router's DHCP page (\"address reservation\", \"static lease\" or \"DHCP binding\"), reserve this server's address for this server, so that the forwarding still leads to it after the router or the server restarts\n    left to you: on your router's port forwarding page, forward TCP port 22 (external) to this server's port 2222 (`hostname -I` on the server shows its address)\n    On your router: forward TCP port 22 to this server's port 2222\n"), "{plan}");
     assert!(plan.contains("\n    + moi: create A devbox.example.com → 203.0.113.7 in the Cloudflare zone example.com, DNS only (not proxied), commented \"managed by moi (devbox)\"; the daemon keeps it current\n"), "{plan}");
     assert!(api.changes().is_empty(), "a dry run changes nothing");
     // the step stands in the place of devbox's own line and counts as one change more. Both are found
@@ -2107,7 +2126,17 @@ fn up_makes_the_ssh_hosts_record_the_daemon_keeps_it_current_and_down_takes_it_a
         again.contains("    ok: moi: A devbox.example.com → 203.0.113.7, DNS only, kept current by moi's daemon\n"),
         "{again}"
     );
-    assert!(again.contains("\nEverything is already up to date.\n"), "{again}");
+    // devbox's part is in place: what is left is moi's own, which this fixture cannot make (the
+    // editor's route, the push monitor), said again
+    let left: Vec<&str> = again.lines().filter(|line| line.trim_start().starts_with('+')).collect();
+    assert_eq!(
+        left,
+        [
+            "    + moi: make https://code.example.com a public name of its own, only for you, to http://172.19.0.1:8080, with its monitor",
+            "    + moi: an Uptime Kuma push monitor \"Devbox Updates\" (heartbeat interval 26 h), which every update reports to"
+        ],
+        "{again}"
+    );
 
     // the daemon runs the job, every 10 minutes
     let loaded =
