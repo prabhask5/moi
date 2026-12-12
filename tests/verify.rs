@@ -111,7 +111,8 @@ fn expectations_are_what_the_snapshot_saw() {
     );
     assert!(expect.services.contains(&("dokploy".to_string(), 1)) && expect.services.len() == 7);
     // ports by protocol and number, never the kernel's ephemeral ones
-    assert_eq!(expect.ports, ["tcp 22", "tcp 80", "udp 53"]);
+    // (AdGuard Home on the host's network listens on 53 and its page on 8085)
+    assert_eq!(expect.ports, ["tcp 22", "tcp 53", "tcp 80", "tcp 8085", "udp 53"]);
     assert!(expect.mounts.contains(&"/mnt/storage".to_string()) && expect.mounts.contains(&"/".to_string()));
     assert!(expect.units.contains(&"docker.service".to_string()));
     assert!(expect.timers.iter().any(|t| t.ends_with(".timer")), "{:?}", expect.timers);
@@ -135,7 +136,7 @@ fn a_server_in_order_passes_every_check() {
     for line in [
         "✓ containers running: all 35",
         "✓ swarm services at their replicas: all 7",
-        "✓ listening ports: all 3",
+        "✓ listening ports: all 5",
         "✓ firewall rules name bridges that exist: all 2",
         "✓ reach: supabase containers reach db",
         "✓ reach: apps can reach supabase pooler",
