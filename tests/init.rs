@@ -1388,7 +1388,8 @@ fn init_with_a_group_asks_only_that_group_and_names_what_is_still_missing() {
     );
     let flat_out = flat(&out);
     let at = flat_out.find("still missing: ").unwrap_or_else(|| panic!("{out}"));
-    let line = &flat_out[at..flat_out[at..].find(": moi init").map_or(flat_out.len(), |end| at + end + 15)];
+    let line =
+        &flat_out[at..flat_out[at..].find(": moi init").map_or(flat_out.len(), |end| at + end + ": moi init".len())];
     assert!(line.ends_with(": moi init"), "{line}");
     for group in ["r2", "monitors"] {
         assert!(line.contains(group), "{line}");
