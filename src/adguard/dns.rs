@@ -128,12 +128,12 @@ fn one(
     read_answer(&message, id)
 }
 
-/// Ask the DNS server at `server:port` for the addresses of `name`, IPv4 and IPv6.
+/// Query the DNS server at `server:port` for the addresses of `name`, IPv4 and IPv6.
 ///
 /// # Errors
 /// The server could not be reached, did not answer in `timeout`, or answered something that is not
 /// DNS. A name it does not know is not an error: that is `NXDOMAIN` in the answer.
-pub fn ask_at(host: &dyn Host, server: &str, port: u16, name: &str, timeout: Duration) -> io::Result<Answer> {
+pub fn query_at(host: &dyn Host, server: &str, port: u16, name: &str, timeout: Duration) -> io::Result<Answer> {
     let (code, mut addresses) = one(host, server, port, name, A, timeout)?;
     if code == 0 {
         addresses.extend(one(host, server, port, name, AAAA, timeout)?.1);

@@ -174,14 +174,17 @@ fn sample_files(host: &dyn Host, archive: &Path) -> Result<(usize, usize), Strin
 
 /// Drill the latest local backup.
 pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db) -> Result<Report, Error> {
-    let local_dir = config
-        .backup
-        .local_dir
-        .as_ref()
-        .filter(|_| config.backup.enabled)
-        .ok_or_else(|| Error::Usage("backups are not configured: there is nothing to drill".to_string()))?;
-    let dir = latest_run(host.as_ref(), local_dir)
-        .ok_or_else(|| Error::Usage(format!("there is no backup in {local_dir} yet: run `moi backup` first")))?;
+    let local_dir = config.backup.local_dir.as_ref().filter(|_| config.backup.enabled).ok_or_else(|| {
+        Error::Usage(
+            "backups are not set up yet, so there is nothing to try a restore from: `moi init backup` sets them up"
+                .to_string(),
+        )
+    })?;
+    let dir = latest_run(host.as_ref(), local_dir).ok_or_else(|| {
+        Error::Usage(format!(
+            "there is no backup in {local_dir} yet, so there is nothing to try a restore from: `moi backup` makes one"
+        ))
+    })?;
     let docker = Docker::new(Arc::clone(host));
     let view = View::new(host.as_ref(), state);
     let (plan, _) = Plan::make(host.as_ref(), config, &docker, &view);

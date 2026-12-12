@@ -1,11 +1,11 @@
 moi ssh up — ssh.example.com (Cloudflare Tunnel, behind Cloudflare Access)
-  ok      token        the API token may do what moi needs in example.com
+  ok      token        the Cloudflare API token may do what moi needs in example.com
   ok      tunnel       moi-myserver (FAKEtunn-moi-0007), this server's own
   ok      connector    moi-tunnel.service runs cloudflared 2026.12.0 on the host, metrics on 127.0.0.1:20241
-  ok      access       Access application "ssh.example.com (moi)": only owner@example.com signs in, by a one-time PIN sent there, for a month; https://ssh.example.com/ opens a terminal in the browser
-  ok      rule         moi-myserver: ssh.example.com → ssh://localhost:22
-  ok      dns          CNAME ssh.example.com → moi-myserver, proxied
-  ok      sshd         public keys only, no root login with a password
-  note    verify       afterwards: the tunnel is asked for https://ssh.example.com/ from outside
+  ok      access       Access application "ssh.example.com (moi)": only owner@example.com passes, with a code Cloudflare e-mails there at each sign-in (once a month); https://ssh.example.com/ opens a terminal in the browser
+  ok      rule         the tunnel's rule ssh.example.com → ssh://localhost:22
+  ok      dns          DNS record ssh.example.com → the tunnel moi-myserver, proxied
+  ok      sshd         keys only: no password logins, no root login with a password
+  note    verify       afterwards: moi connects to https://ssh.example.com/ from outside, as a computer would
   ok      records      [ssh] is in moi.toml, the `ssh` check
-everything already up to date
+everything is already as it should be: nothing to change

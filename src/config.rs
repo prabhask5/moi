@@ -168,7 +168,7 @@ fn read_secrets<'h>(host: &'h dyn Host, path: &Path, errors: &mut Vec<Diagnostic
         && md.mode & 0o077 != 0
     {
         let message = format!(
-            "mode {:04o} lets other users read the secrets: on this server, sudo moi doctor --fix closes it (chmod 600 {})",
+            "mode {:04o} lets other users read the secrets: on this server, moi doctor --fix closes it (chmod 600 {})",
             md.mode,
             path.display()
         );

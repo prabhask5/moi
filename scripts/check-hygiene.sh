@@ -36,7 +36,7 @@ hits=$(echo "$files" | grep '^tests/.*\.rs$' | xargs -r grep -nE '#\[ignore\]' |
 # 6. no scaffolding, no reference material, no build-time planning documents
 grep -rqE 'NotImplemented' src/ && problem "Error::NotImplemented exists — every command must be implemented"
 [[ -d reference ]] && problem "reference/ exists — the check messages live in tests/check-cases and ARCHITECTURE.md § Checks"
-echo "$files" | grep -E '^(docs|\.claude)/' | grep -qvx 'docs/development.md' && problem "docs/ or .claude/ holds more than docs/development.md — README.md is for users; CLAUDE.md, ARCHITECTURE.md and docs/development.md for whoever works on moi; there is no other place"
+echo "$files" | grep -E '^(docs|\.claude)/' | grep -vx -e 'docs/development.md' -e 'docs/cli-text.md' | grep -qvx 'docs/sources.md' && problem "docs/ or .claude/ holds more than docs/development.md, docs/cli-text.md and docs/sources.md — README.md is for users; CLAUDE.md, ARCHITECTURE.md, docs/development.md, docs/cli-text.md (every string moi says) and docs/sources.md (where every fact moi reads comes from) for whoever works on moi; there is no other place"
 for file in src/*.rs src/*/*.rs; do
   # a module that is only its header comment is a stub
   grep -qvE '^[[:space:]]*(//.*)?$' "$file" || problem "empty module: $file"

@@ -131,15 +131,28 @@ pub(crate) fn open_read_only(real: &Path) -> Option<Connection> {
 
 /// Where the Kuma container keeps its database on the host: the source of its `/app/data` mount.
 pub fn locate(host: &dyn Host, docker: &Docker) -> Option<String> {
-    docker
-        .containers_inspect()
-        .ok()?
-        .iter()
-        .filter(|c| c["Config"]["Image"].as_str().is_some_and(|image| image.contains("uptime-kuma")))
-        .flat_map(|c| c["Mounts"].as_array().into_iter().flatten())
-        .filter(|m| m["Destination"] == "/app/data")
-        .filter_map(|m| m["Source"].as_str())
-        .map(|source| format!("{}/kuma.db", source.trim_end_matches('/')))
+    let containers = docker.containers_inspect().ok()?;
+    let mounts = containers.iter().flat_map(|c| {
+        let image = c["Config"]["Image"].as_str().unwrap_or_default();
+        c["Mounts"].as_array().into_iter().flatten().map(move |m| {
+            (image, m["Destination"].as_str().unwrap_or_default(), m["Source"].as_str().unwrap_or_default())
+        })
+    });
+    database_in(host, mounts)
+}
+
+/// Kuma's database among `mounts` (image, destination, source), as Docker's answer or the snapshot's
+/// copy of it gives them: the one rule both [`locate`] and the snapshot follow (docs/sources.md).
+pub fn database_in<'a>(
+    host: &dyn Host,
+    mounts: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+) -> Option<String> {
+    mounts
+        .into_iter()
+        .filter(|(image, destination, source)| {
+            image.contains("uptime-kuma") && *destination == "/app/data" && !source.is_empty()
+        })
+        .map(|(_, _, source)| format!("{}/kuma.db", source.trim_end_matches('/')))
         .find(|db| host.exists(Path::new(db)))
 }
 

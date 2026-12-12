@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use super::packages::{Algo, Aliases, Conffile, Owned, Read, ask, with_sqlite};
+use super::packages::{Algo, Aliases, Conffile, Owned, Read, query, with_sqlite};
 use crate::host::Cmd;
 
 /// Where the database is, newest place first.
@@ -158,7 +158,7 @@ pub(super) fn packages(cx: &Read<'_>) -> Option<Vec<Rpm>> {
         headers(cx, dir, &mut |header| out.push(header.package()))?;
     } else {
         let format = "%{NAME}\\t%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\\n";
-        for line in ask(cx.host, Cmd::new("rpm").args(["-qa", "--qf", format]))?.lines() {
+        for line in query(cx.host, Cmd::new("rpm").args(["-qa", "--qf", format]))?.lines() {
             if let Some((name, version)) = line.split_once('\t') {
                 out.push(Rpm { name: name.to_string(), version: version.to_string() });
             }
@@ -189,7 +189,7 @@ pub(super) fn owned(cx: &Read<'_>, aliases: Aliases, want: &dyn Fn(&str) -> bool
         headers(cx, dir, &mut |header| header.files(&mut see))?;
     } else {
         let format = "[%{FILENAMES}\\t%{FILEFLAGS}\\t%{FILEDIGESTS}\\t%{=FILEDIGESTALGO}\\n]";
-        for line in ask(cx.host, Cmd::new("rpm").args(["-qa", "--qf", format]))?.lines() {
+        for line in query(cx.host, Cmd::new("rpm").args(["-qa", "--qf", format]))?.lines() {
             let cells: Vec<&str> = line.split('\t').collect();
             if let [path, flags, digest, algo] = cells.as_slice() {
                 see(File { path, flags: flags.parse().unwrap_or(0), digest, algo: algo.parse().unwrap_or(1) });

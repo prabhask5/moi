@@ -86,12 +86,34 @@ fn settle(host: &Arc<dyn Host>, docker: &Docker, known: &Known, ask: bool) -> Re
     if let Some(port) = tried.iter().find_map(|port| page(*port).ok()) {
         return Ok(port);
     }
+    let ports: Vec<String> = tried.iter().map(ToString::to_string).collect();
+    let ports = match ports.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => ports.concat(),
+    };
     let mut refused: Option<String> = None;
     for _ in 0..if ask { crate::secret::TRIES } else { 0 } {
-        let said = refused.as_ref().map(|why| format!("That is not it: {why}.\n")).unwrap_or_default();
-        let prompt = format!("{said}On which port is {}'s web page? (Enter to skip): ", app.name);
-        let Some(line) = host.ask(&prompt, Duration::from_secs(300)).ok().flatten().filter(|l| !l.trim().is_empty())
-        else {
+        let now = match &refused {
+            Some(why) => format!("that is not it: {why}."),
+            None => format!(
+                "{} runs in the container {}. Whoever sets it up chooses the port of its page, nothing on this server says which, and it was not on port {ports}.",
+                app.name, known.target
+            ),
+        };
+        let question = crate::talk::Question::text(
+            format!("The port of {}'s web page", app.name),
+            "Port:",
+            format!(
+                "moi does not ask {} whether it is well yet: its line in moi.toml is written as a comment, and the next `moi init` does not ask again",
+                app.name
+            ),
+        )
+        .now(now)
+        .yes(format!(
+            "moi asks {} on that port now; where its page answers there, moi asks it there whether it is well from now on.",
+            app.name
+        ));
+        let Some(line) = crate::talk::ask_line(host.as_ref(), &question).filter(|l| !l.trim().is_empty()) else {
             break;
         };
         match line.trim().parse::<u16>().ok().filter(|port| *port != 0) {
@@ -102,11 +124,6 @@ fn settle(host: &Arc<dyn Host>, docker: &Docker, known: &Known, ask: bool) -> Re
             None => refused = Some(format!("{} is not a port", line.trim())),
         }
     }
-    let ports: Vec<String> = tried.iter().map(ToString::to_string).collect();
-    let ports = match ports.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-        _ => ports.concat(),
-    };
     Err(format!("its page was not found on port {ports}; put its port in"))
 }
 

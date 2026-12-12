@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::packages::{Aliases, Owned, Package, PackageManager, Read, Repositories, answer, ask, with_sqlite};
+use super::packages::{Aliases, Owned, Package, PackageManager, Read, Repositories, answer, query, with_sqlite};
 use super::{Family, rpm};
 use crate::host::{Cmd, Host};
 
@@ -101,7 +101,7 @@ impl PackageManager for Dnf {
             return None;
         }
         let cmd = Cmd::new("dnf").args(["-q", "repoquery", "--qf", "%{name}\\n"]).args(names.iter().cloned());
-        Some(ask(host, cmd)?.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
+        Some(query(host, cmd)?.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
     }
 
     fn owned(&self, cx: &Read<'_>, aliases: Aliases, want: &dyn Fn(&str) -> bool) -> Option<Owned> {

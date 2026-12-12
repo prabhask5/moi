@@ -396,6 +396,16 @@ pub fn tidy(host: &Arc<dyn Host>, engine: &Docker, config: &Config, db: &Db) -> 
             Ok(()) => {
                 tidied.freed += item.bytes();
                 tidied.removed += 1;
+                crate::talk::changed(
+                    host.as_ref(),
+                    crate::talk::Change::new(
+                        crate::talk::Place::Server,
+                        item.what.clone(),
+                        "the weekly cleanup of Docker's leftovers, which you allowed in `moi init` (nothing uses it)",
+                    )
+                    .before(format!("left over, {}", crate::audit::human(item.bytes())))
+                    .undo("none needed: Docker makes it again when a build or a task needs it"),
+                );
             }
             // an untagged image another image is built on: Docker keeps it, and so does moi
             Err(e) if e.is_conflict() => {}

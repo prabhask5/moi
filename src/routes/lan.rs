@@ -15,6 +15,7 @@ use crate::docker::Docker;
 use crate::host::Host;
 use crate::net::Client;
 use crate::proxy::{self, Kind, Owner, To};
+use crate::talk;
 
 /// How long a container must have been seen missing before its name goes.
 pub const GONE: i64 = 600;
@@ -41,9 +42,12 @@ pub struct Seen {
     pub health: Option<&'static str>,
     /// A swarm service's task: its name changes with every update.
     pub task: bool,
+    /// What the owner does first, where only they can make the name work (an app that answers only
+    /// to the names it lists).
+    pub steps: Option<crate::talk::Steps>,
 }
 
-fn name_of(container: &Value) -> String {
+pub(crate) fn name_of(container: &Value) -> String {
     container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
 }
 
@@ -75,7 +79,7 @@ fn publishes_anything(container: &Value) -> bool {
 }
 
 /// The ports a container says it listens on, in order.
-fn exposed(container: &Value) -> Vec<u16> {
+pub(crate) fn exposed(container: &Value) -> Vec<u16> {
     let mut ports: Vec<u16> = [&container["Config"]["ExposedPorts"], &container["NetworkSettings"]["Ports"]]
         .iter()
         .flat_map(|p| p.as_object().into_iter().flatten())
@@ -86,7 +90,7 @@ fn exposed(container: &Value) -> Vec<u16> {
     ports
 }
 
-fn address(container: &Value) -> Option<String> {
+pub(crate) fn address(container: &Value) -> Option<String> {
     if on_host_network(container) {
         return Some("127.0.0.1".to_string());
     }
@@ -96,9 +100,52 @@ fn address(container: &Value) -> Option<String> {
         .find_map(|n| n["IPAddress"].as_str().filter(|ip| !ip.is_empty()).map(str::to_string))
 }
 
+/// Why a name on the LAN does not answer, asked as `moi route test` asks it; `None` when it does.
+fn proven(cx: &Cx<'_>, docker: &Docker, opened: &Opened, entry: &Entry) -> Option<String> {
+    let way = super::test::follow(cx, docker, Ok(opened), entry);
+    let stage = way.stages.into_iter().find(|s| s.ok == Some(false))?;
+    Some(format!("it does not answer ({}: {})", stage.name, stage.said))
+}
+
+/// Where an app on the host's network may have its page, best first, and whether that was read
+/// rather than guessed.
+struct Ports {
+    ports: Vec<u16>,
+    read: bool,
+}
+
+/// The ports of a container on the host's network (ARCHITECTURE.md § Routes, Names on the LAN):
+/// those its own processes listen on (`crate::sockets`), the one the app's settings give first
+/// (AdGuard Home's `http.address`), then the table's where its processes hold it. Where `ss` shows
+/// none of its processes, the settings' port counts as read, and the table's is only a guess, tried
+/// before it is used: on the host's network the table's port is often another program's.
+fn host_ports(host: &dyn Host, sockets: &[crate::sockets::Socket], c: &Value, app: Option<&App>) -> Ports {
+    let held = crate::sockets::of_container(host, sockets, text(c, &["Id"]));
+    let written = app.and_then(|app| app.port_written(host, c));
+    let table = app.map(|app| app.port_in(&c["Config"]["Env"]));
+    if held.is_empty() {
+        let read = written.is_some();
+        let mut ports: Vec<u16> = written.into_iter().chain(table).collect();
+        ports.extend(app.into_iter().flat_map(|app| app.ports.iter().copied()));
+        ports.extend(exposed(c));
+        let mut seen = Vec::new();
+        ports.retain(|p| {
+            !seen.contains(p) && {
+                seen.push(*p);
+                true
+            }
+        });
+        return Ports { ports, read };
+    }
+    let first = [written, table].into_iter().flatten().find(|p| held.contains(p));
+    let mut ports: Vec<u16> = first.into_iter().collect();
+    ports.extend(held.iter().copied().filter(|p| Some(*p) != first));
+    Ports { ports, read: first.is_some() }
+}
+
 /// Whether a port answers a browser under the name it would get: a page, a redirect to one, or a
 /// sign-in prompt.
-fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -> bool {
+pub(crate) fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -> bool {
     let client = Client::new(Arc::clone(host)).with_timeout(ANSWER);
     let Ok(answer) = client.send_as("GET", &format!("http://{address}:{port}/"), Some(name), &[], None) else {
         return false;
@@ -113,6 +160,56 @@ fn page(host: &Arc<dyn Host>, address: &str, port: u16, name: &str) -> bool {
         401 => answer.header("www-authenticate").is_some(),
         _ => false,
     }
+}
+
+/// What the owner does so that an app that answers only to the names it lists answers to `name`:
+/// the line to change in its compose file, and the command that makes the container again. moi never
+/// edits that file itself.
+fn allow_steps(c: &Value, app: &str, key: &str, listed: &[String], name: &str) -> crate::talk::Steps {
+    let labels = &c["Config"]["Labels"];
+    let files = labels["com.docker.compose.project.config_files"].as_str().unwrap_or_default();
+    let file = files.split(',').next().unwrap_or_default().trim().to_string();
+    let service = labels["com.docker.compose.service"].as_str().unwrap_or_default();
+    let value = listed.iter().map(String::as_str).chain([name]).collect::<Vec<_>>().join(",");
+    let steps = crate::talk::Steps::new(
+        format!("Let {app} answer to {name}"),
+        format!(
+            "moi asks {app} under {name} at its next look (within five minutes) and makes the name once it answers"
+        ),
+        format!(
+            "`moi route list` still shows {name} without a name: the container was not made again with the new line"
+        ),
+    )
+    .why(format!("{app} refuses every name that is not in {key} (HTTP 400), and its list does not hold {name}"));
+    if file.is_empty() {
+        steps
+            .at(format!("In the settings {app}'s container is made from, set {key} to:"), format!("{key}={value}"))
+            .step("Make the container again with that setting (docker compose up -d, or the way you made it)")
+    } else {
+        let dir = std::path::Path::new(&file).parent().map(|d| d.display().to_string()).unwrap_or_default();
+        let up = if service.is_empty() {
+            format!("docker compose --project-directory {dir} up -d")
+        } else {
+            format!("docker compose --project-directory {dir} up -d {service}")
+        };
+        steps
+            .at(format!("In {file}, under environment, set {key} to:"), format!("{key}: {value}"))
+            .at("Make the container again with it, on this server:", format!("sudo {up}"))
+    }
+}
+
+/// Why a name of moi's is answered with HTTP 400, where the app behind it keeps a list of the names
+/// it answers to (Homepage's `HOMEPAGE_ALLOWED_HOSTS`) and the name is not on it: for the services
+/// check, which then says so instead of a bare status.
+pub fn refused(db: &crate::state::db::Db, docker: &Docker, site: &str) -> Option<String> {
+    let book = Book::load(db);
+    let entry = book.names.iter().find(|e| e.name.eq_ignore_ascii_case(site))?;
+    let c = docker.container(&entry.container).ok()?;
+    let app = apps::lookup(text(&c, &["Config", "Image"]))?;
+    let key = app.hosts_env?;
+    let listed = app.hosts_listed(&c["Config"]["Env"])?;
+    let on = listed.iter().any(|n| n.split(':').next().unwrap_or_default().eq_ignore_ascii_case(site));
+    (!on).then(|| format!("{} answers only to the names in {key}, and {site} is not among them", app.name))
 }
 
 /// The container whose network one lives in: itself, or the one its `container:<id>` names.
@@ -159,10 +256,27 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         let front = apps::fronted(&image(c), others.iter().map(String::as_str));
         (front, apps::lookup(&image(c)))
     };
+    // an app on the host's network: where its processes listen, and where its own settings say
+    let sockets = if containers.iter().any(|c| running(c) && on_host_network(c)) {
+        crate::sockets::listening(host.as_ref())
+    } else {
+        Vec::new()
+    };
+    let on_host: BTreeMap<String, Ports> = containers
+        .iter()
+        .filter(|c| running(c) && on_host_network(c))
+        .map(|c| {
+            let app = found(c).1;
+            (name_of(c), host_ports(host.as_ref(), &sockets, c, app))
+        })
+        .collect();
     // the ports each container says are its own: by the owner's word, the table, or its image
     let claims = |c: &Value| -> Vec<u16> {
         if let Some(port) = book.ports.get(&name_of(c)) {
             return vec![*port];
+        }
+        if let Some(ports) = on_host.get(&name_of(c)) {
+            return ports.ports.clone();
         }
         match found(c) {
             (Some((_, front)), _) => vec![front.port],
@@ -185,6 +299,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             connect: None,
             health: None,
             task: !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty(),
+            steps: None,
         };
         let no = |mut one: Seen, quiet: bool, why: String| {
             one.quiet = quiet;
@@ -200,6 +315,13 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             continue;
         }
         let (front, app) = found(c);
+        // a store of data (a database, a pooler, a cache) has no page, even where a port of it answers
+        if (front, app) == (None, None)
+            && let Some(store) = apps::store(&image(c), &c["Config"]["Env"])
+        {
+            seen.push(no(one, true, format!("it is {}, {}: it has no web page", store.name, store.what)));
+            continue;
+        }
         one.app = front.map(|(app, _)| app).or(app);
         one.health = front.map(|(_, front)| front.health).or(app.map(|app| app.health));
         // the page of an app with a gateway of its own is reached through the gateway
@@ -217,12 +339,47 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             .get(&container)
             .cloned()
             .or_else(|| one.app.and_then(|app| app.lan).map(str::to_string))
-            .unwrap_or_else(|| label(&container));
+            .unwrap_or_else(|| {
+                // a task's name changes with every update; its service's does not
+                let service = text(c, &["Config", "Labels", "com.docker.swarm.service.name"]);
+                label(if one.task && !service.is_empty() { service } else { &container })
+            });
         if short.is_empty() {
             seen.push(no(one, true, "its name has no letter a host name could hold".to_string()));
             continue;
         }
-        let name = format!("{short}.{ending}");
+        let mut name = format!("{short}.{ending}");
+        // an app that answers only to the names it lists (Homepage) gets one of those, or none: a name
+        // it is not given could only be refused. moi's own Homepage has its list kept by moi
+        let own = container == crate::homepage::first::CONTAINER && crate::homepage::install::installed(host.as_ref());
+        if !own
+            && !book.labels.contains_key(&container)
+            && let Some(app) = one.app
+            && let Some(key) = app.hosts_env
+            && let Some(listed) = app.hosts_listed(&c["Config"]["Env"])
+        {
+            let bare: Vec<String> =
+                listed.iter().map(|n| n.split(':').next().unwrap_or_default().to_lowercase()).collect();
+            let fits = bare
+                .iter()
+                .find(|n| n.ends_with(&format!(".{ending}")))
+                .or_else(|| bare.iter().find(|n| *n == ending))
+                .cloned();
+            match fits {
+                Some(fit) => name = fit,
+                None => {
+                    one.name = Some(name.clone());
+                    one.steps = Some(allow_steps(c, app.name, key, &listed, &name));
+                    let why = format!(
+                        "{} answers only to the names in {key} ({}), and {name} is not among them: moi makes no name it would refuse (`moi route list` shows the line to add)",
+                        app.name,
+                        if listed.is_empty() { "none set".to_string() } else { listed.join(", ") }
+                    );
+                    seen.push(no(one, false, why));
+                    continue;
+                }
+            }
+        }
         one.name = Some(name.clone());
         if book.off.contains(&container) {
             seen.push(no(one, false, format!("switched off (`moi route edit {name} --on`)")));
@@ -255,7 +412,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
                 one,
                 false,
                 format!(
-                    "it shares the network of {} with {other}, and both say port {port} is theirs: if it is its own, on this server: sudo moi route edit {name} --port {port} (else the port its own settings give its page)",
+                    "it shares the network of {} with {other}, and both say port {port} is theirs: if it is its own, on this server: moi route edit {name} --port {port} (else the port its own settings give its page)",
                     name_of(home)
                 ),
             ));
@@ -276,10 +433,16 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             ));
             continue;
         }
-        // the port of its page: said, known, or found by asking
+        // the port of its page: said, known, or found by asking; on the host's network a port that
+        // was neither read from the app's settings nor seen held by its processes is tried first
+        let guessed = !book.ports.contains_key(&container) && on_host.get(&container).is_some_and(|p| !p.read);
         let known = book.ports.contains_key(&container) || one.app.is_some();
-        let port = if known {
+        let port = if known && !guessed {
             free.first().copied()
+        } else if guessed {
+            // asked at the address itself: under the name, the proxy on this server could answer
+            // for it on a port that is another app's
+            free.iter().copied().find(|port| page(host, "127.0.0.1", *port, &format!("127.0.0.1:{port}")))
         } else {
             let key = format!("{}@{}", text(c, &["Id"]), text(c, &["State", "StartedAt"]));
             let found = match book.pages.get(&key) {
@@ -290,7 +453,15 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             found
         };
         let Some(port) = port else {
-            seen.push(no(one, true, "no web page was found on its ports".to_string()));
+            let why = match (guessed, one.app) {
+                (true, Some(app)) => format!(
+                    "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: moi route edit {name} --port <port>",
+                    app.name,
+                    free.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+                ),
+                _ => "no web page was found on its ports".to_string(),
+            };
+            seen.push(no(one, !guessed, why));
             continue;
         };
         // how the proxy reaches it
@@ -318,8 +489,14 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             };
             match published(home, port).or_else(by_service) {
                 Some(port) => one.to = Some(To::Host { port }),
+                // a service keeps its name through every update, and Docker's DNS answers it on each
+                // overlay network the service is on: the proxy that shares one reaches it by that name
+                None if swarm && !service.is_empty() && shared.is_some() && !on_host_network(proxy) => {
+                    one.container = service.to_string();
+                    one.to = Some(To::Container { name: service.to_string(), port });
+                }
                 None if swarm => {
-                    seen.push(no(one, false, "it is a swarm service's container, whose name changes with every update, and its port is not published on the server".to_string()));
+                    seen.push(no(one, false, "it is a swarm service's container, whose name changes with every update, its port is not published on the server, and the proxy shares no network with the service".to_string()));
                     continue;
                 }
                 None => {
@@ -461,7 +638,23 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         for broken in proxy::traefik::broken(host.as_ref(), docker) {
             let file = broken.file.display().to_string();
             match proxy::traefik::repair(host.as_ref(), &broken.file, &keep) {
-                Ok(true) => kept.repaired.push(format!("{file} ({}; as it was: {})", broken.error, keep.display())),
+                Ok(true) => {
+                    crate::talk::changed(
+                        host.as_ref(),
+                        talk::Change::new(
+                            talk::Place::Server,
+                            format!("file {file}"),
+                            format!(
+                                "Traefik stopped reloading on it ({}), and with it every name's route",
+                                broken.error
+                            ),
+                        )
+                        .before("an empty section Traefik refuses")
+                        .after("the same file without it, meaning the same")
+                        .copy(keep.display().to_string()),
+                    );
+                    kept.repaired.push(format!("{file} ({}; as it was: {})", broken.error, keep.display()));
+                }
                 Ok(false) => kept.problems.push(format!(
                     "{file} stops Traefik's reloads ({}) and cannot be put right without changing what it means",
                     broken.error
@@ -469,6 +662,10 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                 Err(e) => kept.problems.push(format!("{file} stops Traefik's reloads ({}): {e}", broken.error)),
             }
         }
+    }
+    // an app that refuses the name it would get waits for the owner's line in its settings
+    for one in looked.seen.iter().filter(|s| s.steps.is_some()) {
+        kept.problems.extend(one.why_not.clone());
     }
     let mut wanted: Vec<String> = Vec::new();
     for one in looked.seen.iter().filter(|s| s.why_not.is_none()) {
@@ -478,6 +675,20 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                 kept.problems.push(format!("{name}: {} cannot be connected to {network}: {e}", one.container));
                 continue;
             }
+            crate::talk::changed(
+                host.as_ref(),
+                talk::Change::new(
+                    talk::Place::Server,
+                    format!("container {}", one.container),
+                    format!("{name} needs the reverse proxy to reach it, on the network they share"),
+                )
+                .before(format!("not on {network}"))
+                .after(format!("on {network}"))
+                .undo(format!(
+                    "`moi route edit {name} --off`, then `docker network disconnect {network} {}`",
+                    one.container
+                )),
+            );
             kept.connected.push((one.container.clone(), network.clone()));
         }
         let entry = Entry {
@@ -498,7 +709,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             home: None,
         };
         wanted.push(name.clone());
-        let new = book.entry(name).is_none();
+        let booked = book.entry(name).cloned();
+        let new = booked.is_none();
         let mut written = false;
         let problem = match opened.proxy.put(&entry.route()) {
             Ok(applied) => {
@@ -507,8 +719,31 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     kept.added.push(name.clone());
                     book.note(now, name, true);
                 }
-                (!applied.in_force)
-                    .then(|| applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into()))
+                if applied.changed {
+                    let mut change = talk::Change::new(
+                        talk::Place::Proxy,
+                        format!("route {name} in {}", opened.found.container),
+                        if new {
+                            format!("{} has a web page, and every app gets a name at home", one.container)
+                        } else {
+                            "it was not as moi wrote it".to_string()
+                        },
+                    )
+                    .after(format!("{name} → {}", to_words(to)))
+                    .undo(format!("`moi route edit {name} --off`"));
+                    if !new {
+                        change = change.before("another version of moi's route");
+                    }
+                    crate::talk::changed(host.as_ref(), change);
+                }
+                if applied.in_force {
+                    // asked the way `moi route test` asks it, once after it is made or changed, and
+                    // again while it did not answer: a name that leads nowhere is a problem, with why
+                    let unproven = booked.as_ref().is_none_or(|b| b.to != entry.to || b.problem.is_some());
+                    unproven.then(|| proven(cx, docker, &opened, &entry)).flatten()
+                } else {
+                    Some(applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into()))
+                }
             }
             Err(e) => Some(e.to_string()),
         };
@@ -557,6 +792,19 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                 book.take(name);
                 book.note(now, name, false);
                 kept.removed.push(name.clone());
+                crate::talk::changed(
+                    host.as_ref(),
+                    talk::Change::new(
+                        talk::Place::Proxy,
+                        format!("route {name} in {}", opened.found.container),
+                        if there.is_some() {
+                            format!("{container} is to have no name at home (switched off, renamed or no page)")
+                        } else {
+                            format!("the container {container} has been gone for ten minutes")
+                        },
+                    )
+                    .before(format!("{name} → {container}")),
+                );
             }
             Err(e) => kept.problems.push(format!("{name}: its route cannot be taken away: {e}")),
         }
@@ -574,7 +822,21 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     }
     // the public names: the route in the proxy only; what is at Cloudflare has its own daily look
     for mut entry in book.names.clone().into_iter().filter(|e| e.public) {
-        entry.problem = match opened.proxy.put(&entry.route()) {
+        let put = opened.proxy.put(&entry.route());
+        if let Ok(applied) = &put
+            && applied.changed
+        {
+            crate::talk::changed(
+                host.as_ref(),
+                talk::Change::new(
+                    talk::Place::Proxy,
+                    format!("route {} in {}", entry.name, opened.found.container),
+                    "the public name's route was gone or not as moi wrote it",
+                )
+                .after(format!("{} → {}, over HTTPS only", entry.name, to_words(&entry.to))),
+            );
+        }
+        entry.problem = match put {
             Ok(applied) if applied.in_force => None,
             Ok(applied) => Some(applied.why_not.unwrap_or_else(|| "the proxy does not answer for it".into())),
             Err(e) => Some(e.to_string()),
@@ -593,6 +855,15 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         Err(why) => kept.problems.push(format!("Homepage: {why}")),
     }
     kept
+}
+
+/// Where a route leads, in words.
+fn to_words(to: &To) -> String {
+    match to {
+        To::Container { name, port } => format!("the container {name}, port {port}"),
+        To::Host { port } => format!("port {port} of this server"),
+        To::Redirect(to) => format!("a redirect to {to}"),
+    }
 }
 
 /// What the owner changes about a name on the LAN.
@@ -618,20 +889,27 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
                 || s.name.as_deref() == Some(name)
                 || s.name.as_deref().and_then(|n| n.split('.').next()) == Some(name)
         })
-        .ok_or_else(|| format!("no container has the name {name} (`moi route list --all` shows every one)"))?;
+        .ok_or_else(|| {
+            format!("no container has the name {name}, and nothing was changed: `moi route list --all` shows every container and its name")
+        })?;
     let container = one.container.clone();
     let mut said = Vec::new();
     if let Some(new) = &change.label {
         let new = new.trim().to_lowercase();
         let new = new.strip_suffix(&format!(".{}", super::ending(&cx.loaded.config))).unwrap_or(&new).to_string();
         if new.is_empty() || label(&new) != new {
-            return Err(format!("`{new}` cannot be the first part of a name: lower case letters, digits and hyphens"));
+            return Err(format!(
+                "`{new}` cannot be the first part of a name, and nothing was changed: use lower-case letters, digits and hyphens"
+            ));
         }
-        said.push(format!("{container} is {new}.{} from now on", super::ending(&cx.loaded.config)));
+        said.push(format!(
+            "{container} is to be {new}.{} at home: its route in the reverse proxy changes now",
+            super::ending(&cx.loaded.config)
+        ));
         book.labels.insert(container.clone(), new);
     }
     if let Some(port) = change.port {
-        said.push(format!("the page of {container} is on port {port}"));
+        said.push(format!("the reverse proxy is to send {container}'s visitors to its port {port}"));
         book.ports.insert(container.clone(), port);
     }
     match change.on {
@@ -640,7 +918,9 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
             if !book.off.contains(&container) {
                 book.off.push(container.clone());
             }
-            said.push(format!("{container} has no name on the LAN any more"));
+            said.push(format!(
+                "{container} is to have no name at home: its route goes from the reverse proxy now (`moi route edit {name} --on` gives it back)"
+            ));
         }
         Some(true) => {
             book.off.retain(|c| *c != container);
@@ -648,7 +928,7 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
             if !book.on.contains(&container) {
                 book.on.push(container.clone());
             }
-            said.push(format!("{container} gets its name on the LAN"));
+            said.push(format!("{container} is to have its name at home again: its route is written now"));
         }
         None => {}
     }
@@ -667,7 +947,11 @@ pub fn card(cx: &Cx<'_>, name: &str, show: bool) -> Result<String, String> {
         Some(entry) => (entry.container.clone(), entry.name.clone()),
         None => match crate::house::kept(cx.db).code.filter(|code| first(code) || name == crate::devbox::APP) {
             Some(code) => (crate::devbox::APP.to_string(), code),
-            None => return Err(format!("no app has the name {name} at home (`moi route list` shows them)")),
+            None => {
+                return Err(format!(
+                    "no app has the name {name} at home, and nothing was changed: `moi route list` shows the names"
+                ));
+            }
         },
     };
     book.no_card.retain(|s| *s != subject);
@@ -677,8 +961,12 @@ pub fn card(cx: &Cx<'_>, name: &str, show: bool) -> Result<String, String> {
     }
     book.save(cx.db);
     Ok(if show {
-        format!("{name} is shown on Homepage: moi keeps a card for it")
+        format!(
+            "{name} is to be shown on Homepage: moi makes its card now and keeps it (`moi route edit {name} --homepage no` takes it away)"
+        )
     } else {
-        format!("{name} is not shown on Homepage: moi keeps no card for it")
+        format!(
+            "{name} is not to be shown on Homepage: moi takes its card away now and makes none again (`moi route edit {name} --homepage yes` brings it back)"
+        )
     })
 }

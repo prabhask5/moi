@@ -111,7 +111,8 @@ fn expectations_are_what_the_snapshot_saw() {
     );
     assert!(expect.services.contains(&("dokploy".to_string(), 1)) && expect.services.len() == 7);
     // ports by protocol and number, never the kernel's ephemeral ones
-    assert_eq!(expect.ports, ["tcp 22", "tcp 80", "udp 53"]);
+    // (AdGuard Home on the host's network listens on 53 and its page on 8085)
+    assert_eq!(expect.ports, ["tcp 22", "tcp 53", "tcp 80", "tcp 8085", "udp 53"]);
     assert!(expect.mounts.contains(&"/mnt/storage".to_string()) && expect.mounts.contains(&"/".to_string()));
     assert!(expect.units.contains(&"docker.service".to_string()));
     assert!(expect.timers.iter().any(|t| t.ends_with(".timer")), "{:?}", expect.timers);
@@ -135,7 +136,7 @@ fn a_server_in_order_passes_every_check() {
     for line in [
         "✓ containers running: all 35",
         "✓ swarm services at their replicas: all 7",
-        "✓ listening ports: all 3",
+        "✓ listening ports: all 5",
         "✓ firewall rules name bridges that exist: all 2",
         "✓ reach: supabase containers reach db",
         "✓ reach: apps can reach supabase pooler",
@@ -459,4 +460,24 @@ fn moi_s_own_pieces_are_held_to_what_the_daemon_saw_since_this_boot() {
     assert!(!out.contains("dns: AdGuard Home answers"), "a piece that works is counted, not listed: {out}");
     assert!(out.contains("✗ Cloudflare: record CNAME notes.example.com: gone\n"), "{out}");
     assert!(!out.contains("services: notes (exited)"), "a check's problem is its own line: {out}");
+}
+
+#[test]
+fn ubuntus_login_news_failing_is_named_as_harmless() {
+    let s = Server::healthy("verify-motd-news");
+    let failed = "systemctl list-units --failed --no-legend --no-pager --plain";
+    s.fixture.add_command(failed, 0, "motd-news.service loaded failed failed Message of the Day\n");
+    let (_, out) = s.moi(&["verify"]);
+    assert!(
+        out.contains("✓ no failed units (motd-news.service failed: Ubuntu's news for the login message, which moi's screen at login replaces; harmless)\n"),
+        "{out}"
+    );
+    // with a unit that matters, only that one is the failure
+    s.fixture.add_command(
+        failed,
+        0,
+        "certbot.service loaded failed failed Certbot\nmotd-news.service loaded failed failed Message of the Day\n",
+    );
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("✗ failed units: certbot.service (motd-news.service failed:"), "{out}");
 }

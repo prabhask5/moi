@@ -330,7 +330,7 @@ impl Context<'_> {
 
     /// The whole description of a monitor that is about to be deleted, and a summary of its
     /// heartbeats, into `archive/kuma/`. Without the copy nothing is deleted.
-    fn archive(&mut self, kuma: &mut Kuma, step: &Step, id: i64, now: i64) -> Result<(), String> {
+    fn archive(&mut self, kuma: &mut Kuma, step: &Step, id: i64, now: i64) -> Result<std::path::PathBuf, String> {
         let host = self.host.as_ref();
         let copy = json!({
             "monitor": kuma.monitor(id)?,
@@ -342,7 +342,8 @@ impl Context<'_> {
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
         host.create_dir_all(&dir, 0o700)
             .and_then(|()| host.write(&path, serde_json::to_string_pretty(&copy).unwrap_or_default().as_bytes(), 0o600))
-            .map_err(|e| format!("not deleted: its copy {} cannot be written: {e}", path.display()))
+            .map_err(|e| format!("not deleted: its copy {} cannot be written: {e}", path.display()))?;
+        Ok(path)
     }
 }
 
@@ -390,6 +391,18 @@ pub fn export_once(host: &dyn Host, state: &StateDir, db: &Db, kuma: &mut Kuma) 
     let text = serde_json::to_string_pretty(&list).unwrap_or_default();
     host.write(&path, text.as_bytes(), 0o600).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     db.set_setting(EXPORTED, &path.display().to_string());
+    crate::talk::changed(
+        host,
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("the copy {}", path.display()),
+            "before moi's first change to Uptime Kuma on this server, every monitor there is copied as it is",
+        )
+        .after(format!(
+            "{} monitors, as Uptime Kuma describes them",
+            list.as_array().map(Vec::len).or_else(|| list.as_object().map(serde_json::Map::len)).unwrap_or(0)
+        )),
+    );
     Ok(())
 }
 
@@ -451,6 +464,7 @@ pub fn apply(
     let mut report = Report::default();
     for step in &plan.steps {
         let owner = step.owner.as_str();
+        let mut copy: Option<String> = None;
         let outcome: Result<(), String> = (|| {
             match (step.action, step.kuma_id, &step.desired) {
                 // made before, never tagged: the tag and the binding are what is missing
@@ -486,7 +500,7 @@ pub fn apply(
                     report.deleted += 1;
                 }
                 (Action::Replace, Some(id), want) => {
-                    cx.archive(kuma, step, id, now)?;
+                    copy = Some(cx.archive(kuma, step, id, now)?.display().to_string());
                     if let Some(want) = want {
                         cx.create(kuma, want, now)?;
                     }
@@ -498,8 +512,14 @@ pub fn apply(
                     kuma.tag_monitor(tag, id)?;
                     report.manual += 1;
                 }
-                _ => {}
+                _ => return Ok(()),
             }
+            // shown as it happens, at the end of the run and in `moi log`, also when the daemon did it
+            let mut change = step.change();
+            if let Some(copy) = &copy {
+                change = change.copy(copy.clone());
+            }
+            crate::talk::changed(host.as_ref(), change);
             Ok(())
         })();
         if let Err(error) = outcome {

@@ -8,6 +8,7 @@ use super::Run;
 use crate::host::Cmd;
 use crate::system::names::{self, Tool};
 use crate::system::packages::PackageManager;
+use crate::talk::Question;
 use std::sync::Arc;
 
 use crate::system::{Family, Service, parts};
@@ -104,10 +105,15 @@ fn from_the_list(run: &mut Run<'_>, manager: &dyn PackageManager) {
     let old = release(&run.snapshot_file("meta/os-release"));
     let new = release(&run.host.read_to_string(Path::new("/etc/os-release")).unwrap_or_default());
     let same = old == new;
-    if same
-        || run
-            .ask(&format!("The old release '{old}' is not this one ('{new}'). Copy the {name} sources anyway?"), false)
-    {
+    let question = Question::yes_no(
+        format!("The old server's {name} sources (where packages come from)"),
+        "Copy them anyway?",
+        format!("this machine keeps its own {name} sources; the old ones stay in the bundle."),
+    )
+    .now(format!("the old server ran release {old}, this machine runs {new}: sources written for {old} may not fit {new}."))
+    .yes(format!("moi copies the old {name} sources and third-party repositories here: packages may then come from the wrong release."))
+    .undo("each file it replaced is next to it as <file>.pre-moi: move that back over it.");
+    if same || run.confirm(&question, false) {
         for path in repositories.replace {
             run.restore_path(path, false);
         }
@@ -422,10 +428,15 @@ pub(super) fn dirs(run: &mut Run<'_>) {
             run.ok(&format!("{root}: structure already complete"));
             continue;
         }
-        if !run.ask(
-            &format!("Recreate {} missing directories under {root} (with their owners and modes)?", missing.len()),
-            true,
-        ) {
+        let question = Question::yes_no(
+            format!("{} directories of the old server's under {root}", missing.len()),
+            "Make them?",
+            "they are not made; the data phase makes what it puts back, with other owners where users differ.".to_string(),
+        )
+        .now(format!("the old server had them, with their owners and modes; they are not under {root} here."))
+        .yes("moi makes them, empty, with the old owners and modes, so that the data and the apps find them as they were.")
+        .undo("they are empty until the data phase: `rmdir` takes one away.".to_string());
+        if !run.confirm(&question, true) {
             continue;
         }
         if run.dry() {
@@ -589,8 +600,16 @@ pub(super) fn config(run: &mut Run<'_>) {
     let old_host = run.snapshot_file("meta/hostname").trim().split('.').next().unwrap_or_default().to_string();
     if !old_host.is_empty()
         && old_host != crate::host::short_hostname(run.host.as_ref())
-        && run.ask(
-            &format!("Set the hostname to '{old_host}' (recommended: names in configs and monitors keep matching)?"),
+        && run.confirm(
+            &Question::yes_no(
+                format!("This machine's name: {old_host}, as the old server's"),
+                "Give it the old server's name?",
+                format!("it keeps the name {}; configuration files and monitors that name {old_host} no longer match it.", crate::host::short_hostname(run.host.as_ref())),
+            )
+            .now(format!("this machine is called {}.", crate::host::short_hostname(run.host.as_ref())))
+            .yes(format!("moi runs `hostnamectl set-hostname {old_host}`: names in configuration files, monitors and backups keep matching."))
+            .undo(format!("`hostnamectl set-hostname {}` gives it its name back.", crate::host::short_hostname(run.host.as_ref())))
+            ,
             true,
         )
     {
@@ -609,7 +628,15 @@ pub(super) fn config(run: &mut Run<'_>) {
         if run.look(&["sshd", "-t"]).is_some_and(|o| o.status == 0) {
             // the unit is `ssh` on Debian and Ubuntu and `sshd` everywhere else
             let unit = run.system.unit_or_usual(run.host.as_ref(), Service::Ssh);
-            if run.ask("Reload sshd with the restored configuration? (your key must be in ~/.ssh/authorized_keys — the home phase put it back)", true) {
+            let question = Question::yes_no(
+                "SSH with the old server's settings",
+                "Reload SSH with them now?",
+                "SSH keeps its settings until the next reboot, and then takes the old server's.",
+            )
+            .now("the old server's SSH settings are back in /etc/ssh, and they check out (`sshd -t`); SSH still runs with this machine's.")
+            .yes(format!("moi reloads {unit}: new SSH logins take the old server's settings. If they allow keys only, your key must be in ~/.ssh/authorized_keys (the home phase put it back); this session stays open."))
+            .undo("the files they replaced are next to them as <file>.pre-moi: move those back and `systemctl reload` SSH.");
+            if run.confirm(&question, true) {
                 run.act(&["systemctl", "reload", unit]);
             }
         } else {
@@ -734,10 +761,24 @@ pub(super) fn systemd(run: &mut Run<'_>) {
             run.warn(&format!("could not enable {unit}"));
         }
     }
-    let start: Vec<&String> = custom.iter().filter(|u| enabled.contains(u)).collect();
+    // Beszel's agent is started by the metrics phase, once its token for the hub is back: it is never
+    // in a snapshot, and without it the unit cannot start
+    let start: Vec<&String> =
+        custom.iter().filter(|u| enabled.contains(u) && u.as_str() != crate::beszel::agent::SERVICE).collect();
     if !start.is_empty() {
         run.say(&format!("  custom units: {}", custom.join(" ")));
-        if run.ask("Start the enabled custom services and timers now?", true) {
+        let question = Question::yes_no(
+            "The old server's own services and timers",
+            "Start them now?",
+            "they start at the next boot.",
+        )
+        .now(format!(
+            "{} are back and enabled, and not running yet.",
+            start.iter().map(|u| u.as_str()).collect::<Vec<_>>().join(", ")
+        ))
+        .yes("moi starts them now, as they ran on the old server.")
+        .undo("`systemctl disable --now <unit>` stops one and keeps it from starting at boot.");
+        if run.confirm(&question, true) {
             for unit in start {
                 if !run.act(&["systemctl", "restart", unit]) {
                     run.warn(&format!("{unit} failed to start"));
@@ -774,7 +815,15 @@ pub(super) fn cron(run: &mut Run<'_>) {
             run.say(&format!("      {job}"));
         }
         run.info("if the OLD server still runs its backup into the same repository, switch one of them off first");
-        if !run.ask("Go on restoring cron?", true) {
+        let question = Question::yes_no(
+            "The old server's scheduled jobs (cron), with backup jobs among them",
+            "Put them back?",
+            "no scheduled job comes back now; `moi restore --only cron` asks again.",
+        )
+        .now("the jobs above back up somewhere: if the old server still runs, both machines would write into the same backups, which damages them.")
+        .yes("moi puts every crontab and /etc/cron.* back: the jobs above run on this machine from now on. Switch off the old server's first.")
+        .undo("`crontab -e -u <user>` edits a user's jobs; each file in /etc/cron.* that was replaced is next to it as <file>.pre-moi.");
+        if !run.confirm(&question, true) {
             return;
         }
     }

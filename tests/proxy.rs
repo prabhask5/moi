@@ -236,7 +236,12 @@ fn a_moi_yml_without_the_mark_is_somebody_else_s() {
     let theirs = "http:\n  routers:\n    mine:\n      rule: Host(`mine.home`)\n      service: mine\n";
     s.write(&format!("{DYNAMIC}/{FILE}"), theirs);
     let found = proxy::find(&s.host, &s.docker);
-    assert_eq!(found[0].write, Write::No(format!("{DYNAMIC}/{FILE} is there and is not moi's")));
+    assert_eq!(
+        found[0].write,
+        Write::No(format!(
+            "{DYNAMIC}/{FILE} is there and moi did not write it, so moi leaves it as it is and writes no routes: move it away if nothing uses it"
+        ))
+    );
     let traefik = s.traefik();
     let refused = traefik.put(&route("wiki.home", container("outline", 3000))).unwrap_err();
     assert!(matches!(&refused, Error::NotOurs(file) if file == &format!("{DYNAMIC}/{FILE}")), "{refused:?}");
@@ -369,7 +374,7 @@ fn a_traefik_moi_cannot_write_to_says_what_is_missing() {
     assert_eq!(
         missing("proxy-not-mounted", &|t| t
             .replace("directory: /etc/dokploy/traefik/dynamic", "directory: /config/dynamic")),
-        "/config/dynamic, which dokploy-traefik's file provider watches, is not mounted from this machine"
+        "/config/dynamic, the directory dokploy-traefik reads routes from (its file provider), is not mounted from this server, so moi has nowhere to write its routes: mount it from a directory of this server in dokploy-traefik's compose file"
     );
     assert_eq!(
         missing("proxy-no-watch", &|t| t.replace("    watch: true\nentryPoints", "    watch: false\nentryPoints")),

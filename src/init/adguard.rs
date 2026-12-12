@@ -16,6 +16,7 @@ use crate::host::Cmd;
 use crate::house::{self, DIR, SECRET};
 use crate::lan::Lan;
 use crate::routes::Cx;
+use crate::talk::{Change, Place, Question, Steps};
 
 /// The answers of this group, as flags.
 #[derive(Debug, Clone, Default, clap::Args)]
@@ -58,11 +59,30 @@ fn typing(s: &Session<'_>) -> bool {
     !s.flags.yes && !s.flags.json && s.host.at_terminal()
 }
 
+/// Why something was done, for the record of the change: the flag, `--yes`, or the answer.
+fn because(s: &Session<'_>, flag: Option<&str>) -> String {
+    match flag {
+        Some(flag) => format!("you said so on the command line ({flag})"),
+        None if s.flags.yes => "`--yes` takes what moi proposes".to_string(),
+        None => "you said so in `moi init`".to_string(),
+    }
+}
+
+/// The ending of names at home, as the configuration has it now.
+fn ending(s: &Session<'_>) -> String {
+    s.loaded().map(|loaded| crate::routes::ending(&loaded.config).to_string()).unwrap_or_else(|_| "home".to_string())
+}
+
+/// The options of how the devices come to use AdGuard Home, in the order of `--adguard-devices`.
+const HOW: [&str; 3] = ["router", "dhcp", "none"];
+
 fn devices_words(how: &str, address: &str) -> String {
     match how {
-        "router" => format!("the router hands out {address} as the DNS server"),
-        "dhcp" => "AdGuard Home hands out the addresses, and itself as the DNS server".to_string(),
-        _ => "only devices set by hand use it, as you chose".to_string(),
+        "router" => {
+            format!("your router hands out {address} as the DNS server, so every device at home uses AdGuard Home")
+        }
+        "dhcp" => format!("AdGuard Home hands out the addresses at home, and itself ({address}) as the DNS server"),
+        _ => format!("only devices whose DNS server you set to {address} by hand use AdGuard Home, as you chose"),
     }
 }
 
@@ -79,37 +99,50 @@ pub fn look(s: &Session<'_>) -> Standing {
     if !record.in_use {
         match (&found, record.declined) {
             (Some(found), _) => standing.missing.push(format!(
-                "AdGuard Home runs here (the container {}) and moi does not use it yet",
+                "AdGuard Home runs here (the container {}), and moi has not put your apps' names into it yet",
                 found.container
             )),
             (None, true) => standing.set.push("no AdGuard Home, as you chose".to_string()),
             (None, false) => {
                 standing
                     .missing
-                    .push(format!("no AdGuard Home: names like jellyfin.{ending} lead nowhere in the house"));
+                    .push(format!("no AdGuard Home: names like jellyfin.{ending} lead nowhere on the devices at home"));
             }
         }
         return standing;
     }
     let Some(found) = found else {
-        standing.missing.push("AdGuard Home does not run: the house has no DNS server".to_string());
+        standing.missing.push(format!(
+            "AdGuard Home does not run: devices at home that use it get no names, not even jellyfin.{ending}"
+        ));
         return standing;
     };
     standing.set.push(format!("AdGuard Home in the container {}", found.container));
     let no_login = found.state == State::NeedsLogin && house::login(s.host.as_ref(), &loaded).is_none();
     if no_login || record.login_refused {
-        standing.missing.push("no login for AdGuard Home that works: moi cannot keep its names there".to_string());
+        standing
+            .missing
+            .push("no login to AdGuard Home that works: moi cannot keep your apps' names in it".to_string());
     }
     let has = |name: &str| record.rewrites.iter().any(|(n, _)| n == name) || record.theirs.iter().any(|n| n == name);
-    if has(&format!("*.{ending}")) && has(ending) {
-        standing.set.push(format!("names that end in .{ending} lead to this server"));
+    // the record is the daemon's last look: an old one says how old it is
+    let now = crate::routes::unix(s.host.as_ref());
+    let age = if record.synced > 0 && now - record.synced > 900 {
+        format!(" (as moi saw it {} ago)", crate::screen::draw::uptime(u64::try_from(now - record.synced).unwrap_or(0)))
     } else {
-        standing.missing.push(format!("AdGuard Home does not send names that end in .{ending} to this server"));
+        String::new()
+    };
+    if has(&format!("*.{ending}")) && has(ending) {
+        standing.set.push(format!("names that end in .{ending} lead to this server{age}"));
+    } else {
+        standing.missing.push(format!(
+            "AdGuard Home does not send names that end in .{ending} to this server (its DNS rewrites){age}"
+        ));
     }
     let address = crate::lan::look(s.host.as_ref()).map(|lan| lan.address.to_string()).unwrap_or_default();
     match &record.devices {
         Some(how) => standing.set.push(devices_words(how, &address)),
-        None => standing.missing.push("how the devices in the house come to use AdGuard Home".to_string()),
+        None => standing.missing.push("how the devices at home come to use AdGuard Home".to_string()),
     }
     standing
 }
@@ -123,12 +156,12 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
         return Ok(());
     }
     let Some(lan) = crate::lan::look(s.host.as_ref()) else {
-        s.leave_open("AdGuard Home: this server's address on the home network could not be read (`ip route` shows no default route)");
+        s.leave_open("AdGuard Home: moi could not read this server's address on the home network (`ip route` shows no default route, the way out to the router): `moi init adguard` once the network is up");
         return Ok(());
     };
     let Some(mut client) = place(s, &docker, &lan)? else { return Ok(()) };
     // one session for everything: AdGuard Home is sent the login once
-    rewrites(s, &docker, &client)?;
+    rewrites(s, &docker, &client, &lan)?;
     devices(s, &mut client, &lan)
 }
 
@@ -136,18 +169,31 @@ pub fn ask(s: &mut Session<'_>) -> Result<(), Error> {
 fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Client>, Error> {
     let (_, _, db) = s.state()?;
     let mut record = house::kept(&db);
+    let ending = ending(s);
+    let address = lan.address;
     if let Some(found) = house::adguard(s.host, docker).filter(|f| f.state != State::NotSetUp || !f.mine) {
         if !record.in_use {
-            let question = format!(
-                "AdGuard Home runs here (the container {}). May moi put the names of this server into it (two rewrites, so that names ending in .{} lead here)? Nothing else of it is changed.",
-                found.container,
-                crate::routes::ending(&s.loaded()?.config)
-            );
-            match s.yes_no(&question, true) {
+            let question = Question::yes_no(
+                format!("AdGuard Home in the container {}", found.container),
+                "Use it?",
+                format!("moi leaves it exactly as it is, and names like jellyfin.{ending} lead nowhere on the devices at home. `moi init adguard` asks again."),
+            )
+            .now(format!(
+                "AdGuard Home runs here, in the container {}. It has none of moi's DNS rewrites: a device that asks it for jellyfin.{ending} gets no answer.",
+                found.container
+            ))
+            .yes(format!(
+                "moi signs in to it (asking for its login if it has one) and adds two DNS rewrites, which you see in its page under Filters → DNS rewrites: *.{ending} and {ending} answer with {address}, this server, where your proxy sends each name to its app. Its block lists, its settings and the rewrites that are there stay as they are."
+            ))
+            .undo("`moi uninstall` asks whether the rewrites go; or delete them in AdGuard Home's page, Filters → DNS rewrites.");
+            match s.confirm(&question, true) {
                 Some(true) => {}
                 Some(false) => return Ok(None),
                 None => {
-                    s.leave_open("AdGuard Home runs here and moi does not use it yet: `moi init` at a terminal asks");
+                    s.leave_open(format!(
+                        "AdGuard Home runs here (the container {}) and moi has not put your apps' names into it: `moi init adguard` at a terminal asks",
+                        found.container
+                    ));
                     return Ok(None);
                 }
             }
@@ -156,22 +202,33 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
         }
         return sign_in(s, &found);
     }
-    let nothing = "no AdGuard Home: names in the house lead nowhere";
+    let nothing = format!("no AdGuard Home: names like jellyfin.{ending} lead nowhere on the devices at home");
     if s.flags.adguard.no_adguard || (record.declined && !s.change) {
         record.declined = true;
         house::keep(&db, &record);
         if s.flags.adguard.no_adguard {
-            s.leave_open(format!("{nothing}: `moi init` installs it"));
+            s.leave_open(format!("{nothing}: `moi init adguard` installs it"));
         }
         return Ok(None);
     }
-    let question = format!(
-        "No AdGuard Home runs here. It is the DNS server for your house: it gives every app its name (like jellyfin.{}) and keeps advertising and trackers out.\nInstall it ({}:{}, in {DIR})?",
-        crate::routes::ending(&s.loaded()?.config),
+    let question = Question::yes_no(
+        "AdGuard Home, the DNS server for your home",
+        "Install it?",
+        format!("nothing is installed. Names like jellyfin.{ending} work only on a device where you add them by hand. `moi init adguard` asks again."),
+    )
+    .now(format!(
+        "no AdGuard Home runs on this server. Devices at home ask your router (or your internet provider) for names, and none of them knows jellyfin.{ending}."
+    ))
+    .yes(format!(
+        "moi installs AdGuard Home {} ({}) as a Docker Compose project in {DIR}, makes its first user with a password moi makes, and has it answer DNS on {address}, port 53, with its page at http://{address}:{}. It gives each of your apps its name at home and blocks ads and trackers (the AdGuard DNS filter). Your devices do not use it yet: moi asks next how they come to.",
+        adguard::VERSION,
         adguard::IMAGE,
-        adguard::VERSION
-    );
-    match s.yes_no(&question, true) {
+        adguard::WEB_PORT
+    ))
+    .undo(format!(
+        "`moi uninstall` asks whether it goes, with its data; or `docker compose --project-directory {DIR} down`, then delete {DIR}."
+    ));
+    match s.confirm(&question, true) {
         Some(true) => {}
         Some(false) => {
             record.declined = true;
@@ -179,7 +236,7 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
             return Ok(None);
         }
         None => {
-            s.leave_open(format!("{nothing}: `moi init` at a terminal installs it"));
+            s.leave_open(format!("{nothing}: `moi init adguard` at a terminal installs it"));
             return Ok(None);
         }
     }
@@ -192,27 +249,45 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
     let found = match started {
         Ok(found) => found,
         Err(why) => {
-            s.say(&why);
+            s.tell(&why);
             s.leave_open(format!("{nothing}: {why}"));
             return Ok(None);
         }
     };
+    s.changed(
+        Change::new(Place::Server, format!("AdGuard Home in {DIR}"), because(s, None))
+            .after(format!(
+                "the container {} runs {}:{}, from {DIR}/compose.yaml; its data is in {DIR}/conf and {DIR}/work",
+                found.container,
+                adguard::IMAGE,
+                adguard::VERSION
+            ))
+            .undo(format!(
+                "`moi uninstall` asks whether it goes; or `docker compose --project-directory {DIR} down`, then delete {DIR}"
+            )),
+    );
     let user = match &s.flags.adguard.adguard_user {
         Some(user) => user.clone(),
-        None => match s
-            .ask("AdGuard Home is new and needs its first user. moi makes the password. The user's name [admin]: ")
-        {
-            Reply::Said(answer) if !answer.is_empty() => answer,
-            Reply::Said(_) | Reply::Default => "admin".to_string(),
-            Reply::Nobody => {
-                s.leave_open("AdGuard Home has no user yet: `moi init` at a terminal makes one");
-                return Ok(None);
+        None => {
+            let question = Question::text("The first user of the new AdGuard Home", "User name [admin]:", "the user is admin")
+                .now("AdGuard Home is new and has no user yet: until it has one, anybody at home who opens its page could set it up.")
+                .yes(format!(
+                    "the name you sign in to its page with, at http://{address}:{}. moi makes the password and shows it once, after this.",
+                    adguard::WEB_PORT
+                ));
+            match s.answer(&question) {
+                Reply::Said(answer) if !answer.is_empty() => answer,
+                Reply::Said(_) | Reply::Default => "admin".to_string(),
+                Reply::Nobody => {
+                    s.leave_open("AdGuard Home is installed and has no user yet, so anybody at home who opens its page could set it up: `moi init adguard` at a terminal makes one (or `--adguard-user`)");
+                    return Ok(None);
+                }
             }
-        },
+        }
     };
     let password = crate::monitors::alerts::password(s.host.as_ref()).map_err(Error::Usage)?;
     let login = Login { username: user.clone(), password: password.clone() };
-    let setup = Setup { login: login.clone(), dns_address: IpAddr::V4(lan.address) };
+    let setup = Setup { login: login.clone(), dns_address: IpAddr::V4(address) };
     let client = match adguard::setup(s.host, &found, &setup) {
         Ok(client) => client,
         Err(adguard::Error::PortTaken { port: 53, said, holders }) => {
@@ -221,41 +296,69 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
                 holders.iter().any(|h| h.process.as_deref().is_some_and(|p| p.starts_with("systemd-resolve")));
             if !resolved {
                 let why = format!(
-                    "port 53 on {} is taken{}: AdGuard Home said \"{said}\". Free it, then `moi init` goes on from here",
-                    lan.address,
+                    "port 53 on {address} is taken{}, and AdGuard Home answers DNS only on port 53 (it said \"{said}\"). Stop what holds it, then `moi init adguard` goes on from here",
                     if by.is_empty() { String::new() } else { format!(" by {}", by.join(", ")) }
                 );
-                s.say(&why);
-                s.leave_open(format!("AdGuard Home is installed and not set up: {why}"));
+                s.tell(&why);
+                s.leave_open(format!("AdGuard Home is installed and answers no DNS yet: {why}"));
                 return Ok(None);
             }
-            let question = format!(
-                "systemd-resolved holds port 53 ({}), which AdGuard Home needs. Shall moi switch its listener off? The server then asks {} itself; `moi uninstall` puts it back.",
-                by.join(", "),
-                house::OWN_DNS.join(" and ")
-            );
-            let agreed = if s.flags.adguard.free_port_53 { Some(true) } else { s.removal(&question, true) };
+            let own = house::OWN_DNS.join(" and ");
+            let question = Question::yes_no(
+                "Port 53 on this server, which AdGuard Home needs",
+                "Switch systemd-resolved's listener off?",
+                "AdGuard Home stays installed and answers no DNS. `moi init adguard --free-port-53` switches the listener off later.",
+            )
+            .now(format!(
+                "systemd-resolved, this system's own service for names, listens on port 53 ({}). Programs on this server ask it for names, through /etc/resolv.conf. AdGuard Home is installed and cannot answer DNS while the port is taken.",
+                by.join(", ")
+            ))
+            .yes(format!(
+                "moi writes {} (DNSStubListener=no, DNS={}) and restarts systemd-resolved: its listener on port 53 goes, and /etc/resolv.conf leads to the servers it asks ({own}), so this server asks {own} itself, also while AdGuard Home is down. Then AdGuard Home takes port 53.",
+                house::RESOLVED_FILE,
+                house::OWN_DNS.join(" ")
+            ))
+            .undo(format!(
+                "`moi uninstall` puts it back; by hand: delete {}, point /etc/resolv.conf at /run/systemd/resolve/stub-resolv.conf again and `sudo systemctl restart systemd-resolved`.",
+                house::RESOLVED_FILE
+            ));
+            let agreed = if s.flags.adguard.free_port_53 { Some(true) } else { s.remove(&question, true) };
             if agreed != Some(true) {
-                s.leave_open("AdGuard Home is installed and not set up: systemd-resolved holds port 53 (`moi init --free-port-53`, or `moi init` at a terminal, switches its listener off)");
+                s.leave_open("AdGuard Home is installed and answers no DNS: systemd-resolved holds port 53. `moi init adguard --free-port-53` (or `moi init adguard` at a terminal) switches its listener off");
                 return Ok(None);
             }
             for line in house::own_dns(s.host.as_ref(), &db, true).map_err(Error::Usage)? {
-                s.say(&line);
+                s.tell(&line);
             }
             adguard::setup(s.host, &found, &setup).map_err(|e| Error::Usage(e.to_string()))?
         }
         Err(e) => {
             let why = e.to_string();
-            s.say(&why);
-            s.leave_open(format!("AdGuard Home is installed and not set up: {why}"));
+            s.tell(&why);
+            s.leave_open(format!(
+                "AdGuard Home is installed and not set up yet ({why}): `moi init adguard` goes on from here"
+            ));
             return Ok(None);
         }
     };
-    keep_login(s, &login)?;
-    s.say(&format!(
-        "installed AdGuard Home {} in {DIR}; its page is http://{}:{}\nIts user is {user}. Its password, shown this once (it is kept in {} as {SECRET}):\n  {password}",
-        adguard::VERSION,
-        lan.address,
+    s.changed(
+        Change::new(Place::AdGuard, "AdGuard Home's first-time setup", "moi installed it just now")
+            .before("its first-time setup page, open to anybody at home")
+            .after(format!(
+                "the user {user}; DNS answered on {address}, port 53; its page on port {}",
+                adguard::WEB_PORT
+            ))
+            .undo(format!("its user and ports are in {DIR}/conf/AdGuardHome.yaml")),
+    );
+    s.changed(
+        Change::new(Place::AdGuard, "AdGuard Home's settings", "moi installed it just now, and these are what moi sets in a new one")
+            .before("AdGuard Home's own defaults")
+            .after("it asks Quad9 (over HTTPS) and 1.1.1.1 for names, checks DNSSEC, blocks with the AdGuard DNS filter, updated every day, keeps statistics for a day and the query log for 90 days")
+            .undo("change any of it in its page: Settings → DNS settings, Filters → DNS blocklists, Settings → General settings"),
+    );
+    keep_login(s, &login, "moi made this user when it set AdGuard Home up")?;
+    s.tell(&format!(
+        "AdGuard Home's page is http://{address}:{}. Sign in as {user} with this password, shown this once (moi keeps it in {} as {SECRET}):\n  {password}",
         adguard::WEB_PORT,
         s.paths.secrets.display()
     ));
@@ -281,7 +384,7 @@ fn start(s: &Session<'_>, docker: &Docker) -> Result<Found, String> {
     };
     if theirs {
         return Err(format!(
-            "{DIR} is there and holds something moi did not write: moi installs nothing over it. Start the AdGuard Home that belongs to it, or move the directory away, and run `moi init` again"
+            "{DIR} is there and holds files moi did not write, so moi installs nothing over them. Start the AdGuard Home they belong to, or move the directory away; then `moi init adguard`"
         ));
     }
     host.create_dir_all(dir, 0o755).map_err(|e| format!("cannot create {DIR}: {e}"))?;
@@ -299,7 +402,7 @@ fn start(s: &Session<'_>, docker: &Docker) -> Result<Found, String> {
         .timeout(UP_TIMEOUT);
     let out = host.run(&up).map_err(|e| format!("cannot run docker compose: {e}"))?;
     if out.status != 0 {
-        return Err(format!("docker compose up in {DIR} failed: {}", out.stderr_str().trim()));
+        return Err(format!("`docker compose up` in {DIR} failed: {}", out.stderr_str().trim()));
     }
     let began = host.monotonic();
     let mut last = "its container is not there yet".to_string();
@@ -313,30 +416,49 @@ fn start(s: &Session<'_>, docker: &Docker) -> Result<Found, String> {
         }
         host.sleep(Duration::from_secs(2));
     }
-    Err(format!("AdGuard Home was started and does not answer yet ({last}): `moi init` goes on from here once it does"))
+    Err(format!(
+        "AdGuard Home was started and does not answer yet ({last}): `moi init adguard` goes on from here once it does"
+    ))
 }
 
-/// The username in `moi.toml`, the password among the secrets.
-fn keep_login(s: &mut Session<'_>, login: &Login) -> Result<(), Error> {
+/// The username in `moi.toml`, the password among the secrets; recorded, because `why`.
+fn keep_login(s: &mut Session<'_>, login: &Login, why: &str) -> Result<(), Error> {
     let name = crate::secret::name_for(s.host.as_ref(), s.paths, "adguard.password", SECRET);
     crate::secret::set(s.host.as_ref(), s.paths, &name, &login.password)?;
     s.set("adguard", "username", &quoted(&login.username))?;
-    s.set("adguard", "password", &quoted(&format!("secret:{name}")))
+    s.set("adguard", "password", &quoted(&format!("secret:{name}")))?;
+    s.changed(
+        Change::new(
+            Place::Server,
+            format!(
+                "moi's login to AdGuard Home (adguard.username in {}, {name} in {})",
+                s.paths.config.display(),
+                s.paths.secrets.display()
+            ),
+            why,
+        )
+        .after(format!("the user {}, and its password, which only root can read", login.username))
+        .undo(format!("`moi init adguard` asks for another; `moi secret unset {name}` forgets the password")),
+    );
+    Ok(())
 }
 
 /// Sign in to an AdGuard Home that is set up. The login moi has is used; one that is missing or was
 /// refused is asked for, and tried exactly once: AdGuard Home locks an address out after five.
 fn sign_in(s: &mut Session<'_>, found: &Found) -> Result<Option<Client>, Error> {
-    let (loaded, state, db) = s.state()?;
+    let (loaded, _, db) = s.state()?;
     let mut record = house::kept(&db);
     match &found.state {
         State::NotAnswering(why) => {
-            s.leave_open(format!("AdGuard Home does not answer ({why}): `moi init` once it does"));
+            s.leave_open(format!(
+                "AdGuard Home (the container {}) does not answer ({why}): `moi init adguard` once it does",
+                found.container
+            ));
             return Ok(None);
         }
         State::NotSetUp => {
             s.leave_open(format!(
-                "the AdGuard Home in the container {} still shows its first-time setup: finish it on its page, then `moi init`",
+                "the AdGuard Home in the container {} still shows its first-time setup: finish it on its page (it asks for a user and the ports), then `moi init adguard`",
                 found.container
             ));
             return Ok(None);
@@ -345,24 +467,34 @@ fn sign_in(s: &mut Session<'_>, found: &Found) -> Result<Option<Client>, Error> 
     }
     let stored = house::login(s.host.as_ref(), &loaded).filter(|_| !record.login_refused);
     let needs = found.state == State::NeedsLogin;
+    let page = found.web.clone().unwrap_or_else(|| format!("the container {}", found.container));
     let (login, fresh) = match (needs, stored) {
         (false, _) => (None, false),
         (true, Some(login)) => (Some(login), false),
         (true, None) => {
-            if record.login_refused {
-                s.say("AdGuard Home refused the login moi has.");
-            }
+            let now = if record.login_refused {
+                format!("AdGuard Home at {page} refused the login moi has, so moi cannot keep your apps' names in it.")
+            } else {
+                format!("AdGuard Home at {page} wants a login, and moi has none for it.")
+            };
             let file = s.flags.adguard.adguard_password_file.clone();
             let user = match (&s.flags.adguard.adguard_user, file.is_some() || typing(s)) {
                 (Some(user), _) => Some(user.clone()),
-                (None, true) if typing(s) => match s.ask(&format!(
-                    "moi signs in to AdGuard Home (the container {}) to keep this server's names there. It asks once and keeps the login as a secret.\nThe user's name [admin]: ",
-                    found.container
-                )) {
-                    Reply::Said(answer) if !answer.is_empty() => Some(answer),
-                    Reply::Said(_) => Some("admin".to_string()),
-                    _ => None,
-                },
+                (None, true) if typing(s) => {
+                    let question = Question::text(
+                        format!("Your login to AdGuard Home (the container {})", found.container),
+                        "User name [admin]:",
+                        "the user is admin",
+                    )
+                    .now(now)
+                    .yes("the user you sign in to its page with; its password is asked next. moi tries the login once (AdGuard Home locks this server out after five wrong ones) and keeps it: the user in moi.toml, the password in secrets.toml, which only root can read. moi uses it to add and remove its DNS rewrites, nothing else.")
+                    .undo("`moi init adguard` asks for another.");
+                    match s.answer(&question) {
+                        Reply::Said(answer) if !answer.is_empty() => Some(answer),
+                        Reply::Said(_) => Some("admin".to_string()),
+                        _ => None,
+                    }
+                }
                 (None, true) => Some("admin".to_string()),
                 (None, false) => None,
             };
@@ -375,10 +507,21 @@ fn sign_in(s: &mut Session<'_>, found: &Found) -> Result<Option<Client>, Error> 
                         .map_err(|e| Error::host(format!("cannot read {}", file.display()), e))?;
                     Some(text.trim().to_string()).filter(|t| !t.is_empty())
                 }
-                (Some(_), None) => crate::secret::ask(s.host.as_ref(), "Its password (not shown as you type): "),
+                (Some(user), None) => {
+                    let question = Question::secret(
+                        format!("The password of {user} in AdGuard Home"),
+                        "Password:",
+                        "no login is kept, and moi does not keep your apps' names in AdGuard Home. `moi init adguard` asks again.",
+                    )
+                    .yes("moi signs in with it once, and keeps it in secrets.toml if AdGuard Home takes it.");
+                    match s.answer(&question) {
+                        Reply::Said(answer) => Some(answer).filter(|a| !a.is_empty()),
+                        _ => None,
+                    }
+                }
             };
             let (Some(username), Some(password)) = (user, password) else {
-                s.leave_open("no login for AdGuard Home: `moi init` at a terminal asks for it (or `--adguard-user` and `--adguard-password-file`)");
+                s.leave_open("no login to AdGuard Home, so moi cannot keep your apps' names in it: `moi init adguard` at a terminal asks (or `--adguard-user` with `--adguard-password-file`)");
                 return Ok(None);
             };
             (Some(Login { username, password }), true)
@@ -387,12 +530,10 @@ fn sign_in(s: &mut Session<'_>, found: &Found) -> Result<Option<Client>, Error> 
     match Client::sign_in(s.host, found, login.as_ref()) {
         Ok(client) => {
             if let (Some(login), true) = (&login, fresh) {
-                keep_login(s, login)?;
-                s.say("AdGuard Home login kept: the username in moi.toml, the password in secrets.toml");
+                keep_login(s, login, "you typed it, and AdGuard Home took it")?;
             }
             record.login_refused = false;
             house::keep(&db, &record);
-            let _ = state;
             Ok(Some(client))
         }
         Err(e) => {
@@ -400,8 +541,8 @@ fn sign_in(s: &mut Session<'_>, found: &Found) -> Result<Option<Client>, Error> 
                 record.login_refused = true;
                 house::keep(&db, &record);
             }
-            s.say(&e.to_string());
-            s.leave_open(format!("AdGuard Home: {e}. `moi init` asks again"));
+            s.tell(&format!("{e}. Nothing was kept."));
+            s.leave_open(format!("AdGuard Home: {e}. `moi init adguard` asks again"));
             Ok(None)
         }
     }
@@ -412,8 +553,10 @@ fn own_resolver(s: &mut Session<'_>, lan: &Lan) -> Result<(), Error> {
     let (_, _, db) = s.state()?;
     if house::resolved_runs(s.host.as_ref()) {
         match house::own_dns(s.host.as_ref(), &db, false) {
-            Ok(lines) => lines.iter().for_each(|line| s.say(line)),
-            Err(why) => s.leave_open(format!("the server's own DNS servers: {why}")),
+            Ok(lines) => lines.iter().for_each(|line| s.tell(line)),
+            Err(why) => s.leave_open(format!(
+                "this server may ask AdGuard Home for its own names, and then cannot start or pull images while AdGuard Home is down: {why}"
+            )),
         }
         return Ok(());
     }
@@ -424,13 +567,15 @@ fn own_resolver(s: &mut Session<'_>, lan: &Lan) -> Result<(), Error> {
         .filter_map(|l| l.trim().strip_prefix("nameserver"))
         .any(|server| own.iter().any(|own| own == server.trim()));
     if itself {
-        s.say(&format!(
-            "This server asks itself for names (/etc/resolv.conf). Give it public DNS servers ({}) where its network is set up: it must start, pull images and reach Cloudflare while AdGuard Home is down.",
+        s.tell(&format!(
+            "This server asks itself for names (/etc/resolv.conf lists {}), so while AdGuard Home is down it cannot start its apps, pull images or reach Cloudflare. Give it public DNS servers ({}) where its network is set up (netplan, NetworkManager or /etc/network/interfaces); moi does not change those files.",
+            lan.address,
             house::OWN_DNS.join(", ")
         ));
-        s.leave_open(
-            "this server asks AdGuard Home for its own names: give it public DNS servers in its network settings",
-        );
+        s.leave_open(format!(
+            "this server asks AdGuard Home for its own names: give it the DNS servers {} in its network settings",
+            house::OWN_DNS.join(" and ")
+        ));
     }
     Ok(())
 }
@@ -448,15 +593,21 @@ fn firewall(s: &mut Session<'_>, lan: &Lan, dhcp: bool) {
         // a device that asks for an address has none yet: the question comes from anywhere
         wanted.push(Port::udp(67));
     }
+    let what = if dhcp { "DNS (port 53) and DHCP (UDP port 67)" } else { "DNS (port 53)" };
     match firewall.set(house::FIREWALL_OWNER, &wanted, true) {
-        Ok(change) if change.changed => s.say(&format!(
-            "the firewall ({}) lets {} in from {network}",
-            firewall.name(),
-            if dhcp { "DNS (port 53) and DHCP (UDP 67)" } else { "DNS (port 53)" }
-        )),
+        Ok(change) if change.changed => s.changed(
+            Change::new(
+                Place::Server,
+                format!("the firewall ({})", firewall.name()),
+                "AdGuard Home answers the devices at home, and the firewall let nothing in on those ports",
+            )
+            .before(format!("{what} closed to the home network"))
+            .after(format!("{what} open to {network}, for AdGuard Home"))
+            .undo(format!("`moi firewall close 53 --from {network}` and `moi firewall close 53/udp --from {network}`")),
+        ),
         Ok(_) => {}
         Err(e) => s.leave_open(format!(
-            "the firewall ({}) does not let port 53 in from {network} yet: {e}. `moi firewall open 53 --from {network}` and `moi firewall open 53/udp --from {network}`",
+            "the firewall ({}) does not let DNS in from {network} yet, so devices at home cannot reach AdGuard Home ({e}): `moi firewall open 53 --from {network}` and `moi firewall open 53/udp --from {network}`",
             firewall.name()
         )),
     }
@@ -469,36 +620,120 @@ fn backed_up(s: &mut Session<'_>) -> Result<(), Error> {
     if backup.enabled && !backup.paths.iter().any(|path| crate::backup::under(DIR, path)) {
         let host = Arc::clone(s.host);
         super::edit::apply(host.as_ref(), s.paths, |text| super::edit::append(text, "backup", "paths", &quoted(DIR)))?;
-        s.say(&format!("{DIR} is backed up with the rest every night"));
+        s.changed(
+            Change::new(
+                Place::Server,
+                format!("backup.paths in {}", s.paths.config.display()),
+                "AdGuard Home's settings, lists and rewrites are part of this server, and a rebuild needs them",
+            )
+            .after(format!("{DIR} is backed up with the rest every night"))
+            .undo(format!("take {DIR} out of backup.paths in {}", s.paths.config.display())),
+        );
     }
     Ok(())
 }
 
 /// The two rewrites for the ending, and what else the house needs of AdGuard Home.
-fn rewrites(s: &mut Session<'_>, docker: &Docker, client: &Client) -> Result<(), Error> {
+fn rewrites(s: &mut Session<'_>, docker: &Docker, client: &Client, lan: &Lan) -> Result<(), Error> {
     let (loaded, state, db) = s.state()?;
     let cx = Cx { host: s.host, loaded: &loaded, state: &state, db: &db };
     let person = typing(s);
     let host = Arc::clone(s.host);
+    let ending = crate::routes::ending(&loaded.config).to_string();
+    let archive = state.archive().join("house");
+    let lan_address = lan.address;
     let mut ask = |name: &str, to: &[String], address: &str| -> Option<bool> {
         if !person {
             return None;
         }
-        let question = format!(
-            "AdGuard Home answers {name} with {}, and moi did not make that rewrite. Shall {address} (this server) take its place? A copy is kept in the archive. [y/N] ",
-            to.join(", ")
-        );
-        let answer = host.ask(&question, Duration::from_secs(300)).ok().flatten()?;
-        Some(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
+        let to = to.join(", ");
+        let question = Question::yes_no(
+            format!("The DNS rewrite {name} in AdGuard Home"),
+            "Put this server in its place?",
+            format!("it stays as it is: devices at home that ask for {name} keep getting {to}, so names that end in .{ending} do not reach your apps through this server. `moi init adguard` asks again."),
+        )
+        .now(format!("AdGuard Home answers {name} with {to}. moi did not make that rewrite."))
+        .yes(format!(
+            "moi keeps a copy of it in {}, deletes it, and adds {name} → {address} in its place: every device at home that asks for {name} then reaches this server ({lan_address}), where your proxy sends each name to its app.",
+            archive.display()
+        ))
+        .undo(format!(
+            "in AdGuard Home's page, Filters → DNS rewrites: delete {name} → {address} and add {name} → {to} again (the copy in {} has it).",
+            archive.display()
+        ));
+        crate::talk::ask_yes_no(host.as_ref(), &question, false)
     };
     let synced = house::sync_with(&cx, docker, Some(client), Some(&mut ask));
     for line in &synced.lines {
-        s.say(line);
+        s.tell(line);
     }
     for problem in synced.problems.into_iter().chain(synced.open) {
         s.leave_open(problem);
     }
     Ok(())
+}
+
+/// The steps on the router that hand out AdGuard Home as the DNS server.
+fn router_steps(lan: &Lan, ending: &str) -> Steps {
+    let address = lan.address;
+    let steps = Steps::new(
+        "On your router: hand out AdGuard Home as the DNS server",
+        format!(
+            "moi waits up to a minute for a device at home to ask AdGuard Home. Switch the Wi-Fi of a phone off and on again, so that it takes the new DNS server. AdGuard Home's page lists every device that asks: Dashboard, Top clients, at http://{address}:{}.",
+            adguard::WEB_PORT
+        ),
+        "a device takes the new DNS server only when it joins the network again or its lease runs out (often after a day): switch its Wi-Fi off and on, or restart it. If no device asks even then, look at step 3 again: a second DNS server there, or a router that hands out itself whatever you typed (some do), keeps devices away from AdGuard Home. Then let AdGuard Home hand out the addresses instead: `moi init adguard --adguard-devices dhcp`.",
+    )
+    .why(format!(
+        "devices at home ask for names wherever the router tells them to. Only once it tells them {address} do names like jellyfin.{ending} work on them."
+    ));
+    let steps = match lan.gateway {
+        Some(gateway) => steps.at(
+            "On a computer or phone at home, open your router's page in a browser and sign in (the address and the login are often on a sticker on the router):",
+            format!("http://{gateway}"),
+        ),
+        None => steps.step("On a computer or phone at home, open your router's page in a browser and sign in: its address and the login are often on a sticker on the router."),
+    };
+    steps
+        .step("Find the settings of the home network's DHCP server: often under LAN, Local network, Network or DHCP (on some routers under Advanced). Look for a field called DNS server, Primary DNS or DNS 1, near the range of addresses it hands out.")
+        .careful(
+            format!("Type {address} as the DNS server, and leave the second one (Secondary DNS, DNS 2) empty; where it cannot be empty, type {address} there too."),
+            "change the DNS server the router hands out to devices (LAN or DHCP), not the one it uses itself (WAN or Internet): set there, every question comes from the router, and a public second server beside it makes names at home fail at random",
+        )
+        .step("Save (or Apply). Some routers restart, and the internet is gone for a minute.")
+        .step("Come back here and press Enter.")
+}
+
+/// The steps on the router that switch its DHCP server off, before AdGuard Home's goes on.
+fn router_dhcp_off(lan: &Lan) -> Steps {
+    let interface = &lan.interface;
+    let steps = Steps::new(
+        "On your router: switch its DHCP server off",
+        format!("moi asks the network whether another DHCP server still answers on {interface}, and switches AdGuard Home's on only when none does."),
+        "if one still answers, AdGuard Home's is not switched on and nothing changes. Look for a second DHCP setting (some routers have one per network: Wi-Fi, guest; a mesh system has its own app), switch it off too, then `moi init adguard --adguard-devices dhcp`. To go back, switch the router's DHCP server on again.",
+    )
+    .why("two DHCP servers in one network hand out addresses that clash, and devices drop off the network at random");
+    let steps = match lan.gateway {
+        Some(gateway) => steps.at(
+            "On a computer or phone at home, open your router's page in a browser and sign in (the address and the login are often on a sticker on the router):",
+            format!("http://{gateway}"),
+        ),
+        None => steps.step("On a computer or phone at home, open your router's page in a browser and sign in: its address and the login are often on a sticker on the router."),
+    };
+    steps
+        .step("Find the settings of the home network's DHCP server: often under LAN, Local network, Network or DHCP (on some routers under Advanced).")
+        .careful(
+            "Switch the DHCP server off (Disable, or untick Enable DHCP server), and Save.",
+            "do it only now, right before AdGuard Home's goes on: in between, a device that joins gets no address",
+        )
+        .step("Come back here and press Enter.")
+}
+
+/// Wait for the owner to finish `steps`: `true` for Enter, `false` for `later` or nobody.
+fn done_with(s: &mut Session<'_>, steps: &Steps, later: &str) -> bool {
+    s.tell(&steps.render(crate::talk::width()));
+    let question = Question::text("Once it is saved", "Enter when it is done, or type later:", later);
+    matches!(s.answer(&question), Reply::Said(answer) if answer.trim().is_empty())
 }
 
 /// How the devices in the house come to use AdGuard Home.
@@ -509,6 +744,7 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
         return Ok(());
     }
     let address = lan.address;
+    let ending = ending(s);
     let decide = |how: &str| {
         let mut record = house::kept(&db);
         record.devices = Some(how.to_string());
@@ -516,44 +752,63 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
     };
     // one that hands out addresses already is left as it is
     if client.dhcp().is_ok_and(|dhcp| dhcp.on) {
-        s.say("AdGuard Home hands out the addresses in the house already: left as it is.");
+        s.tell(
+            "AdGuard Home hands out the addresses at home already, and itself as the DNS server: nothing to change.",
+        );
         decide("dhcp");
         return Ok(());
     }
-    s.say(&format!(
-        "From now on the house depends on this server for DNS: while it or AdGuard Home is down, devices that use it reach no site.\nGive devices no second, public DNS server beside it (on the router or by hand): they ask whichever answers first, and names that end in .{} then fail at random.",
-        crate::routes::ending(&s.loaded()?.config)
-    ));
     let how = match &s.flags.adguard.adguard_devices {
         Some(how) => how.clone(),
-        None => match s.ask(&format!(
-            "How shall the devices in the house come to use it?\n  1  The router hands out {address} as the DNS server (recommended where the router can: devices still get an address while this server is down)\n  2  AdGuard Home hands out the addresses, and itself as the DNS server (for a router that cannot do 1; the router's own DHCP must be off)\n  3  Not now: only devices you set by hand use it\n[1/2/3] (1): "
-        )) {
-            Reply::Said(answer) => match answer.trim() {
-                "" | "1" => "router".to_string(),
-                "2" => "dhcp".to_string(),
-                _ => "none".to_string(),
-            },
-            // nobody stands at the router in a run that asks nothing
-            Reply::Default => "none".to_string(),
-            Reply::Nobody => {
-                s.leave_open("how the devices in the house come to use AdGuard Home: `moi init` at a terminal asks (or `--adguard-devices router|dhcp|none`)");
+        // nobody stands at the router in a run that asks nothing
+        None if s.flags.yes => "none".to_string(),
+        None => {
+            let range = lan.dhcp_range().map(|(first, last)| format!(" ({first} to {last})")).unwrap_or_default();
+            let question = Question::yes_no(
+                "How the devices at home come to use AdGuard Home",
+                "Which way?",
+                format!("(Not now) nothing changes on your router or your devices: only a device whose DNS server you set to {address} by hand uses AdGuard Home. `moi init adguard` asks again."),
+            )
+            .now(format!(
+                "AdGuard Home answers on {address}, port 53. Your devices still ask the DNS server your router hands out, so names like jellyfin.{ending} do not work on them yet. Once they use AdGuard Home they depend on this server for every name: while it or AdGuard Home is down, they reach no site. Give them no second, public DNS server beside it: they ask whichever answers first, and names that end in .{ending} then fail at random."
+            ))
+            .yes(format!(
+                "Router: you type {address} as the DNS server in your router's settings (moi shows the steps, then checks that a device asks AdGuard Home). Best where the router can do it: devices still get an address while this server is down. AdGuard Home hands out the addresses: it becomes the DHCP server at home{range}, for a router that cannot set the DNS server; the router's own DHCP server is switched off first."
+            ))
+            .undo("Router: type the old DNS server in again, or leave the field empty. AdGuard Home: in its page, Settings → DHCP settings, Disable DHCP server, then switch the router's DHCP server on again.");
+            let options = [
+                format!("The router hands out {address} (best)"),
+                "AdGuard Home hands out the addresses".to_string(),
+                "Not now".to_string(),
+            ];
+            let options: Vec<&str> = options.iter().map(String::as_str).collect();
+            if !typing(s) {
+                s.leave_open("how the devices at home come to use AdGuard Home: `moi init adguard` at a terminal asks (or `--adguard-devices router|dhcp|none`)");
                 return Ok(());
             }
-        },
+            match crate::talk::ask_choice(s.host.as_ref(), &question, &options, 0) {
+                Some(n) => HOW[n].to_string(),
+                None => {
+                    s.leave_open("how the devices at home come to use AdGuard Home: `moi init adguard` at a terminal asks (or `--adguard-devices router|dhcp|none`)");
+                    return Ok(());
+                }
+            }
+        }
     };
     match how.as_str() {
         "router" => {
-            s.say(&format!(
-                "{}.\nThere, in the DHCP settings of the home network (often under LAN or Network), set the DNS server to\n    {address}\nand no second one, and save. Devices take it when they next join the network.",
-                crate::lan::capital(&crate::lan::router_page(s.host.as_ref()))
-            ));
             decide("router");
             if typing(s) {
-                let done = s.host.ask("Press Enter when it is set (or type `later`): ", Duration::from_secs(1800));
-                if done.ok().flatten().is_some_and(|answer| answer.trim().is_empty()) {
-                    router_test(s, client, lan);
+                let steps = router_steps(lan, &ending);
+                if done_with(
+                    s,
+                    &steps,
+                    "moi does not check now; AdGuard Home's page lists the devices that ask (Dashboard, Top clients)",
+                ) {
+                    router_test(s, client, lan, &steps);
                 }
+            } else {
+                s.tell(&router_steps(lan, &ending).render(crate::talk::width()));
             }
         }
         "dhcp" => {
@@ -563,7 +818,9 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
             }
         }
         _ => {
-            s.say(&format!("Only devices whose DNS server you set to {address} by hand use AdGuard Home."));
+            s.tell(&format!(
+                "Only devices whose DNS server you set to {address} by hand use AdGuard Home. `moi init adguard` asks again."
+            ));
             decide("none");
         }
     }
@@ -572,7 +829,7 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
 
 /// Whether a device of the house has asked AdGuard Home: the one proof this server can see that the
 /// router hands it out.
-fn router_test(s: &mut Session<'_>, client: &Client, lan: &Lan) {
+fn router_test(s: &mut Session<'_>, client: &Client, lan: &Lan, steps: &Steps) {
     let own = lan.address.to_string();
     let inside = |address: &str| {
         let Ok(ip) = address.parse::<std::net::Ipv4Addr>() else { return false };
@@ -596,19 +853,58 @@ fn router_test(s: &mut Session<'_>, client: &Client, lan: &Lan) {
     }
     task.end(seen.is_some(), "no device has asked yet");
     match seen {
-        Some(device) => s.say(&format!("It works: {device} asks AdGuard Home.")),
-        None => s.say(&format!(
-            "No device has asked AdGuard Home yet. That is no fault by itself: each device takes the new DNS server when its lease runs out or it joins again. AdGuard Home's page (http://{own}:{}) lists the devices that ask.",
-            adguard::WEB_PORT
-        )),
+        Some(device) => s.tell(&format!("It works: {device} asks AdGuard Home.")),
+        None => {
+            s.tell(&format!("No device has asked AdGuard Home yet. That is no fault by itself: {}", steps.fails));
+            s.leave_open(format!(
+                "no device at home has asked AdGuard Home yet: switch a phone's Wi-Fi off and on, then look at AdGuard Home's Dashboard (http://{own}:{}), Top clients",
+                adguard::WEB_PORT
+            ));
+        }
+    }
+}
+
+/// Whether this server keeps its address when the router's DHCP server is off: said where it does;
+/// where it is a lease, the steps that set it on the server, and `ip` asked again after them.
+fn keeps_its_address(s: &mut Session<'_>, lan: &Lan) -> bool {
+    match crate::lan::fixed(s.host.as_ref(), lan) {
+        Some(true) => {
+            s.tell(&format!(
+                "This server keeps its address {}: it is set on the server itself, not handed out by the router.",
+                lan.address
+            ));
+            true
+        }
+        None => {
+            s.tell(&format!(
+                "moi could not read whether this server's address {} is set on it or a lease from the router (`ip -j addr` did not say). If it is a lease, set it on the server first: the router hands out none once its DHCP server is off.",
+                lan.address
+            ));
+            true
+        }
+        Some(false) => {
+            let steps = crate::lan::fix_address_steps(s.host.as_ref(), lan);
+            if !done_with(s, &steps, "nothing changes: the router keeps handing out the addresses") {
+                return false;
+            }
+            if crate::lan::fixed(s.host.as_ref(), lan) == Some(false) {
+                s.tell(&format!("{}: {}", lan.address, steps.fails));
+                return false;
+            }
+            true
+        }
     }
 }
 
 /// AdGuard Home as the DHCP server: only when no other answers, and after the range was shown.
 fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Error> {
     let (Some(gateway), Some(mask), Some((first, last))) = (lan.gateway, lan.mask(), lan.dhcp_range()) else {
-        s.say("moi cannot propose a range of addresses for this network (its router or its size could not be read): switch DHCP on in AdGuard Home's page, under Settings → DHCP settings.");
-        s.leave_open("AdGuard Home does not hand out addresses yet: its page, Settings → DHCP settings");
+        s.tell(&format!(
+            "moi cannot propose a range of addresses for this network (its router or its size could not be read). Switch DHCP on in AdGuard Home's page yourself: http://{}:{}, Settings → DHCP settings.",
+            lan.address,
+            adguard::WEB_PORT
+        ));
+        s.leave_open("AdGuard Home hands out no addresses yet: in its page, Settings → DHCP settings");
         return Ok(false);
     };
     let interface = lan.interface.clone();
@@ -616,47 +912,83 @@ fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Err
         match client.other_dhcp(&interface) {
             OtherDhcp::None => break,
             OtherDhcp::Answers if attempt == 0 && typing(s) => {
-                let done = s.host.ask(
-                    &format!("Another DHCP server answers on {interface}: the router's, usually. Two of them break a network slowly and at random.\nSwitch DHCP off {} (often under LAN or Network: DHCP server, off), save, then press Enter here (or type `later`): ", crate::lan::router_page(s.host.as_ref())),
-                    Duration::from_secs(1800),
-                );
-                if !done.ok().flatten().is_some_and(|answer| answer.trim().is_empty()) {
-                    s.leave_open("AdGuard Home does not hand out addresses: the router's DHCP is still on. `moi init --adguard-devices dhcp` once it is off");
+                s.tell(&format!(
+                    "Another DHCP server answers on {interface}: the router's, usually. It has to go first."
+                ));
+                // this server must keep its address once the router hands out none
+                if !keeps_its_address(s, lan) {
+                    s.leave_open(format!(
+                        "AdGuard Home hands out no addresses: this server's address {} is a lease from the router, which it would lose. `moi init adguard --adguard-devices dhcp` once it is set on the server",
+                        lan.address
+                    ));
+                    return Ok(false);
+                }
+                let steps = router_dhcp_off(lan);
+                if !done_with(s, &steps, "nothing changes: the router keeps handing out the addresses") {
+                    s.leave_open("AdGuard Home hands out no addresses: the router's DHCP server is still on. `moi init adguard --adguard-devices dhcp` once it is off");
                     return Ok(false);
                 }
             }
             OtherDhcp::Answers => {
-                s.say(&format!("Another DHCP server answers on {interface}, so AdGuard Home's was not switched on. Switch DHCP off first, {}.", crate::lan::router_page(s.host.as_ref())));
-                s.leave_open("AdGuard Home does not hand out addresses: another DHCP server answers. `moi init --adguard-devices dhcp` once the router's is off");
+                s.tell(&format!(
+                    "Another DHCP server still answers on {interface}, so AdGuard Home's was not switched on: two of them hand out addresses that clash. Switch the router's DHCP server off first ({}).",
+                    crate::lan::router_page(s.host.as_ref())
+                ));
+                s.leave_open("AdGuard Home hands out no addresses: another DHCP server answers. `moi init adguard --adguard-devices dhcp` once the router's is off");
                 return Ok(false);
             }
             OtherDhcp::Unknown(why) => {
-                s.say(&format!("Whether another DHCP server answers on {interface} could not be found out ({why}), so AdGuard Home's was not switched on."));
-                s.leave_open("AdGuard Home does not hand out addresses: `moi init --adguard-devices dhcp` asks again");
+                s.tell(&format!(
+                    "moi could not find out whether another DHCP server answers on {interface} ({why}), so AdGuard Home's was not switched on."
+                ));
+                s.leave_open(
+                    "AdGuard Home hands out no addresses: `moi init adguard --adguard-devices dhcp` asks again",
+                );
                 return Ok(false);
             }
         }
     }
-    let question = format!(
-        "AdGuard Home would hand out {first} to {last} on {interface} (router {gateway}, mask {mask}, for a day each), and {} as the DNS server. Switch it on?",
-        lan.address
-    );
-    match s.yes_no(&question, true) {
+    let address = lan.address;
+    let question = Question::yes_no(
+        "AdGuard Home as the DHCP server at home",
+        "Switch it on?",
+        "AdGuard Home hands out no addresses. If you switched the router's DHCP server off, switch it on again, or devices that join get no address. `moi init adguard --adguard-devices dhcp` asks again.",
+    )
+    .now(format!("no DHCP server answers on {interface}, and AdGuard Home's is off."))
+    .yes(format!(
+        "AdGuard Home hands out {first} to {last} on {interface}, each for a day, with {gateway} as the router, mask {mask}, and itself ({address}) as the DNS server. Devices take it when they next join the network. The firewall lets DHCP (UDP port 67) in."
+    ))
+    .undo(format!(
+        "in AdGuard Home's page (http://{address}:{}), Settings → DHCP settings, Disable DHCP server; then switch the router's DHCP server on again.",
+        adguard::WEB_PORT
+    ));
+    match s.confirm(&question, true) {
         Some(true) => {}
         _ => {
-            s.leave_open("AdGuard Home does not hand out addresses: `moi init --adguard-devices dhcp`");
+            s.leave_open("AdGuard Home hands out no addresses: `moi init adguard --adguard-devices dhcp`");
             return Ok(false);
         }
     }
-    let range = DhcpRange { interface, gateway, subnet_mask: mask, first, last, lease: DAY };
+    let range = DhcpRange { interface: interface.clone(), gateway, subnet_mask: mask, first, last, lease: DAY };
     match client.dhcp_on(&range) {
         Ok(()) => {
-            s.say(&format!("AdGuard Home hands out {first} to {last}, and itself as the DNS server."));
+            s.changed(
+                Change::new(
+                    Place::AdGuard,
+                    format!("AdGuard Home's DHCP server on {interface}"),
+                    "you chose that AdGuard Home hands out the addresses at home",
+                )
+                .before("off")
+                .after(format!(
+                    "on: it hands out {first} to {last}, each for a day, with {gateway} as the router and itself ({address}) as the DNS server"
+                ))
+                .undo("in AdGuard Home's page, Settings → DHCP settings, Disable DHCP server; then switch the router's DHCP server on again"),
+            );
             Ok(true)
         }
         Err(e) => {
-            s.say(&e.to_string());
-            s.leave_open(format!("AdGuard Home does not hand out addresses: {e}"));
+            s.tell(&format!("{e}."));
+            s.leave_open(format!("AdGuard Home hands out no addresses: {e}"));
             Ok(false)
         }
     }

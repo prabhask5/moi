@@ -202,6 +202,76 @@ pub trait Ports: std::fmt::Debug + Send + Sync {
     }
 }
 
+/// Why a part of moi has ports let in, in the owner's words: the `why` of the change.
+pub fn reason(owner: &str) -> String {
+    match owner {
+        super::file::DEVBOX => {
+            "devbox's gateway is reached from outside on these ports (SSH and the editor; `moi devbox up`)".to_string()
+        }
+        "owner" => "you asked for it (`moi firewall open` or `moi firewall close`)".to_string(),
+        "adguard" => {
+            "the devices at home ask AdGuard Home on this server for names (DNS), and with DHCP for an address"
+                .to_string()
+        }
+        other => format!("{other} needs them"),
+    }
+}
+
+/// The command that undoes a change of `owner`'s ports, which went from `before` to `after`.
+fn undo(owner: &str, before: &[Port], after: &[Port]) -> String {
+    let flag = |port: &Port| port.from.as_ref().map(|from| format!(" --from {from}")).unwrap_or_default();
+    match owner {
+        "owner" => {
+            let mut commands: Vec<String> = after
+                .iter()
+                .filter(|port| !before.contains(port))
+                .map(|port| format!("`moi firewall close {}{}`", port.short(), flag(port)))
+                .collect();
+            commands.extend(
+                before
+                    .iter()
+                    .filter(|port| !after.contains(port))
+                    .map(|port| format!("`moi firewall open {}{}`", port.short(), flag(port))),
+            );
+            commands.join(", then ")
+        }
+        super::file::DEVBOX => "`moi devbox down` closes devbox's ports; `moi devbox up` opens them again".to_string(),
+        _ => "`moi uninstall` asks whether to close the ports moi let in".to_string(),
+    }
+}
+
+/// Record that `owner`'s ports in `firewall` went from `before` to `after`, as the firewall now has
+/// them (ARCHITECTURE.md § How moi talks): what, before → after, why, the copy of the rules there
+/// were, and the command that undoes it. Called by each firewall once its change is in force.
+pub(super) fn changed(
+    host: &dyn Host,
+    firewall: &str,
+    owner: &str,
+    (before, after): (&[Port], &[Port]),
+    copy: Option<String>,
+) {
+    let shown = |ports: &[Port]| {
+        if ports.is_empty() { "nothing let in".to_string() } else { format!("lets in {}", what(ports)) }
+    };
+    let mut sorted = (before.to_vec(), after.to_vec());
+    sorted.0.sort();
+    sorted.1.sort();
+    let before_text =
+        if sorted.0 == sorted.1 { format!("{} (but not all of it in force)", shown(before)) } else { shown(before) };
+    let mut change = crate::talk::Change::new(
+        crate::talk::Place::Server,
+        format!("the firewall ({firewall}): the ports moi opened for {}", if owner == "owner" { "you" } else { owner }),
+        reason(owner),
+    )
+    .before(before_text)
+    .after(shown(after))
+    .undo(undo(owner, before, after));
+    if let Some(copy) = copy {
+        change = change.copy(copy);
+    }
+    crate::talk::changed(host, change);
+}
+
 /// Which firewall decides what reaches this server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -258,7 +328,7 @@ pub fn in_charge(host: &dyn Host, config: Option<&Config>) -> Charge {
 /// Why moi's own rules are not applied on a server whose firewall is another's.
 pub fn left_alone(charge: Charge) -> String {
     format!(
-        "{name} is in charge of this server's firewall: moi leaves its rules alone and applies none of its own (a packet moi's rules let in would still be refused by {name}). What moi needs it opens in {name}: `moi firewall status` lists it, `moi firewall open <port>` and `moi firewall close <port>` change it",
+        "{name} is in charge of this server's firewall: moi leaves its rules as they are and applies no rules of its own beside them (a packet moi's rules let in would still be refused by {name}). The ports moi needs it lets in through {name} itself: `moi firewall status` lists them, `moi firewall open <port>` and `moi firewall close <port>` change them",
         name = charge.name()
     )
 }
@@ -277,7 +347,7 @@ pub fn ports(
         Charge::Ufw => Ok(Box::new(super::ufw::Ufw::new(Arc::clone(host)))),
         Charge::Moi => Ok(Box::new(super::file::RulesFile::new(Arc::clone(host), config, state.clone(), apply)?)),
         Charge::Nobody => Err(crate::error::Error::Usage(
-            "no firewall is in charge here: neither firewalld nor ufw runs, and moi does not manage the firewall (firewall.manage is off).\nSwitch it on in moi.toml ([firewall] manage = true, with the rules files), or start the firewall this system ships".to_string(),
+            "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nothing to let a port in through, and nothing keeps one out.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then run this again".to_string(),
         )),
     }
 }

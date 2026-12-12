@@ -30,7 +30,7 @@
     {
       "name": "container",
       "ok": true,
-      "said": "outline answers on port 3000 (HTTP 404 at /_health)"
+      "said": "outline answers on port 3000 (HTTP 200 at /_health)"
     },
     {
       "name": "health",

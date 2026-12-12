@@ -32,7 +32,7 @@ complete -c moi -n "__fish_moi_needs_command" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_needs_command" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_needs_command" -f -a "init" -d 'Discover the server, write config, install the service, take the first snapshot'
 complete -c moi -n "__fish_moi_needs_command" -f -a "snapshot" -d 'Capture the full server state into the versioned state dir'
-complete -c moi -n "__fish_moi_needs_command" -f -a "log" -d 'Show the change history of the server'
+complete -c moi -n "__fish_moi_needs_command" -f -a "log" -d 'Every change moi made (what, before → after, why, the copy and the undo) and the snapshots'
 complete -c moi -n "__fish_moi_needs_command" -f -a "diff" -d 'Show what changed in a snapshot (default: the latest)'
 complete -c moi -n "__fish_moi_needs_command" -f -a "context" -d 'Regenerate CONTEXT.md for AI assistants, or share it with an expiring link'
 complete -c moi -n "__fish_moi_needs_command" -f -a "notes" -d 'Edit the owner\'s notes merged into CONTEXT.md'
@@ -110,8 +110,10 @@ complete -c moi -n "__fish_moi_using_subcommand init" -l config -d 'Config file'
 complete -c moi -n "__fish_moi_using_subcommand init" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand init" -l dry-run -d 'Print what was found and the configuration; write nothing'
 complete -c moi -n "__fish_moi_using_subcommand init" -l yes -d 'Ask nothing: every question takes its default, and what has none is left open'
+complete -c moi -n "__fish_moi_using_subcommand init" -l verbose -d 'At the start, every line of what each group holds, not one line for each'
 complete -c moi -n "__fish_moi_using_subcommand init" -l weekly-clean -d 'Let the daemon clear Docker\'s build cache, untagged images and finished task containers every week'
 complete -c moi -n "__fish_moi_using_subcommand init" -l login-screen -d 'Show moi\'s screen at login, in place of the system\'s text'
+complete -c moi -n "__fish_moi_using_subcommand init" -l no-start -d 'Leave moi\'s daemon stopped where it is stopped (init says what stays undone)'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-kuma -d 'Do not install Uptime Kuma where none runs'
 complete -c moi -n "__fish_moi_using_subcommand init" -l default-notifications -d 'Give moi\'s notifications to every monitor made in Uptime Kuma from now on, also by other tools'
 complete -c moi -n "__fish_moi_using_subcommand init" -l no-watchdog -d 'No watchdog'
@@ -175,6 +177,7 @@ complete -c moi -n "__fish_moi_using_subcommand notes" -l json -d 'Machine-reada
 complete -c moi -n "__fish_moi_using_subcommand notes" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand notes" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand notes" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand audit" -l forget -d 'Take a path in /etc (and what is under it) out of the backup again' -r
 complete -c moi -n "__fish_moi_using_subcommand audit" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand audit" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand audit" -l json -d 'Machine-readable JSON output where supported'
@@ -524,30 +527,30 @@ complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subco
 complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "add" -d 'Give an app a public name: the route, what it needs at Cloudflare, and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "list" -d 'Every name, on the LAN and public, and why a container has none'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "edit" -d 'Change a name: its name, port, protection or health path; switch a LAN name off or on'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "remove" -d 'Take a public name away at once: its route, its Access applications and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "test" -d 'Follow a name from outside to its container and say where it stops'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "add" -d 'Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS record and this server\'s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "list" -d 'Every name, at home and public, and why a container has none'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "edit" -d 'Change a name: a public one\'s name, port, sign-in or paths; a name at home\'s first part or port, switched off or on, shown on Homepage or not'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "remove" -d 'Take a public name away at once: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor'
+complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "test" -d 'Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing'
 complete -c moi -n "__fish_moi_using_subcommand route; and not __fish_seen_subcommand_from add list edit remove test help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l name -d 'The name: `media`, or a whole one in your domain' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l port -d 'The port of the app\'s page inside its container' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l who -d 'Who may open it: only you after a sign-in at Cloudflare, or anyone' -r -f -a "me\t'Only the owner, after the sign-in of Cloudflare Access'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l name -d 'Its public name: a word (`photos` becomes photos.<your domain>) or the whole name; default: the app\'s usual name' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l port -d 'The port of the app\'s web page inside its container, when moi found none or another; default: the port where moi found a web page' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l who -d 'Who may open it. `me`: only you; Cloudflare asks for a sign-in (a code e-mailed to you) before anyone reaches the app. `anyone`: everybody on the internet; only the app\'s own login protects it. Default: me' -r -f -a "me\t'Only the owner, after the sign-in of Cloudflare Access'
 anyone\t'Everybody: nothing stands in front of the app but itself'"
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l email -d 'Your e-mail address, the only one the sign-in lets in (asked once)' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l health -d 'The path that says whether the app is well; `none` for none' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l public -d 'Paths anyone reaches without the sign-in, with commas between; `none` for none' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l block -d 'Paths nobody reaches through this name' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l only -d 'The only paths this name lets through' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l keyword -d 'A word the answer at the health path must hold' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l at-home -d 'How a public name is reached at home: direct (AdGuard Home answers it with this server\'s own address, with a certificate from Let\'s Encrypt) or through cloudflare like from anywhere else' -r -f -a "direct\t''
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l email -d 'With `--who me`: your e-mail address, the only one the sign-in lets in; Cloudflare sends the codes there. Asked once, then remembered' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l health -d 'The path Uptime Kuma\'s monitor opens to see whether the app is well (like /health); with `--who me` it is open to everybody so that the monitor reaches it. `none` for none; default: the app\'s known one' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l public -d 'With `--who me`: paths that phone apps or other servers must reach without the sign-in (like /api/), commas or spaces between; each, and everything below it, is open to everybody. `none` for none; default: what the app is known to need' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l block -d 'Paths the proxy refuses through this public name, however they are spelled (like /admin); at home they still work. Commas or spaces between, `none` for none' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l only -d 'The only paths this public name lets through; every other is refused. `/` alone is the first page and nothing below it. Commas or spaces between, `none` for every path' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l keyword -d 'A word the page at the health path must hold for the monitor to say the app is well' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l at-home -d 'How the public name is reached from your home network. `direct`: AdGuard Home answers it with this server\'s own address, and the proxy gets a certificate from Let\'s Encrypt for it, so nothing goes through Cloudflare at home. `cloudflare`: through Cloudflare, as from anywhere' -r -f -a "direct\t''
 cloudflare\t''"
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l video -d 'For an app that serves video: a public name all the same, or at home only' -r -f -a "public\t'A public name all the same'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l video -d 'For an app that serves video (Jellyfin, Plex, …), which Cloudflare\'s terms do not let through its network on the free plan: `public` makes the name all the same, `home` keeps the app at home only. Default: home' -r -f -a "public\t'A public name all the same'
 home\t'No public name: the app stays on the LAN'"
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l domain -d 'Your domain at Cloudflare, when moi does not know it yet' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l domain -d 'Your domain at Cloudflare (example.com) for this name, when moi does not know it yet (`moi init domain` sets it for good)' -r
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l yes -d 'Ask nothing: what no flag says is the default. Never answers whether something of another\'s is replaced'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l yes -d 'Ask nothing: what no flag says takes its default, and the plan is made without asking. It never answers whether something moi did not make (a route, a record, a sign-in) is replaced: then nothing is made'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -s h -l help -d 'Print help (see more with \'--help\')'
@@ -559,25 +562,25 @@ complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcomman
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from list" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from list" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l name -d 'The name: `media`, or a whole one in your domain' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l port -d 'The port of the app\'s page inside its container' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l who -d 'Who may open it: only you after a sign-in at Cloudflare, or anyone' -r -f -a "me\t'Only the owner, after the sign-in of Cloudflare Access'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l name -d 'Its public name: a word (`photos` becomes photos.<your domain>) or the whole name; default: the app\'s usual name' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l port -d 'The port of the app\'s web page inside its container, when moi found none or another; default: the port where moi found a web page' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l who -d 'Who may open it. `me`: only you; Cloudflare asks for a sign-in (a code e-mailed to you) before anyone reaches the app. `anyone`: everybody on the internet; only the app\'s own login protects it. Default: me' -r -f -a "me\t'Only the owner, after the sign-in of Cloudflare Access'
 anyone\t'Everybody: nothing stands in front of the app but itself'"
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l email -d 'Your e-mail address, the only one the sign-in lets in (asked once)' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l health -d 'The path that says whether the app is well; `none` for none' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l public -d 'Paths anyone reaches without the sign-in, with commas between; `none` for none' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l block -d 'Paths nobody reaches through this name' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l only -d 'The only paths this name lets through' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l keyword -d 'A word the answer at the health path must hold' -r
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l at-home -d 'How a public name is reached at home: direct (AdGuard Home answers it with this server\'s own address, with a certificate from Let\'s Encrypt) or through cloudflare like from anywhere else' -r -f -a "direct\t''
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l email -d 'With `--who me`: your e-mail address, the only one the sign-in lets in; Cloudflare sends the codes there. Asked once, then remembered' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l health -d 'The path Uptime Kuma\'s monitor opens to see whether the app is well (like /health); with `--who me` it is open to everybody so that the monitor reaches it. `none` for none; default: the app\'s known one' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l public -d 'With `--who me`: paths that phone apps or other servers must reach without the sign-in (like /api/), commas or spaces between; each, and everything below it, is open to everybody. `none` for none; default: what the app is known to need' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l block -d 'Paths the proxy refuses through this public name, however they are spelled (like /admin); at home they still work. Commas or spaces between, `none` for none' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l only -d 'The only paths this public name lets through; every other is refused. `/` alone is the first page and nothing below it. Commas or spaces between, `none` for every path' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l keyword -d 'A word the page at the health path must hold for the monitor to say the app is well' -r
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l at-home -d 'How the public name is reached from your home network. `direct`: AdGuard Home answers it with this server\'s own address, and the proxy gets a certificate from Let\'s Encrypt for it, so nothing goes through Cloudflare at home. `cloudflare`: through Cloudflare, as from anywhere' -r -f -a "direct\t''
 cloudflare\t''"
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l homepage -d 'Show on Homepage: whether moi keeps a card for this name at home (`no`: its card goes and none comes back)' -r -f -a "yes\t''
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l homepage -d 'A name at home: whether Homepage shows a card for it. `no`: its card goes and moi makes none again; `yes`: moi makes it again' -r -f -a "yes\t''
 no\t''"
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l yes -d 'Ask nothing: what no flag says is the default. Never answers whether something of another\'s is replaced'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l on -d 'Give a container its name on the LAN (back)'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l off -d 'Take a container\'s name on the LAN away'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l yes -d 'Ask nothing: what no flag says takes its default, and the plan is made without asking. It never answers whether something moi did not make (a route, a record, a sign-in) is replaced: then nothing is made'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l on -d 'A name at home: answer it again (after `--off`)'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l off -d 'A name at home: stop answering it; its route goes from the proxy, and the daemon does not make it again until `--on`'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -s h -l help -d 'Print help (see more with \'--help\')'
@@ -594,11 +597,11 @@ complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcomman
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from test" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from test" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from test" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "add" -d 'Give an app a public name: the route, what it needs at Cloudflare, and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "list" -d 'Every name, on the LAN and public, and why a container has none'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "edit" -d 'Change a name: its name, port, protection or health path; switch a LAN name off or on'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "remove" -d 'Take a public name away at once: its route, its Access applications and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "test" -d 'Follow a name from outside to its container and say where it stops'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "add" -d 'Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS record and this server\'s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "list" -d 'Every name, at home and public, and why a container has none'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "edit" -d 'Change a name: a public one\'s name, port, sign-in or paths; a name at home\'s first part or port, switched off or on, shown on Homepage or not'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "remove" -d 'Take a public name away at once: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor'
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "test" -d 'Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing'
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand certificate; and not __fish_seen_subcommand_from status renew dns help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -632,21 +635,23 @@ complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_sub
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
 complete -c moi -n "__fish_moi_using_subcommand certificate; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "up" -d 'Set up the VM, the gateway, routing, the firewall rules and the monitors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "password" -d 'Rotate the password that wakes the VM'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status doctor ssh ntfy password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "up" -d 'Set up or rebuild everything on this host'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "down" -d 'Remove what `devbox up` set up on this host; the VM stays unless you ask for it to go'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "status" -d 'Show the VM, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "sleep" -d 'Put the VM to sleep now, its memory saved; the editor or Rex wakes it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox VM (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "password" -d 'Rotate the password that wakes the VM'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and not __fish_seen_subcommand_from up down update status sleep doctor pair ssh ntfy password help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l domain -d 'The domain: the editor is at code.<domain>, SSH at devbox.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l code-host -d 'The editor\'s host, when it is not code.<domain>' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l ssh-host -d 'The SSH host, when it is not devbox.<domain>' -r
@@ -695,7 +700,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l dry-run -d 'Show what would be removed and change nothing'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l yes -d 'Do not ask before removing; the VM is kept'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l yes -d 'Do not ask: remove it, and keep the VM'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from down" -s h -l help -d 'Print help'
@@ -711,26 +716,45 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from update" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -l why -d 'Show instead what the gateway decided about sleep and waking in the last 24 hours, with the reason for each'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from status" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l yes -d 'Do not ask when an agent is at work or a program runs: sleep anyway'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l if-idle -d 'Sleep only when nothing would stop an idle sleep'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from sleep" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l fix -d 'Fix what loses nothing at once, and ask before the rest; then check again'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l fix -d 'Then fix what devbox can: at once what loses nothing and needs no decision, and the rest after a question each; then check again'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from doctor" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l to -d 'What the device may reach: devbox, server or both [asked]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l device -d 'Which kind of device: phone (or tablet) or computer [asked]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l name -d 'The name its key gets [default: phone or computer]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from pair" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -l json -d 'Machine-readable JSON output where supported'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "keys" -d 'List the keys that are let in, add one, pair the phone, or remove one'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "keys" -d 'List the keys that are let in, add one or remove one'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "connect" -d 'Print one block to paste on a computer: it pins the gateway\'s host key and writes `Host <name>` into ~/.ssh/config'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "status" -d 'The SSH host, the gateway\'s host key and whether the VM lets the gateway in'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "unban" -d 'Lift the gateway\'s SSH ban of an address (`moi devbox status` lists the banned ones)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ssh" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from ntfy" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -749,12 +773,14 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from password" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "up" -d 'Set up the VM, the gateway, routing, the firewall rules and the monitors'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "up" -d 'Set up or rebuild everything on this host'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "down" -d 'Remove what `devbox up` set up on this host; the VM stays unless you ask for it to go'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show the VM, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "sleep" -d 'Put the VM to sleep now, its memory saved; the editor or Rex wakes it'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox VM (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "password" -d 'Rotate the password that wakes the VM'
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -778,7 +804,7 @@ complete -c moi -n "__fish_moi_using_subcommand man" -s h -l help -d 'Print help
 complete -c moi -n "__fish_moi_using_subcommand man" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "init" -d 'Discover the server, write config, install the service, take the first snapshot'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "snapshot" -d 'Capture the full server state into the versioned state dir'
-complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "log" -d 'Show the change history of the server'
+complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "log" -d 'Every change moi made (what, before → after, why, the copy and the undo) and the snapshots'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "diff" -d 'Show what changed in a snapshot (default: the latest)'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "context" -d 'Regenerate CONTEXT.md for AI assistants, or share it with an expiring link'
 complete -c moi -n "__fish_moi_using_subcommand help; and not __fish_seen_subcommand_from init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help" -f -a "notes" -d 'Edit the owner\'s notes merged into CONTEXT.md'
@@ -832,19 +858,21 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from ssh" -f -a "down" -d 'Remove what `up` made, at Cloudflare and here; nothing is put back'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from cloudflare" -f -a "status" -d 'Every piece moi has there, what is wrong with it, and what the API token lacks'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from cloudflare" -f -a "r2" -d 'Make moi\'s own R2 buckets, for the backups and for `moi context share`, and guard the free limits'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "add" -d 'Give an app a public name: the route, what it needs at Cloudflare, and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "list" -d 'Every name, on the LAN and public, and why a container has none'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "edit" -d 'Change a name: its name, port, protection or health path; switch a LAN name off or on'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "remove" -d 'Take a public name away at once: its route, its Access applications and its monitor'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "test" -d 'Follow a name from outside to its container and say where it stops'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "add" -d 'Give an app a name on the internet under your domain at Cloudflare (photos.example.com): a DNS record and this server\'s tunnel at Cloudflare, a sign-in in front of it if only you may open it, the route in your reverse proxy, and a monitor. Shows the plan and asks before anything changes; what a flag leaves out is asked at a terminal'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "list" -d 'Every name, at home and public, and why a container has none'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "edit" -d 'Change a name: a public one\'s name, port, sign-in or paths; a name at home\'s first part or port, switched off or on, shown on Homepage or not'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "remove" -d 'Take a public name away at once: its route in the proxy first (nothing reaches the app through it from then on), then its DNS record and sign-in at Cloudflare, and its monitor'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from route" -f -a "test" -d 'Follow a name from the internet (or the home network) to its container, step by step, and say where it stops; changes nothing'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "status" -d 'The names it is for, until when it holds, and why the last try failed'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "renew" -d 'Ask Let\'s Encrypt for it now, whatever its dates say'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from certificate" -f -a "dns" -d 'What the ACME client calls for the proof in DNS'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "up" -d 'Set up the VM, the gateway, routing, the firewall rules and the monitors'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "down" -d 'Remove what `up` made on this server; asks whether the VM goes too'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "up" -d 'Set up or rebuild everything on this host'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "down" -d 'Remove what `devbox up` set up on this host; the VM stays unless you ask for it to go'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "update" -d 'Install the newest release of devbox, set it up, and go back if that fails'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "status" -d 'Show the VM, gateway, release, routing and health on one screen'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure; `--fix` fixes what devbox can'
-complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'SSH to the devbox VM: the keys that may log in, a computer\'s setup, and how it stands (this server itself: `moi ssh`)'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "status" -d 'Show the VM, gateway, routing and health on one screen'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "sleep" -d 'Put the VM to sleep now, its memory saved; the editor or Rex wakes it'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "doctor" -d 'Run every check and print the fix for each failure'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "pair" -d 'Let a phone or a computer in: to the devbox, to this server\'s shell, or both'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ssh" -d 'The keys that may log in over SSH, and how SSH stands: SSH to the devbox VM (this server itself: `moi ssh`)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "ntfy" -d 'Where pushes to your phone go: how to subscribe, a test push, a new topic'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from devbox" -f -a "password" -d 'Rotate the password that wakes the VM'

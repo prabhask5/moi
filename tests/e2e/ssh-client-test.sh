@@ -58,7 +58,7 @@ if [ -z "$up" ]; then cat "$work/bridge.log"; echo "the WebSocket origin did not
 sudo install -m 755 "$moi" /usr/local/bin/moi
 sudo mkdir -p /etc/moi
 printf '[server]\nname = "e2e"\n\n[ssh]\nhostname = "%s"\nuser = "%s"\n' "$name" "$me" | sudo tee /etc/moi/moi.toml
-sudo moi config check > /dev/null
+moi config check > /dev/null
 
 # moi's own look from outside, through a real TLS handshake and a WebSocket server it has never met
 MOI_IT=1 MOI_IT_SSH_HOST=$name cargo test --test ssh_it -- --ignored --nocapture
@@ -69,7 +69,7 @@ MOI_IT=1 MOI_IT_SSH_HOST=$name cargo test --test ssh_it -- --ignored --nocapture
 sudo useradd -m -d /srv/laptop -s /bin/bash laptop
 sudo -u laptop -H ssh-keygen -q -t ed25519 -N '' -f /srv/laptop/.ssh/id_ed25519
 
-sudo moi ssh connect | tee "$work/connect.txt"
+moi ssh connect | tee "$work/connect.txt"
 # the command is everything up to the first empty line
 sed '/^$/q' "$work/connect.txt" > "$work/command.sh"
 grep -q "HostName $name" "$work/command.sh"
@@ -165,9 +165,11 @@ passwords() { sudo sshd -T | grep -E '^(password|kbdinteractive)authentication '
 printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' | sudo tee /etc/ssh/sshd_config.d/01-e2e.conf
 test "$(passwords)" = "kbdinteractiveauthentication yes passwordauthentication yes "
 up up --yes | tee "$work/up.txt"
-grep -q "moi-tunnel.service started with 4 edge connections" "$work/up.txt"
-grep -q "password logins are off: keys only" "$work/up.txt"
-grep -q "an SSH server answers at https://$name/" "$work/up.txt"
+# what changed is summed up at the end, its lines wrapped: read as one line
+tr -s ' \n' ' ' < "$work/up.txt" > "$work/up.flat"
+grep -q "moi-tunnel.service): none → cloudflared [0-9.]* enabled at boot and running, 4 connections to Cloudflare" "$work/up.flat"
+grep -qF "sshd: password logins (/etc/ssh/sshd_config.d/00-moi-keys-only.conf): passwords accepted → keys only, for every user" "$work/up.flat"
+grep -qF "an SSH server answers at https://$name/" "$work/up.flat"
 test "$(passwords)" = "kbdinteractiveauthentication no passwordauthentication no "
 # the service systemd runs: the unit moi wrote, a user that is not root, the secret not in its arguments
 systemctl is-active moi-tunnel.service

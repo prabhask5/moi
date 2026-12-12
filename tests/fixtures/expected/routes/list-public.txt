@@ -9,12 +9,12 @@ media.example.com           jellyfin                             8096   anyone  
 metrics.example.com         glances                              61208  only me  /api/4/status                    /api/4/status                                                                              -        -
 notes.example.com           outline                              3000   anyone   /_health                         -                                                                                          -        -
 status.example.com          uptime-kuma                          3001   anyone   /api/status-page/heartbeat/main  -                                                                                          -        /status/ /assets/ /api/status-page/ /upload/ /icon.svg
-adguard.home                adguard                              80     lan      /login.html                      -                                                                                          -        -
+adguard.home                adguard                              8085   lan      /login.html                      -                                                                                          -        -
 bazarr.home                 bazarr                               6767   lan      /api/system/ping                 -                                                                                          -        -
 bookorbit.home              bookorbit                            3000   lan      /api/v1/health                   -                                                                                          -        -
 dozzle.home                 dozzle                               8080   lan      /healthcheck                     -                                                                                          -        -
 glances.home                glances                              61208  lan      -                                -                                                                                          -        -
-homepage.home               homepage                             3000   lan      /api/healthcheck                 -                                                                                          -        -
+home                        homepage                             3000   lan      /api/healthcheck                 -                                                                                          -        -
 host-logs.home              host-logs                            8080   lan      /healthcheck                     -                                                                                          -        -
 outline.home                outline                              3000   lan      /_health                         -                                                                                          -        -
 portainer.home              portainer                            9000   lan      /api/system/status               -                                                                                          -        -
@@ -24,7 +24,7 @@ seerr.home                  seerr                                5055   lan     
 sonarr.home                 sonarr                               8989   lan      /ping                            -                                                                                          -        -
 supabase.home               supabase-envoy                       8000   lan      /storage/v1/status               -                                                                                          -        -
 
-open to everybody, without Access in front and without a line in its log:
+open to everybody, with no sign-in in front (Cloudflare Access) and no line in its log:
   https://code.example.com/__devbox/health
   https://database.example.com/auth/v1/
   https://database.example.com/rest/v1/
@@ -40,6 +40,6 @@ open to everybody, without Access in front and without a line in its log:
 without a name:
   dokploy.1.95aca2b6ec54770bef3e7fc04: dokploy.home is answered already by Dokploy's application dokploy (/etc/dokploy/traefik/dynamic/dokploy.yml)
   jellyfin: jellyfin.home is answered already by a route moi did not make (label of jellyfin)
-  qbittorrent: it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit qbittorrent.home --port 8080 (else the port its own settings give its page)
-  sabnzbd: it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit sabnzbd.home --port 8080 (else the port its own settings give its page)
+  qbittorrent: it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: if it is its own, on this server: moi route edit qbittorrent.home --port 8080 (else the port its own settings give its page)
+  sabnzbd: it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: if it is its own, on this server: moi route edit sabnzbd.home --port 8080 (else the port its own settings give its page)
   uptime-kuma: uptime.home is answered already by Dokploy's application uptime-kuma (/etc/dokploy/traefik/dynamic/uptime-kuma.yml)

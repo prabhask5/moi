@@ -95,8 +95,10 @@ printf 'FAKEe2eapitoken' | moi secret set cloudflare_api_token --stdin
 # the tunnel, its connector (the stand-in, checked as cloudflared is, connected through the fake's
 # edge), and the wildcard record that leads every name to it
 moi init --yes --domain "$zone" 2>&1 | tee /root/init-domain.txt
-grep -q 'moi-tunnel.service started with 4 edge connections' /root/init-domain.txt
-grep -q "DNS record \*.$zone → the tunnel (proxied)" /root/init-domain.txt
+# what changed is summed up at the end, its lines wrapped: read as one line
+tr -s ' \n' ' ' < /root/init-domain.txt > /root/init-domain.flat
+grep -q 'moi-tunnel.service): none → cloudflared [0-9.]* enabled at boot and running, 4 connections to Cloudflare' /root/init-domain.flat
+grep -qF "DNS record *.$zone: none → CNAME → the tunnel moi-" /root/init-domain.flat
 # the backups' repository: a local one stands in for R2, which has no fake here
 cat >> /etc/moi/moi.toml <<'TOML'
 
@@ -148,6 +150,27 @@ grep -q 'notes' /opt/services/homepage/config/services.yaml
 # Beszel: the hub knows this server, and the agent answers it
 for _ in $(seq 30); do moi status > /root/status.txt 2>&1 && grep -qi 'beszel' /root/status.txt && break; sleep 5; done
 cat /root/status.txt
+# Beszel: the folder the hub shares made root-only, as on a real server, before `moi init beszel`.
+# Without a terminal it is said with its owner and mode, and left as it is (--yes never answers);
+# the owner's own chmod lets the agent through again
+shared=/opt/services/beszel/beszel_socket
+chmod 0700 "$shared"
+moi init beszel --yes 2>&1 | tee /root/init-beszel-0700.txt
+# (the text wraps at the terminal's width: read as one line)
+said=$(tr -s ' \n' ' ' < /root/init-beszel-0700.txt)
+grep -qF "$shared is drwx------ root root (0700): the agent (user moi-metrics) cannot reach its socket through it" <<< "$said"
+grep -qF "\`moi init beszel\` at a terminal asks to add o+x to $shared" <<< "$said"
+test "$(stat -c %a "$shared")" = 700
+chmod 0711 "$shared"
+systemctl restart moi-metrics-agent.service
+# the daemon's `metrics` job looks every minute: `moi status` says what it found
+for _ in $(seq 36); do
+  moi status > /root/status-0711.txt 2>&1 || true
+  grep -qE '^ *metrics +ok' /root/status-0711.txt && break
+  sleep 5
+done
+cat /root/status-0711.txt
+grep -qE '^ *metrics +ok' /root/status-0711.txt
 # Cloudflare: what the domain group made, and the owner's record untouched
 cloudflare_state | tee /root/cf-state-old.json
 cloudflare_state | python3 -c 'import json, sys; records = json.load(sys.stdin)["result"]["records"]; assert [r for r in records if r["type"] == "CNAME" and r["name"] == "*.'"$zone"'"], records'

@@ -37,7 +37,10 @@ fn set_appends_a_new_key_and_keeps_comments_and_order() {
     host.set_stdin("FAKE-new-value\n");
     let (code, out) = moi(&host, &["secret", "set", "kuma_password", "--stdin"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(out, "set kuma_password (not referenced by moi.toml yet)\n");
+    assert_eq!(
+        out,
+        "no setting in /etc/moi/moi.toml refers to kuma_password yet: a setting uses it as \"secret:kuma_password\"\n\nWhat changed in this run (1 change):\n  This server\n    - secret kuma_password in /etc/moi/secrets.toml: none → a new value (not\n      shown); because you ran `moi secret set`; undo: `moi secret unset\n      kuma_password`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+    );
     assert_eq!(
         secrets(&host),
         "# the owner's notes\n[secrets]\n# Kuma\nkuma_username = \"admin\" # kept\n\n# backups\nrestic_password = \"FAKE-old\"\nkuma_password = \"FAKE-new-value\"\n"
@@ -74,12 +77,15 @@ fn set_creates_a_missing_file_mode_600_owned_by_root() {
     host.answer("FAKE-typed-value");
     let (code, out) = moi(&host, &["secret", "set", "kuma_username"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.starts_with("set kuma_username\n"), "{out}");
-    // asked without echo
-    // the question says where the value comes from
-    assert_eq!(
-        host.asked_secret(),
-        vec!["The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.\nkuma_username (not shown as you type): ".to_string()]
+    assert!(out.contains("    - secret kuma_username in /etc/moi/secrets.toml: none → a new value (not\n"), "{out}");
+    // asked without echo; the question says what it is for, what is there, and where the value comes from
+    let asked = host.asked_secret();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].starts_with("\nThe secret kuma_username (for monitors.kuma.username)\n"), "{asked:?}");
+    assert!(asked[0].contains("  Now:      /etc/moi/secrets.toml has no value for kuma_username yet.\n"), "{asked:?}");
+    assert!(
+        asked[0].ends_with("The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.\nkuma_username (not shown as you type) "),
+        "{asked:?}"
     );
     assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"FAKE-typed-value\"\n");
     let md = host.metadata(Path::new(SECRETS)).unwrap();
@@ -108,7 +114,8 @@ fn set_refuses_bad_names_empty_values_and_no_answer() {
     let (code, out) = moi(&host, &["secret", "set", "empty", "--stdin"]);
     assert_eq!(code, 2);
     assert!(out.contains("empty"), "{out}");
-    // asked, and nobody answers
+    // asked, and nothing is typed
+    host.answer("");
     let (code, out) = moi(&host, &["secret", "set", "x"]);
     assert_eq!(code, 2);
     assert!(out.contains("nothing was typed: x is unchanged"), "{out}");
@@ -141,7 +148,10 @@ fn unset_removes_the_key_and_only_it() {
     common::write_config(&host, "", Some("[secrets]\n# a's comment\na = \"FAKE-1\"\nb = \"FAKE-2\" # b\n"));
     let (code, out) = moi(&host, &["secret", "unset", "a"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(out, "unset a\n");
+    assert_eq!(
+        out,
+        "\nWhat changed in this run (1 change):\n  This server\n    - secret a in /etc/moi/secrets.toml: a value (not shown) → gone; because\n      you ran `moi secret unset`; undo: `moi secret set a` with the value\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+    );
     assert_eq!(secrets(&host), "[secrets]\n# a's comment\nb = \"FAKE-2\" # b\n");
     let (code, out) = moi(&host, &["secret", "unset", "a"]);
     assert_eq!(code, 1, "{out}");
@@ -233,13 +243,14 @@ fn setting_the_kuma_login_tries_it() {
     host.set_stdin("FAKE-wrong");
     let (code, out) = moi(&host, &["secret", "set", "kuma_password", "--stdin"]);
     assert_eq!(code, 0, "the value is kept either way: {out}");
-    assert!(out.starts_with("set kuma_password\nKuma login failed: "), "{out}");
+    assert!(out.starts_with("Kuma login failed: "), "{out}");
     assert!(secrets(&host).contains("kuma_password = \"FAKE-wrong\""));
 
     host.set_stdin("FAKE-right");
     let (code, out) = moi(&host, &["secret", "set", "kuma_password", "--stdin"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(out, "set kuma_password\nKuma login ok\n");
+    assert!(out.starts_with("Kuma login ok\n\nWhat changed in this run (1 change):\n"), "{out}");
+    assert!(out.contains("- secret kuma_password in /etc/moi/secrets.toml: another value →"), "{out}");
 }
 
 #[test]
@@ -266,12 +277,12 @@ fn whichever_command_needs_the_configuration_asks_for_a_missing_secret_and_store
         common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
         host.answer("FAKE-typed");
         let (_, out) = moi(&host, args);
-        assert_eq!(
-            host.asked_secret().first().map(String::as_str),
-            Some(
-                "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.\nkuma_password (monitors.kuma.password; not shown as you type): "
-            ),
-            "{args:?}: {out}"
+        let asked = host.asked_secret();
+        let first = asked.first().map(String::as_str).unwrap_or_default();
+        assert!(
+            first.starts_with("\nThe secret kuma_password (for monitors.kuma.password)\n")
+                && first.ends_with("The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.\nkuma_password (not shown as you type) "),
+            "{args:?}: {first}\n{out}"
         );
         assert_eq!(
             secrets(&host),
@@ -286,9 +297,13 @@ fn whichever_command_needs_the_configuration_asks_for_a_missing_secret_and_store
 fn an_unanswered_prompt_exits_2_and_the_next_run_asks_again() {
     let host = common::minimal_rw("secrets-ask-unanswered");
     common::write_config(&host, CONFIG, Some("[secrets]\nkuma_username = \"admin\"\n"));
+    host.answer("");
     let (code, out) = moi(&host, &["devbox", "up", "--domain", "example.com"]);
     assert_eq!(code, 2, "{out}");
-    assert_eq!(out, "kuma_password is needed (monitors.kuma.password): run this again and type it when asked");
+    assert_eq!(
+        out,
+        "kuma_password is needed (monitors.kuma.password): run this again and type it when asked, or `moi secret set kuma_password` first"
+    );
     assert_eq!(secrets(&host), "[secrets]\nkuma_username = \"admin\"\n");
 }
 
@@ -371,8 +386,8 @@ password = \"secret:b5\"
     moi(&host, &["secret", "set", "b3"]);
     let asked = host.asked_secret();
     assert!(
-        asked[0].contains("Account → Access: Apps and Policies → Edit")
-            && asked[0].ends_with("b3 (not shown as you type): "),
+        asked[0].contains("Account · Access: Apps and Policies · Edit")
+            && asked[0].ends_with("b3 (not shown as you type) "),
         "{asked:?}"
     );
 }

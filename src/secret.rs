@@ -10,7 +10,6 @@ use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde::Serialize;
 use toml::de::{DeTable, DeValue};
@@ -18,9 +17,7 @@ use toml::de::{DeTable, DeValue};
 use crate::config::{Paths, Secret};
 use crate::error::Error;
 use crate::host::Host;
-
-/// How long a prompt waits for an answer.
-const ASK_TIMEOUT: Duration = Duration::from_secs(600);
+use crate::talk::{Change, Place, Question};
 
 /// Whether `name` can be a secret: what `secret:NAME` accepts (letters, digits, `_`), which is also a
 /// bare TOML key.
@@ -320,6 +317,9 @@ pub fn howto(key: &str) -> Option<String> {
     let r2_keys = r2_keys.trim_end();
     let text = match key {
         "cloudflare.api_token" => crate::cloudflare::token::howto("this server").trim_end().to_string(),
+        "routes.dokploy_api_key" => {
+            "Dokploy's page → your profile (the menu at the bottom left) → Profile → API/CLI Keys → Generate New Key; any name, no expiry. It acts as you in Dokploy: moi uses it only to delete the one domain you said yes to.".to_string()
+        }
         "monitors.healthchecks.ping_url" => {
             "healthchecks.io → your project's dashboard → the check for this server → its ping address (https://hc-ping.com/…). Uptime Kuma asks it every minute; whoever knows it can keep the watchdog quiet, so it is kept as a secret.".to_string()
         }
@@ -330,7 +330,7 @@ pub fn howto(key: &str) -> Option<String> {
             "The login you sign in to Uptime Kuma's web page with. moi signs in unattended, so the user must not have two-factor sign-in.".to_string()
         }
         "backup.offsite.repository" => {
-            "The restic repository's URL. For Cloudflare R2: s3:https://<account ID>.r2.cloudflarestorage.com/<bucket> (Cloudflare dashboard → R2 Object Storage → the bucket → Settings → S3 API).".to_string()
+            "The restic repository's URL. For Cloudflare R2: s3:https://<account ID>.r2.cloudflarestorage.com/<bucket> (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
         }
         "backup.offsite.password" => {
             "The restic repository's password, chosen when the repository was made (`restic init`). It is on your recovery card (`moi recovery-card`); without it no backup can be read.".to_string()
@@ -345,7 +345,7 @@ pub fn howto(key: &str) -> Option<String> {
             "Cloudflare dashboard: My Profile → API Tokens → Create Token → Custom token, with\n  Account → Account Analytics → Read (moi reads R2's usage to stay inside the free tier)".to_string()
         }
         "context.share.endpoint" => {
-            "The bucket's S3 address. For Cloudflare R2: https://<account ID>.r2.cloudflarestorage.com (Cloudflare dashboard → R2 Object Storage → the bucket → Settings → S3 API).".to_string()
+            "The bucket's S3 address. For Cloudflare R2: https://<account ID>.r2.cloudflarestorage.com (Cloudflare dashboard → Storage & databases → R2 → the bucket → Settings → S3 API).".to_string()
         }
         "context.share.access_key_id" | "context.share.secret_access_key" => {
             format!("Keys for the bucket CONTEXT.md is shared from. {r2_keys}")
@@ -355,13 +355,19 @@ pub fn howto(key: &str) -> Option<String> {
     Some(text)
 }
 
-/// The question for a secret: where to get it (when known), then the line typed on.
-pub fn question(host: &dyn Host, paths: &Paths, name: &str, line: &str) -> String {
+/// Where to get the secret `name` and what it must be allowed to do, for every setting that uses it;
+/// empty when no setting says.
+fn where_from(host: &dyn Host, paths: &Paths, name: &str) -> String {
     let mut keys: Vec<String> = references(host, paths)
         .map(|refs| refs.into_iter().filter(|r| r.name == name).map(|r| r.key).collect())
         .unwrap_or_default();
-    if keys.is_empty() && name == crate::cloudflare::token::SECRET {
-        keys.push("cloudflare.api_token".to_string());
+    // the secrets a command asks for before its setting is written
+    let first = [
+        (crate::cloudflare::token::SECRET, "cloudflare.api_token"),
+        (crate::dokploy::SECRET, "routes.dokploy_api_key"),
+    ];
+    if let Some((_, key)) = first.iter().find(|(secret, _)| keys.is_empty() && *secret == name) {
+        keys.push((*key).to_string());
     }
     let mut said: Vec<String> = Vec::new();
     for text in keys.iter().filter_map(|k| howto(k)) {
@@ -369,15 +375,66 @@ pub fn question(host: &dyn Host, paths: &Paths, name: &str, line: &str) -> Strin
             said.push(text);
         }
     }
-    if said.is_empty() { line.to_string() } else { format!("{}\n{line}", said.join("\n")) }
+    said.join("\n")
+}
+
+/// The question for the secret `name` (ARCHITECTURE.md § How moi talks): what it is for (`what`, the
+/// settings that use it), whether `secrets.toml` has a value now, what typing one does, and where the
+/// value comes from, above the line it is typed on. `no` says what Enter alone does.
+pub fn question(host: &dyn Host, paths: &Paths, name: &str, what: Option<&str>, no: &str) -> Question {
+    let file = paths.secrets.display();
+    let there = names(host, paths).unwrap_or_default().iter().any(|n| n == name);
+    let used = match what {
+        Some(what) => format!(" (for {what})"),
+        None => {
+            let refs: Vec<String> = references(host, paths)
+                .map(|refs| refs.into_iter().filter(|r| r.name == name).map(|r| r.key).collect())
+                .unwrap_or_default();
+            if refs.is_empty() { String::new() } else { format!(" (for {})", refs.join(", ")) }
+        }
+    };
+    let from = where_from(host, paths, name);
+    let prompt = if from.is_empty() { name.to_string() } else { format!("{from}\n{name}") };
+    let now = if there {
+        format!("{file} has a value for {name}; what is typed takes its place.")
+    } else {
+        format!("{file} has no value for {name} yet.")
+    };
+    let undo = if there {
+        format!("the value before is not kept: `moi secret set {name}` with that value puts it back.")
+    } else {
+        format!("`moi secret unset {name}` takes it out again.")
+    };
+    Question::secret(format!("The secret {name}{used}"), prompt, no)
+        .now(now)
+        .yes(format!("moi keeps it as {name} in {file}, which only root can read."))
+        .undo(undo)
+}
+
+/// Record that the secret `name` was stored (`was`: it had a value before), never its value.
+pub fn stored(host: &dyn Host, paths: &Paths, name: &str, was: bool, why: &str) {
+    let mut change = Change::new(Place::Server, format!("secret {name} in {}", paths.secrets.display()), why)
+        .after("a new value (not shown)");
+    change = if was {
+        change.before("another value").undo(format!("`moi secret set {name}` with the value before"))
+    } else {
+        change.undo(format!("`moi secret unset {name}`"))
+    };
+    crate::talk::changed(host, change);
+}
+
+/// Whether `secrets.toml` has a value for `name`.
+fn has(host: &dyn Host, paths: &Paths, name: &str) -> bool {
+    names(host, paths).unwrap_or_default().iter().any(|n| n == name)
 }
 
 /// How often the same secret is asked for when what was typed does not work.
 pub const TRIES: usize = 3;
 
-/// One question without echo. `None` when there is no terminal, nobody answers or nothing is typed.
-pub fn ask(host: &dyn Host, prompt: &str) -> Option<String> {
-    host.ask_secret(prompt, ASK_TIMEOUT).ok().flatten().map(|a| a.trim().to_string()).filter(|a| !a.is_empty())
+/// One secret asked for (`question` is a [`Question::secret`]): what was typed, trimmed. `None`
+/// when there is no terminal, nobody answers or nothing is typed.
+pub fn typed(host: &dyn Host, question: &Question) -> Option<String> {
+    crate::talk::ask_line(host, question).filter(|a| !a.is_empty())
 }
 
 /// Ask for a secret that may be left out, until `refused` finds nothing wrong with it (it gives the
@@ -386,18 +443,20 @@ pub fn ask_until_it_works(
     host: &dyn Host,
     paths: &Paths,
     name: &str,
-    question: &str,
+    question: &Question,
     refused: &dyn Fn(&Secret) -> Option<String>,
 ) -> Result<Option<Secret>, Error> {
-    let mut prompt = question.to_string();
+    let mut asked = question.clone();
     for _ in 0..TRIES {
-        let Some(value) = ask(host, &prompt) else { return Ok(None) };
+        let Some(value) = typed(host, &asked) else { return Ok(None) };
         let secret = Secret::new(value);
         let Some(why) = refused(&secret) else {
+            let was = has(host, paths, name);
             set(host, paths, name, secret.expose())?;
+            stored(host, paths, name, was, "the value typed passed moi's trial");
             return Ok(Some(secret));
         };
-        prompt = format!("That one does not work: {why}.\n{}", question.lines().last().unwrap_or_default());
+        asked.now = Some(format!("The one typed does not work: {why}. {}", question.now.clone().unwrap_or_default()));
     }
     Ok(None)
 }
@@ -412,18 +471,24 @@ pub fn name_for(host: &dyn Host, paths: &Paths, key: &str, usual: &str) -> Strin
 
 /// Ask for a secret at the terminal, without echo, and store it. `None` when there is no terminal
 /// (the caller goes on as it would without the secret); asked and not answered, an error: the command
-/// asks again when it is run again.
-pub fn ask_and_store(host: &dyn Host, paths: &Paths, name: &str, what: &str) -> Result<Option<Secret>, Error> {
-    let prompt = question(host, paths, name, &format!("{name} ({what}; not shown as you type): "));
-    let answer = match host.ask_secret(&prompt, ASK_TIMEOUT) {
-        Ok(answer) => answer.filter(|a| !a.is_empty()),
-        Err(e) if e.kind() == ErrorKind::NotConnected => return Ok(None),
-        Err(e) => return Err(Error::host("ask at the terminal", e)),
+/// asks again when it is run again. `what` is what it is needed for, said when nothing is typed.
+pub fn ask_and_store(
+    host: &dyn Host,
+    paths: &Paths,
+    (name, what): (&str, &str),
+    question: &Question,
+) -> Result<Option<Secret>, Error> {
+    if !host.at_terminal() {
+        return Ok(None);
+    }
+    let Some(value) = typed(host, question) else {
+        return Err(Error::Usage(format!(
+            "{name} is needed ({what}): run this again and type it when asked, or `moi secret set {name}` first"
+        )));
     };
-    let Some(value) = answer else {
-        return Err(Error::Usage(format!("{name} is needed ({what}): run this again and type it when asked")));
-    };
+    let was = has(host, paths, name);
     set(host, paths, name, &value)?;
+    stored(host, paths, name, was, "you typed it when this command needed it");
     Ok(Some(Secret::new(value)))
 }
 
@@ -432,7 +497,18 @@ pub fn ask_and_store(host: &dyn Host, paths: &Paths, name: &str, what: &str) -> 
 pub fn ask_for_missing(host: &dyn Host, paths: &Paths) -> Result<(), Error> {
     let Ok(listed) = list(host, paths) else { return Ok(()) };
     for entry in listed.iter().filter(|e| e.state == State::Missing) {
-        if ask_and_store(host, paths, &entry.name, &entry.used_by.join(", "))?.is_none() {
+        let what = entry.used_by.join(", ");
+        let question = question(
+            host,
+            paths,
+            &entry.name,
+            Some(&what),
+            &format!(
+                "nothing is stored, and the command stops: {what} refers to {} and cannot be read without it.",
+                entry.name
+            ),
+        );
+        if ask_and_store(host, paths, (&entry.name, &what), &question)?.is_none() {
             break;
         }
     }
@@ -469,29 +545,57 @@ pub fn kuma_login(
         Err(error) => error,
     };
     let mut said = if has_login {
-        format!("Uptime Kuma refuses the login moi has ({error}).\n")
+        format!("Uptime Kuma refuses the login moi has ({}).", error.to_string().trim_end_matches('.'))
     } else {
-        "Changing monitors needs an Uptime Kuma login. It is asked for once and kept: the username in moi.toml, the password in secrets.toml.\n".to_string()
+        "moi has no Uptime Kuma login yet, and changing monitors needs one.".to_string()
     };
-    said.push_str("It is the login you sign in to Uptime Kuma's web page with (a user without two-factor sign-in: moi signs in unattended).\n");
+    let where_kept = format!(
+        "moi signs in with it unattended: the username goes into {}, the password into {} (root only).",
+        paths.config.display(),
+        paths.secrets.display()
+    );
     for _ in 0..TRIES {
-        let username = host
-            .ask(&format!("{said}Uptime Kuma username (Enter to skip): "), ASK_TIMEOUT)
-            .ok()
-            .flatten()
-            .map(|u| u.trim().to_string())
-            .filter(|u| !u.is_empty());
-        let Some(username) = username else { return Err(error) };
-        let Some(password) = ask(host.as_ref(), "Uptime Kuma password (not shown as you type): ") else {
+        let user = Question::text(
+            "Your Uptime Kuma login",
+            "Uptime Kuma username",
+            "moi does not sign in: nothing changes in Uptime Kuma, and `moi monitors sync` asks again.",
+        )
+        .now(format!(
+            "{said} It is the login you sign in to Uptime Kuma's web page with ({url}), for a user without two-factor sign-in."
+        ))
+        .yes(format!("moi asks for its password next, tries both, and only when they work keeps them. {where_kept}"))
+        .undo(format!("delete the username and password lines under [monitors.kuma] in {}.", paths.config.display()));
+        let Some(username) = crate::talk::ask_line(host.as_ref(), &user).filter(|u| !u.is_empty()) else {
             return Err(error);
         };
+        let password = Question::secret(
+            format!("The Uptime Kuma password of {username}"),
+            "Uptime Kuma password",
+            "moi does not sign in: nothing changes in Uptime Kuma.",
+        )
+        .yes("moi tries the login at once and keeps it only when Uptime Kuma accepts it.");
+        let Some(password) = typed(host.as_ref(), &password) else { return Err(error) };
         let mut kuma = Kuma::connect(host, url).map_err(Error::Monitors)?;
         match kuma.login(&username, &password) {
             Ok(()) => {
                 keep_kuma_login(host.as_ref(), paths, &username, &password)?;
+                crate::talk::changed(
+                    host.as_ref(),
+                    Change::new(
+                        Place::Server,
+                        format!("the Uptime Kuma login in {} and {}", paths.config.display(), paths.secrets.display()),
+                        "you typed it, and Uptime Kuma accepted it",
+                    )
+                    .before(if has_login { "a login Uptime Kuma refused" } else { "none" })
+                    .after(format!("user {username}, the password (not shown)"))
+                    .undo(format!(
+                        "delete the username and password lines under [monitors.kuma] in {}",
+                        paths.config.display()
+                    )),
+                );
                 return Ok(kuma);
             }
-            Err(why) => said = format!("That one does not work: {why}.\n"),
+            Err(why) => said = format!("Uptime Kuma refused the login typed: {}.", why.trim_end_matches('.')),
         }
     }
     Err(error)
@@ -594,10 +698,9 @@ pub fn read_value(
             "no terminal to ask for {name} on: pipe the value with `moi secret set {name} --stdin`, or use --from-file"
         ))
     };
-    match host.ask_secret(&question(host, paths, name, &format!("{name} (not shown as you type): ")), ASK_TIMEOUT) {
-        Ok(Some(value)) => Ok(value),
-        Ok(None) => Err(Error::Usage(format!("nothing was typed: {name} is unchanged"))),
-        Err(e) if e.kind() == ErrorKind::NotConnected => Err(no_terminal()),
-        Err(e) => Err(Error::host("ask at the terminal", e)),
+    if !host.at_terminal() {
+        return Err(no_terminal());
     }
+    let question = question(host, paths, name, None, &format!("nothing is stored: {name} stays as it is."));
+    typed(host, &question).ok_or_else(|| Error::Usage(format!("nothing was typed: {name} is unchanged")))
 }

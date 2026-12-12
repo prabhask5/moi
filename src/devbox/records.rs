@@ -31,6 +31,17 @@ pub fn extend_backup_paths(host: &dyn Host, config: &Config, paths: &Paths) -> V
     if new.parse::<toml::Table>().is_err() || host.write(&paths.config, new.as_bytes(), 0o644).is_err() {
         return Vec::new();
     }
+    crate::talk::changed(
+        host,
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("backup.paths in {}", paths.config.display()),
+            "devbox is set up here: its configuration, secrets and the gateway's keys are part of this server, and are backed up with the rest",
+        )
+        .before("the paths there were")
+        .after(format!("{} added", missing.join(" and ")))
+        .undo(format!("take them out of backup.paths in {}", paths.config.display())),
+    );
     missing.iter().map(ToString::to_string).collect()
 }
 

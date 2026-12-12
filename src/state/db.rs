@@ -161,6 +161,26 @@ pub const MIGRATIONS: &[Migration] = &[
         ) WITHOUT ROWID;
     ",
     },
+    Migration {
+        version: 7,
+        name: "every change moi makes is kept",
+        sql: "
+        -- what moi changed, before → after and why, by which command or job (§ How moi talks)
+        CREATE TABLE changes (
+            id      INTEGER PRIMARY KEY,
+            time    INTEGER NOT NULL,              -- unix seconds
+            by      TEXT    NOT NULL,              -- `moi init`, the daemon's job
+            place   TEXT    NOT NULL,              -- server, cloudflare, kuma, proxy, …
+            what    TEXT    NOT NULL,
+            before  TEXT,
+            after   TEXT,
+            why     TEXT    NOT NULL,
+            copy    TEXT,
+            undo    TEXT
+        );
+        CREATE INDEX changes_time ON changes (time);
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

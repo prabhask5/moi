@@ -11,7 +11,7 @@ _Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide,
 - ✓ nothing found
 
 ## Configuration a restore would not put back
-- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back — add the ones that matter to `restore.etc_paths`:
+- ✗ 1 custom file(s) in /etc that no package owns and no restore phase puts back; at a terminal, `moi audit` offers to keep them, by group:
 ```
 /etc/myapp.conf
 ```

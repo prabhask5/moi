@@ -1,5 +1,5 @@
 # moi's routes, written by moi from the records below. Change them with moi: this file is rewritten whole.
-# moi route {"route":{"host":"adguard.home","to":{"host":{"port":80}},"scheme":"http","paths":"all","key":"lan:adguard"},"at":"172.19.0.1"}
+# moi route {"route":{"host":"adguard.home","to":{"host":{"port":8085}},"scheme":"http","paths":"all","key":"lan:adguard"},"at":"172.19.0.1"}
 # moi route {"route":{"host":"bazarr.home","to":{"container":{"name":"bazarr","port":6767}},"scheme":"http","paths":"all","key":"lan:bazarr"},"at":"bazarr"}
 # moi route {"route":{"host":"bookorbit.home","to":{"container":{"name":"bookorbit","port":3000}},"scheme":"http","paths":"all","key":"lan:bookorbit"},"at":"bookorbit"}
 # moi route {"route":{"host":"books.example.com","to":{"container":{"name":"bookorbit","port":3000}},"scheme":"https","paths":"all","key":"public:books.example.com"},"at":"bookorbit"}
@@ -7,7 +7,7 @@
 # moi route {"route":{"host":"database.example.com","to":{"container":{"name":"supabase-envoy","port":8000}},"scheme":"https","paths":{"refuse":["/pg/"]},"key":"public:database.example.com"},"at":"supabase-envoy"}
 # moi route {"route":{"host":"deploy.example.com","to":{"host":{"port":3000}},"scheme":"https","paths":"all","key":"public:deploy.example.com"},"at":"172.19.0.1"}
 # moi route {"route":{"host":"dozzle.home","to":{"container":{"name":"dozzle","port":8080}},"scheme":"http","paths":"all","key":"lan:dozzle"},"at":"dozzle"}
-# moi route {"route":{"host":"homepage.home","to":{"container":{"name":"homepage","port":3000}},"scheme":"http","paths":"all","key":"lan:homepage"},"at":"homepage"}
+# moi route {"route":{"host":"home","to":{"container":{"name":"homepage","port":3000}},"scheme":"http","paths":"all","key":"lan:homepage"},"at":"homepage"}
 # moi route {"route":{"host":"host-logs.home","to":{"container":{"name":"host-logs","port":8080}},"scheme":"http","paths":"all","key":"lan:host-logs"},"at":"host-logs"}
 # moi route {"route":{"host":"logs.example.com","to":{"container":{"name":"dozzle","port":8080}},"scheme":"https","paths":"all","key":"public:logs.example.com"},"at":"dozzle"}
 # moi route {"route":{"host":"media-requests.example.com","to":{"container":{"name":"seerr","port":5055}},"scheme":"https","paths":"all","key":"public:media-requests.example.com"},"at":"seerr"}
@@ -45,7 +45,7 @@ http:
       middlewares:
         - 'moi_probe'
       priority: '300000'
-      rule: 'Host(`adguard.home`) && Path(`/.well-known/moi-902e1a9fcfc52245`)'
+      rule: 'Host(`adguard.home`) && Path(`/.well-known/moi-7f7da69a345b0c4b`)'
       service: 'moi_adguard_home'
     moi_bazarr_home__http:
       entryPoints:
@@ -164,19 +164,19 @@ http:
       priority: '300000'
       rule: 'Host(`dozzle.home`) && Path(`/.well-known/moi-f2c96f13d48e7d6d`)'
       service: 'moi_dozzle_home'
-    moi_homepage_home__http:
+    moi_home__http:
       entryPoints:
         - 'web'
-      rule: 'Host(`homepage.home`)'
-      service: 'moi_homepage_home'
-    moi_homepage_home__http_probe:
+      rule: 'Host(`home`)'
+      service: 'moi_home'
+    moi_home__http_probe:
       entryPoints:
         - 'web'
       middlewares:
         - 'moi_probe'
       priority: '300000'
-      rule: 'Host(`homepage.home`) && Path(`/.well-known/moi-8df6e1fb88e26b94`)'
-      service: 'moi_homepage_home'
+      rule: 'Host(`home`) && Path(`/.well-known/moi-3308e30445d48e94`)'
+      service: 'moi_home'
     moi_host-logs_home__http:
       entryPoints:
         - 'web'
@@ -395,7 +395,7 @@ http:
     moi_adguard_home:
       loadBalancer:
         servers:
-          - url: 'http://172.19.0.1:80'
+          - url: 'http://172.19.0.1:8085'
     moi_bazarr_home:
       loadBalancer:
         servers:
@@ -424,7 +424,7 @@ http:
       loadBalancer:
         servers:
           - url: 'http://dozzle:8080'
-    moi_homepage_home:
+    moi_home:
       loadBalancer:
         servers:
           - url: 'http://homepage:3000'

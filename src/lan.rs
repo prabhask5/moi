@@ -79,6 +79,89 @@ pub fn look(host: &dyn Host) -> Option<Lan> {
     Some(Lan { address, interface, gateway, network })
 }
 
+/// Whether this server's address on the LAN is set on the server itself: `Some(false)` where it is a
+/// lease from a DHCP server (`ip` marks such an address `dynamic`), `None` where `ip` does not say.
+/// A reservation on the router is a lease too, and ends with the router's DHCP server.
+pub fn fixed(host: &dyn Host, lan: &Lan) -> Option<bool> {
+    let out = host
+        .run(&Cmd::new("ip").args(["-j", "-4", "addr", "show", "dev", &lan.interface]).timeout(Duration::from_secs(10)))
+        .ok()
+        .filter(|out| out.status == 0)?;
+    let links: serde_json::Value = serde_json::from_str(&out.stdout_str()).ok()?;
+    let address = lan.address.to_string();
+    let info = links
+        .as_array()?
+        .iter()
+        .flat_map(|link| link["addr_info"].as_array().into_iter().flatten())
+        .find(|info| info["local"].as_str() == Some(address.as_str()))?;
+    Some(info["dynamic"] != true)
+}
+
+/// How the network of this server is set: by netplan, NetworkManager or systemd-networkd, as their
+/// files and programs are there. For the steps that set its address on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keeper {
+    Netplan,
+    NetworkManager,
+    Networkd,
+}
+
+pub fn keeper(host: &dyn Host) -> Keeper {
+    let netplan = host
+        .read_dir(std::path::Path::new("/etc/netplan"))
+        .is_ok_and(|names| names.iter().any(|n| n.ends_with(".yaml") || n.ends_with(".yml")));
+    if netplan {
+        Keeper::Netplan
+    } else if host.exists(std::path::Path::new("/usr/bin/nmcli")) {
+        Keeper::NetworkManager
+    } else {
+        Keeper::Networkd
+    }
+}
+
+/// The steps that set this server's address on itself, so that it keeps it when the router hands out
+/// no addresses any more.
+pub fn fix_address_steps(host: &dyn Host, lan: &Lan) -> crate::talk::Steps {
+    let bits = lan.network.map_or(24, |(_, bits)| bits);
+    let gateway = lan.gateway.map_or_else(|| "<your router's address>".to_string(), |g| g.to_string());
+    let (address, interface) = (lan.address, &lan.interface);
+    let steps = crate::talk::Steps::new(
+        format!("On this server: keep the address {address} for good"),
+        format!("moi asks `ip` again: {address} is no longer a lease (no `dynamic` beside it)"),
+        "moi says it is still a lease and does not go on: the router's DHCP server stays on, and nothing changes",
+    )
+    .why(format!(
+        "{address} is a lease from the router's DHCP server. Once that is off, the lease is not renewed, and this server, which then answers every device at home, would lose its address. A reservation on the router does not help: with its DHCP server off, it hands out nothing, reserved or not."
+    ));
+    match keeper(host) {
+        Keeper::Netplan => steps
+            .step("Open the file in /etc/netplan/ that names this network card (`ls /etc/netplan`), as root.")
+            .at(
+                format!("Under {interface}:, put dhcp4: false and these lines in place of what is there for IPv4:"),
+                format!(
+                    "dhcp4: false\n       addresses: [{address}/{bits}]\n       routes:\n         - to: default\n           via: {gateway}\n       nameservers:\n         addresses: [{gateway}]"
+                ),
+            )
+            .careful(
+                "Run `sudo netplan try` and press Enter when it asks.",
+                "if the connection to this server breaks, do not press anything: netplan puts the old settings back by itself after 120 seconds",
+            ),
+        Keeper::NetworkManager => steps.at(
+            "Run on this server (one line):",
+            format!(
+                "sudo nmcli connection modify \"$(nmcli -g GENERAL.CONNECTION device show {interface})\" ipv4.method manual ipv4.addresses {address}/{bits} ipv4.gateway {gateway} ipv4.dns {gateway} && sudo nmcli connection up \"$(nmcli -g GENERAL.CONNECTION device show {interface})\""
+            ),
+        ),
+        Keeper::Networkd => steps
+            .step(format!("Open the file in /etc/systemd/network/ that names {interface} (`ls /etc/systemd/network`), as root."))
+            .at(
+                "In its [Network] part, put these lines in place of DHCP=yes:",
+                format!("Address={address}/{bits}\n     Gateway={gateway}\n     DNS={gateway}"),
+            )
+            .step("Run `sudo networkctl reload`."),
+    }
+}
+
 /// Where the owner changes the router's settings, for a sentence that starts "On": its page at the
 /// router's address, opened in a browser on a device at home. The sign-in is the router's own.
 pub fn router_page(host: &dyn Host) -> String {

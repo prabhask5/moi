@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use super::{Api, ApiError, text};
 use crate::host::Host;
 use crate::state::db::Db;
+use crate::talk::{Change, Place};
 
 const KEY: &str = "cloudflare.pieces";
 /// Held while a tunnel's rules are read, changed and written: two runs on this server take turns.
@@ -33,7 +34,57 @@ pub const DESTINATIONS: usize = 5;
 const CATCH_ALL: &str = "http_status:404";
 
 /// A change to a tunnel's rules: the new list, and whether it differs.
-type Change<'a> = &'a dyn Fn(&[Value]) -> (Vec<Value>, bool);
+type Edit<'a> = &'a dyn Fn(&[Value]) -> (Vec<Value>, bool);
+
+thread_local! {
+    /// Why the pieces are being changed on this thread: the owner's answer, the command, the job.
+    static BECAUSE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// While the guard lives, what is changed at Cloudflare on this thread is recorded as done because
+/// of `why` (ARCHITECTURE.md § How moi talks).
+pub fn because(why: impl Into<String>) -> Because {
+    BECAUSE.with(|b| b.borrow_mut().push(why.into()));
+    Because(())
+}
+
+/// Ends what [`because`] began.
+#[derive(Debug)]
+pub struct Because(());
+
+impl Drop for Because {
+    fn drop(&mut self) {
+        BECAUSE.with(|b| b.borrow_mut().pop());
+    }
+}
+
+/// The reason set with [`because`], else `seen`: what moi saw.
+fn reason(seen: &str) -> String {
+    BECAUSE.with(|b| b.borrow().last().cloned()).unwrap_or_else(|| seen.to_string())
+}
+
+/// What a `want` that was found `Wrong` makes the reason say.
+fn wrong_reason(how: &str) -> String {
+    reason(&format!("it was not as moi made it ({how}), and moi puts its own pieces right"))
+}
+
+/// A rule of a tunnel in words: `photos.example.com → https://127.0.0.1:443`.
+pub fn describe_rule(rule: &Value) -> String {
+    let name = text(&rule["hostname"]);
+    let name = if name.is_empty() { "every other name" } else { name };
+    format!("{name} → {}", text(&rule["service"]))
+}
+
+/// A DNS record in words: `CNAME photos.example.com → … (proxied)`.
+pub fn describe_record(record: &Value) -> String {
+    format!(
+        "{} {} → {}{}",
+        text(&record["type"]),
+        text(&record["name"]),
+        text(&record["content"]),
+        if record["proxied"] == true { " (proxied through Cloudflare)" } else { "" }
+    )
+}
 
 /// A name moi serves through the tunnel.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +136,9 @@ pub struct Wildcard {
     /// A wildcard record somebody else made stands there, and the owner did not have it replaced.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub theirs: bool,
+    /// Where the copy of the record that was there before moi's is kept: put back when moi's goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
 }
 
 /// What `moi.db` remembers of the pieces: ids, never a secret.
@@ -187,6 +241,11 @@ pub fn app_name(domain: &str) -> String {
 }
 
 impl Account<'_> {
+    /// Record a change made at Cloudflare.
+    fn changed(&self, change: Change) {
+        crate::talk::changed(self.api.host(), change);
+    }
+
     /// What Access has of a kind. An empty list is never taken on trust: Access answers a token
     /// without its permission an empty list, so the list counts as empty only when the token may write.
     fn access(&self, kind: &str) -> Result<Vec<Value>, String> {
@@ -230,6 +289,11 @@ impl Account<'_> {
             let name = tunnel_name(self.server);
             let id =
                 self.api.create_tunnel(self.id, &name).map_err(|e| format!("cannot create the tunnel {name}: {e}"))?;
+            self.changed(
+                Change::new(Place::Cloudflare, format!("tunnel {name}"), reason("this server had no tunnel of moi's"))
+                    .after(format!("made (id {id}); Cloudflare keeps its rules, and this server connects to it"))
+                    .undo("`moi uninstall` deletes it once nothing of moi's uses it"),
+            );
             pieces.tunnel = Some(id);
         }
         Ok(Was::Missing)
@@ -238,7 +302,7 @@ impl Account<'_> {
     /// Read the tunnel's rules, change them and write them. Cloudflare replaces the whole list on a
     /// write, so they are read just before it, everything that was read is sent back, and they are
     /// read once more afterwards: a rule another writer's list did not have is put again.
-    fn change_rules(&self, host: &dyn Host, tunnel: &str, act: bool, change: Change<'_>) -> Result<bool, String> {
+    fn change_rules(&self, host: &dyn Host, tunnel: &str, act: bool, change: Edit<'_>) -> Result<bool, String> {
         let mut guard = None;
         for _ in 0..30 {
             guard = host.lock(Path::new(LOCK)).map_err(|e| format!("cannot lock {LOCK}: {e}"))?;
@@ -262,13 +326,53 @@ impl Account<'_> {
             if !config.is_object() {
                 config = json!({});
             }
-            config["ingress"] = Value::Array(new);
+            config["ingress"] = Value::Array(new.clone());
             self.api
                 .put_configuration(self.id, tunnel, &config)
                 .map_err(|e| format!("the tunnel's rules cannot be written: {e}"))?;
+            self.rules_changed(tunnel, &rules, &new);
             written = true;
         }
         Err("the tunnel's rules keep being replaced by another writer: try again when it is done".to_string())
+    }
+
+    /// Record each rule that differs between `old` and `new`, by the name it answers for.
+    fn rules_changed(&self, id: &str, old: &[Value], new: &[Value]) {
+        // the tunnel by its own name at Cloudflare: the rules changed may be another tunnel's
+        let tunnel = self
+            .api
+            .tunnel(self.id, id)
+            .ok()
+            .map(|t| text(&t["name"]).to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| id.to_string());
+        let find = |rules: &[Value], name: &str| rules.iter().find(|r| text(&r["hostname"]) == name).cloned();
+        let mut names: Vec<String> = old.iter().chain(new).map(|r| text(&r["hostname"]).to_string()).collect();
+        names.dedup();
+        let mut seen: Vec<String> = Vec::new();
+        for name in names {
+            if seen.contains(&name) {
+                continue;
+            }
+            seen.push(name.clone());
+            let (before, after) = (find(old, &name), find(new, &name));
+            if before == after {
+                continue;
+            }
+            let label = if name.is_empty() { "every other name".to_string() } else { name.clone() };
+            let mut change = Change::new(
+                Place::Cloudflare,
+                format!("rule for {label} in the tunnel {tunnel} (where the tunnel sends a visitor of that name)"),
+                reason("moi's names need it"),
+            );
+            if let Some(before) = &before {
+                change = change.before(describe_rule(before));
+            }
+            if let Some(after) = &after {
+                change = change.after(describe_rule(after));
+            }
+            self.changed(change);
+        }
     }
 
     /// The rule `hostname → service` in the tunnel. Whether it had to be put.
@@ -348,6 +452,14 @@ impl Account<'_> {
                     .create_record(&route.zone, &want)
                     .map_err(|e| format!("cannot create the DNS record: {e}"))?;
                 route.record = Some(text(&made["id"]).to_string());
+                self.changed(
+                    Change::new(
+                        Place::Cloudflare,
+                        format!("DNS record {}", route.hostname),
+                        reason(&format!("{} had no record, and moi serves it", route.hostname)),
+                    )
+                    .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server))),
+                );
             }
             return Ok(Was::Missing);
         };
@@ -360,10 +472,16 @@ impl Account<'_> {
         if right {
             return Ok(Was::Right);
         }
+        let how = format!("{} {}", text(&mine["type"]), text(&mine["content"]));
         if act {
             self.api.patch_record(&route.zone, &id, &want).map_err(|e| format!("cannot change the DNS record: {e}"))?;
+            self.changed(
+                Change::new(Place::Cloudflare, format!("DNS record {}", route.hostname), wrong_reason(&how))
+                    .before(describe_record(mine))
+                    .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server))),
+            );
         }
-        Ok(Was::Wrong(format!("{} {}", text(&mine["type"]), text(&mine["content"]))))
+        Ok(Was::Wrong(how))
     }
 
     // ---------------------------------------------------------------------------------------- Access
@@ -394,6 +512,14 @@ impl Account<'_> {
                     .create_access(self.id, "policies", &want)
                     .map_err(|e| format!("cannot create the policy \"{ONLY_ME}\": {e}"))?;
                 pieces.only_me = Some(text(&made["id"]).to_string());
+                self.changed(
+                    Change::new(
+                        Place::Cloudflare,
+                        format!("Access policy \"{ONLY_ME}\" (who may pass the sign-in in front of moi's names)"),
+                        reason("moi's names need a sign-in that lets only you in"),
+                    )
+                    .after(format!("only {email}, signed in for {SESSION}")),
+                );
             }
             return Ok(Was::Missing);
         };
@@ -406,6 +532,16 @@ impl Account<'_> {
             self.api
                 .put_access(self.id, "policies", &id, &want)
                 .map_err(|e| format!("cannot change the policy \"{ONLY_ME}\": {e}"))?;
+            let was = mine["include"][0]["email"]["email"].as_str().unwrap_or("someone else");
+            self.changed(
+                Change::new(
+                    Place::Cloudflare,
+                    format!("Access policy \"{ONLY_ME}\""),
+                    wrong_reason("it let in someone else, or for another time"),
+                )
+                .before(format!("{was}, for {}", text(&mine["session_duration"])))
+                .after(format!("only {email}, signed in for {SESSION}")),
+            );
         }
         Ok(Was::Wrong("it lets in someone else, or for another time".to_string()))
     }
@@ -426,6 +562,14 @@ impl Account<'_> {
                     .create_access(self.id, "policies", &want)
                     .map_err(|e| format!("cannot create the policy \"{PUBLIC_API}\": {e}"))?;
                 pieces.public_api = Some(text(&made["id"]).to_string());
+                self.changed(
+                    Change::new(
+                        Place::Cloudflare,
+                        format!("Access policy \"{PUBLIC_API}\" (lets everybody through, without a sign-in)"),
+                        reason("paths that other programs call must be open to everybody"),
+                    )
+                    .after("everybody, no sign-in; used only for the paths you opened"),
+                );
             }
             return Ok(Was::Missing);
         };
@@ -438,6 +582,15 @@ impl Account<'_> {
             self.api
                 .put_access(self.id, "policies", &id, &want)
                 .map_err(|e| format!("cannot change the policy \"{PUBLIC_API}\": {e}"))?;
+            self.changed(
+                Change::new(
+                    Place::Cloudflare,
+                    format!("Access policy \"{PUBLIC_API}\""),
+                    wrong_reason("it was no bypass for everybody"),
+                )
+                .before(format!("{} for {}", text(&mine["decision"]), mine["include"]))
+                .after("everybody, no sign-in"),
+            );
         }
         Ok(Was::Wrong("it is no bypass for everybody".to_string()))
     }
@@ -469,6 +622,14 @@ impl Account<'_> {
                     .create_access(self.id, "apps", &want)
                     .map_err(|e| format!("cannot create the Access application \"{name}\": {e}"))?;
                 open.id = Some(text(&made["id"]).to_string());
+                self.changed(
+                    Change::new(
+                        Place::Cloudflare,
+                        format!("Access application \"{name}\" (paths open to everybody)"),
+                        reason("you opened these paths to everybody"),
+                    )
+                    .after(format!("no sign-in for {}", open.addresses.join(", "))),
+                );
             }
             return Ok(Was::Missing);
         };
@@ -501,6 +662,17 @@ impl Account<'_> {
             self.api
                 .put_access(self.id, "apps", &id, &want)
                 .map_err(|e| format!("cannot change the Access application \"{name}\": {e}"))?;
+            let mut was = app_addresses(mine);
+            was.sort();
+            self.changed(
+                Change::new(
+                    Place::Cloudflare,
+                    format!("Access application \"{name}\""),
+                    wrong_reason(&wrong.join(", ")),
+                )
+                .before(format!("no sign-in for {}", was.join(", ")))
+                .after(format!("no sign-in for {}", open.addresses.join(", "))),
+            );
         }
         Ok(Was::Wrong(wrong.join(", ")))
     }
@@ -522,6 +694,14 @@ impl Account<'_> {
             .create_access(self.id, "identity_providers", &body)
             .map_err(|e| format!("cannot switch on the one-time PIN: {e}"))?;
         let id = text(&made["id"]).to_string();
+        self.changed(
+            Change::new(
+                Place::Cloudflare,
+                "Zero Trust sign-in method One-time PIN",
+                reason("the account had no way to sign in by e-mail, which moi's sign-in uses"),
+            )
+            .after("switched on: Cloudflare e-mails a code to the address that signs in"),
+        );
         pieces.otp = Some(id.clone());
         Ok((id, Was::Missing))
     }
@@ -561,6 +741,16 @@ impl Account<'_> {
                     .create_access(self.id, "apps", &want)
                     .map_err(|e| format!("cannot create the Access application \"{name}\": {e}"))?;
                 *known = Some(text(&made["id"]).to_string());
+                self.changed(
+                    Change::new(
+                        Place::Cloudflare,
+                        format!("Access application \"{name}\" (the sign-in in front of {domain})"),
+                        reason(&format!("{domain} is to be reached only after a sign-in")),
+                    )
+                    .after(format!(
+                        "a visitor of {domain} signs in first, with a code e-mailed to the allowed address"
+                    )),
+                );
             }
             return Ok(Was::Missing);
         };
@@ -591,6 +781,15 @@ impl Account<'_> {
             self.api
                 .put_access(self.id, "apps", &id, &want)
                 .map_err(|e| format!("cannot change the Access application \"{name}\": {e}"))?;
+            self.changed(
+                Change::new(
+                    Place::Cloudflare,
+                    format!("Access application \"{name}\""),
+                    wrong_reason(&wrong.join(", ")),
+                )
+                .before(format!("differed in: {}", wrong.join(", ")))
+                .after(format!("a visitor of {domain} signs in first, as moi made it")),
+            );
         }
         Ok(Was::Wrong(wrong.join(", ")))
     }

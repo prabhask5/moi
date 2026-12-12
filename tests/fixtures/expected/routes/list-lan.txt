@@ -1,9 +1,9 @@
 NAME            CONTAINER       PORT  WHO  HEALTH              OPEN TO ALL  BLOCKED  ONLY
-adguard.home    adguard         80    lan  /login.html         -            -        -
+adguard.home    adguard         8085  lan  /login.html         -            -        -
 bazarr.home     bazarr          6767  lan  /api/system/ping    -            -        -
 bookorbit.home  bookorbit       3000  lan  /api/v1/health      -            -        -
 dozzle.home     dozzle          8080  lan  /healthcheck        -            -        -
-homepage.home   homepage        3000  lan  /api/healthcheck    -            -        -
+home            homepage        3000  lan  /api/healthcheck    -            -        -
 host-logs.home  host-logs       8080  lan  /healthcheck        -            -        -
 outline.home    outline         3000  lan  /_health            -            -        -
 portainer.home  portainer       9000  lan  /api/system/status  -            -        -
@@ -14,29 +14,29 @@ sonarr.home     sonarr          8989  lan  /ping               -            -   
 supabase.home   supabase-envoy  8000  lan  /storage/v1/status  -            -        -
 
 without a name:
-  bookorbit-db: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit bookorbit-db.home --on` gives it the name and connects it to the proxy's network)
+  bookorbit-db: it is PostgreSQL, a database: it has no web page
   cloudflared: no web page was found on its ports
   compass-ui-a5b6.1.92a3925352edf88002c619712: no web page was found on its ports
   ddns: no web page was found on its ports
   dokploy-beacon-c7d8.1.02f066bdfb2ff8281061b1bdb: no web page was found on its ports
-  dokploy-postgres.1.70129bcd5327002b39f022e98: no web page was found on its ports
+  dokploy-postgres.1.70129bcd5327002b39f022e98: it is PostgreSQL, a database: it has no web page
   dokploy-traefik: it is the reverse proxy
   dokploy.1.95aca2b6ec54770bef3e7fc04: dokploy.home is answered already by Dokploy's application dokploy (/etc/dokploy/traefik/dynamic/dokploy.yml)
   glances: no web page was found on its ports
   gluetun: no web page was found on its ports
   jellyfin: jellyfin.home is answered already by a route moi did not make (label of jellyfin)
-  outline-postgres: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit outline-postgres.home --on` gives it the name and connects it to the proxy's network)
-  outline-redis: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit outline-redis.home --on` gives it the name and connects it to the proxy's network)
-  qbittorrent: it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit qbittorrent.home --port 8080 (else the port its own settings give its page)
-  sabnzbd: it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit sabnzbd.home --port 8080 (else the port its own settings give its page)
+  outline-postgres: it is PostgreSQL, a database: it has no web page
+  outline-redis: it is Redis, a cache: it has no web page
+  qbittorrent: it shares the network of gluetun with sabnzbd, and both say port 8080 is theirs: if it is its own, on this server: moi route edit qbittorrent.home --port 8080 (else the port its own settings give its page)
+  sabnzbd: it shares the network of gluetun with qbittorrent, and both say port 8080 is theirs: if it is its own, on this server: moi route edit sabnzbd.home --port 8080 (else the port its own settings give its page)
   scrutiny: no web page was found on its ports
   shelfmark-app-p9q1.1.e8331589c27aaeb94b5b55795: no web page was found on its ports
-  shelfmark-redis-m3n4.1.3bf0aa452f21e8fd95da19cb1: no web page was found on its ports
+  shelfmark-redis-m3n4.1.3bf0aa452f21e8fd95da19cb1: it is Redis, a cache: it has no web page
   stencil-planner-x7k2.1.fa4b3671df183a27496e06d22: no web page was found on its ports
   supabase-auth: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-auth.home --on` gives it the name and connects it to the proxy's network)
-  supabase-db: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-db.home --on` gives it the name and connects it to the proxy's network)
+  supabase-db: it is PostgreSQL, a database: it has no web page
   supabase-meta: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-meta.home --on` gives it the name and connects it to the proxy's network)
-  supabase-pooler: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-pooler.home --on` gives it the name and connects it to the proxy's network)
+  supabase-pooler: it is Supavisor, Supabase's pooler in front of its database: it has no web page
   supabase-realtime: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-realtime.home --on` gives it the name and connects it to the proxy's network)
   supabase-rest: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-rest.home --on` gives it the name and connects it to the proxy's network)
   supabase-storage: it publishes no port and is on a network of its own only, so its author keeps it to itself (`moi route edit supabase-storage.home --on` gives it the name and connects it to the proxy's network)

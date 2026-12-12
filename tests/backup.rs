@@ -140,7 +140,7 @@ fn dry_run_shows_what_would_be_backed_up_and_writes_nothing() {
         );
     }
     assert!(
-        out.ends_with("guards:\n  ok   /mnt/storage is mounted\n  ok   local backups use 0 B of 20.0 GB allowed\n"),
+        out.contains("guards:\n  ok   /mnt/storage is mounted\n  ok   local backups use 0 B of 20.0 GB allowed\na real run (`moi backup`):\n  would change a new backup in /mnt/storage/backups: none → 4 database dumps"),
         "{out}"
     );
     // nothing was written where backups go, no dump was run, no password is shown
@@ -162,7 +162,10 @@ fn a_run_dumps_every_database_archives_the_set_and_reports_ok() {
     let (code, out) = s.moi(&["backup"]);
     assert_eq!(code, 0, "{out}");
     // the log, in its format
-    let lines: Vec<&str> = out.lines().collect();
+    // the backup's own log, then what it changed
+    let (log, changed) = out.split_once("\nWhat changed in this run").expect("the summary of what changed");
+    assert!(changed.contains(&format!("- the backup {RUN}: none → 4 database")), "{out}");
+    let lines: Vec<&str> = log.lines().collect();
     assert_eq!(lines[0], "[2026-11-26 12:00:00] Dumping Postgres: bookorbit-db (user bookorbit)");
     assert!(lines.contains(&"[2026-11-26 12:00:00] Dumping Postgres: supabase-db (user supabase_admin)"));
     assert!(
@@ -328,7 +331,8 @@ fn a_failing_dump_fails_the_run_and_the_monitor_hears_the_last_error() {
     assert_eq!(code, 1);
     let error = "ERROR: dump failed for outline-postgres (exit 2: pg_dumpall: error: connection to server failed: FATAL:  password authentication failed for user \"outline\")";
     assert!(out.contains(&format!("[2026-11-26 12:00:00] {error}\n")), "{out}");
-    assert!(out.ends_with(&format!("[2026-11-26 12:00:00] Backup finished WITH ERRORS: {RUN}\n")));
+    let log = out.split("\nWhat changed in this run").next().unwrap_or_default();
+    assert!(log.ends_with(&format!("[2026-11-26 12:00:00] Backup finished WITH ERRORS: {RUN}\n")), "{out}");
     // the other databases and the files are still backed up
     assert!(
         s.host.exists(Path::new(&format!("{RUN}/db/supabase-db.sql.gz")))
@@ -392,7 +396,12 @@ fn old_runs_are_removed_and_too_much_backup_is_an_error() {
 fn one_backup_at_a_time_and_none_without_a_configuration() {
     let s = server("backup-lock");
     let held = s.host.lock(Path::new("/run/moi-backup.lock")).unwrap().expect("free");
-    assert_eq!(s.moi(&["backup"]), (2, "another backup is running".to_string()));
+    let (code, err) = s.moi(&["backup"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.starts_with("another backup is running now, and only one runs at a time: nothing was changed."),
+        "{err}"
+    );
     drop(held);
     assert_eq!(s.moi(&["backup"]).0, 0);
 
@@ -401,13 +410,16 @@ fn one_backup_at_a_time_and_none_without_a_configuration() {
         Arc::new(FixtureHost::open(&common::fixture_dir("minimal")).unwrap().with_overlay(&overlay).unwrap());
     let err = cli::execute(&cli::parse(&["backup"]).unwrap(), host.clone(), &mut Vec::new()).unwrap_err();
     assert!(
-        err.to_string()
-            .starts_with("backups are not configured: on this server, sudo moi init backup asks where they go"),
+        err.to_string().starts_with("backups are not configured: on this server, moi init backup asks where they go"),
         "{err}"
     );
     let mut out = Vec::new();
     let dry = cli::execute(&cli::parse(&["backup", "--dry-run"]).unwrap(), host, &mut out);
-    assert!(dry.is_err() && String::from_utf8(out).unwrap().contains("FAIL backups are not switched on"));
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        dry.is_err() && out.contains("FAIL backups are not switched on yet: `moi init backup` sets them up"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -483,7 +495,11 @@ fn the_drill_restores_every_dump_into_a_throwaway_container_and_compares_files()
     // nothing to drill yet
     assert_eq!(
         s.moi(&["backup", "--drill"]),
-        (2, "there is no backup in /mnt/storage/backups yet: run `moi backup` first".to_string())
+        (
+            2,
+            "there is no backup in /mnt/storage/backups yet, so there is nothing to try a restore from: `moi backup` makes one"
+                .to_string()
+        )
     );
     assert_eq!(s.moi(&["backup"]).0, 0);
     let before = s.fixture.docker_requests().len();

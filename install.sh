@@ -67,4 +67,4 @@ if ! command -v restic >/dev/null 2>&1; then
     *) echo "note: restic is not installed; off-site backups need it${GET:+ ($GET)}" ;;
   esac
 fi
-echo "next: sudo moi init"
+echo "next: moi init"

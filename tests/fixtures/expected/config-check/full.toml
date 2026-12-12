@@ -207,7 +207,6 @@ schedule = "Sun 04:30"
 weekly = false
 
 [cloudflare]
-metrics = "127.0.0.1:20241"
 
 [context]
 claude_pointer = true

@@ -21,6 +21,7 @@ use crate::error::Error;
 use crate::host::{self, Cmd, CmdOutput, FileKind, Host};
 use crate::system::System;
 use crate::system::names::{self, Tool};
+use crate::talk::{self, Change, Place, Question};
 
 /// The phases, in order, with what each does.
 pub const PHASES: [(&str, &str); 21] = [
@@ -86,6 +87,9 @@ pub struct Run<'a> {
     manifest: BTreeMap<String, (u32, String, String)>,
     out: &'a mut dyn Write,
     pub warnings: usize,
+    /// What the running phase did (or, in a dry run, would do): commands run, files put back.
+    acted: usize,
+    written: usize,
 }
 
 impl std::fmt::Debug for Run<'_> {
@@ -108,7 +112,7 @@ impl<'a> Run<'a> {
         let snap = state.join("snapshot");
         if !host.exists(&snap) {
             return Err(Error::Usage(format!(
-                "{} does not look like a state bundle (no var/lib/moi/state/snapshot in it): give the directory `moi pull` printed",
+                "{} is not a copy of moi's state from the old server (it has no var/lib/moi/state/snapshot): give the directory `moi pull` printed, or run `moi pull` first",
                 bundle.display()
             )));
         }
@@ -150,6 +154,8 @@ impl<'a> Run<'a> {
             manifest,
             out,
             warnings: 0,
+            acted: 0,
+            written: 0,
         })
     }
 
@@ -179,28 +185,18 @@ impl<'a> Run<'a> {
         self.say(&format!("WARN: {message}"));
     }
 
-    /// A yes/no question. `--yes` takes the default-yes ones; without a terminal the default answers.
-    pub fn ask(&mut self, question: &str, default: bool) -> bool {
+    /// A yes/no question. `--yes` and a dry run take the default; without a terminal the default answers.
+    pub fn confirm(&mut self, question: &Question, default: bool) -> bool {
         if self.options.yes || self.dry() {
             return default;
         }
-        let hint = if default { "Y/n" } else { "y/N" };
-        match self.host.ask(&format!("  {question} [{hint}] "), Duration::from_secs(3600)).ok().flatten() {
-            Some(answer) if answer.trim().is_empty() => default,
-            Some(answer) => answer.trim().starts_with(['y', 'Y']),
-            None => default,
-        }
+        talk::ask_yes_no(self.host.as_ref(), question, default).unwrap_or(default)
     }
 
-    /// A question only a person can answer (never taken by `--yes`). Empty when nobody is there.
-    pub fn prompt(&mut self, question: &str) -> String {
-        self.host
-            .ask(&format!("  {question} "), Duration::from_secs(3600))
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-            .trim()
-            .to_string()
+    /// A question only a person can answer by typing (never taken by `--yes`). Empty when nobody is there.
+    pub fn prompt(&mut self, question: &Question) -> String {
+        // a typed word that `--yes` never gives, which may come through a pipe: asked without a terminal too
+        talk::ask_line_within(self.host.as_ref(), question, Duration::from_secs(3600)).unwrap_or_default()
     }
 
     /// Do something that changes the machine — or, in a dry run, say what would be done.
@@ -211,11 +207,15 @@ impl<'a> Run<'a> {
     pub fn act_cmd(&mut self, cmd: Cmd) -> bool {
         if self.dry() {
             self.say(&format!("    [dry-run] {}", cmd.line()));
+            self.acted += 1;
             return true;
         }
         let line = cmd.line();
         match self.host.run(&cmd.timeout(Duration::from_secs(3600))) {
-            Ok(out) if out.status == 0 => true,
+            Ok(out) if out.status == 0 => {
+                self.acted += 1;
+                true
+            }
             Ok(out) => {
                 let said = out.stderr_str();
                 let _ = self.host.append(
@@ -308,6 +308,7 @@ impl<'a> Run<'a> {
                 entries.len(),
                 if keep_existing { ", keeping what is there" } else { "" }
             ));
+            self.written += entries.len();
             return entries.len();
         }
         let (users, groups) = (self.ids("/etc/passwd"), self.ids("/etc/group"));
@@ -354,10 +355,45 @@ impl<'a> Run<'a> {
                     );
                     written += 1;
                 }
-                Err(e) => self.warn(&format!("could not restore {}: {e}", target.display())),
+                Err(e) => self.warn(&format!("could not put {} back: {e}", target.display())),
             }
         }
+        self.written += written;
         written
+    }
+
+    /// What the phase that just ran changed, as one change for the summary and `moi log` (or, in a dry
+    /// run, the line of what it would change).
+    fn phase_done(&mut self, phase: &str) {
+        let (acted, written) = (std::mem::take(&mut self.acted), std::mem::take(&mut self.written));
+        if acted == 0 && written == 0 {
+            return;
+        }
+        let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let mut after = Vec::new();
+        if written > 0 {
+            after.push(format!("{} of the old server's put back", count(written, "file", "files")));
+        }
+        if acted > 0 {
+            after.push(format!("{} run", count(acted, "command", "commands")));
+        }
+        let mut change = Change::new(
+            Place::Server,
+            format!("restore phase {phase}"),
+            if self.options.yes { "`moi restore --yes`" } else { "you said yes to the phase" },
+        )
+        .before("as this machine was")
+        .after(after.join(", "))
+        .undo(format!("move a <file>.pre-moi back over its file; {LOG} lists every command"));
+        if written > 0 {
+            change = change.copy("<file>.pre-moi, next to each file it replaced");
+        }
+        if self.dry() {
+            change.why = "`moi restore --dry-run`".to_string();
+            self.say(&format!("  {}", change.would()));
+        } else {
+            talk::changed(self.host.as_ref(), change);
+        }
     }
 
     /// Install packages with this system's package manager, without questions. Where nothing can be
@@ -425,7 +461,9 @@ pub fn selected(options: &Options) -> Result<Vec<&'static str>, Error> {
     let known = |name: &String| PHASES.iter().any(|(phase, _)| phase == name);
     for name in options.only.iter().chain(&options.skip).chain(options.from.iter()) {
         if !known(name) {
-            return Err(Error::Usage(format!("no such phase: {name} (`moi restore --list` shows them)")));
+            return Err(Error::Usage(format!(
+                "there is no phase {name}: `moi restore --list` shows the phases, in order"
+            )));
         }
     }
     let mut started = options.from.is_none();
@@ -466,8 +504,16 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         for line in crossing_statement(&run, crossing) {
             run.say(&line);
         }
-        if !run.dry() && !run.ask("Rebuild the old server on this other system?", true) {
-            run.say("stopped: nothing was changed");
+        let question = Question::yes_no(
+            format!("Rebuild {} on {}", run.old_system.name, run.system.name),
+            "Rebuild the old server on this other system?",
+            "nothing is changed on this machine; a machine with the old server's system can be rebuilt instead.",
+        )
+        .now(format!("this machine runs {}, the old server ran {}.", run.system.name, run.old_system.name))
+        .yes("moi goes through the phases, asking before each, as said above: what fits here comes back, the rest is listed.")
+        .undo("each file moi replaces is kept next to it as <file>.pre-moi.");
+        if !run.dry() && !run.confirm(&question, true) {
+            run.say("stopped: nothing was changed on this machine");
             return Ok(run.warnings);
         }
     }
@@ -476,10 +522,19 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         run.say("");
         run.say(&format!("==> phase: {phase} — {what}"));
         // every phase asks first (the look around before anything changes does not)
-        if !run.dry() && phase != "preflight" && !run.ask(&format!("Run phase '{phase}'?"), true) {
-            run.info("skipped");
+        let question = Question::yes_no(
+            format!("The phase {phase}: {what}"),
+            "Run it?",
+            format!("it is skipped and nothing in it changes; `moi restore --from {phase}` runs it later."),
+        )
+        .yes(format!("moi does it now ({what}), asking again before anything that cannot be undone."))
+        .undo(format!("a file it replaces is kept next to it as <file>.pre-moi; {LOG} lists every command it runs."));
+        if !run.dry() && phase != "preflight" && !run.confirm(&question, true) {
+            run.info("skipped: nothing in it was changed");
             continue;
         }
+        let task = crate::ui::current().task(&format!("restore: {phase}"));
+        let before = run.warnings;
         match phase {
             "preflight" => system::preflight(&mut run),
             "packages" => system::packages(&mut run),
@@ -504,13 +559,22 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
             "verify" => apps::verify(&mut run),
             _ => {}
         }
+        let warned = run.warnings - before;
+        task.end(warned == 0, &format!("{warned} warnings, said above"));
+        run.phase_done(phase);
     }
     run.say("");
     let warnings = run.warnings;
     let ending = if options.dry_run {
-        "dry run finished: nothing was changed".to_string()
+        "dry run finished: nothing was changed. `moi restore` does it, asking before each phase".to_string()
+    } else if warnings == 0 {
+        format!(
+            "restore finished, with nothing to warn about. Every step is in {LOG}; next, reboot, and after it `moi verify` proves that everything came back"
+        )
     } else {
-        format!("restore finished with {warnings} warnings. Log: {LOG}")
+        format!(
+            "restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them, `moi restore --from <phase>` runs a phase again"
+        )
     };
     run.say(&ending);
     Ok(warnings)

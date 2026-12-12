@@ -15,6 +15,7 @@ use crate::error::Error;
 use crate::host::{self, Cmd, CmdOutput, Host};
 use crate::state::StateDir;
 use crate::state::db::Db;
+use crate::talk::{self, Change, Place};
 
 const GB: u64 = 1 << 30;
 pub const BUNDLE_TAG: &str = "moi-bundle";
@@ -31,7 +32,7 @@ impl Restic {
     pub fn new(host: &Arc<dyn Host>, offsite: &Offsite) -> Result<Self, Error> {
         let (Some(repository), Some(password)) = (&offsite.repository, &offsite.password) else {
             return Err(Error::Usage(
-                "off-site backup is not configured: on this server, sudo moi cloudflare r2 --backup makes a bucket for it in Cloudflare R2 (free up to 10 GB) and sets it up".to_string(),
+                "backups have no place off this server yet, so a lost disk loses them too: on this server, `moi cloudflare r2 --backup` makes a bucket for them in Cloudflare R2 (free up to 10 GB) and sets it up".to_string(),
             ));
         };
         let mut env = vec![
@@ -137,6 +138,15 @@ fn set(db: &Db, key: &str, value: &str) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Failed;
 
+/// Where the off-site copies are, for a change's record: Cloudflare and the bucket's name where it is
+/// moi's own bucket in R2, otherwise the repository the configuration names (its address not shown).
+pub fn place(db: &Db) -> (Place, String) {
+    match crate::cloudflare::r2::Buckets::load(db).backup {
+        Some(made) => (Place::Cloudflare, format!("the R2 bucket {}", made.name)),
+        None => (Place::Server, "the off-site backup repository".to_string()),
+    }
+}
+
 /// What the upload needs to know about the run.
 #[derive(Debug, Clone)]
 pub struct Upload {
@@ -148,9 +158,26 @@ pub struct Upload {
 
 /// The off-site step of a backup run. Lines go to `log` (prefixed by the caller); `Err` means the run
 /// has failed, with the error already logged.
+///
+/// An upload that is not due logs [`SKIPPED`] and why: a step that did not run says so.
+/// The start of the line that says the upload did not run this time.
+pub const SKIPPED: &str = "not this time: ";
+
+/// Why the upload waits: `the last upload was 18 h ago; once a day at most, next after 01:00`.
+fn not_this_time(host: &dyn Host, age: i64, min_hours: u64, next: i64) -> String {
+    let how_often = if (20..=24).contains(&min_hours) {
+        "once a day at most".to_string()
+    } else {
+        format!("at most once every {min_hours} h")
+    };
+    let zone = crate::daemon::zone::Zone::load(host);
+    format!("the last upload was {age} h ago; {how_often}, next after {}", crate::monitors::clock(&zone, next))
+}
+
 pub fn run(
     host: &Arc<dyn Host>,
     config: &Config,
+    files: &crate::config::Paths,
     state: &StateDir,
     db: &Db,
     upload: &Upload,
@@ -174,15 +201,16 @@ pub fn run(
     let min_hours = offsite.min_interval.as_secs() / 3600;
     if let Some(last) = setting(db, "offsite.last_upload").and_then(|v| v.parse::<i64>().ok()) {
         let age = (now - last).max(0) / 3600;
-        if (now - last) < i64::try_from(offsite.min_interval.as_secs()).unwrap_or(i64::MAX) {
-            log(&format!("skipped: last upload was {age}h ago (minimum {min_hours}h)"));
+        let interval = i64::try_from(offsite.min_interval.as_secs()).unwrap_or(i64::MAX);
+        if (now - last) < interval {
+            log(&format!("{SKIPPED}{}", not_this_time(host.as_ref(), age, min_hours, last.saturating_add(interval))));
             return Ok(());
         }
     }
     // ---- 2. the free tier: real usage of the account, and no upload if it cannot be read
     let guard = &offsite.r2_guard;
     if crate::cloudflare::r2::guarded(config, db) {
-        match crate::cloudflare::r2::before_upload(host, config, db) {
+        match crate::cloudflare::r2::before_upload(host, config, files, db) {
             Err(why) => return fail(log, &why),
             Ok(view) => {
                 let (storage_gb, max_gb) = (view.stored / GB, guard.max_storage.bytes() / GB);
@@ -237,6 +265,20 @@ pub fn run(
         log("warning: some files could not be read (snapshot still saved)");
     }
     set(db, "offsite.last_upload", &host::unix_seconds(host.now()).to_string());
+    let (place, there) = place(db);
+    talk::changed(
+        host.as_ref(),
+        Change::new(
+            place,
+            format!("the backups in {there}"),
+            "a backup run copies what changed off this server, so that it can be rebuilt elsewhere",
+        )
+        .after(format!("one more snapshot, of {} paths (tag {})", upload.paths.len(), offsite.tag))
+        .undo(format!(
+            "none needed: older snapshots are forgotten by the retention (daily {}, weekly {}, monthly {})",
+            offsite.keep.daily, offsite.keep.weekly, offsite.keep.monthly
+        )),
+    );
     // ---- 4. retention: forgetting is cheap; pruning rewrites data and happens once a week
     let keep = &offsite.keep;
     let (daily, weekly, monthly) = (keep.daily.to_string(), keep.weekly.to_string(), keep.monthly.to_string());

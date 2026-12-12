@@ -23,7 +23,9 @@ impl std::fmt::Debug for Firewalld {
     }
 }
 
-fn ask(host: &dyn Host, args: &[&str]) -> Result<(i32, String, String), Error> {
+/// A question to firewalld itself (`firewall-cmd --query-…`, `--get-…`), and the change commands:
+/// its exit code, what it printed, and what it said on stderr.
+fn query(host: &dyn Host, args: &[&str]) -> Result<(i32, String, String), Error> {
     let cmd = Cmd::new("firewall-cmd").args(args.iter().copied()).timeout(TOOL_TIMEOUT);
     let out = host.run(&cmd).map_err(|e| Error::Command { line: cmd.line(), why: e.to_string() })?;
     Ok((out.status, out.stdout_str().trim().to_string(), out.stderr_str().trim().to_string()))
@@ -40,12 +42,12 @@ fn lines(host: &dyn Host, program: &str, args: &[&str]) -> Vec<String> {
 /// The zone an interface is in: the one it is bound to, else firewalld's default zone.
 fn zone_of(host: &dyn Host, interface: Option<&str>) -> Option<String> {
     if let Some(interface) = interface
-        && let Ok((0, zone, _)) = ask(host, &[&format!("--get-zone-of-interface={interface}")])
+        && let Ok((0, zone, _)) = query(host, &[&format!("--get-zone-of-interface={interface}")])
         && !zone.is_empty()
     {
         return Some(zone);
     }
-    ask(host, &["--get-default-zone"]).ok().filter(|(code, zone, _)| *code == 0 && !zone.is_empty()).map(|a| a.1)
+    query(host, &["--get-default-zone"]).ok().filter(|(code, zone, _)| *code == 0 && !zone.is_empty()).map(|a| a.1)
 }
 
 /// The interface the default route leaves through: where "anywhere" comes in.
@@ -136,18 +138,18 @@ impl Firewalld {
     /// Whether the zone has the item, in what is in force now or in what is kept for the next start.
     fn has(&self, zone: &str, port: &Port, permanent: bool) -> Result<bool, Error> {
         let (kind, value) = item(port);
-        let (zone, query) = (format!("--zone={zone}"), format!("--query-{kind}={value}"));
-        let mut args = vec![zone.as_str(), query.as_str()];
+        let (zone, asked) = (format!("--zone={zone}"), format!("--query-{kind}={value}"));
+        let mut args = vec![zone.as_str(), asked.as_str()];
         if permanent {
             args.insert(0, "--permanent");
         }
-        Ok(ask(self.host.as_ref(), &args)?.0 == 0)
+        Ok(query(self.host.as_ref(), &args)?.0 == 0)
     }
 
     /// A zone whose target is ACCEPT lets everything in already (Docker's own zone for its bridges,
     /// `trusted`): there is nothing to add.
     fn accepts_all(&self, zone: &str) -> bool {
-        ask(self.host.as_ref(), &["--permanent", &format!("--zone={zone}"), "--get-target"])
+        query(self.host.as_ref(), &["--permanent", &format!("--zone={zone}"), "--get-target"])
             .is_ok_and(|(code, target, _)| code == 0 && target == "ACCEPT")
     }
 
@@ -158,7 +160,7 @@ impl Firewalld {
         if permanent {
             args.insert(0, "--permanent");
         }
-        let (code, _, said) = ask(self.host.as_ref(), &args)?;
+        let (code, _, said) = query(self.host.as_ref(), &args)?;
         if code == 0 {
             return Ok(());
         }
@@ -211,6 +213,8 @@ impl Ports for Firewalld {
         if !apply || !change.changed {
             return Ok(change);
         }
+        let before: Vec<Port> =
+            record.iter().filter(|open| open.owner == owner).map(|open| open.port.clone()).collect();
         // what moi put there and is no longer wanted goes, and only that
         for open in &stale {
             let zone = open.zone.clone().unwrap_or_default();
@@ -237,6 +241,8 @@ impl Ports for Firewalld {
                 self.change("add", &zone, &port, false)?;
             }
         }
+        let place = format!("firewalld, zone {}", zones.join(", "));
+        super::ports::changed(self.host.as_ref(), &place, owner, (&before, wanted), None);
         Ok(change)
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "cestmoi"
-version = "0.9.9"
+version = "0.9.10"
 edition = "2024"
 rust-version = "1.89"
 description = "moi — one binary that runs a Linux server: state capture, AI context, health checks, Uptime Kuma sync, backups and one-command rebuilds"
@@ -67,7 +67,7 @@ path = "src/lib.rs"
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }
 clap_complete = "4"
 clap_mangen = "0.3"
-devbox-core = "0.9.10"
+devbox-core = "0.9.11"
 flate2 = "1"
 md-5 = "0.11"
 gix = { version = "0.90", default-features = false, features = ["sha1", "revision"] }

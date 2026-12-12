@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::Family;
-use super::packages::{Algo, Aliases, Conffile, Owned, Package, PackageManager, Read, Repositories, answer, ask};
+use super::packages::{Algo, Aliases, Conffile, Owned, Package, PackageManager, Read, Repositories, answer, query};
 use crate::host::{Cmd, Host};
 
 #[derive(Debug)]
@@ -77,7 +77,7 @@ impl PackageManager for Pacman {
     /// The names in the lists pacman has. What is not in them (a package from the AUR, or from a
     /// repository whose list was never fetched) is listed for the owner, not installed.
     fn available(&self, host: &dyn Host, _names: &BTreeSet<String>, _quiet: bool) -> Option<BTreeSet<String>> {
-        Some(ask(host, Cmd::new("pacman").arg("-Slq"))?.lines().map(str::to_string).collect())
+        Some(query(host, Cmd::new("pacman").arg("-Slq"))?.lines().map(str::to_string).collect())
     }
 
     fn owned(&self, cx: &Read<'_>, aliases: Aliases, want: &dyn Fn(&str) -> bool) -> Option<Owned> {

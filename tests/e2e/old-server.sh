@@ -153,7 +153,7 @@ moi config check > /dev/null
 # No Uptime Kuma on this server: installing moi's own is the integration stage's test
 # (tests/alerts_it.rs), and this one is about what a rebuild brings back.
 moi init --yes --no-kuma | tee /root/init.txt
-grep -q "moi.service installed and started" /root/init.txt
+grep -q "the service moi.service" /root/init.txt
 grep -q 'name = "e2e"' /etc/moi/moi.toml   # the configuration that was there is untouched
 systemctl is-active moi.service
 systemctl is-enabled moi.service

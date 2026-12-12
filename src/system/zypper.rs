@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::packages::{Aliases, Owned, Package, PackageManager, Read, Repositories, answer, ask, field};
+use super::packages::{Aliases, Owned, Package, PackageManager, Read, Repositories, answer, field, query};
 use super::{Family, rpm};
 use crate::host::{Cmd, Host};
 
@@ -69,7 +69,7 @@ impl PackageManager for Zypper {
             zypper().args(["--quiet", "search", "--match-exact", "--type", "package"]).args(names.iter().cloned());
         // `S | Name | Summary | Type`: the name is the second cell
         Some(
-            ask(host, cmd)?
+            query(host, cmd)?
                 .lines()
                 .filter_map(|line| line.split('|').nth(1))
                 .map(str::trim)

@@ -561,7 +561,7 @@ fn asking_its_dns_server_says_what_came_back() {
     let client = Client::sign_in(&as_host(&fixture), &published, Some(&login())).unwrap();
     assert_eq!(client.ask("x.home").unwrap().addresses, vec![ip("192.168.7.10")]);
     // and anybody's DNS server can be asked without a session
-    let answer = adguard::ask_at(fixture.as_ref(), "192.168.7.2", 5300, "x.home", Duration::from_secs(1)).unwrap();
+    let answer = adguard::query_at(fixture.as_ref(), "192.168.7.2", 5300, "x.home", Duration::from_secs(1)).unwrap();
     assert_eq!(answer.addresses, vec![ip("192.168.7.10")]);
 }
 

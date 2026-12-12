@@ -202,6 +202,8 @@ fn every_container_with_a_page_gets_a_name_on_the_lan() {
     for name in ["uptime.home", "jellyfin.home"] {
         assert!(!s.file().contains(name), "{name}");
     }
+    // the names were made by the look above, not by the list: their changes are not the list's
+    s.host.changes().take();
     let (code, list) = s.moi(&["route", "list", "--all"]);
     assert_eq!(code, 0, "{list}");
     common::assert_golden(&golden("list-lan.txt"), &list);
@@ -231,7 +233,7 @@ fn two_containers_on_one_port_of_one_network_get_no_name() {
     let (_, list) = s.moi(&["route", "list"]);
     for (one, other) in [("qbittorrent", "sabnzbd"), ("sabnzbd", "qbittorrent")] {
         let why = format!(
-            "  {one}: it shares the network of gluetun with {other}, and both say port 8080 is theirs: if it is its own, on this server: sudo moi route edit {one}.home --port 8080 (else the port its own settings give its page)\n"
+            "  {one}: it shares the network of gluetun with {other}, and both say port 8080 is theirs: if it is its own, on this server: moi route edit {one}.home --port 8080 (else the port its own settings give its page)\n"
         );
         assert!(list.contains(&why), "{list}");
     }
@@ -249,7 +251,7 @@ fn a_name_on_the_lan_is_switched_off_renamed_and_switched_on() {
     s.keep();
     let (code, out) = s.moi(&["route", "edit", "bazarr.home", "--off"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("bazarr has no name on the LAN any more\n"), "{out}");
+    assert!(out.contains("bazarr is to have no name at home: its route goes from the reverse proxy now (`moi route edit bazarr.home --on` gives it back)\n"), "{out}");
     assert!(!s.file().contains("bazarr.home"));
     assert!(s.moi(&["route", "list"]).1.contains("  bazarr: switched off (`moi route edit bazarr.home --on`)"));
     // the daemon's look leaves it off
@@ -276,7 +278,7 @@ fn a_container_its_author_hid_gets_a_name_only_after_the_owners_word() {
     let (code, out) = s.moi(&["route", "edit", "supabase-rest", "--on", "--port", "3000"]);
     // connected to the proxy's network (the played engine connects nothing, so the proxy says so)
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("supabase-rest is on homelab from now on ([network] connect)\n"), "{out}");
+    assert!(out.contains("supabase-rest stays on homelab: the daemon connects it again whenever it is made anew (written as [network] connect)\n"), "{out}");
     assert_eq!(s.loaded().config.network.connect, ["supabase-rest"]);
     let connected: Vec<String> =
         s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST /networks/")).collect();
@@ -289,6 +291,8 @@ fn a_container_its_author_hid_gets_a_name_only_after_the_owners_word() {
     for known_as in [s.id_of(id), id.to_string()] {
         s.fixture.set_docker(&format!("/containers/{known_as}/json"), &inspect.to_string());
     }
+    // the daemon asks the name's app before it calls the name working
+    s.fixture.set_http_at("172.19.0.99:3000", Arc::new(|_, _| answer(200, "{}")));
     let kept = s.keep();
     assert!(kept.problems.is_empty(), "{kept:?}");
     assert!(s.file().contains("Host(`supabase-rest.home`)"), "{}", s.file());
@@ -351,6 +355,7 @@ impl Server {
             first,
             out: &mut out,
             open: Vec::new(),
+            cleanup: None,
         };
         let group = groups::GROUPS.iter().find(|g| g.key == "domain").unwrap();
         let ended = (group.ask.unwrap())(&mut session).map_err(|e| e.to_string());
@@ -371,6 +376,7 @@ impl Server {
             first: false,
             out: &mut out,
             open: Vec::new(),
+            cleanup: None,
         };
         (groups::GROUPS.iter().find(|g| g.key == "domain").unwrap().look.unwrap())(&session)
     }
@@ -393,8 +399,25 @@ fn the_ending_is_the_one_the_owner_chose() {
     assert_eq!(s.domain_standing(&told).missing.len(), 2);
     let (ended, said, open) = s.domain_group(&told, false, false);
     assert_eq!(ended, Ok(()), "{said}");
+    // both are changes of the server's, recorded with how to undo them; what did not change is said
+    let changes: Vec<String> = s.host.changes().take().iter().map(cestmoi::talk::Change::line).collect();
     assert!(
-        said.contains("names at home end in .lan\n") && said.contains("public names are made in example.org"),
+        changes.iter().any(|c| c.starts_with(
+            "the ending of names at home (routes.ending in /etc/moi/moi.toml): .home → .lan: like jellyfin.lan;"
+        )),
+        "{changes:#?}"
+    );
+    assert!(
+        changes.iter().any(|c| c.starts_with(
+            "the public domain (cloudflare.domain in /etc/moi/moi.toml): none → example.org: public names are made in it;"
+        )),
+        "{changes:#?}"
+    );
+    assert!(
+        said.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("Nothing of yours is public because of this: no app has a public name in example.org yet"),
         "{said}"
     );
     assert_eq!(s.loaded().config.routes.ending, "lan");
@@ -402,13 +425,15 @@ fn the_ending_is_the_one_the_owner_chose() {
     // there is no token, and `--yes` asks for none: the wildcard record is left open, and said
     assert_eq!(open.len(), 1, "{open:?}");
     assert!(
-        open[0].starts_with("*.example.org has no record yet (the record *.example.org needs a Cloudflare API token)"),
+        open[0].starts_with(
+            "the catch-all record *.example.org is not made yet (the record *.example.org is made with a Cloudflare API token, and moi has none yet)"
+        ),
         "{open:?}"
     );
     assert!(s.fixture.asked().is_empty() && s.api.changes().is_empty());
     let kept = s.keep();
     assert!(kept.added.iter().all(|n| n.ends_with(".lan")), "{kept:?}");
-    assert!(s.file().contains("Host(`adguard.lan`)"));
+    assert!(s.file().contains("Host(`adguard.lan`)"), "{kept:?}\n{}", s.moi(&["route", "list", "--all"]).1);
     // asked once each at a terminal the first time, the default written nowhere
     let s = Server::open("routes-lan-ending-asked");
     s.fixture.answer("");
@@ -444,18 +469,36 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
     let before: Vec<Value> = own.iter().flat_map(|r| s.api.records_of(r["name"].as_str().unwrap())).collect();
     assert_eq!(
         s.domain_standing(&flags(None, None, true)).missing,
-        [format!("{WILDCARD} has no record that leads to this server")]
+        [format!("the catch-all record {WILDCARD} does not lead to this server")]
     );
+    s.host.changes().take();
     let (ended, said, open) = s.domain_group(&flags(None, None, true), false, false);
     assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
-    assert!(said.contains("tunnel moi-atlas created\n"), "{said}");
-    assert!(
-        said.contains(
-            "rules example.com and *.example.com → https://127.0.0.1:443 (the visitor's name in the handshake)\n"
-        ),
-        "{said}"
+    // every change is recorded as it is made, the tunnel first and the record last
+    let changes = s.host.changes().take();
+    let at_cloudflare: Vec<String> = changes
+        .iter()
+        .filter(|c| c.place == cestmoi::talk::Place::Cloudflare)
+        .map(|c| format!("{}: {}", c.what, c.transition()))
+        .collect();
+    assert_eq!(at_cloudflare.len(), 5, "{at_cloudflare:#?}");
+    assert!(at_cloudflare[0].starts_with("tunnel moi-atlas: none → made"), "{at_cloudflare:#?}");
+    assert!(at_cloudflare.contains(&"rule for example.com in the tunnel moi-atlas (where the tunnel sends a visitor of that name): none → example.com → https://127.0.0.1:443".to_string()), "{at_cloudflare:#?}");
+    assert!(at_cloudflare.contains(&"rule for *.example.com in the tunnel moi-atlas (where the tunnel sends a visitor of that name): none → *.example.com → https://127.0.0.1:443".to_string()), "{at_cloudflare:#?}");
+    assert_eq!(
+        at_cloudflare.last().unwrap(),
+        "DNS record *.example.com: none → CNAME → the tunnel moi-atlas (proxied through Cloudflare)"
     );
-    assert!(said.ends_with("DNS record *.example.com → the tunnel (proxied)\n"), "{said}");
+    assert!(
+        changes.iter().filter(|c| c.place == cestmoi::talk::Place::Cloudflare).all(|c| c.why.contains("*.example.com")),
+        "{changes:#?}"
+    );
+    assert!(
+        changes
+            .iter()
+            .any(|c| c.place == cestmoi::talk::Place::Server && c.what.starts_with("service moi-tunnel.service")),
+        "{changes:#?}"
+    );
     // a proxied CNAME to moi's tunnel, marked as moi's and on record
     let tunnel = s.api.tunnel("moi-atlas").unwrap();
     let record = &s.api.records_of(WILDCARD)[0];
@@ -486,8 +529,8 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
         groups::Standing {
             set: vec![
                 "names at home end in .home".into(),
-                "public names are made in example.com".into(),
-                format!("{WILDCARD} leads to this server")
+                "public names are made in example.com, one for each app you choose".into(),
+                format!("the catch-all record {WILDCARD} leads to this server")
             ],
             missing: vec![],
         }
@@ -511,11 +554,14 @@ fn init_makes_the_wildcard_record_and_a_name_with_its_own_record_is_unaffected()
     assert_eq!(s.api.records_of(WILDCARD).len(), 1);
 
     // the domain goes: the record, the rules and the tunnel with it, and the other records stay
+    s.host.changes().take();
     let (ended, said, _) = s.domain_group(&flags(None, Some("none"), true), false, false);
     assert_eq!(ended, Ok(()), "{said}");
+    let gone = s.host.changes().take();
+    assert!(gone.iter().any(|c| c.what == "tunnel moi-atlas" && c.after.is_none()), "{said}\n{gone:#?}");
     assert!(
-        said.contains("DNS record *.example.com deleted\n") && said.contains("delete the tunnel moi-atlas\n"),
-        "{said}"
+        gone.iter().any(|c| c.what == "DNS record *.example.com" && c.before.is_some() && c.after.is_none()),
+        "{gone:#?}"
     );
     assert!(s.api.records_of(WILDCARD).is_empty() && s.api.tunnel("moi-atlas").is_none_or(|t| t.deleted));
     let after: Vec<Value> = own.iter().flat_map(|r| s.api.records_of(r["name"].as_str().unwrap())).collect();
@@ -542,8 +588,8 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
     let (ended, said, open) = s.domain_group(&flags(None, None, true), false, false);
     assert_eq!(ended, Ok(()), "{said}");
     assert_eq!(
-        said,
-        "kept: *.example.com has a record that is not moi's (CNAME *.example.com → elsewhere.example.net (proxied)). Names in example.com without a record of their own go where it says, not to this server\n"
+        said.split_whitespace().collect::<Vec<_>>().join(" ") + "\n",
+        "Kept as it is: the catch-all record *.example.com at Cloudflare is not moi's (CNAME *.example.com → elsewhere.example.net (proxied through Cloudflare)). Every name in example.com without a record of its own goes where that record says, not to this server.\n"
     );
     assert_eq!(open.len(), 1, "{open:?}");
     assert!(s.api.changes().is_empty(), "{:?}", s.api.changes());
@@ -553,7 +599,7 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
     let standing = s.domain_standing(&flags(None, None, false));
     assert!(
         standing.missing.is_empty()
-            && standing.set.contains(&format!("{WILDCARD} is a record of somebody else's, kept")),
+            && standing.set.contains(&format!("the catch-all record {WILDCARD} is not moi's, and stays as it is")),
         "{standing:?}"
     );
     // at a terminal, with the group named: a no keeps it
@@ -562,7 +608,17 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
     }
     let (ended, said, open) = s.domain_group(&flags(None, None, false), false, true);
     assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
-    assert!(s.fixture.asked()[2].starts_with("*.example.com has a record already, and not moi's: CNAME *.example.com → elsewhere.example.net (proxied).\n"), "{:?}", s.fixture.asked());
+    let asked = &s.fixture.asked()[2];
+    for part in [
+        "The catch-all record *.example.com (the DNS record for every name in\n",
+        "  Now:      every name in example.com that has no record of its own (here:\n            books, compass, database, media, notes, shelfmark, stencil, tv)\n            goes by CNAME *.example.com → elsewhere.example.net (proxied\n",
+        "  If yes:   the same names go to dokploy-traefik through this server's\n",
+        "  If no:    nothing changes",
+        "/record-0.json\n",
+        "\nChange it? [y/N] ",
+    ] {
+        assert!(asked.contains(part), "{part}: {asked}");
+    }
     assert_eq!(s.api.records_of(WILDCARD)[0]["content"], "elsewhere.example.net");
     // a yes: a copy first, then the same record leads to moi's tunnel, so no name stops resolving
     for answer in ["", "", "y"] {
@@ -587,6 +643,18 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
     let copy: Value =
         serde_json::from_str(&s.read(&format!("/var/lib/moi/archive/routes/{dir}/record-0.json"))).unwrap();
     assert_eq!(copy["content"], "elsewhere.example.net");
+    // the change says what it was, and where the copy is
+    let changed = s.host.changes().take();
+    let record = changed.iter().find(|c| c.what == format!("DNS record {WILDCARD}")).unwrap();
+    assert_eq!(
+        record.before.as_deref(),
+        Some("CNAME *.example.com → elsewhere.example.net (proxied through Cloudflare)")
+    );
+    // undone as the question said: without the domain, the record before moi's is back
+    let (ended, said, _) = s.domain_group(&flags(None, Some("none"), true), false, false);
+    assert_eq!(ended, Ok(()), "{said}");
+    let records = s.api.records_of(WILDCARD);
+    assert_eq!((records.len(), &records[0]["content"]), (1, &json!("elsewhere.example.net")), "{records:?}");
 }
 
 #[test]
@@ -769,11 +837,21 @@ fn a_public_name_is_never_open_without_access_while_it_is_made_and_taken_away() 
         assert!(c.iter().all(|(_, in_proxy)| !in_proxy), "the route in the proxy is the last step: {c:#?}");
     }
     assert!(
-        out.ends_with(
-            "next: `moi route test media-requests.example.com` follows the name from outside to the container\n"
+        out.contains(
+            "media-requests.example.com is made. `moi route test media-requests.example.com` follows it from the internet to the container and says where it stops, if it does.\n"
         ),
         "{out}"
     );
+    // and every change is in the summary at the end, by where it happened
+    for part in [
+        "\nWhat changed in this run (",
+        "  Cloudflare\n",
+        "  The reverse proxy\n",
+        "    - route media-requests.example.com in the reverse proxy",
+        "Every change is kept: `moi log` shows them again, with what made each.\n",
+    ] {
+        assert!(out.contains(part), "{part}: {out}");
+    }
     let book = s.book();
     let entry = book.entry(NAME).unwrap();
     assert_eq!((entry.public, entry.who, entry.open.as_slice()), (true, routes::Who::Me, &[][..]));
@@ -784,8 +862,7 @@ fn a_public_name_is_never_open_without_access_while_it_is_made_and_taken_away() 
     // a second time: said, and nothing done
     let before = s.api.changes().len();
     let (code, again) = s.add();
-    let said =
-        "media-requests.example.com is a name of moi's already: `moi route edit media-requests.example.com` changes it";
+    let said = "media-requests.example.com is a public name of moi's already, and nothing was changed: `moi route edit media-requests.example.com` changes it";
     assert_eq!((code, again.as_str()), (2, said));
     assert_eq!(s.api.changes().len(), before, "{:#?}", s.api.changes());
 
@@ -819,21 +896,31 @@ fn somebody_elses_application_goes_only_after_moi_s_stands() {
     let (code, out) = s.add();
     assert_eq!(code, 2, "{out}");
     assert!(
-        out.ends_with("Nothing was changed. `moi route add` at a terminal asks whether moi's replaces it"),
+        out.ends_with(
+            "Nothing was changed: `moi route add` at a terminal on this server asks whether moi's replaces it"
+        ),
         "{out}"
     );
     assert_eq!(s.api.changes(), Vec::<String>::new(), "{out}");
     // and a no changes nothing
     let (code, out) = s.add_at_a_terminal(&["n"]);
-    assert_eq!((code, out.as_str()), (0, "nothing was changed\n"));
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "Nothing was changed: what is there stays as it is, and no public name was made.\n")
+    );
     assert_eq!(s.api.changes(), Vec::<String>::new(), "{out}");
 
     let (code, out) = s.add_at_a_terminal(&["y", "y"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.fixture.asked().len(), 3, "{:#?}", s.fixture.asked());
-    assert!(s.fixture.asked()[1].ends_with(
-        "Replace it with moi's? (A copy is kept; moi's sign-in is in force before the old one goes.) [y/N] "
-    ));
+    let asked = &s.fixture.asked()[0];
+    assert!(
+        asked.contains("media-requests.example.com at Cloudflare\n")
+            && asked.ends_with("Replace them with moi's? [y/N] "),
+        "{asked}"
+    );
+    assert!(asked.contains("  Undo:     `moi route remove media-requests.example.com` takes moi's away"), "{asked}");
+    assert!(s.fixture.asked()[2].ends_with("Make it? [y/N] "), "{:#?}", s.fixture.asked());
     assert!(s.served() && !s.open_now(), "{out}");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.open, Vec::<String>::new());
@@ -868,7 +955,7 @@ fn where_cloudflare_takes_one_application_for_a_name_the_name_goes_off_the_air_i
     let seen = s.watch();
     let (code, out) = s.add_at_a_terminal(&["y", "y"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("the name is off the air until moi's stands"), "{out}");
+    assert!(out.contains("the name answers nobody for a moment, until moi's stands"), "{out}");
     assert!(s.served() && !s.open_now(), "{out}");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.open, Vec::<String>::new());
@@ -916,7 +1003,7 @@ fn a_step_that_fails_undoes_the_earlier_ones_in_reverse() {
     s.frozen.store(true, Ordering::SeqCst);
     let (code, out) = s.add();
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("the proxy does not answer for media-requests.example.com"), "{out}");
+    assert!(out.contains("the reverse proxy does not answer for media-requests.example.com"), "{out}");
     assert!(out.contains("  the route in the proxy taken away\n") && !out.contains("NOT undone"), "{out}");
     assert_eq!(seen.lock().unwrap().open, Vec::<String>::new());
     assert!(s.api.records_of(NAME).is_empty() && s.api.state().apps.is_empty(), "{out}");
@@ -937,6 +1024,97 @@ fn a_step_that_fails_undoes_the_earlier_ones_in_reverse() {
     assert!(s.api.tunnel("moi-atlas").is_none(), "{out}");
 }
 
+/// Dokploy's API as the test plays it: one project with the application `database`, whose domain
+/// database.example.com goes, with its router in the proxy, when it is deleted with the key `KEY`.
+fn played_dokploy(overlay: PathBuf, deleted: Arc<Mutex<Vec<String>>>) -> HttpHandler {
+    const KEY: &str = "FAKE-dokploy-key";
+    Arc::new(move |_, raw| {
+        let request = String::from_utf8_lossy(raw).to_string();
+        let line = request.lines().next().unwrap_or_default().to_string();
+        let reply = |status: &str, body: Value| {
+            let body = body.to_string();
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes()
+        };
+        if !request.lines().any(|l| l.eq_ignore_ascii_case(&format!("x-api-key: {KEY}"))) {
+            return reply("401 Unauthorized", json!({ "message": "Unauthorized" }));
+        }
+        if line.starts_with("GET /api/project.all ") {
+            return reply(
+                "200 OK",
+                json!([{ "name": "supabase", "environments": [{ "applications": [
+                    { "applicationId": "app-1", "appName": "database", "name": "Supabase" }
+                ], "compose": [] }] }]),
+            );
+        }
+        if line.starts_with("GET /api/domain.byApplicationId?applicationId=app-1 ") {
+            return reply(
+                "200 OK",
+                json!([{ "domainId": "dom-7", "host": "database.example.com", "port": 8000, "https": true, "path": "/" }]),
+            );
+        }
+        if line.starts_with("POST /api/domain.delete ") && request.contains("\"dom-7\"") {
+            deleted.lock().unwrap().push("dom-7".to_string());
+            let file = overlay.join("etc/dokploy/traefik/dynamic/database.yml");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "http:\n  routers: {}\n").unwrap();
+            return reply("200 OK", json!(true));
+        }
+        reply("404 Not Found", json!({ "message": "not found" }))
+    })
+}
+
+#[test]
+fn a_name_dokploy_serves_is_taken_off_its_application_after_a_question() {
+    let add = ["route", "add", "supabase-envoy", "--name", "database", "--email", EMAIL, "--yes"];
+    // a no: the steps by hand, and a later leaves it Dokploy's
+    let s = Server::open("routes-public-dokploy-no");
+    s.public();
+    let deleted = Arc::new(Mutex::new(Vec::new()));
+    s.fixture.set_http_at("127.0.0.1:3000", played_dokploy(s.overlay.clone(), deleted.clone()));
+    for answer in ["n", "later"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&add);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.ends_with("or give this app another name"), "{out}");
+    let asked: Vec<String> =
+        s.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert!(asked[0].contains("Take database.example.com off the application database? [y/N]"), "{asked:?}");
+    assert!(asked[1].contains("In Dokploy: take database.example.com off the application database"), "{asked:?}");
+    assert!(
+        asked[1].contains("At database.example.com, click the bin icon, then Delete Domain to confirm."),
+        "{asked:?}"
+    );
+    assert!(deleted.lock().unwrap().is_empty());
+    // a yes: the key is asked for, tried, kept, and the domain deleted; then the name is moi's
+    let s = Server::open("routes-public-dokploy-yes");
+    s.public();
+    let deleted = Arc::new(Mutex::new(Vec::new()));
+    s.fixture.set_http_at("127.0.0.1:3000", played_dokploy(s.overlay.clone(), deleted.clone()));
+    for answer in ["y", "FAKE-wrong-key", "FAKE-dokploy-key"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&add);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(*deleted.lock().unwrap(), ["dom-7"]);
+    let asked: Vec<String> =
+        s.fixture.asked().iter().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert!(asked[1].contains("Generate New Key"), "{asked:?}");
+    assert!(asked[2].contains("The one typed does not work: Dokploy refuses the key (HTTP 401)"), "{asked:?}");
+    let config = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(config.contains("dokploy_api_key = \"secret:dokploy_api_key\""), "{config}");
+    let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("Dokploy - domain database.example.com of the application Supabase (project supabase): Host database.example.com, Container Port 8000, HTTPS on → gone"),
+        "{out}"
+    );
+    assert!(s.file().contains("database.example.com"), "moi's route answers it now");
+}
+
 #[test]
 fn a_name_that_is_taken_is_refused_or_asked_about() {
     let s = Server::open("routes-public-taken");
@@ -946,7 +1124,7 @@ fn a_name_that_is_taken_is_refused_or_asked_about() {
     assert_eq!(code, 2, "{out}");
     assert_eq!(
         out,
-        "database.example.com is served by Dokploy's application database (/etc/dokploy/traefik/dynamic/database.yml): the name is Dokploy's. Take the domain off the application there, or give this app another name"
+        "database.example.com is served by Dokploy's application database (/etc/dokploy/traefik/dynamic/database.yml): the name is Dokploy's. Take the domain off the application there, or give this app another name; `moi route add` at a terminal on this server offers to take it off"
     );
     // a name with a record for something else: said what it is, and refused
     s.api.add(json!({ "type": "A", "name": NAME, "content": "203.0.113.7", "proxied": false, "ttl": 300 }));
@@ -960,7 +1138,7 @@ fn a_name_that_is_taken_is_refused_or_asked_about() {
     let (code, out) = s.moi(&[&media[..], &["--yes"]].concat());
     assert_eq!(code, 2, "{out}");
     assert!(
-        out.starts_with("media.example.com is answered in the proxy by a route moi did not make (media.example.com → container jellyfin (label of jellyfin)); nothing was changed."),
+        out.starts_with("media.example.com is answered in the reverse proxy by a route moi did not make (media.example.com → container jellyfin (label of jellyfin)), and nothing was changed:"),
         "{out}"
     );
     assert!(!s.file().contains("media.example.com"));
@@ -1000,7 +1178,12 @@ fn an_app_that_serves_video_gets_a_public_name_only_after_cloudflares_terms_were
     assert_eq!(code, 0, "{out}");
     let asked = s.fixture.asked();
     assert_eq!(asked.len(), 1, "{asked:#?}");
-    assert!(asked[0].starts_with(said.trim_end()) && asked[0].contains("home"), "{asked:#?}");
+    assert!(asked[0].contains("A public name for BookOrbit, which serves video\n"), "{asked:#?}");
+    assert!(
+        asked[0].contains("Cloudflare's terms")
+            && asked[0].contains("1. Home only: no public name (Enter)\n  2. Public name all the same\n"),
+        "{asked:#?}"
+    );
     assert_eq!(s.api.changes(), Vec::<String>::new());
     let (code, out) = s.moi(&[&add[..], &["--video", "public", "--yes"]].concat());
     assert_eq!(code, 0, "{out}");
@@ -1037,7 +1220,8 @@ fn the_status_pages_name_lets_the_page_through_and_nothing_else_of_kuma() {
 fn a_public_name_is_edited_and_renamed() {
     let s = Server::open("routes-public-edit");
     s.public();
-    assert_eq!(s.add().0, 0);
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
     // open to anyone from now on: the applications go, after the rest stands
     let (code, out) = s.moi(&["route", "edit", NAME, "--who", "anyone", "--yes"]);
     assert_eq!(code, 0, "{out}");
@@ -1057,7 +1241,10 @@ fn a_public_name_is_edited_and_renamed() {
         "--yes",
     ]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("open to everybody, without Access in front and without a line in its log"), "{out}");
+    assert!(
+        out.contains("open to everybody, with no sign-in in front and no line in Cloudflare Access's log"),
+        "{out}"
+    );
     let names: Vec<String> = s.api.state().apps.iter().map(|a| a["name"].as_str().unwrap().to_string()).collect();
     assert_eq!(names, ["media-requests.example.com (moi)", "Seerr Healthcheck (moi)", "Seerr API (moi)"]);
     let (_, list) = s.moi(&["route", "list"]);
@@ -1120,7 +1307,9 @@ fn todays_public_names_are_made_again_by_route_add() {
         let (code, out) = s.moi(&args);
         assert_eq!(code, 0, "{container}: {out}\n{:#?}", s.fixture.asked());
         assert_eq!(s.fixture.asked().len() - asked_before, answers.len(), "{container}: {:#?}", s.fixture.asked());
-        assert!(out.contains("in the proxy, over HTTPS only\n"), "{container}: {out}");
+        assert!(out.contains(" is made. `moi route test ") && out.contains("    - route "), "{container}: {out}");
+        let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(flat.contains(", over HTTPS only"), "{container}: {out}");
     }
     // the editor runs on the server itself, behind devbox's gateway: what `moi devbox up` adds
     let loaded = s.loaded();
@@ -1142,6 +1331,8 @@ fn todays_public_names_are_made_again_by_route_add() {
     };
     routes::public::apply(&cx, &routes::open(&cx, &docker, false).unwrap(), &plan).unwrap();
     assert_eq!(seen.lock().unwrap().open, Vec::<String>::new());
+    // what `moi devbox up` changed is its own run's to show
+    assert!(!s.host.changes().take().is_empty());
 
     let (code, list) = s.moi(&["route", "list"]);
     assert_eq!(code, 0, "{list}");
@@ -1301,7 +1492,7 @@ fn nginx_proxy_manager_s_login_is_asked_once_tried_and_stored_as_a_secret() {
     assert_eq!(code, 0, "{out}");
     assert!(
         out.contains(
-            "Nginx Proxy Manager runs here, and moi has no login for it. `moi route list` at a terminal asks for it"
+            "Nginx Proxy Manager runs here, and moi has no login for it. Nothing was changed: `moi route list` at a terminal on this server asks for a login and shows how to make one"
         ),
         "{out}"
     );
@@ -1312,7 +1503,7 @@ fn nginx_proxy_manager_s_login_is_asked_once_tried_and_stored_as_a_secret() {
     let (code, out) = s.moi(&["route", "list"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.fixture.asked_secret().len(), 2, "{:#?}", s.fixture.asked());
-    assert!(s.fixture.asked()[0].contains("Users → Add User"), "{:#?}", s.fixture.asked());
+    assert!(s.fixture.asked()[0].contains("Click Users at the top, then Add User."), "{:#?}", s.fixture.asked());
     assert!(s.read("/etc/moi/secrets.toml").contains("nginx_proxy_manager_password = \"FAKE-npm-password\""));
     let config = s.read("/etc/moi/moi.toml");
     assert!(
@@ -1374,8 +1565,8 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
     // show on Homepage: no
     let (code, out) = s.moi(&["route", "edit", "sonarr", "--homepage", "no"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("sonarr.home is not shown on Homepage: moi keeps no card for it\n"), "{out}");
-    assert!(out.contains("Homepage cards: removed sonarr.home\n"), "{out}");
+    assert!(out.contains("sonarr.home is not to be shown on Homepage: moi takes its card away now and makes none again (`moi route edit sonarr.home --homepage yes` brings it back)\n"), "{out}");
+    assert!(card_changed(&out, "sonarr.home", "→ gone"), "{out}");
     assert!(!s.read(SERVICES).contains("sonarr"));
     // the name itself stays, and the card does not come back
     assert!(s.file().contains("Host(`sonarr.home`)"));
@@ -1383,18 +1574,33 @@ fn every_name_at_home_gets_a_card_and_route_edit_says_which_app_gets_none() {
     assert_eq!(s.cards().summary(), None);
     // and yes again
     let (_, out) = s.moi(&["route", "edit", "sonarr.home", "--homepage", "yes"]);
-    assert!(out.contains("Homepage cards: added sonarr.home\n"), "{out}");
+    assert!(card_changed(&out, "sonarr.home", "none → a card"), "{out}");
     assert!(s.read(SERVICES).contains("container: sonarr\n"));
 
     // a name that is switched off loses its card with it, at once
     let (_, out) = s.moi(&["route", "edit", "radarr", "--off"]);
-    assert!(out.contains("Homepage cards: removed radarr.home\n"), "{out}");
+    assert!(card_changed(&out, "radarr.home", "→ gone"), "{out}");
     // a renamed one keeps its card, where it is, with the new address
     let (_, out) = s.moi(&["route", "edit", "bazarr", "--name", "subtitles"]);
-    assert!(out.contains("Homepage cards: gave its name's address to subtitles.home\n"), "{out}");
+    assert!(card_changed(&out, "subtitles.home", "subtitles.home"), "{out}");
     assert!(s.read(SERVICES).contains(
         "    - Bazarr:\n        icon: bazarr.png\n        href: http://subtitles.home\n        container: bazarr\n"
     ));
+}
+
+/// Whether the summary at the end of `out` has a change of the card `name` whose line holds `holds`
+/// (the summary's lines are wrapped: each change is joined back into one).
+fn card_changed(out: &str, name: &str, holds: &str) -> bool {
+    let mut changes: Vec<String> = Vec::new();
+    for line in out.lines() {
+        if let Some(first) = line.strip_prefix("    - ") {
+            changes.push(first.to_string());
+        } else if let (Some(rest), Some(last)) = (line.strip_prefix("      "), changes.last_mut()) {
+            last.push(' ');
+            last.push_str(rest.trim());
+        }
+    }
+    changes.iter().any(|c| c.starts_with(&format!("card {name}: ")) && c.contains(holds))
 }
 
 #[test]
@@ -1432,11 +1638,11 @@ fn devbox_s_editor_has_a_card_for_code_home_that_asks_the_gateway_and_goes_with_
 
     // show on Homepage: no, for the editor too, by its name or its first part
     let (_, out) = s.moi(&["route", "edit", "code.home", "--homepage", "no"]);
-    assert!(out.contains("Homepage cards: removed code.home\n"), "{out}");
+    assert!(card_changed(&out, "code.home", "→ gone"), "{out}");
     s.keep();
     assert_eq!(s.cards().summary(), None, "and it does not come back");
     let (_, out) = s.moi(&["route", "edit", "code", "--homepage", "yes"]);
-    assert!(out.contains("Homepage cards: added code.home\n"), "{out}");
+    assert!(card_changed(&out, "code.home", "none → a card"), "{out}");
 
     // what `moi devbox down` does: the name goes, and the card with it; nothing else changed
     with(&s, &|cx, docker| {
@@ -1484,4 +1690,639 @@ fn moi_s_own_beszel_hub_gets_a_name_at_home_and_a_card_though_it_publishes_no_po
         ),
         "{text}"
     );
+}
+
+// ------------------------------------------------------------------ the connector before the names
+
+/// What the journal shows of a connector that does not connect.
+const JOURNAL: &str = "Dec 11 03:00:01 atlas cloudflared[901]: ERR Failed to serve tunnel connection error=\"connection refused\"\nDec 11 03:00:06 atlas cloudflared[901]: INF Retrying connection in up to 2s";
+
+impl Server {
+    /// The owner's own cloudflared, installed the usual way, on cloudflared's usual metrics port: it
+    /// answers there with connections of its own tunnel.
+    fn another_cloudflared(&self) {
+        self.fixture.add_command(
+            "ss -tulpnH",
+            0,
+            "tcp   LISTEN 0      4096       127.0.0.1:20241      0.0.0.0:*    users:((\"cloudflared\",pid=812,fd=7))\n",
+        );
+        self.write("/proc/812/cgroup", "0::/system.slice/cloudflared.service\n", 0o444);
+        cloudflare::serve_metrics(&self.fixture, METRICS, 4);
+    }
+
+    fn unit(&self) -> String {
+        self.read(tunnel::UNIT)
+    }
+
+    /// Nothing for the catch-all at Cloudflare: no record, and no rule for the domain in moi's tunnel.
+    fn nothing_for_the_domain(&self) -> bool {
+        let rules = self.api.tunnel("moi-atlas").map(|t| t.config.to_string()).unwrap_or_default();
+        self.api.records_of(WILDCARD).is_empty() && !rules.contains(DOMAIN)
+    }
+}
+
+#[test]
+fn another_cloudflared_on_the_usual_port_moves_moi_s_connector_to_the_next_free_one() {
+    let s = Server::open("routes-tunnel-port-held");
+    s.public();
+    s.another_cloudflared();
+    cloudflare::serve_metrics(&s.fixture, "127.0.0.1:20242", 2);
+    s.host.changes().take();
+    let (ended, said, open) = s.domain_group(&flags(None, None, true), false, false);
+    assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
+    // the connector reports on the next port, the record stands, and the move is said
+    assert!(s.unit().contains("--metrics 127.0.0.1:20242 run"), "{}", s.unit());
+    assert_eq!(tunnel::metrics(s.host.as_ref()), "127.0.0.1:20242");
+    assert_eq!(s.api.records_of(WILDCARD).len(), 1);
+    let changes = s.host.changes().take();
+    let moved = changes.iter().find(|c| c.what.starts_with("the port moi-tunnel.service reports on")).unwrap();
+    assert_eq!(
+        (moved.why.as_str(), moved.transition()),
+        (
+            "another cloudflared on this server holds the port moi's connector reports on: cloudflared.service, so moi's connector could not start there",
+            "127.0.0.1:20241 → 127.0.0.1:20242: the next free port".to_string()
+        )
+    );
+    // what `moi check ssh` reads is that port: the owner's connector on 20241 is not taken for moi's
+    let config = format!("{}\n[ssh]\nhostname = \"ssh.example.com\"\n", s.read("/etc/moi/moi.toml"));
+    s.write("/etc/moi/moi.toml", &config, 0o644);
+    let settings = cestmoi::ssh::settings_of(s.host.as_ref(), &s.loaded().config).unwrap();
+    assert_eq!(settings.metrics, "127.0.0.1:20242");
+    assert_eq!(
+        cestmoi::ssh::health(&s.host, &settings, false),
+        (true, "SSH tunnel up: 2 edge connections (ssh.example.com)".to_string())
+    );
+    // the overview has nothing to say about it
+    assert!(s.domain_standing(&flags(None, None, true)).missing.is_empty());
+}
+
+#[test]
+fn a_connector_whose_port_another_cloudflared_holds_changes_no_record() {
+    let s = Server::open("routes-tunnel-port-taken-later");
+    s.public();
+    // moi's connector reported on 20241 before the owner's cloudflared took it
+    let unit = tunnel::unit(&tunnel::PROGRAM.path(), METRICS);
+    s.write(tunnel::UNIT, &unit, 0o644);
+    s.another_cloudflared();
+    s.fixture.add_command("journalctl -u moi-tunnel.service -n 15", 0, JOURNAL);
+    // moi moves it, and it does not connect on the new port either: nothing is pointed at it
+    let (ended, said, _) = s.domain_group(&flags(None, None, true), false, false);
+    let why = ended.unwrap_err();
+    assert!(
+        why.contains("another cloudflared on this server holds the port moi's connector reports on: cloudflared.service; moi moved it from port 20241 to 20242"),
+        "{why}\n{said}"
+    );
+    assert!(why.contains("so moi changed no DNS record, tunnel rule or sign-in at Cloudflare"), "{why}");
+    assert!(
+        why.contains("What moi-tunnel.service wrote last (journalctl -u moi-tunnel.service -n 15):\n  Dec 11 03:00:01"),
+        "{why}"
+    );
+    assert!(s.nothing_for_the_domain(), "{:#?}", s.api.changes());
+    // the overview says so, before anything else of the group
+    let missing = s.domain_standing(&flags(None, None, true)).missing;
+    assert!(
+        missing[0].starts_with("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare, so no public name reaches this server: "),
+        "{missing:#?}"
+    );
+}
+
+#[test]
+fn doctor_says_the_connector_is_not_connected_and_fix_moves_it_to_a_free_port() {
+    let s = Server::open("routes-tunnel-doctor");
+    s.public();
+    // moi's connector was set up on 20241, and the owner's cloudflared took that port since
+    let unit = tunnel::unit(&tunnel::PROGRAM.path(), METRICS);
+    s.write(tunnel::UNIT, &unit, 0o644);
+    s.write(tunnel::TOKEN_FILE, "FAKEtunnelsecret-of-doctor", 0o600);
+    s.another_cloudflared();
+    let (_, out) = s.moi(&["doctor"]);
+    assert!(
+        out.contains("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare, so no public name of moi's reaches this server: another cloudflared on this server holds the port moi's connector reports on: cloudflared.service"),
+        "{out}"
+    );
+    assert!(out.contains("`moi doctor --fix` takes a free port for it"), "{out}");
+    assert!(s.unit().contains("--metrics 127.0.0.1:20241 run"), "doctor alone changes nothing: {}", s.unit());
+    // --fix takes the next free port, starts it again and waits until it connects
+    cloudflare::serve_metrics(&s.fixture, "127.0.0.1:20242", 3);
+    let (_, out) = s.moi(&["doctor", "--fix"]);
+    assert!(out.contains("It is connected again (3 connections to Cloudflare)."), "{out}");
+    assert!(s.unit().contains("--metrics 127.0.0.1:20242 run"), "{}", s.unit());
+    assert!(out.contains("the port moi-tunnel.service reports on"), "the move is in the summary: {out}");
+}
+
+#[test]
+fn a_connector_that_never_connects_changes_no_record_and_route_add_makes_nothing() {
+    let s = Server::open("routes-tunnel-never-connects");
+    s.public();
+    cloudflare::serve_metrics(&s.fixture, METRICS, 0);
+    s.fixture.add_command("journalctl -u moi-tunnel.service -n 15", 0, JOURNAL);
+    let (ended, said, _) = s.domain_group(&flags(None, None, true), false, false);
+    let why = ended.unwrap_err();
+    assert!(
+        why.starts_with("moi's tunnel connector (moi-tunnel.service) is not connected to Cloudflare after 60 seconds, so moi changed no DNS record, tunnel rule or sign-in at Cloudflare: your names lead where they did before.\nWhy: it runs, but has no connection to Cloudflare"),
+        "{why}\n{said}"
+    );
+    assert!(why.contains("  Dec 11 03:00:06 atlas cloudflared[901]: INF Retrying connection in up to 2s\n"), "{why}");
+    assert!(s.nothing_for_the_domain(), "{:#?}", s.api.changes());
+    // a public name waits for it too: no sign-in, rule or record for it
+    let (code, out) = s.add();
+    assert!(code != 0 && out.contains("Why: it runs, but has no connection to Cloudflare"), "{code}: {out}");
+    assert!(s.api.records_of(NAME).is_empty());
+    assert!(!s.api.state().apps.iter().any(|a| a["domain"] == NAME));
+    assert!(s.nothing_for_the_domain());
+}
+
+// ------------------------------------------------------------------------------------------------ the health path
+
+/// The app answers only its own health path; a hand-made router of the owner's rewrites `/status` to it.
+fn seerr_with_a_rewrite(s: &Server) {
+    s.fixture.set_http_at(
+        "172.19.0.20:5055",
+        Arc::new(|_, raw| {
+            let (_, path) = asked_for(raw);
+            if path == "/api/v1/status" { answer(200, r#"{"version":"2.7.3"}"#) } else { answer(404, "Not Found") }
+        }),
+    );
+    s.write(
+        &format!("{DYNAMIC}/requests-old.yml"),
+        "http:\n  routers:\n    requests-old:\n      rule: Host(`requests-old.example.com`)\n      middlewares: [status-rewrite]\n      service: requests-old\n  middlewares:\n    status-rewrite:\n      replacePath:\n        path: /api/v1/status\n  services:\n    requests-old:\n      loadBalancer:\n        servers:\n          - url: http://seerr:5055\n",
+        0o644,
+    );
+}
+
+#[test]
+fn the_health_path_comes_from_the_app_never_from_another_proxys_rewrite() {
+    let s = Server::open("routes-health-rewrite");
+    s.public();
+    seerr_with_a_rewrite(&s);
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
+    let book = s.book();
+    assert_eq!(book.entry(NAME).unwrap().health, "/api/v1/status", "the table's path, which the app answers itself");
+}
+
+#[test]
+fn a_health_path_that_works_only_through_another_proxy_is_refused_and_nothing_is_saved() {
+    let s = Server::open("routes-health-refused");
+    s.public();
+    seerr_with_a_rewrite(&s);
+    let (code, out) = s.moi(&[
+        "route",
+        "add",
+        "seerr",
+        "--name",
+        "media-requests",
+        "--email",
+        EMAIL,
+        "--health",
+        "/status",
+        "--keyword",
+        "none",
+        "--yes",
+    ]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("the health path /status does not work through moi's route, so nothing was saved: seerr answers HTTP 404 at /status: \"Not Found\""),
+        "{out}"
+    );
+    assert!(out.contains("`--health /api/v1/status`"), "{out}");
+    assert!(s.book().entry(NAME).is_none());
+    assert!(!s.file().contains(NAME));
+    assert_eq!(s.api.records_of(NAME), Vec::<Value>::new());
+}
+
+// ------------------------------------------------------------------------------------------------ swarm services
+
+const DOKPLOY_TASK: &str = "dokploy.1.95aca2b6ec54770bef3e7fc04";
+
+/// Dokploy as a swarm service that publishes no port: only its overlay network, which the proxy is on
+/// too, reaches it. Dokploy's own file for its domain is taken off.
+fn dokploy_unpublished(s: &Server) {
+    let mut services: Value = serde_json::from_str(&s.fixture_docker("services.json")).unwrap();
+    for service in services.as_array_mut().unwrap() {
+        if service["Spec"]["Name"] == "dokploy" {
+            service["Spec"]["EndpointSpec"]["Ports"] = json!([]);
+            service["Endpoint"]["Ports"] = json!([]);
+        }
+    }
+    s.fixture.set_docker("/services", &services.to_string());
+    s.gone(&format!("{DYNAMIC}/dokploy.yml"));
+}
+
+#[test]
+fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
+    let s = Server::open("routes-swarm-service");
+    dokploy_unpublished(&s);
+    s.keep();
+    let file = s.file();
+    assert!(file.contains(r#""host":"dokploy.home","to":{"container":{"name":"dokploy","port":3000}}"#), "{file}");
+    assert!(!file.contains(DOKPLOY_TASK), "a task's name changes with every update: {file}");
+}
+
+#[test]
+fn route_add_takes_a_swarm_services_name_or_one_of_its_tasks() {
+    for (test, wanted, name) in
+        [("routes-swarm-add-service", "dokploy", "deploy"), ("routes-swarm-add-task", DOKPLOY_TASK, "deploy")]
+    {
+        let s = Server::open(test);
+        s.public();
+        dokploy_unpublished(&s);
+        s.keep();
+        let (code, out) = s.moi(&[
+            "route",
+            "add",
+            wanted,
+            "--name",
+            name,
+            "--email",
+            EMAIL,
+            "--health",
+            "/api/trpc/settings.health",
+            "--yes",
+        ]);
+        assert_eq!(code, 0, "{wanted}: {out}");
+        let book = s.book();
+        let entry = book.entry("deploy.example.com").unwrap();
+        assert_eq!(entry.container, "dokploy", "{wanted}");
+        assert_eq!(entry.to, cestmoi::proxy::To::Container { name: "dokploy".to_string(), port: 3000 }, "{wanted}");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ apps that list their names
+
+/// Homepage's container with `HOMEPAGE_ALLOWED_HOSTS` set to `hosts`.
+fn homepage_allows(s: &Server, hosts: &str) {
+    let id = s.id_of("homepage");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    let env = inspect["Config"]["Env"].as_array_mut().unwrap();
+    env.retain(|e| !e.as_str().unwrap().starts_with("HOMEPAGE_ALLOWED_HOSTS="));
+    env.push(json!(format!("HOMEPAGE_ALLOWED_HOSTS={hosts}")));
+    for at in [id.as_str(), "homepage"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+}
+
+#[test]
+fn an_app_that_lists_its_names_gets_the_one_it_lists_in_the_houses_ending() {
+    let s = Server::open("routes-allowed-listed");
+    homepage_allows(&s, "dash.home:3000,192.168.1.20:3000");
+    s.keep();
+    let file = s.file();
+    assert!(file.contains(r#""host":"dash.home","to":{"container":{"name":"homepage","port":3000}}"#), "{file}");
+    assert!(!file.contains("homepage.home"), "{file}");
+}
+
+#[test]
+fn an_app_that_lists_no_name_of_the_house_gets_none_and_the_owner_is_shown_the_line_to_add() {
+    let s = Server::open("routes-allowed-none");
+    homepage_allows(&s, "dashboard.lan,192.168.1.20:3000");
+    let kept = s.keep();
+    assert!(!s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+    assert!(
+        kept.problems.iter().any(|p| p.contains(
+            "Homepage answers only to the names in HOMEPAGE_ALLOWED_HOSTS (dashboard.lan, 192.168.1.20:3000), and homepage.home is not among them"
+        )),
+        "{kept:?}"
+    );
+    let (code, list) = s.moi(&["route", "list"]);
+    assert_eq!(code, 0, "{list}");
+    let flat = list.split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in [
+        "moi makes no name it would refuse",
+        "In /opt/services/homepage/docker-compose.yml, under environment, set HOMEPAGE_ALLOWED_HOSTS to:",
+        "HOMEPAGE_ALLOWED_HOSTS: dashboard.lan,192.168.1.20:3000,homepage.home",
+        "sudo docker compose --project-directory /opt/services/homepage up -d homepage",
+        "moi asks Homepage under homepage.home at its next look",
+    ] {
+        assert!(flat.contains(said), "{said}\n{list}");
+    }
+    // the file is the owner's: moi never writes it
+    assert!(!s.host.changes().take().iter().any(|c| c.what.contains("docker-compose.yml")));
+    // listed by the owner, at the next look the name is made
+    homepage_allows(&s, "dashboard.lan,homepage.home");
+    s.keep();
+    assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+}
+
+#[test]
+fn a_name_an_app_no_longer_lists_is_said_as_the_reason_of_its_400() {
+    let s = Server::open("routes-allowed-refused");
+    homepage_allows(&s, "homepage.home");
+    s.keep();
+    let docker = Docker::new(s.host.clone());
+    assert_eq!(lan::refused(&s.db(), &docker, "homepage.home"), None, "listed: a 400 has another reason");
+    // the owner made the container again without it
+    homepage_allows(&s, "dashboard.lan");
+    assert_eq!(
+        lan::refused(&s.db(), &docker, "homepage.home").as_deref(),
+        Some("Homepage answers only to the names in HOMEPAGE_ALLOWED_HOSTS, and homepage.home is not among them")
+    );
+    assert_eq!(lan::refused(&s.db(), &docker, "seerr.home"), None, "Seerr keeps no list of names");
+}
+
+// ------------------------------------------------------------------------------------------------ another record keeper
+
+#[test]
+fn the_daemon_puts_back_a_record_somebody_else_changed_and_twice_in_an_hour_is_a_fight() {
+    let s = Server::open("routes-records-put-back");
+    s.public();
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
+    let right = s.api.records_of(NAME)[0]["content"].clone();
+    let change_it = || {
+        let mut state = s.api.state();
+        let record = state.records.iter_mut().find(|r| r["name"] == NAME).unwrap();
+        record["type"] = json!("A");
+        record["content"] = json!("198.51.100.7");
+    };
+    let (loaded, db) = (s.loaded(), s.db());
+    let quiet = cestmoi::cloudflare::keep_records(&s.host, &loaded, &db);
+    assert_eq!((quiet.put_back.len(), quiet.problem.as_ref()), (0, None), "{quiet:?}");
+    change_it();
+    let done = cestmoi::cloudflare::keep_records(&s.host, &loaded, &db);
+    assert_eq!(done.put_back.len(), 1, "{done:?}");
+    assert!(done.put_back[0].starts_with(&format!("{NAME} had been changed to ")), "{done:?}");
+    assert!(done.put_back[0].ends_with(": put back"), "{done:?}");
+    assert_eq!(s.api.records_of(NAME)[0]["content"], right);
+    let now = routes::unix(s.host.as_ref());
+    assert_eq!(cestmoi::cloudflare::rivals::fights(&db, now), Vec::<String>::new());
+    // again within the hour: a fight, for the screen and `moi status`
+    s.fixture.advance(std::time::Duration::from_secs(900));
+    change_it();
+    cestmoi::cloudflare::keep_records(&s.host, &loaded, &db);
+    let fights = cestmoi::cloudflare::rivals::fights(&db, routes::unix(s.host.as_ref()));
+    assert_eq!(fights.len(), 1, "{fights:?}");
+    assert!(fights[0].starts_with(&format!("something else changes {NAME}")), "{fights:?}");
+}
+
+// ------------------------------------------------------------------------------------------------ the container's address
+
+/// Uptime Kuma's container on the overlay network `dokploy-network` first and the shared network
+/// `homelab` second, as Docker lists them on a real server that runs Dokploy.
+fn kuma_on_two_networks(s: &Server) {
+    let id = s.id_of("uptime-kuma");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    let mut networks = serde_json::Map::new();
+    networks.insert("dokploy-network".to_string(), json!({ "IPAddress": "10.0.1.37" }));
+    networks.insert("homelab".to_string(), json!({ "IPAddress": "172.19.0.10" }));
+    inspect["NetworkSettings"]["Networks"] = Value::Object(networks);
+    for at in [id.as_str(), "uptime-kuma"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+}
+
+#[test]
+fn the_container_is_asked_on_the_network_the_proxy_uses_never_on_an_overlay_network() {
+    let s = Server::open("routes-address-overlay");
+    kuma_on_two_networks(&s);
+    let docker = cestmoi::docker::Docker::new(Arc::clone(&s.host));
+    assert_eq!(cestmoi::routes::address_of(&docker, "uptime-kuma", Some("homelab")).unwrap(), "172.19.0.10");
+    // without a shared network chosen, any network but an overlay one
+    assert_eq!(cestmoi::routes::address_of(&docker, "uptime-kuma", None).unwrap(), "172.19.0.10");
+    // only on an overlay network: there is nothing this server can ask, and it says why
+    let id = s.id_of("uptime-kuma");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    inspect["NetworkSettings"]["Networks"] = json!({ "dokploy-network": { "IPAddress": "10.0.1.37" } });
+    s.fixture.set_docker("/containers/uptime-kuma/json", &inspect.to_string());
+    assert_eq!(
+        cestmoi::routes::address_of(&docker, "uptime-kuma", None).unwrap_err(),
+        "uptime-kuma is only on overlay networks (dokploy-network), which this server cannot reach"
+    );
+}
+
+#[test]
+fn supabases_gateway_asks_for_its_key_on_auth_and_its_table_path_needs_none() {
+    assert_eq!(
+        cestmoi::apps::asks_key("Supabase", "/auth/v1/health").as_deref(),
+        Some(
+            "Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key"
+        )
+    );
+    // the storage service's status wants no key
+    assert_eq!(cestmoi::apps::asks_key("Supabase", "/storage/v1/status"), None);
+    assert_eq!(cestmoi::apps::asks_key("Outline", "/auth/v1/health"), None);
+    // the table's path through the gateway is the one that wants no key
+    let supabase = cestmoi::apps::APPS.iter().find(|a| a.name == "Supabase").unwrap();
+    let front = supabase.front.as_ref().unwrap();
+    assert_eq!(front.health, "/storage/v1/status");
+    assert!(cestmoi::apps::asks_key("Supabase", front.health).is_none());
+}
+
+#[test]
+fn route_test_says_when_only_this_servers_own_check_cannot_reach_a_container_the_proxy_reaches() {
+    let s = Server::open("routes-test-overlay");
+    s.public();
+    s.keep();
+    for answer in ["y", "y"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&[
+        "route", "add", "outline", "--name", "notes", "--who", "me", "--email", EMAIL, "--port", "3000", "--health",
+        "/_health", "--public", "none", "--block", "none", "--only", "none",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    s.fixture.set_http_at("notes.example.com:443", played_edge(true, "/_health"));
+    // outline is on an overlay network only now: this server cannot ask it, visitors still reach it
+    let id = s.id_of("outline");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    inspect["NetworkSettings"]["Networks"] = json!({ "dokploy-network": { "IPAddress": "10.0.1.41" } });
+    for at in [id.as_str(), "outline"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+    let (code, out) = s.moi(&["route", "test", "notes.example.com"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("outline is only on overlay networks (dokploy-network), which this server cannot reach: the proxy reaches it; only this server's own check couldn't"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_health_path_behind_the_apps_key_is_refused_and_the_tables_path_is_offered() {
+    let flags = [
+        "route",
+        "add",
+        "supabase-envoy",
+        "--name",
+        "supa",
+        "--who",
+        "anyone",
+        "--email",
+        EMAIL,
+        "--port",
+        "8000",
+        "--health",
+        "/auth/v1/health",
+        "--public",
+        "none",
+        "--block",
+        "/pg/",
+        "--only",
+        "none",
+    ];
+    // nobody to ask: refused, with why and the path that works
+    let s = Server::open("routes-health-keyed");
+    s.public();
+    s.keep();
+    let mut with_yes = flags.to_vec();
+    with_yes.push("--yes");
+    let (code, out) = s.moi(&with_yes);
+    assert_ne!(code, 0, "{out}");
+    assert!(
+        out.contains("the health path /auth/v1/health does not work through moi's route, so nothing was saved: supabase-envoy answers HTTP 401 at /auth/v1/health: Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key, and moi never puts an app's key into a monitor. Supabase's own health path is /storage/v1/status: `--health /storage/v1/status`"),
+        "{out}"
+    );
+    assert!(s.book().entry("supa.example.com").is_none(), "nothing saved");
+    // at a terminal, the table's path is offered and a yes takes it
+    let s = Server::open("routes-health-keyed-asked");
+    s.public();
+    s.keep();
+    for answer in ["y", "y", "y"] {
+        s.fixture.answer(answer);
+    }
+    let (code, out) = s.moi(&flags);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.fixture.asked().iter().any(|q| q.contains("Use /storage/v1/status instead?")), "{:?}", s.fixture.asked());
+    assert_eq!(s.book().entry("supa.example.com").unwrap().health, "/storage/v1/status");
+}
+
+// ---------------------------------------------------------------- an app on the host's network
+
+/// AdGuard Home's answer on its page's port: its sign-in page at `/`, and `health` at its health path.
+fn adguard_page(health: u16) -> HttpHandler {
+    Arc::new(move |_, raw| {
+        let (_, path) = asked_for(raw);
+        let (status, body) = if path == "/" { (200, "<!doctype html><title>Login</title>") } else { (health, "") };
+        format!(
+            "HTTP/1.1 {status} X\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    })
+}
+
+impl Server {
+    fn to_of(&self, name: &str) -> Option<cestmoi::proxy::To> {
+        self.book().entry(name).map(|e| e.to.clone())
+    }
+
+    /// The machine without `ss`'s answer: nobody is seen listening.
+    fn no_sockets(&self) {
+        self.fixture.add_command("ss -tulpnH", 0, "");
+    }
+}
+
+#[test]
+fn an_app_on_the_hosts_network_is_routed_to_the_port_its_processes_listen_on() {
+    // AdGuard Home on the host's network listens on 53 and 8085 and on nothing at 80, the table's port
+    let s = Server::open("routes-host-network-listening");
+    let kept = s.keep();
+    assert!(kept.added.iter().any(|n| n == "adguard.home"), "{kept:?}");
+    assert_eq!(s.to_of("adguard.home"), Some(cestmoi::proxy::To::Host { port: 8085 }));
+    assert_eq!(s.book().entry("adguard.home").unwrap().problem, None);
+}
+
+#[test]
+fn an_app_on_the_hosts_network_is_routed_to_the_port_its_own_settings_give() {
+    // nobody seen listening: AdGuard Home's own http.address says where its page is
+    let s = Server::open("routes-host-network-settings");
+    s.no_sockets();
+    s.write("/opt/services/adguard/conf/AdGuardHome.yaml", "http:\n  address: 0.0.0.0:8085\n", 0o600);
+    s.keep();
+    assert_eq!(s.to_of("adguard.home"), Some(cestmoi::proxy::To::Host { port: 8085 }));
+}
+
+#[test]
+fn the_tables_port_of_an_app_on_the_hosts_network_is_tried_before_it_is_used() {
+    // neither its settings nor its sockets say: 80 is the proxy's own port on this server, and no
+    // port of the table answers with AdGuard Home's page, so it gets no name, and the list says why
+    let s = Server::open("routes-host-network-guessed");
+    s.no_sockets();
+    let kept = s.keep();
+    assert_eq!(s.to_of("adguard.home"), None, "{kept:?}");
+    let (_, list) = s.moi(&["route", "list"]);
+    assert!(
+        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: moi route edit adguard.home --port <port>"),
+        "{list}"
+    );
+}
+
+#[test]
+fn a_name_on_the_lan_that_does_not_answer_is_a_problem_on_the_screen_with_why() {
+    // AdGuard Home's page is there, but its health path fails: the daemon's look after making the
+    // name asks it as `moi route test` does, and says so
+    let s = Server::open("routes-lan-unanswered");
+    s.fixture.set_http_at("127.0.0.1:8085", adguard_page(503));
+    let kept = s.keep();
+    let why = "it does not answer (container: this server answers HTTP 503 at /login.html on port 8085)";
+    assert!(kept.problems.contains(&format!("adguard.home: {why}")), "{kept:?}");
+    assert_eq!(s.book().entry("adguard.home").unwrap().problem.as_deref(), Some(why));
+    let loaded = s.loaded();
+    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+    let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
+    assert!(
+        facts
+            .problems
+            .iter()
+            .any(|p| p.what == format!("adguard.home: {why}") && p.command == "moi route test adguard.home"),
+        "{:?}",
+        facts.problems
+    );
+    // once it answers, the next look says nothing more
+    s.fixture.set_http_at("127.0.0.1:8085", adguard_page(200));
+    s.keep();
+    assert_eq!(s.book().entry("adguard.home").unwrap().problem, None);
+}
+
+// ------------------------------------------------------------------------------------------------ names saved before their checks
+
+/// Seen on a real server: a name at home saved with AdGuard Home's usual port, while it listens on
+/// another, and a public name saved with a health path its app answers only with a key. The checks
+/// of `route add` and `edit` came later: the daemon's look and `moi doctor` ask every saved name
+/// again, and `moi doctor --fix` puts each right after a question.
+#[test]
+fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_question() {
+    let s = Server::open("routes-recheck");
+    s.public();
+    seerr_with_a_rewrite(&s);
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
+    s.keep();
+    // AdGuard Home's page answers on 8085 only; 80 is the reverse proxy's
+    s.fixture.set_http_at(
+        "127.0.0.1:8085",
+        Arc::new(|_, _| {
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 15\r\n\r\n<html>ok</html>".to_vec()
+        }),
+    );
+    // what an older moi saved
+    let db = s.db();
+    let mut book = Book::load(&db);
+    book.ports.insert("adguard".to_string(), 80);
+    book.names.iter_mut().find(|e| e.name == NAME).unwrap().health = "/status".to_string();
+    book.save(&db);
+    s.keep();
+    // `moi doctor` finds both, and says the command that puts each right
+    let (_, doctor) = s.moi(&["doctor"]);
+    assert!(
+        doctor.contains("Names: adguard.home: adguard has no page on port 80, where the name leads: its page answers on port 8085.\n`moi route edit adguard.home --port 8085` puts it right"),
+        "{doctor}"
+    );
+    assert!(
+        doctor.contains(&format!("Names: {NAME}: its health path /status does not work through moi's route: seerr answers HTTP 404 at /status")),
+        "{doctor}"
+    );
+    assert!(doctor.contains(&format!("`moi route edit {NAME} --health /api/v1/status` puts it right")), "{doctor}");
+    // the screen and `moi status` say them, from what the look stored
+    let (_, status) = s.moi(&["status"]);
+    assert!(status.contains("routes: adguard.home: adguard has no page on port 80"), "{status}");
+    // a no keeps it; a yes puts it right
+    s.fixture.answer("n");
+    s.fixture.answer("y");
+    let (_, fixed) = s.moi(&["doctor", "--fix"]);
+    assert!(s.fixture.asked().iter().any(|q| q.contains("Put it right?")), "{fixed}");
+    let book = s.book();
+    assert_eq!(book.ports.get("adguard"), Some(&80), "the no kept it: {fixed}");
+    assert_eq!(book.entry(NAME).unwrap().health, "/api/v1/status", "{fixed}");
+    assert_eq!(routes::recheck::kept(&s.db()).len(), 1, "{fixed}");
 }

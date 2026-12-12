@@ -67,8 +67,8 @@ pub const PROVIDERS: [Provider; 5] = [
             "SMTP login (the Login on the SMTP tab: your account's email, or an address ending in @smtp-brevo.com)",
         ),
         password: "SMTP key (not the API key)",
-        made_at: "https://app.brevo.com/settings/keys/smtp (+ Generate SMTP key)",
-        first: "add the sender under Senders, Domains & Dedicated IPs and confirm it: the sender must be one that is verified there",
+        made_at: "https://app.brevo.com/settings/keys/smtp (Generate a new SMTP key)",
+        first: "add the sender under Senders, Domains, IPs (on older pages: Senders, Domains & Dedicated IPs) and confirm it: the sender must be one that is verified there",
         plans: "https://www.brevo.com/pricing/",
     },
     Provider {

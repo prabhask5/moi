@@ -1,0 +1,143 @@
+//! Dokploy's API, for the one thing moi asks of it: taking a domain off one of its applications, so
+//! that `moi route add` can give the name to an app of moi's.
+//! ARCHITECTURE.md § Routes (A name Dokploy serves).
+//! Asked at Dokploy's own port on this server with an API key the owner makes in its page
+//! (`x-api-key`, Dokploy's documentation "API"). Nothing else of Dokploy is changed.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::host::Host;
+use crate::net::Client;
+
+/// The secret the API key is kept as, referred to by `[routes] dokploy_api_key`.
+pub const SECRET: &str = "dokploy_api_key";
+/// Where Dokploy answers on this server: its install publishes port 3000 on the host.
+pub const API: &str = "http://127.0.0.1:3000/api";
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Dokploy, with a key it takes.
+#[derive(Debug)]
+pub struct Dokploy {
+    host: Arc<dyn Host>,
+    key: String,
+}
+
+/// A domain of Dokploy's, found by its host name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Domain {
+    pub id: String,
+    /// The application's name for people (its `name`), else its `appName`.
+    pub application: String,
+    /// The project it is in.
+    pub project: String,
+    /// It belongs to a compose service, which applies a change only when it is deployed again.
+    pub compose: bool,
+    /// How it was, for putting it back: its port inside the app, its path, HTTPS on or off.
+    pub port: Option<u64>,
+    pub path: String,
+    pub https: bool,
+}
+
+impl Dokploy {
+    /// Dokploy with `key`, tried at once.
+    ///
+    /// # Errors
+    /// Why it does not work, in words.
+    pub fn open(host: &Arc<dyn Host>, key: &str) -> Result<Self, String> {
+        let this = Self { host: Arc::clone(host), key: key.to_string() };
+        this.call("GET", "project.all", None)?;
+        Ok(this)
+    }
+
+    fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        let client = Client::new(Arc::clone(&self.host)).with_timeout(TIMEOUT);
+        let mut headers = vec![("x-api-key".to_string(), self.key.clone())];
+        let body = body.map(Value::to_string);
+        if body.is_some() {
+            headers.push(("Content-Type".to_string(), "application/json".to_string()));
+        }
+        let answer = client
+            .send(method, &format!("{API}/{path}"), &headers, body.as_deref().map(str::as_bytes))
+            .map_err(|e| format!("Dokploy does not answer at {API} ({e})"))?;
+        match answer.status {
+            200..=299 => Ok(serde_json::from_str(&answer.text()).unwrap_or(Value::Null)),
+            401 | 403 => Err(format!("Dokploy refuses the key (HTTP {})", answer.status)),
+            status => Err(format!("Dokploy answers HTTP {status} to {path}")),
+        }
+    }
+
+    /// The domain `name` of the application or compose service Dokploy calls `app` (its `appName`,
+    /// as its routers in Traefik are named).
+    ///
+    /// # Errors
+    /// Dokploy could not be asked, or has no such domain.
+    pub fn find(&self, app: &str, name: &str) -> Result<Domain, String> {
+        let projects = self.call("GET", "project.all", None)?;
+        let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_string();
+        for project in projects.as_array().into_iter().flatten() {
+            // Dokploy keeps applications in environments now, and in the project itself before
+            let places: Vec<&Value> =
+                std::iter::once(project).chain(project["environments"].as_array().into_iter().flatten()).collect();
+            for place in places {
+                for (list, id_key, ask, compose) in [
+                    ("applications", "applicationId", "domain.byApplicationId?applicationId=", false),
+                    ("compose", "composeId", "domain.byComposeId?composeId=", true),
+                ] {
+                    for one in place[list].as_array().into_iter().flatten().filter(|one| text(one, "appName") == app) {
+                        let domains = self.call("GET", &format!("{ask}{}", text(one, id_key)), None)?;
+                        let found = domains.as_array().into_iter().flatten().find(|d| text(d, "host") == name);
+                        if let Some(domain) = found {
+                            let named = text(one, "name");
+                            return Ok(Domain {
+                                id: text(domain, "domainId"),
+                                application: if named.is_empty() { app.to_string() } else { named },
+                                project: text(project, "name"),
+                                compose,
+                                port: domain["port"].as_u64(),
+                                path: text(domain, "path"),
+                                https: domain["https"].as_bool().unwrap_or(false),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        Err(format!("Dokploy has no domain {name} on its application {app}"))
+    }
+
+    /// Delete one domain. Its application keeps running, with its other domains.
+    ///
+    /// # Errors
+    /// What Dokploy answered.
+    pub fn delete(&self, domain: &Domain) -> Result<(), String> {
+        self.call("POST", "domain.delete", Some(&json!({ "domainId": domain.id }))).map(|_| ())
+    }
+}
+
+/// How the domain was, in Dokploy's own words, to put it back by hand.
+pub fn as_it_was(name: &str, domain: &Domain) -> String {
+    let port = domain.port.map_or_else(String::new, |p| format!(", Container Port {p}"));
+    let path =
+        if domain.path.is_empty() || domain.path == "/" { String::new() } else { format!(", Path {}", domain.path) };
+    let https = if domain.https { "on" } else { "off" };
+    format!("Host {name}{path}{port}, HTTPS {https}")
+}
+
+/// Taking the domain off by hand, in Dokploy's page.
+pub fn steps(name: &str, application: &str) -> crate::talk::Steps {
+    crate::talk::Steps::new(
+        format!("In Dokploy: take {name} off the application {application}"),
+        format!("moi reads the reverse proxy again and goes on once {name} is no longer Dokploy's"),
+        format!("{name} stays Dokploy's, and moi makes nothing"),
+    )
+    .why(format!(
+        "Dokploy writes the reverse proxy's route for {name}; while it is there, a route of moi's for the same name would never be answered."
+    ))
+    .step("Open Dokploy's page (port 3000 on this server, or its own name) and sign in.")
+    .step(format!("Open the project, then the application {application}, then its Domains tab."))
+    .step(format!("At {name}, click the bin icon, then Delete Domain to confirm."))
+    .step("For a compose service only: click Deploy, so that the change reaches the reverse proxy.")
+}

@@ -30,8 +30,10 @@ http 172.19.0.38:7878/ping 200 {"status":"OK"}
 http 172.19.0.39:9696/ping 200 {"status":"OK"}
 http 172.19.0.40:6767/api/system/ping 200 {"status": "OK"}
 http 172.19.0.44:9000/api/system/status 200 {"Version":"2.33.4"}
-# AdGuard runs on the host network
-http 127.0.0.1:8085/ 200
+# AdGuard runs on the host network, its page on 8085 (its http.address), not on the table's 80
+http 127.0.0.1:8085/ 200 <!doctype html><title>Login</title>
+# … and under the name it gets at home, where moi looks for its page
+http adguard.home/ 200 <!doctype html><title>Login</title>
 
 # the reverse proxy on :80, asked for its LAN sites
 tcp 127.0.0.1:80 ok
@@ -59,6 +61,10 @@ dns shelfmark.example.com 203.0.113.16 took=0.004
 tcp 203.0.113.16:443 ok connect=0.012 tls=0.050 first=0.300 rest=0.046
 http shelfmark.example.com/api/health 200
 dns compass.example.com 203.0.113.17 took=0.004
+# Supabase's gateway under a name of its own: /auth/v1/health wants its key, /storage/v1/status does not
+dns supa.example.com 203.0.113.18 took=0.004
+http supa.example.com/auth/v1/health 401
+http supa.example.com/storage/v1/status 200 {"status":"ok"}
 tcp 203.0.113.17:443 ok connect=0.012 tls=0.050 first=0.300 rest=0.046
 http compass.example.com/healthz 200
 
@@ -66,3 +72,22 @@ http compass.example.com/healthz 200
 dns api.cloudflare.com 198.51.100.20
 tcp 198.51.100.20:443 ok
 http api.cloudflare.com/client/v4/graphql 200 {"data":{"viewer":{"accounts":[{"ops":[{"sum":{"requests":1200},"dimensions":{"actionType":"PutObject"}},{"sum":{"requests":300},"dimensions":{"actionType":"ListObjectsV2"}},{"sum":{"requests":9000},"dimensions":{"actionType":"GetObject"}},{"sum":{"requests":800},"dimensions":{"actionType":"HeadObject"}},{"sum":{"requests":5000},"dimensions":{"actionType":"DeleteObject"}}],"sto":[{"max":{"payloadSize":2147483648,"metadataSize":1048576},"dimensions":{"bucketName":"atlas-backup"}},{"max":{"payloadSize":2000000000,"metadataSize":0},"dimensions":{"bucketName":"atlas-backup"}},{"max":{"payloadSize":1073741824,"metadataSize":0},"dimensions":{"bucketName":"moi-share"}}]}]}},"errors":null}
+
+# the apps on their own ports, asked for their health path under a public name before it is saved
+http media.example.com/health 200 Healthy
+http media-requests.example.com/api/v1/status 200 {"version":"2.7.3"}
+http requests.example.com/api/v1/status 200 {"version":"2.7.3"}
+http video.example.com/api/v1/status 200 {"version":"2.7.3"}
+http notes.example.com/_health 200 OK
+http books.example.com/api/v1/health 200 {"status":"ok"}
+http status.example.com/api/status-page/heartbeat/main 200 {"heartbeatList":{},"uptimeList":{}}
+http status.example.com/api/entry-page 200 {"type":"entryPage","entryPage":"dashboard"}
+http database.example.com/storage/v1/status 200 {"status":"ok"}
+http deploy.example.com/api/trpc/settings.health 200 {"result":{"data":{"json":"ok"}}}
+http logs.example.com/healthcheck 200 {"status": "pass"}
+http metrics.example.com/api/4/status 200 {"version":"4.3.0"}
+tcp 172.21.0.23:8000 ok
+tcp 10.0.0.48:3000 ok
+tcp 127.0.0.1:3000 ok
+tcp 127.0.0.1:8080 ok
+http code.example.com/__devbox/health 200 {"vm":"stopped","problems":[]}

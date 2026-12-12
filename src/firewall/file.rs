@@ -198,24 +198,31 @@ impl Ports for RulesFile {
         if !apply {
             return Ok(Change { changed: true, summary });
         }
+        let before: Vec<Port> = self.of(owner)?;
         for (_, file, existing, wanted) in &files {
             if existing != wanted {
                 self.write(file, wanted)?;
             }
         }
+        let mut copy = None;
         if self.apply {
             let failed = |why: String| Error::Command { line: "moi firewall apply".to_string(), why };
             let db = self.state.open_db(self.host.as_ref()).map_err(|e| failed(e.to_string()))?;
-            if let Err(e) = super::apply_guarded(&self.host, &self.config, &self.state, &db) {
-                // not in force: the files go back to what they were, so that file and kernel agree again
-                for (_, file, existing, wanted) in &files {
-                    if existing != wanted {
-                        let _ = self.host.write(file, existing.as_bytes(), 0o644);
+            match super::apply_guarded(&self.host, &self.config, &self.state, &db) {
+                Ok(guarded) => copy = Some(super::saved_in(&guarded.saved)),
+                Err(e) => {
+                    // not in force: the files go back to what they were, so that file and kernel agree again
+                    for (_, file, existing, wanted) in &files {
+                        if existing != wanted {
+                            let _ = self.host.write(file, existing.as_bytes(), 0o644);
+                        }
                     }
+                    return Err(failed(e.to_string()));
                 }
-                return Err(failed(e.to_string()));
             }
         }
+        let place = format!("moi's rules file {}", self.config.firewall.rules_v4);
+        super::ports::changed(self.host.as_ref(), &place, owner, (&before, wanted), copy);
         Ok(Change { changed: true, summary })
     }
 

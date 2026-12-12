@@ -525,14 +525,15 @@ fn setting_up_tries_the_keys_and_the_bucket_before_anything_is_stored() {
     assert!(out.contains("%2Fus-east-1%2Fs3%2F"), "{out}");
 
     let asked = s.fixture.asked();
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        asked[5].starts_with(
-            "These do not work for the bucket typo: upload failed: HTTP 403 AccessDenied Access Denied.\nAccess Key ID"
-        ),
+        flat(&asked[5]).starts_with(
+            "The keys of the bucket typo Now: These do not work for the bucket typo: upload failed: HTTP 403 AccessDenied Access Denied. Typed:"
+        ) && asked[5].ends_with("\nAccess Key ID: "),
         "{asked:#?}"
     );
-    assert!(asked[7].starts_with("The keys work, but there is no bucket typo there."), "{asked:#?}");
-    assert_eq!(s.fixture.asked_secret().len(), 4, "the keys, and only they, are typed without echo");
+    assert!(asked[7].contains("  Now:      the keys work, but there is no bucket called typo there.\n"), "{asked:#?}");
+    assert_eq!(s.fixture.asked_secret().len(), 2, "the Secret Access Key, and only it, is typed without echo");
 
     // the owner's text stays; the keys are references
     assert_eq!(
@@ -561,11 +562,13 @@ fn the_backups_r2_account_is_not_asked_for() {
     );
     let s = not_set_up("share-setup-backup", &config);
     s.host.write(Path::new(SECRETS_TOML), b"[secrets]\nrestic = \"FAKErestic000\"\n", 0o600).unwrap();
+    s.answers(&[""]);
     s.moi(&["context", "share"]).unwrap_err();
     let asked = s.fixture.asked();
     assert_eq!(asked.len(), 1, "{asked:#?}");
-    assert!(asked[0].contains("the Cloudflare R2 account the backup uses"), "{asked:#?}");
-    assert!(asked[0].ends_with("Bucket name [moi-share]: "), "{asked:#?}");
+    let flat = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("It goes into the Cloudflare R2 account the backup already uses."), "{asked:#?}");
+    assert!(asked[0].contains("  If empty: it is moi-share.\n") && asked[0].ends_with("\nBucket name: "), "{asked:#?}");
 }
 
 #[test]
@@ -575,7 +578,7 @@ fn nothing_is_stored_when_setting_up_does_not_finish_and_nothing_is_asked_when_i
     s.answers(&["FAKEwrong", "FAKEwrong"].repeat(3));
     assert_eq!(
         s.moi(&["context", "share"]).unwrap_err(),
-        "context share: the keys do not work for the bucket moi-share (upload failed: HTTP 403 AccessDenied Access Denied): nothing was stored"
+        "context share: the keys do not work for the bucket moi-share (upload failed: HTTP 403 AccessDenied Access Denied), so nothing was stored: make them again, then `moi context share`"
     );
     assert_eq!((s.text(MOI_TOML), s.text(SECRETS_TOML)), (String::new(), String::new()));
 

@@ -3,6 +3,215 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## 0.9.10
+
+Every question and every step explained, every change shown; and six fixes from moving a real server
+to 0.9.9. Written for someone who runs their own server without moi's words for its parts, often on a
+phone: every question says what is there now, what a yes changes, what a no keeps and how to undo it;
+every step at Cloudflare, on the router, a phone or in another app is numbered, with the address on a
+line of its own and how moi checks it afterwards; every change moi makes is shown as it happens, at
+the end of the run and in `moi log`.
+
+### Breaking
+
+- **Plain output changed almost everywhere.** Every question has the shape `Now / If yes / If no /
+  Undo`, with a blank line before it and the prompt on a line of its own; a command that changed
+  something ends with `What changed in this run (N changes):`, grouped by where (this server,
+  Cloudflare, Uptime Kuma, the reverse proxy, AdGuard Home, Homepage, Beszel, the router), each with
+  before → after, why, where the old one is kept and how to undo it. Lines that said what was done
+  (`stopped and removed …`, `Homepage cards: added …`, `the tunnel's rules … removed`) are those
+  entries now. A script that read them reads the summary, or `moi log --json`. `--json` keeps every
+  key it had.
+- **`moi init` is a run of steps**: `── 3 of 12 · Backups off this server (R2) ──`, the step's text and
+  questions, then one line with what it changed. The overview is one line per group; `--verbose`
+  shows every line. Step 1 is the passwords and keys moi keeps.
+- **`moi init <group>…` sets up the named groups and nothing else**, and ends with
+  `still missing: r2, monitors: sudo moi init` (`--json`: `still_missing`). Before, the missing groups
+  were asked as well.
+- **`moi log` shows every change moi made**, by any command or by the daemon, next to the snapshots,
+  newest first: `2026-12-11 03:00  moi init changed DNS record *.example.com (Cloudflare)` and the
+  lines under it. `--json` adds `changes` beside `commits`. Snapshot lines start with `snapshot:`.
+- **Monitors are named after the app**: AdGuard Home, qBittorrent, SABnzbd, BookOrbit, and Supabase's
+  parts (Supabase Database, Supabase Auth, …); otherwise capital case with DB, DNS, DDNS, API, UI and
+  VPN kept as they are written. The next sync renames moi's monitors in place: their history stays.
+  `moi monitors sync --dry-run` prints one line per change with its reason, and the `--json` plan has
+  `why` for each step.
+- **Monitors are renamed again** (from the later QA pass): a container's or swarm service's monitor
+  is `Docker: <App>` (`Docker: Dokploy`, `Docker: Dokploy Postgres`); a public name's is named after
+  the name's first part in capital case (`media-requests.example.com` → Media Requests), with the next
+  part added where that is taken; the push monitor of devbox's record is `Devbox DNS Record` (it was
+  `Cloudflare DDNS`). No two of moi's monitors have names that are equal once capitals and spaces are
+  left out: a container whose name would be taken is `Docker: <Container> container`. Renames are
+  updates in place, history kept. Alerts and status pages matched by name see the new names.
+- **The `services` check names why a name at home answers 400**: `HTTP 400: Homepage answers only to
+  the names in HOMEPAGE_ALLOWED_HOSTS (…)` where it was `HTTP 400`. Monitors read this message.
+- **No command moi names starts with `sudo`**: `moi init`, `moi doctor --fix`, `moi devbox up` and
+  the rest are printed as they are typed, because moi starts itself again through sudo where it needs
+  root. `moi ssh connect`'s block for a computer changes with it (`moi ssh authorize '…'`). Commands
+  that do not raise themselves (`sudo systemctl …`) keep it.
+- **`moi devbox` is `devbox`**: the host commands of devbox 0.9.11 are all there with the same flags,
+  defaults and `--json`: `moi devbox status --why`, `moi devbox sleep [--yes | --if-idle]`,
+  `moi devbox pair [--to devbox|server|both] [--device D] [--name N]`, `moi devbox ssh keys --host`,
+  `moi devbox ssh keys remove … --from`, `moi devbox ssh unban <address>`; `moi devbox ssh keys pair`
+  is devbox's pair. `--routing`, `--traefik-file`, `--firewall` and `--kuma-monitor` stay out: moi
+  does those parts. devbox's plan under moi says what moi does instead of "left to you" (the editor's
+  public name, the "Devbox Updates" monitor, `routing: moi's`), and every command in it is `moi devbox …`.
+- **`moi status` exits 1** when a record is fought over (put back twice within an hour), when a push
+  monitor of moi's gets reports moi did not send, and when the router's port is not reached from
+  outside. `--json` adds `paused_monitors` and `fights`.
+- **`[cloudflare] metrics` is no longer read**: moi takes a free port for its connector itself
+  (20241, else the next free one up to 20260) and keeps it in `moi-tunnel.service`. A file that still
+  has the line loads with a warning. `moi config check --json` no longer has `cloudflare.metrics`.
+
+### Changed
+
+From the later QA pass:
+
+- **The sender's domain gets its DNS records**: after the sender, `moi init`'s email asks for an API
+  key of the mail service (Mailjet's SMTP login is enough), reads the records it wants, adds them at
+  Cloudflare after a question where the domain is there (an SPF record that is there is merged), else
+  shows them as steps, and has the service check them.
+- **A name Dokploy serves can be taken off it**: `moi route add` for a name one of Dokploy's
+  applications holds asks whether to take it off; after a yes and an API key (asked for, tried and
+  kept), the domain is deleted through Dokploy's API and recorded with how it was; otherwise the
+  steps in Dokploy's page. The proxy is read again, and the name made once it is free.
+- **A health path that cannot be asked from this server is saved untried**, and said: only an
+  answer that is wrong refuses it (a Dokploy service only on its overlay network was refused).
+- **Before the router's DHCP goes off, this server keeps its address**: `moi init adguard` reads
+  whether the address is set on the server or a lease (`ip -j addr`), says which, and for a lease
+  gives the steps for netplan, NetworkManager or systemd-networkd and asks again before the router is
+  touched. A reservation on the router does not count: with its DHCP server off it hands out nothing.
+- **The watchdog tells the phone too**: where alerts go to the phone, the steps at healthchecks.io add
+  moi's ntfy topic there as its ntfy integration (topic, server, priorities), instead of "check that
+  the email or phone is there".
+- **Steps that were one sentence**: `moi ssh connect` has real Windows steps (PowerShell, winget,
+  the `Host` block for Notepad, the key for `moi ssh authorize`); a storage service other than R2 for
+  `moi context share` gets its steps and says moi knows no page of it; a name answered at home says to
+  try the app on the TV and how `route edit --at-home cloudflare` switches back; the token link and R2's
+  checkout say the short address to type on a phone.
+- **Names saved before their checks are asked again**, by the daemon's look and by `moi doctor`: a name
+  at home whose page answers on another port than the one saved, and a public name whose app answers
+  its saved health path wrongly, are problems on the screen with the `moi route edit` that puts them
+  right; `moi doctor --fix` asks about each and runs it after a yes.
+- **Beszel: `metrics: ok` is the hub's word.** It now means every system moi added is `up` in the hub
+  with a reading from the last 3 minutes. Otherwise the screen, `moi status` and the `services` check
+  (and so Uptime Kuma, once) name what is wrong: no reading from this server, with the agent's own
+  last error from its journal ("cannot make its socket: permission denied on …"); the devbox's system
+  down while it sleeps, or paused while it is awake. Seen on a real server: the agent could not make
+  its socket for 21 hours while moi said ok.
+- **The agent on the server dials Beszel's hub** with its system's token, which moi has the hub make
+  as its own "Add system" dialog does and keeps in `/etc/moi/beszel-agent-token` (root's, given to the
+  unit as a credential, never in it). Seen on Fedora with SELinux enforcing: the hub in its container
+  may not connect to the agent's socket, so the server's system stayed down. The agent still answers
+  on its socket too. `moi doctor` no longer offers `restorecon` for such a refusal, which no label
+  changes, and says what helps instead. On a server rebuilt elsewhere, the hub's fingerprint of the old
+  machine is forgotten, as its "Reset fingerprint" does, so the new machine's agent is taken.
+- **Every folder on the way to the agent's sockets is checked.** One the agent's user cannot pass
+  through (the hub's shared folder made `drwx------ root`) is said with its owner and mode, and
+  `moi init beszel` asks before it adds `o+x` to it, nothing else; `--yes` never answers that.
+- **The screen's devbox line says why**: `awake: 13 min until it sleeps (last: …)`, `awake: running …`
+  or `asleep since 22:14`, from the gateway, then the devices let in and where each reaches
+  (`2 devices: iPhone (devbox, server), Mac (server)`). An address devbox's SSH banned is a problem
+  with `moi devbox ssh unban <address>`.
+- **The devbox's system is paused whenever devbox says the VM sleeps**: Incus is asked as `devbox
+  status` asks it, whatever the gateway calls it, and the screen's devbox line asks the same. Each
+  pause and resume is said in the journal ("the devbox sleeps (since 22:14): its system paused in the
+  hub"), and kept in `moi log`; any other answer is said once for each change.
+- **A gone container's monitor**: `moi monitors sync` at a terminal asks about each one paused while
+  its container is gone ("The container cloudflare-ddns has been gone since 08:31. Delete its monitor
+  now (its history goes), or wait until 7 days are up (Dec 18)?"; Enter waits). The daemon never asks.
+  `moi status` lists each paused monitor with the day it is deleted. A container `moi clean` removes
+  has its monitor deleted in the same step.
+- **A public name's health path is proven before it is saved**: `route add`, `route edit` and init's
+  public-name step ask it through moi's route (a 2xx, and the keyword where there is one), and on a
+  failure say what the app answered and save nothing. The path comes from the table of known apps or
+  from the app itself, never from another proxy's file or an old monitor.
+- **The router's port is proven from outside.** After opening it over UPnP, moi asks a small Worker in
+  your own Cloudflare account to connect to it (a try from inside proves nothing). Until then it is
+  "opened on the router, not yet proven". When nothing answers from outside, moi removes its own
+  forwarding and shows the one to make by hand, with its exact values; a forwarding of yours is never
+  removed. The daemon and `moi doctor` try again once a day; nothing answering is a problem on the
+  screen and in `moi status`. The token gains one permission for it: Account → Workers Scripts → Edit
+  (`moi devbox up` asks for it). `moi uninstall` asks about the Worker.
+- **`moi init` ends with the daemon running**: its overview says `works` or `stopped since …` and what
+  that means; a stopped daemon is started (not a masked one, and not with the new `--no-start`). The
+  screen and `moi status` show a stopped daemon as a problem with `sudo systemctl start moi`. Each
+  group syncs before it is judged (AdGuard Home's rewrites, Homepage's cards, Beszel's systems), and a
+  standing that rests on the daemon's record says how old it is. When the cleanup does not run, init
+  says why in one sentence, and that `moi clean` runs it later.
+- **Homepage's allowed hosts choose its name**: moi reads `HOMEPAGE_ALLOWED_HOSTS` from the running
+  container and takes a listed name in the house's ending. Where none fits it makes no name and shows
+  the line to add, with its exact value, the compose file and the command that recreates the
+  container; moi never edits that file.
+- **Another DNS record keeper is asked about first**: before moi takes a record (the catch-all,
+  `devbox.`, `ssh.`, a public name), DDNS containers (by image, with the names in their settings), the
+  host's ddclient and inadyn, and `cloudflared tunnel route dns` in cron are looked for; the question
+  offers to stop and remove it (its settings copied to the archive first) or to leave the name to it.
+  The daemon puts back a record somebody else changed and says who; twice within an hour is a problem.
+  A push monitor of moi's that gets reports moi did not send is a problem.
+- **`moi init monitors` on a server whose alerts already work**: Enter keeps the notifications that
+  work; an empty answer is "not now" for that way and no failure; a healthchecks.io watchdog that is
+  there can be taken over in place, with its history (the default), or left yours.
+  `--watchdog-url-file` is read before that question.
+- **`moi route test` asks the container where the proxy reaches it**: on the shared network, never on
+  an overlay network this server cannot reach. When only this server's own check fails and the name
+  answers from outside, it says "the proxy reaches it; only this server's own check couldn't".
+- **`moi audit` offers the custom files in /etc**: at a terminal it asks a group at a time whether to
+  keep them in the backup, and adds a yes to `restore.etc_paths` as a change; `moi audit --forget
+  <path>` takes them out again. Files a program writes again by itself (Dokploy's
+  `/etc/dokploy/monitoring/`) are named and never offered. The audit no longer tells you to edit
+  moi.toml.
+- **The recovery card can give the values it names**: they are only on this server, inside the
+  backup they unlock, so at a terminal `moi recovery-card` offers to show them once for a password
+  manager, then asks whether they are kept elsewhere; `moi status` reminds you until it hears a yes.
+- **A skipped upload says so**: `moi backup` shows `· Off-site: not this time (the last upload was
+  18 h ago; once a day at most, next after 01:00)` instead of a done upload. The log line changed from
+  `offsite: skipped: last upload was 18h ago (minimum 20h)`.
+- **Ubuntu's login news is no failure**: turning moi's screen at login on switches `motd-news.timer`
+  off (a change with its undo; `moi uninstall` switches it on again), and `moi verify` names a failed
+  `motd-news.service` as harmless.
+- **An app on the host's network is routed to the port it listens on**: its `.home` name and a
+  route to it go to a port its own processes listen on (`ss`, matched to the container), the one its
+  settings give first (AdGuard Home's `http.address`); the table's port is only a fallback, tried
+  before it is used. AdGuard Home on the host's network with its page on 8085 was sent to port 80.
+- **A name at home is asked once it is made**: the daemon asks it as `moi route test` does, and a
+  name that does not answer is a problem on the screen with why, not a quiet 404.
+- **A health path behind the app's key is refused before it is saved**: a path that answers 401 or
+  403 through moi's route (`--health /auth/v1/health` for Supabase) can only leave a monitor that is
+  down, since moi never puts an app's key into a monitor. `route add` and `route edit` say why and
+  offer the known app's path (`/storage/v1/status` for Supabase's gateway), as a question at a
+  terminal; `moi route test` says the same of a route saved before.
+- **Swarm services get names**: a service whose port is not published is routed to
+  `http://<service>:<port>` where the proxy shares an overlay network with it; `moi route add dokploy`
+  takes a service's name, and a task's container name stands for its service.
+
+From before:
+
+- **Nothing moves to the tunnel before the connector is connected.** The catch-all record, `moi route
+  add` and `moi ssh up` wait up to 60 s for moi's connector to report a connection to Cloudflare, and
+  change no record, rule or sign-in when it does not, with the connector's last journal lines and the
+  cause (another cloudflared on the port, say). `moi init` and `moi doctor` say when the connector is
+  not connected; `moi doctor --fix` moves it to a free port and starts it again.
+- **The Cloudflare token is tried for exactly what a run needs** and everything it lacks is said at
+  once, each with the group that needs it: `moi init` asks once for every group it sets up (backups
+  that go to R2 included), `moi init domain` only for the domain's, `moi init r2` and `moi cloudflare
+  r2` only for R2's. The first way offered is editing the token moi has (named; "not Roll"), Enter
+  tries it again; a new token from a link with only that run's permissions comes second.
+- **One source for the token**: every part of moi finds it the same way, also where it is a stored
+  secret with no `[cloudflare]` line, so a backup to R2, `moi verify` and `moi uninstall` no longer
+  refuse for want of it. Whenever moi stores the token it writes that line. `docs/sources.md` lists
+  where every fact moi reads comes from and the one function that reads it.
+- **A database, a pooler or a cache is never taken for a web page** (Postgres, Supavisor, PgBouncer,
+  MySQL, MariaDB, Redis, Valkey, MongoDB, …), whatever its ports answer: no `.home` name, and init does
+  not offer to connect it. `moi route list` says what it is.
+- **A no is remembered**: a container the owner did not want on the shared network stays off it, is
+  shown as `not connected: <name>, as you chose`, and is asked about again only by `moi init network`.
+- **Choices with options are made with the arrow keys and Enter** on a terminal that can (the default
+  highlighted); `y`, `n`, a number or a name still work, and without such a terminal the options are
+  numbered. Only passwords, tokens and secret keys are hidden as they are typed.
+- **Narrow terminals**: everything is drawn for the width of the terminal at that moment, and reads
+  at 40 columns; no line but an address is wider than the terminal.
+
 ## 0.9.9
 
 Everything since 0.3.10, on the way to 1.0: moi now sets up and keeps the pieces of a home server

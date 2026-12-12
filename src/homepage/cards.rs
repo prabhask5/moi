@@ -18,6 +18,7 @@ use crate::host::Host;
 use crate::proxy;
 use crate::routes::{Book, Cx, unix};
 use crate::state::db::Db;
+use crate::talk::{Change, Place, changed};
 
 /// The setting of `moi.db` that holds the [`Record`].
 pub const KEY: &str = "homepage.cards";
@@ -280,20 +281,13 @@ pub struct Synced {
 }
 
 impl Synced {
-    /// One line for a log or a command's output; `None` when nothing changed.
+    /// What is left to say for a log or a command's output: why the cards could not be written.
+    /// Each card added, removed or given its name's address is recorded as a change
+    /// (`crate::talk`) when it happens, so `None` when the look went through.
     pub fn summary(&self) -> Option<String> {
-        if let Some(why) = &self.problem {
-            return Some(format!("Homepage: moi cannot write its cards: {why}"));
-        }
-        let mut parts = Vec::new();
-        for (what, list) in
-            [("added", &self.added), ("removed", &self.removed), ("gave its name's address to", &self.addressed)]
-        {
-            if !list.is_empty() {
-                parts.push(format!("{what} {}", list.join(", ")));
-            }
-        }
-        (!parts.is_empty()).then(|| format!("Homepage cards: {}", parts.join("; ")))
+        self.problem.as_ref().map(|why| {
+            format!("moi cannot write its cards into Homepage, so its page does not follow your apps' names: {why}")
+        })
     }
 }
 
@@ -304,6 +298,64 @@ fn archive(cx: &Cx<'_>, now: i64, text: &str) -> Result<PathBuf, String> {
     cx.host.create_dir_all(&dir, 0o700).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     cx.host.write(&file, text.as_bytes(), 0o600).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
     Ok(file)
+}
+
+/// Each card added, removed or given its name's address, as a change of Homepage's.
+fn record_changes(host: &dyn Host, homepage: &Homepage, wants: &[Want], before: &[Kept], synced: &Synced) {
+    let file = homepage.path().map(|p| p.display().to_string()).unwrap_or_else(|_| "services.yaml".to_string());
+    let of = |name: &str| {
+        wants
+            .iter()
+            .find(|want| want.name == name)
+            .map(|want| if want.container.is_empty() { want.title.clone() } else { want.container.clone() })
+            .or_else(|| before.iter().find(|kept| kept.name == name).map(|kept| kept.container.clone()))
+            .filter(|what| !what.is_empty())
+            .unwrap_or_else(|| name.to_string())
+    };
+    for name in &synced.added {
+        changed(
+            host,
+            Change::new(
+                Place::Homepage,
+                format!("card {name}"),
+                format!("{} has the name {name} at home, and every app with one gets a card", of(name)),
+            )
+            .after(format!("a card in the group {GROUP} of {file}, opening http://{name}"))
+            .undo(format!("`moi route edit {name} --homepage no` takes it away, and moi makes none again")),
+        );
+    }
+    for name in &synced.removed {
+        let mut change = Change::new(
+            Place::Homepage,
+            format!("card {name}"),
+            format!("nothing of yours is called {name} at home any more, and a card goes with its name"),
+        )
+        .before(format!("a card in {file}, opening http://{name}"));
+        if let Some(copy) = &synced.archived {
+            change = change
+                .copy(copy.display().to_string())
+                .undo(format!("copy the card from {} back into {file}", copy.display()));
+        }
+        changed(host, change);
+    }
+    for name in &synced.addressed {
+        changed(
+            host,
+            Change::new(
+                Place::Homepage,
+                format!("card {name}"),
+                format!(
+                    "the card of {} opened another address, and a card of moi's opens its app's name at home",
+                    of(name)
+                ),
+            )
+            .before("another address")
+            .after(format!("it opens http://{name}; its name, icon and place stay as they were"))
+            .undo(format!(
+                "`moi route edit {name} --homepage no`: moi then leaves the card alone, and its address is yours to set"
+            )),
+        );
+    }
 }
 
 fn write(cx: &Cx<'_>, homepage: &Homepage, wants: &[Want], before: &[Kept], now: i64) -> Result<Synced, String> {
@@ -325,6 +377,7 @@ fn write(cx: &Cx<'_>, homepage: &Homepage, wants: &[Want], before: &[Kept], now:
             synced.archived = Some(archive(cx, now, &text)?);
         }
         homepage.replace(host, &text, &plan.text).map_err(|e| e.to_string())?;
+        record_changes(host, homepage, wants, before, &synced);
     }
     let mut record = Record::load(cx.db);
     record.cards = plan.kept;

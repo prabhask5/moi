@@ -44,6 +44,8 @@ const CATCH_UP: i64 = 300;
 const MAX_SLEEP: Duration = Duration::from_secs(60);
 /// How long after a container started the shared network is looked at.
 const NETWORK_SETTLE: i64 = 5;
+/// Seconds before a look at Cloudflare that could not reach it is tried again.
+const CLOUDFLARE_AGAIN: i64 = 60;
 /// How long a network card that a heal rule watches may send nothing before the rule has a look.
 const SILENCE: i64 = 30;
 
@@ -84,6 +86,9 @@ pub enum Work {
     DevboxDns(crate::config::Secret),
     /// The daily look at what moi has at Cloudflare; what is moi's own is put right.
     Cloudflare(Paths),
+    /// moi's DNS records alone, every ten minutes: one something else changed is put back, and who
+    /// probably did it written down.
+    Records(Paths),
     /// Keep moi's monitors in Uptime Kuma as moi wants them.
     Monitors,
     /// Keep the names of the apps: on the LAN for every container with a page, and the public ones.
@@ -114,6 +119,7 @@ impl std::fmt::Debug for Work {
             Work::SelfTest(kind) => write!(f, "SelfTest({kind})"),
             Work::DevboxDns(_) => f.write_str("DevboxDns"),
             Work::Cloudflare(_) => f.write_str("Cloudflare"),
+            Work::Records(_) => f.write_str("Records"),
             Work::Monitors => f.write_str("Monitors"),
             Work::Routes(_) => f.write_str("Routes"),
             Work::House(_) => f.write_str("House"),
@@ -151,6 +157,8 @@ pub struct Job {
 pub struct Core {
     pub host: Arc<dyn Host>,
     pub config: Arc<Config>,
+    /// Where `config` was read from: the secrets a setting does not name are found there.
+    pub paths: crate::config::Paths,
     pub masker: Masker,
     pub state: StateDir,
     pub zone: Zone,
@@ -195,6 +203,23 @@ pub struct Overdue {
 }
 
 impl Work {
+    /// The job as `moi log` names it: `check storage`, `snapshot`.
+    pub fn label(&self) -> String {
+        let debug = format!("{self:?}");
+        let word: String = debug.chars().take_while(char::is_ascii_alphanumeric).collect();
+        let mut label = String::new();
+        for (n, c) in word.chars().enumerate() {
+            if c.is_uppercase() && n > 0 {
+                label.push(' ');
+            }
+            label.push(c.to_ascii_lowercase());
+        }
+        if let Work::Check(check) = self {
+            label = format!("check {}", check.name());
+        }
+        label
+    }
+
     /// How long a job may run before the daemon says so. A thread cannot be stopped from outside, so
     /// the limit is a report, and at twice the limit a restart. Backups and drills take as long as the
     /// data is big: no limit.
@@ -210,6 +235,7 @@ impl Work {
             Work::SelfTest(_) => minutes(10),
             Work::DevboxDns(_) => minutes(2),
             Work::Cloudflare(_) => minutes(10),
+            Work::Records(_) => minutes(5),
             Work::Monitors => minutes(10),
             Work::Routes(_) => minutes(10),
             // a new certificate waits for its proof to reach Cloudflare's name servers
@@ -248,7 +274,14 @@ impl Daemon {
         let state = StateDir::new(loaded.config.state.dir.clone());
         state.ensure(host.as_ref())?;
         let config = Arc::new(loaded.config);
-        let core = Arc::new(Core { zone: Zone::load(host.as_ref()), host, config, masker: loaded.masker, state });
+        let core = Arc::new(Core {
+            zone: Zone::load(host.as_ref()),
+            host,
+            config,
+            paths: loaded.paths.clone(),
+            masker: loaded.masker,
+            state,
+        });
         let started = host::unix_seconds(core.host.now());
         let mut daemon = Self {
             core,
@@ -276,6 +309,7 @@ impl Daemon {
             zone: Zone::load(host.as_ref()),
             host,
             config: Arc::new(loaded.config),
+            paths: loaded.paths,
             masker: loaded.masker,
             state,
         });
@@ -314,7 +348,7 @@ impl Daemon {
         }
         let mut calendar = |name: &str, when: &str, work: Work| -> Result<(), Error> {
             let calendar = Calendar::parse(when)
-                .ok_or_else(|| Error::Usage(format!("not a schedule moi can run: \"{when}\" (job {name})")))?;
+                .ok_or_else(|| Error::Usage(format!("\"{when}\", the schedule of the job {name}, is not one moi can read (such as \"03:30\" or \"Sun 04:30\"), and the service did not start: `moi config check` says where it is")))?;
             // from the last run on: an occurrence that has passed since then was missed
             let since = last_run(name).unwrap_or(self.started);
             let due = calendar.next_after(since, &core.zone).unwrap_or(i64::MAX);
@@ -352,9 +386,7 @@ impl Daemon {
         // devbox's SSH host record, where moi keeps one (the job finds out quickly when it does not)
         if crate::devbox::enabled(core.host.as_ref(), &core.config)
             && core.config.devbox.dns != crate::config::DevboxDns::Off
-            && let Some(token) = core.config.cloudflare.api_token.clone().or_else(|| {
-                crate::config::secret_named(core.host.as_ref(), &self.paths, crate::cloudflare::token::SECRET)
-            })
+            && let Some(token) = crate::cloudflare::token::of(core.host.as_ref(), &core.config, &core.paths)
         {
             self.jobs.push(Job {
                 name: "devbox:dns".to_string(),
@@ -367,7 +399,9 @@ impl Daemon {
         }
         // what moi has at Cloudflare, looked at once a day and put right (the job ends at once on a
         // server that has nothing there)
-        if core.config.ssh.enabled || core.config.cloudflare.api_token.is_some() {
+        if core.config.ssh.enabled
+            || crate::cloudflare::token::of(core.host.as_ref(), &core.config, &core.paths).is_some()
+        {
             self.jobs.push(Job {
                 name: "cloudflare".to_string(),
                 schedule: Schedule::Every(Duration::from_secs(86_400)),
@@ -375,6 +409,15 @@ impl Daemon {
                 running: false,
                 last: None,
                 work: Work::Cloudflare(self.paths.clone()),
+            });
+            // moi's records, more often: another program that changes one is noticed within the hour
+            self.jobs.push(Job {
+                name: "dns-records".to_string(),
+                schedule: Schedule::Every(Duration::from_secs(600)),
+                next: self.started,
+                running: false,
+                last: None,
+                work: Work::Records(self.paths.clone()),
             });
         }
         // the names of the apps, where Docker is: looked at every five minutes, and a minute after
@@ -598,6 +641,14 @@ impl Daemon {
             }
             Schedule::At(calendar) => job.next = calendar.next_after(now, &core.zone).unwrap_or(i64::MAX),
             Schedule::OnDemand => job.next = i64::MAX,
+        }
+        // a look at Cloudflare that found no way there (at boot, before the network is up) is not
+        // left for a day: it is tried again a minute later
+        if job.name == "cloudflare"
+            && outcome.status == "failed"
+            && outcome.message.contains(crate::cloudflare::UNREACHABLE)
+        {
+            job.next = job.next.min(now + CLOUDFLARE_AGAIN);
         }
         // changes seen while the snapshot was being taken want another one
         if job.name == "snapshot" {

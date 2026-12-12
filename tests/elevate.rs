@@ -110,7 +110,10 @@ fn a_fixture_machine_is_never_elevated() {
 fn without_sudo_it_says_what_to_do() {
     let host = host("elevate_nosudo", 1000, false);
     let err = decide(&host, &["status"], &[]).expect_err("an error");
-    assert_eq!(err.to_string(), "needs root: run it as root (there is no sudo on this machine)");
+    assert_eq!(
+        err.to_string(),
+        "needs root: run it as root (there is no sudo on this machine): log in as root (`su -`), then run it again"
+    );
     assert_eq!(err.exit_code(), 2);
 }
 

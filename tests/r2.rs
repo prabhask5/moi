@@ -201,17 +201,21 @@ fn the_context_bucket_is_made_recorded_and_used_only_after_its_keys_worked() {
     let name = r2::bucket_name(&cestmoi::host::short_hostname(s.host.as_ref()), "context");
     s.answers(&["y", KEY, SECRET]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
-    assert!(out.contains(&format!("made the bucket {name}")), "{out}");
-    let asked = s.fixture.asked();
+    assert!(out.contains(&format!("R2 bucket {name}: none → made, private, empty")), "{out}");
+    let asked: Vec<String> = s.fixture.asked().iter().map(|a| flat(a)).collect();
     // no backups here, so only the share is asked about; the keys with the page and the scope
-    assert!(asked[0].starts_with("Share context through R2?") && asked[0].ends_with("[y/N] "), "{asked:?}");
+    assert!(
+        asked[0].starts_with("Links to this server's description for AI chats")
+            && asked[0].ends_with("Make the bucket for them? [y/N]"),
+        "{asked:?}"
+    );
     assert!(
         asked[1].contains(r2::OVERVIEW)
             && asked[1].contains("Permissions: Object Read & Write")
-            && asked[1].contains(&format!("Specify bucket(s): only {name}")),
+            && asked[1].contains(&format!("Scope it to these buckets only: {name}.")),
         "{asked:?}"
     );
-    assert_eq!(s.fixture.asked_secret().len(), 2, "both keys are typed unseen");
+    assert_eq!(s.fixture.asked_secret().len(), 1, "the Secret Access Key is typed unseen");
     assert_eq!(s.api.buckets(), std::slice::from_ref(&name));
     let record = s.record();
     assert_eq!((record.account.as_str(), record.backup, record.old), (ACCOUNT, None, None));
@@ -250,7 +254,7 @@ fn an_account_without_r2_is_shown_the_page_and_asked_again_afterwards() {
         refused.starts_with("R2 is not switched on for this Cloudflare account")
             && refused.contains(r2::OVERVIEW)
             && refused.contains(r2::PRICING)
-            && refused.ends_with("Nothing was changed."),
+            && refused.contains("nothing was changed"),
         "{refused}"
     );
     assert!(!refused.to_lowercase().contains("free of charge") && !refused.contains('$'), "no price in moi's words");
@@ -260,7 +264,10 @@ fn an_account_without_r2_is_shown_the_page_and_asked_again_afterwards() {
     s.answers(&["", KEY, SECRET]);
     s.moi(&["cloudflare", "r2", "--context"]).unwrap();
     let asked = s.fixture.asked();
-    assert!(asked[0].contains(r2::OVERVIEW) && asked[0].ends_with("Press Enter when it is on: "), "{asked:?}");
+    assert!(
+        asked[0].contains(r2::OVERVIEW) && asked[0].ends_with("Press Enter when R2 is on (`stop` stops here): "),
+        "{asked:?}"
+    );
     assert_eq!(s.api.buckets().len(), 1);
     assert!(s.text(CONFIG).contains("[context.share]"));
 }
@@ -275,7 +282,7 @@ fn a_bucket_of_that_name_that_moi_did_not_make_is_left_alone() {
     assert_eq!(
         refused,
         format!(
-            "The account already has a bucket {name}, and moi did not make it: moi leaves it alone. Give moi's bucket another name with --context-bucket NAME. No bucket was made"
+            "The account already has a bucket called {name}, and moi did not make it: moi leaves it and what is in it alone. No bucket was made: give moi's bucket another name with --context-bucket NAME"
         )
     );
     assert_eq!(s.api.everything(), before);
@@ -283,7 +290,13 @@ fn a_bucket_of_that_name_that_moi_did_not_make_is_left_alone() {
     // asked, Enter takes the name moi proposes
     s.answers(&["", KEY, SECRET]);
     s.moi(&["cloudflare", "r2", "--context"]).unwrap();
-    assert!(s.fixture.asked()[0].ends_with(&format!("Another name for moi's bucket [{name}-2]: ")));
+    let asked = &s.fixture.asked()[0];
+    assert!(
+        asked.contains("A name for moi's context bucket\n")
+            && asked.contains(&format!("it is {name}-2."))
+            && asked.ends_with("Its name: "),
+        "{asked}"
+    );
     assert_eq!(s.record().context.map(|made| made.name), Some(format!("{name}-2")));
     assert_eq!(s.api.buckets(), [name.clone(), format!("{name}-2")]);
     // the one that was there is not written to, and not in the configuration
@@ -305,11 +318,13 @@ fn keys_that_do_not_work_are_asked_for_again_and_nothing_is_written_before_they_
     assert!(
         refused.starts_with("the keys do not work (")
             && refused.contains("AccessDenied")
-            && refused.ends_with("nothing was written to moi.toml"),
+            && refused
+                .contains("so nothing was written to moi.toml: make them again as above, then `moi cloudflare r2`"),
         "{refused}"
     );
     assert_eq!((s.text(CONFIG), s.text("/etc/moi/secrets.toml")), before);
-    assert!(s.fixture.asked()[2].starts_with("These do not work: "), "{:?}", s.fixture.asked());
+    let again = &s.fixture.asked()[2];
+    assert!(again.starts_with("\nThe S3 keys of ") && again.contains("  Now:      These do not work: "), "{again}");
     // the bucket moi made is on record, and is the one the next run goes on with
     let made = s.record().context.unwrap();
     s.answers(&["FAKEwrong", "x", KEY, SECRET]);
@@ -348,7 +363,7 @@ fn init_says_that_the_token_comes_first_and_asks_nothing_more() {
     r2::setup::group(&s.host, &cli::parse(&["status"]).unwrap().paths(), &mut out, &answers).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "Back up off this server to Cloudflare R2, or share context through it? moi's Cloudflare token comes first: `moi cloudflare r2` asks for it and then for these two.\n"
+        "A copy of the backups off this server, and links to its description for AI chats, are kept in Cloudflare R2, which moi reaches with a Cloudflare API token it does not have yet: `moi cloudflare r2` on this server asks for the token, shows how to make it, then asks about these two. Nothing was changed.\n"
     );
     assert!(s.fixture.asked().is_empty() && s.api.state().requests.is_empty());
 }
@@ -367,8 +382,11 @@ fn the_guard_at_its_limit_refuses_the_upload_and_the_screen_says_so() {
     );
     assert_eq!(s.uploads(), 0, "nothing may be uploaded");
     let facts = s.screen();
-    let refused =
-        facts.problems.iter().find(|p| p.what.starts_with("the R2 guard refused the upload")).expect("a problem");
+    let refused = facts
+        .problems
+        .iter()
+        .find(|p| p.what.starts_with("the backup was not copied to R2: moi checks R2's usage"))
+        .expect("a problem");
     assert_eq!(refused.command, "moi cloudflare status");
     assert!(refused.what.ends_with(": storage"), "{}", refused.what);
     let close: Vec<_> = facts.waiting.iter().filter(|w| w.what.starts_with("R2 close to the free limit")).collect();
@@ -420,9 +438,14 @@ fn the_guard_fails_closed_without_the_token() {
 fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     let s = Server::atlas("r2-old-bucket", 3 * GB);
     let out = s.moi(&["cloudflare", "r2", "--backup", "--yes", "--keys-from", "/etc/moi/r2-keys"]).unwrap();
-    assert!(out.contains("made the bucket moi-atlas-backup"), "{out}");
+    assert!(flat(&out).contains("R2 bucket moi-atlas-backup: none → made"), "{out}");
     assert!(out.contains("The backup is in moi-atlas-backup and reads back whole."), "{out}");
-    assert!(out.ends_with("old-backups was kept (`moi cloudflare r2` asks about it at a terminal).\n"), "{out}");
+    assert!(
+        out.contains(
+            "old-backups was kept, and nothing was changed: `moi cloudflare r2` at a terminal asks about it again.\n"
+        ),
+        "{out}"
+    );
     assert!(s.fixture.asked().is_empty(), "--yes asks nothing");
     // the old bucket and what is in it are as they were
     assert_eq!(s.api.buckets(), ["old-backups", "moi-atlas-backup"]);
@@ -465,16 +488,19 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
     let question = s.fixture.asked().pop().unwrap();
     assert!(
-        question.starts_with("The bucket old-backups holds ")
-            && question.contains("Deleting it deletes that history")
-            && question.ends_with("Type its name to delete it, or press Enter to keep it: "),
+        question.starts_with("\nThe old bucket old-backups\n  Now:      old-backups holds 3.0 GB")
+            && question.contains("That\n            history of backups is gone.")
+            && question.ends_with("Type its name to delete it (Enter keeps it): "),
         "{question}"
     );
-    assert!(out.contains("That is not its name.") && s.api.buckets().len() == 2, "{out}");
+    assert!(
+        out.contains("That is not its name (old-backups), so nothing was deleted.") && s.api.buckets().len() == 2,
+        "{out}"
+    );
     assert_eq!(s.uploads(), 1, "no second upload");
     s.answers(&["old-backups"]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
-    assert!(out.starts_with("old-backups and the 3 objects in it were deleted."), "{out}");
+    assert!(flat(&out).contains("R2 bucket old-backups: 3.0 GB in 3 objects"), "{out}");
     assert_eq!(s.api.buckets(), ["moi-atlas-backup"]);
     assert_eq!(s.record().old, None);
     let config = s.text(CONFIG);
@@ -488,7 +514,12 @@ fn enter_keeps_the_old_bucket_for_good_and_two_copies_must_fit_under_the_limit()
     let s = Server::atlas("r2-old-no-room", 5 * GB);
     let before = (s.text(CONFIG), s.api.everything());
     let refused = s.moi(&["cloudflare", "r2", "--backup", "--yes", "--keys-from", "/etc/moi/r2-keys"]).unwrap_err();
-    assert!(refused.starts_with("there is no room for a second copy inside the guard's limit"), "{refused}");
+    assert!(
+        refused.starts_with(
+            "there is no room for a second copy within the limit moi keeps under Cloudflare's free amount"
+        ),
+        "{refused}"
+    );
     assert!(refused.ends_with("Nothing was changed: this server goes on backing up to old-backups"), "{refused}");
     assert_eq!((s.text(CONFIG), s.api.everything()), before);
     // asked, and answered with Enter: kept, and not asked about again
@@ -497,12 +528,59 @@ fn enter_keeps_the_old_bucket_for_good_and_two_copies_must_fit_under_the_limit()
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
     let asked = s.fixture.asked();
     assert!(
-        asked[0].starts_with("This server backs up to the R2 bucket old-backups, which moi did not make."),
+        asked[0].starts_with("\nThe copy of the backups off this server, in the R2 bucket old-backups\n"),
         "{asked:?}"
     );
-    assert!(out.ends_with("old-backups was kept: `moi restore` can still read it.\n"), "{out}");
+    assert!(out.contains("old-backups was kept: `moi restore` can still read it.\n"), "{out}");
     assert_eq!(s.record().old, Some(Old { bucket: "old-backups".to_string(), verified: true, kept: true }));
     assert!(!s.screen().waiting.iter().any(|w| w.what.contains("old-backups")));
     assert!(s.text(CONFIG).contains("[backup.offsite.previous]"));
     assert_eq!(s.api.buckets().len(), 2);
+}
+
+#[test]
+fn a_token_kept_only_as_a_secret_is_the_one_the_guard_verify_and_uninstall_use() {
+    // as `moi init domain` once left a server: the token the secret by its usual name, and no
+    // `[cloudflare]` line in moi.toml
+    let s = Server::atlas("r2-token-secret-only", GB);
+    let config = s.text(CONFIG).replace("\n[cloudflare]\napi_token = \"secret:cf_api_token\"\n", "");
+    assert!(!config.contains("[cloudflare]"), "{config}");
+    s.host.write(Path::new(CONFIG), config.as_bytes(), 0o644).unwrap();
+    let secrets = format!(
+        "{}cloudflare_api_token = \"FAKE-cf_api_token-value\"\n{} = \"{KEY}\"\n{} = \"{SECRET}\"\n",
+        s.text("/etc/moi/secrets.toml"),
+        r2::setup::KEY_ID,
+        r2::setup::KEY_SECRET
+    );
+    s.host.write(Path::new("/etc/moi/secrets.toml"), secrets.as_bytes(), 0o600).unwrap();
+    // the guard asks Cloudflare with it, and the backup goes up
+    let out = s.moi(&["backup"]).unwrap();
+    assert!(out.contains("offsite: R2 usage, last 30 days: Class A 0/500000"), "{out}");
+    assert_eq!(s.uploads(), 1, "{out}");
+    // verify reads R2's usage with it
+    let out = s.moi(&["verify"]).unwrap_or_else(|out| out);
+    assert!(out.contains("backups: R2 usage can be read"), "{out}");
+    // uninstall deletes moi's own bucket with it, and asks for no token
+    s.api.add_bucket("moi-atlas-backup", 0);
+    s.s3.lock().unwrap().held.insert(("moi-atlas-backup".to_string(), "config".to_string()), b"FAKE".to_vec());
+    let state = StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let mut buckets = Buckets::load(&db);
+    buckets.backup = Some(Made { name: "moi-atlas-backup".to_string(), created: "2025-01-01".to_string() });
+    buckets.save(&db);
+    s.fixture.add_command("systemctl daemon-reload", 0, "");
+    s.fixture.add_command("systemctl disable --now moi.service", 0, "");
+    let before = s.fixture.asked().len();
+    s.answers(&["moi-atlas-backup", ""]);
+    let out = s.moi(&["uninstall"]).unwrap();
+    let asked = s.fixture.asked()[before..].to_vec();
+    assert!(!asked.iter().any(|q| q.contains("API token")), "{asked:#?}");
+    assert!(!s.api.buckets().contains(&"moi-atlas-backup".to_string()), "{out}");
+    // reading the token wrote nothing
+    assert!(!s.text(CONFIG).contains("[cloudflare]"));
+}
+
+/// The text as one line: the words of a question, without where the screen's width broke them.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

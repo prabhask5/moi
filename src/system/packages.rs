@@ -288,7 +288,7 @@ pub(super) fn answer(host: &dyn Host, cmd: Cmd) -> Option<crate::host::CmdOutput
 }
 
 /// Run a command that only asks. `None` unless it succeeds.
-pub(super) fn ask(host: &dyn Host, cmd: Cmd) -> Option<String> {
+pub(super) fn query(host: &dyn Host, cmd: Cmd) -> Option<String> {
     let out = host.run(&cmd.timeout(std::time::Duration::from_secs(120))).ok()?;
     out.success().then(|| out.stdout_str().into_owned())
 }

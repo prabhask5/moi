@@ -6,12 +6,14 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
   This machine   : arch — Arch Linux
   Containers: 0  stacks: 0  custom units: 0
     [dry-run] pacman -S --noconfirm --needed curl restic
+  would change restore phase preflight: as this machine was → 1 command run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
     [dry-run] restore /etc/pacman.conf (1 files)
     installing 1 pacman packages
     [dry-run] pacman -S --noconfirm --needed base
     held on the old server: bash (pacman holds a package through its configuration file, which the repositories' files brought back)
+  would change restore phase packages: as this machine was → 1 file of the old server's put back, 1 command run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
 
@@ -22,6 +24,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
   THIS machine:
     [dry-run] systemctl daemon-reload
     [dry-run] mount -a
+  would change restore phase storage: as this machine was → 2 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: dirs — recreate the directory trees of the data roots with owners and modes
 
@@ -30,6 +33,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
     [dry-run] systemctl daemon-reload
     [dry-run] systemctl enable docker
     [dry-run] systemctl restart docker
+  would change restore phase docker-engine: as this machine was → 3 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: data — restore the backed-up data from the off-site repository
 WARN: the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config
@@ -66,6 +70,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
     39 files under /etc would be put back
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload sshd
+  would change restore phase config: as this machine was → 39 files of the old server's put back, 1 command run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]
@@ -84,6 +89,7 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
 
 ==> phase: systemd — remaining custom units; units that were enabled
     [dry-run] systemctl daemon-reload
+  would change restore phase systemd: as this machine was → 1 command run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: cron — crontabs and /etc/cron.*
 
@@ -103,4 +109,4 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
 ==> phase: verify — check everything against the old server; the reboot that proves it
     [dry-run] moi verify against what ran on the old server; then the reboot that proves it survives one
 
-dry run finished: nothing was changed
+dry run finished: nothing was changed. `moi restore` does it, asking before each phase
