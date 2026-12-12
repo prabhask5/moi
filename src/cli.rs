@@ -3531,6 +3531,15 @@ impl BackupPhases {
         } else {
             None
         };
+        // an upload that is not due is a step that did not run, and says so
+        if let Some(why) =
+            message.strip_prefix("offsite: ").and_then(|m| m.strip_prefix(crate::backup::offsite::SKIPPED))
+        {
+            self.end(true);
+            self.phase = "offsite";
+            crate::ui::current().task("Off-site: not this time").skip(Some(why));
+            return;
+        }
         if let Some((name, title, why)) = phase
             && name != self.phase
         {

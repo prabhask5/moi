@@ -180,7 +180,8 @@ fn at_most_one_upload_per_interval() {
     s.fixture.advance(Duration::from_secs(19 * 3600));
     let (code, lines) = s.offsite();
     assert_eq!(code, 0);
-    assert_eq!(lines[0], "skipped: last upload was 19h ago (minimum 20h)");
+    // the first upload was at 12:00 by the fixture's clock: twenty hours later is 08:00
+    assert_eq!(lines[0], "not this time: the last upload was 19 h ago; once a day at most, next after 08:00");
     assert_eq!(uploads(&s), 1);
     // twenty hours after the first one it uploads again
     s.fixture.advance(Duration::from_secs(3600));

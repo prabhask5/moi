@@ -374,7 +374,10 @@ fn backup_drill_push_and_pull_with_a_real_database_and_a_real_repository() {
     // ---- a second backup right away: local again, upload skipped by the rate limit
     let (code, out) = s.moi(&["backup"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("offsite: skipped: last upload was 0h ago (minimum 20h)"), "{out}");
+    assert!(
+        out.contains("offsite: not this time: the last upload was 0 h ago; once a day at most, next after "),
+        "{out}"
+    );
     assert_eq!(snapshots("nightly").len(), 1);
 
     // ---- pushing the bundle again never touches the data snapshots (retention is per tag)

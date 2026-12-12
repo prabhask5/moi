@@ -158,6 +158,22 @@ pub struct Upload {
 
 /// The off-site step of a backup run. Lines go to `log` (prefixed by the caller); `Err` means the run
 /// has failed, with the error already logged.
+///
+/// An upload that is not due logs [`SKIPPED`] and why: a step that did not run says so.
+/// The start of the line that says the upload did not run this time.
+pub const SKIPPED: &str = "not this time: ";
+
+/// Why the upload waits: `the last upload was 18 h ago; once a day at most, next after 01:00`.
+fn not_this_time(host: &dyn Host, age: i64, min_hours: u64, next: i64) -> String {
+    let how_often = if (20..=24).contains(&min_hours) {
+        "once a day at most".to_string()
+    } else {
+        format!("at most once every {min_hours} h")
+    };
+    let zone = crate::daemon::zone::Zone::load(host);
+    format!("the last upload was {age} h ago; {how_often}, next after {}", crate::monitors::clock(&zone, next))
+}
+
 pub fn run(
     host: &Arc<dyn Host>,
     config: &Config,
@@ -185,8 +201,9 @@ pub fn run(
     let min_hours = offsite.min_interval.as_secs() / 3600;
     if let Some(last) = setting(db, "offsite.last_upload").and_then(|v| v.parse::<i64>().ok()) {
         let age = (now - last).max(0) / 3600;
-        if (now - last) < i64::try_from(offsite.min_interval.as_secs()).unwrap_or(i64::MAX) {
-            log(&format!("skipped: last upload was {age}h ago (minimum {min_hours}h)"));
+        let interval = i64::try_from(offsite.min_interval.as_secs()).unwrap_or(i64::MAX);
+        if (now - last) < interval {
+            log(&format!("{SKIPPED}{}", not_this_time(host.as_ref(), age, min_hours, last.saturating_add(interval))));
             return Ok(());
         }
     }
