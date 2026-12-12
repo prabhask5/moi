@@ -358,7 +358,8 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
     assert_eq!(out.matches(&password).count(), 1, "{out}");
     assert!(read(&server, "/etc/moi/secrets.toml").contains(&format!("beszel_password = \"{password}\"")));
     assert!(!read(&server, "/etc/moi/moi.toml").contains(&password));
-    // the agent: a host service under its own user, on the socket only, never SMART, disks every 15 minutes
+    // the agent: a host service under its own user, dialing the hub with its system's token (a
+    // credential, never in the unit) and answering on the socket, never SMART, disks every 15 minutes
     let unit = read(&server, agent::UNIT);
     for line in [
         "User=moi-metrics\n",
@@ -368,12 +369,25 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
         "Environment=SMART_DEVICES=\n",
         "Environment=DISK_USAGE_CACHE=15m\n",
         "Restart=always\n",
+        "LoadCredential=token:/etc/moi/beszel-agent-token\n",
+        "Environment=TOKEN_FILE=%d/token\n",
     ] {
         assert!(unit.contains(line), "{line} in {unit}");
     }
-    for absent in ["HUB_URL", "TOKEN", "45876", "PORT"] {
+    let hub_url = unit.lines().find_map(|l| l.strip_prefix("Environment=HUB_URL=")).unwrap_or_else(|| panic!("{unit}"));
+    assert!(hub_url.starts_with("http://") && hub_url.ends_with(":8090"), "{hub_url}");
+    for absent in ["Environment=TOKEN=", "45876", "PORT"] {
         assert!(!unit.contains(absent), "{unit}");
     }
+    // the token is the system's in the hub, root's alone on this server, and in no output
+    let token = read(&server, agent::TOKEN);
+    let fingerprints = hub.state().fingerprints.clone();
+    let systems = hub.state().systems.clone();
+    assert_eq!(fingerprints.len(), 1);
+    assert_eq!(fingerprints[0]["token"], token.as_str());
+    assert_eq!(fingerprints[0]["system"], systems[0]["id"]);
+    assert_eq!(server.host.metadata(Path::new(agent::TOKEN)).unwrap().mode & 0o777, 0o600);
+    assert!(token.len() >= 32 && !unit.contains(&token) && !out.contains(&token), "{token}");
     assert!(read(&server, "/etc/passwd").contains("moi-metrics:x:997:997:moi's metrics agent:"));
     assert_eq!(server.host.metadata(Path::new("/opt/services/beszel/beszel_socket/moi")).unwrap().uid, 997);
     assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), 1);
@@ -404,7 +418,18 @@ fn the_hub_is_installed_where_none_runs_gets_its_first_user_and_this_server() {
     assert_eq!(ran(&server, UP), 1);
     assert_eq!(hub.state().users.len(), 1);
     assert_eq!(hub.systems().len(), 1);
+    assert_eq!(hub.state().fingerprints.len(), 1, "the token the hub has is used again");
     assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), 1);
+    // a new token in the hub (its "Add system" dialog makes one for a system that had none): the
+    // file follows, and the agent, which reads it only when it starts, is restarted once
+    hub.state().fingerprints[0]["token"] = serde_json::json!("FAKE-token-made-in-the-hub");
+    run(&server, Answers { beszel: true, beszel_email: Some(EMAIL.to_string()), ..Answers::default() }, true, false);
+    assert_eq!(read(&server, agent::TOKEN), "FAKE-token-made-in-the-hub");
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), 2);
+    // the token is never in moi's history, which copies /etc in plain text
+    assert_eq!(moi(&server, &["snapshot", "--quiet"]).0, 0);
+    assert!(server.host.exists(Path::new("/var/lib/moi/state/snapshot/files/etc/moi/moi.toml")));
+    assert!(!server.host.exists(Path::new("/var/lib/moi/state/snapshot/files/etc/moi/beszel-agent-token")));
     let standing = look(&server);
     assert_eq!(standing.set[0], format!("Beszel's hub in the container beszel, signed in as {EMAIL}"));
     assert!(standing.missing.is_empty(), "{standing:?}");

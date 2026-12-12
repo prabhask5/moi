@@ -23,11 +23,38 @@ pub struct State {
     /// Sign-ins that were tried, right or wrong.
     pub logins: u32,
     pub systems: Vec<Value>,
+    /// The `fingerprints` records: each system's token for its agent to dial with.
+    pub fingerprints: Vec<Value>,
     /// `METHOD /path`, in order.
     pub requests: Vec<String>,
     /// Answer every call with 500.
     pub broken: bool,
     next: u32,
+}
+
+/// A query as a server reads it: `%XX` and `+` decoded.
+fn decoded(query: &str) -> String {
+    let bytes = query.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("00");
+                out.push(u8::from_str_radix(hex, 16).unwrap_or(b'?'));
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            other => {
+                out.push(other);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +76,7 @@ impl FakeHub {
             tokens: Vec::new(),
             logins: 0,
             systems: Vec::new(),
+            fingerprints: Vec::new(),
             requests: Vec::new(),
             broken: false,
             next: 1,
@@ -189,6 +217,33 @@ impl FakeHub {
                 // the hub's hook: whatever was sent, a new system is `pending`
                 let record = json!({"id": id, "name": body["name"], "host": body["host"], "port": body["port"], "status": "pending", "users": body["users"]});
                 state.systems.push(record.clone());
+                respond(200, &record)
+            }
+            ("GET", "/api/collections/fingerprints/records") => {
+                // `filter=system%20%3D%20%22<id>%22`, as the hub's own page asks
+                let query = decoded(target.split_once('?').map_or("", |(_, q)| q));
+                let items: Vec<Value> = state
+                    .fingerprints
+                    .iter()
+                    .filter(|f| query.contains(&format!("system = \"{}\"", f["system"].as_str().unwrap_or_default())))
+                    .map(|f| json!({"token": f["token"]}))
+                    .collect();
+                respond(
+                    200,
+                    &json!({"page": 1, "perPage": 1, "totalItems": items.len(), "totalPages": 1, "items": items}),
+                )
+            }
+            ("POST", "/api/collections/fingerprints/records") => {
+                let token = body["token"].as_str().unwrap_or_default();
+                let system = body["system"].as_str().unwrap_or_default();
+                // the collection: one record a system, a token of 9 to 255 characters
+                if token.len() < 9 || state.fingerprints.iter().any(|f| f["system"] == system) {
+                    return respond(400, &json!({"message": "Failed to create record.", "status": 400, "data": {}}));
+                }
+                let record =
+                    json!({"id": format!("fp{:013}", state.next), "system": system, "token": token, "fingerprint": ""});
+                state.next += 1;
+                state.fingerprints.push(record.clone());
                 respond(200, &record)
             }
             (method @ ("PATCH" | "DELETE"), path) if path.starts_with("/api/collections/systems/records/") => {

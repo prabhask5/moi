@@ -356,6 +356,28 @@ type=AVC msg=audit(1796814002.000:412): avc:  denied  { write } for  pid=1 comm=
 }
 
 #[test]
+fn a_container_refused_a_connection_to_a_program_of_the_servers_gets_no_relabelling() {
+    // seen on Fedora: Beszel's hub in its container may not connect to the agent's socket, because the
+    // agent runs as a host service; the socket's label has nothing to do with it
+    let host = machine("ports-selinux-connectto", "fedora", &["selinux"]);
+    host.create_dir_all(Path::new("/var/log/audit"), 0o750).unwrap();
+    let socket = "/opt/services/beszel/beszel_socket/moi/moi-server.sock";
+    host.create_dir_all(Path::new(socket).parent().unwrap(), 0o755).unwrap();
+    host.write(Path::new(socket), b"", 0o666).unwrap();
+    let log = format!(
+        "type=AVC msg=audit(1796814000.123:410): avc:  denied  {{ connectto }} for  pid=812 comm=\"beszel\" path=\"{socket}\" scontext=system_u:system_r:container_t:s0:c1,c2 tcontext=system_u:system_r:unconfined_service_t:s0 tclass=unix_stream_socket permissive=0\n"
+    );
+    host.write(Path::new("/var/log/audit/audit.log"), log.as_bytes(), 0o600).unwrap();
+    assert_eq!(selinux::denials(host.as_ref()).len(), 1);
+    let report = selinux::report(host.as_ref());
+    assert!(report.contains("that is the policy itself, which no label changes"), "{report}");
+    assert!(!report.contains("the label the policy has for it (restorecon)"), "{report}");
+    let before = host.commands_run().len();
+    let (_, fixed) = moi(&host, &["doctor", "--fix"]);
+    assert!(!host.commands_run()[before..].iter().any(|c| c.starts_with("restorecon")), "{fixed}");
+}
+
+#[test]
 fn the_record_the_context_file_the_audit_and_the_screen_say_which_firewall_is_in_charge() {
     // the atlas server on the day its owner turns firewalld on, with moi.toml still saying `manage`
     let host = machine_of("ports-said-everywhere", "atlas", &["firewalld"], false);

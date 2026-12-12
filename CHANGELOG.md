@@ -88,6 +88,12 @@ From the later QA pass:
   last error from its journal ("cannot make its socket: permission denied on …"); the devbox's system
   down while it sleeps, or paused while it is awake. Seen on a real server: the agent could not make
   its socket for 21 hours while moi said ok.
+- **The agent on the server dials Beszel's hub** with its system's token, which moi has the hub make
+  as its own "Add system" dialog does and keeps in `/etc/moi/beszel-agent-token` (root's, given to the
+  unit as a credential, never in it). Seen on Fedora with SELinux enforcing: the hub in its container
+  may not connect to the agent's socket, so the server's system stayed down. The agent still answers
+  on its socket too. `moi doctor` no longer offers `restorecon` for such a refusal, which no label
+  changes, and says what helps instead.
 - **Every folder on the way to the agent's sockets is checked.** One the agent's user cannot pass
   through (the hub's shared folder made `drwx------ root`) is said with its owner and mode, and
   `moi init beszel` asks before it adds `o+x` to it, nothing else; `--yes` never answers that.

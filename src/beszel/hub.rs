@@ -242,6 +242,26 @@ impl Hub {
         made["id"].as_str().map(str::to_string).ok_or_else(|| "the hub made a system without an id".to_string())
     }
 
+    /// The token a system's agent dials the hub with: the one in its `fingerprints` record, else
+    /// `new`, kept there for it, as the hub's own page does when a system is added. The agent's first
+    /// call fills in its fingerprint, and the hub takes no other machine with the token after that.
+    ///
+    /// # Errors
+    /// The hub's own words when it refuses.
+    pub fn token(&self, system: &str, new: &str) -> Result<String, String> {
+        let filter = crate::net::encode(&format!("system = \"{system}\""));
+        let answer = self.call(
+            "GET",
+            &format!("/api/collections/fingerprints/records?perPage=1&fields=token&filter={filter}"),
+            None,
+        )?;
+        if let Some(token) = answer["items"][0]["token"].as_str().filter(|t| !t.is_empty()) {
+            return Ok(token.to_string());
+        }
+        self.call("POST", "/api/collections/fingerprints/records", Some(&json!({"system": system, "token": new})))?;
+        Ok(new.to_string())
+    }
+
     /// Set a system's status: `paused` stops the hub from asking it, `pending` makes it dial again.
     ///
     /// # Errors

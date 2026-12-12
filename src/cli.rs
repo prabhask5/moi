@@ -2875,7 +2875,7 @@ fn fix_what_loses_nothing(
     let mut labelled: Vec<String> = Vec::new();
     for denial in crate::selinux::denials(host) {
         let path = Path::new(&denial.on);
-        if !path.is_absolute() || !host.exists(path) || labelled.contains(&denial.on) {
+        if !denial.of_a_label() || !path.is_absolute() || !host.exists(path) || labelled.contains(&denial.on) {
             continue;
         }
         match crate::selinux::relabel(host, path) {

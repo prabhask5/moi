@@ -276,10 +276,6 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
         services(&mut kept.standing);
         return;
     };
-    match agent::up(host, &shared, &key) {
-        Ok(done) => kept.done.extend(done),
-        Err(why) => kept.standing.agent = Some(why),
-    }
     let blocked = lists_systems(h, &open.found);
     if let Some(file) = &blocked {
         kept.standing.waiting.push(config_yml_waits(file));
@@ -293,11 +289,32 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
         }
     };
     let (server, vm) = (seen_by_hub(agent::SOCKET), seen_by_hub(relay::SOCKET));
-    if blocked.is_none() && !systems.iter().any(|system| system.host == server) {
+    let mut own = systems.iter().find(|system| system.host == server).map(|system| system.id.clone());
+    if blocked.is_none() && own.is_none() {
         match open.hub.add(&config.server.name, &server) {
-            Ok(_) => changed(h, system_added(&config.server.name, &server, "Beszel is on, and shows this server")),
+            Ok(id) => {
+                changed(h, system_added(&config.server.name, &server, "Beszel is on, and shows this server"));
+                own = Some(id);
+            }
             Err(why) => kept.standing.hub = Some(why),
         }
+    }
+    // the agent dials the hub with its system's token; without one it only answers on the socket
+    let hub_url = open.found.url.clone().unwrap_or_default();
+    let token = own.as_deref().and_then(|id| {
+        let new = h.random_bytes(16).ok()?.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        match open.hub.token(id, &new) {
+            Ok(token) => Some(token),
+            Err(why) => {
+                kept.standing.hub = Some(format!("it gives no token for this server's agent to dial it with: {why}"));
+                None
+            }
+        }
+    });
+    let dial = token.as_deref().filter(|_| !hub_url.is_empty()).map(|token| (hub_url.as_str(), token));
+    match agent::up(host, &shared, &key, dial) {
+        Ok(done) => kept.done.extend(done),
+        Err(why) => kept.standing.agent = Some(why),
     }
     let now = host::unix_seconds(h.now());
     if let Some(why) = systems.iter().find(|system| system.host == server).and_then(|system| unread(system, now)) {

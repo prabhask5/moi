@@ -143,6 +143,14 @@ pub struct Denial {
 }
 
 impl Denial {
+    /// Whether the thing's label can explain it. Not `connectto`: that is about the domain of the
+    /// program listening on a socket, which no `restorecon` of a file changes.
+    pub fn of_a_label(&self) -> bool {
+        self.what != "connectto"
+    }
+}
+
+impl Denial {
     pub fn line(&self) -> String {
         format!(
             "{} {} for {} on {} ({} → {}){}",
@@ -262,8 +270,12 @@ pub fn report(host: &dyn Host) -> String {
     for denial in denials.iter().rev().take(10).rev() {
         text.push_str(&format!("  {}\n", denial.line()));
     }
+    if denials.iter().any(|denial| !denial.of_a_label()) {
+        text.push_str("A program in a container may not connect to a program of this server's: that is the policy itself, which no label changes. Beszel's agent dials its hub instead once `sudo moi init beszel` has run with this release.\n");
+    }
     let paths: Vec<&str> = denials
         .iter()
+        .filter(|denial| denial.of_a_label())
         .map(|denial| denial.on.as_str())
         .filter(|on| on.starts_with('/') && host.exists(Path::new(on)))
         .collect();

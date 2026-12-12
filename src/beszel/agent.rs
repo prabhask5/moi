@@ -30,6 +30,8 @@ pub const USER: &str = "moi-metrics";
 const USER_MARK: &str = "moi's metrics agent";
 /// The socket the hub reaches the server's agent at, in the shared folder.
 pub const SOCKET: &str = "moi-server.sock";
+/// The token the agent dials the hub with, root's alone; the unit hands it to the agent.
+pub const TOKEN: &str = "/etc/moi/beszel-agent-token";
 /// At most this many other file systems are named to the agent.
 const MOST_DRIVES: usize = 16;
 
@@ -85,10 +87,25 @@ pub fn is_key(key: &str) -> bool {
 /// - `DISK_USAGE_CACHE=15m`: the other file systems are asked how full they are at most that often.
 /// - `DOCKER_IMAGE_CHECK=false`, `PACKAGE_UPDATES_INTERVAL=0`: the agent asks no registry which images
 ///   moved on and runs no package manager; moi's screen says what waits.
-/// - No `HUB_URL` and no `TOKEN`: the agent dials nobody. It has no updater that runs by itself, and
-///   `ProtectSystem=strict` keeps `beszel-agent update` from replacing the pinned program.
-pub fn unit(program: &Path, socket: &Path, key: &str, groups: &[&str], drives: &[String]) -> String {
+/// - `HUB_URL` and the token (`dial`): the agent dials the hub, over a WebSocket to the hub's port,
+///   and the socket is only what the hub falls back to. *Why:* where SELinux is on, a container
+///   (`container_t`) may not connect to a socket a host service (`unconfined_service_t`) listens on,
+///   and nothing but a policy of moi's own could allow it; a host service may dial a container's
+///   port. The token is a credential of the unit's (`LoadCredential`), never in this file, which
+///   everyone may read. The agent has no updater that runs by itself, and `ProtectSystem=strict`
+///   keeps `beszel-agent update` from replacing the pinned program.
+pub fn unit(
+    program: &Path,
+    socket: &Path,
+    key: &str,
+    groups: &[&str],
+    drives: &[String],
+    dial: Option<&str>,
+) -> String {
     let dir = socket.parent().unwrap_or(Path::new("/")).display();
+    let dial = dial.map_or_else(String::new, |hub| {
+        format!("Environment=HUB_URL={hub}\nLoadCredential=token:{TOKEN}\nEnvironment=TOKEN_FILE=%d/token\n")
+    });
     let extra =
         if drives.is_empty() { String::new() } else { format!("Environment=EXTRA_FILESYSTEMS={}\n", drives.join(",")) };
     let groups = if groups.is_empty() { String::new() } else { format!("SupplementaryGroups={}\n", groups.join(" ")) };
@@ -104,6 +121,7 @@ pub fn unit(program: &Path, socket: &Path, key: &str, groups: &[&str], drives: &
          {groups}\
          Environment=LISTEN={socket}\n\
          Environment=\"KEY={key}\"\n\
+         {dial}\
          Environment=SMART_DEVICES=\n\
          Environment=DISK_USAGE_CACHE=15m\n\
          Environment=DOCKER_IMAGE_CHECK=false\n\
@@ -350,7 +368,9 @@ fn said(line: &str) -> String {
 ///
 /// # Errors
 /// What stands in the way, in words for the owner.
-pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>, String> {
+/// The agent, its user and its service, answering on the socket in `shared` and, with `dial` (the
+/// hub's address and the system's token), dialing the hub.
+pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &str)>) -> Result<Vec<String>, String> {
     let h = host.as_ref();
     if !is_key(key) {
         return Err("what the hub gave as its public key is not one: the agent was not changed".to_string());
@@ -399,7 +419,26 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>,
     if h.metadata(&dir).is_ok_and(|m| m.mode & 0o300 != 0o300) {
         h.set_mode(&dir, 0o755).map_err(|e| format!("cannot let {USER} write in {}: {e}", dir.display()))?;
     }
-    let wanted = unit(&PROGRAM.path(), &dir.join(SOCKET), key, &groups(h), &drives(h));
+    let mut new_token = false;
+    if let Some((_, token)) = dial
+        && h.read_to_string(Path::new(TOKEN)).ok().as_deref() != Some(token)
+    {
+        new_token = true;
+        let was = h.exists(Path::new(TOKEN));
+        h.write(Path::new(TOKEN), token.as_bytes(), 0o600).map_err(|e| format!("cannot write {TOKEN}: {e}"))?;
+        let mut change = Change::new(
+            Place::Server,
+            format!("the agent's token for the hub ({TOKEN})"),
+            "the agent dials the hub with it, as the hub's own page has an agent do",
+        )
+        .after("the system's token in the hub (root only; not shown)")
+        .undo(undo);
+        if was {
+            change = change.before("another token");
+        }
+        changed(h, change);
+    }
+    let wanted = unit(&PROGRAM.path(), &dir.join(SOCKET), key, &groups(h), &drives(h), dial.map(|(hub, _)| hub));
     let before = h.read_to_string(Path::new(UNIT)).ok();
     if before.as_deref() != Some(wanted.as_str()) {
         h.write(Path::new(UNIT), wanted.as_bytes(), 0o644).map_err(|e| format!("cannot write {UNIT}: {e}"))?;
@@ -415,15 +454,31 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str) -> Result<Vec<String>,
                 "Beszel is on, and its hub asks this server's agent every minute"
             },
         )
-        .after(format!(
-            "enabled at boot and running: Beszel's agent, answering the hub at {} and nowhere else",
-            dir.join(SOCKET).display()
-        ))
+        .after(match dial {
+            Some((hub, _)) => format!(
+                "enabled at boot and running: Beszel's agent, dialing the hub at {hub} and answering it at {}",
+                dir.join(SOCKET).display()
+            ),
+            None => format!(
+                "enabled at boot and running: Beszel's agent, answering the hub at {} and nowhere else",
+                dir.join(SOCKET).display()
+            ),
+        })
         .undo(undo);
         if before.is_some() {
             change = change.before("running with other settings");
         }
         changed(h, change);
+    } else if new_token && running(h) {
+        // the unit reads the token only when it starts
+        systemctl(h, &["restart", SERVICE])?;
+        changed(
+            h,
+            Change::new(Place::Server, format!("the service {SERVICE}"), "it dials the hub with the new token")
+                .before("running with the old token")
+                .after("running")
+                .undo(undo),
+        );
     } else if !running(h) {
         systemctl(h, &["enable", SERVICE])?;
         systemctl(h, &["restart", SERVICE])?;
@@ -465,6 +520,9 @@ pub fn down(host: &dyn Host, shared: Option<&Path>) -> Result<(), String> {
         systemctl(host, &["disable", "--now", SERVICE])?;
         host.remove_file(Path::new(UNIT)).map_err(|e| format!("cannot remove {UNIT}: {e}"))?;
         systemctl(host, &["daemon-reload"])?;
+    }
+    if host.exists(Path::new(TOKEN)) {
+        host.remove_file(Path::new(TOKEN)).map_err(|e| format!("cannot remove {TOKEN}: {e}"))?;
     }
     for dir in PROGRAM.others(host).into_iter().chain([PROGRAM.dir()]) {
         PROGRAM.remove(host, &dir);

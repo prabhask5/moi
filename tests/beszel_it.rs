@@ -58,15 +58,31 @@ impl Drop for Process {
 /// Beszel's agent in a container, with every `Environment=` of moi's unit but where it listens: a
 /// socket in the folder the hub shares (`listen` as the container sees it), or a port.
 fn start_agent(name: &'static str, unit: &str, folder: Option<&str>, listen: &str) -> Container {
-    start_agent_of(&var("MOI_IT_BESZEL_AGENT"), name, unit, folder, listen)
+    start_agent_of(&var("MOI_IT_BESZEL_AGENT"), name, unit, folder, listen, None)
 }
 
-/// The same, of another release.
-fn start_agent_of(image: &str, name: &'static str, unit: &str, folder: Option<&str>, listen: &str) -> Container {
+/// The same, of another release. With `dial` (the hub's address from this machine, and the token the
+/// unit's credential holds), the agent runs on this machine's network and dials the hub as the unit says.
+fn start_agent_of(
+    image: &str,
+    name: &'static str,
+    unit: &str,
+    folder: Option<&str>,
+    listen: &str,
+    dial: Option<(&str, &str)>,
+) -> Container {
     let _ = Command::new("docker").args(["rm", "-fv", name]).output();
     let mut args: Vec<String> = ["run", "-d", "--name", name].map(String::from).to_vec();
     if let Some(folder) = folder {
         args.extend(["-v".to_string(), format!("{folder}:/beszel_socket")]);
+    }
+    if let Some((hub, token)) = dial {
+        assert!(unit.contains("\nEnvironment=HUB_URL="), "the unit dials: {unit}");
+        assert!(unit.contains("\nLoadCredential=token:/etc/moi/beszel-agent-token\n"), "{unit}");
+        assert!(!unit.contains(token), "the token is never in the unit");
+        args.extend(["--network", "host", "-e"].map(String::from));
+        args.push(format!("TOKEN={token}"));
+        args.extend(["-e".to_string(), format!("HUB_URL={hub}")]);
     }
     let mut seen = Vec::new();
     for line in unit.lines() {
@@ -76,8 +92,8 @@ fn start_agent_of(image: &str, name: &'static str, unit: &str, folder: Option<&s
         seen.push(name.to_string());
         match name {
             "LISTEN" => args.extend(["-e".to_string(), format!("LISTEN={listen}")]),
-            // the container has no state directory of systemd's
-            "DATA_DIR" => {}
+            // the container has no state directory of systemd's, no credentials, and another way to the hub
+            "DATA_DIR" | "TOKEN_FILE" | "HUB_URL" => {}
             _ => args.extend(["-e".to_string(), setting.to_string()]),
         }
     }
@@ -214,7 +230,7 @@ fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_whi
     let key = beszel::hub_key(&server.host, &loaded.config).unwrap();
     assert!(agent::is_key(&key), "{key}");
     let port = devbox_core::metrics::PORT.to_string();
-    let as_devbox_runs_it = agent::unit(Path::new("/agent"), Path::new("/unused"), &key, &[], &[]);
+    let as_devbox_runs_it = agent::unit(Path::new("/agent"), Path::new("/unused"), &key, &[], &[], None);
     let _vm_agent = start_agent("moi-it-beszel-vm", &as_devbox_runs_it, None, &port);
     let address = || {
         let format = "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}";
@@ -234,9 +250,21 @@ fn a_real_hub_gets_its_first_user_this_server_and_the_devbox_which_is_paused_whi
     let kept = beszel::keep(&server.host, &loaded.config, &db);
     assert_eq!(kept.standing.problem(), None, "{kept:?}");
     assert!(kept.standing.waiting.is_empty(), "{kept:?}");
-    // the agent of the unit moi wrote, for real, on the socket in the shared folder
+    // the agent of the unit moi wrote, for real. It dials the hub with the token moi had the hub make
+    // for this server's system, and its socket is in a folder the hub does not share: the hub sees it
+    // only because it dials (where SELinux is on, the hub may not connect to a socket of the host's)
     let unit = server.host.read_to_string(Path::new(agent::UNIT)).unwrap();
-    let _agent = start_agent("moi-it-beszel-agent", &unit, Some(&folder), SERVER_SOCKET);
+    let token = server.host.read_to_string(Path::new(agent::TOKEN)).unwrap();
+    let apart = format!("{dir}/apart");
+    std::fs::create_dir_all(format!("{apart}/moi")).unwrap();
+    let _agent = start_agent_of(
+        &var("MOI_IT_BESZEL_AGENT"),
+        "moi-it-beszel-agent",
+        &unit,
+        Some(&apart),
+        SERVER_SOCKET,
+        Some((&url, &token)),
+    );
     // the relay: systemd's proxy with the command line of moi's unit, behind the socket of moi's socket unit
     let service = server.host.read_to_string(Path::new("/etc/systemd/system/moi-metrics-relay.service")).unwrap();
     let exec = service.lines().find_map(|line| line.strip_prefix("ExecStart=")).unwrap();
@@ -318,7 +346,8 @@ fn an_agent_newer_than_the_hub_is_read_by_it() {
     let (session, info) = Hub::open(&host, &base, EMAIL, PASSWORD).unwrap();
     assert_ne!(info.version, install::VERSION, "this hub is to be older than the agent");
     assert!(agent::is_key(&info.key), "{}", info.key);
-    let unit = agent::unit(Path::new("/agent"), Path::new("/beszel_socket/moi/moi-server.sock"), &info.key, &[], &[]);
+    let unit =
+        agent::unit(Path::new("/agent"), Path::new("/beszel_socket/moi/moi-server.sock"), &info.key, &[], &[], None);
     let _agent = start_agent("moi-it-beszel-agent-older", &unit, Some(&format!("{dir}/older")), SERVER_SOCKET);
     session.add("myserver", SERVER_SOCKET).unwrap();
     wait_status(&session, SERVER_SOCKET, "up", Duration::from_secs(120));
@@ -345,10 +374,11 @@ fn a_hub_newer_than_the_agent_reads_it() {
     hub::create_user(&host, &base, EMAIL, PASSWORD).unwrap();
     let (session, info) = Hub::open(&host, &base, EMAIL, PASSWORD).unwrap();
     assert_eq!(info.version, install::VERSION, "this hub is moi's release");
-    let unit = agent::unit(Path::new("/agent"), Path::new("/beszel_socket/moi/moi-server.sock"), &info.key, &[], &[]);
+    let unit =
+        agent::unit(Path::new("/agent"), Path::new("/beszel_socket/moi/moi-server.sock"), &info.key, &[], &[], None);
     let older = var("MOI_IT_BESZEL_AGENT_OLDER");
     let _agent =
-        start_agent_of(&older, "moi-it-beszel-agent-behind", &unit, Some(&format!("{dir}/newer")), SERVER_SOCKET);
+        start_agent_of(&older, "moi-it-beszel-agent-behind", &unit, Some(&format!("{dir}/newer")), SERVER_SOCKET, None);
     session.add("myserver", SERVER_SOCKET).unwrap();
     wait_status(&session, SERVER_SOCKET, "up", Duration::from_secs(120));
     // the hub read what the older agent sent
