@@ -1865,7 +1865,7 @@ fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write)
     // a no said before is forgotten too: `moi audit` asks about those files again
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     let unasked = match state.open_db(host.as_ref()) {
-        Ok(db) => crate::audit::etc::ask_again(host.as_ref(), &db, path),
+        Ok(db) => crate::audit::etc::forget_no(host.as_ref(), &db, path),
         Err(_) => Vec::new(),
     };
     if cli.json {

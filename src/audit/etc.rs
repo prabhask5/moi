@@ -124,7 +124,7 @@ pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, files: &[String], in_backu
 }
 
 /// Forget the no said to the files at or under `path`: `moi audit` asks about them again. Returns them.
-pub fn ask_again(host: &dyn Host, db: &Db, path: &str) -> Vec<String> {
+pub fn forget_no(host: &dyn Host, db: &Db, path: &str) -> Vec<String> {
     let path = path.trim_end_matches('/');
     let (gone, kept): (Vec<String>, Vec<String>) =
         declined(db).into_iter().partition(|p| p == path || p.starts_with(&format!("{path}/")));
