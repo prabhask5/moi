@@ -584,6 +584,11 @@ fn a_server_without_docker_gets_a_configuration_without_container_sections() {
     let overlay = common::scratch("init-minimal");
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("minimal")).unwrap().with_overlay(&overlay).unwrap());
     let s = Server { host: fixture.clone(), fixture };
+    // the fixture keeps a moi.toml for the configuration's tests: this is init on a server without one
+    let config = Path::new("/etc/moi/moi.toml");
+    s.host.write(config, b"", 0o600).unwrap();
+    s.host.remove_file(config).unwrap();
+    assert!(!s.host.exists(config));
     let (text, files) = dry_run(&s);
     common::assert_golden(&expected("minimal/init.toml"), &text);
     assert!(files.is_empty(), "{files:?}");
