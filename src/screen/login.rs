@@ -246,7 +246,7 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
         )?;
     }
     // a timer that will not stop is left as it is: `moi verify` names its failures as harmless
-    if news && host.run(&Cmd::new("systemctl").args(["disable", "--now", NEWS_TIMER])).is_ok_and(|o| o.success()) {
+    if news && crate::system::switch_off(host, &[NEWS_TIMER]) {
         crate::talk::changed(
             host,
             crate::talk::Change::new(
@@ -255,8 +255,30 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
                 "it fetches Ubuntu's news for the login message, which moi's screen replaces: nothing would show it, and when it fails it counts as a failed unit",
             )
             .before("enabled: Ubuntu's news fetched for the login message")
-            .after("disabled and stopped")
+            .after("disabled and stopped, and the failure of motd-news.service forgotten")
             .undo(format!("`moi init login` and answer no, or `moi uninstall`, switches it on again (`sudo systemctl enable --now {NEWS_TIMER}`)")),
+        );
+    }
+    // switched off by a moi before this one, which left its last failure among the failed units
+    let news_service = NEWS_TIMER.replace(".timer", ".service");
+    let switched_off = record.iter().any(|line| *line == format!("timer {NEWS_TIMER} enabled"));
+    if !news
+        && switched_off
+        && host
+            .run(&Cmd::new("systemctl").args(["is-failed", &news_service]))
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "failed")
+        && host.run(&Cmd::new("systemctl").args(["reset-failed", &news_service])).is_ok_and(|o| o.success())
+    {
+        crate::talk::changed(
+            host,
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                format!("service {news_service}"),
+                format!("moi switched {NEWS_TIMER} off, and its last failure still counted as a failed unit (Beszel, `systemctl --failed`)"),
+            )
+            .before("failed")
+            .after("its failure forgotten: it does not run any more")
+            .undo(format!("nothing to undo: `moi init login` and answer no switches {NEWS_TIMER} on again")),
         );
     }
     // the screen says how the last boot went, and keeps saying it truthfully

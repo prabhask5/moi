@@ -260,6 +260,20 @@ pub const ADMIN_GROUPS: [&str; 2] = ["sudo", "wheel"];
 
 /// Whether the `docker` program here is Podman's stand-in (the package `podman-docker` on Red Hat
 /// systems: a script that runs `podman`). moi talks to Docker's engine and needs Docker itself.
+/// Stop units and keep them from starting (`systemctl disable --now`), then clear what systemd
+/// remembers of a failure of each, and of the service a timer starts: a unit moi switched off is
+/// left as other tools read fine (Beszel's list of failed units, `systemctl --failed`). Whether the
+/// units were switched off; one that was not loaded is fine.
+pub fn switch_off(host: &dyn Host, units: &[&str]) -> bool {
+    let done = host
+        .run(&crate::host::Cmd::new("systemctl").args(["disable", "--now"]).args(units.iter().copied()))
+        .is_ok_and(|out| out.success());
+    let mut failed: Vec<String> = units.iter().map(|u| (*u).to_string()).collect();
+    failed.extend(units.iter().filter_map(|u| u.strip_suffix(".timer")).map(|name| format!("{name}.service")));
+    let _ = host.run(&crate::host::Cmd::new("systemctl").arg("reset-failed").args(failed));
+    done
+}
+
 pub fn docker_is_podman(host: &dyn Host) -> bool {
     PROGRAM_DIRS.iter().map(|dir| Path::new(dir).join("docker")).find(|path| host.exists(path)).is_some_and(|path| {
         host.read_link(&path).is_ok_and(|target| target.to_string_lossy().contains("podman"))

@@ -662,6 +662,21 @@ fn moi_s_screen_at_login_switches_ubuntus_login_news_off_and_uninstall_switches_
     let changes = s.host.changes().take();
     let news = changes.iter().find(|c| c.what == "timer motd-news.timer").expect("the timer's change");
     assert!(news.undo.as_deref().is_some_and(|u| u.contains("moi uninstall")), "{news:?}");
+    // its service's last failure is forgotten with it: nothing counts it as a failed unit any more
+    assert!(
+        s.fixture.commands_run().iter().any(|c| c == "systemctl reset-failed motd-news.timer motd-news.service"),
+        "{:?}",
+        s.fixture.commands_run()
+    );
+    // a moi before this one switched it off and left the failure: putting the screen in place again
+    // (as every `moi init` does) forgets it, and says so
+    s.fixture.add_command("systemctl is-enabled motd-news.timer", 1, "disabled\n");
+    s.fixture.add_command("systemctl is-failed motd-news.service", 0, "failed\n");
+    s.fixture.add_command("systemctl reset-failed motd-news.service", 0, "");
+    login::install(s.host.as_ref(), "/usr/local/bin/moi").unwrap();
+    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl reset-failed motd-news.service"));
+    let changes = s.host.changes().take();
+    assert!(changes.iter().any(|c| c.what == "service motd-news.service"), "{changes:?}");
     // uninstall puts it back
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");

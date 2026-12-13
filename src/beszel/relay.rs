@@ -147,6 +147,8 @@ pub fn down(host: &dyn Host) -> Result<(), String> {
         }
     }
     systemctl(host, &["daemon-reload"])?;
+    // a unit that failed once stays among the failed ones, file gone or not
+    let _ = systemctl(host, &["reset-failed", SOCKET_UNIT, SERVICE]);
     if let Some(socket) = socket {
         let _ = host.remove_file(Path::new(&socket));
     }
