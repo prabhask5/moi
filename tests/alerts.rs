@@ -822,6 +822,21 @@ fn the_watchdog_offers_the_phones_ntfy_topic_as_its_integration_at_healthchecks_
         "{out}"
     );
     assert!(!words.contains("check that the email or phone you want to be told on is there"), "{out}");
+    // a phone notification moi has no record of making (made by hand, or by an older moi) is found
+    // all the same: the steps name its topic
+    db(&server).unset_setting("alerts.made");
+    db(&server).unset_setting("init.watchdog");
+    let text = server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let text: String = text
+        .lines()
+        .filter(|l| !l.starts_with("ping_url") && !l.starts_with("expect_watchdog") && *l != "[monitors.healthchecks]")
+        .map(|l| format!("{l}\n"))
+        .collect();
+    server.host.write(Path::new("/etc/moi/moi.toml"), text.as_bytes(), 0o600).unwrap();
+    answers(&server, &[PING, "n"]);
+    let (out, _) = run(&server, Answers::default(), false, false);
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains(&format!("find ntfy and click Add Integration. Topic: {topic}.")), "{out}\n{}", server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap());
 }
 
 #[test]

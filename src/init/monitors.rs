@@ -1306,8 +1306,9 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     // the topic this server has stays: the phone that subscribed to it goes on hearing
     let (_, _, db) = s.state()?;
     let made = alerts::made(&db);
+    let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();
     let kept = connect(s).and_then(|mut kuma| kuma.notifications()).ok().and_then(|there| {
-        let mine = there.into_iter().find(|n| Some(n.id) == made.phone)?;
+        let mine = phone_of(&there, made.phone, &named)?;
         (mine.config["ntfyserverurl"].as_str() == Some(server.as_str()))
             .then(|| mine.config["ntfytopic"].as_str().map(str::to_string))?
     });
@@ -1352,10 +1353,25 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
 /// The ntfy server and topic of moi's phone notification in Uptime Kuma, where there is one.
 fn phone_topic(s: &Session<'_>) -> Option<(String, String)> {
     let (_, _, db) = s.state().ok()?;
-    let made = alerts::made(&db).phone?;
     let there = connect(s).and_then(|mut kuma| kuma.notifications()).ok()?;
-    let mine = there.into_iter().find(|n| n.id == made)?;
+    let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();
+    let mine = phone_of(&there, alerts::made(&db).phone, &named)?;
     Some((mine.config["ntfyserverurl"].as_str()?.to_string(), mine.config["ntfytopic"].as_str()?.to_string()))
+}
+
+/// The ntfy notification the phone hears from: the one moi made, else the one of moi's monitors'
+/// notifications (by name) that is ntfy, else the only ntfy notification in Uptime Kuma. One made by
+/// hand, or by a moi that did not write it down, is found as well as moi's own.
+fn phone_of<'a>(
+    there: &'a [crate::monitors::kuma::Notification],
+    made: Option<i64>,
+    named: &[String],
+) -> Option<&'a crate::monitors::kuma::Notification> {
+    let ntfy: Vec<&crate::monitors::kuma::Notification> = there.iter().filter(|n| n.kind == "ntfy").collect();
+    made.and_then(|id| ntfy.iter().find(|n| n.id == id))
+        .or_else(|| ntfy.iter().find(|n| named.contains(&n.name)))
+        .or_else(|| (ntfy.len() == 1).then(|| &ntfy[0]))
+        .copied()
 }
 
 /// The steps at healthchecks.io, for a watchdog; with the phone's ntfy topic, how healthchecks.io
