@@ -124,7 +124,18 @@ pub fn look(s: &Session<'_>) -> Standing {
             .missing
             .push("no login to AdGuard Home that works: moi cannot keep your apps' names in it".to_string());
     }
-    let has = |name: &str| record.rewrites.iter().any(|(n, _)| n == name) || record.theirs.iter().any(|n| n == name);
+    let has = |name: &str| {
+        record.rewrites.iter().any(|(n, _)| n == name)
+            || record.theirs.iter().any(|n| n == name)
+            || record.alike.iter().any(|n| n == name)
+    };
+    let address = crate::lan::look(s.host.as_ref()).map(|lan| lan.address.to_string()).unwrap_or_default();
+    for name in &record.alike {
+        standing.set.push(format!(
+            "a rewrite of yours, {name} → {address}, already sends {} here: `moi init adguard` asks whether moi keeps it",
+            if name.starts_with("*.") { "every name" } else { name.as_str() }
+        ));
+    }
     // the record is the daemon's last look: an old one says how old it is
     let now = crate::routes::unix(s.host.as_ref());
     let age = if record.synced > 0 && now - record.synced > 900 {
@@ -139,7 +150,6 @@ pub fn look(s: &Session<'_>) -> Standing {
             "AdGuard Home does not send names that end in .{ending} to this server (its DNS rewrites){age}"
         ));
     }
-    let address = crate::lan::look(s.host.as_ref()).map(|lan| lan.address.to_string()).unwrap_or_default();
     match &record.devices {
         Some(how) => standing.set.push(devices_words(how, &address)),
         None => standing.missing.push("how the devices at home come to use AdGuard Home".to_string()),
@@ -647,6 +657,22 @@ fn rewrites(s: &mut Session<'_>, docker: &Docker, client: &Client, lan: &Lan) ->
             return None;
         }
         let to = to.join(", ");
+        // one of the owner's that sends the name here already: it works, so the question is only
+        // whose it is, and Enter leaves it the owner's
+        if to == address {
+            let every = if name.starts_with("*.") { format!("every name that ends in .{ending}") } else { name.to_string() };
+            let question = Question::yes_no(
+                format!("The DNS rewrite {name} in AdGuard Home"),
+                "Let moi keep it as its own?",
+                format!("it stays yours, exactly as it is, and moi leaves it alone: {every} keeps reaching this server."),
+            )
+            .now(format!("a rewrite of yours, {name} → {address}, already sends {every} here. moi did not make it."))
+            .yes(format!(
+                "nothing changes in AdGuard Home now; moi keeps {name} as its own: it moves it if this server's address changes, and `moi uninstall` asks about it with moi's other rewrites."
+            ))
+            .undo("`moi init adguard` asks again; answer no and it is yours again.");
+            return crate::talk::ask_yes_no(host.as_ref(), &question, false);
+        }
         let question = Question::yes_no(
             format!("The DNS rewrite {name} in AdGuard Home"),
             "Put this server in its place?",

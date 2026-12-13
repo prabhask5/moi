@@ -56,6 +56,9 @@ pub struct Kept {
     pub rewrites: Vec<(String, String)>,
     /// Names with a rewrite of somebody else's that the owner keeps.
     pub theirs: Vec<String>,
+    /// Names with a rewrite moi did not make that answers with this server already (a catch-all of
+    /// the owner's, `*.home`): it does the job, and nobody has said yet whether it is moi's to keep.
+    pub alike: Vec<String>,
     /// How devices come to use AdGuard Home: `router`, `dhcp` or `none`.
     pub devices: Option<String>,
     /// What moi changed of systemd-resolved, for `moi uninstall`.
@@ -173,7 +176,8 @@ pub struct Synced {
 }
 
 /// Asks the owner about a rewrite that is not moi's: `Some(true)` replace it, `Some(false)` keep
-/// it, `None` nobody answered.
+/// it, `None` nobody answered. Where it answers with this server already (`to` is `address` alone),
+/// `Some(true)` is moi keeping it as its own, as it is.
 pub type AskRewrite<'a> = &'a mut dyn FnMut(&str, &[String], &str) -> Option<bool>;
 
 /// Put the house right: the certificate for the names answered at home, then AdGuard Home's
@@ -277,9 +281,41 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                     record.rewrites.push((name.clone(), address.to_string()));
                 }
                 record.theirs.retain(|n| n != name);
+                record.alike.retain(|n| n != name);
                 crate::talk::changed(cx.host.as_ref(), rewrite_made(name, address, &ending));
             }
-            Ok(Added::Already) => {}
+            Ok(Added::Already) if recorded || record.theirs.contains(name) => {}
+            // somebody else's that sends the name here already: it works, and is never a to-do
+            Ok(Added::Already) => {
+                let here = [address.to_string()];
+                match ask.as_mut().and_then(|ask| ask(name, &here, &address.to_string())) {
+                    Some(true) => {
+                        record.rewrites.push((name.clone(), address.to_string()));
+                        record.alike.retain(|n| n != name);
+                        crate::talk::changed(
+                            cx.host.as_ref(),
+                            Change::new(
+                                Place::AdGuard,
+                                format!("DNS rewrite {name}"),
+                                "you said moi keeps the rewrite you made, which sends the names here already",
+                            )
+                            .before(format!("{name} → {address}, yours"))
+                            .after(format!("{name} → {address}, moi's: kept at this server's address, removed by `moi uninstall`"))
+                            .undo("`moi init adguard` and answer no keeps it yours again"),
+                        );
+                    }
+                    Some(false) => {
+                        record.theirs.push(name.clone());
+                        record.alike.retain(|n| n != name);
+                        done.lines.push(format!("kept as yours: AdGuard Home answers {name} with {address}, this server"));
+                    }
+                    None => {
+                        if !record.alike.contains(name) {
+                            record.alike.push(name.clone());
+                        }
+                    }
+                }
+            }
             Ok(Added::SwitchedOff) => done.problems.push(format!(
                 "the rewrite {name} → {address} is switched off in AdGuard Home, and moi leaves it so: switch it on there (Filters → DNS rewrites)"
             )),
@@ -340,6 +376,7 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
     keep_with(cx.db, |now| {
         now.rewrites.clone_from(&record.rewrites);
         now.theirs.clone_from(&record.theirs);
+        now.alike.clone_from(&record.alike);
         now.synced = at;
     });
     done

@@ -468,6 +468,41 @@ fn a_rewrite_for_the_ending_that_moi_did_not_make_is_asked_about_and_yes_alone_l
     assert_eq!(rewrites, [pair("*.home"), pair("home")]);
 }
 
+/// Seen on a real server: a catch-all `*.home` of the owner's sent every name here, and moi called
+/// AdGuard Home a to-do all the same.
+#[test]
+fn a_rewrite_of_the_owners_that_sends_the_names_here_already_does_the_job_and_is_asked_whose_it_is() {
+    let (server, fake, flags) = used("init-adguard-catch-all");
+    fake.add_rewrite("*.home", ADDRESS);
+    let flags = Answers { adguard_devices: Some("none".to_string()), ..flags };
+    // nobody to ask: it works, so it is no to-do and nothing is left open about it
+    let (out, open) = run(&server, flags.clone(), true, &[]);
+    assert_eq!(open, Vec::<String>::new(), "{out}");
+    let standing = look(&server);
+    assert!(
+        standing.set.iter().any(|l| l == &format!("a rewrite of yours, *.home → {ADDRESS}, already sends every name here: `moi init adguard` asks whether moi keeps it")),
+        "{standing:?}"
+    );
+    assert!(!standing.missing.iter().any(|l| l.contains("does not send names")), "{standing:?}");
+    assert!(fake.rewrites().contains(&("*.home".to_string(), ADDRESS.to_string())));
+    // at a terminal: whose it is, and Enter leaves it the owner's
+    let (out, _) = run(&server, flags.clone(), false, &[""]);
+    let asked = server.fixture.asked();
+    let question = asked.last().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    assert!(
+        question.starts_with(&format!("The DNS rewrite *.home in AdGuard Home Now: a rewrite of yours, *.home → {ADDRESS}, already sends every name that ends in .home here. moi did not make it.")),
+        "{question}"
+    );
+    assert!(question.ends_with("Let moi keep it as its own? [y/N]"), "{question}");
+    assert!(out.contains("kept as yours: AdGuard Home answers *.home with"), "{out}");
+    assert!(!look(&server).missing.iter().any(|l| l.contains("does not send names")));
+    // nothing of it changed, and it is not asked again
+    assert!(fake.rewrites().contains(&("*.home".to_string(), ADDRESS.to_string())));
+    let before = server.fixture.asked().len();
+    run(&server, flags, false, &["unused"]);
+    assert!(!server.fixture.asked()[before..].iter().any(|q| q.contains("Let moi keep it")), "asked again");
+}
+
 // ------------------------------------------------------------------------------------------ the devices
 
 fn used(test: &str) -> (Server, FakeAdGuard, Answers) {
