@@ -35,6 +35,28 @@ moi's monitors.
 - **`moi monitors list`** says whose a tagged monitor of another's is, and which containers get no
   monitor and why (`--json`: `tag`, `containers_left_out`).
 
+### devbox-core 0.9.12
+
+moi takes up devbox's crates at 0.9.12.
+
+- **`moi devbox doctor --fix`, `moi devbox pair` and `moi devbox ssh keys [--host] …`** run moi's own
+  `up` wherever devbox runs one for them: the same plan as `moi devbox up`, with moi's route, the DNS
+  record moi's daemon keeps, the monitors, the records and the snapshot. Before, a fix ran devbox's
+  own `up`, which left the route and the record to the owner.
+- **`moi log`** shows the changes devbox made by itself (its daily update) beside moi's, from devbox's
+  own file, marked as devbox's (`--json`: `devbox_changes`).
+- **The daily job** records devbox's own update, and the screen's lately list says "devbox updated
+  from vX to vY".
+- **The screen's devbox line and `moi status`** say devbox's own line for how the VM is now, the one
+  `moi devbox status --why` begins with (`moi status --json`: `devbox_now`). Where the VM's sleeps of a
+  day wrote more than devbox warns about, the warning is a problem on the screen, with the command
+  that makes it sleep less often.
+- **devbox's defaults** are 5 minutes idle before the VM sleeps and 10 minutes up after a wake;
+  `moi devbox up --idle`'s help says devbox's default.
+- **devbox's questions** under `moi devbox` are asked only of a person at a terminal, in devbox's
+  question layout; nothing is applied without one. `devbox status` and `doctor` say "moi's route" by
+  themselves on a server moi set up.
+
 ### Fixed
 
 - A change is kept by the run it belongs to, and named after what made it.

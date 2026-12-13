@@ -4,7 +4,7 @@
 
 It replaces the cron jobs, shell scripts and one-off systemd units a self-hosted server accumulates. You never edit a file: `moi init` asks for everything, and every question has a flag for scripts.
 
-> **Status: 0.9.10, the last step before 1.0.** Released on GitHub (static binaries for x86_64 and aarch64, `.deb`, `.rpm`; `install.sh` takes the latest). Every command is tested in CI against fixture servers, real services and real virtual machines: a fresh server set up with everything on, backed up, rebuilt on a second machine, rebooted, verified and uninstalled again. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+> **Status: 0.9.11, the last step before 1.0.** Released on GitHub (static binaries for x86_64 and aarch64, `.deb`, `.rpm`; `install.sh` takes the latest). Every command is tested in CI against fixture servers, real services and real virtual machines: a fresh server set up with everything on, backed up, rebuilt on a second machine, rebooted, verified and uninstalled again. What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
 

@@ -30,6 +30,7 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 - [Backup, restore, uninstall, clean, audit, doctor, status and the screen](#backup-restore-uninstall-clean-audit-doctor-status-and-the-screen)
 - [From the later QA pass](#from-the-later-qa-pass)
 - [From QA pass 2 (0.9.11)](#from-qa-pass-2-0911)
+- [From devbox-core 0.9.12](#from-devbox-core-0912)
 
 ## moi init: the start, the overview and the steps
 
@@ -1218,3 +1219,21 @@ Strings that are new or changed by the fixes of the second QA pass (all new unle
 | src/devbox.rs `hand_made` | — | — | without a terminal: ``{file}, a file moi did not make, leads {routes} to devbox's editor, which moi's own route does now: `moi devbox up` at a terminal asks whether it goes``; Question "{file} in the reverse proxy {proxy}" / `Move it out of the proxy's folder, into moi's archive?`: Now `{file} is a file moi did not make. It leads {routes} to devbox's editor, which a route of moi's does now.`; If yes `the file goes to {copy}, and the proxy stops answering what it named; moi's routes answer the editor.`; If no `it stays as it is, and moi does not ask about it again.`; Undo `copy {copy} back to {file}.` |
 | src/devbox.rs `routing_here` (devbox's status and doctor) | `Routing     left to you`; `routing is left to you` | 1 | ``moi's route https://{code} (`moi route test {code}`)`` |
 | src/log.rs, src/cli.rs backup | log lines beside the live region | 3 | on a terminal while the live region is drawn, log lines go to the journal; the off-site step's reason stands in brackets |
+
+## From devbox-core 0.9.12
+
+Strings that are new or changed by taking up devbox's crates at 0.9.12 (all new unless **Before** says).
+
+| Where | Before | Fails | Now |
+|---|---|---|---|
+| src/devbox.rs `Terminal` (devbox's questions) | `host.ask` / `host.ask_secret`, devbox's text as one line | 1 | devbox's own `talk::Question`s, asked through moi's host as devbox's `talk::Terminal`, only of a person at a terminal (devbox's "Apply?" is a yes or no with its Now, If yes and Undo) |
+| src/devbox.rs `routing_here` (devbox's status and doctor) | ``moi's route https://{code} (`moi route test {code}`)`` | 1 | gone: devbox says `Routing     moi's route` and `the route is moi's, which checks it` itself |
+| src/devbox.rs `under_moi` | devbox's plan: `routing left to you` → `routing: moi's` | 1 | gone: devbox says `routing by moi` itself; moi's lines about the editor's public name stand in place of devbox's `moi's route: https://{code} to {url}` |
+| src/devbox.rs `record_left` | devbox's `left to you: at your DNS provider: an A record for {name} …` | 1 | where moi does not keep the record (`dns = "off"`, no token), the same words, said by moi in place of devbox's `moi's: the DNS record of {name}, which `moi devbox up` sets and moi keeps current` |
+| src/devbox.rs `Cx::manager` | ``Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw\|nftables\|none>` `` | 2 | `Or set devbox up without moi, with a firewall of its own: [devbox] enabled = false in moi.toml, then devbox's own instructions` (no bare `devbox` command in what `moi devbox` prints) |
+| src/cli.rs `log` | — | — | after one of devbox's own changes: `kept by devbox, in /var/lib/devbox/changes.jsonl` |
+| src/daemon/jobs.rs `daily`, src/screen.rs (lately) | — | — | `devbox updated from {from} to {to}` (`devbox {to} installed` without one before); the job's message ends `; devbox updated from …` |
+| src/screen.rs, the devbox line | `awake: 13 min until it sleeps (last: …)`, `awake: running …`, `asleep since 22:14` | 1 | devbox's own line: `awake, nothing: it sleeps at 14:26 UTC, in 13 min; last activity 14:11 UTC, …`, `awake, running: cargo build; …`, `asleep since 13:11 UTC, its memory saved` |
+| src/cli.rs `status` | — | — | `devbox: {devbox's line for how the VM is now}` (`--json`: `devbox_now`) |
+| src/screen.rs (problems) | — | — | `devbox: the VM's sleeps wrote {N in the last day, about X GiB written}: {devbox's warning}`, command `moi devbox up --idle {twice the idle time}` |
+| src/cli.rs `devbox up --idle` (help) | `Idle time before the VM sleeps [default: 15m]` | 1 | `[default: 5m]`, devbox's `config::SLEEP_IDLE` |
