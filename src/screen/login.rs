@@ -115,6 +115,19 @@ pub fn question(host: &dyn Host) -> Question {
             " {NEWS_TIMER}, which fetches Ubuntu's news for that text, is switched off: nothing would show it."
         ));
     }
+    // the question is about what is there: with moi's screen on, whether it stays
+    if installed(host) {
+        return Question::yes_no(
+            "moi's screen when you log in",
+            "Keep it at login?",
+            format!(
+                "moi removes {SCRIPT} and puts the system's own text at login back as it was (moi wrote down what it turned off); this is not asked again."
+            ),
+        )
+        .now(format!("whoever logs in to this server first sees moi's screen ({SCRIPT})."))
+        .yes("it stays, as it is now.")
+        .undo("`moi init login` and answer yes shows moi's screen again.");
+    }
     let now = if texts.is_empty() {
         "when you log in, you see the text the system shows by itself.".to_string()
     } else {

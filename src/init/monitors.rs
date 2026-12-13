@@ -1397,6 +1397,20 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         decide(s, WATCHDOG, DECLINED);
         return Ok(false);
     }
+    // a watchdog that works is said in one line, and nothing is asked: only a flag replaces it
+    let stored_url = loaded.config.monitors.healthchecks.ping_url.as_ref().map(|u| u.expose().to_string());
+    let broken = match (&stored_url, &flags.watchdog_url_file) {
+        (Some(url), None) => match alerts::try_ping(s.host, url) {
+            None => {
+                s.say(
+                    "The watchdog works: healthchecks.io answers its ping address just now. `moi init monitors --watchdog-url-file FILE` puts in another one, `--no-watchdog` stops it.",
+                );
+                return Ok(false);
+            }
+            Some(why) => Some(why),
+        },
+        _ => None,
+    };
     let server = loaded.config.server.name.clone();
     let name = monitors::fixed_name(monitors::WATCHDOG).unwrap_or_default();
     // one that is there pings healthchecks.io already: moi may take it over in place, with its history
@@ -1434,11 +1448,13 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         let mut stored = false;
         let mut refused: Option<String> = None;
         for _ in 0..crate::secret::TRIES {
-            let mut question = Question::secret(
-                "The watchdog's ping address",
-                "Paste it (Enter for no watchdog):",
-                "no watchdog: when this server or Uptime Kuma is down, nobody is told",
-            )
+            // Enter never removes what is there: with one stored it stays, as it is
+            let (prompt, empty) = if stored_url.is_some() {
+                ("Paste the new one (Enter keeps the one stored):", "the stored one stays as it is, and `moi status` says it does not work")
+            } else {
+                ("Paste it (Enter for no watchdog):", "no watchdog: when this server or Uptime Kuma is down, nobody is told")
+            };
+            let mut question = Question::secret("The watchdog's ping address", prompt, empty)
             .yes(format!(
                 "moi tries it, keeps it in {} as {PING_SECRET}, and makes the monitor \"{name}\" that pings it every minute",
                 s.paths.secrets.display()
@@ -1446,6 +1462,10 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
             .undo("`moi init monitors` asks again; delete the check at healthchecks.io to stop it");
             if let Some(why) = &refused {
                 question = question.now(format!("the last one does not work: {why}"));
+            } else if let Some(why) = &broken {
+                question = question.now(format!("the ping address stored for the watchdog does not work: {why}"));
+            } else {
+                question = question.now("this server has no watchdog: when it or Uptime Kuma is down, nobody is told");
             }
             // nobody answering is not a no: the question is asked again by the next `moi init`
             let Some(url) = crate::talk::ask_line(s.host.as_ref(), &question) else {
@@ -1470,6 +1490,10 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         s.leave_open("no watchdog: `moi init monitors` at a terminal asks for its ping address from healthchecks.io");
         return Ok(false);
     };
+    if !stored && stored_url.is_some() {
+        s.say("The watchdog's ping address stays as it was.");
+        return Ok(false);
+    }
     if !stored {
         decide(s, WATCHDOG, DECLINED);
         s.say("No watchdog: when this server or Uptime Kuma is down, nobody is told.");

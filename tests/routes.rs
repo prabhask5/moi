@@ -257,6 +257,13 @@ fn a_name_on_the_lan_is_switched_off_renamed_and_switched_on() {
     // the daemon's look leaves it off
     s.keep();
     assert!(!s.file().contains("bazarr.home"));
+    // what was changed is kept, and the same again changes nothing
+    let log = s.moi(&["log", "bazarr"]).1;
+    assert!(log.contains("bazarr.home"), "{log}");
+    let (code, out) = s.moi(&["route", "edit", "bazarr.home", "--off"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("bazarr.home is already as you said: nothing to change"), "{out}");
+    assert_eq!(s.moi(&["log", "bazarr"]).1, log);
     let (code, out) = s.moi(&["route", "edit", "bazarr", "--on", "--name", "subtitles"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.file().contains("Host(`subtitles.home`)") && !s.file().contains("bazarr.home"), "{}", s.file());
@@ -2438,4 +2445,39 @@ fn a_supabase_without_storage_is_put_right_by_doctor_with_the_key_it_publishes_a
     assert_ne!(code, 0, "{out}");
     assert!(out.contains("Supabase's SUPABASE_ANON_KEY does not hold a key it publishes"), "{out}");
     assert!(s.book().entry("supa.example.com").is_none());
+}
+
+#[test]
+fn route_edit_asks_only_what_its_flags_leave_open_and_a_second_run_changes_nothing() {
+    let s = Server::open("routes-edit-asks-nothing");
+    s.public();
+    s.keep();
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
+    // at a terminal, a flag says what changes: nothing else is asked, not even whether to go
+    let (code, out) = s.moi(&["route", "edit", NAME, "--who", "anyone"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.fixture.asked(), Vec::<String>::new(), "{out}");
+    assert_eq!(s.book().entry(NAME).unwrap().who, cestmoi::routes::Who::Anyone);
+    assert!(s.moi(&["log", "media-requests"]).1.contains("the settings of the public name"), "{out}");
+    // the same again: nothing to change, nothing asked, nothing kept
+    let before = s.moi(&["log", "media-requests"]).1;
+    let (code, out) = s.moi(&["route", "edit", NAME, "--who", "anyone"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(&format!("{NAME} is already as you said: nothing to change")), "{out}");
+    assert_eq!(s.moi(&["log", "media-requests"]).1, before);
+    // without a flag every setting is asked, and each question's Now says what is there
+    for _ in 0..12 {
+        s.fixture.answer("");
+    }
+    let _ = s.moi(&["route", "edit", NAME]);
+    let asked = s.fixture.asked().join("\n");
+    assert!(asked.contains(&format!("Now:      {NAME} is Seerr's public name through moi.")), "{asked}");
+    assert!(asked.contains(&format!("Now:      the monitor of {NAME} asks /api/v1/status.")), "{asked}");
+    assert!(asked.contains(&format!("Now:      {NAME} is open to anyone")), "{asked}");
+    assert!(!asked.contains("has no name on the internet"), "{asked}");
+    // the health path is asked before who may open it
+    let health = asked.find("The path that says whether").unwrap();
+    let who = asked.find("Who may open").unwrap();
+    assert!(health < who, "{asked}");
 }

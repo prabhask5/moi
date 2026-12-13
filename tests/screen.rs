@@ -598,6 +598,13 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let script = s.host.read_to_string(Path::new(login::SCRIPT)).unwrap();
     assert_eq!(script.matches("# off /etc/update-motd.d/00-header 755\n").count(), 1, "{script}");
     assert_eq!(s.host.read_to_string(Path::new(ZPROFILE)).unwrap().matches("moi:begin").count(), 1);
+    // the group named: the question is whether it stays, and its Now says it is there; Enter keeps it
+    s.fixture.answer("");
+    assert_eq!(s.moi(&["init", "login"]).0, 0);
+    let question = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(question.contains("Now: whoever logs in to this server first sees moi's screen"), "{question}");
+    assert!(question.contains("Keep it at login?") && !question.contains("the text the system shows by itself"), "{question}");
+    assert!(login::installed(s.host.as_ref()));
 
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");

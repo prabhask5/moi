@@ -223,7 +223,7 @@ pub const KEYS: &[Key] = &[
     key("heal[].when.path_changed", Extra, OWN_RULE),
     key("homepage.enabled", Asked("homepage"), "whether moi keeps a card in Homepage for every name at home"),
     key("monitors.healthchecks.expect_watchdog", Asked("monitors"), "on with a watchdog, moi's or one that is there"),
-    key("monitors.healthchecks.ping_url", Asked("monitors"), "hidden, tried, kept as a secret; Enter: no watchdog"),
+    key("monitors.healthchecks.ping_url", Asked("monitors"), "hidden, tried, kept as a secret; asked only when none works; Enter: no watchdog, or the stored one stays"),
     key(
         "monitors.kuma.container",
         Found("monitors"),

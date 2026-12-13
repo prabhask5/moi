@@ -1115,3 +1115,29 @@ fn where_selinux_is_on_kumas_data_is_made_and_labelled_for_containers() {
     let up = ran.iter().position(|c| c == UP);
     assert!(label.is_some() && label < up, "labelled before it starts: {ran:#?}");
 }
+
+#[test]
+fn a_watchdog_that_works_is_said_in_one_line_and_enter_never_removes_one_that_is_stored() {
+    let (server, _kuma) = with_kuma("alerts-watchdog-again");
+    healthchecks(&server, "200 OK");
+    answers(&server, &["4", PING, "n"]);
+    run(&server, Answers::default(), false, false);
+    // `moi init monitors` again: the watchdog works, so its steps and its question are not there
+    let asked_before = server.fixture.asked_secret().len();
+    let (_, out) = moi(&server, &["init", "monitors"]);
+    assert!(out.contains("The watchdog works: healthchecks.io answers its ping address just now."), "{out}");
+    assert!(!out.contains("At healthchecks.io: a check that tells you"), "{out}");
+    assert_eq!(server.fixture.asked_secret().len(), asked_before, "{out}");
+    // a stored address that stops working is asked about, and Enter keeps it
+    healthchecks(&server, "404 Not Found");
+    // alerts still go nowhere, so that is asked again (not now); then Enter at the ping address
+    answers(&server, &["4", ""]);
+    let (_, out) = moi(&server, &["init", "monitors"]);
+    let asked = server.fixture.asked_secret();
+    let last = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(last.contains("Now: the ping address stored for the watchdog does not work: it answers HTTP 404"), "{last}");
+    assert!(last.contains("Paste the new one (Enter keeps the one stored):"), "{last}");
+    assert!(out.contains("The watchdog's ping address stays as it was."), "{out}");
+    assert_eq!(config(&server).monitors.healthchecks.ping_url.clone().unwrap().expose(), PING);
+    assert!(!look(&server).set.contains(&"no watchdog, as you chose".to_string()));
+}
