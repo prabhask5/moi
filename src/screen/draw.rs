@@ -424,7 +424,8 @@ fn waiting(facts: &Facts, width: usize) -> Vec<Line> {
     let parts: Vec<String> =
         facts.waiting.iter().map(|w| format!("{} {}", w.what, w.command).trim_end().to_string()).collect();
     // every command whole, on a phone too: up to five lines
-    wrap(&format!("waiting for you: {}", parts.join(", ")), width - 2, 5)
+    // an item may hold a comma of its own: they stand apart by semicolons
+    wrap(&format!("waiting for you: {}", parts.join("; ")), width - 2, 5)
         .iter()
         .map(|l| Line::default().plain("  ").with(Tone::Warn, l))
         .collect()

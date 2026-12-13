@@ -1386,15 +1386,32 @@ fn init_with_a_group_asks_only_that_group_and_names_what_is_still_missing() {
         ["What the names of your apps at home end in", "A domain for names reached from outside your home"],
         "{asked:#?}"
     );
-    let flat_out = flat(&out);
-    let at = flat_out.find("still missing: ").unwrap_or_else(|| panic!("{out}"));
-    let line =
-        &flat_out[at..flat_out[at..].find(": moi init").map_or(flat_out.len(), |end| at + end + ": moi init".len())];
-    assert!(line.ends_with(": moi init"), "{line}");
+    // each group by its name and the command that asks it, one to a line, with what it misses
+    let at = out.find("still missing:").unwrap_or_else(|| panic!("{out}"));
+    let block = &out[at..];
     for group in ["r2", "monitors"] {
-        assert!(line.contains(group), "{line}");
+        assert!(block.lines().any(|l| l.starts_with("  ") && l.contains(&format!(" (moi init {group}): "))), "{block}");
     }
-    assert!(!line.contains("domain"), "{line}");
+    assert!(!block.contains("moi init domain"), "{block}");
+    assert!(!block.contains(": moi init\n"), "{block}");
+}
+
+#[test]
+fn what_is_still_missing_reads_as_a_sentence_for_one_two_and_three_groups() {
+    use cestmoi::init::groups::{GROUPS, still_missing_text};
+    let group = |key: &str| GROUPS.iter().find(|g| g.key == key).unwrap();
+    let adguard = (group("adguard"), vec!["AdGuard Home does not send names that end in .home to this server".to_string()]);
+    let backup = (group("backup"), vec!["where backups go".to_string()]);
+    let r2 = (group("r2"), vec!["the bucket for backups".to_string(), "the bucket for shared context".to_string()]);
+    assert_eq!(
+        still_missing_text(std::slice::from_ref(&adguard)),
+        format!("still missing: {} (moi init adguard): AdGuard Home does not send names that end in .home to this server", cestmoi::init::groups::heading(adguard.0))
+    );
+    let two = still_missing_text(&[adguard.clone(), backup.clone()]);
+    assert_eq!(two.lines().count(), 3, "{two}");
+    assert!(two.lines().nth(2).unwrap().ends_with("(moi init backup): where backups go"), "{two}");
+    let three = still_missing_text(&[adguard, backup, r2]);
+    assert!(three.ends_with("(moi init r2): the bucket for backups; the bucket for shared context"), "{three}");
 }
 
 #[test]

@@ -41,7 +41,7 @@
   yesterday 11:05  certificate renewed
 
   waiting for you: 36 updates, with sudo
-  apt upgrade, 1 gap in moi audit, 2
+  apt upgrade; 1 gap in moi audit; 2
   left over in moi clean
 
   moi         this screen

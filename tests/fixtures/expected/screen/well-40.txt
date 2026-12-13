@@ -30,7 +30,7 @@
   19:40            changed: /etc/hosts
   yesterday 19:25  healed: proxy network
 
-  waiting for you: 36 updates, 1 gap in
+  waiting for you: 36 updates; 1 gap in
   moi audit
 
   moi         this screen

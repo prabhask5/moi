@@ -1539,13 +1539,26 @@ pub fn planned(session: &Session<'_>, chosen: &[String], named: bool) -> Vec<Pla
 }
 
 /// The groups that still miss something and this run did not ask: said at the end, with the command.
-pub fn still_missing(session: &Session<'_>, plan: &[Planned]) -> Vec<&'static str> {
+pub fn still_missing(session: &Session<'_>, plan: &[Planned]) -> Vec<(&'static Group, Vec<String>)> {
     GROUPS
         .iter()
         .filter(|g| g.ask.is_some() && !plan.iter().any(|p| p.only.is_none() && p.group.key == g.key))
-        .filter(|g| g.look.is_some_and(|look| !look(session).missing.is_empty()))
-        .map(|g| g.key)
+        .filter_map(|g| Some((g, g.look?(session).missing)).filter(|(_, missing)| !missing.is_empty()))
         .collect()
+}
+
+/// What a run that named its groups left missing, in words: each group by its name with the command
+/// that asks it, and what it misses. One on the line itself, more one to a line.
+pub fn still_missing_text(still: &[(&Group, Vec<String>)]) -> String {
+    let lines: Vec<String> = still
+        .iter()
+        .map(|(group, missing)| format!("{} (moi init {}): {}", heading(group), group.key, missing.join("; ")))
+        .collect();
+    match lines.as_slice() {
+        [] => String::new(),
+        [one] => format!("still missing: {one}"),
+        more => format!("still missing:\n{}", more.iter().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n")),
+    }
 }
 
 /// A group's title as a heading: its first letter capital.

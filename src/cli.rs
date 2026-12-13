@@ -3451,13 +3451,14 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     let open = std::mem::take(&mut session.open);
     let cleanup = session.cleanup.take();
     // what a run that named its groups did not ask about, with the command that does
-    let still: Vec<&str> = if named { groups::still_missing(&session, &plan) } else { Vec::new() };
+    let still = if named { groups::still_missing(&session, &plan) } else { Vec::new() };
+    let still_keys: Vec<&str> = still.iter().map(|(group, _)| group.key).collect();
     if cli.json {
         let standings: serde_json::Map<String, serde_json::Value> = groups::standings(&session)
             .into_iter()
             .map(|(group, standing)| (group.key.to_string(), json!(standing)))
             .collect();
-        let mut document = json!({ "ok": true, "written": first, "config": paths.config, "groups": standings, "open": open, "still_missing": still });
+        let mut document = json!({ "ok": true, "written": first, "config": paths.config, "groups": standings, "open": open, "still_missing": still_keys });
         if first {
             document["secrets"] = json!(paths.secrets);
             document["found"] = json!(found);
@@ -3480,7 +3481,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         session.tell(&format!("\nThe cleanup: {cleanup}."));
     }
     if !still.is_empty() {
-        session.tell(&format!("\nstill missing: {}: moi init", still.join(", ")));
+        session.tell(&format!("\n{}", groups::still_missing_text(&still)));
     }
     if first {
         session.say("\nnext:");

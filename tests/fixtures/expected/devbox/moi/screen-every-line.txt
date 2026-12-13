@@ -35,7 +35,7 @@
   10:13      initial snapshot of atlas
 
   waiting for you: the monitor of the container bazarr paused, deleted on
-  Sep 26 unless it is back, see moi monitors list, the recovery card's
+  Sep 26 unless it is back, see moi monitors list; the recovery card's
   secrets to keep elsewhere, see moi recovery-card
 
   moi this screen   moi log what changed   moi --help everything else
