@@ -742,6 +742,31 @@ fn a_repair_that_does_not_fix_it_sends_the_down_with_what_was_tried() {
 }
 
 #[test]
+fn moi_init_asks_at_a_terminal_how_the_owner_hears_of_each_rules_repairs_and_writes_it_under_the_rule() {
+    let s = server("checks-services-tell-asked");
+    // nobody at a terminal: nothing asked, nothing written
+    s.moi(&["init", "server"]);
+    assert!(s.config().heal.iter().all(|rule| rule.tell.is_none()));
+    // the owner answers yes to each of the three rules
+    for _ in 0..3 {
+        s.fixture.answer("y");
+    }
+    s.moi(&["init", "server"]);
+    let asked = s.fixture.asked().join("\n");
+    for rule in ["traefik-homelab", "traefik-config-guard", "vpn-stack"] {
+        assert!(asked.contains(&format!("The repairs of the rule {rule}")), "{asked}");
+    }
+    assert!(asked.contains("Tell you of every one?"), "{asked}");
+    assert!(s.config().heal.iter().all(|rule| rule.tell == Some(config::Tell::Always)), "{:?}", s.config().heal);
+    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(text.contains("name = \"vpn-stack\"\ntell = \"always\"\n"), "{text}");
+    // asked once: the next run has nothing to ask about them
+    let before = s.fixture.asked().len();
+    s.moi(&["init", "server"]);
+    assert!(!s.fixture.asked()[before..].iter().any(|q| q.contains("The repairs of the rule")));
+}
+
+#[test]
 fn a_rule_without_reports_gets_plain_ones_and_a_failed_action_says_why() {
     let s = server("checks-services-heal-defaults");
     gluetun_down(&s);
