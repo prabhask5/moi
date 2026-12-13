@@ -3756,9 +3756,12 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
     if !args.dry_run {
         let json = cli.json;
         let mut phases = BackupPhases::default();
+        // on a terminal the steps and the changes are all there is: the log lines go to the journal,
+        // and nothing is written beside the live region; piped or quiet, the plain lines stay
+        let live = crate::ui::current().live();
         let report = run::run(&host, &config, &loaded.paths, &state, &db, &loaded.masker, &mut |line| {
             phases.see(line);
-            if !json {
+            if !json && !live {
                 let _ = writeln!(out, "{line}");
             }
         });
@@ -3921,7 +3924,8 @@ impl BackupPhases {
         {
             self.end(true);
             self.phase = "offsite";
-            crate::ui::current().task("Off-site: not this time").skip(Some(why));
+            // the reason in brackets: it reads on from the title, not into it
+            crate::ui::current().task("Off-site: not this time").skip(Some(&format!("({why})")));
             return;
         }
         if let Some((name, title, why)) = phase
