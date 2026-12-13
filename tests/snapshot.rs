@@ -1074,3 +1074,32 @@ fn network_manager_connections_are_kept_for_reading_without_their_passwords() {
     }
     assert!(kept.contains("psk=<masked by moi>") && kept.contains("Xauth password=<masked by moi>"), "{kept}");
 }
+
+#[test]
+fn a_snapshot_a_minute_later_on_an_idle_server_records_no_change_though_its_counters_moved() {
+    let s = server("snap-idle-counters");
+    s.snapshot();
+    // a minute on an idle server: btrfs counts its generations up, a thin pool fills a little
+    s.fixture.advance(Duration::from_secs(60));
+    s.fixture.add_command(
+        "btrfs subvolume list /var/lib/incus/storage-pools/default",
+        0,
+        "ID 256 gen 912 top level 5 path virtual-machines/devbox\nID 257 gen 880 top level 5 path virtual-machines-snapshots/devbox/snap0\n",
+    );
+    s.fixture.add_command(
+        "lvs",
+        0,
+        "LV        VG        Attr       LSize    Pool Origin Data%  Meta%\nubuntu-lv ubuntu-vg -wi-ao---- <235.43g                    12.31  3.02\n",
+    );
+    let second = s.snapshot();
+    assert_eq!(second.changed, Vec::<String>::new());
+    let subvolumes = s.read("snapshot/storage/btrfs-subvolumes.txt");
+    assert!(subvolumes.contains("ID 256 top level 5 path virtual-machines/devbox\n") && !subvolumes.contains("gen"), "{subvolumes}");
+    // a new subvolume is a change
+    s.fixture.add_command(
+        "btrfs subvolume list /var/lib/incus/storage-pools/default",
+        0,
+        "ID 256 gen 913 top level 5 path virtual-machines/devbox\nID 258 gen 913 top level 5 path virtual-machines/other\n",
+    );
+    assert_eq!(s.snapshot().changed, vec!["snapshot/storage/btrfs-subvolumes.txt".to_string()]);
+}

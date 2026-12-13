@@ -159,6 +159,31 @@ pub(crate) fn data_roots(cx: &Ctx) -> Vec<String> {
     roots.into_iter().collect()
 }
 
+/// `btrfs subvolume list` without the generation numbers, which count up on every write: what is
+/// left (ID, parent, path) is what the subvolume is.
+fn without_generations(list: &str) -> String {
+    let mut out = String::new();
+    for line in list.lines() {
+        let mut words = line.split_whitespace().peekable();
+        let mut kept: Vec<&str> = Vec::new();
+        while let Some(word) = words.next() {
+            if matches!(word, "gen" | "cgen") && words.peek().is_some_and(|n| n.parse::<u64>().is_ok()) {
+                words.next();
+                continue;
+            }
+            kept.push(word);
+        }
+        out.push_str(&kept.join(" "));
+        out.push('\n');
+    }
+    out
+}
+
+/// The first `n` columns of a table a tool printed, a space between them.
+fn first_columns(table: &str, n: usize) -> String {
+    table.lines().map(|l| format!("{}\n", l.split_whitespace().take(n).collect::<Vec<_>>().join(" "))).collect()
+}
+
 impl Collector for Storage {
     fn name(&self) -> &'static str {
         "storage"
@@ -199,7 +224,9 @@ impl Collector for Storage {
         }
         if let Some(pvs) = run_tool(host, "pvs", &[]) {
             let vgs = run_tool(host, "vgs", &[]).unwrap_or_default();
-            let lvs = run_tool(host, "lvs", &[]).unwrap_or_default();
+            // a thin pool's or snapshot's Data%, Meta% and Cpy%Sync move with every write: the name,
+            // group, attributes and size are what the volume is
+            let lvs = run_tool(host, "lvs", &[]).map(|t| first_columns(&t, 4)).unwrap_or_default();
             out.stable("storage/lvm.txt", format!("{pvs}\n{vgs}\n{lvs}"));
         }
         if let Some(pools) = run_tool(host, "zpool", &["list", "-H", "-o", "name,size,health"]) {
@@ -213,7 +240,7 @@ impl Collector for Storage {
         let mut subvolumes = String::new();
         for m in mounts(host).iter().filter(|m| m.fstype == "btrfs") {
             if let Some(list) = run_tool(host, "btrfs", &["subvolume", "list", &m.target]) {
-                subvolumes.push_str(&format!("== {}\n{list}", m.target));
+                subvolumes.push_str(&format!("== {}\n{}", m.target, without_generations(&list)));
             }
         }
         out.stable("storage/btrfs-subvolumes.txt", subvolumes);
