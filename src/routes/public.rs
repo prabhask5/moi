@@ -370,8 +370,12 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         };
         // a port the owner names is where the page is, also where no page was found by asking: it
         // is written down, and the name on the LAN follows it
+        // a swarm task's name stands for its service, whose tasks the owner may name instead
+        let task_of = |s: &super::lan::Seen, wanted: &str| {
+            s.task && s.container.split('.').next() == wanted.split('.').next()
+        };
         if let (Some(wanted), Some(port)) = (&asked.container, asked.port)
-            && let Some(one) = seen.iter().find(|s| s.container == *wanted && s.to.is_none() && s.quiet)
+            && let Some(one) = seen.iter().find(|s| (s.container == *wanted || task_of(s, wanted)) && s.to.is_none())
         {
             book.ports.insert(one.container.clone(), port);
             seen = match super::lan::look(cx, docker, &mut book, Some(&opened)) {
@@ -406,7 +410,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                 || s.name.as_deref() == Some(wanted.as_str())
                 || s.name.as_deref().and_then(|n| n.split('.').next()) == Some(wanted.as_str())
         });
-        let found = found.or_else(|| seen.iter().find(|s| s.task && s.container == service));
+        let found = found.or_else(|| seen.iter().find(|s| task_of(s, service)));
         let Some(one) = found else {
             return stop(format!(
                 "there is no container called {wanted} on this server: `moi route list --all` shows every container and why one has no name"
@@ -414,10 +418,14 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         };
         let Some(to) = one.to.clone() else {
             let why = one.why_not.clone().unwrap_or_else(|| "no web page was found on its ports".into());
-            return stop(format!(
-                "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it",
-                one.container, one.container
-            ));
+            // never the flag the owner gave as the way out
+            return stop(match asked.port {
+                Some(port) => format!("{} cannot get a name, though you said its page is on port {port}: {why}", one.container),
+                None => format!(
+                    "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it",
+                    one.container, one.container
+                ),
+            });
         };
         let app = one.app.map_or_else(|| crate::monitors::capital_case(&one.container), |app| app.name.to_string());
         (one.container.clone(), to, app, one.health.unwrap_or_default().to_string(), one.app)

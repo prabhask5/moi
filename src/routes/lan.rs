@@ -216,6 +216,17 @@ pub fn refused(db: &crate::state::db::Db, docker: &Docker, site: &str) -> Option
     (!on).then(|| format!("{} answers only to the names in {key}, and {site} is not among them", app.name))
 }
 
+/// The port a route of the proxy that moi did not make leads to on this container, by its name or
+/// its swarm service's (`url: http://side-projects-app-x1y2z3:80` in Dokploy's routing file).
+fn routed_port(taken: &[crate::proxy::Name], c: &Value) -> Option<u16> {
+    let names = [name_of(c), text(c, &["Config", "Labels", "com.docker.swarm.service.name"]).to_string()];
+    taken.iter().filter(|route| !matches!(route.owner, Owner::Moi(_))).find_map(|route| {
+        // `bookorbit`, `container bookorbit`, `service bookorbit`
+        let target = route.to.rsplit(' ').next().unwrap_or_default();
+        names.iter().any(|n| !n.is_empty() && n == target).then_some(route.port).flatten()
+    })
+}
+
 /// Whose a route in the proxy is, in words.
 fn whose(owner: &Owner, source: &str) -> String {
     match owner {
@@ -291,6 +302,10 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
     let claims = |c: &Value| -> Vec<u16> {
         if let Some(port) = book.ports.get(&name_of(c)) {
             return vec![*port];
+        }
+        // what routes to it already says its port (Dokploy's file for a swarm service it serves)
+        if let Some(port) = routed_port(&taken, c) {
+            return vec![port];
         }
         if let Some(ports) = on_host.get(&name_of(c)) {
             return ports.ports.clone();
@@ -483,7 +498,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         // the port of its page: said, known, or found by asking; on the host's network a port that
         // was neither read from the app's settings nor seen held by its processes is tried first
         let guessed = !book.ports.contains_key(&container) && on_host.get(&container).is_some_and(|p| !p.read);
-        let known = book.ports.contains_key(&container) || one.app.is_some();
+        let known = book.ports.contains_key(&container) || one.app.is_some() || routed_port(&taken, c).is_some();
         let port = if known && !guessed {
             free.first().copied()
         } else if guessed {

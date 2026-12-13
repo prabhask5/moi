@@ -40,6 +40,9 @@ pub struct Router {
     pub entrypoints: Vec<String>,
     pub tls: bool,
     pub backend: Backend,
+    /// The port it leads to, where the configuration says it (a file's server URL, a label's
+    /// `loadbalancer.server.port`).
+    pub port: Option<u16>,
     /// Where it was read: a file, or `label of <container>` / `label of service <name>`.
     pub source: String,
 }
@@ -154,10 +157,17 @@ pub fn file_routers(doc: &Value, source: &str) -> Vec<Router> {
                 entrypoints: strings(&r["entryPoints"]),
                 tls: !r["tls"].is_null(),
                 backend,
+                port: url.and_then(url_port),
                 source: source.to_string(),
             }
         })
         .collect()
+}
+
+fn url_port(url: &str) -> Option<u16> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?']).next()?;
+    authority.rsplit_once(':')?.1.parse().ok()
 }
 
 fn url_host(url: &str) -> Option<String> {
@@ -186,6 +196,10 @@ pub fn label_routers(labels: &Value, backend: &Backend, source: &str) -> Vec<Rou
             entrypoints: Vec::new(),
             tls: false,
             backend: backend.clone(),
+            port: labels
+                .iter()
+                .find(|(k, _)| k.to_ascii_lowercase().ends_with(".loadbalancer.server.port"))
+                .and_then(|(_, v)| v.as_str()?.parse().ok()),
             source: source.to_string(),
         });
         let value = value.as_str().unwrap_or_default();

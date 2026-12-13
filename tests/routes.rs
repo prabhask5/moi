@@ -2546,3 +2546,30 @@ fn a_name_whose_page_one_look_does_not_find_stays_while_its_container_runs() {
     assert!(kept.removed.is_empty() && s.file().contains("Host(`glances.home`)"), "{kept:?}");
     assert!(kept.problems.iter().any(|p| p.starts_with("glances.home stays the name of glances")), "{kept:?}");
 }
+
+#[test]
+fn a_swarm_task_dokploy_serves_gets_its_port_from_dokploys_routing_file_and_its_name_is_asked_about_first() {
+    let s = Server::open("routes-swarm-dokploy");
+    s.public();
+    // Dokploy serves compass under a public name: its routing file names the service and its port
+    s.write(
+        "/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml",
+        "http:\n  routers:\n    compass-ui-a5b6-router-websecure-7:\n      rule: Host(`compass.example.com`)\n      service: compass-ui-a5b6-service-7\n      entryPoints:\n        - websecure\n  services:\n    compass-ui-a5b6-service-7:\n      loadBalancer:\n        servers:\n          - url: http://compass-ui-a5b6:8080\n        passHostHeader: true\n",
+        0o644,
+    );
+    s.keep();
+    let (_, list) = s.moi(&["route", "list", "--all"]);
+    assert!(!list.contains("compass-ui-a5b6.1.92a3925352edf88002c619712: no web page was found"), "{list}");
+    // the task's name, as `docker ps` shows it: the name is Dokploy's, which is what is said, and the
+    // port is the one Dokploy's file gives
+    let (code, out) = s.moi(&[
+        "route", "add", "compass-ui-a5b6.1.92a3925352edf88002c619712", "--name", "compass", "--who", "anyone",
+        "--email", EMAIL, "--yes",
+    ]);
+    assert_ne!(code, 0, "{out}");
+    assert!(!out.contains("no web page was found"), "{out}");
+    assert!(out.contains("Dokploy"), "{out}");
+    // with the port given, the port is never what moi asks for
+    let (_, out) = s.moi(&["route", "add", "stencil-planner-x7k2", "--port", "80", "--name", "plans", "--yes"]);
+    assert!(!out.contains("--port <port>"), "{out}");
+}

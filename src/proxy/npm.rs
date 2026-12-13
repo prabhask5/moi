@@ -349,7 +349,7 @@ impl super::Proxy for Npm {
                         Some(mine) if mine.route.host == host => Owner::Moi(mine.route.key.clone()),
                         _ => Owner::Other,
                     };
-                    names.push(Name { host, to: to.clone(), owner, source: source.clone() });
+                    names.push(Name { host, to: to.clone(), owner, source: source.clone(), port: None });
                 }
             }
         }
