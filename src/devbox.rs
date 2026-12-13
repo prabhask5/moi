@@ -571,14 +571,6 @@ pub fn kept_changes(host: &dyn Host) -> Vec<crate::talk::Kept> {
     let system = DevboxHost(host);
     let file = devbox_core::kept::file(&Paths::from_env(&system));
     devbox_core::kept::read(&system, &file)
-        .into_iter()
-        .map(|kept| {
-            let by = kept.change.by.clone();
-            let mut change = crate::talk::from_devbox(kept.change);
-            change.by = by;
-            crate::talk::Kept { time: kept.time, change }
-        })
-        .collect()
 }
 
 /// The updates of devbox, from its own record of them (`devbox_core::kept::updates`), oldest first.
@@ -627,19 +619,17 @@ pub fn run<T>(host: &dyn Host, command: impl FnOnce(&Front<'_>) -> Result<T, Fai
 }
 
 /// [`run`], as `program` is typed: `devbox` itself, for the test that holds the two the same.
+///
+/// moi's host is devbox's terminal: devbox's questions are asked through it, and what devbox changes
+/// goes into its record, moi's run's, shown as it happens, summed up at the end and kept for `moi log`.
 pub fn run_as<T>(
     host: &dyn Host,
     program: &str,
     command: impl FnOnce(&Front<'_>) -> Result<T, Failed>,
 ) -> Result<T, Error> {
     let system = DevboxHost(host);
-    let terminal = crate::host::AsDevbox::new(host);
-    let front = Front { system: &system, program, terminal: &terminal };
+    let front = Front { system: &system, program, terminal: host };
     let done = command(&front);
-    // what devbox changed is moi's run's too, whether or not the command went to its end
-    for change in terminal.record.take() {
-        host.changes().keep(crate::talk::from_devbox(change));
-    }
     // what devbox says went wrong names the command typed here, as its plan does
     done.map_err(|failed| {
         Error::Usage(if program.starts_with("moi") { commands_here(&failed.message) } else { failed.message })

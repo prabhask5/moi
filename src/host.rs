@@ -185,7 +185,7 @@ pub trait Listener: Send + fmt::Debug {
 }
 
 /// The operating system as moi sees it.
-pub trait Host: fmt::Debug + Send + Sync {
+pub trait Host: crate::talk::Terminal + fmt::Debug + Send + Sync {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 
     fn read_to_string(&self, path: &Path) -> io::Result<String> {
@@ -269,35 +269,6 @@ pub trait Host: fmt::Debug + Send + Sync {
     /// Connect to a unix stream socket (Docker's `/var/run/docker.sock`).
     fn connect_unix(&self, path: &Path) -> io::Result<Box<dyn Conn>>;
 
-    /// Ask whoever is at the terminal a question and wait for a line, at most `timeout`. `None` when
-    /// nobody answers in time or there is no terminal to ask on.
-    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>>;
-
-    /// Whether a person is at a terminal to answer [`Host::ask`]. A question whose yes changes the
-    /// machine is put only to a person: a pipe that happens to hold a `y` is not one, and a terminal
-    /// that is not there must not be waited for.
-    fn at_terminal(&self) -> bool {
-        false
-    }
-
-    /// Whether [`Host::choose`] can be used: a person at a terminal that can draw a list to move
-    /// through with the arrow keys (not `TERM=dumb`).
-    fn can_choose(&self) -> bool {
-        false
-    }
-
-    /// Show `body` and `options` and let whoever is at the terminal choose one with the arrow keys and
-    /// Enter (a number, or the first letter of an option, chooses it too), `default` highlighted at
-    /// first. `None` when nobody answers in time. Only where [`Host::can_choose`].
-    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
-        let _ = (body, options, default, timeout);
-        Err(io::Error::new(io::ErrorKind::Unsupported, "no terminal to choose on"))
-    }
-
-    /// Like [`Host::ask`], but what is typed is not shown (passwords, API tokens). `None` when nobody
-    /// answers in time; an error of kind `NotConnected` when stdin is not a terminal.
-    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>>;
-
     /// One line from standard input, without its line ending (`moi secret set --stdin`). `None` at the
     /// end of the input.
     fn stdin_line(&self) -> io::Result<Option<String>>;
@@ -351,12 +322,6 @@ pub trait Host: fmt::Debug + Send + Sync {
 
     fn now(&self) -> SystemTime;
 
-    /// The changes moi made through this host in the running command or job, shown as they happen,
-    /// summed up at the end and stored for `moi log` (ARCHITECTURE.md § How moi talks).
-    fn changes(&self) -> &crate::talk::Record {
-        &crate::talk::NOWHERE
-    }
-
     fn env(&self, name: &str) -> Option<String>;
 
     /// Send one entry to the systemd journal (native protocol fields, see `log`).
@@ -388,54 +353,4 @@ pub fn timezone(host: &dyn Host) -> Option<String> {
     let target = target.to_str()?;
     let (_, tz) = target.split_once("zoneinfo/")?;
     (!tz.is_empty()).then(|| tz.to_string())
-}
-
-/// moi's host as devbox's `talk::Terminal`, for `moi devbox` (`devbox::run_as`): devbox's questions
-/// (devbox's `talk::Question`s, which are moi's own, moved into devbox-core, rendered by devbox) are
-/// asked through the host, which pauses the live region while it asks; the changes devbox's commands
-/// make are shown as they happen by devbox's record and kept in it, then carried into moi's, so the
-/// run's summary and `moi log` hold them too. It carries questions as the hosts do, so it lives with them.
-pub struct AsDevbox<'a> {
-    host: &'a dyn Host,
-    /// What devbox's commands changed, for moi's record once they are done.
-    pub record: devbox_core::talk::Record,
-}
-
-impl fmt::Debug for AsDevbox<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AsDevbox").field("record", &self.record).finish_non_exhaustive()
-    }
-}
-
-impl<'a> AsDevbox<'a> {
-    /// `host`, as devbox's terminal, with an empty record.
-    pub fn new(host: &'a dyn Host) -> Self {
-        Self { host, record: devbox_core::talk::Record::default() }
-    }
-}
-
-impl devbox_core::talk::Terminal for AsDevbox<'_> {
-    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
-        self.host.ask(prompt, timeout)
-    }
-
-    fn at_terminal(&self) -> bool {
-        self.host.at_terminal()
-    }
-
-    fn can_choose(&self) -> bool {
-        self.host.can_choose()
-    }
-
-    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
-        self.host.choose(body, options, default, timeout)
-    }
-
-    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
-        self.host.ask_secret(prompt, timeout)
-    }
-
-    fn changes(&self) -> &devbox_core::talk::Record {
-        &self.record
-    }
 }

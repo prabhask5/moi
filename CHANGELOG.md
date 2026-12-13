@@ -35,6 +35,17 @@ moi's monitors.
 - **`moi monitors list`** says whose a tagged monitor of another's is, and which containers get no
   monitor and why (`--json`: `tag`, `containers_left_out`).
 
+### devbox-core 0.9.13
+
+moi takes up devbox's crates at 0.9.13.
+
+- **moi's `talk` is devbox's**, re-exported: one implementation of every question, step and change for
+  `moi` and `moi devbox`. moi's host is devbox's terminal, so what devbox changes under `moi devbox`
+  goes straight into moi's run. Nothing moi prints changed for it.
+- **devbox's SSH bans**: the phone is told of a ban only when the address could be the owner's, with
+  `moi devbox ssh unban …`; `moi devbox status` says how many of the day's bans could be ("none of them
+  ever yours"), `moi devbox doctor` calls a stranger's ban fine. No push from devbox is ever blank.
+
 ### devbox-core 0.9.12
 
 moi takes up devbox's crates at 0.9.12.

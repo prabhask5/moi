@@ -180,12 +180,6 @@ impl Host for Sandbox {
         }
         Err(io::Error::new(io::ErrorKind::NotFound, "no such socket in the sandbox"))
     }
-    fn ask(&self, _prompt: &str, _timeout: Duration) -> io::Result<Option<String>> {
-        Ok(None)
-    }
-    fn ask_secret(&self, _prompt: &str, _timeout: Duration) -> io::Result<Option<String>> {
-        Ok(None)
-    }
     fn stdin_line(&self) -> io::Result<Option<String>> {
         Ok(None)
     }
@@ -230,6 +224,16 @@ impl Host for Sandbox {
     }
     fn journal(&self, _fields: &[(String, String)]) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "no journal in the sandbox"))
+    }
+}
+
+impl cestmoi::talk::Terminal for Sandbox {
+    fn ask(&self, _prompt: &str, _timeout: Duration) -> io::Result<Option<String>> {
+        Ok(None)
+    }
+
+    fn ask_secret(&self, _prompt: &str, _timeout: Duration) -> io::Result<Option<String>> {
+        Ok(None)
     }
 }
 

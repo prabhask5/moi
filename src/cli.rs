@@ -1589,7 +1589,7 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         Vec::new()
     };
     let changes = if host.exists(&state.db()) {
-        crate::talk::stored_matching(&state.open_db(host.as_ref())?, what, count)?
+        crate::talk::stored(&state.open_db(host.as_ref())?, what, count)?
     } else {
         Vec::new()
     };

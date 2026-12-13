@@ -953,28 +953,6 @@ impl Host for FixtureHost {
         Ok(Box::new(FakeConn::new(dirs, Arc::clone(&self.docker))))
     }
 
-    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
-        let mut state = self.state();
-        state.asked.push(prompt.to_string());
-        let answer = if state.answers.is_empty() { None } else { Some(state.answers.remove(0)) };
-        drop(state);
-        if answer.is_none() {
-            // nobody answered: the time to answer passes
-            fake_net::spend(timeout);
-        }
-        Ok(answer)
-    }
-
-    /// Someone is there while a test has an answer queued.
-    fn at_terminal(&self) -> bool {
-        !self.state().answers.is_empty()
-    }
-
-    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
-        self.state().asked_secret.push(prompt.to_string());
-        self.ask(prompt, timeout)
-    }
-
     fn stdin_line(&self) -> io::Result<Option<String>> {
         let mut state = self.state();
         Ok(if state.stdin.is_empty() { None } else { Some(state.stdin.remove(0)) })
@@ -1083,10 +1061,6 @@ impl Host for FixtureHost {
         Ok(out)
     }
 
-    fn changes(&self) -> &crate::talk::Record {
-        &self.changes
-    }
-
     fn now(&self) -> SystemTime {
         // the fixed clock plus what this thread has "waited" (sleeps, fake network latency)
         self.state().now + fake_net::spent()
@@ -1099,5 +1073,33 @@ impl Host for FixtureHost {
     fn journal(&self, fields: &[(String, String)]) -> io::Result<()> {
         self.state().journal.push(fields.to_vec());
         Ok(())
+    }
+}
+
+impl crate::talk::Terminal for FixtureHost {
+    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        let mut state = self.state();
+        state.asked.push(prompt.to_string());
+        let answer = if state.answers.is_empty() { None } else { Some(state.answers.remove(0)) };
+        drop(state);
+        if answer.is_none() {
+            // nobody answered: the time to answer passes
+            fake_net::spend(timeout);
+        }
+        Ok(answer)
+    }
+
+    /// Someone is there while a test has an answer queued.
+    fn at_terminal(&self) -> bool {
+        !self.state().answers.is_empty()
+    }
+
+    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        self.state().asked_secret.push(prompt.to_string());
+        self.ask(prompt, timeout)
+    }
+
+    fn changes(&self) -> &crate::talk::Record {
+        &self.changes
     }
 }

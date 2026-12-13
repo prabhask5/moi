@@ -31,6 +31,7 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 - [From the later QA pass](#from-the-later-qa-pass)
 - [From QA pass 2 (0.9.11)](#from-qa-pass-2-0911)
 - [From devbox-core 0.9.12](#from-devbox-core-0912)
+- [From devbox-core 0.9.13](#from-devbox-core-0913)
 
 ## moi init: the start, the overview and the steps
 
@@ -1237,3 +1238,13 @@ Strings that are new or changed by taking up devbox's crates at 0.9.12 (all new 
 | src/cli.rs `status` | — | — | `devbox: {devbox's line for how the VM is now}` (`--json`: `devbox_now`) |
 | src/screen.rs (problems) | — | — | `devbox: the VM's sleeps wrote {N in the last day, about X GiB written}: {devbox's warning}`, command `moi devbox up --idle {twice the idle time}` |
 | src/cli.rs `devbox up --idle` (help) | `Idle time before the VM sleeps [default: 15m]` | 1 | `[default: 5m]`, devbox's `config::SLEEP_IDLE` |
+
+## From devbox-core 0.9.13
+
+Strings that are new or changed by taking up devbox's crates at 0.9.13. moi's `talk` is devbox's re-exported (`src/talk.rs`), so every question, step and change moi prints is devbox's code; none of its words changed for it.
+
+| Where | Before | Fails | Now |
+|---|---|---|---|
+| devbox's `status` SSH line (`moi devbox status`) | `({failures} failed logins, {bans} addresses banned in 24 h; {now} banned now)` | 1 | `…banned in 24 h, none of them ever yours; …` or `…, {n} of them maybe yours; …`, and only a ban that could be the owner's is listed, with `moi devbox ssh unban {address}` |
+| devbox's `doctor` ban check | a warning for every ban | 1 | a stranger's ban is fine: `1 address, never yours: a scanner on the internet`; a warning only for a ban that could be the owner's |
+| devbox's gateway push of a ban | `SSH: banned {address}`, `… If it is yours, on the server: devbox ssh unban {address}` | 1 | only for an address that could be the owner's: `… A key that is let in came from it before. If it is yours, on the server: moi devbox ssh unban {address}` |

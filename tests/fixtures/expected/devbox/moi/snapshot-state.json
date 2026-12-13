@@ -15,7 +15,8 @@
   "ssh_logins": {
     "banned": 1,
     "bans": 2,
-    "failures": 14
+    "failures": 14,
+    "yoursBans": 0
   },
   "update": null,
   "vm_state": "running"
