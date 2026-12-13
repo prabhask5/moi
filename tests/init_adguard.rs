@@ -634,7 +634,7 @@ fn before_the_routers_dhcp_goes_off_this_server_keeps_its_address_set_on_itself(
     let words = flat(&out);
     assert!(
         words.contains(
-            "This server keeps its address 192.168.1.10: it is set on the server itself, not handed out by the router."
+            "This server keeps its address 192.168.1.10: it is set on the server itself, not a lease from a DHCP server."
         ),
         "{out}"
     );
@@ -649,7 +649,7 @@ fn an_adguard_home_that_hands_out_addresses_already_is_left_as_it_is() {
     assert_eq!(open, Vec::<String>::new(), "{out}");
     assert!(
         flat(&out).contains(
-            "AdGuard Home hands out the addresses at home already, and itself as the DNS server: nothing to change."
+            "AdGuard Home hands out the addresses at home already, and itself as the DNS server: nothing to change there."
         ),
         "{out}"
     );
@@ -657,4 +657,33 @@ fn an_adguard_home_that_hands_out_addresses_already_is_left_as_it_is() {
     assert_eq!(fake.asked("POST /control/dhcp/find_active_dhcp"), 0);
     assert_eq!(house::kept(&db(&server)).devices.as_deref(), Some("dhcp"));
     assert_eq!(config::load(server.host.as_ref(), &paths()).unwrap().config.adguard.username.as_deref(), Some("owner"));
+}
+
+/// Seen on a real server: AdGuard Home handed out the addresses, and moi never said whether the
+/// server's own address was set on it or a lease from the DHCP server inside itself.
+#[test]
+fn with_adguard_home_handing_out_addresses_the_servers_own_address_is_checked_on_every_run() {
+    let (server, fake, flags) = used("init-adguard-dhcp-own-address");
+    fake.state().dhcp["enabled"] = json!(true);
+    fake::network(&server.fixture, "eth0", "192.168.1.10/24", &[]);
+    let fixed = r#"[{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.168.1.10","prefixlen":24,"valid_life_time":4294967295}]}]"#;
+    server.fixture.add_command("ip -j -4 addr show dev eth0", 0, fixed);
+    let (out, open) = run(&server, flags.clone(), true, &[]);
+    assert_eq!(open, Vec::<String>::new(), "{out}");
+    assert!(flat(&out).contains("This server keeps its address 192.168.1.10: it is set on the server itself"), "{out}");
+    assert_eq!(house::kept(&db(&server)).lease, None);
+    // a lease from AdGuard Home itself: a problem on a set-up server, on every run, and on the screen
+    let lease = r#"[{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.168.1.10","prefixlen":24,"dynamic":true,"valid_life_time":86000}]}]"#;
+    server.fixture.add_command("ip -j -4 addr show dev eth0", 0, lease);
+    let (out, open) = run(&server, flags, true, &[]);
+    assert!(
+        open.iter().any(|l| l.starts_with("this server's address 192.168.1.10 is a lease from AdGuard Home's DHCP server, which runs on this server")),
+        "{out}\n{open:?}"
+    );
+    assert_eq!(house::kept(&db(&server)).lease.map(|(address, _)| address).as_deref(), Some("192.168.1.10"));
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let loaded = config::load(server.host.as_ref(), &paths()).unwrap();
+    let facts = cestmoi::screen::gather(&server.host, &loaded.config, &state, &db(&server), &loaded.masker);
+    let problem = facts.problems.iter().find(|p| p.what.starts_with("this server's address 192.168.1.10 is a lease")).expect("a problem");
+    assert_eq!(problem.command, "moi init adguard");
 }

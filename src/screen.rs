@@ -639,6 +639,13 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     if let Some(dns) = house.dns.as_ref().filter(|dns| house.in_use && !dns.ok) {
         out.push(Problem { what: dns.said.clone(), since: Some(dns.since), command: "moi init adguard".to_string() });
     }
+    if let Some((address, since)) = house.lease.as_ref().filter(|_| house.in_use) {
+        out.push(Problem {
+            what: format!("this server's address {address} is a lease from AdGuard Home, which runs on it: after a restart where AdGuard Home comes up late, nothing at home has an address"),
+            since: Some(*since),
+            command: "moi init adguard".to_string(),
+        });
+    }
     let certificate = crate::certificate::kept(db);
     if let Some(days) = certificate.days_left(now).filter(|days| *days <= crate::certificate::PROBLEM_DAYS) {
         out.push(Problem {

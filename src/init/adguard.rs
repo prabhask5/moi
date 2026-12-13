@@ -766,6 +766,12 @@ fn done_with(s: &mut Session<'_>, steps: &Steps, later: &str) -> bool {
 fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Error> {
     let (_, _, db) = s.state()?;
     let record = house::kept(&db);
+    // AdGuard Home hands out the addresses from this server: whether the server keeps its own is
+    // checked on every run that comes here, set up or not
+    if record.in_use && record.devices.as_deref() == Some("dhcp") && !s.change && s.flags.adguard.adguard_devices.is_none() {
+        own_address_with_dhcp_here(s, lan);
+        return Ok(());
+    }
     if !record.in_use || (record.devices.is_some() && !s.change && s.flags.adguard.adguard_devices.is_none()) {
         return Ok(());
     }
@@ -779,9 +785,10 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
     // one that hands out addresses already is left as it is
     if client.dhcp().is_ok_and(|dhcp| dhcp.on) {
         s.tell(
-            "AdGuard Home hands out the addresses at home already, and itself as the DNS server: nothing to change.",
+            "AdGuard Home hands out the addresses at home already, and itself as the DNS server: nothing to change there.",
         );
         decide("dhcp");
+        own_address_with_dhcp_here(s, lan);
         return Ok(());
     }
     // the router set up before is what is there: said, and nothing asked (only a flag changes it)
@@ -897,13 +904,33 @@ fn router_test(s: &mut Session<'_>, client: &Client, lan: &Lan, steps: &Steps) {
     }
 }
 
+/// With AdGuard Home handing out the addresses from inside this server, the server must not take its
+/// own address from it: after a restart where AdGuard Home comes up late it would have none, and
+/// neither would anything at home. Said where it is set on the server; a lease is a problem, with
+/// the steps at a terminal.
+fn own_address_with_dhcp_here(s: &mut Session<'_>, lan: &Lan) {
+    if crate::lan::fixed(s.host.as_ref(), lan) == Some(false) && !typing(s) {
+        s.leave_open(format!(
+            "this server's address {} is a lease from AdGuard Home's DHCP server, which runs on this server: after a restart where AdGuard Home comes up late, this server and every device at home are left without an address. `moi init adguard` at a terminal shows how to set it on the server",
+            lan.address
+        ));
+        return;
+    }
+    if !keeps_its_address(s, lan, "nothing changes now: this server goes on taking its address from AdGuard Home") {
+        s.leave_open(format!(
+            "this server's address {} is still a lease from AdGuard Home's DHCP server, which runs on this server: `moi init adguard` shows the steps again",
+            lan.address
+        ));
+    }
+}
+
 /// Whether this server keeps its address when the router's DHCP server is off: said where it does;
 /// where it is a lease, the steps that set it on the server, and `ip` asked again after them.
-fn keeps_its_address(s: &mut Session<'_>, lan: &Lan) -> bool {
+fn keeps_its_address(s: &mut Session<'_>, lan: &Lan, no: &str) -> bool {
     match crate::lan::fixed(s.host.as_ref(), lan) {
         Some(true) => {
             s.tell(&format!(
-                "This server keeps its address {}: it is set on the server itself, not handed out by the router.",
+                "This server keeps its address {}: it is set on the server itself, not a lease from a DHCP server.",
                 lan.address
             ));
             true
@@ -917,7 +944,7 @@ fn keeps_its_address(s: &mut Session<'_>, lan: &Lan) -> bool {
         }
         Some(false) => {
             let steps = crate::lan::fix_address_steps(s.host.as_ref(), lan);
-            if !done_with(s, &steps, "nothing changes: the router keeps handing out the addresses") {
+            if !done_with(s, &steps, no) {
                 return false;
             }
             if crate::lan::fixed(s.host.as_ref(), lan) == Some(false) {
@@ -949,7 +976,7 @@ fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Err
                     "Another DHCP server answers on {interface}: the router's, usually. It has to go first."
                 ));
                 // this server must keep its address once the router hands out none
-                if !keeps_its_address(s, lan) {
+                if !keeps_its_address(s, lan, "nothing changes: the router keeps handing out the addresses") {
                     s.leave_open(format!(
                         "AdGuard Home hands out no addresses: this server's address {} is a lease from the router, which it would lose. `moi init adguard --adguard-devices dhcp` once it is set on the server",
                         lan.address
