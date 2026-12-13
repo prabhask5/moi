@@ -417,15 +417,17 @@ fn what_waits_for_the_owner_is_a_list_with_commands() {
     // no Uptime Kuma is set up here, so nobody is told: that waits too, with the command that asks
     let nobody = ("nobody is told when something breaks: say who with", "moi init monitors");
     let upgrade = "sudo apt upgrade";
+    // the recovery card's secrets wait until the owner says they are kept off this server
+    let card = ("the recovery card's secrets to keep elsewhere, see", "moi recovery-card");
     assert_eq!(
         waiting,
-        [("a restart, with", "sudo reboot"), ("36 updates, with", upgrade), ("2 gaps in", "moi audit"), nobody]
+        [("a restart, with", "sudo reboot"), ("36 updates, with", upgrade), ("2 gaps in", "moi audit"), nobody, card]
     );
     let (_, out) = s.moi(&[]);
     let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         said.contains(&format!(
-            "waiting for you: a restart, with sudo reboot, 36 updates, with {upgrade}, 2 gaps in moi audit, nobody"
+            "waiting for you: a restart, with sudo reboot; 36 updates, with {upgrade}; 2 gaps in moi audit; nobody is told when something breaks: say who with moi init monitors; the recovery card's secrets to keep elsewhere, see moi recovery-card"
         )),
         "{out}"
     );
