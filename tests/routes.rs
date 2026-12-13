@@ -1451,8 +1451,9 @@ fn the_screen_counts_moi_s_names_and_names_the_one_that_does_not_work() {
     let after = facts(&s);
     let problem = after.problems.iter().find(|p| p.command == "moi route test subtitles.home");
     assert!(problem.is_some_and(|p| p.what.starts_with("subtitles.home: ")), "{:?}", after.problems);
+    // bazarr.home stays until subtitles.home works: the old name and the new one that does not work yet
     let sites = after.services.iter().find(|line| line.name == "sites").unwrap();
-    assert_eq!(sites.says, "13 at home, 1 public, 1 not working", "{sites:?}");
+    assert_eq!(sites.says, "14 at home, 1 public, 1 not working", "{sites:?}");
 }
 
 #[test]
@@ -1892,7 +1893,7 @@ fn a_health_path_that_works_only_through_another_proxy_is_refused_and_nothing_is
         out.contains("the health path /status does not work through moi's route, so nothing was saved: seerr answers HTTP 404 at /status: \"Not Found\""),
         "{out}"
     );
-    assert!(out.contains("`--health /api/v1/status`"), "{out}");
+    assert!(out.contains("`moi route add seerr --name media-requests.example.com --health /api/v1/status`"), "{out}");
     assert!(s.book().entry(NAME).is_none());
     assert!(!s.file().contains(NAME));
     assert_eq!(s.api.records_of(NAME), Vec::<Value>::new());
