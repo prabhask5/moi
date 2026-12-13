@@ -155,8 +155,8 @@ impl Entry {
     }
 }
 
-/// What the owner's settings of a public name were and are, as one change (ARCHITECTURE.md § How moi
-/// talks: a setting a command saves is a change of its own): `None` when they are the same.
+/// What the owner's settings of a public name were and are, as one change: a setting a command saves
+/// is a change of its own (ARCHITECTURE.md § How moi talks). `None` when they are the same.
 pub fn settings_changed(old: &Entry, new: &Entry, why: &str) -> Option<Change> {
     let paths = |p: &[String]| if p.is_empty() { "none".to_string() } else { p.join(" ") };
     let or_none = |s: &str| if s.is_empty() { "none".to_string() } else { s.to_string() };
