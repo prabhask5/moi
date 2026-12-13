@@ -532,6 +532,12 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
     }
     let log = host.read_to_string(&state.volatile().join("changelog.txt")).unwrap_or_default();
     events.extend(log.lines().filter_map(change));
+    // devbox's updates, from its own record of them
+    for update in crate::devbox::updates(host) {
+        if let Some(at) = host::parse_rfc3339(&update.time) {
+            events.push(Event { at: host::unix_seconds(at), what: crate::devbox::updated(&update) });
+        }
+    }
     events.retain(|e| e.at > now - LATELY && e.at <= now);
     events.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.what.cmp(&b.what)));
     events.truncate(EVENTS);
@@ -832,6 +838,11 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
                         since: None,
                         command: format!("moi devbox ssh unban {}", ban.address),
                     });
+                }
+                // the VM's sleeps write its memory to the disk: past what devbox thinks a day may
+                // write, its warning, with the idle time that makes it sleep less often
+                if let Some((what, command)) = crate::devbox::sleeps_warning(host.as_ref(), config, db) {
+                    all.push(Problem { what: format!("devbox: {what}"), since: None, command });
                 }
             }
             // what devbox's gateway says is wrong: a storage pool that is nearly full, a VM that does not answer

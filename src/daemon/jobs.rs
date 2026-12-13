@@ -317,6 +317,19 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
     let log = Logger::new(Arc::clone(host), "moi").with_masker(core.masker.clone());
+    // devbox updates itself by its own timer and keeps a record of it: after an update, moi's records
+    // follow (its identity among the backup paths), and the snapshot below records the new release
+    let devbox_updates = crate::devbox::updates_since(host.as_ref(), &db);
+    for update in &devbox_updates {
+        log.info(&crate::devbox::updated(update), &[("job", "daily")]);
+    }
+    if !devbox_updates.is_empty() {
+        crate::devbox::records::extend_backup_paths(host.as_ref(), &core.config, &core.paths);
+    }
+    // what the VM's sleeps wrote in the last day, which devbox warns about past what a disk should take
+    if crate::devbox::enabled(host.as_ref(), &core.config) {
+        crate::devbox::look_at_sleeps(host.as_ref(), &db);
+    }
     let done = (|| -> Result<String, Error> {
         let (report, _) = crate::snapshot::capture(host, &core.config, &core.state, &db, &core.masker)?;
         let audit = crate::audit::run(host, &core.config, &core.state, &core.masker)?;
@@ -354,6 +367,9 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
         crate::clean::look(host, &core.config, &core.state, &db);
         let stale: Vec<&str> = report.failed().map(|c| c.name.as_str()).collect();
         let mut message = format!("snapshot OK, {changes} changes today");
+        if let Some(update) = devbox_updates.last() {
+            message.push_str(&format!("; {}", crate::devbox::updated(update)));
+        }
         if !stale.is_empty() {
             message.push_str(&format!(" (stale: {})", stale.join(", ")));
         }

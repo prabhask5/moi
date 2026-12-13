@@ -1410,7 +1410,7 @@ _arguments "${_arguments_options[@]}" : \
 '--image=[Image of a new VM \[default\: images\:ubuntu/26.04/cloud\]]:IMAGE:_default' \
 '--user=[The user in the VM \[default\: the user who ran sudo\]]:USER:_default' \
 '--dotfiles=[Your dotfiles repository, cloned into the VM and applied]:GIT URL:_default' \
-'--idle=[Idle time before the VM sleeps \[default\: 15m\]]:DURATION:_default' \
+'--idle=[Idle time before the VM sleeps \[default\: 5m\]]:DURATION:_default' \
 '*--no-agents=[Agents not to install (claude, codex, opencode)]:AGENTS:_default' \
 '--traefik-network=[The Docker network Traefik is on \[default\: the bridge network found on its container\]]:NAME:_default' \
 '--kuma-updates-url=[An Uptime Kuma push monitor'\''s URL, which every update reports to \[default\: moi'\''s "Devbox Updates" monitor\]]:URL:_default' \

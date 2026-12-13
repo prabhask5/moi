@@ -197,12 +197,85 @@ pub fn status_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<ser
     answer
 }
 
+/// The setting in `moi.db` that holds devbox's line for how the VM is now, and when it was read.
+const NOW_KEPT: &str = "devbox.now";
+
+/// How the VM is now, in devbox's own line (`devbox_core::setup::sleep::why`, the "Now:" of `moi
+/// devbox status --why` and its Awake line): `awake, running: cargo; it sleeps 5 min after that
+/// stops`, `asleep since 22:14 UTC, its memory saved`. The screen's devbox line and `moi status`'s
+/// read it here, at most once a minute (a younger one is read from `moi.db`). It wakes no VM.
+pub fn now_kept(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Option<String> {
+    if !enabled(host.as_ref(), config) {
+        return None;
+    }
+    let now = crate::host::unix_seconds(host.now());
+    if let Some(kept) = db.setting(NOW_KEPT)
+        && let Ok(kept) = serde_json::from_str::<serde_json::Value>(&kept)
+        && let Some(at) = kept["at"].as_i64()
+        && (0..HEALTH_FOR).contains(&(now - at))
+    {
+        return kept["line"].as_str().map(str::to_string);
+    }
+    let system = DevboxHost(host.as_ref());
+    let why = setup::sleep::why(&system, &Paths::from_env(&system));
+    let line = why["now"].as_str().map(|line| render::retyped(line, "moi devbox"));
+    db.set_setting(NOW_KEPT, &serde_json::json!({ "at": now, "line": line }).to_string());
+    line
+}
+
+/// The setting in `moi.db` that holds devbox's warning about what its sleeps wrote in a day.
+const SLEEPS_WARNING: &str = "devbox.sleeps_warning";
+
+/// Look at devbox's Sleeps line (`moi devbox status`): past what devbox thinks a day may write to the
+/// disk (its `SLEEP_WRITES_WARN`), its warning, in its words, is kept for the screen's problems; none
+/// is kept otherwise. The daily job looks.
+pub fn look_at_sleeps(host: &dyn Host, db: &Db) {
+    let mut said = Vec::new();
+    let looked = run(host, |front| commands::status(front, false, &mut said));
+    if looked.is_err() {
+        return;
+    }
+    let said = String::from_utf8_lossy(&said);
+    let warning = said
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("Sleeps")?.split_once("⚠ ").map(|(_, w)| w.trim().to_string()));
+    let day = said.lines().find_map(|line| {
+        let rest = line.trim_start().strip_prefix("Sleeps")?;
+        let (_, today) = rest.split_once("; ")?;
+        Some(today.split(" — ").next()?.trim().to_string())
+    });
+    match warning {
+        Some(warning) => db.set_setting(
+            SLEEPS_WARNING,
+            &format!("the VM's sleeps wrote {}: {warning}", day.unwrap_or_else(|| "much".to_string())),
+        ),
+        None => db.unset_setting(SLEEPS_WARNING),
+    }
+}
+
+/// devbox's warning about its sleeps, as the daily job last found it ([`look_at_sleeps`]), with the
+/// command that makes the VM sleep less often: twice the idle time it has now.
+pub fn sleeps_warning(host: &dyn Host, config: &Config, db: &Db) -> Option<(String, String)> {
+    let warning = db.setting(SLEEPS_WARNING)?;
+    let idle = host_config(host, config)
+        .and_then(|found| found.get("sleep")?.get("idle")?.as_str().map(str::to_string))
+        .unwrap_or_else(|| devbox_core::config::SLEEP_IDLE.to_string());
+    let minutes = match idle.split_at(idle.len().saturating_sub(1)) {
+        (n, "m") => n.parse::<u64>().ok(),
+        (n, "h") => n.parse::<u64>().ok().map(|h| h * 60),
+        _ => None,
+    }
+    .unwrap_or(5);
+    Some((warning, format!("moi devbox up --idle {}m", minutes * 2)))
+}
+
 /// How the devbox stands on the screen, in devbox's words: asleep since when, or awake and why
 /// (what runs, or when it sleeps and what last kept it up); which devices may reach what; and the
 /// addresses the gateway's SSH server has banned.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Seen {
-    /// `asleep since 22:14`, `awake: 13 min until it sleeps (last: …)`, `awake: running cargo`.
+    /// devbox's own line ([`now_kept`]): `asleep since 22:14 UTC, its memory saved`, `awake, running:
+    /// cargo; it sleeps 5 min after that stops`.
     pub how: Option<String>,
     /// Each key that is let in, with where it may go: (`iPhone`, [`devbox`, `server`]).
     pub devices: Vec<(String, Vec<String>)>,
@@ -229,35 +302,8 @@ impl Seen {
 
 /// [`Seen`], from the gateway's status kept a minute ([`status_kept`]) and devbox's lists of keys.
 pub fn seen(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Seen {
-    let mut seen = Seen::default();
-    let zone = crate::daemon::zone::Zone::load(host.as_ref());
+    let mut seen = Seen { how: now_kept(host, config, db), ..Seen::default() };
     if let Some(status) = status_kept(host, config, db) {
-        let clock = |ms: i64| crate::monitors::clock(&zone, ms / 1000);
-        seen.how = match status["state"].as_str() {
-            Some("asleep" | "stopped") => Some(match status["lastStop"]["at"].as_i64() {
-                Some(at) => format!("asleep since {}", clock(at)),
-                None => "asleep".to_string(),
-            }),
-            Some("awake") => {
-                let idle = &status["idle"];
-                let busy: Vec<&str> =
-                    idle["vmBusy"].as_array().into_iter().flatten().filter_map(|b| b.as_str()).collect();
-                let left = idle["limitMs"].as_i64().unwrap_or(0) - idle["idleMs"].as_i64().unwrap_or(0);
-                Some(if !busy.is_empty() {
-                    format!("awake: running {}", busy.join(", "))
-                } else if idle["sleepsAt"].is_i64() {
-                    let mut line = format!("awake: {} min until it sleeps", (left.max(0) + 59_999) / 60_000);
-                    if let Some(detail) = idle["lastActivity"]["detail"].as_str() {
-                        line.push_str(&format!(" (last: {detail})"));
-                    }
-                    line
-                } else {
-                    "awake".to_string()
-                })
-            }
-            Some(other) => Some(other.to_string()),
-            None => None,
-        };
         seen.bans = serde_json::from_value(status["ssh"]["bannedAddresses"].clone()).unwrap_or_default();
     }
     let options = devbox_core::setup::ssh::SshOptions { paths: Paths::from_env(&DevboxHost(host.as_ref())) };
@@ -551,6 +597,59 @@ impl devbox_core::talk::Terminal for Terminal<'_> {
     fn changes(&self) -> &devbox_core::talk::Record {
         &self.record
     }
+}
+
+/// The changes devbox itself made on this server and kept in its own file (`devbox_core::kept`, the
+/// daily update among them; what `moi devbox` changes is moi's run's and kept with moi's): `moi log`
+/// shows them beside moi's own, read from there, never copied into moi's.
+pub fn kept_changes(host: &dyn Host) -> Vec<crate::talk::Kept> {
+    let system = DevboxHost(host);
+    let file = devbox_core::kept::file(&Paths::from_env(&system));
+    devbox_core::kept::read(&system, &file)
+        .into_iter()
+        .map(|kept| {
+            let by = kept.change.by.clone();
+            let mut change = crate::talk::from_devbox(kept.change);
+            change.by = by;
+            crate::talk::Kept { time: kept.time, change }
+        })
+        .collect()
+}
+
+/// The updates of devbox, from its own record of them (`devbox_core::kept::updates`), oldest first.
+pub fn updates(host: &dyn Host) -> Vec<devbox_core::kept::Update> {
+    let system = DevboxHost(host);
+    devbox_core::kept::updates(&devbox_core::kept::read(&system, &devbox_core::kept::file(&Paths::from_env(&system))))
+}
+
+/// The last update of devbox moi's daily job has seen ([`updates_since`]).
+const UPDATE_SEEN: &str = "devbox.update_seen";
+
+/// The updates of devbox since the daily job last looked; the latest is then the one seen. The first
+/// look sees them all as known: it is not an update since.
+pub fn updates_since(host: &dyn Host, db: &Db) -> Vec<devbox_core::kept::Update> {
+    let all = updates(host);
+    let seen = db.setting(UPDATE_SEEN);
+    // none yet is a look too: the first update after it is one since
+    db.set_setting(UPDATE_SEEN, all.last().map_or("", |update| update.time.as_str()));
+    match seen {
+        Some(seen) => all.into_iter().filter(|update| update.time > seen).collect(),
+        None => Vec::new(),
+    }
+}
+
+/// An update of devbox in words: "devbox updated from v2.0.0 to v2.1.0".
+pub fn updated(update: &devbox_core::kept::Update) -> String {
+    if update.from.is_empty() {
+        format!("devbox {} installed", update.to)
+    } else {
+        format!("devbox updated from {} to {}", update.from, update.to)
+    }
+}
+
+/// Where devbox keeps its own changes, for `moi log` to say.
+pub fn kept_file(host: &dyn Host) -> PathBuf {
+    devbox_core::kept::file(&Paths::from_env(&DevboxHost(host)))
 }
 
 /// Runs one of devbox's commands as `moi devbox`, on moi's host.

@@ -675,7 +675,7 @@ complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcomma
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l image -d 'Image of a new VM [default: images:ubuntu/26.04/cloud]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l user -d 'The user in the VM [default: the user who ran sudo]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l dotfiles -d 'Your dotfiles repository, cloned into the VM and applied' -r
-complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l idle -d 'Idle time before the VM sleeps [default: 15m]' -r
+complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l idle -d 'Idle time before the VM sleeps [default: 5m]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l no-agents -d 'Agents not to install (claude, codex, opencode)' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l traefik-network -d 'The Docker network Traefik is on [default: the bridge network found on its container]' -r
 complete -c moi -n "__fish_moi_using_subcommand devbox; and __fish_seen_subcommand_from up" -l kuma-updates-url -d 'An Uptime Kuma push monitor\'s URL, which every update reports to [default: moi\'s "Devbox Updates" monitor]' -r

@@ -914,6 +914,21 @@ fn gateway_answers(s: &Server, vm: &str, problems: &[&str], status: Option<serde
     let health = if problems.is_empty() { "ok" } else { "problem" };
     let body = serde_json::json!({ "v": 1, "status": health, "problems": problems, "vm": vm, "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
     let status = status.map(|status| status.to_string());
+    // devbox asks the same gateway with curl (its "now" line, its status): the same answers
+    let (theirs, health) = (status.clone(), body.clone());
+    s.machine.program("curl", move |command| {
+        let url = command.args.last().map(String::as_str).unwrap_or_default();
+        if url.ends_with("/__devbox/health") {
+            printed(&health)
+        } else if url.contains("/__devbox/status") {
+            match &theirs {
+                Some(status) => printed(status),
+                None => failed(22),
+            }
+        } else {
+            None
+        }
+    });
     s.fixture.set_http_at(
         "172.19.0.1:8080",
         Arc::new(move |_, request| {
@@ -980,21 +995,35 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
                   "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
         "ssh": { "banned": 0, "bannedAddresses": [], "bans": 0, "failures": 0 }
     });
+    // the line is devbox's own, the one `moi devbox status --why` begins with, and `moi status` says it too
+    let now = || -> String {
+        let (code, why) = s.moi(&["devbox", "status", "--why", "--json"]);
+        assert_eq!(code, 0, "{why}");
+        serde_json::from_str::<serde_json::Value>(&why).unwrap()["now"].as_str().unwrap().to_string()
+    };
     gateway_answers(&s, "running", &[], Some(awake.clone()));
     let facts = look();
-    assert_eq!(
-        line(&facts),
-        (
-            State::Good,
-            format!("awake: 13 min until it sleeps (last: typing in a terminal of the VM (laptop)) · {devices}")
-        )
+    let said = now();
+    assert_eq!(line(&facts), (State::Good, format!("{said} · {devices}")));
+    assert!(
+        said.starts_with("awake, ")
+            && said.contains("in 13 min")
+            && said.contains("typing in a terminal of the VM (laptop)"),
+        "{said}"
     );
+    let (_, status) = s.moi(&["status"]);
+    assert!(status.contains(&format!("\ndevbox: {said}\n")), "{status}");
+    let (_, json) = s.moi(&["status", "--json"]);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&json).unwrap()["devbox_now"], said.as_str());
 
     // something runs in the VM: that is why
     let mut busy = awake.clone();
     busy["idle"]["vmBusy"] = serde_json::json!(["cargo build"]);
     gateway_answers(&s, "running", &[], Some(busy));
-    assert_eq!(line(&look()).1, format!("awake: running cargo build · {devices}"));
+    let facts = look();
+    let said = now();
+    assert_eq!(line(&facts).1, format!("{said} · {devices}"));
+    assert!(said.contains("cargo build"), "{said}");
 
     // a banned address is a problem, with the command that lifts the ban
     let mut banned = awake.clone();
@@ -1010,7 +1039,6 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
 
     // asleep: since when, as the gateway put it to sleep
     s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
-    let zone = cestmoi::daemon::zone::Zone::load(s.host.as_ref());
     let stopped = now_ms - 3_600_000;
     gateway_answers(
         &s,
@@ -1018,12 +1046,77 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
         &[],
         Some(serde_json::json!({ "v": 1, "state": "asleep", "lastStop": { "at": stopped, "by": "idle" } })),
     );
-    let since = cestmoi::monitors::clock(&zone, stopped / 1000);
-    assert_eq!(line(&look()), (State::Resting, format!("asleep since {since} · {devices}")));
+    let since = cestmoi::monitors::clock(&cestmoi::daemon::zone::Zone::utc(), stopped / 1000);
+    let facts = look();
+    assert_eq!(line(&facts), (State::Resting, format!("{} · {devices}", now())));
+    assert!(line(&facts).1.starts_with(&format!("asleep since {since}")), "{:?}", line(&facts));
 
     // an older gateway without a status: Incus's word alone
     gateway_answers(&s, "stopped", &[], None);
     assert_eq!(line(&look()), (State::Resting, format!("asleep · {devices}")));
+}
+
+#[test]
+fn devboxs_own_update_is_recorded_by_the_daily_job_and_its_sleeps_warning_is_a_problem_on_the_screen() {
+    use cestmoi::screen;
+    let s = server("devbox-daily");
+    assert_eq!(s.up().0, 0);
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), loaded.clone()).unwrap();
+    let daily = |daemon: &mut cestmoi::daemon::Daemon| -> String {
+        let next = daemon.jobs().iter().find(|j| j.name == "daily").unwrap().next;
+        s.fixture.set_now(UNIX_EPOCH + Duration::from_secs(u64::try_from(next).unwrap()));
+        let ran = daemon.tick().unwrap();
+        ran.into_iter().find(|(name, _)| name == "daily").expect("the daily job ran").1.message
+    };
+    // the first look: no update of devbox's yet, and a day without many sleeps
+    let first = daily(&mut daemon);
+    assert!(!first.contains("devbox"), "{first}");
+    let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    assert!(!facts.problems.iter().any(|p| p.what.contains("sleeps")), "{:?}", facts.problems);
+
+    // devbox's daily update, by its own timer: devbox keeps it in its own file
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    let at = cestmoi::host::format_rfc3339(UNIX_EPOCH + Duration::from_secs(u64::try_from(now + 3_600).unwrap()));
+    let change =
+        devbox_core::kept::update(Some("v2.0.0"), "v2.1.0", "devbox's daily update found a newer release", "devbox");
+    let line = serde_json::to_string(&devbox_core::talk::Kept {
+        time: at,
+        change: devbox_core::talk::Change { by: "devbox update".into(), ..change },
+    })
+    .unwrap();
+    s.write("/var/lib/devbox/changes.jsonl", &format!("{line}\n"), 0o600);
+    // and a day of sleeps, each writing the VM's 5 GiB of memory: past what devbox thinks a disk should take
+    // within the day before the next daily look
+    let next = daemon.jobs().iter().find(|j| j.name == "daily").unwrap().next;
+    let ms = (next - 60) * 1000;
+    let slept: Vec<serde_json::Value> = (0..24)
+        .map(|n| serde_json::json!({ "at": ms - n * 3_000_000, "kind": "slept", "text": "idle for 5 min" }))
+        .collect();
+    s.write("/var/lib/devbox/gateway/decisions.json", &serde_json::to_string(&slept).unwrap(), 0o644);
+
+    let second = daily(&mut daemon);
+    assert!(second.contains("; devbox updated from v2.0.0 to v2.1.0"), "{second}");
+    // one log, read from both files: devbox's change is shown as devbox's, and not copied into moi's
+    let (code, log) = s.moi(&["log", "release"]);
+    assert_eq!(code, 0, "{log}");
+    assert!(log.contains("devbox update changed devbox's release (This server)"), "{log}");
+    assert!(log.contains("v2.0.0 → v2.1.0"), "{log}");
+    assert!(log.contains("kept by devbox, in /var/lib/devbox/changes.jsonl"), "{log}");
+    assert!(cestmoi::talk::stored_matching(&db, Some("v2.1.0"), 10).unwrap().is_empty(), "never copied into moi's");
+    let (_, json) = s.moi(&["log", "release", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["devbox_changes"][0]["after"], "v2.1.0", "{json}");
+    // the screen: what happened lately, and the sleeps' warning in devbox's words, with what to do
+    let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    assert!(facts.lately.iter().any(|e| e.what == "devbox updated from v2.0.0 to v2.1.0"), "{:?}", facts.lately);
+    let sleeps = facts.problems.iter().find(|p| p.what.contains("sleeps")).expect("the sleeps' warning");
+    assert!(sleeps.what.starts_with("devbox: the VM's sleeps wrote 24 in the last day, about "), "{}", sleeps.what);
+    assert!(sleeps.what.contains("a longer `--idle` writes less"), "{}", sleeps.what);
+    assert_eq!(sleeps.command, "moi devbox up --idle 10m");
 }
 
 #[test]
@@ -1436,6 +1529,31 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
     );
     assert_eq!(s.read(KEYS), before);
     assert!(!s.host.exists(Path::new("/etc/devbox/pair.json")));
+}
+
+#[test]
+fn on_a_phone_devboxs_questions_under_moi_devbox_fit_its_width() {
+    // a phone held upright: 40 columns, as moi's entry measures them for moi's questions and devbox's
+    let s = server("devbox-phone");
+    let look = |width| devbox_core::talk::Look { width, color: false };
+    let _theirs = devbox_core::talk::look_as(look(40));
+    let _ours = cestmoi::talk::look_as(cestmoi::talk::Look { width: 40, color: false });
+    s.fixture.answer("");
+    let (code, out) = s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    assert!(asked.iter().any(|q| q.contains("A GitHub token for the VM")), "{asked:?}");
+    for question in &asked {
+        // the prompt's own line may run on: what is typed follows it
+        let body = question.rsplit_once('\n').map_or("", |(body, _)| body);
+        for line in body.lines() {
+            // a link, or a word longer than the room, is not broken, so that it can be opened or copied
+            if line.contains("https://") || !line.trim().contains(' ') {
+                continue;
+            }
+            assert!(devbox_core::ui::columns(line) <= 40, "wider than a phone: {line:?} in {question}");
+        }
+    }
 }
 
 #[test]

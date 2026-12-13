@@ -372,8 +372,8 @@ pub struct DevboxUpArgs {
     /// Your dotfiles repository, cloned into the VM and applied
     #[arg(long, value_name = "GIT URL")]
     pub dotfiles: Option<String>,
-    /// Idle time before the VM sleeps [default: 15m]
-    #[arg(long, value_name = "DURATION")]
+    /// Idle time before the VM sleeps (the default is devbox's own, `devbox_core::config::SLEEP_IDLE`)
+    #[arg(long, value_name = "DURATION", help = format!("Idle time before the VM sleeps [default: {}]", devbox_core::config::SLEEP_IDLE))]
     pub idle: Option<String>,
     /// Agents not to install (claude, codex, opencode)
     #[arg(long, value_name = "AGENTS", value_delimiter = ',')]
@@ -1593,11 +1593,32 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
     } else {
         Vec::new()
     };
+    // what devbox changed by itself (its daily update), from its own file: one log, two files
+    let mut devbox_changes: Vec<_> = crate::devbox::kept_changes(host.as_ref())
+        .into_iter()
+        .filter(|kept| {
+            let c = &kept.change;
+            mentions(&format!(
+                "{} {} {} {} {} {}",
+                c.what,
+                c.before.as_deref().unwrap_or_default(),
+                c.after.as_deref().unwrap_or_default(),
+                c.why,
+                c.by,
+                c.undo.as_deref().unwrap_or_default()
+            ))
+        })
+        .collect();
+    devbox_changes.sort_by(|a, b| b.time.cmp(&a.time));
+    devbox_changes.truncate(count);
     if cli.json {
-        print_json(out, &json!({ "ok": true, "commits": commits, "changes": changes }));
+        print_json(
+            out,
+            &json!({ "ok": true, "commits": commits, "changes": changes, "devbox_changes": devbox_changes }),
+        );
         return Ok(());
     }
-    if commits.is_empty() && changes.is_empty() {
+    if commits.is_empty() && changes.is_empty() && devbox_changes.is_empty() {
         let _ = match what {
             Some(what) => writeln!(out, "nothing kept mentions {what}: `moi log` shows everything"),
             None => writeln!(
@@ -1612,7 +1633,9 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         .iter()
         .map(|c| (c.time.clone(), format!("{}  snapshot: {}\n", history::display_time(&c.time), c.subject)))
         .collect();
-    for kept in &changes {
+    let devbox_file = crate::devbox::kept_file(host.as_ref());
+    let theirs = devbox_changes.iter().map(|kept| (kept, true));
+    for (kept, devbox_s) in changes.iter().map(|kept| (kept, false)).chain(theirs) {
         let c = &kept.change;
         let pad = " ".repeat(18);
         let mut text = format!(
@@ -1629,6 +1652,9 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         }
         if let Some(undo) = &c.undo {
             text.push_str(&format!("{pad}undo: {undo}\n"));
+        }
+        if devbox_s {
+            text.push_str(&format!("{pad}kept by devbox, in {}\n", devbox_file.display()));
         }
         lines.push((kept.time.clone(), text));
     }
@@ -2595,6 +2621,16 @@ fn reminders(host: &dyn Host, cli: &Cli, config: Option<&crate::config::Config>)
     crate::bundle::reminder(host, config, &cli.paths().config, &db).into_iter().collect()
 }
 
+/// How devbox's VM is now, in devbox's line, as the screen shows it ([`crate::devbox::now_kept`]).
+fn devbox_now(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Option<String> {
+    let config = config?;
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    if !host.exists(&state.db()) {
+        return None;
+    }
+    crate::devbox::now_kept(host, config, &state.open_db(host.as_ref()).ok()?)
+}
+
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let asked = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }));
     let Some(status) = asked else {
@@ -2619,6 +2655,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
         }
         let devbox = crate::devbox::problems(&host, &loaded.config);
+        let devbox_now = devbox_now(&host, Some(&loaded.config));
         let told = told(&host, Some(&loaded.config));
         if cli.json {
             let not_working = not_working(host.as_ref(), Some(&loaded.config));
@@ -2630,6 +2667,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             });
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
+            }
+            if let Some(now) = &devbox_now {
+                status["devbox_now"] = json!(now);
             }
             if let Some(shell) = crate::devbox::host_shell(host.as_ref(), &loaded.config) {
                 status["devbox_host_shell"] = json!(shell);
@@ -2646,6 +2686,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
             for line in not_working(host.as_ref(), Some(&loaded.config)) {
                 let _ = writeln!(out, "{line}");
+            }
+            if let Some(now) = &devbox_now {
+                let _ = writeln!(out, "devbox: {now}");
             }
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
@@ -2676,9 +2719,13 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     let not_working = not_working(host.as_ref(), config.as_ref());
     // what devbox's gateway says is wrong (§ devbox, Health): only where devbox is and the gateway answers
     let devbox = config.as_ref().and_then(|config| crate::devbox::problems(&host, config));
+    let devbox_now = devbox_now(&host, config.as_ref());
     let told = told(&host, config.as_ref());
     if cli.json {
         let mut status = status;
+        if let Some(now) = &devbox_now {
+            status["devbox_now"] = json!(now);
+        }
         status["ok"] = json!(true);
         status["not_working"] = json!(not_working);
         status["alerts"] = json!(told);
@@ -2723,6 +2770,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     }
     for line in &not_working {
         let _ = writeln!(out, "{line}");
+    }
+    if let Some(now) = &devbox_now {
+        let _ = writeln!(out, "devbox: {now}");
     }
     for problem in devbox.iter().flatten() {
         let _ = writeln!(out, "devbox: {problem}");

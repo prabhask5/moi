@@ -49,8 +49,10 @@ pub fn look() -> Look {
     if !style.live {
         return Look { width: PLAIN_WIDTH, color: style.color };
     }
-    let measured = rustix::termios::tcgetwinsize(std::io::stderr()).ok().map(|size| usize::from(size.ws_col));
-    Look { width: measured.filter(|w| *w > 0).unwrap_or(style.width).max(20), color: style.color }
+    // the width the terminal has now, as moi's entry measures it (`ui.measure`, `tcgetwinsize`): the
+    // same that devbox's questions under `moi devbox` wrap to
+    let measured = crate::ui::current().measured();
+    Look { width: measured.width.max(20), color: style.color }
 }
 
 /// While the guard lives, this thread draws with `look`: for goldens at 40 and 100 columns, with and
