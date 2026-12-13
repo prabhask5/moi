@@ -32,6 +32,7 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 - [From QA pass 2 (0.9.11)](#from-qa-pass-2-0911)
 - [From devbox-core 0.9.12](#from-devbox-core-0912)
 - [From devbox-core 0.9.13](#from-devbox-core-0913)
+- [A repair moi makes by itself (QA pass 2, section B)](#a-repair-moi-makes-by-itself-qa-pass-2-section-b)
 
 ## moi init: the start, the overview and the steps
 
@@ -1248,3 +1249,18 @@ Strings that are new or changed by taking up devbox's crates at 0.9.13. moi's `t
 | devbox's `status` SSH line (`moi devbox status`) | `({failures} failed logins, {bans} addresses banned in 24 h; {now} banned now)` | 1 | `…banned in 24 h, none of them ever yours; …` or `…, {n} of them maybe yours; …`, and only a ban that could be the owner's is listed, with `moi devbox ssh unban {address}` |
 | devbox's `doctor` ban check | a warning for every ban | 1 | a stranger's ban is fine: `1 address, never yours: a scanner on the internet`; a warning only for a ban that could be the owner's |
 | devbox's gateway push of a ban | `SSH: banned {address}`, `… If it is yours, on the server: devbox ssh unban {address}` | 1 | only for an address that could be the owner's: `… A key that is let in came from it before. If it is yours, on the server: moi devbox ssh unban {address}` |
+
+## A repair moi makes by itself (QA pass 2, section B)
+
+A heal rule repairs first, checks again, and tells the owner as they chose (ARCHITECTURE.md § Daemon (Heal rules)). All new unless **Before** says.
+
+| Where | Before | Fails | Now |
+|---|---|---|---|
+| src/checks/services.rs `run` (the services message, a contract) | the rule's `report` after every repair | 1 | with the default (`tell` unset or `"unfixed"`): nothing for a repair that fixed it; `[{rule}: {did}; {what} still fails, needs a look]` for one that did not; `[{rule}: {did}; {container} is still not on {network}, needs a look]` for a network repair that did not hold. With `tell = "always"` the `report` as before, and the first `up` after it ends in `; {what} healthy again, {n} min after moi {did} at {time}` or `; {what} healthy again; moi {did} at {time} and that did not fix it` |
+| src/heal.rs `fire_and_queue` (a report waiting for the services message) | the rule's `report` | 1 | with the default, nothing when it held; `[{rule}: {did}; it did not hold, needs a look]` when it did not |
+| src/heal.rs `did` | — | — | `restarted {a} with {b and c}`, `restarted {a}`, `connected {container} to the network {network}`, ``ran `{command}` ``, `brought up the Compose project in {dir}`, `reset the network card {interface}` |
+| src/heal.rs `record` (Change, Server) | `the containers {a, b, c}`, before `running, with the fault`, after `restarted` | 1 | one change for each container: `the container {name}`, before how it was (`running, unhealthy`, `exited`), after `restarted, {how it is}`, undo `none needed: a restart keeps its data and settings`; why `{found}; the heal rule {rule} restarts {a}, then {b and c}` |
+| src/checks/services.rs `found` (why, in `moi log` and the journal) | `{name} is failing` | 1 | `the services check found {what failed, with its message}`, then `; at {time} it found it well` or `; it has found something failing since {time}` |
+| src/cli.rs `status` | — | — | ``repaired by itself: {what} at {time}: moi {did}. `moi log {what}` says why`` until `moi log` has shown it; `--json`: `repaired` |
+| src/screen.rs `lately` | `healed: {rule}` | — | `{what} repaired by itself: moi {did}`; `{what}: moi {did}, and it did not fix it`; `healed: {rule}` for a repair the owner was told of |
+| src/init/groups.rs `tell_question` (`moi init` server, `moi doctor`) | — | — | Question "The repairs of the rule {rule}" / `Tell you of every one?` (default no): Now `{when}, moi {did} by itself; nothing is chosen yet, so you hear only of a repair that does not fix it`; If yes `your phone hears of every repair: a "down" when it fails, with what moi did, and an "up" once it is well that says what fixed it.`; If no `moi repairs first and checks again, and your phone hears only when that did not fix it, with what moi tried. A repair that worked is in `moi log` with why, and `moi status` says so until you have looked there.`; Undo ``moi init server` asks again.``; to do `how you hear of the repairs of the rule {rule}` (only at a terminal); left open ``how you hear of the repairs of the rule {rule}: `moi init server` at a terminal asks``; Change (Server) `how you hear of the repairs of the rule {rule}`, before `not chosen: only of a repair that does not fix it`, after `of every repair, with an "up" that says what fixed it` or `only of a repair that does not fix it`, why ``you said so in `moi init` `` / `` `moi doctor` `` |

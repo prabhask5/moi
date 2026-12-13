@@ -19,6 +19,14 @@ moi's monitors.
   found it) and a line that says when that look was.
 - **Every clock time says UTC**: `08:31 UTC`, or `09:31 (08:31 UTC)` where the server keeps another
   zone, as devbox says its times.
+- **A heal rule repairs first, then tells** (unless the owner chose otherwise). With a rule's default,
+  a repair that fixes it sends nothing to Uptime Kuma: the services message is the one of the check
+  after the repair, `All … checks OK`. A repair that does not fix it ends the message with
+  `[{rule}: {what moi did}; {what} still fails, needs a look]` instead of the rule's `report`, and a
+  network repair that does not hold with `…; {container} is still not on {network}, needs a look]`.
+  A rule the owner hears of every time (`tell = "always"`) keeps its report, and the first `up` after
+  it ends in `; {what} healthy again, {n} min after moi {did} at {time}`. Monitors and scripts that read
+  the services message see these.
 - **What `moi init` leaves missing** reads `still missing: Backups (moi init r2): …`, one group to a
   line when there are several. `--json` keeps `still_missing` as it was.
 
@@ -30,6 +38,12 @@ moi's monitors.
   name back. A name changed in Uptime Kuma is asked about at a terminal, kept, and never put back by
   the daemon. `moi monitors list` shows both names (`--json`: `default_name`).
 - **`moi log [WHAT]`** shows only the entries that mention a name, a container or a monitor.
+- **How the owner hears of a heal rule's repairs** is asked by `moi init` (server) and `moi doctor` at
+  a terminal, for each rule: every time (a down with what moi did, then an up that says what fixed
+  it), or only when it does not fix itself, the default. A repair that worked is in `moi log` (each
+  container before and after, what the check found and for how long, and the rule), the screen's
+  lately list and `moi status` (`repaired by itself: …`, `--json`: `repaired`) until `moi log` showed
+  it.
 - **`moi route add|edit --health-key publishable|none`**: the monitor of an app that publishes a key to
   every browser (Supabase's anon key) can send it, read from the app each time and never kept.
 - **`moi monitors list`** says whose a tagged monitor of another's is, and which containers get no
