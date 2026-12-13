@@ -656,8 +656,13 @@ pub struct Change {
     pub copy: Option<String>,
     /// The command (or the steps) that undoes it.
     pub undo: Option<String>,
-    /// The command or the daemon's job that made it; filled in by the [`Record`].
+    /// The command or the daemon's job that made it, as `moi log` names it: the innermost of what
+    /// runs on the thread (the monitors a snapshot job syncs are the monitors job's); filled in by the
+    /// [`Record`].
     pub by: String,
+    /// The run it belongs to, which stores it: the outermost command or job on the thread.
+    #[serde(skip)]
+    pub run: String,
 }
 
 impl Change {
@@ -672,6 +677,7 @@ impl Change {
             copy: None,
             undo: None,
             by: String::new(),
+            run: String::new(),
         }
     }
 
@@ -776,8 +782,14 @@ impl Drop for ByGuard {
 /// Who made a change on a thread that runs no command or job of its own.
 const UNNAMED: &str = "moi";
 
-fn current_by() -> String {
-    BY.with(|b| b.borrow().first().cloned()).unwrap_or_else(|| UNNAMED.to_string())
+/// The run a change belongs to (the outermost label on the thread) and who made it (the innermost).
+fn current_by() -> (String, String) {
+    BY.with(|b| {
+        let b = b.borrow();
+        let run = b.first().cloned().unwrap_or_else(|| UNNAMED.to_string());
+        let by = b.last().cloned().unwrap_or_else(|| UNNAMED.to_string());
+        (run, by)
+    })
 }
 
 /// The changes of the running command or job, kept by its `Host` until they are shown and stored.
@@ -792,8 +804,12 @@ pub static NOWHERE: LazyLock<Record> = LazyLock::new(Record::default);
 impl Record {
     /// Keep `change`, and show it on the terminal as it happens.
     pub fn add(&self, mut change: Change) {
+        let (run, by) = current_by();
+        if change.run.is_empty() {
+            change.run = run;
+        }
         if change.by.is_empty() {
-            change.by = current_by();
+            change.by = by;
         }
         crate::ui::current().note(crate::ui::Tone::Info, &change.line());
         self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(change);
@@ -825,9 +841,9 @@ impl Record {
         let mut all = self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // what a thread without a command or job of its own changed is the running one's
         let (mut mine, rest): (Vec<Change>, Vec<Change>) =
-            std::mem::take(&mut *all).into_iter().partition(|c| c.by == by || c.by == UNNAMED);
+            std::mem::take(&mut *all).into_iter().partition(|c| c.run == by || c.run == UNNAMED);
         *all = rest;
-        for change in &mut mine {
+        for change in mine.iter_mut().filter(|c| c.by == UNNAMED) {
             by.clone_into(&mut change.by);
         }
         mine
@@ -892,6 +908,7 @@ pub fn stored(db: &crate::state::db::Db, count: usize) -> Result<Vec<Kept>, crat
                     std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).unwrap_or(0)),
                 ),
                 change: Change {
+                    run: String::new(),
                     by: r.get(1)?,
                     place: Place::from_key(&place),
                     what: r.get(3)?,

@@ -18,19 +18,24 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
         let _by = crate::talk::by(by.clone());
         run_job(core, work)
     };
-    let changes = core.host.changes().take_by(&by);
-    if !changes.is_empty() {
-        let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
-        for change in &changes {
-            log.info(&change.line(), &[("job", &change.by), ("place", change.place.key())]);
-        }
-        let kept =
-            core.state.open_db(core.host.as_ref()).and_then(|db| crate::talk::store(&db, core.host.now(), &changes));
-        if let Err(e) = kept {
-            log.warn(&format!("the changes above could not be kept for `moi log`: {e}"), &[]);
-        }
-    }
+    keep_changes(core, &by);
     outcome
+}
+
+/// Write what the run `by` changed to the journal, and keep it for `moi log`.
+pub(crate) fn keep_changes(core: &Core, by: &str) {
+    let changes = core.host.changes().take_by(by);
+    if changes.is_empty() {
+        return;
+    }
+    let log = Logger::new(Arc::clone(&core.host), "moi").with_masker(core.masker.clone());
+    for change in &changes {
+        log.info(&change.line(), &[("job", &change.by), ("place", change.place.key())]);
+    }
+    let kept = core.state.open_db(core.host.as_ref()).and_then(|db| crate::talk::store(&db, core.host.now(), &changes));
+    if let Err(e) = kept {
+        log.warn(&format!("the changes above could not be kept for `moi log`: {e}"), &[]);
+    }
 }
 
 fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
@@ -394,6 +399,9 @@ fn keep_monitors(core: &Arc<Core>, db: &crate::state::db::Db, changed: bool) -> 
     }
 }
 
+/// Who changed what the snapshot job's monitor sync changed, as `moi log` says it.
+pub(crate) const MONITORS_AFTER_SNAPSHOT: &str = "the daemon's job monitors (after a snapshot)";
+
 /// The snapshot after a change, and the monitors that follow from it.
 fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
     let host = &core.host;
@@ -404,7 +412,9 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
         None => "nothing changed".to_string(),
     };
     if core.config.monitors.kuma.enabled {
-        // said here only when something happened: the `monitors` job says the rest
+        // said here only when something happened: the `monitors` job says the rest. What it changes
+        // is the monitors job's in `moi log`, though this run keeps it
+        let _by = crate::talk::by(MONITORS_AFTER_SNAPSHOT);
         let (said, acted) = keep_monitors(core, &db, true);
         if acted {
             message.push_str(&format!("; monitors: {said}"));

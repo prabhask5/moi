@@ -2326,3 +2326,24 @@ fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_que
     assert_eq!(book.entry(NAME).unwrap().health, "/api/v1/status", "{fixed}");
     assert_eq!(routes::recheck::kept(&s.db()).len(), 1, "{fixed}");
 }
+
+#[test]
+fn a_name_the_daemons_look_takes_away_is_in_moi_log_under_its_job() {
+    let s = Server::open("routes-daemon-log");
+    s.keep();
+    let db = s.db();
+    let mut book = Book::load(&db);
+    book.off.push("outline".to_string());
+    book.save(&db);
+    s.host.changes().take();
+    // the daemon's own job, as it runs on the server, where Docker's socket is
+    s.write(cestmoi::docker::DEFAULT_SOCKET, "", 0o660);
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), s.loaded()).unwrap();
+    assert!(daemon.trigger("routes"), "{:?}", daemon.jobs().iter().map(|j| &j.name).collect::<Vec<_>>());
+    let ran = daemon.tick().unwrap();
+    assert!(ran.iter().any(|(name, _)| name == "routes"), "{ran:?}");
+    let (code, log) = s.moi(&["log"]);
+    assert_eq!(code, 0, "{log}");
+    assert!(log.contains("the daemon's job routes changed route outline.home"), "{log}");
+    assert!(log.contains("outline is to have no name at home"), "{log}");
+}

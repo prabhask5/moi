@@ -164,14 +164,23 @@ pub struct Core {
     pub zone: Zone,
 }
 
+/// Who changed what writing the screen's facts changed.
+const SCREEN: &str = "the daemon's screen";
+
 impl Core {
     /// What `moi` shows is as fresh as the last job.
     fn screen(&self) {
-        if let Err(e) = crate::screen::write(&self.host, &self.config, &self.state, &self.masker, true) {
-            Logger::new(Arc::clone(&self.host), "moi")
-                .with_masker(self.masker.clone())
-                .warn(&format!("screen: {e}"), &[]);
+        // what gathering the screen changes (the proof that the router's port is reached) is its own
+        // run in `moi log`, never the next job's
+        {
+            let _by = crate::talk::by(SCREEN);
+            if let Err(e) = crate::screen::write(&self.host, &self.config, &self.state, &self.masker, true) {
+                Logger::new(Arc::clone(&self.host), "moi")
+                    .with_masker(self.masker.clone())
+                    .warn(&format!("screen: {e}"), &[]);
+            }
         }
+        jobs::keep_changes(self, SCREEN);
     }
 }
 
