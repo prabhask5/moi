@@ -548,11 +548,12 @@ fn the_login_is_changed_only_after_a_yes() {
         assert!(!login::installed(s.host.as_ref()) && s.mode(HEADER) == 0o755, "{args:?}: nobody answered");
     }
     // Enter for the questions before it (no group to change; no Cloudflare token in the passwords and
-    // keys step; no public domain, which nobody answered yet; `--yes` took the shared network and said
-    // no to Beszel, which is not asked again), no to Homepage, which `--yes` left open, then no
-    s.fixture.answer("");
-    s.fixture.answer("");
-    s.fixture.answer("");
+    // keys step; how the owner hears of each of the three heal rules' repairs; no public domain, which
+    // nobody answered yet; `--yes` took the shared network and said no to Beszel, which is not asked
+    // again), no to Homepage, which `--yes` left open, then no
+    for _ in 0..6 {
+        s.fixture.answer("");
+    }
     s.fixture.answer("n");
     s.fixture.answer("n");
     assert_eq!(s.moi(&["init"]).0, 0);
@@ -571,10 +572,10 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let s = ubuntu("screen-login-yes");
     let zprofile = s.host.read_to_string(Path::new(ZPROFILE)).unwrap();
     s.put(login::MESSAGE, "moi: verify FAILED: 1 of 25 checks\n", 0o644);
-    // Enter: no group to change, no Cloudflare token (the credentials step), the shared network as
-    // proposed, no public domain; no to AdGuard Home's names; no to Homepage; Enter to no Beszel and
-    // to the screen at login
-    for answer in ["", "", "", "", "n", "n", "", ""] {
+    // Enter: no group to change, no Cloudflare token (the credentials step), how the owner hears of
+    // each of the three heal rules' repairs, the shared network as proposed, no public domain; no to
+    // AdGuard Home's names; no to Homepage; Enter to no Beszel and to the screen at login
+    for answer in ["", "", "", "", "", "", "", "n", "n", "", ""] {
         s.fixture.answer(answer);
     }
     let (code, out) = s.moi(&["init"]);
