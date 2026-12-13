@@ -27,8 +27,9 @@
   services
   ? containers  42 running             ? sites       not checked yet
   ? backup      none yet               ? drill       none yet
-  ✗ devbox      awake: 13 min until it sleeps (last: typing in a terminal of
-                the VM (laptop)) · 1 device: devbox up (devbox), 1 problem
+  ✗ devbox      awake, nothing: it sleeps at 14:26 UTC, in 13 min; last
+                activity 14:11 UTC, typing in a terminal of the VM (laptop)
+                · 1 device: devbox up (devbox), 1 problem
   ● 2 more are fine
 
   lately
