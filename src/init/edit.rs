@@ -118,6 +118,35 @@ pub fn set(text: &str, section: &str, key: &str, value: &str) -> String {
     joined(&out)
 }
 
+/// `text` with `key = value` in the entry of an array of tables (`[[heal]]`) whose `name` is `name`:
+/// replaced where it is written, else the line goes under the entry's `name`. `None` when there is
+/// no such entry.
+pub fn set_in_entry(text: &str, array: &str, name: &str, key: &str, value: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let header = format!("[[{array}]]");
+    let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].trim_start().starts_with(&header)).collect();
+    let named = |i: usize| {
+        let rest = lines[i].trim_start();
+        rest.strip_prefix("name")
+            .and_then(|r| r.trim_start().strip_prefix('='))
+            .is_some_and(|v| v.split('#').next().unwrap_or_default().trim().trim_matches(['"', '\'']) == name)
+    };
+    let is_key = |i: usize| lines[i].trim_start().strip_prefix(key).is_some_and(|r| r.trim_start().starts_with('='));
+    for &start in &starts {
+        // the entry ends at the next table header
+        let end = (start + 1..lines.len()).find(|&i| lines[i].trim_start().starts_with('[')).unwrap_or(lines.len());
+        let Some(name_line) = (start + 1..end).find(|&i| named(i)) else { continue };
+        let mut out: Vec<String> = lines.iter().map(ToString::to_string).collect();
+        let line = format!("{key} = {value}");
+        match (start + 1..end).find(|&i| is_key(i)) {
+            Some(i) => out[i] = line,
+            None => out.insert(name_line + 1, line),
+        }
+        return Some(joined(&out));
+    }
+    None
+}
+
 /// `text` without the line of `section.key`, where it is written on one line.
 pub fn unset(text: &str, section: &str, key: &str) -> String {
     let Some(span) = value_span(text, section, key) else { return text.to_string() };

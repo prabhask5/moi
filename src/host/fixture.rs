@@ -515,6 +515,13 @@ impl FixtureHost {
         self.docker.lock().unwrap_or_else(PoisonError::into_inner).overrides.insert(path.to_string(), json.to_string());
     }
 
+    /// Once the fake engine receives `request` (`POST /containers/gluetun/restart`, no query), answer
+    /// `GET <path>` with this JSON: how a test has a restart fix what it restarted.
+    pub fn set_docker_after(&self, request: &str, path: &str, json: &str) {
+        let mut docker = self.docker.lock().unwrap_or_else(PoisonError::into_inner);
+        docker.after.entry(request.to_string()).or_default().push((path.to_string(), json.to_string()));
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

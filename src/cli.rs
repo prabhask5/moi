@@ -1589,7 +1589,10 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         Vec::new()
     };
     let changes = if host.exists(&state.db()) {
-        crate::talk::stored(&state.open_db(host.as_ref())?, what, count)?
+        let db = state.open_db(host.as_ref())?;
+        // the repairs that fixed it by themselves are shown here with why: `moi status` has said enough
+        crate::heal::seen(&db);
+        crate::talk::stored(&db, what, count)?
     } else {
         Vec::new()
     };
@@ -2662,6 +2665,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             let mut status = json!({
                 "ok": true, "running": false, "jobs": last, "not_working": not_working, "alerts": told,
                 "paused_monitors": paused_monitors(&host, Some(&loaded.config)),
+                "repaired": repaired(&host, Some(&loaded.config)),
                 "fights": fought(&host, Some(&loaded.config)),
                 "reminders": reminders(host.as_ref(), cli, Some(&loaded.config)),
             });
@@ -2693,8 +2697,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
             }
-            for line in paused_monitors(&host, Some(&loaded.config))
+            for line in repaired(&host, Some(&loaded.config))
                 .into_iter()
+                .chain(paused_monitors(&host, Some(&loaded.config)))
                 .chain(fought(&host, Some(&loaded.config)))
                 .chain(reminders(host.as_ref(), cli, Some(&loaded.config)))
             {
@@ -2730,6 +2735,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         status["not_working"] = json!(not_working);
         status["alerts"] = json!(told);
         status["paused_monitors"] = json!(paused_monitors(&host, config.as_ref()));
+        status["repaired"] = json!(repaired(&host, config.as_ref()));
         status["fights"] = json!(fought(&host, config.as_ref()));
         status["reminders"] = json!(reminders(host.as_ref(), cli, config.as_ref()));
         if let Some(problems) = &devbox {
@@ -2778,17 +2784,30 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         let _ = writeln!(out, "devbox: {problem}");
     }
     let fights = fought(&host, config.as_ref());
-    for line in paused_monitors(&host, config.as_ref()).into_iter().chain(fights.iter().cloned()).chain(reminders(
-        host.as_ref(),
-        cli,
-        config.as_ref(),
-    )) {
+    for line in repaired(&host, config.as_ref())
+        .into_iter()
+        .chain(paused_monitors(&host, config.as_ref()))
+        .chain(fights.iter().cloned())
+        .chain(reminders(host.as_ref(), cli, config.as_ref()))
+    {
         let _ = writeln!(out, "{line}");
     }
     if let Some(line) = host_shell_line(host.as_ref(), config.as_ref()) {
         let _ = writeln!(out, "{line}");
     }
     if down > 0 || !fights.is_empty() { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi status`'s lines for the repairs a heal rule made by itself that fixed it, until `moi log`
+/// showed them (ARCHITECTURE.md § Daemon (Heal rules)).
+fn repaired(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Vec<String> {
+    with_db(host, config, |db| {
+        let zone = crate::daemon::zone::Zone::load(host.as_ref());
+        crate::heal::unseen(db)
+            .iter()
+            .map(|r| format!("repaired by itself: {}. `moi log {}` says why", r.repaired(&zone), r.failed))
+            .collect()
+    })
 }
 
 /// `moi status`'s lines for the monitors moi paused because what they watch is gone.
@@ -2943,6 +2962,15 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                     let _ = writeln!(out, "\nRouter: {said}.");
                 }
             }
+        }
+        // how the owner hears of the repairs of a heal rule they have not chosen for yet: asked here too,
+        // where the owner looks when something was off
+        if let Some(config) = &config
+            && host.at_terminal()
+            && config.heal.iter().any(|rule| rule.tell.is_none())
+        {
+            let _ = writeln!(out);
+            crate::init::groups::ask_tell(&host, &paths, &config.heal, false, "moi doctor")?;
         }
         let mut fixed = fix && fix_what_loses_nothing(host.as_ref(), &paths, &findings, config.as_ref(), out);
         // moi's tunnel connector: said first, as nothing that leads a name to this server works without it

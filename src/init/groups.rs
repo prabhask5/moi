@@ -428,13 +428,101 @@ fn server_look(s: &Session<'_>) -> Standing {
             super::count(config.checks.storage.mounts.len(), "mount watched for space", "mounts watched for space"),
             super::count(probes, "app", "apps")
         )],
-        missing: super::additions(s.found, config).into_iter().map(|(text, _)| text).collect(),
+        missing: super::additions(s.found, config)
+            .into_iter()
+            .map(|(text, _)| text)
+            // asked only of somebody at a terminal: unchosen works as the default, which `--yes` takes
+            .chain(
+                untold(&config.heal)
+                    .filter(|_| s.answered() && !s.flags.yes)
+                    .map(|rule| format!("how you hear of the repairs of the rule {}", rule.name)),
+            )
+            .collect(),
     }
+}
+
+/// The heal rules whose owner has not said how they hear of their repairs.
+fn untold(rules: &[crate::config::HealRule]) -> impl Iterator<Item = &crate::config::HealRule> {
+    rules.iter().filter(|rule| rule.tell.is_none())
+}
+
+/// Whether the owner hears of every repair a heal rule makes by itself, or only of those that do not
+/// fix it (ARCHITECTURE.md § Daemon (Heal rules)).
+pub fn tell_question(rule: &crate::config::HealRule) -> Question {
+    let when = match &rule.when {
+        crate::config::When::Failing(names) => format!("when {} fails", names.join(" or ")),
+        _ => format!("when {} needs it", crate::heal::subject(rule)),
+    };
+    Question::yes_no(
+        format!("The repairs of the rule {}", rule.name),
+        "Tell you of every one?",
+        "moi repairs first and checks again, and your phone hears only when that did not fix it, with what moi tried. A repair that worked is in `moi log` with why, and `moi status` says so until you have looked there.",
+    )
+    .now(format!(
+        "{when}, moi {} by itself; nothing is chosen yet, so you hear only of a repair that does not fix it",
+        crate::heal::did(&rule.action)
+    ))
+    .yes("your phone hears of every repair: a \"down\" when it fails, with what moi did, and an \"up\" once it is well that says what fixed it.")
+    .undo("`moi init server` asks again.")
+}
+
+/// Ask, for each heal rule whose owner has not chosen, how they hear of its repairs, and write the
+/// answer under the rule (`tell`). `--yes` writes nothing (unchosen works as "only when it does not
+/// fix it", which `--yes` would take); nobody at a terminal leaves it open. Used by `moi init` and by
+/// `moi doctor` at a terminal.
+pub fn ask_tell(
+    host: &Arc<dyn Host>,
+    paths: &crate::config::Paths,
+    rules: &[crate::config::HealRule],
+    yes: bool,
+    command: &str,
+) -> Result<Vec<String>, Error> {
+    let mut open = Vec::new();
+    for rule in untold(rules) {
+        let question = tell_question(rule);
+        if yes {
+            continue;
+        }
+        let Some(every) = crate::talk::ask_yes_no(host.as_ref(), &question, false) else {
+            open.push(format!(
+                "how you hear of the repairs of the rule {}: `moi init server` at a terminal asks",
+                rule.name
+            ));
+            continue;
+        };
+        let tell = if every { crate::config::Tell::Always } else { crate::config::Tell::Unfixed };
+        edit::apply(host.as_ref(), paths, |text| {
+            edit::set_in_entry(text, "heal", &rule.name, "tell", &format!("\"{}\"", tell.word()))
+                .unwrap_or_else(|| text.to_string())
+        })?;
+        crate::talk::changed(
+            host.as_ref(),
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                format!("how you hear of the repairs of the rule {}", rule.name),
+                format!("you said so in `{command}`"),
+            )
+            .before("not chosen: only of a repair that does not fix it")
+            .after(if every {
+                "of every repair, with an \"up\" that says what fixed it"
+            } else {
+                "only of a repair that does not fix it"
+            })
+            .undo("`moi init server` asks again"),
+        );
+    }
+    Ok(open)
 }
 
 /// What the machine shows and the file lacks is taken after a yes; nothing that is there is changed.
 fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let loaded = s.loaded()?;
+    if !s.flags.json {
+        let host = Arc::clone(s.host);
+        for open in ask_tell(&host, s.paths, &loaded.config.heal, s.flags.yes, "moi init")? {
+            s.leave_open(open);
+        }
+    }
     let additions = super::additions(s.found, &loaded.config);
     if additions.is_empty() {
         return Ok(());

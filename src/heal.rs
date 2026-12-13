@@ -6,7 +6,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::config::{Action, HealCheck, HealRule, When};
+use crate::config::{Action, HealCheck, HealRule, Tell, When};
+use crate::daemon::zone::Zone;
 use crate::docker::Docker;
 use crate::host::{self, Cmd, Host};
 use crate::log::Logger;
@@ -25,6 +26,28 @@ const RESET_WAIT: Duration = Duration::from_secs(30);
 /// How far back the kernel must have said that a card hangs (it repeats it every few seconds).
 const HANG_WINDOW: Duration = Duration::from_secs(60);
 
+/// What became of a rule that fired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fired {
+    /// A manual `moi check`: nothing was done.
+    Manual,
+    /// It ran within its cooldown, so it did not run again.
+    Cooldown,
+    /// Its action failed.
+    Failed,
+    /// Its action ran and finished.
+    Ran,
+}
+
+/// A rule that fired: what became of it, and what it adds to the services message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heal {
+    pub fired: Fired,
+    pub report: Option<String>,
+    /// What it did, in words: "restarted gluetun with qbittorrent and sabnzbd".
+    pub did: String,
+}
+
 /// What a rule needs to act.
 #[derive(Debug, Clone)]
 pub struct Healer {
@@ -38,9 +61,18 @@ pub struct Healer {
 impl Healer {
     /// A rule's trigger fired. Returns what to add to the services message, if anything.
     pub fn fire(&self, rule: &HealRule, why: &str) -> Option<String> {
+        self.heal(rule, why, &subject(rule)).report
+    }
+
+    /// A rule's trigger fired because `failed` failed (the names of the services check, a container,
+    /// a network card): act, record what changed with why, and keep the repair ([`Repair`]) so that the
+    /// owner is told of it as the rule says ([`crate::config::Tell`]).
+    pub fn heal(&self, rule: &HealRule, why: &str, failed: &str) -> Heal {
         let name = &rule.name;
+        let did = did(&rule.action);
+        let heal = |fired, report| Heal { fired, report, did: did.clone() };
         if !self.act {
-            return Some(format!("[{name}: not healed by a manual check]"));
+            return heal(Fired::Manual, Some(format!("[{name}: not healed by a manual check]")));
         }
         let now = host::unix_seconds(self.host.now());
         // The run is noted before acting: a heal that takes the check past its timeout must still count.
@@ -57,30 +89,114 @@ impl Healer {
                     ),
                     &[("rule", name)],
                 );
-                return Some(
-                    rule.report_cooldown
-                        .clone()
-                        .unwrap_or_else(|| format!("[{name}: already tried in the last {cooldown}, needs a look]")),
+                // a repair that ran and did not fix it needs a look
+                self.update_repairs(|repairs| {
+                    if let Some(open) = repairs.iter_mut().rev().find(|r| r.rule == *name && r.fixed.is_none()) {
+                        open.needs_look = true;
+                    }
+                });
+                return heal(
+                    Fired::Cooldown,
+                    Some(
+                        rule.report_cooldown
+                            .clone()
+                            .unwrap_or_else(|| format!("[{name}: already tried in the last {cooldown}, needs a look]")),
+                    ),
                 );
             }
-            Err(e) => return Some(self.failed(rule, &format!("cannot record the run: {e}"))),
+            Err(e) => return heal(Fired::Failed, Some(self.failed(rule, &format!("cannot record the run: {e}")))),
         }
         log.info(&format!("heal {name}: {why}"), &[("rule", name)]);
-        let because = format!("the heal rule {name}: {why}");
+        let because = format!("{why}; the heal rule {name} {}", what_it_does(&rule.action));
+        let before = self.states(&rule.action);
         let done = self.run(&rule.action, &because);
         if done.is_ok() {
-            self.record(&rule.action, &because);
+            self.record(&rule.action, &because, &before);
+            let repair = Repair {
+                rule: name.clone(),
+                at: now,
+                failed: failed.to_string(),
+                did: did.clone(),
+                told: false,
+                needs_look: false,
+                fixed: None,
+                seen: false,
+            };
+            self.update_repairs(|repairs| repairs.push(repair));
         }
         match done {
             Ok(stdout) if rule.report_stdout => {
                 let said = stdout.trim();
-                (!said.is_empty()).then(|| format!("[{said}; next check confirms]"))
+                heal(Fired::Ran, (!said.is_empty()).then(|| format!("[{said}; next check confirms]")))
             }
-            Ok(_) => Some(rule.report.clone().unwrap_or_else(|| format!("[{name}: healed; next check confirms]"))),
+            Ok(_) => heal(
+                Fired::Ran,
+                Some(rule.report.clone().unwrap_or_else(|| format!("[{name}: healed; next check confirms]"))),
+            ),
             Err(e) => {
                 log.warn(&format!("heal {name} failed: {e}"), &[("rule", name)]);
-                Some(self.failed(rule, &e))
+                heal(Fired::Failed, Some(self.failed(rule, &e)))
             }
+        }
+    }
+
+    /// What became of the newest repair of a rule that is still open.
+    pub fn settle(&self, rule: &str, settled: Settled) {
+        let now = host::unix_seconds(self.host.now());
+        self.update_repairs(|repairs| {
+            let Some(open) = repairs.iter_mut().rev().find(|r| r.rule == rule && r.fixed.is_none()) else { return };
+            match settled {
+                Settled::Fixed => open.fixed = Some(now),
+                Settled::Told => open.told = true,
+                Settled::NeedsLook => {
+                    open.told = true;
+                    open.needs_look = true;
+                }
+            }
+        });
+    }
+
+    /// The "up" of the repairs a "down" told of, now that the check passes: each is fixed, and says what
+    /// fixed it.
+    pub fn healthy_again(&self) -> Vec<String> {
+        let now = host::unix_seconds(self.host.now());
+        let zone = Zone::load(self.host.as_ref());
+        let mut said = Vec::new();
+        self.update_repairs(|repairs| {
+            for open in repairs.iter_mut().filter(|r| r.told && r.fixed.is_none()) {
+                said.push(open.healthy_again(&zone, now));
+                open.fixed = Some(now);
+            }
+        });
+        said
+    }
+
+    /// Change the repairs kept in `moi.db`.
+    pub fn update_repairs(&self, change: impl FnOnce(&mut Vec<Repair>)) {
+        if let Ok(db) = self.state.open_db(self.host.as_ref()) {
+            let mut kept = repairs(&db);
+            change(&mut kept);
+            keep_repairs(&db, &kept);
+        }
+    }
+
+    /// How each container an action restarts is before it: "running, unhealthy".
+    fn states(&self, action: &Action) -> Vec<(String, String)> {
+        match action {
+            Action::Restart { restart, then_restart, .. } => {
+                restart.iter().chain(then_restart).map(|c| (c.clone(), self.state_of(c))).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A container's state in words: "running, unhealthy", "running", "exited", "gone".
+    fn state_of(&self, container: &str) -> String {
+        let Ok(c) = self.docker.container(container) else { return "gone".to_string() };
+        let status = c["State"]["Status"].as_str().unwrap_or("unknown");
+        match c["State"]["Health"]["Status"].as_str() {
+            Some(health) if !health.is_empty() => format!("{status}, {health}"),
+            _ => status.to_string(),
         }
     }
 
@@ -105,8 +221,22 @@ impl Healer {
         Ok(true)
     }
 
-    /// What an action that worked changed, for the summary and `moi log` (`compose_up` records its own).
-    fn record(&self, action: &Action, why: &str) {
+    /// What an action that worked changed, for the summary and `moi log` (`compose_up` records its own):
+    /// a restart, each container from how it was (`before`) to how it is.
+    fn record(&self, action: &Action, why: &str, before: &[(String, String)]) {
+        if let Action::Restart { .. } = action {
+            for (container, was) in before {
+                let now = self.state_of(container);
+                talk::changed(
+                    self.host.as_ref(),
+                    Change::new(Place::Server, format!("the container {container}"), why)
+                        .before(was.clone())
+                        .after(format!("restarted, {now}"))
+                        .undo("none needed: a restart keeps its data and settings"),
+                );
+            }
+            return;
+        }
         let change = match action {
             Action::NetworkConnect { network_connect: target } => {
                 Change::new(Place::Server, format!("the container {}", target.container), why)
@@ -114,13 +244,7 @@ impl Healer {
                     .after(format!("connected to {}", target.network))
                     .undo(format!("`docker network disconnect {} {}`", target.network, target.container))
             }
-            Action::Restart { restart, then_restart, .. } => {
-                let all: Vec<&str> = restart.iter().chain(then_restart).map(String::as_str).collect();
-                Change::new(Place::Server, format!("the containers {}", all.join(", ")), why)
-                    .before("running, with the fault")
-                    .after("restarted")
-                    .undo("none needed: a restart keeps their data and settings")
-            }
+            Action::Restart { .. } => return,
             Action::Run { run } => Change::new(Place::Server, format!("`{run}`"), why)
                 .after("ran, and finished without an error")
                 .undo("what the command did is the heal rule's own: undo it by hand if needed"),
@@ -146,9 +270,9 @@ impl Healer {
                 for container in restart {
                     self.docker.restart(container).map_err(|e| e.to_string())?;
                 }
+                let mut waited = Duration::ZERO;
                 if let Some(wait) = wait_healthy {
                     // the dependants are restarted even if it never gets healthy
-                    let mut waited = Duration::ZERO;
                     while !self.healthy(&wait.container) && waited < wait.timeout.as_duration() {
                         self.host.sleep(HEALTH_POLL);
                         waited += HEALTH_POLL;
@@ -156,6 +280,14 @@ impl Healer {
                 }
                 for container in then_restart {
                     self.docker.restart(container).map_err(|e| e.to_string())?;
+                }
+                // and in what is left of the time, they get healthy too: what the check finds after the
+                // repair is how it ends, not a container still starting
+                if let Some(wait) = wait_healthy {
+                    while !then_restart.iter().all(|c| self.healthy(c)) && waited < wait.timeout.as_duration() {
+                        self.host.sleep(HEALTH_POLL);
+                        waited += HEALTH_POLL;
+                    }
                 }
                 Ok(String::new())
             }
@@ -249,7 +381,25 @@ impl Healer {
     /// A rule fired outside a services run (a Docker event, a changed file): act, and keep the report
     /// for the next services message.
     pub fn fire_and_queue(&self, rule: &HealRule, why: &str) -> Option<String> {
-        let report = self.fire(rule, why)?;
+        let heal = self.heal(rule, why, &subject(rule));
+        let report = heal.report?;
+        // a repair that worked, of a rule that tells only of what it does not fix, makes no "down": the
+        // services check finds whether it holds
+        let report = if heal.fired == Fired::Ran && rule.tells() == Tell::Unfixed {
+            // a rule with a precondition holds when it holds no more (the container is on its network);
+            // the other actions say themselves whether they worked (a card that sends again)
+            if rule.check.is_none() || !self.needed(rule) {
+                self.settle(&rule.name, Settled::Fixed);
+                return Some(report);
+            }
+            self.settle(&rule.name, Settled::NeedsLook);
+            format!("[{}: {}; it did not hold, needs a look]", rule.name, heal.did)
+        } else {
+            if heal.fired == Fired::Ran {
+                self.settle(&rule.name, Settled::Told);
+            }
+            report
+        };
         if let Ok(db) = self.state.open_db(self.host.as_ref()) {
             let mut waiting = pending(&db);
             // a fault that lasts is reported once per message, however often its rule fired
@@ -271,6 +421,159 @@ impl Healer {
             Some(status) => status == "healthy",
             None => c["State"]["Running"].as_bool().unwrap_or(false),
         }
+    }
+}
+
+/// What became of a repair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// It fixed what failed.
+    Fixed,
+    /// A "down" told of it: the "up" says what fixed it.
+    Told,
+    /// What failed still fails after it: the "down" says so.
+    NeedsLook,
+}
+
+/// A repair a heal rule made by itself, kept until the owner was told of it as the rule says: when
+/// it failed, the "down" that went out with it and the "up" that says what fixed it; when it fixed
+/// it at once, the screen's lately list and `moi status` until `moi log` showed it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Repair {
+    pub rule: String,
+    /// When it ran, Unix seconds.
+    pub at: i64,
+    /// What was failing: "gluetun".
+    pub failed: String,
+    /// What moi did: "restarted gluetun with qbittorrent and sabnzbd".
+    pub did: String,
+    /// A "down" went out with it: its "up" says what fixed it.
+    pub told: bool,
+    /// What failed still failed after it.
+    pub needs_look: bool,
+    /// When a check found it fixed, Unix seconds.
+    pub fixed: Option<i64>,
+    /// `moi log` showed it.
+    pub seen: bool,
+}
+
+impl Repair {
+    /// What the "up" after a "down" says: "gluetun healthy again, 1 min after moi restarted gluetun
+    /// with qbittorrent and sabnzbd at 02:02 (07:02 UTC)"; after a repair that did not fix it, that it
+    /// did not.
+    pub fn healthy_again(&self, zone: &Zone, now: i64) -> String {
+        let at = crate::monitors::clock(zone, self.at);
+        if self.needs_look {
+            format!("{} healthy again; moi {} at {at} and that did not fix it", self.failed, self.did)
+        } else {
+            format!("{} healthy again, {} after moi {} at {at}", self.failed, minutes(now - self.at), self.did)
+        }
+    }
+
+    /// "gluetun at 02:02 (07:02 UTC): moi restarted gluetun with qbittorrent and sabnzbd".
+    pub fn repaired(&self, zone: &Zone) -> String {
+        format!("{} at {}: moi {}", self.failed, crate::monitors::clock(zone, self.at), self.did)
+    }
+}
+
+/// The repairs kept, oldest first.
+const REPAIRS: &str = "heal.repairs";
+/// How many are kept.
+const REPAIRS_KEPT: usize = 20;
+
+/// The repairs kept in `moi.db`, oldest first.
+pub fn repairs(db: &crate::state::db::Db) -> Vec<Repair> {
+    db.setting(REPAIRS).and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+}
+
+/// Keep `repairs`, the latest [`REPAIRS_KEPT`].
+pub fn keep_repairs(db: &crate::state::db::Db, repairs: &[Repair]) {
+    let from = repairs.len().saturating_sub(REPAIRS_KEPT);
+    db.set_setting(REPAIRS, &serde_json::to_string(&repairs[from..]).unwrap_or_default());
+}
+
+/// The repairs that fixed it at once and that `moi log` has not shown yet: for `moi status`.
+pub fn unseen(db: &crate::state::db::Db) -> Vec<Repair> {
+    repairs(db).into_iter().filter(|r| r.fixed.is_some() && !r.told && !r.seen).collect()
+}
+
+/// `moi log` showed them.
+pub fn seen(db: &crate::state::db::Db) {
+    let mut kept = repairs(db);
+    if kept.iter().any(|r| !r.seen) {
+        kept.iter_mut().for_each(|r| r.seen = true);
+        keep_repairs(db, &kept);
+    }
+}
+
+/// The repairs that need a look: what failed still failed after them.
+pub fn needing_a_look(db: &crate::state::db::Db) -> Vec<Repair> {
+    repairs(db).into_iter().filter(|r| r.needs_look && r.fixed.is_none()).collect()
+}
+
+/// What an action does, in words, with moi as the subject: "restarted gluetun with qbittorrent and sabnzbd".
+pub fn did(action: &Action) -> String {
+    match action {
+        Action::Restart { restart, then_restart, .. } if then_restart.is_empty() => {
+            format!("restarted {}", and(restart))
+        }
+        Action::Restart { restart, then_restart, .. } => {
+            format!("restarted {} with {}", and(restart), and(then_restart))
+        }
+        Action::NetworkConnect { network_connect: t } => {
+            format!("connected {} to the network {}", t.container, t.network)
+        }
+        Action::Run { run } => format!("ran `{run}`"),
+        Action::ComposeUp { compose_up: dir } => format!("brought up the Compose project in {dir}"),
+        Action::ResetNetwork { reset_network: interface } => format!("reset the network card {interface}"),
+    }
+}
+
+/// What a rule does, for the reason a change gives: "restarts gluetun, then qbittorrent and sabnzbd".
+fn what_it_does(action: &Action) -> String {
+    match action {
+        Action::Restart { restart, then_restart, .. } if then_restart.is_empty() => {
+            format!("restarts {}", and(restart))
+        }
+        Action::Restart { restart, then_restart, .. } => {
+            format!("restarts {}, then {}", and(restart), and(then_restart))
+        }
+        Action::NetworkConnect { network_connect: t } => {
+            format!("connects {} to the network {}", t.container, t.network)
+        }
+        Action::Run { run } => format!("runs `{run}`"),
+        Action::ComposeUp { compose_up: dir } => format!("brings up the Compose project in {dir}"),
+        Action::ResetNetwork { reset_network: interface } => format!("resets the network card {interface}"),
+    }
+}
+
+/// What a rule repairs, when nothing says more: its container, card or path.
+pub fn subject(rule: &HealRule) -> String {
+    match (&rule.when, &rule.check) {
+        (_, Some(HealCheck::ContainerOnNetwork(want))) => want.container.clone(),
+        (When::NetworkHang(interface), _) => interface.clone(),
+        (When::DockerEvent { container, .. }, _) => container.clone(),
+        (When::PathChanged(path), _) => path.clone(),
+        (When::Failing(names), _) => and(names),
+    }
+}
+
+/// "a", "a and b", "a, b and c".
+fn and(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// "1 min", "12 min", "2 h".
+fn minutes(seconds: i64) -> String {
+    let minutes = (seconds.max(0) + 30) / 60;
+    match minutes {
+        0 | 1 => "1 min".to_string(),
+        m if m < 120 => format!("{m} min"),
+        m => format!("{} h", m / 60),
     }
 }
 

@@ -501,7 +501,6 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
         };
         events.extend(rows().unwrap_or_default());
     };
-    query("SELECT last_run, rule, 0 FROM heal_cooldowns WHERE last_run > ?1", &|rule, _| format!("healed: {rule}"));
     query("SELECT at, status, duration_s FROM backup_runs WHERE at > ?1", &|status, seconds| {
         if status == "ok" {
             let took = crate::ui::duration(Duration::from_secs(u64::try_from(seconds).unwrap_or(0)));
@@ -510,6 +509,15 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
             "backup failed".to_string()
         }
     });
+    // the repairs heal rules made by themselves, and how each ended
+    for repair in crate::heal::repairs(db) {
+        let what = match (repair.fixed, repair.needs_look) {
+            (Some(_), false) if !repair.told => format!("{} repaired by itself: moi {}", repair.failed, repair.did),
+            (_, true) => format!("{}: moi {}, and it did not fix it", repair.failed, repair.did),
+            _ => format!("healed: {}", repair.rule),
+        };
+        events.push(Event { at: repair.at, what });
+    }
     // names that came and went, as the look that made or removed them wrote down; many at one moment
     // (the first look, a proxy that came back) are one line
     let mut names: BTreeMap<(i64, bool), Vec<String>> = BTreeMap::new();

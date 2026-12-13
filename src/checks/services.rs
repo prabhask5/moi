@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use super::{Check, Cx, Memory, Mode, Outcome};
 use crate::config::{Config, EdgeCheck, ExecCheck, HealCheck, HttpCheck, PublicUrls, When};
+use crate::config::{HealRule, Tell};
 use crate::docker::{ExecOptions, LogOptions};
-use crate::heal::{Healer, on_network as address};
+use crate::heal::{Fired, Heal, Healer, Settled, on_network as address};
 use crate::host::{self, Cmd, Host};
 use crate::log::Logger;
 use crate::net::{self, Client, Url};
@@ -57,6 +58,61 @@ impl Failing {
 
     fn any(&self, names: &[String]) -> Option<&str> {
         self.0.iter().map(|(name, _)| name.as_str()).find(|name| names.iter().any(|n| n == name))
+    }
+
+    /// What is said of these names: "gluetun (running, unhealthy)".
+    fn said(&self, names: &[String]) -> String {
+        let said: Vec<&str> =
+            self.0.iter().filter(|(name, _)| names.contains(name)).map(|(_, text)| text.trim()).collect();
+        said.join(", ")
+    }
+
+    /// Forget what is said of these names.
+    fn forget(&mut self, names: &[String]) {
+        self.0.retain(|(name, _)| !names.contains(name));
+    }
+}
+
+/// What a rule that fired adds to the message, as the owner chose to be told of it
+/// (ARCHITECTURE.md § Daemon (Heal rules)): a repair that worked, of a rule that tells only of what
+/// it does not fix, adds nothing, and is kept for `moi status` and the screen instead.
+fn told(healer: &Healer, rule: &HealRule, heal: Heal) -> Option<String> {
+    match (heal.fired, rule.tells()) {
+        (Fired::Ran, Tell::Unfixed) => {
+            healer.settle(&rule.name, Settled::Fixed);
+            None
+        }
+        (Fired::Ran, Tell::Always) => {
+            healer.settle(&rule.name, Settled::Told);
+            heal.report
+        }
+        _ => heal.report,
+    }
+}
+
+/// Why a rule fired, for `moi log`: what the check found, and for how long it has: "the services check
+/// found gluetun (running, unhealthy); at 01:57 (06:57 UTC) it found it well".
+fn found(cx: &Cx, check: &str, said: &str) -> String {
+    let host = cx.host.as_ref();
+    let found = format!("the {check} check found {said}");
+    let Ok(db) = cx.state.open_db(host) else { return found };
+    let runs: Vec<(i64, String)> = db
+        .conn()
+        .prepare("SELECT at, status FROM check_results WHERE check_name = ?1 ORDER BY id DESC LIMIT 500")
+        .and_then(|mut stmt| {
+            stmt.query_map([check], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .unwrap_or_default();
+    let zone = crate::daemon::zone::Zone::load(host);
+    match runs.first() {
+        None => found,
+        Some((at, status)) if status == "up" => {
+            format!("{found}; at {} it found it well", crate::monitors::clock(&zone, *at))
+        }
+        Some(_) => {
+            let since = runs.iter().take_while(|(_, status)| status != "up").last().map_or(0, |(at, _)| *at);
+            format!("{found}; it has found something failing since {}", crate::monitors::clock(&zone, since))
+        }
     }
 }
 
@@ -256,7 +312,19 @@ impl Services {
             if let Some(HealCheck::ContainerOnNetwork(want)) = &rule.check
                 && address(&cx.docker, &want.container, Some(&want.network)).is_none()
             {
-                bad.report(healer.fire(rule, &format!("{} is not on the {} network", want.container, want.network)));
+                let why = format!("{} is not on the {} network", want.container, want.network);
+                let heal = healer.heal(rule, &why, &want.container);
+                // a repair that worked is one that holds: the container is on the network now
+                let holds = address(&cx.docker, &want.container, Some(&want.network)).is_some();
+                if heal.fired == Fired::Ran && rule.tells() == Tell::Unfixed && !holds {
+                    healer.settle(&rule.name, Settled::NeedsLook);
+                    bad.report(Some(format!(
+                        "[{}: {}; {} is still not on {}, needs a look]",
+                        rule.name, heal.did, want.container, want.network
+                    )));
+                } else {
+                    bad.report(told(healer, rule, heal));
+                }
             }
         }
         format!(
@@ -404,20 +472,52 @@ impl Check for Services {
                     crate::heal::clear_pending(&db);
                 }
             }
-            // 5. rules for named things failing (restart the VPN stack, …), in configured order
+            // 5. rules for named things failing (restart the VPN stack, …), in configured order; a
+            // repair that ran is checked again before anybody is told, unless the owner wants to hear
+            // of every one
+            let mut again: Vec<(&HealRule, &[String], String)> = Vec::new();
             for rule in &cx.config.heal {
                 if let When::Failing(names) = &rule.when
                     && let Some(name) = bad.any(names)
                 {
-                    let why = format!("{name} is failing");
-                    bad.report(healer.fire(rule, &why));
+                    let name = name.to_string();
+                    let why = found(cx, &self.name(), &bad.said(names));
+                    let heal = healer.heal(rule, &why, &name);
+                    if heal.fired == Fired::Ran && rule.tells() == Tell::Unfixed {
+                        again.push((rule, names, heal.did));
+                    } else {
+                        bad.report(told(&healer, rule, heal));
+                    }
+                }
+            }
+            if !again.is_empty() {
+                // the containers as they are now; nothing acts in this look
+                let mut now = Failing::default();
+                let looking = Healer { act: false, ..healer.clone() };
+                Self::internal(cx, &mut now, &looking);
+                for (rule, names, did) in again {
+                    match now.any(names) {
+                        None => {
+                            healer.settle(&rule.name, Settled::Fixed);
+                            bad.forget(names);
+                        }
+                        Some(still) => {
+                            healer.settle(&rule.name, Settled::NeedsLook);
+                            let still = now.said(&[still.to_string()]);
+                            bad.report(Some(format!("[{}: {did}; {still} still fails, needs a look]", rule.name)));
+                        }
+                    }
                 }
             }
         }
         // only with `public_urls = "traefik"`: with a list the message has no such part
         let paused = paused.map(|note| format!("; {note}")).unwrap_or_default();
         if bad.0.is_empty() {
-            Outcome::up(format!("All {} checks OK{paused}", counted.join(", ")))
+            // the "up" that closes a "down" a repair went out with says what fixed it
+            let again =
+                if cx.mode == Mode::Record && self.part != Part::Edge { healer.healthy_again() } else { Vec::new() };
+            let again: String = again.iter().map(|said| format!("; {said}")).collect();
+            Outcome::up(format!("All {} checks OK{paused}{again}", counted.join(", ")))
         } else {
             Outcome::down(format!(
                 "Failing: {}{paused}",

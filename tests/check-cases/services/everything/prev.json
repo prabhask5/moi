@@ -1,5 +1,8 @@
 {
  "heal": {
   "vpn-stack": 60
+ },
+ "tell": {
+  "traefik-homelab": "always"
  }
 }

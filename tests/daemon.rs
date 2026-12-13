@@ -70,6 +70,12 @@ impl Server {
                         .replace("%2C", ",")
                         .replace("%25", "%")
                         .replace("%2F", "/")
+                        .replace("%3B", ";")
+                        .replace("%28", "(")
+                        .replace("%29", ")")
+                        .replace("%2B", "+")
+                        .replace("%5B", "[")
+                        .replace("%5D", "]")
                 };
                 log.lock().unwrap().push(format!("{token} {} {}", param("status"), param("msg")));
             }
@@ -696,6 +702,8 @@ fn posts(s: &Server) -> Vec<String> {
 #[test]
 fn the_proxy_is_put_back_on_its_network_when_docker_restarts_it() {
     let s = server("daemon-heal-event");
+    // the owner hears of every repair of the proxy's network: its reports are what the services message says
+    s.edit_config(|t| t.replace("name = \"traefik-homelab\"\n", "name = \"traefik-homelab\"\ntell = \"always\"\n"));
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
@@ -1222,4 +1230,139 @@ fn a_look_at_cloudflare_that_found_no_way_there_is_tried_again_a_minute_later() 
     assert_eq!(look.status, "failed", "{}", look.message);
     assert!(look.message.contains(cestmoi::cloudflare::UNREACHABLE), "{}", look.message);
     assert_eq!(next(&daemon, "cloudflare"), at(START) + 60, "not left for a day");
+}
+
+// ------------------------------------------------------------------ heal rules: repair first, then tell
+
+/// The atlas fixture's container `name`, as Docker would answer for it: (id, inspect).
+fn container(name: &str) -> (String, serde_json::Value) {
+    let list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    let id = list.as_array().unwrap().iter().find(|c| c["Names"][0] == format!("/{name}")).unwrap()["Id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let file = common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"));
+    (id, serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap())
+}
+
+/// Gluetun's answers, at both of its paths.
+fn gluetun_is(s: &Server, gluetun: &serde_json::Value) {
+    let (id, _) = container("gluetun");
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &gluetun.to_string());
+    s.fixture.set_docker("/containers/gluetun/json", &gluetun.to_string());
+}
+
+/// Gluetun crashed: exited with an error, without its addresses.
+fn gluetun_crashed() -> serde_json::Value {
+    let (_, mut gluetun) = container("gluetun");
+    gluetun["State"]["Status"] = "exited".into();
+    gluetun["State"]["Running"] = false.into();
+    gluetun["State"]["ExitCode"] = 1.into();
+    for (_, network) in gluetun["NetworkSettings"]["Networks"].as_object_mut().unwrap() {
+        network["IPAddress"] = "".into();
+    }
+    gluetun
+}
+
+/// The daemon of a server that is not starting for the first time since boot, with the services
+/// check bound to its push monitor: (pushes for it, daemon).
+fn healing(s: &Server) -> (Arc<Mutex<Vec<String>>>, Daemon) {
+    s.daemon();
+    s.db().conn().execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('daemon.boot_id', '3f2c1a9e-7b4d-4c1e-9a55-0d6f2b8e4c11')", []).unwrap();
+    s.db().conn().execute("DELETE FROM settings WHERE key = 'verify.pending_boot'", []).unwrap();
+    let pushes = s.kuma();
+    let daemon = s.daemon();
+    s.bind("check:services", "FAKEservicesTok001");
+    (pushes, daemon)
+}
+
+/// What the services monitor was sent, from the `from`th push on.
+fn services_pushes(pushes: &Arc<Mutex<Vec<String>>>, from: usize) -> Vec<String> {
+    pushes
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p.strip_prefix("FAKEservicesTok001 "))
+        .skip(from)
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn every_repair_the_owner_wants_to_hear_of_is_a_down_with_its_note_then_an_up_that_says_what_fixed_it() {
+    let s = server("daemon-heal-told");
+    s.edit_config(|t| t.replace("name = \"vpn-stack\"\n", "name = \"vpn-stack\"\ntell = \"always\"\n"));
+    let (pushes, mut daemon) = healing(&s);
+    let (_, well) = container("gluetun");
+    gluetun_is(&s, &gluetun_crashed());
+    daemon.tick().unwrap();
+    assert_eq!(
+        services_pushes(&pushes, 0),
+        [
+            "down Failing: gluetun (exited) qbittorrent (no IP) sabnzbd (no IP) gluetun-portforward (no IP) [auto-restarted gluetun + qbittorrent sabnzbd; next check confirms the fix] "
+        ]
+    );
+    // the restart worked: the next check passes, and its "up" closes the "down" with what fixed it
+    gluetun_is(&s, &well);
+    s.fixture.advance(Duration::from_secs(300));
+    daemon.tick().unwrap();
+    let up = services_pushes(&pushes, 1);
+    assert_eq!(up.len(), 1);
+    assert!(up[0].starts_with("up All "), "{}", up[0]);
+    assert!(
+        up[0].ends_with(
+            " checks OK; gluetun healthy again, 5 min after moi restarted gluetun with qbittorrent and sabnzbd at 12:00 (17:00 UTC)"
+        ),
+        "{}",
+        up[0]
+    );
+    // said once: the next "up" is a plain one
+    s.fixture.advance(Duration::from_secs(300));
+    daemon.tick().unwrap();
+    assert!(services_pushes(&pushes, 2)[0].ends_with(" checks OK"), "{:?}", services_pushes(&pushes, 2));
+    // the phone heard of it: `moi status` has nothing more to say
+    let (_, status) = s.moi(&["status"]);
+    assert!(!status.contains("repaired by itself"), "{status}");
+}
+
+#[test]
+fn a_repair_that_works_sends_no_down_and_is_in_moi_status_until_moi_log_shows_it_with_why() {
+    let s = server("daemon-heal-quiet");
+    let (pushes, mut daemon) = healing(&s);
+    let (_, well) = container("gluetun");
+    gluetun_is(&s, &gluetun_crashed());
+    for path in [format!("/containers/{}/json", container("gluetun").0), "/containers/gluetun/json".to_string()] {
+        s.fixture.set_docker_after("POST /containers/gluetun/restart", &path, &well.to_string());
+    }
+    daemon.tick().unwrap();
+    // repaired first and checked again: the monitor heard only "up"
+    let sent = services_pushes(&pushes, 0);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].starts_with("up All ") && sent[0].ends_with(" checks OK"), "{}", sent[0]);
+    let (_, status) = s.moi(&["status"]);
+    assert!(
+        status.contains(
+            "repaired by itself: gluetun at 12:00 (17:00 UTC): moi restarted gluetun with qbittorrent and sabnzbd. `moi log gluetun` says why\n"
+        ),
+        "{status}"
+    );
+    // `moi log` gives each container before and after, why, and the rule
+    let (_, log) = s.moi(&["log", "gluetun"]);
+    for said in [
+        "the container gluetun",
+        "exited",
+        "restarted, running",
+        "the container qbittorrent",
+        "the container sabnzbd",
+        "the services check found gluetun (exited), qbittorrent (no IP), sabnzbd (no IP), gluetun-portforward (no IP)",
+        "the heal rule vpn-stack restarts gluetun, then qbittorrent and sabnzbd",
+    ] {
+        assert!(log.contains(said), "{said:?} not in:\n{log}");
+    }
+    // the owner has looked
+    let (_, status) = s.moi(&["status"]);
+    assert!(!status.contains("repaired by itself"), "{status}");
 }

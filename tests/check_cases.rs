@@ -43,7 +43,15 @@ fn run_case(check: &str, case: &str) -> (String, String) {
     let fixture = fixture.with_overlay(&overlay).unwrap();
     let host: Arc<dyn Host> = Arc::new(fixture);
     let loaded = config::load(host.as_ref(), &Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
-    let config = Arc::new(loaded.config);
+    let mut config = loaded.config;
+    // how the owner chose to be told of each rule's repairs: rule → "always" or "unfixed"
+    let told: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("prev.json")).unwrap()).unwrap();
+    for (rule, tell) in told["tell"].as_object().into_iter().flatten() {
+        let rule = config.heal.iter_mut().find(|r| r.name == *rule).unwrap_or_else(|| panic!("no heal rule {rule}"));
+        rule.tell = Some(if tell == "always" { config::Tell::Always } else { config::Tell::Unfixed });
+    }
+    let config = Arc::new(config);
     let state = StateDir::new(config.state.dir.clone());
     state.ensure(host.as_ref()).unwrap();
     let db = state.open_db(host.as_ref()).unwrap();
@@ -199,6 +207,7 @@ fn services_messages() {
             "exec-unexpected-output",
             "proxy-lost-network",
             "proxy-reconnect-failed",
+            "proxy-reconnect-did-not-hold",
             "lan-bad-gateway",
             "lan-401-is-ok",
             "lan-proxy-down",
@@ -223,6 +232,7 @@ fn services_messages() {
             "vpn-restart-after-cooldown",
             "vpn-dependant-failing",
             "vpn-gluetun-mentioned",
+            "vpn-repair-still-fails",
             "everything",
         ],
     );

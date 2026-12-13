@@ -1,0 +1,1 @@
+5: Gluetun is failing and the owner is told only of what a repair does not fix (the default): the stack is restarted first, checked again, and still fails: say what was tried, and that it needs a look.

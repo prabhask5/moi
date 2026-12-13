@@ -217,6 +217,11 @@ pub const KEYS: &[Key] = &[
     key("heal[].report_cooldown", Extra, OWN_RULE),
     key("heal[].report_failed", Extra, OWN_RULE),
     key("heal[].report_stdout", Extra, OWN_RULE),
+    key(
+        "heal[].tell",
+        Asked("server"),
+        "when the phone hears of a repair: every time, or only when it does not fix it",
+    ),
     key("heal[].when.docker_event", Extra, OWN_RULE),
     key("heal[].when.failing", Found("server"), RULE),
     key("heal[].when.network_hang", Found("server"), RULE),
