@@ -780,6 +780,17 @@ pub enum MonitorsCommand {
         /// The monitor's name in Uptime Kuma, or its id
         name: String,
     },
+    /// Give one of moi's monitors your own name, in place (its history stays); moi keeps it
+    Rename {
+        /// The monitor's name in Uptime Kuma, its id, or what it is for (a container, a public name)
+        monitor: String,
+        /// The name it is to have
+        #[arg(required_unless_present = "default")]
+        name: Option<String>,
+        /// Give it moi's own name again
+        #[arg(long, conflicts_with = "name")]
+        default: bool,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -1005,6 +1016,9 @@ impl Command {
                 "Sending a test alert",
                 Some("Uptime Kuma sends one through every place moi's alerts go, and waits for each to be taken"),
             ),
+            Command::Monitors(MonitorsCommand::Rename { .. }) => {
+                ("Renaming the monitor", Some("Changing its name in Uptime Kuma, in place: its history stays"))
+            }
             Command::Monitors(_) => (
                 "Syncing Uptime Kuma monitors",
                 Some("Talking to Uptime Kuma: adopting the monitors that exist and creating the ones that are missing"),
@@ -2301,6 +2315,13 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
             let plan = monitors::plan_for(config, &db, &look, &inventory)?;
             let owners = monitors::owners(&inventory, &monitors::bindings(&db)?);
+            // moi's own name, where the owner gave the monitor another
+            let defaults: std::collections::BTreeMap<&str, &str> = look
+                .wanted
+                .rows
+                .iter()
+                .filter_map(|row| Some((row.owner.as_str(), row.default.as_deref()?)))
+                .collect();
             let rows: Vec<serde_json::Value> = inventory
                 .monitors
                 .iter()
@@ -2315,7 +2336,8 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     let asks = plan.questions.iter().any(|q| q.kuma_id == m.id);
                     // whose another's is, where its tag says (`dokploy-bridge`)
                     let tag = m.tags.iter().find(|t| !matches!(t.as_str(), "moi" | "manual")).cloned();
-                    json!({ "id": m.id, "name": m.name, "type": m.kind, "status": status, "whose": whose, "owner": owner, "asks": asks, "watchdog": m.is_watchdog(), "tag": tag })
+                    let default_name = owner.and_then(|o| defaults.get(o).copied()).filter(|d| *d != m.name);
+                    json!({ "id": m.id, "name": m.name, "default_name": default_name, "type": m.kind, "status": status, "whose": whose, "owner": owner, "asks": asks, "watchdog": m.is_watchdog(), "tag": tag })
                 })
                 .collect();
             let left = monitors::left_out(config, &docker);
@@ -2341,8 +2363,12 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                             }
                             _ => "somebody else's".to_string(),
                         };
+                        let name = r["name"].as_str().unwrap_or_default();
                         [
-                            r["name"].as_str().unwrap_or_default().to_string(),
+                            match r["default_name"].as_str() {
+                                Some(moi_s) => format!("{name} (moi's name: {moi_s})"),
+                                None => name.to_string(),
+                            },
                             r["type"].as_str().unwrap_or_default().to_string(),
                             r["status"].as_str().unwrap_or_default().to_string(),
                             whose,
@@ -2357,6 +2383,76 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     }
                 }
             }
+            Ok(())
+        }
+        MonitorsCommand::Rename { monitor, name, default } => {
+            let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
+            let inventory = kuma.inventory().map_err(Error::Monitors)?;
+            // what it is for works as well as its name: `jellyfin`, `books.example.com`
+            let m = match pick_monitor(host.as_ref(), &inventory, monitor) {
+                Ok(m) => m,
+                Err(e) => inventory
+                    .monitors
+                    .iter()
+                    .find(|m| matches!(m.whose(), Whose::Moi(owner) if owner.split_once(':').is_some_and(|(_, what)| what == monitor)))
+                    .ok_or(e)?,
+            };
+            let Whose::Moi(owner) = m.whose() else {
+                return Err(Error::Usage(format!(
+                    "\"{}\" is not a monitor of moi's, so its name is yours to change in Uptime Kuma: `moi monitors list` shows whose each monitor is",
+                    m.name
+                )));
+            };
+            let owner = owner.to_string();
+            let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
+            let Some(row) = look.wanted.rows.iter().find(|row| row.owner == owner) else {
+                return Err(Error::Usage(format!(
+                    "moi wants no monitor for {} any more, so it keeps no name for \"{}\": `moi monitors sync` deletes it",
+                    monitors::what(&owner),
+                    m.name
+                )));
+            };
+            let moi_s = row.default.clone().unwrap_or_else(|| row.name.clone());
+            let new = if *default { moi_s.clone() } else { name.clone().unwrap_or_default().trim().to_string() };
+            if new.is_empty() {
+                return Err(Error::Usage("a monitor's name cannot be empty, and nothing was changed".to_string()));
+            }
+            if let Some(other) = monitors::names::clash(&look.wanted, &owner, &new) {
+                return Err(Error::Usage(format!(
+                    "\"{new}\" is the name of moi's monitor of {} already (capitals and spaces aside), and nothing was changed: give this one another",
+                    monitors::what(&other.owner)
+                )));
+            }
+            if new == m.name && (*default || row.default.is_some()) {
+                let _ = writeln!(out, "\"{}\" has that name already: nothing to change, and nothing was changed.", m.name);
+                return Ok(());
+            }
+            let it = monitors::what(&owner);
+            monitors::names::set(&db, &owner, (!*default).then_some(new.as_str()));
+            crate::talk::changed(
+                host.as_ref(),
+                crate::talk::Change::new(
+                    crate::talk::Place::Server,
+                    format!("the name moi keeps for the monitor of {it}"),
+                    if *default { "you gave it moi's own name again" } else { "you named it with `moi monitors rename`" },
+                )
+                .before(format!("\"{}\"", m.name))
+                .after(if *default { format!("\"{new}\", moi's") } else { format!("\"{new}\", yours (moi's own: \"{moi_s}\")") })
+                .undo(if *default {
+                    format!("`moi monitors rename \"{new}\" \"{}\"`", m.name)
+                } else {
+                    format!("`moi monitors rename \"{new}\" --default`")
+                }),
+            );
+            // renamed in place by a sync of this one monitor: its history stays
+            let synced = monitors::sync(&host, config, &state, &db, &mut kuma, &|o| o == owner, &mut |_| None, &mut |_| false)?;
+            if !synced.report.failed.is_empty() {
+                return Err(Error::Usage(format!(
+                    "Uptime Kuma did not take the new name ({}): moi keeps it, and the next sync tries again",
+                    synced.report.failed.iter().map(|f| f.error.as_str()).collect::<Vec<_>>().join("; ")
+                )));
+            }
+            let _ = writeln!(out, "The monitor of {it} is called \"{new}\" now.");
             Ok(())
         }
         MonitorsCommand::Manual { name } | MonitorsCommand::Managed { name } => {

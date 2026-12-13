@@ -365,15 +365,16 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     }
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
-    // what it was, what it is, and why, for each setting put right
+    // what it was, what it is, and why, for each setting put right; the name the owner gave it in
+    // Uptime Kuma is the owner's choice, kept (nobody at a terminal: noted once)
     let said = unwrapped(&out);
     assert!(
-        said.contains("- monitor \"snapshot (mine)\": interval 120, name snapshot (mine), notifications none → interval 93600, name Server Snapshot, notifications Email; because moi's monitors expect a report every 93600 seconds"),
+        said.contains("- monitor \"snapshot (mine)\": interval 120, notifications none → interval 93600, notifications Email; because moi's monitors expect a report every 93600 seconds"),
         "{said}"
     );
+    assert!(said.contains("moi's monitors alert where you chose in `moi init`: Email"), "{said}");
     assert!(
-        said.contains("moi names its monitors itself")
-            && said.contains("moi's monitors alert where you chose in `moi init`: Email"),
+        said.contains("- the name of the monitor of the snapshot: \"Server Snapshot\" → \"snapshot (mine)\", yours; because you renamed it in Uptime Kuma: moi keeps your name; undo: `moi monitors rename \"snapshot (mine)\" --default`"),
         "{said}"
     );
     assert_eq!(report(&out), "1 updated");
@@ -382,7 +383,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     assert_eq!(now["pushToken"], token, "the token never changes");
     assert_eq!(
         (&now["name"], &now["interval"], &now["notificationIDList"]),
-        (&json!("Server Snapshot"), &json!(93_600), &json!({ "1": true }))
+        (&json!("snapshot (mine)"), &json!(93_600), &json!({ "1": true }))
     );
     assert_eq!((&now["parent"], &now["resendInterval"]), (&json!(77), &json!(5)), "what the table does not name stays");
     assert!(s.kuma.tags_of(id).contains(&"public".to_string()));
@@ -390,6 +391,40 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     assert!(changes.last().unwrap().starts_with("editMonitor "), "{:?}", changes.last());
     assert!(!changes.iter().any(|event| event.starts_with("deleteMonitor ")), "never deleted and made again");
     s.nothing_to_do();
+    // both names in the list
+    let (_, list) = s.moi(&["monitors", "list"]);
+    assert!(list.lines().any(|l| l.starts_with("snapshot (mine) (moi's name: Server Snapshot)")), "{list}");
+    let (_, json) = s.moi(&["monitors", "list", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let row = v["monitors"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap().clone();
+    assert_eq!(row["default_name"], "Server Snapshot", "{row}");
+
+    // renamed by the owner through moi: in place, by what it is for, and a name of another of moi's is refused
+    let other = v["monitors"].as_array().unwrap().iter().find(|m| m["whose"] == "moi" && m["id"] != id).unwrap()["name"].as_str().unwrap().to_string();
+    let (code, out) = s.moi(&["monitors", "rename", "snapshot", &other.to_uppercase().replace(' ', "  ")]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("is the name of moi's monitor of") && out.contains("nothing was changed"), "{out}");
+    let (code, out) = s.moi(&["monitors", "rename", "snapshot", "Nightly snapshot"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("The monitor of the snapshot is called \"Nightly snapshot\" now."), "{out}");
+    assert_eq!((&s.mine("freshness:snapshot")["name"], &s.mine("freshness:snapshot")["id"]), (&json!("Nightly snapshot"), &json!(id)));
+    let (_, log) = s.moi(&["log"]);
+    assert!(log.contains("you named it with `moi monitors rename`"), "{log}");
+    s.nothing_to_do();
+    // and back to moi's own name
+    let (code, out) = s.moi(&["monitors", "rename", "Nightly snapshot", "--default"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
+    s.nothing_to_do();
+    // at a terminal a name changed in Uptime Kuma is asked about; a no gives it moi's name again
+    s.kuma.state().monitors.get_mut(&id).unwrap()["name"] = json!("snap");
+    s.fixture.answer("n");
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.contains("Now: you renamed the monitor of the snapshot in Uptime Kuma: moi named it \"Server Snapshot\"."), "{asked}");
+    assert!(asked.ends_with("Keep \"snap\" as its name? [Y/n]"), "{asked}");
+    assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
 }
 
 #[test]
@@ -1107,17 +1142,17 @@ fn against_a_real_kuma(test: &str, url: &str) {
         assert_eq!(v["checks"][0]["pushed"], "ok", "{out}");
     }
 
-    // ---- update in place: a person changed moi's monitor; the same monitor is put right, token and all
+    // ---- update in place: a person changed moi's monitor; the same monitor is put right, token and
+    // all (a name changed there is the owner's: `a_monitor_of_mois_is_put_right_in_place…` holds that)
     let mut fields = watch.monitor(storage.id).unwrap();
     fields["interval"] = json!(300);
-    fields["name"] = json!("storage, renamed");
     watch.edit_monitor(&fields).unwrap();
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!((code, report(&out)), (0, "1 updated"), "{out}");
     // in the run's summary: before → after, and each reason once
     let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        said.contains("interval 300, name storage, renamed → interval 360, name Server Storage; because moi's monitors expect a report every 360 seconds and alert after 2 failed tries; a change made in Uptime Kuma to a monitor of moi's is put back"),
+        said.contains("interval 300 → interval 360; because moi's monitors expect a report every 360 seconds and alert after 2 failed tries; a change made in Uptime Kuma to a monitor of moi's is put back"),
         "{out}"
     );
     assert_eq!(said.matches("is put back (`moi monitors manual").count(), 1, "{out}");

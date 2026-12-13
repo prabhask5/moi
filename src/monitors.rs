@@ -7,6 +7,7 @@ pub mod apply;
 pub mod install;
 pub mod inventory;
 pub mod kuma;
+pub mod names;
 pub mod page;
 pub mod sender;
 pub mod socket;
@@ -204,6 +205,9 @@ pub struct Desired {
     /// What it is for: `check:resources`, `container:jellyfin`. It stands in the monitor's description.
     pub owner: String,
     pub name: String,
+    /// moi's own name for it, where the owner gave it another (`name`).
+    #[serde(skip)]
+    pub default: Option<String>,
     pub kind: Kind,
     /// Seconds between checks, or between expected pushes.
     pub interval: u64,
@@ -258,6 +262,7 @@ impl Desired {
         Self {
             owner: owner.into(),
             name: name.into(),
+            default: None,
             kind,
             interval,
             retries,
@@ -1019,7 +1024,9 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
         }
     };
     let server = config.server.name.to_lowercase();
-    let named = if m.name.to_lowercase().starts_with(&format!("{server}: "))
+    let named = if let Some(moi_s) = &want.default {
+        format!("you named it \"{}\" with `moi monitors rename` (moi's own name: \"{moi_s}\")", want.name)
+    } else if m.name.to_lowercase().starts_with(&format!("{server}: "))
         || m.name.to_lowercase().starts_with(&format!("{server} "))
     {
         "moi's names have no server name in them: every monitor moi makes is this server's".to_string()
@@ -1877,12 +1884,13 @@ pub fn look(
     inventory: &Inventory,
     record: bool,
 ) -> Result<Look, Error> {
-    let wanted = desired(host, config, docker, db);
+    let mut wanted = desired(host, config, docker, db);
+    let (chosen, _) = mine(inventory, &bindings(db)?);
+    names::apply(host, db, &mut wanted, &chosen, record);
     let boot = boot(host);
     if !record {
         return Ok(Look { wanted, absences: absent::read(db, &boot)? });
     }
-    let (chosen, _) = mine(inventory, &bindings(db)?);
     let missing: Vec<String> = chosen
         .keys()
         .filter(|owner| ends_by_itself(owner) && !wanted.has(owner))

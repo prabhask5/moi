@@ -548,6 +548,7 @@ fn row(owner: &str, name: &str, kind: Kind, interval: u64) -> Desired {
     Desired {
         owner: owner.to_string(),
         name: name.to_string(),
+        default: None,
         kind,
         interval,
         retries: 1,
@@ -1217,7 +1218,7 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     assert_eq!(v["db"], KUMA_DB);
     assert_eq!(
         v["monitors"][0],
-        serde_json::json!({ "id": 1, "name": "Server Resources", "type": "push", "status": "up", "whose": "other", "owner": null, "asks": true, "watchdog": false, "tag": null })
+        serde_json::json!({ "id": 1, "name": "Server Resources", "type": "push", "status": "up", "whose": "other", "owner": null, "asks": true, "watchdog": false, "tag": null, "default_name": null })
     );
     assert_eq!(v["monitors"][21]["whose"], "moi");
     assert_eq!(v["monitors"][21]["owner"], "container:jellyfin");
