@@ -198,18 +198,19 @@ complete -c moi -n "__fish_moi_using_subcommand check" -l json -d 'Machine-reada
 complete -c moi -n "__fish_moi_using_subcommand check" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand check" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand check" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "list" -d 'List monitors and whose each is'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
-complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "list" -d 'List monitors and whose each is'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "rename" -d 'Give one of moi\'s monitors your own name, in place (its history stays); moi keeps it'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and not __fish_seen_subcommand_from sync list test manual managed rename help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from sync" -l dry-run -d 'Print what a sync would do and ask, without logging in (reads kuma.db)'
@@ -241,11 +242,19 @@ complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from managed" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from managed" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from managed" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -l default -d 'Give it moi\'s own name again'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from rename" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "sync" -d 'Make moi\'s monitors, put them right and clean them up; ask about monitors in their way'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "list" -d 'List monitors and whose each is'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
+complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "rename" -d 'Give one of moi\'s monitors your own name, in place (its history stays); moi keeps it'
 complete -c moi -n "__fish_moi_using_subcommand monitors; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand backup" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand backup" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
@@ -545,6 +554,8 @@ complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcomman
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l keyword -d 'A word the page at the health path must hold for the monitor to say the app is well' -r
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l at-home -d 'How the public name is reached from your home network. `direct`: AdGuard Home answers it with this server\'s own address, and the proxy gets a certificate from Let\'s Encrypt for it, so nothing goes through Cloudflare at home. `cloudflare`: through Cloudflare, as from anywhere' -r -f -a "direct\t''
 cloudflare\t''"
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l health-key -d 'Whether the monitor sends the key the app publishes to every browser (Supabase\'s anon key), read from the app each time and never kept by moi. `publishable`: it does, at the app\'s health path for that key; `none`: it sends no key. A secret key is never sent' -r -f -a "publishable\t''
+none\t''"
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l video -d 'For an app that serves video (Jellyfin, Plex, …), which Cloudflare\'s terms do not let through its network on the free plan: `public` makes the name all the same, `home` keeps the app at home only. Default: home' -r -f -a "public\t'A public name all the same'
 home\t'No public name: the app stays on the LAN'"
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from add" -l domain -d 'Your domain at Cloudflare (example.com) for this name, when moi does not know it yet (`moi init domain` sets it for good)' -r
@@ -574,6 +585,8 @@ complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcomman
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l keyword -d 'A word the page at the health path must hold for the monitor to say the app is well' -r
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l at-home -d 'How the public name is reached from your home network. `direct`: AdGuard Home answers it with this server\'s own address, and the proxy gets a certificate from Let\'s Encrypt for it, so nothing goes through Cloudflare at home. `cloudflare`: through Cloudflare, as from anywhere' -r -f -a "direct\t''
 cloudflare\t''"
+complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l health-key -d 'Whether the monitor sends the key the app publishes to every browser (Supabase\'s anon key), read from the app each time and never kept by moi. `publishable`: it does, at the app\'s health path for that key; `none`: it sends no key. A secret key is never sent' -r -f -a "publishable\t''
+none\t''"
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l homepage -d 'A name at home: whether Homepage shows a card for it. `no`: its card goes and moi makes none again; `yes`: moi makes it again' -r -f -a "yes\t''
 no\t''"
 complete -c moi -n "__fish_moi_using_subcommand route; and __fish_seen_subcommand_from edit" -l config -d 'Config file' -r -F
@@ -840,6 +853,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "test" -d 'Send a test through every place moi\'s alerts go'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "manual" -d 'Take over a monitor of moi\'s: moi stops changing it'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "managed" -d 'Give a monitor you took over, or kept, back to moi'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from monitors" -f -a "rename" -d 'Give one of moi\'s monitors your own name, in place (its history stays); moi keeps it'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "diff" -d 'Show the difference between live and configured rules'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'

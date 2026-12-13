@@ -3,6 +3,72 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## 0.9.11
+
+Fixes from the second pass over a real server on 0.9.10. moi keeps what works until its replacement
+works, asks only what is missing, says each thing once and in one place, and lets the owner name
+moi's monitors.
+
+### Breaking
+
+- **`moi init --dry-run --json` on a set-up server** prints `config` (the file's path), `groups` (how
+  each group stands, as the real run reads it) and `would_ask` (the groups a run would ask about).
+  It no longer prints a whole new configuration there, so `found`, `files`, `unanswered` and `asks`
+  are gone from it. On a server without `moi.toml` the dry run is as before.
+- **`moi route list` has a STATE column** (`works`, `fails`, `not tried yet`, as the daemon's last look
+  found it) and a line that says when that look was.
+- **Every clock time says UTC**: `08:31 UTC`, or `09:31 (08:31 UTC)` where the server keeps another
+  zone, as devbox says its times.
+- **What `moi init` leaves missing** reads `still missing: Backups (moi init r2): …`, one group to a
+  line when there are several. `--json` keeps `still_missing` as it was.
+
+### Added
+
+- **`moi monitors rename <monitor> <name>`** gives one of moi's monitors the owner's own name, in
+  place, so its history stays. `<monitor>` is its name, its id or what it is for. The name is kept in
+  `moi.db`; one of moi's other names (capitals and spaces aside) is refused; `--default` gives moi's
+  name back. A name changed in Uptime Kuma is asked about at a terminal, kept, and never put back by
+  the daemon. `moi monitors list` shows both names (`--json`: `default_name`).
+- **`moi log [WHAT]`** shows only the entries that mention a name, a container or a monitor.
+- **`moi route add|edit --health-key publishable|none`**: the monitor of an app that publishes a key to
+  every browser (Supabase's anon key) can send it, read from the app each time and never kept.
+- **`moi monitors list`** says whose a tagged monitor of another's is, and which containers get no
+  monitor and why (`--json`: `tag`, `containers_left_out`).
+
+### Fixed
+
+- A change is kept by the run it belongs to, and named after what made it.
+- A gone container's monitor is paused and stays paused until its day; Kuma's database is read with
+  its WAL; the screen lists it with the day it goes.
+- A health path is offered only where moi saw it answer; `moi doctor` offers the fix that works.
+- A second run asks only what is missing: the watchdog, the login screen, `route edit`'s flags, a
+  named group, the cleanup.
+- A name at home that works is never given up for one moi cannot make, and a rewrite, a name or a
+  certificate stays until its replacement works.
+- A snapshot no longer records btrfs generations and LVM fill percentages as changes.
+- A swarm task gets its port from what routes to it already.
+- A name at home answered by a route moi did not make is taken over only after a yes at
+  `moi route edit`, with a copy kept.
+- The screen shows devbox's whole line, and the recovery card's secrets wait there until they are
+  kept elsewhere.
+- A unit moi switches off (Ubuntu's `motd-news`, what the cleanup, Beszel, the tunnel and a rival DNS
+  updater stop) leaves no failed state behind.
+- The watchdog's steps name the phone's ntfy topic also when the phone's notification was made by hand.
+- A rewrite of the owner's in AdGuard Home that already sends the names here does the job, and is asked
+  about once.
+- `moi ssh connect`'s Windows steps pin the server's key as the command does.
+- With AdGuard Home handing out addresses, every run says whether this server's own address is set on
+  it, and the screen keeps a lease as a problem.
+- On a terminal, log lines go to the journal while the live region is drawn.
+- `moi audit` says whether the backup holds each group of custom files in `/etc`, never offers moi's
+  own files, counts cloud-init's and the software catalogue's state as no gap; a no is a change in
+  `moi log`, and `moi audit --forget` takes it back.
+- `moi doctor` says whose forwarding brings port 22 to devbox and when it was last reached.
+- A DNS record moi put back says that a change made on purpose cannot be kept, and which command gives
+  the name up.
+- `moi devbox up` offers to move a file of the owner's whose every route leads to devbox's editor into
+  moi's archive; `moi devbox status` and `doctor` name moi's route for the editor.
+
 ## 0.9.10
 
 Every question and every step explained, every change shown; and six fixes from moving a real server

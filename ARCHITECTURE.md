@@ -261,6 +261,8 @@ Code: `src/config.rs`, `src/config/{reader,schema,units}.rs`, `src/init.rs`, `sr
 
 Code: `src/snapshot.rs`, `src/snapshot/` (`collect.rs` trait and helpers, `files.rs` store, one file per collector, `view.rs` read side), `src/state.rs`, `src/state/{db,history,diff}.rs`, `src/docker.rs`. Tests: `tests/snapshot.rs`, `tests/history.rs`, `tests/state_db.rs`, `tests/docker.rs`.
 
+**Counters are not state** (0.9.11). A btrfs subvolume's generation and an LVM volume's fill percentages move by themselves, so a snapshot that recorded them showed "changed: storage" with nothing changed. The collectors record what a subvolume and a volume are (a subvolume's ID, parent and path; a volume's name, group, attributes and size) and leave the counters out.
+
 ### Context
 
 `CONTEXT.md` (`state/CONTEXT.md`, 0600) describes the server as observed, so that an AI assistant can change things without breaking them. The golden file is `tests/fixtures/expected/atlas/CONTEXT.md`; `tests/context.rs` also pins the section order.
@@ -323,6 +325,8 @@ Code: `src/context.rs`, `src/context/{sections,docker,pointer,share}.rs`, `src/c
 - **CLI:** prints the ✗ and `review` lines per section (`--quiet`: ✗ only), then `N gap(s), M to review — full report: <path>`; exit 1 with at least one gap, else 0. `--json`: `{ ok: true, gaps, file, audit }` with the same exit codes. It takes a snapshot first when there is none, and rewrites `CONTEXT.md` afterwards.
 
 Code: `src/audit.rs` (types, live facts, rendering), `src/audit/{reboot,coverage,config,placement,misc}.rs`. Tests: `tests/audit.rs`.
+
+**What the backup holds is said as the backup reads it** (0.9.11). The question about a group of custom files in `/etc` says whether they are in the backup already, from `identity.paths` through `backup::under` (`Audit.etc_in_backup`), never from `restore.etc_paths` alone: a file can be in the backup and still not be put back by a restore, and the question names which of the two a yes changes. moi's own files in `/etc` (the SSH drop-in and CA, the login script, the proxy's `moi.yml`, the certificate's files) are listed as moi's, made again by the part that needs them, and never offered as the owner's. A no is remembered as a change of its own (shown in `moi log`), and `moi audit --forget <path>` forgets it with the yes, so the question comes again.
 
 ### Checks
 
@@ -455,6 +459,10 @@ Replace it (its history goes), or keep it as yours? [r/K]
 **Reports moi did not send** (`monitors::look_for_foreign`, in the daemon's look where Kuma's database is here). moi remembers what it pushed to each of its push monitors (setting `monitors.sent`, the last 20 messages). A heartbeat newer than that with a message moi never sent (Kuma's own "No heartbeat…" and an empty one aside) means something else pushes with moi's token: a problem on the screen and in `moi status`, naming a container whose environment holds the token where one does. *Why:* a script left over from before moi kept a monitor green while moi's check was failing.
 
 Code: `src/monitors.rs` (what moi wants, the planner, questions, sync, push, `keep_in_sync`), `src/monitors/{inventory,kuma,socket,apply,absent}.rs`. Tests: `tests/monitors.rs` (inventory, whose, what moi wants, the planner, what is gone, the golden plan), `tests/monitors_sync.rs` (against the in-memory Kuma `tests/common/fake_kuma.rs`; `#[ignore]`d tests run the whole life of a monitor against real Kuma 1.23.17 and 2.x with `MOI_IT=1`), `tests/daemon.rs` (the `monitors` job), `tests/state_db.rs` (bindings survive the schema change).
+
+**The owner names moi's monitors** (0.9.11). `moi monitors rename` keeps the owner's name in `moi.db` (`monitors.names`, by owner key), never in a file. `monitors::names::apply` runs in `look()`: the owner's name replaces moi's in `Wanted`, so a sync renames in place and the history stays. A name changed in Uptime Kuma is the owner's choice, not drift: `monitors.given` holds what moi gave each monitor last, and a Kuma name that differs from it is asked about at a terminal ("Keep … as its name?", default yes) or, without one, kept with a change; the daemon never puts it back. No two of moi's names may be equal once capitals and spaces are ignored (`names::same`), and the owner key and the tag stay, so the monitor stays moi's. Looked for elsewhere and not done in 0.9.11 (each is a line in its pull request): Homepage cards, Beszel's systems, Cloudflare Access applications, the status page's groups and AdGuard Home's rewrites. A rewrite's and an Access application's name is the address it is for, so there is no other name to give; the rest would each need their own record of the owner's name and a look that tells a rename from drift, as monitors have now.
+
+**A paused monitor waits on the screen** (0.9.11): a monitor moi paused because its container is gone is a "waiting for you" item with the day it is deleted (`monitors::paused`), so a pause is never silent.
 
 ### Backup
 
@@ -771,6 +779,8 @@ Code: `src/redact.rs`, `src/config.rs` and `src/config/units.rs` (`Secret`), `sr
 
 Code: `src/devbox.rs`, `src/devbox/{dns,records}.rs`, `src/cloudflare.rs` (the API and the token, § Cloudflare), `src/snapshot/devbox.rs`, `src/context/docker.rs`, `src/audit/misc.rs`, `src/restore/apps.rs`, `src/monitors.rs`, `devbox`/`devbox_monitors`/`devbox_updates_url` in `src/cli.rs`. Tests: `tests/devbox.rs`; goldens `tests/fixtures/expected/devbox/`.
 
+**What devbox leaves to the owner, moi names** (0.9.11). Where devbox's `status` and `doctor` say the routing is left to the owner, `devbox::routing_here` names moi's route for the editor (`--json` is devbox's, unchanged). A file of the owner's in the proxy's folder whose every route leads to the editor (the gateway's port, from `devbox::gateway_port`, or `code.<ending>`) is offered after `up` to go into moi's archive (`devbox::hand_made`): at a terminal, never with `--yes`, and a no is remembered (`devbox.hand_made_kept`). A file that also routes something else is not the editor's alone and is never offered. devbox-core 0.9.12, which runs `doctor --fix` through moi's front, was not out when 0.9.11 was made: `moi devbox doctor --fix` still runs devbox's own `up`.
+
 ### Cloudflare
 
 Everything moi does at Cloudflare goes through one client (`src/cloudflare.rs`), one API token and one tunnel per server. `moi ssh up` is its first user; devbox's DNS record (§ devbox) uses the same client and token. The rules: moi makes its own tunnel, names and protection **beside** whatever the account has and looks for nothing to reuse; what it made it keeps right and removes without asking; what it did not make is replaced only after a question that `--yes` never answers.
@@ -1056,6 +1066,12 @@ Code: `src/routes.rs`, `src/routes/{lan,public,test}.rs`, `route` and `devbox_ro
 
 **Saved names are asked again** (`routes/recheck.rs`). `moi route add` and `edit` check a name before they save it; a name saved before those checks existed, or whose app moved, is found by the daemon's `routes` job and by `moi doctor`. A name at home is asked on its saved port, and where its page answers on another port of the app (its own settings, the table, its exposed ports, what its processes hold) it is a problem with `moi route edit <name> --port <that port>`; an app on the host's network is asked by its address alone, because that port may be the reverse proxy's own, which answers the name by sending it to itself. A public name's health path is asked as its monitor asks it, and where the app answers it wrongly (401, 404) and the table's path works, it is a problem with `--health <that path>`. An app that answers nothing is down, which its monitor says, and is not named here. Each problem is on the screen with its command and in `moi status`, said once in the journal; `moi doctor --fix` asks about each, at a terminal, and runs the command after a yes. *Why:* on a real server `adguard.home` led to port 80 while AdGuard Home listened on 8085, and a public name kept the health path `/auth/v1/health`, which answers 401: both were saved before the checks, and nothing ever asked them again.
 
+**A health path is offered only where moi saw it answer** (0.9.11), in tiers: the path the owner gave; the app's own health path from the table, where the part it leads to runs here; a path moi tried through the route and saw answer without a key; else none, and a public name behind the sign-in then gets no monitor rather than one that sees only the sign-in page. An app that publishes a key to every browser (Supabase's anon key) can have its monitor send it after a question (`--health-key publishable`): read from the app at each sync and never kept by moi; a secret key is never sent.
+
+**A name that works stands until its replacement works** (0.9.11). A name at home is not given up for one moi cannot make: an app that lists the names it answers to keeps the one moi gave it, then gets `<app>.<ending>`, then one it lists that no other route answers. A renamed name keeps the old route until the new one answers; a name another route answers is taken over only after a yes at `moi route edit`, with a copy of the other's file kept, and the daemon keeps it as a problem naming that command until then. `moi route list` shows the daemon's last look (STATE) and when it was. A swarm task gets its port from what routes to it already (Dokploy's routing file or a Traefik label), never from a guess.
+
+**A record moi put back cannot be kept as changed**: the change says so and names the command that gives the name up (`moi route remove`, `moi ssh down`, `moi devbox down`).
+
 ### Homepage cards
 
 `moi init` asks **"Would you like Homepage, a page that shows your apps?"**. After a yes the daemon keeps one card in Homepage for every name at home (§ Routes), and `init` does so at once. After a no nothing of Homepage is read or written: no install, no card (devbox's included), and a Homepage that runs is never opened; the names at home work the same.
@@ -1206,6 +1222,8 @@ Before question 5 the owner is told that from now on the house depends on this s
 
 **Not verified.** No real router: UPnP is tested against two fakes written from the specification and what routers are known to answer. No real TV: type 65 was asked with a client of the test's own, not by a television. No real Let's Encrypt: only Pebble, which is lenient where Let's Encrypt is not (it does not check CAA, rate limits or the account's address). lego v5's flags and its behaviour when a certificate is not due were read from its documentation and are exercised only in CI against Pebble. Whether Traefik's own ACME, where a router names a certificate resolver, leaves a name alone that moi's certificate covers was read from Traefik's documentation, not seen. Switching off systemd-resolved's listener runs against a fixture, not on a real distribution. moi's DHCP question was seen to hear dnsmasq on a Docker bridge, not a router on a home network.
 
+**A rewrite of the owner's that does the job is used where it is** (0.9.11). A rewrite moi did not make that already sends the names here (a catch-all `*.home` included) counts as set. At a terminal it is asked about once ("Let moi keep it as its own?", default no): yes makes it moi's, recorded; no records it as the owner's (`Kept.theirs`); without an answer it is `Kept.alike`, said and left. **The server's own address with AdGuard Home's DHCP on** is asked on every run of the group: a lease from the DHCP server on the same machine leaves the house without addresses after a restart where AdGuard Home is late, so a lease is a problem on the screen (`Kept.lease`) until the address is set on the server.
+
 ### The system
 
 moi is for any Linux server with systemd, and `src/system.rs` is the one place that knows which one it is on. Everything is read from the machine, never from a setting, and every part of moi that depends on the distribution asks this module: no other file looks for `apt-get`, `rpm` or `/var/lib/dpkg`.
@@ -1282,6 +1300,8 @@ The names were read off the real repositories in containers; `tests/e2e/systems-
 - **The screen** counts waiting updates through `PackageManager::updates_counted` (a file the system keeps) and `updates_asked` (a command, run by the daily job only): § The screen.
 - **CONTEXT.md** has a `Packages` row in its System table with the family's own commands for installing, removing and upgrading, so that an assistant does not suggest `apt` on Fedora; "Installed software" names the manager it lists.
 
+**A unit moi switches off is left as other tools read fine** (0.9.11): `system::switch_off` runs `disable --now`, then `reset-failed` for the unit and, for a timer, its service, so a unit that failed before moi stopped it does not stay a failed unit in Beszel or `systemctl --failed`. The cleanup, the login screen (motd-news), Beszel, the tunnel and a rival DNS updater use it.
+
 ### Firewalls and SELinux
 
 What § The system left open on the machine itself: a server whose own firewall runs, and a server where SELinux is on. Both follow from pillar 2: what is there and runs is used where it is.
@@ -1356,6 +1376,8 @@ Whoever reads moi's text runs their own server and knows what it is for (apps in
 
 `docs/cli-text.md` lists every string moi says to the owner, area by area, as it was and as it is: it was the review of 0.9.10, and a later change to a question, a step or a message updates its line.
 
+**A second way never shares the first one's ending** (0.9.11): `Steps::instead` refuses (debug) a second way whose check or If not is word for word the first one's, since then one of them is wrong for its way. **One clock**: every time of day goes through `monitors::clock`, which says UTC (beside the local time where the server keeps another zone), as devbox says its times.
+
 ### The terminal
 
 `crate::ui` is how moi looks on a terminal. It is devbox's module (`devbox_core::ui`, re-exported in `src/lib.rs`), detected under the name `moi`, so `moi` and `devbox` look the same and there is one copy: a change to it is made in devbox. It gives colour, a live region with a spinner, a progress bar, the time taken and the time left, the latest thing that happened, and a sentence on why the work takes the time it does. No long command looks hung: one that runs past 350 ms shows what it is doing, and one that took more than 2 s ends with `✓ done in 1m 04s` (or `✕ failed after …`).
@@ -1372,6 +1394,8 @@ The pieces:
 `moi backup` shows its phases (dumping the databases, archiving the identity, uploading with restic) from the lines of its log, with the last line as the mid-message. `moi devbox …` runs devbox's own commands (§ devbox), so its live steps are devbox's: each step of `up` as a task with `[n/13]`, what it does and about how long it takes; `down`, `update`, `ntfy test` and `ssh keys pair` (waiting for the phone) are tasks.
 
 The live region is redrawn every 80 ms by one ticker thread that exists only while something is shown; its lines are cut to the terminal's width (`tcgetwinsize` on stderr) so they never wrap, which keeps clearing exact. ASCII spinners on the Linux console (`TERM=linux`). No dependency: ANSI escapes and `std`. *Chose devbox's module over a copy of moi's own because two identical files in two repositories drift; moi already depends on `devbox-core`, so this adds nothing.*
+
+**On a terminal, the live region is all a command shows** (0.9.11): while it is drawn, log lines go to the journal (`log::Logger` targets it when `JOURNAL_STREAM` is set or `ui::current().live()`), so no plain line tears the region. Piped or `--quiet`, the plain lines stay. Not provable in CI, which never draws: checked by hand.
 
 ### The screen
 
@@ -1394,6 +1418,8 @@ The live region is redrawn every 80 ms by one ticker thread that exists only whi
 - `moi --json` prints `{live, facts}`. The exit code is 0 whatever the screen says: a login is not a check.
 
 Code: `src/screen.rs` (facts, live numbers), `src/screen/draw.rs`, `src/screen/login.rs`, `src/screen/turns.rs`. Tests: `tests/screen.rs`, goldens in `tests/fixtures/expected/screen/`.
+
+**A line that does not fit its column gets a row of its own** (0.9.11), wrapped up to three lines; devbox's line is never folded away (`NEVER_FOLDED`). The recovery card's secrets are a "waiting for you" item until the owner says they are kept elsewhere (`bundle::reminder`). Items of the waiting line stand apart by semicolons, since one may hold a comma.
 
 ### Init
 
@@ -1553,6 +1579,8 @@ Groups 1 to 11 are asked before the first snapshot and before `moi.service` star
 | `state` | `dir` | default |  |
 | `state` | `history_keep` | default | everything is kept |
 <!-- keys:end -->
+
+**A dry run on a set-up server takes the real run's path** (0.9.11): the groups as the real run shows them and which a run would ask about (`--json`: `groups`, `would_ask`), never a whole new `moi.toml`, which is shown only where there is none. **What is still missing** names each group, the command that asks it and what it misses, one to a line. A no that is remembered (the shared network's containers, the audit's files) is a change in `moi log`, and its undo is a command, never an edit of a file.
 
 ### The shared network
 

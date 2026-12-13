@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "cestmoi"
-version = "0.9.10"
+version = "0.9.11"
 dependencies = [
  "clap",
  "clap_complete",
