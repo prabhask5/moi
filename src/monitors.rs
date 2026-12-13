@@ -274,6 +274,35 @@ impl Desired {
     }
 }
 
+/// The containers that get no monitor of their own, each with why: what `moi monitors list` says
+/// below the monitors, as `moi route list` does for names.
+pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
+    let Ok(containers) = docker.containers_inspect() else { return Vec::new() };
+    let mut out: Vec<(String, String)> = containers
+        .iter()
+        .filter_map(|c| {
+            let name = c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
+            let service = c["Config"]["Labels"]["com.docker.swarm.service.name"].as_str().unwrap_or_default();
+            let restart = c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default();
+            let why = if !config.monitors.kuma.containers {
+                "containers get no monitors: [monitors.kuma] containers is off".to_string()
+            } else if !service.is_empty() {
+                if SERVICES.contains(&service) {
+                    return None;
+                }
+                format!("a task of the swarm service {service}: a task is replaced on every update, so moi watches none (the public name of its app has a monitor where it has one)")
+            } else if matches!(restart, "" | "no") {
+                "it is not set to restart when it stops, so it is not meant to run all the time (a one-off task, or one started by hand): `restart: unless-stopped` in its compose file gives it a monitor".to_string()
+            } else {
+                return None;
+            };
+            (!name.is_empty()).then_some((name, why))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 /// What moi wants monitored, and what this look could not find out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Wanted {

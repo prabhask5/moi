@@ -2313,11 +2313,15 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                         Whose::Other => ("other", None),
                     };
                     let asks = plan.questions.iter().any(|q| q.kuma_id == m.id);
-                    json!({ "id": m.id, "name": m.name, "type": m.kind, "status": status, "whose": whose, "owner": owner, "asks": asks, "watchdog": m.is_watchdog() })
+                    // whose another's is, where its tag says (`dokploy-bridge`)
+                    let tag = m.tags.iter().find(|t| !matches!(t.as_str(), "moi" | "manual")).cloned();
+                    json!({ "id": m.id, "name": m.name, "type": m.kind, "status": status, "whose": whose, "owner": owner, "asks": asks, "watchdog": m.is_watchdog(), "tag": tag })
                 })
                 .collect();
+            let left = monitors::left_out(config, &docker);
             if cli.json {
-                print_json(out, &json!({ "ok": true, "db": inventory.db, "monitors": rows }));
+                let left: Vec<serde_json::Value> = left.iter().map(|(c, why)| json!({ "container": c, "why": why })).collect();
+                print_json(out, &json!({ "ok": true, "db": inventory.db, "monitors": rows, "containers_left_out": left }));
             } else {
                 let cells: Vec<[String; 4]> = rows
                     .iter()
@@ -2331,6 +2335,10 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                             _ if r["asks"] == true => {
                                 "somebody else's, where moi wants one: `moi monitors sync` asks".to_string()
                             }
+                            _ if r["tag"].is_string() => {
+                                let tag = r["tag"].as_str().unwrap_or_default();
+                                format!("{tag}'s (its tag `{tag}`)")
+                            }
                             _ => "somebody else's".to_string(),
                         };
                         [
@@ -2342,6 +2350,12 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     })
                     .collect();
                 let _ = write!(out, "{}", monitors::table(["MONITOR", "TYPE", "STATUS", "WHOSE"], &cells));
+                if !left.is_empty() {
+                    let _ = writeln!(out, "\ncontainers without a monitor of their own:");
+                    for (container, why) in &left {
+                        let _ = writeln!(out, "  {container}: {why}");
+                    }
+                }
             }
             Ok(())
         }

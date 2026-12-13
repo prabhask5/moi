@@ -2411,6 +2411,12 @@ fn a_supabase_without_storage_is_put_right_by_doctor_with_the_key_it_publishes_a
         "{out}"
     );
     assert!(!out.contains("moi route test"), "a fix that works is offered, not a test: {out}");
+    // what the look found is the name's state in `moi route list`
+    let (_, json) = s.moi(&["--json", "route", "list"]);
+    let rows: Value = serde_json::from_str(&json).unwrap();
+    let row = rows["names"].as_array().unwrap().iter().find(|r| r["name"] == "supa.example.com").cloned().unwrap();
+    assert_eq!(row["state"], "fails", "{row}");
+    assert!(s.moi(&["route", "list"]).1.lines().any(|l| l.starts_with("supa.example.com") && l.contains(" fails ")));
     s.fixture.answer("y");
     let (_, out) = s.moi(&["doctor", "--fix"]);
     let asked = s.fixture.asked().join("\n");

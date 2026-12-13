@@ -818,6 +818,10 @@ pub struct Row {
     /// Why the container has no name, or why the name does not work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// Whether the name answers, as the daemon's last look found: `works`, `fails` or `not tried yet`
+    /// (empty for a container without a name).
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub state: &'static str,
 }
 
 /// Every name, on the LAN and public, and every container that has none with the reason.
@@ -830,6 +834,11 @@ pub struct Listing {
     /// What only the owner can do for a container to get its name.
     #[serde(skip)]
     pub steps: Vec<Steps>,
+    /// When the daemon last looked at the names (unix seconds), 0 for never.
+    pub looked: i64,
+    /// The same, as the owner reads it: `Dec 12 21:38`.
+    #[serde(skip)]
+    pub looked_at: String,
 }
 
 /// What `moi route list` shows. `all`: also the containers on whose ports no page was found.
@@ -838,7 +847,20 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
     let opened = open(cx, docker, true);
     let seen = lan::look(cx, docker, &mut book, opened.as_ref().ok());
     book.save(cx.db);
-    let mut listing = Listing { stopped: opened.as_ref().err().cloned(), ..Listing::default() };
+    let zone = crate::daemon::zone::Zone::load(cx.host.as_ref());
+    let looked_at = (book.looked > 0)
+        .then(|| format!("{} {}", crate::monitors::day(&zone, book.looked), crate::monitors::clock(&zone, book.looked)))
+        .unwrap_or_default();
+    let mut listing =
+        Listing { stopped: opened.as_ref().err().cloned(), looked: book.looked, looked_at, ..Listing::default() };
+    // what the last look found wrong with a saved name
+    let wrong = recheck::kept(cx.db);
+    let wrong_of = |name: &str| wrong.iter().find(|w| w.name == name).map(|w| w.why.clone());
+    let state = |why: &Option<String>| match (why, book.looked) {
+        (Some(_), _) => "fails",
+        (None, 0) => "not tried yet",
+        (None, _) => "works",
+    };
     let port = |to: &To| match to {
         To::Container { port, .. } | To::Host { port } => Some(*port),
         To::Redirect(_) => None,
@@ -855,7 +877,8 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
             open: entry.bypassed(),
             blocked: entry.blocked.clone(),
             only: entry.only.clone(),
-            why: entry.problem.clone(),
+            why: entry.problem.clone().or_else(|| wrong_of(&entry.name)),
+            state: state(&entry.problem.clone().or_else(|| wrong_of(&entry.name))),
         });
     }
     let seen = match seen {
@@ -871,7 +894,10 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
         }
         listing.steps.extend(one.steps.clone());
         let named = one.why_not.is_none() && one.name.is_some();
-        let problem = book.entry(one.name.as_deref().unwrap_or_default()).and_then(|e| e.problem.clone());
+        let problem = book
+            .entry(one.name.as_deref().unwrap_or_default())
+            .and_then(|e| e.problem.clone())
+            .or_else(|| one.name.as_deref().and_then(wrong_of));
         listing.rows.push(Row {
             name: one.name.clone().unwrap_or_default(),
             kind: if named { "home" } else { "none" },
@@ -882,6 +908,7 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
             open: Vec::new(),
             blocked: Vec::new(),
             only: Vec::new(),
+            state: if named { state(&problem) } else { "" },
             why: one.why_not.clone().or(problem),
         });
     }
@@ -896,11 +923,12 @@ impl Listing {
         }
         let dash = |s: &str| if s.is_empty() { "-".to_string() } else { s.to_string() };
         let paths = |p: &[String]| if p.is_empty() { "-".to_string() } else { p.join(" ") };
-        let header = ["NAME", "CONTAINER", "PORT", "WHO", "HEALTH", "OPEN TO ALL", "BLOCKED", "ONLY"];
-        let mut table: Vec<[String; 8]> = Vec::new();
+        let header = ["NAME", "STATE", "CONTAINER", "PORT", "WHO", "HEALTH", "OPEN TO ALL", "BLOCKED", "ONLY"];
+        let mut table: Vec<[String; 9]> = Vec::new();
         for row in self.rows.iter().filter(|r| r.kind != "none") {
             table.push([
                 row.name.clone(),
+                row.state.to_string(),
                 dash(&row.container),
                 row.port.map_or_else(|| "-".to_string(), |p| p.to_string()),
                 row.who.to_string(),
@@ -913,7 +941,7 @@ impl Listing {
         if table.is_empty() {
             out.push_str("no names yet: the daemon gives every container with a web page a name at home within five minutes, and `moi route add <container>` gives one a public name\n");
         } else {
-            let widths: Vec<usize> = (0..8)
+            let widths: Vec<usize> = (0..9)
                 .map(|i| table.iter().map(|r| r[i].chars().count()).chain([header[i].len()]).max().unwrap_or(0))
                 .collect();
             let mut line = |cells: &[String]| {
@@ -924,6 +952,9 @@ impl Listing {
             line(&header.map(str::to_string));
             for row in &table {
                 line(row);
+            }
+            if !self.looked_at.is_empty() {
+                let _ = writeln!(out, "STATE is what the daemon's look found, {}.", self.looked_at);
             }
         }
         let broken: Vec<&Row> = self.rows.iter().filter(|r| r.kind != "none" && r.why.is_some()).collect();
