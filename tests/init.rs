@@ -696,6 +696,31 @@ fn the_dry_run_writes_nothing_and_asks_nothing() {
     common::assert_golden(&expected("atlas/init.toml"), &text);
 }
 
+/// Seen on a real server: with moi.toml there and every group set up, the dry run printed a whole
+/// new file, as if the owner's would be replaced.
+#[test]
+fn a_dry_run_on_a_set_up_server_shows_the_groups_and_what_a_run_would_ask_never_a_new_file() {
+    let s = fresh("init-dry-run-again");
+    assert_eq!(s.moi(&["init", "--yes", "--backup-dir", "/mnt/storage/backups"]).0, 0);
+    let before = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let asked = s.fixture.asked().len();
+    let (code, out) = s.moi_out(&["init", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("would be:") && !out.contains("[capture]"), "{out}");
+    assert!(out.contains("/etc/moi/moi.toml is there, and `moi init` never writes over it. Each group of it"), "{out}");
+    assert!(out.contains("a run would ask about") || out.contains("Nothing is to do: a run would change nothing."), "{out}");
+    // the groups it would ask about are the ones the real run names as missing
+    let (_, json) = s.moi_out(&["--json", "init", "--dry-run"]);
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let would: Vec<String> = v["would_ask"].as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect();
+    for key in &would {
+        assert!(!v["groups"][key]["missing"].as_array().unwrap().is_empty(), "{key}: {json}");
+        assert!(out.contains(&format!("(moi init {key})")), "{key}: {out}");
+    }
+    assert_eq!(s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap(), before, "nothing written");
+    assert_eq!(s.fixture.asked().len(), asked, "nothing asked");
+}
+
 #[test]
 fn nothing_init_writes_comes_from_a_script_a_unit_or_a_cron_job() {
     // the same machine with and without what it looked after itself with: the same configuration

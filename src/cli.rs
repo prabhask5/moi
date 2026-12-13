@@ -3280,6 +3280,52 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     }
     let found = init::discover(&host);
     let first = !host.exists(&paths.config);
+    // a set-up server: the dry run takes the real run's path as far as it goes without answers, the
+    // groups as they stand and what a run would ask; the whole file is shown only where there is none
+    if args.dry_run && !first {
+        crate::config::load(host.as_ref(), &paths)?;
+        let flags = groups::Flags { yes: true, json: cli.json, ..groups::Flags::default() };
+        let session = groups::Session {
+            host: &host,
+            paths: &paths,
+            flags: &flags,
+            found: &found,
+            change: false,
+            first,
+            out: &mut Vec::new(),
+            open: Vec::new(),
+            cleanup: None,
+        };
+        let standings = groups::standings(&session);
+        let would_ask: Vec<(&groups::Group, Vec<String>)> = standings
+            .iter()
+            .filter(|(group, standing)| !standing.missing.is_empty() && (args.groups.is_empty() || args.groups.iter().any(|g| g == group.key)))
+            .map(|(group, standing)| (*group, standing.missing.clone()))
+            .collect();
+        let overview = groups::overview(&session, args.verbose);
+        if cli.json {
+            let groups_json: serde_json::Map<String, serde_json::Value> =
+                standings.iter().map(|(group, standing)| (group.key.to_string(), json!(standing))).collect();
+            let keys: Vec<&str> = would_ask.iter().map(|(group, _)| group.key).collect();
+            print_json(out, &json!({ "ok": true, "written": false, "config": paths.config, "groups": groups_json, "would_ask": keys }));
+            return Ok(());
+        }
+        let _ = writeln!(
+            out,
+            "{} is there, and `moi init` never writes over it. Each group of it (the word in brackets is its name; ✓ set, • to do):",
+            paths.config.display()
+        );
+        for line in overview {
+            let _ = writeln!(out, "  {line}");
+        }
+        if would_ask.is_empty() {
+            let _ = writeln!(out, "\nNothing is to do: a run would change nothing.");
+        } else {
+            let asks = groups::still_missing_text(&would_ask).replacen("still missing", "a run would ask about", 1);
+            let _ = writeln!(out, "\n{asks}\nNothing changes without your answers to those questions.");
+        }
+        return Ok(());
+    }
     if args.dry_run {
         let observed = init::observed::observe(&host, &found, false);
         let text = init::config_text(&found, &observed, None);
@@ -3325,9 +3371,6 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             }
             for change in &would {
                 let _ = writeln!(out, "{}", change.would());
-            }
-            if !first {
-                let _ = writeln!(out, "{} is there, and `moi init` never writes over it.", paths.config.display());
             }
             let _ = writeln!(out, "\nand `moi init` would then ask about:");
             let _ =
