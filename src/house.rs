@@ -230,22 +230,33 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
     wanted.extend(names.iter().filter(|name| covered.contains(name)).cloned());
     // moi's own that are no longer wanted, or lead to an address this server no longer has
     let mut still = Vec::new();
+    // taken out only to be made again at the new address: put back if that cannot be done
+    let mut moved: Vec<(String, String)> = Vec::new();
     for (name, to) in std::mem::take(&mut record.rewrites) {
         if wanted.contains(&name) && to == address.to_string() {
             still.push((name, to));
             continue;
         }
         match to.parse().map(|to| client.remove_rewrite(&name, to)) {
+            Ok(Ok(_)) if wanted.contains(&name) => {
+                moved.push((name.clone(), to.clone()));
+                crate::talk::changed(
+                    cx.host.as_ref(),
+                    Change::new(
+                        Place::AdGuard,
+                        format!("DNS rewrite {name}"),
+                        format!("this server's address on the home network is no longer {to}"),
+                    )
+                    .before(format!("devices at home that ask for {name} get {to}"))
+                    .undo("none needed: moi makes it again when a name needs it"),
+                );
+            }
             Ok(Ok(_)) => crate::talk::changed(
                 cx.host.as_ref(),
                 Change::new(
                     Place::AdGuard,
                     format!("DNS rewrite {name}"),
-                    if wanted.contains(&name) {
-                        format!("this server's address on the home network is no longer {to}")
-                    } else {
-                        format!("nothing of moi's is called {name} any more")
-                    },
+                    format!("nothing of moi's is called {name} any more"),
                 )
                 .before(format!("devices at home that ask for {name} get {to}"))
                 .undo("none needed: moi makes it again when a name needs it"),
@@ -307,7 +318,22 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                     )),
                 }
             }
-            Err(e) => done.problems.push(format!("{name} → {address} could not be put into AdGuard Home: {e}")),
+            Err(e) => {
+                // a rewrite that worked is never given up for one that cannot be made
+                let back = moved.iter().find(|(n, _)| n == name).and_then(|(_, old)| {
+                    let old: IpAddr = old.parse().ok()?;
+                    client.add_rewrite(name, old).ok().map(|_| old)
+                });
+                match back {
+                    Some(old) => {
+                        record.rewrites.push((name.clone(), old.to_string()));
+                        done.problems.push(format!(
+                            "{name} → {address} could not be put into AdGuard Home ({e}), so {name} → {old} was put back"
+                        ));
+                    }
+                    None => done.problems.push(format!("{name} → {address} could not be put into AdGuard Home: {e}")),
+                }
+            }
         }
     }
     let at = crate::routes::unix(cx.host.as_ref());

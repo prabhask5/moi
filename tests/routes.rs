@@ -2517,3 +2517,27 @@ fn a_name_an_app_lists_is_kept_and_never_given_up_for_one_another_route_answers(
     assert_eq!(said.len(), 1, "{kept:?}");
     assert!(said[0].contains("start.home is answered by a route moi did not make"), "{said:?}");
 }
+
+#[test]
+fn a_name_whose_page_one_look_does_not_find_stays_while_its_container_runs() {
+    let s = Server::open("routes-lan-page-flake");
+    // glances says its port and answers on it: it gets a name
+    let id = s.id_of("glances");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    inspect["Config"]["ExposedPorts"] = json!({ "61208/tcp": {} });
+    for at in [id.as_str(), "glances"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+    s.fixture.set_http_at("172.19.0.31:61208", Arc::new(|_, _| answer(200, "<html>glances</html>")));
+    let kept = s.keep();
+    assert!(s.file().contains("Host(`glances.home`)"), "{kept:?}");
+    // started again, and this once its page does not answer the look
+    inspect["State"]["StartedAt"] = json!("2026-12-01T09:00:00.000000000Z");
+    for at in [id.as_str(), "glances"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+    s.fixture.set_http_at("172.19.0.31:61208", Arc::new(|_, _| Vec::new()));
+    let kept = s.keep();
+    assert!(kept.removed.is_empty() && s.file().contains("Host(`glances.home`)"), "{kept:?}");
+    assert!(kept.problems.iter().any(|p| p.starts_with("glances.home stays the name of glances")), "{kept:?}");
+}

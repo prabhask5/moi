@@ -524,10 +524,16 @@ fn make(
     if let Some(old) = record.place.as_ref().filter(|old| **old != place) {
         // the routes move to the new one first (Nginx Proxy Manager reads it into nginx then)
         let book = crate::routes::Book::load(cx.db);
-        for entry in book.names.iter().filter(|e| certificate.names.contains(&e.name)) {
-            let _ = opened.proxy.put(&entry.route());
+        let moved = book
+            .names
+            .iter()
+            .filter(|e| certificate.names.contains(&e.name))
+            .map(|entry| opened.proxy.put(&entry.route()).is_ok())
+            .fold(true, |all, this| all && this);
+        // a route that could not be moved still uses the old one: it stays, for the next try
+        if moved {
+            let _ = opened.proxy.certificate_remove(old);
         }
-        let _ = opened.proxy.certificate_remove(old);
     }
     let why = if fresh {
         format!("the names answered at home with this server changed: {}", wanted.join(", "))

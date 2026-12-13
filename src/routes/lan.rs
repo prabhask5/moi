@@ -500,6 +500,8 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             found
         };
         let Some(port) = port else {
+            // one look that finds no page does not take away a name of moi's that answered
+            one.stands = book.names.iter().any(|e| !e.public && e.container == container && e.problem.is_none());
             let why = match (guessed, one.app) {
                 (true, Some(app)) => format!(
                     "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: moi route edit {name} --port <port>",
@@ -603,6 +605,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
                 "{name} is the name of {} already: `moi route edit` gives one of them another",
                 first.container
             );
+            one.stands = true;
             seen.push(no(one, false, why));
             continue;
         }
@@ -712,11 +715,14 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         kept.problems.extend(one.why_not.clone());
     }
     let mut wanted: Vec<String> = Vec::new();
+    // containers whose new name could not be made to work: the name they had stays
+    let mut failed: Vec<String> = Vec::new();
     for one in looked.seen.iter().filter(|s| s.why_not.is_none()) {
         let (Some(name), Some(to)) = (&one.name, &one.to) else { continue };
         if let Some(network) = &one.connect {
             if let Err(e) = docker.network_connect(network, &one.container) {
                 kept.problems.push(format!("{name}: {} cannot be connected to {network}: {e}", one.container));
+                failed.push(one.container.clone());
                 continue;
             }
             crate::talk::changed(
@@ -794,6 +800,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         };
         if let Some(why) = &problem {
             kept.problems.push(format!("{name}: {why}"));
+            failed.push(one.container.clone());
         } else {
             kept.names += 1;
         }
@@ -828,6 +835,11 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                 "{name} stays the name of {container}, though {}",
                 one.why_not.clone().unwrap_or_default()
             ));
+            continue;
+        }
+        if matches!(there, Some((_, true))) && failed.contains(container) {
+            kept.names += 1;
+            kept.problems.push(format!("{name} stays the name of {container} until its new name works"));
             continue;
         }
         // a container that is stopped is not gone: its name waits for it
