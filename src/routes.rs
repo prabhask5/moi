@@ -97,6 +97,11 @@ pub struct Entry {
     /// goes through Cloudflare (ARCHITECTURE.md § The house). `None`: never asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<bool>,
+    /// The monitor and the health check send the key the app publishes to every browser (Supabase's
+    /// anon key), read from the app each time and never kept by moi (ARCHITECTURE.md § Routes, Keys an
+    /// app publishes). Never a secret key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub key: bool,
 }
 
 impl Entry {
@@ -148,6 +153,49 @@ impl Entry {
         paths.extend(self.open.iter().cloned());
         paths
     }
+}
+
+/// What the owner's settings of a public name were and are, as one change (ARCHITECTURE.md § How moi
+/// talks: a setting a command saves is a change of its own): `None` when they are the same.
+pub fn settings_changed(old: &Entry, new: &Entry, why: &str) -> Option<Change> {
+    let paths = |p: &[String]| if p.is_empty() { "none".to_string() } else { p.join(" ") };
+    let or_none = |s: &str| if s.is_empty() { "none".to_string() } else { s.to_string() };
+    let home = |h: Option<bool>| match h {
+        Some(true) => "direct",
+        _ => "cloudflare",
+    };
+    let fields: [(&str, &str, String, String); 8] = [
+        ("port", "--port", old.port().to_string(), new.port().to_string()),
+        ("who", "--who", format!("{:?}", old.who).to_lowercase(), format!("{:?}", new.who).to_lowercase()),
+        ("health path", "--health", or_none(&old.health), or_none(&new.health)),
+        ("open to all", "--public", paths(&old.open), paths(&new.open)),
+        ("refused", "--block", paths(&old.blocked), paths(&new.blocked)),
+        ("only", "--only", paths(&old.only), paths(&new.only)),
+        (
+            "keyword",
+            "--keyword",
+            old.keyword.clone().unwrap_or_else(|| "none".into()),
+            new.keyword.clone().unwrap_or_else(|| "none".into()),
+        ),
+        ("at home", "--at-home", home(old.home).to_string(), home(new.home).to_string()),
+    ];
+    let mut fields: Vec<(&str, &str, String, String)> = fields.into_iter().filter(|(_, _, a, b)| a != b).collect();
+    if old.key != new.key {
+        let said = |k: bool| if k { "publishable" } else { "none" }.to_string();
+        fields.push(("key of the monitor", "--health-key", said(old.key), said(new.key)));
+    }
+    if fields.is_empty() {
+        return None;
+    }
+    let before = fields.iter().map(|f| format!("{} {}", f.0, f.2)).collect::<Vec<_>>().join(", ");
+    let after = fields.iter().map(|f| format!("{} {}", f.0, f.3)).collect::<Vec<_>>().join(", ");
+    let undo = fields.iter().map(|f| format!("{} {}", f.1, f.2)).collect::<Vec<_>>().join(" ");
+    Some(
+        Change::new(Place::Server, format!("the settings of the public name {}", new.name), why)
+            .before(before)
+            .after(after)
+            .undo(format!("`moi route edit {} {undo}`", new.name)),
+    )
 }
 
 /// Whether `path` is `under` or below it.

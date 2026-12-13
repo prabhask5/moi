@@ -253,6 +253,7 @@ fn entry(container: &str, name: &str, app: &str, port: u16) -> Entry {
         problem: None,
         task: false,
         home: None,
+        key: false,
     }
 }
 

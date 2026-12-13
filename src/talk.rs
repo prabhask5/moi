@@ -891,16 +891,31 @@ pub fn store(
 /// # Errors
 /// When the database cannot be read.
 pub fn stored(db: &crate::state::db::Db, count: usize) -> Result<Vec<Kept>, crate::error::Error> {
+    stored_matching(db, None, count)
+}
+
+/// The latest `count` changes stored that mention `what` (in what changed, before, after, why, who or
+/// the undo; case ignored), newest first; all of them for `None`.
+///
+/// # Errors
+/// When the database cannot be read.
+pub fn stored_matching(
+    db: &crate::state::db::Db,
+    what: Option<&str>,
+    count: usize,
+) -> Result<Vec<Kept>, crate::error::Error> {
     let err = |e: rusqlite::Error| crate::error::Error::Db(e.to_string());
     let mut statement = db
         .conn()
         .prepare(
             "SELECT time, by, place, what, before, after, why, copy, undo FROM changes
+             WHERE ?2 = '' OR instr(lower(what || ' ' || ifnull(before, '') || ' ' || ifnull(after, '') || ' '
+                 || why || ' ' || by || ' ' || ifnull(undo, '')), lower(?2)) > 0
              ORDER BY time DESC, id DESC LIMIT ?1",
         )
         .map_err(err)?;
     let rows = statement
-        .query_map([i64::try_from(count).unwrap_or(i64::MAX)], |r| {
+        .query_map(rusqlite::params![i64::try_from(count).unwrap_or(i64::MAX), what.unwrap_or_default()], |r| {
             let seconds: i64 = r.get(0)?;
             let place: String = r.get(2)?;
             Ok(Kept {

@@ -325,6 +325,7 @@ fn a_home_name_of_mois_whose_container_is_gone_is_said_as_gone_not_failing() {
         problem: None,
         task: false,
         home: None,
+        key: false,
     });
     book.save(&db);
     // Traefik answers 502 for it: no backend

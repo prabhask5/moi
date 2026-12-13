@@ -426,6 +426,7 @@ fn a_public_names_monitor_is_called_after_its_first_part_and_the_next_part_on_a_
         problem: None,
         task: false,
         home: None,
+        key: false,
     };
     let db = s.db();
     Book {

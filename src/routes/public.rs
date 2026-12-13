@@ -72,6 +72,8 @@ pub struct Plan {
     pub service: String,
     /// What will be made, for a person to read.
     pub lines: Vec<String>,
+    /// The name as it was, when it is being changed.
+    pub was: Option<Entry>,
 }
 
 /// How planning ended.
@@ -777,6 +779,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         problem: None,
         task: false,
         home,
+        key: editing.is_some_and(|e| e.key),
     };
     if let Err(e) = entry.route().check() {
         return stop(e.to_string());
@@ -1009,7 +1012,17 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if let Some(what) = &over {
         lines.push(format!("moi's route in the reverse proxy answers in place of {what}"));
     }
-    Ok(Planned::Go(Box::new(Plan { entry, zone, token: secret, email, replace: foreign, over, service, lines })))
+    Ok(Planned::Go(Box::new(Plan {
+        entry,
+        zone,
+        token: secret,
+        email,
+        replace: foreign,
+        over,
+        service,
+        lines,
+        was: editing.cloned(),
+    })))
 }
 
 /// Where a route leads, in words.
@@ -1061,6 +1074,14 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
     let Err(why) = result else {
         let mut book = Book::load(cx.db);
         let new = book.entry(&plan.entry.name).is_none();
+        // what the owner's settings were is a change of its own, also where nothing at Cloudflare moved
+        if let Some(change) = plan
+            .was
+            .as_ref()
+            .and_then(|was| super::settings_changed(was, &plan.entry, "you changed it with `moi route edit`"))
+        {
+            crate::talk::changed(host.as_ref(), change);
+        }
         book.put(plan.entry.clone());
         if new {
             book.note(unix(host.as_ref()), &plan.entry.name, true);

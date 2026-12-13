@@ -53,6 +53,8 @@ pub enum Command {
     Snapshot(SnapshotArgs),
     /// Every change moi made (what, before → after, why, the copy and the undo) and the snapshots
     Log {
+        /// Only the entries that mention this (a name, a container, a monitor), from all that are kept
+        what: Option<String>,
         /// Number of entries
         #[arg(short = 'n', default_value_t = 40)]
         count: usize,
@@ -1189,7 +1191,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Config(cmd) => config(cli, cmd, host, out),
         Command::Secret(cmd) => secret(cli, cmd, host, out),
         Command::Snapshot(args) => snapshot(cli, args, host, out),
-        Command::Log { count } => log(cli, *count, host, out),
+        Command::Log { what, count } => log(cli, what.as_deref(), *count, host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
         Command::Notes => notes(cli, host, out),
         Command::Audit { forget: Some(path) } => audit_forget(cli, path, host, out),
@@ -1543,25 +1545,39 @@ fn open_history(cli: &Cli, host: &Arc<dyn Host>, out: &mut dyn Write) -> Result<
     Ok(Some((History::open(host.as_ref(), &state)?, loaded.masker)))
 }
 
-fn log(cli: &Cli, count: usize, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    let commits = if host.exists(&state.state().join(".git")) {
-        History::open(host.as_ref(), &state)?.log(count)?
+    // a search looks through everything kept, then shows the newest `count` that match
+    let wanted = what.map(str::to_lowercase);
+    let mentions = |text: &str| wanted.as_ref().is_none_or(|w| text.to_lowercase().contains(w.as_str()));
+    let commits: Vec<_> = if host.exists(&state.state().join(".git")) {
+        History::open(host.as_ref(), &state)?
+            .log(if wanted.is_some() { usize::MAX } else { count })?
+            .into_iter()
+            .filter(|c| mentions(&c.subject))
+            .take(count)
+            .collect()
     } else {
         Vec::new()
     };
-    let changes =
-        if host.exists(&state.db()) { crate::talk::stored(&state.open_db(host.as_ref())?, count)? } else { Vec::new() };
+    let changes = if host.exists(&state.db()) {
+        crate::talk::stored_matching(&state.open_db(host.as_ref())?, what, count)?
+    } else {
+        Vec::new()
+    };
     if cli.json {
         print_json(out, &json!({ "ok": true, "commits": commits, "changes": changes }));
         return Ok(());
     }
     if commits.is_empty() && changes.is_empty() {
-        let _ = writeln!(
-            out,
-            "no history yet: `moi snapshot` records how the server is, and every change moi makes is kept here"
-        );
+        let _ = match what {
+            Some(what) => writeln!(out, "nothing kept mentions {what}: `moi log` shows everything"),
+            None => writeln!(
+                out,
+                "no history yet: `moi snapshot` records how the server is, and every change moi makes is kept here"
+            ),
+        };
         return Ok(());
     }
     // newest first, the two kinds by their time

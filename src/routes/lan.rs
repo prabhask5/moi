@@ -707,6 +707,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             problem: None,
             task: one.task,
             home: None,
+            key: false,
         };
         wanted.push(name.clone());
         let booked = book.entry(name).cloned();
@@ -893,44 +894,93 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
             format!("no container has the name {name}, and nothing was changed: `moi route list --all` shows every container and its name")
         })?;
     let container = one.container.clone();
+    let full = one.name.clone().unwrap_or_default();
+    let ending = super::ending(&cx.loaded.config).to_string();
     let mut said = Vec::new();
+    let mut changes: Vec<talk::Change> = Vec::new();
+    let setting = |what: String, before: String, after: String, undo: String| {
+        talk::Change::new(talk::Place::Server, what, "you changed it with `moi route edit`")
+            .before(before)
+            .after(after)
+            .undo(undo)
+    };
     if let Some(new) = &change.label {
         let new = new.trim().to_lowercase();
-        let new = new.strip_suffix(&format!(".{}", super::ending(&cx.loaded.config))).unwrap_or(&new).to_string();
+        let new = new.strip_suffix(&format!(".{ending}")).unwrap_or(&new).to_string();
         if new.is_empty() || label(&new) != new {
             return Err(format!(
                 "`{new}` cannot be the first part of a name, and nothing was changed: use lower-case letters, digits and hyphens"
             ));
         }
-        said.push(format!(
-            "{container} is to be {new}.{} at home: its route in the reverse proxy changes now",
-            super::ending(&cx.loaded.config)
-        ));
-        book.labels.insert(container.clone(), new);
+        let first = full.split('.').next().unwrap_or_default().to_string();
+        if format!("{new}.{ending}") != full {
+            said.push(format!(
+                "{container} is to be {new}.{ending} at home: its route in the reverse proxy changes now"
+            ));
+            changes.push(setting(
+                format!("the name of {container} at home"),
+                full.clone(),
+                format!("{new}.{ending}"),
+                format!("`moi route edit {new}.{ending} --name {first}`"),
+            ));
+            book.labels.insert(container.clone(), new);
+        }
     }
     if let Some(port) = change.port {
-        said.push(format!("the reverse proxy is to send {container}'s visitors to its port {port}"));
-        book.ports.insert(container.clone(), port);
+        let was = book.ports.get(&container).copied().or_else(|| match &one.to {
+            Some(To::Container { port, .. } | To::Host { port }) => Some(*port),
+            _ => None,
+        });
+        if was != Some(port) {
+            said.push(format!("the reverse proxy is to send {container}'s visitors to its port {port}"));
+            changes.push(setting(
+                format!("the port of {full}"),
+                was.map_or_else(|| "none".to_string(), |p| p.to_string()),
+                port.to_string(),
+                was.map_or_else(
+                    || format!("`moi route edit {full} --off`"),
+                    |p| format!("`moi route edit {full} --port {p}`"),
+                ),
+            ));
+            book.ports.insert(container.clone(), port);
+        }
     }
+    let was_off = book.off.contains(&container);
     match change.on {
-        Some(false) => {
+        Some(false) if !was_off => {
             book.on.retain(|c| *c != container);
-            if !book.off.contains(&container) {
-                book.off.push(container.clone());
-            }
+            book.off.push(container.clone());
             said.push(format!(
                 "{container} is to have no name at home: its route goes from the reverse proxy now (`moi route edit {name} --on` gives it back)"
             ));
+            changes.push(setting(
+                format!("the name {full} at home"),
+                "on".to_string(),
+                "off".to_string(),
+                format!("`moi route edit {full} --on`"),
+            ));
         }
-        Some(true) => {
+        Some(true) if was_off || (!book.on.contains(&container) && one.why_not.is_some()) => {
             book.off.retain(|c| *c != container);
             // a container its author kept to itself: the owner's word connects it
             if !book.on.contains(&container) {
                 book.on.push(container.clone());
             }
             said.push(format!("{container} is to have its name at home again: its route is written now"));
+            changes.push(setting(
+                format!("the name {full} at home"),
+                "off".to_string(),
+                "on".to_string(),
+                format!("`moi route edit {full} --off`"),
+            ));
         }
-        None => {}
+        _ => {}
+    }
+    if changes.is_empty() {
+        return Ok((container, vec![format!("{full} is already as you said: nothing to change")]));
+    }
+    for change in changes {
+        crate::talk::changed(cx.host.as_ref(), change);
     }
     book.save(cx.db);
     Ok((container, said))
@@ -954,12 +1004,31 @@ pub fn card(cx: &Cx<'_>, name: &str, show: bool) -> Result<String, String> {
             }
         },
     };
+    let shown_before = !book.no_card.contains(&subject);
+    if shown_before == show {
+        return Ok(format!(
+            "{name} {} on Homepage already: nothing to change",
+            if show { "is shown" } else { "is not shown" }
+        ));
+    }
     book.no_card.retain(|s| *s != subject);
     if !show {
         book.no_card.push(subject);
         book.no_card.sort();
     }
     book.save(cx.db);
+    let word = |shown: bool| if shown { "a card in Homepage" } else { "no card in Homepage" };
+    crate::talk::changed(
+        cx.host.as_ref(),
+        talk::Change::new(
+            talk::Place::Server,
+            format!("whether {name} is on Homepage"),
+            "you changed it with `moi route edit`",
+        )
+        .before(word(shown_before))
+        .after(word(show))
+        .undo(format!("`moi route edit {name} --homepage {}`", if shown_before { "yes" } else { "no" })),
+    );
     Ok(if show {
         format!(
             "{name} is to be shown on Homepage: moi makes its card now and keeps it (`moi route edit {name} --homepage no` takes it away)"
