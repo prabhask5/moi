@@ -564,41 +564,6 @@ impl Manager for MoiFirewall {
 // run as `moi devbox`; what is here is moi's part around it: the firewall manager, the SSH host's
 // DNS record, the "Devbox updates" monitor, and the errors in moi's terms.
 
-/// moi's host as devbox's `talk::Terminal`: devbox's questions (devbox's `talk::Question`s, which are
-/// moi's own, moved into devbox-core) are asked through the host, which pauses the live region while it
-/// asks; the changes devbox's commands make are shown as they happen by devbox's record and kept in
-/// it, then carried into moi's ([`run_as`]), so the run's summary and `moi log` hold them too.
-struct Terminal<'a> {
-    host: &'a dyn Host,
-    record: devbox_core::talk::Record,
-}
-
-impl devbox_core::talk::Terminal for Terminal<'_> {
-    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
-        self.host.ask(prompt, timeout)
-    }
-
-    fn at_terminal(&self) -> bool {
-        self.host.at_terminal()
-    }
-
-    fn can_choose(&self) -> bool {
-        self.host.can_choose()
-    }
-
-    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
-        self.host.choose(body, options, default, timeout)
-    }
-
-    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
-        self.host.ask_secret(prompt, timeout)
-    }
-
-    fn changes(&self) -> &devbox_core::talk::Record {
-        &self.record
-    }
-}
-
 /// The changes devbox itself made on this server and kept in its own file (`devbox_core::kept`, the
 /// daily update among them; what `moi devbox` changes is moi's run's and kept with moi's): `moi log`
 /// shows them beside moi's own, read from there, never copied into moi's.
@@ -668,7 +633,7 @@ pub fn run_as<T>(
     command: impl FnOnce(&Front<'_>) -> Result<T, Failed>,
 ) -> Result<T, Error> {
     let system = DevboxHost(host);
-    let terminal = Terminal { host, record: devbox_core::talk::Record::default() };
+    let terminal = crate::host::AsDevbox::new(host);
     let front = Front { system: &system, program, terminal: &terminal };
     let done = command(&front);
     // what devbox changed is moi's run's too, whether or not the command went to its end

@@ -389,3 +389,53 @@ pub fn timezone(host: &dyn Host) -> Option<String> {
     let (_, tz) = target.split_once("zoneinfo/")?;
     (!tz.is_empty()).then(|| tz.to_string())
 }
+
+/// moi's host as devbox's `talk::Terminal`, for `moi devbox` (`devbox::run_as`): devbox's questions
+/// (devbox's `talk::Question`s, which are moi's own, moved into devbox-core, rendered by devbox) are
+/// asked through the host, which pauses the live region while it asks; the changes devbox's commands
+/// make are shown as they happen by devbox's record and kept in it, then carried into moi's, so the
+/// run's summary and `moi log` hold them too. It carries questions as the hosts do, so it lives with them.
+pub struct AsDevbox<'a> {
+    host: &'a dyn Host,
+    /// What devbox's commands changed, for moi's record once they are done.
+    pub record: devbox_core::talk::Record,
+}
+
+impl fmt::Debug for AsDevbox<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AsDevbox").field("record", &self.record).finish_non_exhaustive()
+    }
+}
+
+impl<'a> AsDevbox<'a> {
+    /// `host`, as devbox's terminal, with an empty record.
+    pub fn new(host: &'a dyn Host) -> Self {
+        Self { host, record: devbox_core::talk::Record::default() }
+    }
+}
+
+impl devbox_core::talk::Terminal for AsDevbox<'_> {
+    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        self.host.ask(prompt, timeout)
+    }
+
+    fn at_terminal(&self) -> bool {
+        self.host.at_terminal()
+    }
+
+    fn can_choose(&self) -> bool {
+        self.host.can_choose()
+    }
+
+    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
+        self.host.choose(body, options, default, timeout)
+    }
+
+    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        self.host.ask_secret(prompt, timeout)
+    }
+
+    fn changes(&self) -> &devbox_core::talk::Record {
+        &self.record
+    }
+}
