@@ -75,15 +75,15 @@ PV             VG        Fmt  Attr PSize    PFree
 VG        #PV #LV #SN Attr   VSize    VFree
 ubuntu-vg   1   1   0 wz--n- <235.43g    0 
 
-LV        VG        Attr       LSize
+LV VG Attr LSize
 ubuntu-lv ubuntu-vg -wi-ao---- <235.43g
 ```
 
 ### btrfs subvolumes
 ```
 == /var/lib/incus/storage-pools/default
-ID 256 gen 900 top level 5 path virtual-machines/devbox
-ID 257 gen 880 top level 5 path virtual-machines-snapshots/devbox/snap0
+ID 256 top level 5 path virtual-machines/devbox
+ID 257 top level 5 path virtual-machines-snapshots/devbox/snap0
 ```
 
 ### Directory structure (data roots, top 2 levels)
