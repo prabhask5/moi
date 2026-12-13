@@ -25,6 +25,9 @@ pub struct Wrong {
     /// The change of `moi route edit` that puts it right, where moi found one that works: the flag
     /// and its value (`--port`, `8085`).
     pub fix: Option<(String, String)>,
+    /// What the name does after that change (what its monitor checks), in words.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub says: String,
 }
 
 impl Wrong {
@@ -39,6 +42,11 @@ impl Wrong {
     /// The line for the screen, `moi status` and `moi doctor`.
     pub fn line(&self) -> String {
         format!("{}: {}", self.name, self.why)
+    }
+
+    /// The fix as `moi route edit` takes it: its arguments after `route edit <name>`.
+    pub fn args(&self) -> Option<Vec<String>> {
+        self.fix.as_ref().map(|(flag, value)| vec![flag.clone(), value.clone()])
     }
 }
 
@@ -61,36 +69,54 @@ pub fn look(host: &Arc<dyn Host>, docker: &Docker, shared: Option<&str>, book: &
         };
         let Some(c) = named(container) else { continue };
         if entry.public {
+            let behind = super::Behind::of(docker, container);
+            // the key the app publishes, read from it now: never kept by moi
+            let key = if entry.key {
+                match behind.key() {
+                    Ok(Some(key)) => Some(key),
+                    found => {
+                        let why = match found {
+                            Err(why) => why,
+                            _ => format!("{} publishes no key now", entry.app),
+                        };
+                        let after = super::Entry { key: false, ..entry.clone() };
+                        out.push(Wrong {
+                            name: entry.name.clone(),
+                            why: format!("its monitor is to send {}'s publishable key, and {why}", entry.app),
+                            fix: Some(("--health-key".to_string(), "none".to_string())),
+                            says: super::monitor_words(&after, None),
+                        });
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
             if entry.health.is_empty() {
                 continue;
             }
-            let probe = |health: &str| {
-                super::health_answers(
-                    host,
-                    docker,
-                    shared,
-                    &entry.to,
-                    &entry.name,
-                    &entry.app,
-                    health,
-                    entry.keyword.as_deref(),
-                )
-            };
+            let header = key.as_ref().map(|(h, k)| (*h, k.as_str()));
             // an app that does not answer at all is down, which its monitor says: here only a path
             // that it answers wrongly
-            let Err(super::Health::Wrong(why)) = probe(&entry.health) else { continue };
-            let image = c["Config"]["Image"].as_str().unwrap_or_default();
-            let app = crate::apps::lookup(image);
-            let fix = app
-                .into_iter()
-                .flat_map(|app| app.front.map(|front| front.health).into_iter().chain([app.health]))
-                .filter(|path| !path.is_empty() && *path != entry.health && *path != "/")
-                .find(|path| probe(path).is_ok())
-                .map(|path| ("--health".to_string(), path.to_string()));
+            let Err(super::Health::Wrong(why)) = super::health_answers(
+                host,
+                docker,
+                shared,
+                &entry.to,
+                &entry.name,
+                &entry.app,
+                &entry.health,
+                entry.keyword.as_deref(),
+                header,
+            ) else {
+                continue;
+            };
+            let offer = super::offer(host, docker, shared, entry, &why);
             out.push(Wrong {
                 name: entry.name.clone(),
                 why: format!("its health path {} does not work through moi's route: {why}", entry.health),
-                fix,
+                fix: Some((offer.flag.to_string(), offer.value.clone())),
+                says: offer.says,
             });
         } else {
             let Some(at) = super::lan::address(c) else { continue };
@@ -125,6 +151,7 @@ pub fn look(host: &Arc<dyn Host>, docker: &Docker, shared: Option<&str>, book: &
                 why: format!(
                     "{container} has no page on port {port}, where the name leads: its page answers on port {found}"
                 ),
+                says: format!("{} leads to port {found} of {container}, where its page answers", entry.name),
                 fix: Some((flag, found)),
             });
         }

@@ -517,6 +517,11 @@ pub struct RouteSettings {
     /// nothing goes through Cloudflare at home. `cloudflare`: through Cloudflare, as from anywhere
     #[arg(long, value_name = "HOW", value_parser = ["direct", "cloudflare"])]
     pub at_home: Option<String>,
+    /// Whether the monitor sends the key the app publishes to every browser (Supabase's anon key),
+    /// read from the app each time and never kept by moi. `publishable`: it does, at the app's health
+    /// path for that key; `none`: it sends no key. A secret key is never sent
+    #[arg(long, value_name = "KEY", value_parser = ["publishable", "none"])]
+    pub health_key: Option<String>,
     /// Ask nothing: what no flag says takes its default, and the plan is made without asking. It never
     /// answers whether something moi did not make (a route, a record, a sign-in) is replaced: then
     /// nothing is made
@@ -2815,16 +2820,24 @@ fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool
         };
         if !fix {
             let _ = writeln!(out, "`{}` puts it right (`moi doctor --fix` asks first).", one.command());
+            if !one.says.is_empty() {
+                let _ = writeln!(out, "Then: {}.", one.says);
+            }
             continue;
         }
+        let undo = match (flag.as_str(), value.as_str()) {
+            ("--health-key", "publishable") => format!("`moi route edit {} --health-key none`", one.name),
+            _ => format!("`moi route edit {} {flag} <the old value>`", one.name),
+        };
+        let does = if one.says.is_empty() { "the name leads where its app answers".to_string() } else { one.says.clone() };
         let question = crate::talk::Question::yes_no(
             format!("The name {}", one.name),
             "Put it right?",
             format!("it stays as it is, and the screen and `moi status` say so. `{}` does it later.", one.command()),
         )
         .now(format!("{}.", one.why))
-        .yes(format!("`moi route edit {} {flag} {value}`: the name leads where its app answers.", one.name))
-        .undo(format!("`moi route edit {} {flag} <the old value>`", one.name));
+        .yes(format!("`moi route edit {} {flag} {value}`: {does}.", one.name))
+        .undo(undo);
         if crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(true) {
             continue;
         }
@@ -2844,6 +2857,7 @@ fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool
             &crate::routes::Book::load(&db),
             &db,
         );
+        crate::daemon::judge_again(host.as_ref(), &["routes"]);
     }
     fixed
 }
@@ -4758,6 +4772,26 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
 
 /// `moi route`: thin over [`crate::routes`].
 fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let done = route_do(cli, command, Arc::clone(&host), out);
+    // what this changed is judged again before the command ends: the next `moi status` and the screen
+    // never show a problem about a name as it was (ARCHITECTURE.md § Routes, Saved names are asked again)
+    if matches!(command, RouteCommand::Add(_) | RouteCommand::Edit(_) | RouteCommand::Remove { .. })
+        && let Ok(loaded) = crate::config::load(host.as_ref(), &cli.paths())
+    {
+        let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+        if host.exists(&state.db())
+            && let Ok(db) = state.open_db(host.as_ref())
+        {
+            let docker = crate::docker::Docker::new(Arc::clone(&host));
+            let book = crate::routes::Book::load(&db);
+            crate::routes::recheck::look(&host, &docker, loaded.config.network.shared.as_deref(), &book, &db);
+        }
+        crate::daemon::judge_again(host.as_ref(), &["routes"]);
+    }
+    done
+}
+
+fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::routes::{self, lan, public};
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
@@ -4788,6 +4822,7 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
         only: settings.only.clone(),
         keyword: settings.keyword.clone(),
         at_home: settings.at_home.as_deref().map(|how| how == "direct"),
+        key: settings.health_key.as_deref().map(|key| key == "publishable"),
         yes: settings.yes,
         ..public::Asked::default()
     };
@@ -4802,7 +4837,8 @@ fn route(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dyn W
             public::Planned::Stop(why, false) => return Err(Error::Usage(why)),
         };
         let name = plan.entry.name.clone();
-        if asked.yes {
+        // the flags of an edit are the owner's word already: the plan is shown, and done
+        if asked.answers_itself() {
             for line in &plan.lines {
                 say(out, &format!("  {line}"));
             }

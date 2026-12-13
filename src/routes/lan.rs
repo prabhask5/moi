@@ -323,7 +323,12 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             continue;
         }
         one.app = front.map(|(app, _)| app).or(app);
-        one.health = front.map(|(_, front)| front.health).or(app.map(|app| app.health));
+        // a health path of the table only where the part of the app that answers it runs here
+        let together = images_of(&project(c));
+        let served = |path: &&str| {
+            one.app.is_none_or(|app| together.is_empty() || app.served(path, together.iter().map(String::as_str)))
+        };
+        one.health = front.map(|(_, front)| front.health).or(app.map(|app| app.health)).filter(served);
         // the page of an app with a gateway of its own is reached through the gateway
         if let (None, Some(app)) = (front, app)
             && let Some(gate) = app.front

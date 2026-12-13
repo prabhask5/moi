@@ -116,6 +116,7 @@ fn web_fields(web: &super::Web) -> Vec<(&'static str, Value)> {
     if let Some(keyword) = &web.keyword {
         fields.push(("keyword", json!(keyword)));
     }
+    fields.push(("headers", web.headers.as_ref().map_or(Value::Null, |h| json!(h))));
     fields
 }
 impl Context<'_> {

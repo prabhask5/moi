@@ -355,6 +355,7 @@ pub fn health_answers(
     app: &str,
     health: &str,
     keyword: Option<&str>,
+    header: Option<(&str, &str)>,
 ) -> Result<String, Health> {
     let (at, port, what) = match to {
         To::Container { name: container, port } => {
@@ -364,19 +365,18 @@ pub fn health_answers(
         To::Redirect(_) => return Ok("a redirect: nothing behind it".to_string()),
     };
     let client = crate::net::Client::new(std::sync::Arc::clone(host)).with_timeout(Duration::from_secs(10));
+    let headers: Vec<(String, String)> = header.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     let answer = client
-        .send_as("GET", &format!("http://{at}:{port}{health}"), Some(name), &[], None)
+        .send_as("GET", &format!("http://{at}:{port}{health}"), Some(name), &headers, None)
         .map_err(|e| Health::Unreached(format!("{what} does not answer on port {port}: {e}")))?;
     let text = answer.text();
     let start: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
     let said = if start.is_empty() { String::new() } else { format!(": \"{start}\"") };
-    // a path behind the app's key can only fail for a monitor, which never holds the key
+    // a path behind the app's key fails for a monitor that does not send it
     if matches!(answer.status, 401 | 403) {
         let why = crate::apps::asks_key(app, health).unwrap_or_else(|| "this path needs the app's key".to_string());
-        return Err(Health::Wrong(format!(
-            "{what} answers HTTP {} at {health}: {why}, and moi never puts an app's key into a monitor",
-            answer.status
-        )));
+        let sent = if header.is_some() { ", though moi sent the key the app publishes" } else { "" };
+        return Err(Health::Wrong(format!("{what} answers HTTP {} at {health}: {why}{sent}", answer.status)));
     }
     if !answer.is_success() {
         return Err(Health::Wrong(format!("{what} answers HTTP {} at {health}{said}", answer.status)));
@@ -386,6 +386,204 @@ pub fn health_answers(
             Err(Health::Wrong(format!("{what} answers HTTP {} at {health} without \"{word}\"{said}", answer.status)))
         }
         _ => Ok(format!("{what} answers HTTP {} at {health}", answer.status)),
+    }
+}
+
+/// A path that answers as any made-up path under the same parent does, so that a monitor there could
+/// not tell whether the app works (seen on a real server: Uptime Kuma answers 200 with its page for
+/// anything under `/assets`). `Some(the parent)` when it does.
+#[allow(clippy::too_many_arguments)]
+pub fn like_any_path(
+    host: &std::sync::Arc<dyn Host>,
+    docker: &Docker,
+    shared: Option<&str>,
+    to: &To,
+    name: &str,
+    health: &str,
+    header: Option<(&str, &str)>,
+) -> Option<String> {
+    let (at, port) = match to {
+        To::Container { name: container, port } => (address_of(docker, container, shared).ok()?, *port),
+        To::Host { port } => ("127.0.0.1".to_string(), *port),
+        To::Redirect(_) => return None,
+    };
+    let parent = match health.trim_end_matches('/').rsplit_once('/') {
+        Some(("", _)) | None => "/".to_string(),
+        Some((parent, _)) => format!("{parent}/"),
+    };
+    let made_up = format!("{parent}moi-made-up-{}", unix(host.as_ref()));
+    let client = crate::net::Client::new(std::sync::Arc::clone(host)).with_timeout(Duration::from_secs(10));
+    let headers: Vec<(String, String)> = header.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let ask = |path: &str| client.send_as("GET", &format!("http://{at}:{port}{path}"), Some(name), &headers, None).ok();
+    let (real, fake) = (ask(health)?, ask(&made_up)?);
+    (real.status == fake.status && real.text() == fake.text()).then_some(parent)
+}
+
+/// What stands behind a route's container: the app (the page's, or the one whose gateway it is), the
+/// images that run in its compose project, and their environments.
+#[derive(Debug, Clone, Default)]
+pub struct Behind {
+    pub app: Option<&'static crate::apps::App>,
+    /// The route leads to the app's gateway.
+    pub gateway: bool,
+    pub images: Vec<String>,
+    pub envs: Vec<serde_json::Value>,
+}
+
+impl Behind {
+    /// Look at `container` (or the running task of the service of that name) and its project.
+    pub fn of(docker: &Docker, container: &str) -> Self {
+        let Ok(all) = docker.containers_inspect() else { return Self::default() };
+        let running = |c: &&serde_json::Value| c["State"]["Running"] == true;
+        let named = |c: &&serde_json::Value| {
+            lan::name_of(c) == container || c["Config"]["Labels"]["com.docker.swarm.service.name"] == container
+        };
+        let Some(c) = all.iter().filter(running).find(named).or_else(|| all.iter().find(named)) else {
+            return Self::default();
+        };
+        let project = c["Config"]["Labels"]["com.docker.compose.project"].as_str().unwrap_or_default();
+        let together: Vec<&serde_json::Value> = if project.is_empty() {
+            vec![c]
+        } else {
+            all.iter()
+                .filter(running)
+                .filter(|o| o["Config"]["Labels"]["com.docker.compose.project"] == project)
+                .collect()
+        };
+        let image = |c: &serde_json::Value| c["Config"]["Image"].as_str().unwrap_or_default().to_string();
+        let images: Vec<String> = together.iter().map(|c| image(c)).collect();
+        let fronted = crate::apps::fronted(&image(c), images.iter().map(String::as_str));
+        Self {
+            app: fronted.map(|(app, _)| app).or_else(|| crate::apps::lookup(&image(c))),
+            gateway: fronted.is_some(),
+            images,
+            envs: together.iter().map(|c| c["Config"]["Env"].clone()).collect(),
+        }
+    }
+
+    /// The table's keyless health paths for what the route leads to, of the services that run here.
+    pub fn healths(&self) -> Vec<&'static str> {
+        let Some(app) = self.app else { return Vec::new() };
+        let path = match (self.gateway, app.front) {
+            (true, Some(front)) => front.health,
+            _ => app.health,
+        };
+        [path]
+            .into_iter()
+            .filter(|p| !p.is_empty() && *p != "/" && app.served(p, self.images.iter().map(String::as_str)))
+            .collect()
+    }
+
+    /// Whether `path` leads to a service that runs here.
+    pub fn serves(&self, path: &str) -> bool {
+        self.app.is_none_or(|app| app.served(path, self.images.iter().map(String::as_str)))
+    }
+
+    /// The key the app publishes, with its header: `Ok(None)` where it has none.
+    ///
+    /// # Errors
+    /// When the variable that should hold it holds something else (a secret key).
+    pub fn key(&self) -> Result<Option<(&'static str, String)>, String> {
+        let Some(app) = self.app else { return Ok(None) };
+        let Some(keys) = app.keys else { return Ok(None) };
+        Ok(app.publishable_key(&self.envs)?.map(|key| (keys.header, key)))
+    }
+}
+
+/// What puts a name's health right, as moi saw it answer: the change of `moi route edit`, what it
+/// makes the monitor check, and the entry's fields after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    /// `--health` or `--health-key`.
+    pub flag: &'static str,
+    pub value: String,
+    /// What the monitor checks after it, in words.
+    pub says: String,
+    pub health: String,
+    pub key: bool,
+    pub keyword: Option<String>,
+}
+
+/// What the monitor of a public name checks, in words: its address, the header it sends (by name
+/// only) and what counts as up; or why it has none.
+pub fn monitor_words(entry: &Entry, header: Option<&str>) -> String {
+    if entry.health.is_empty() && entry.who == Who::Me {
+        return format!(
+            "no monitor for {}: behind Cloudflare's sign-in, a monitor without a health path would see only the sign-in page, up whether {} works or not{}",
+            entry.name,
+            entry.app,
+            if entry.container.is_empty() {
+                String::new()
+            } else {
+                format!("; the monitor of the container {} says whether it runs", entry.container)
+            }
+        );
+    }
+    let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
+    let sends = header.map_or_else(String::new, |h| format!(", sending {}'s publishable key in the header {h}", entry.app));
+    let up = match &entry.keyword {
+        Some(word) => format!("up on an answer of 2xx that holds \"{word}\""),
+        None => "up on an answer of 2xx".to_string(),
+    };
+    format!("a monitor in Uptime Kuma on https://{}{path}{sends}; {up}", entry.name)
+}
+
+/// The best way to put right a health path that `why` says is answered wrongly: a keyless path of the
+/// table's that answers here, else (for a path behind the app's key) the key the app publishes, sent and
+/// seen to answer, else no health path, said with what the monitor then checks. Only what moi saw answer
+/// is ever offered.
+pub fn offer(host: &std::sync::Arc<dyn Host>, docker: &Docker, shared: Option<&str>, entry: &Entry, why: &str) -> Offer {
+    let behind = Behind::of(docker, &entry.container);
+    let ask = |health: &str, keyword: Option<&str>, header: Option<(&str, &str)>| {
+        health_answers(host, docker, shared, &entry.to, &entry.name, &entry.app, health, keyword, header).is_ok()
+    };
+    if let Some(path) = behind.healths().into_iter().find(|p| *p != entry.health && ask(p, None, None)) {
+        let keyword = behind.app.filter(|app| app.health == path).and_then(|app| app.answer).map(str::to_string);
+        let after = Entry { health: path.to_string(), key: false, keyword: keyword.clone(), ..entry.clone() };
+        return Offer {
+            flag: "--health",
+            value: path.to_string(),
+            says: format!("{}, which {} answers through moi's route without a key", monitor_words(&after, None), entry.app),
+            health: path.to_string(),
+            key: false,
+            keyword,
+        };
+    }
+    let keyed = why.contains("HTTP 401") || why.contains("HTTP 403");
+    if let (Some(app), Ok(Some((header, key)))) = (behind.app, behind.key())
+        && let Some(keys) = app.keys
+        && ask(keys.health, keys.answer, Some((header, &key)))
+    {
+        let keyword = keys.answer.map(str::to_string);
+        let after = Entry { health: keys.health.to_string(), key: true, keyword: keyword.clone(), ..entry.clone() };
+        return Offer {
+            flag: "--health-key",
+            value: "publishable".to_string(),
+            says: format!(
+                "{}. That key is public by design: it is built into every app that talks to {}, and can do only what the app's own rules let anybody do ({}). moi reads it from {} each time and never keeps it; Uptime Kuma holds it in the monitor, behind its sign-in",
+                monitor_words(&after, Some(header)),
+                entry.app,
+                keys.source,
+                entry.app
+            ),
+            health: keys.health.to_string(),
+            key: true,
+            keyword,
+        };
+    }
+    let after = Entry { health: String::new(), key: false, keyword: None, ..entry.clone() };
+    let none = if keyed || behind.app.is_some_and(|app| app.keys.is_some()) {
+        format!("no path of {} answers without its key, and it publishes no key moi can send: ", entry.app)
+    } else {
+        format!("moi found no other path of {} that answers through its route: ", entry.app)
+    };
+    Offer {
+        flag: "--health",
+        value: "none".to_string(),
+        says: format!("{none}{}", monitor_words(&after, None)),
+        health: String::new(),
+        key: false,
+        keyword: None,
     }
 }
 

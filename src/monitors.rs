@@ -227,12 +227,30 @@ pub struct Desired {
 /// How Kuma asks a public name of moi's: again after `retry` seconds when it failed, `timeout`
 /// seconds for an answer, success is 200–299, the certificate's expiry is watched, and where the
 /// app's answer is known it must hold `keyword`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct Web {
     pub retry: u64,
     pub timeout: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keyword: Option<String>,
+    /// The headers it sends, as Kuma keeps them (JSON): the key the app publishes, read from the app at
+    /// this sync (ARCHITECTURE.md § Routes, Keys an app publishes). Never serialized nor printed.
+    #[serde(skip)]
+    pub headers: Option<String>,
+    /// The names of those headers, which may be said.
+    #[serde(skip)]
+    pub header_names: Vec<String>,
+}
+
+// what the headers hold is never shown, not even in a debug line: only their names
+impl std::fmt::Debug for Web {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Web {{ retry: {}, timeout: {}, keyword: {:?}", self.retry, self.timeout, self.keyword)?;
+        if !self.header_names.is_empty() {
+            write!(f, ", sends: {:?}", self.header_names)?;
+        }
+        write!(f, " }}")
+    }
 }
 
 impl Desired {
@@ -401,15 +419,26 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     // (not the address devbox's own monitor above asks already)
     let asked: Vec<String> = out.iter().filter_map(|d| d.url.clone()).collect();
     for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
+        // behind the sign-in without a health path, a monitor would see only the sign-in page: none
+        if entry.health.is_empty() && entry.who == crate::routes::Who::Me {
+            continue;
+        }
         let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
         if asked.contains(&format!("https://{}{path}", entry.name)) {
             continue;
         }
         let kind = if entry.keyword.is_some() { Kind::Keyword } else { Kind::Http };
         let title = public_title(&entry.name, out);
+        // the key the app publishes, read from it now; without it the monitor asks as it is, and the
+        // routes look says why
+        let key = entry.key.then(|| crate::routes::Behind::of(docker, &entry.container).key().ok().flatten()).flatten();
+        let (headers, header_names) = match &key {
+            Some((header, key)) => (Some(serde_json::json!({ *header: key }).to_string()), vec![(*header).to_string()]),
+            None => (None, Vec::new()),
+        };
         out.push(Desired {
             url: Some(format!("https://{}{path}", entry.name)),
-            web: Some(Web { retry: 20, timeout: 48, keyword: entry.keyword.clone() }),
+            web: Some(Web { retry: 20, timeout: 48, keyword: entry.keyword.clone(), headers, header_names }),
             ..Desired::new(entry.monitor(), title, kind, 60, 2)
         });
     }
@@ -902,6 +931,11 @@ struct Differs {
 }
 
 /// What a monitor does differently from what moi wants (empty: it is right).
+/// Headers as Kuma keeps them, `None` for none.
+fn blank(headers: &Option<String>) -> Option<&str> {
+    headers.as_deref().map(str::trim).filter(|h| !h.is_empty() && *h != "{}" && *h != "null")
+}
+
 fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inventory) -> Vec<Differs> {
     let mut differs = Vec::new();
     let yours = format!(
@@ -932,6 +966,23 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
             .to_string();
     if want.kind == Kind::Dns && m.port != Some(53) {
         add("port", m.port.map_or_else(|| "none".to_string(), |p| p.to_string()), "53".to_string(), adguard.clone());
+    }
+    if let Some(web) = &want.web {
+        // what the headers hold is never said: only which headers, and that the key changed
+        if blank(&m.headers) != blank(&web.headers) {
+            let have = if blank(&m.headers).is_some() { "other headers (not shown)" } else { "none" };
+            let wanted = if web.header_names.is_empty() {
+                "none".to_string()
+            } else {
+                format!("the header {} with the key the app publishes (not shown)", web.header_names.join(", "))
+            };
+            add(
+                "headers",
+                have.to_string(),
+                wanted,
+                format!("{} is asked with the key its app publishes, read from the app at each sync; {yours}", want.name),
+            );
+        }
     }
     let mut text = |what: &str, have: &Option<String>, wanted: &Option<String>, why: String| {
         if wanted.is_some() && have != wanted {

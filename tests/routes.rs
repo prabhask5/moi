@@ -2094,9 +2094,7 @@ fn the_container_is_asked_on_the_network_the_proxy_uses_never_on_an_overlay_netw
 fn supabases_gateway_asks_for_its_key_on_auth_and_its_table_path_needs_none() {
     assert_eq!(
         cestmoi::apps::asks_key("Supabase", "/auth/v1/health").as_deref(),
-        Some(
-            "Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key"
-        )
+        Some("Supabase's gateway asks for its key there (401 means it answers, not that it is well)")
     );
     // the storage service's status wants no key
     assert_eq!(cestmoi::apps::asks_key("Supabase", "/storage/v1/status"), None);
@@ -2169,7 +2167,7 @@ fn a_health_path_behind_the_apps_key_is_refused_and_the_tables_path_is_offered()
     let (code, out) = s.moi(&with_yes);
     assert_ne!(code, 0, "{out}");
     assert!(
-        out.contains("the health path /auth/v1/health does not work through moi's route, so nothing was saved: supabase-envoy answers HTTP 401 at /auth/v1/health: Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key, and moi never puts an app's key into a monitor. Supabase's own health path is /storage/v1/status: `--health /storage/v1/status`"),
+        out.contains("the health path /auth/v1/health does not work through moi's route, so nothing was saved: supabase-envoy answers HTTP 401 at /auth/v1/health: Supabase's gateway asks for its key there (401 means it answers, not that it is well). What works here: `moi route add supabase-envoy --name supa.example.com --health /storage/v1/status`: a monitor in Uptime Kuma on https://supa.example.com/storage/v1/status; up on an answer of 2xx, which Supabase answers through moi's route without a key"),
         "{out}"
     );
     assert!(s.book().entry("supa.example.com").is_none(), "nothing saved");
@@ -2346,4 +2344,98 @@ fn a_name_the_daemons_look_takes_away_is_in_moi_log_under_its_job() {
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("the daemon's job routes changed route outline.home"), "{log}");
     assert!(log.contains("outline is to have no name at home"), "{log}");
+}
+
+/// Supabase's gateway as seen on a real server without its storage service: every path the gateway
+/// keeps for storage answers 503, the auth service's health answers only with the key the app publishes.
+fn supabase_without_storage(s: &Server, publishable: &'static str) {
+    s.write(cestmoi::docker::DEFAULT_SOCKET, "", 0o660);
+    for (container, running, env) in [
+        ("supabase-storage", false, None),
+        ("supabase-studio", true, Some(json!(["PATH=/usr/bin", format!("SUPABASE_ANON_KEY={publishable}"), "SERVICE_ROLE_KEY=FAKE-service-role-key"]))),
+    ] {
+        let mut inspect: Value =
+            serde_json::from_str(&s.fixture_docker(&format!("containers/{}/json.json", s.id_of(container)))).unwrap();
+        inspect["State"]["Running"] = json!(running);
+        if let Some(env) = env {
+            inspect["Config"]["Env"] = env;
+        }
+        for known_as in [s.id_of(container), container.to_string()] {
+            s.fixture.set_docker(&format!("/containers/{known_as}/json"), &inspect.to_string());
+        }
+    }
+    let gateway: cestmoi::host::HttpHandler = Arc::new(move |_, request| {
+            let request = String::from_utf8_lossy(request).to_lowercase();
+            let path = request.split_whitespace().nth(1).unwrap_or_default().to_string();
+            let keyed = request.contains(&format!("apikey: {}", publishable.to_lowercase()));
+            match path.as_str() {
+                p if p.starts_with("/storage/") => answer(503, "no healthy upstream"),
+                "/auth/v1/health" if keyed => answer(200, r#"{"version":"v2.182.1","name":"GoTrue"}"#),
+                p if p.starts_with("/auth/") && !keyed => answer(401, r#"{"message":"No API key found in request"}"#),
+                _ => answer(404, "{}"),
+            }
+        });
+    // on the shared network and on the project's own
+    for at in ["172.19.0.22:8000", "172.21.0.23:8000"] {
+        s.fixture.set_http_at(at, Arc::clone(&gateway));
+    }
+}
+
+#[test]
+fn a_supabase_without_storage_is_put_right_by_doctor_with_the_key_it_publishes_and_never_a_secret() {
+    let s = Server::open("routes-health-publishable");
+    s.public();
+    s.keep();
+    let (code, out) = s.moi(&[
+        "route", "add", "supabase-envoy", "--name", "supa", "--who", "anyone", "--email", EMAIL, "--port", "8000",
+        "--health", "/storage/v1/status", "--public", "none", "--block", "/pg/", "--only", "none", "--yes",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    // then the storage service goes, as on the server it never ran on
+    supabase_without_storage(&s, "sb_publishable_FAKE0000example");
+    let (_, out) = s.moi(&["doctor"]);
+    assert!(
+        out.contains("Names: supa.example.com: its health path /storage/v1/status does not work through moi's route"),
+        "{out}"
+    );
+    assert!(out.contains("`moi route edit supa.example.com --health-key publishable` puts it right"), "{out}");
+    assert!(
+        out.contains("Then: a monitor in Uptime Kuma on https://supa.example.com/auth/v1/health, sending Supabase's publishable key in the header apikey; up on an answer of 2xx that holds \"GoTrue\". That key is public by design"),
+        "{out}"
+    );
+    assert!(!out.contains("moi route test"), "a fix that works is offered, not a test: {out}");
+    s.fixture.answer("y");
+    let (_, out) = s.moi(&["doctor", "--fix"]);
+    let asked = s.fixture.asked().join("\n");
+    assert!(asked.contains("Put it right?"), "{asked}");
+    assert!(asked.contains("Undo:     `moi route edit supa.example.com --health-key none`"), "{asked}");
+    let entry = s.book().entry("supa.example.com").cloned().unwrap();
+    assert_eq!((entry.health.as_str(), entry.key, entry.keyword.as_deref()), ("/auth/v1/health", true, Some("GoTrue")), "{out}");
+    // the change is shown and kept; the key itself is never written anywhere of moi's
+    assert!(s.moi(&["log", "supa"]).1.contains("the settings of the public name supa.example.com"), "{out}");
+    assert!(!s.moi(&["route", "list", "--json"]).1.contains("sb_publishable_FAKE0000example"));
+    assert!(!out.contains("sb_publishable_FAKE0000example"), "{out}");
+    // and the name is judged again at once: nothing wrong is left to show
+    assert!(cestmoi::routes::recheck::kept(&s.db()).is_empty(), "{out}");
+    // its monitor sends the key, read from the app at the sync, and says only the header's name
+    let docker = cestmoi::docker::Docker::new(s.host.clone());
+    let wanted = cestmoi::monitors::desired(s.host.as_ref(), &s.loaded().config, &docker, &s.db());
+    let monitor = wanted.rows.iter().find(|d| d.owner == "route:supa.example.com").unwrap();
+    let web = monitor.web.as_ref().unwrap();
+    assert_eq!(monitor.url.as_deref(), Some("https://supa.example.com/auth/v1/health"));
+    assert_eq!(web.headers.as_deref(), Some(r#"{"apikey":"sb_publishable_FAKE0000example"}"#));
+    assert_eq!(format!("{web:?}"), r#"Web { retry: 20, timeout: 48, keyword: Some("GoTrue"), sends: ["apikey"] }"#);
+
+    // a variable that holds a secret is never sent
+    let s = Server::open("routes-health-secret-refused");
+    s.public();
+    s.keep();
+    supabase_without_storage(&s, "FAKE-service-role-key");
+    let (code, out) = s.moi(&[
+        "route", "add", "supabase-envoy", "--name", "supa", "--who", "anyone", "--email", EMAIL, "--port", "8000",
+        "--health-key", "publishable", "--public", "none", "--only", "none", "--yes",
+    ]);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("Supabase's SUPABASE_ANON_KEY does not hold a key it publishes"), "{out}");
+    assert!(s.book().entry("supa.example.com").is_none());
 }

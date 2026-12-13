@@ -1000,6 +1000,15 @@ fn answer(conn: Box<dyn host::Conn>, shared: &Arc<Mutex<Value>>, events: &mpsc::
     let _ = writeln!(reader.get_mut(), "{response}");
 }
 
+/// Ask the running daemon to run these jobs now: a command that changed what they judge (a name, a
+/// monitor, Beszel, the house) has them judge it again, so that the screen and `moi status` never show
+/// a problem that was put right. Nothing when no daemon runs.
+pub fn judge_again(host: &dyn Host, jobs: &[&str]) {
+    for job in jobs {
+        let _ = ask(host, &json!({ "cmd": "run", "job": job }));
+    }
+}
+
 /// Ask the running daemon something. `None` when no daemon answers.
 pub fn ask(host: &dyn Host, request: &Value) -> Option<Value> {
     let mut conn = host.connect_unix(Path::new(SOCKET)).ok()?;

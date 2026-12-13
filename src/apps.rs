@@ -49,6 +49,32 @@ pub struct App {
     pub blocked: &'static [&'static str],
     /// The container that answers for the app from outside, where that is another one than the page's.
     pub front: Option<Front>,
+    /// The paths behind the app's page that only some of its services answer, and the images of those
+    /// services (as [`repository`] gives them): a path is offered (for health, or open to everybody)
+    /// only where one of them runs in the app's project. A path not listed is the page's own.
+    pub serves: &'static [(&'static str, &'static [&'static str])],
+    /// The key the app publishes to every browser, where its health needs one ([`Keys`]).
+    pub keys: Option<Keys>,
+}
+
+/// The keys of an app with a key it gives to every browser that talks to it, as a part of every page
+/// it serves (Supabase's anon key): that key may go into a monitor, after a question; a secret key never
+/// does. The values are read from the app each time they are needed and never kept by moi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Keys {
+    /// The variables of the app's containers (any container of its compose project) that hold the
+    /// publishable key, the first set one wins.
+    pub publishable: &'static [&'static str],
+    /// The variables that hold its secret keys: never read into anything moi sends.
+    pub secret: &'static [&'static str],
+    /// The header the key is sent in.
+    pub header: &'static str,
+    /// The path that says whether the app is well when asked with the key.
+    pub health: &'static str,
+    /// What the answer at `health` holds.
+    pub answer: Option<&'static str>,
+    /// Where the app's documentation says which key is which, for the question.
+    pub source: &'static str,
 }
 
 /// A gateway an app puts in front of itself: the container of this image in the app's own compose
@@ -91,6 +117,8 @@ const APP: App = App {
     large: false,
     blocked: &[],
     front: None,
+    serves: &[],
+    keys: None,
 };
 
 /// The table, by name. Every health address was asked of a fresh container of the app; the pull
@@ -413,6 +441,33 @@ pub static APPS: &[App] = &[
             health: "/storage/v1/status",
             keyed: &["/auth/v1/", "/rest/v1/", "/graphql/v1/", "/realtime/v1/", "/analytics/v1/", "/pg/"],
         }),
+        // each path of the gateway leads to one of Supabase's services, and a Supabase need not run them
+        // all (seen on a real server: no storage, no edge functions, where `/storage/v1/` and
+        // `/functions/v1/` answer 503 "no healthy upstream"); the services as Supabase's docker/
+        // docker-compose.yml names their images
+        serves: &[
+            ("/auth/v1/", &["supabase/gotrue"]),
+            ("/rest/v1/", &["postgrest/postgrest"]),
+            ("/graphql/v1/", &["postgrest/postgrest"]),
+            ("/realtime/v1/", &["supabase/realtime"]),
+            ("/storage/v1/", &["supabase/storage-api"]),
+            ("/functions/v1/", &["supabase/edge-runtime"]),
+            ("/analytics/v1/", &["supabase/logflare"]),
+            ("/pg/", &["supabase/postgres-meta"]),
+        ],
+        // the anon key (newer projects: the publishable key, `sb_publishable_…`) is in every app that
+        // talks to the project and can only do what the database's row-level rules let anybody do; the
+        // service role key (`sb_secret_…`) passes every rule and is never sent (supabase.com/docs/guides/
+        // api/api-keys). With it, the gateway passes `/auth/v1/health` to GoTrue, which answers with its
+        // name and version
+        keys: Some(Keys {
+            publishable: &["SUPABASE_PUBLISHABLE_KEY", "ANON_KEY", "SUPABASE_ANON_KEY"],
+            secret: &["SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY", "SUPABASE_SECRET_KEY", "JWT_SECRET"],
+            header: "apikey",
+            health: "/auth/v1/health",
+            answer: Some("GoTrue"),
+            source: "supabase.com/docs/guides/api/api-keys",
+        }),
         ..APP
     },
     App {
@@ -573,16 +628,37 @@ pub fn fronted<'a>(image: &str, others: impl IntoIterator<Item = &'a str>) -> Op
         .find_map(|app| app.front.filter(|f| f.images.contains(&image)).map(|f| (app, f)))
 }
 
-/// Why `path` of the app called `app` answers 401: it is behind the project's key, which moi never
-/// puts into a monitor (Uptime Kuma is no place for secrets). `None` where the table does not say.
+/// Why `path` of the app called `app` answers 401: it is behind the project's key. `None` where the
+/// table does not say. It names no other path: what moi has not seen answer is never offered.
 pub fn asks_key(app: &str, path: &str) -> Option<String> {
     let front = APPS.iter().find(|a| a.name == app)?.front.as_ref()?;
-    front.keyed.iter().any(|prefix| path.starts_with(prefix)).then(|| {
-        format!(
-            "{app}'s gateway asks for its key there (401 means it answers, not that it is well); {} needs no key",
-            front.health
-        )
-    })
+    front
+        .keyed
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+        .then(|| format!("{app}'s gateway asks for its key there (401 means it answers, not that it is well)"))
+}
+
+/// The app called `name` in the table.
+pub fn named(name: &str) -> Option<&'static App> {
+    APPS.iter().find(|a| a.name == name)
+}
+
+/// Whether a key is one an app publishes, by its own form: Supabase's `sb_publishable_…`, or a JWT
+/// whose role is `anon`. A secret one (`sb_secret_…`, a JWT of any other role) is not, nor anything
+/// that cannot be read: what moi cannot tell is never sent.
+pub fn publishable(key: &str) -> bool {
+    let key = key.trim();
+    if key.starts_with("sb_publishable_") {
+        return true;
+    }
+    let mut parts = key.split('.');
+    let (Some(_), Some(payload), Some(_), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    crate::ssh::base64_decode(payload)
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+        .is_some_and(|claims| claims["role"] == "anon")
 }
 
 pub fn lookup(image: &str) -> Option<&'static App> {
@@ -591,6 +667,45 @@ pub fn lookup(image: &str) -> Option<&'static App> {
 }
 
 impl App {
+    /// Whether `path` is answered where these images run in the app's project: a path one of the app's
+    /// services answers needs that service ([`App::serves`]); any other is the page's own.
+    pub fn served<'a>(&self, path: &str, running: impl IntoIterator<Item = &'a str> + Clone) -> bool {
+        let needs = self.serves.iter().find(|(prefix, _)| crate::routes::below(path, prefix));
+        needs.is_none_or(|(_, images)| running.into_iter().any(|image| images.contains(&repository(image))))
+    }
+
+    /// The publishable key among the environments of the app's containers (`Config.Env` of each): the
+    /// first set variable of [`Keys::publishable`] whose value [`publishable`] recognises. A value that
+    /// is set and not recognised is refused, with why.
+    ///
+    /// # Errors
+    /// When a variable is set and its value is not a publishable key.
+    pub fn publishable_key<'a>(&self, envs: impl IntoIterator<Item = &'a Value>) -> Result<Option<String>, String> {
+        let Some(keys) = self.keys else { return Ok(None) };
+        let envs: Vec<&Value> = envs.into_iter().collect();
+        for name in keys.publishable {
+            let set = envs.iter().find_map(|env| {
+                env.as_array()?.iter().filter_map(Value::as_str).find_map(|e| e.strip_prefix(name)?.strip_prefix('='))
+            });
+            let Some(value) = set.map(str::trim).filter(|v| !v.is_empty()) else { continue };
+            if keys.secret.iter().any(|secret| {
+                envs.iter().any(|env| {
+                    env.as_array().into_iter().flatten().filter_map(Value::as_str).any(|e| {
+                        e.strip_prefix(secret).and_then(|e| e.strip_prefix('=')).is_some_and(|v| v.trim() == value)
+                    })
+                })
+            }) || !publishable(value)
+            {
+                return Err(format!(
+                    "{}'s {name} does not hold a key it publishes (an anon or sb_publishable_ key), so moi sends none",
+                    self.name
+                ));
+            }
+            return Ok(Some(value.to_string()));
+        }
+        Ok(None)
+    }
+
     /// The port in the app's own configuration file (`port_file`), given the file's text.
     pub fn port_from(&self, text: &str) -> Option<u16> {
         let file = self.port_file?;

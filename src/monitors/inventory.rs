@@ -32,6 +32,10 @@ pub struct KumaMonitor {
     pub dns_type: Option<String>,
     /// Kuma's free text; `Managed by moi (<owner key>)` on a monitor moi made.
     pub description: Option<String>,
+    /// The headers an http monitor sends, as Kuma keeps them (JSON). Never printed: it can hold the key
+    /// an app publishes.
+    #[serde(skip)]
+    pub headers: Option<String>,
     /// The group monitor it is in.
     pub parent: Option<i64>,
     pub tags: Vec<String>,
@@ -212,6 +216,7 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
         "dns_resolve_server",
         "dns_resolve_type",
         "description",
+        "headers",
     ];
     let sql = format!("SELECT {} FROM monitor ORDER BY id", wanted.map(column).join(", "));
     let text = |r: &rusqlite::Row<'_>, i: usize| r.get::<_, Option<String>>(i).ok().flatten().filter(|s| !s.is_empty());
@@ -237,6 +242,7 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
                     dns_server: text(r, 13),
                     dns_type: text(r, 14),
                     description: text(r, 15),
+                    headers: text(r, 16),
                     ..KumaMonitor::default()
                 })
             })

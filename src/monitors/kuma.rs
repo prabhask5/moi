@@ -122,6 +122,7 @@ impl Kuma {
                 dns_server: text(&m["dns_resolve_server"]),
                 dns_type: text(&m["dns_resolve_type"]),
                 description: text(&m["description"]),
+                headers: text(&m["headers"]),
                 tags: m["tags"].as_array().into_iter().flatten().filter_map(|t| text(&t["name"])).collect(),
                 notifications: m["notificationIDList"]
                     .as_object()
