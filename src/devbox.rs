@@ -1338,3 +1338,141 @@ pub fn rebuild(
     };
     Ok((text, health))
 }
+
+// ------------------------------------------------------------------------------ routes made by hand
+
+/// Where a no to moving a hand-made route file is remembered, one file a line.
+const HAND_MADE_KEPT: &str = "devbox.hand_made_kept";
+
+/// The editor's port at the gateway: the number at the end of devbox's `routing.service_url`.
+pub fn gateway_port(found: &toml::Table) -> Option<u16> {
+    found.get("routing")?.get("service_url")?.as_str()?.trim_end_matches('/').rsplit(':').next()?.parse().ok()
+}
+
+/// After `moi devbox up`: a file of the owner's in the proxy's folder whose every route leads to
+/// devbox's editor (its gateway's port, or `home`, the name `code.<ending>` moi gives it at home), as
+/// a route of moi's does now. `ask`: at a terminal without `--yes`, it is offered to go, into moi's
+/// archive; otherwise it is said, with the command that asks. A no is remembered and not asked again.
+/// Nothing moi did not make goes without a yes.
+pub fn hand_made(
+    cx: &crate::routes::Cx<'_>,
+    opened: &crate::routes::Opened,
+    home: &str,
+    port: u16,
+    ask: bool,
+) -> Vec<String> {
+    use crate::proxy::Owner;
+    use crate::talk::{Change, Place};
+    let host = cx.host.as_ref();
+    let Ok(names) = opened.proxy.list() else { return Vec::new() };
+    let kept: Vec<String> =
+        cx.db.setting(HAND_MADE_KEPT).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default();
+    let mut sources: Vec<&str> = names
+        .iter()
+        .filter(|n| n.owner == Owner::Other && n.source.starts_with('/'))
+        .map(|n| n.source.as_str())
+        .collect();
+    sources.sort_unstable();
+    sources.dedup();
+    let mut said = Vec::new();
+    for source in sources {
+        let routes: Vec<&crate::proxy::Name> = names.iter().filter(|n| n.source == source).collect();
+        let to_editor = |n: &&crate::proxy::Name| n.port == Some(port) || n.host == home;
+        if !routes.iter().all(to_editor)
+            || kept.iter().any(|k| k == source)
+            || host.metadata(Path::new(source)).is_err()
+        {
+            continue;
+        }
+        let what: Vec<String> = routes.iter().map(|n| format!("{} → {}", n.host, n.to)).collect();
+        let what = what.join(", ");
+        if !ask {
+            said.push(format!(
+                "{source}, a file moi did not make, leads {what} to devbox's editor, which moi's own route does now: `moi devbox up` at a terminal asks whether it goes"
+            ));
+            continue;
+        }
+        let now = crate::routes::unix(host);
+        let file = Path::new(source);
+        let archive = cx.state.archive().join("routes").join(format!("{now}-devbox"));
+        let copy = archive.join(file.file_name().unwrap_or_default());
+        let question = Question::yes_no(
+            format!("{source} in the reverse proxy {}", opened.found.container),
+            "Move it out of the proxy's folder, into moi's archive?",
+            "it stays as it is, and moi does not ask about it again.",
+        )
+        .now(format!(
+            "{source} is a file moi did not make. It leads {what} to devbox's editor, which a route of moi's does now."
+        ))
+        .yes(format!(
+            "the file goes to {}, and the proxy stops answering what it named; moi's routes answer the editor.",
+            copy.display()
+        ))
+        .undo(format!("copy {} back to {source}.", copy.display()));
+        match crate::talk::ask_yes_no(host, &question, false) {
+            Some(true) => {
+                let moved = host
+                    .read(file)
+                    .and_then(|text| {
+                        host.create_dir_all(&archive, 0o700)?;
+                        host.write(&copy, &text, 0o600)
+                    })
+                    .and_then(|()| host.remove_file(file));
+                match moved {
+                    Ok(()) => {
+                        crate::talk::changed(
+                            host,
+                            Change::new(
+                                Place::Proxy,
+                                source.to_string(),
+                                "you said yes to moving it: moi's route answers devbox's editor",
+                            )
+                            .before(what.clone())
+                            .after("gone from the proxy's folder")
+                            .copy(copy.display().to_string())
+                            .undo(format!("copy {} back to {source}", copy.display())),
+                        );
+                        said.push(format!("{source} is in moi's archive now: {}", copy.display()));
+                    }
+                    Err(e) => said.push(format!("{source} was NOT moved: {e}")),
+                }
+            }
+            Some(false) => {
+                let mut all = kept.clone();
+                all.push(source.to_string());
+                cx.db.set_setting(HAND_MADE_KEPT, &all.join("\n"));
+                crate::talk::changed(
+                    host,
+                    Change::new(
+                        Place::Server,
+                        format!("what `moi devbox up` asks about {source}"),
+                        "you said no to moving it",
+                    )
+                    .before("asked")
+                    .after("kept as yours, not asked again")
+                    .undo("move or delete the file yourself; moi does not ask about it again"),
+                );
+            }
+            None => {}
+        }
+    }
+    said
+}
+
+/// devbox's own `status` and `doctor` text, with moi's route for the editor where devbox says that
+/// routing is left to the owner. `route`: the editor's public name, where it is a route of moi's.
+pub fn routing_here(text: &str, route: Option<&str>) -> String {
+    let Some(code) = route else { return text.to_string() };
+    let ours = format!("moi's route https://{code} (`moi route test {code}`)");
+    text.lines()
+        .map(|line| {
+            if let Some(indent) = line.strip_suffix("Routing     left to you") {
+                format!("{indent}Routing     {ours}")
+            } else {
+                line.replace("routing is left to you", &ours)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + if text.ends_with('\n') { "\n" } else { "" }
+}

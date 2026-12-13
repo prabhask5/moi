@@ -2324,12 +2324,8 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             let plan = monitors::plan_for(config, &db, &look, &inventory)?;
             let owners = monitors::owners(&inventory, &monitors::bindings(&db)?);
             // moi's own name, where the owner gave the monitor another
-            let defaults: std::collections::BTreeMap<&str, &str> = look
-                .wanted
-                .rows
-                .iter()
-                .filter_map(|row| Some((row.owner.as_str(), row.default.as_deref()?)))
-                .collect();
+            let defaults: std::collections::BTreeMap<&str, &str> =
+                look.wanted.rows.iter().filter_map(|row| Some((row.owner.as_str(), row.default.as_deref()?))).collect();
             let rows: Vec<serde_json::Value> = inventory
                 .monitors
                 .iter()
@@ -2350,8 +2346,12 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 .collect();
             let left = monitors::left_out(config, &docker);
             if cli.json {
-                let left: Vec<serde_json::Value> = left.iter().map(|(c, why)| json!({ "container": c, "why": why })).collect();
-                print_json(out, &json!({ "ok": true, "db": inventory.db, "monitors": rows, "containers_left_out": left }));
+                let left: Vec<serde_json::Value> =
+                    left.iter().map(|(c, why)| json!({ "container": c, "why": why })).collect();
+                print_json(
+                    out,
+                    &json!({ "ok": true, "db": inventory.db, "monitors": rows, "containers_left_out": left }),
+                );
             } else {
                 let cells: Vec<[String; 4]> = rows
                     .iter()
@@ -2432,7 +2432,8 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 )));
             }
             if new == m.name && (*default || row.default.is_some()) {
-                let _ = writeln!(out, "\"{}\" has that name already: nothing to change, and nothing was changed.", m.name);
+                let _ =
+                    writeln!(out, "\"{}\" has that name already: nothing to change, and nothing was changed.", m.name);
                 return Ok(());
             }
             let it = monitors::what(&owner);
@@ -2442,10 +2443,18 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 crate::talk::Change::new(
                     crate::talk::Place::Server,
                     format!("the name moi keeps for the monitor of {it}"),
-                    if *default { "you gave it moi's own name again" } else { "you named it with `moi monitors rename`" },
+                    if *default {
+                        "you gave it moi's own name again"
+                    } else {
+                        "you named it with `moi monitors rename`"
+                    },
                 )
                 .before(format!("\"{}\"", m.name))
-                .after(if *default { format!("\"{new}\", moi's") } else { format!("\"{new}\", yours (moi's own: \"{moi_s}\")") })
+                .after(if *default {
+                    format!("\"{new}\", moi's")
+                } else {
+                    format!("\"{new}\", yours (moi's own: \"{moi_s}\")")
+                })
                 .undo(if *default {
                     format!("`moi monitors rename \"{new}\" \"{}\"`", m.name)
                 } else {
@@ -2453,7 +2462,8 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 }),
             );
             // renamed in place by a sync of this one monitor: its history stays
-            let synced = monitors::sync(&host, config, &state, &db, &mut kuma, &|o| o == owner, &mut |_| None, &mut |_| false)?;
+            let synced =
+                monitors::sync(&host, config, &state, &db, &mut kuma, &|o| o == owner, &mut |_| None, &mut |_| false)?;
             if !synced.report.failed.is_empty() {
                 return Err(Error::Usage(format!(
                     "Uptime Kuma did not take the new name ({}): moi keeps it, and the next sync tries again",
@@ -2943,7 +2953,8 @@ fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool
             ("--health-key", "publishable") => format!("`moi route edit {} --health-key none`", one.name),
             _ => format!("`moi route edit {} {flag} <the old value>`", one.name),
         };
-        let does = if one.says.is_empty() { "the name leads where its app answers".to_string() } else { one.says.clone() };
+        let does =
+            if one.says.is_empty() { "the name leads where its app answers".to_string() } else { one.says.clone() };
         let question = crate::talk::Question::yes_no(
             format!("The name {}", one.name),
             "Put it right?",
@@ -3310,7 +3321,9 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         let standings = groups::standings(&session);
         let would_ask: Vec<(&groups::Group, Vec<String>)> = standings
             .iter()
-            .filter(|(group, standing)| !standing.missing.is_empty() && (args.groups.is_empty() || args.groups.iter().any(|g| g == group.key)))
+            .filter(|(group, standing)| {
+                !standing.missing.is_empty() && (args.groups.is_empty() || args.groups.iter().any(|g| g == group.key))
+            })
             .map(|(group, standing)| (*group, standing.missing.clone()))
             .collect();
         let overview = groups::overview(&session, args.verbose);
@@ -3318,7 +3331,10 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             let groups_json: serde_json::Map<String, serde_json::Value> =
                 standings.iter().map(|(group, standing)| (group.key.to_string(), json!(standing))).collect();
             let keys: Vec<&str> = would_ask.iter().map(|(group, _)| group.key).collect();
-            print_json(out, &json!({ "ok": true, "written": false, "config": paths.config, "groups": groups_json, "would_ask": keys }));
+            print_json(
+                out,
+                &json!({ "ok": true, "written": false, "config": paths.config, "groups": groups_json, "would_ask": keys }),
+            );
             return Ok(());
         }
         let _ = writeln!(
@@ -4289,11 +4305,7 @@ fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool
     let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
     let Some(found) = crate::devbox::host_config(host.as_ref(), &loaded.config) else { return };
     let Some(code) = found.get("hosts").and_then(|h| h.get("code")).and_then(toml::Value::as_str) else { return };
-    let port = found
-        .get("routing")
-        .and_then(|r| r.get("service_url"))
-        .and_then(toml::Value::as_str)
-        .and_then(|url| url.trim_end_matches('/').rsplit(':').next()?.parse::<u16>().ok());
+    let port = crate::devbox::gateway_port(&found);
     let (Some(port), Ok(db)) = (port, state.open_db(host.as_ref())) else { return };
     if routes::Book::load(&db).entry(code).is_some() {
         return;
@@ -4337,17 +4349,30 @@ fn devbox_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, yes: bool
     };
 }
 
+/// The editor's public name, where it is a route of moi's: what devbox's `status` and `doctor` name
+/// in place of "left to you".
+fn editor_route(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir) -> Option<String> {
+    let loaded = crate::config::load(host.as_ref(), paths).ok()?;
+    let code =
+        crate::devbox::host_config(host.as_ref(), &loaded.config)?.get("hosts")?.get("code")?.as_str()?.to_string();
+    if !host.exists(&state.db()) {
+        return None;
+    }
+    let db = state.open_db(host.as_ref()).ok()?;
+    crate::routes::Book::load(&db).entry(&code).filter(|e| e.public).map(|_| code)
+}
+
 /// The editor at home (ARCHITECTURE.md § The house (`code` at home)): after `up`, `code.<ending>`
 /// leads to the editor's public name, and AdGuard Home answers that name with this server's own
 /// address once the certificate for it is in the proxy; after `down`, both are gone again.
-fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, out: &mut dyn Write) {
+fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, ask: bool, out: &mut dyn Write) {
     use crate::routes;
     let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
     let Ok(db) = state.open_db(host.as_ref()) else { return };
     let cx = routes::Cx { host, loaded: &loaded, state, db: &db };
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let code = crate::devbox::host_config(host.as_ref(), &loaded.config)
-        .and_then(|found| found.get("hosts")?.get("code")?.as_str().map(str::to_string));
+    let found = crate::devbox::host_config(host.as_ref(), &loaded.config);
+    let code = found.as_ref().and_then(|found| found.get("hosts")?.get("code")?.as_str().map(str::to_string));
     let mut book = routes::Book::load(&db);
     let said = |out: &mut dyn Write, line: &str| {
         let _ = writeln!(out, "moi: {}", loaded.masker.mask(line));
@@ -4356,6 +4381,15 @@ fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool,
         let Some(code) = code else { return };
         // only where the name is a route of moi's: without one, nothing answers for it here
         let Some(mut entry) = book.entry(&code).filter(|e| e.public).cloned() else { return };
+        // a file of the owner's that leads to the editor as moi's route does now: offered to go
+        let home = format!("code.{}", routes::ending(&loaded.config));
+        if let (Some(port), Ok(opened)) =
+            (found.as_ref().and_then(crate::devbox::gateway_port), routes::open(&cx, &docker, false))
+        {
+            for line in crate::devbox::hand_made(&cx, &opened, &home, port, ask) {
+                said(out, &line);
+            }
+        }
         match crate::house::code_put(&cx, &docker, &code) {
             Ok(Some(line)) => said(out, &line),
             Ok(None) => {}
@@ -4392,8 +4426,8 @@ fn devbox_house(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool,
 
 /// The editor at home, and then its card in Homepage, which opens `code.<ending>` while that name is
 /// there (ARCHITECTURE.md § Homepage cards, devbox's editor).
-fn devbox_at_home(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, out: &mut dyn Write) {
-    devbox_house(host, paths, state, up, out);
+fn devbox_at_home(host: &Arc<dyn Host>, paths: &Paths, state: &StateDir, up: bool, ask: bool, out: &mut dyn Write) {
+    devbox_house(host, paths, state, up, ask, out);
     let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
     let Ok(db) = state.open_db(host.as_ref()) else { return };
     let cx = crate::routes::Cx { host, loaded: &loaded, state, db: &db };
@@ -4555,14 +4589,26 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             };
             devbox::run(host.as_ref(), |front| commands::update(front, &options, (*yes, json), out))?
         }
-        DevboxCommand::Status { why: false } => devbox::run(host.as_ref(), |front| commands::status(front, json, out))?,
+        DevboxCommand::Status { why: false } => {
+            let mut said = Vec::new();
+            let done = devbox::run(host.as_ref(), |front| commands::status(front, json, &mut said))?;
+            let route = if json { None } else { editor_route(&host, &cli.paths(), &state) };
+            let _ = out.write_all(devbox::routing_here(&String::from_utf8_lossy(&said), route.as_deref()).as_bytes());
+            done
+        }
         DevboxCommand::Status { why: true } => {
             devbox::run(host.as_ref(), |front| commands::status_why(front, json, out))?
         }
         DevboxCommand::Sleep { yes, if_idle } => devbox::run(host.as_ref(), |front| {
             commands::sleep(front, commands::SleepAsked { yes: *yes, if_idle: *if_idle }, out)
         })?,
-        DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
+        DevboxCommand::Doctor { fix: false } => {
+            let mut said = Vec::new();
+            let done = devbox::run(host.as_ref(), |front| commands::doctor(front, json, &mut said))?;
+            let route = if json { None } else { editor_route(&host, &cli.paths(), &state) };
+            let _ = out.write_all(devbox::routing_here(&String::from_utf8_lossy(&said), route.as_deref()).as_bytes());
+            done
+        }
         DevboxCommand::Doctor { fix: true } => devbox::run(host.as_ref(), |front| commands::doctor_fix(front, out))?,
         DevboxCommand::Pair { to, device, name } => {
             state.ensure(host.as_ref())?;
@@ -4636,12 +4682,12 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
                 let _ = writeln!(out, "moi: Beszel: {line}");
             }
         }
-        devbox_at_home(&host, &cli.paths(), &state, true, out);
+        devbox_at_home(&host, &cli.paths(), &state, true, !args.yes && host.at_terminal(), out);
     }
     if let DevboxCommand::Down { dry_run: false, .. } = command
         && done.changed
     {
-        devbox_at_home(&host, &cli.paths(), &state, false, out);
+        devbox_at_home(&host, &cli.paths(), &state, false, false, out);
     }
     if done.changed {
         // moi's records follow: devbox's identity among the backup paths, the snapshot, the context file
