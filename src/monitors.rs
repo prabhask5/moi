@@ -1732,6 +1732,16 @@ pub fn container_removed(
 /// The monitors moi paused because their target is gone, with when each is deleted, for `moi status`:
 /// one line each.
 pub fn paused_lines(host: &dyn Host, db: &Db) -> Vec<String> {
+    paused(host, db)
+        .into_iter()
+        .map(|(it, day)| format!(
+            "monitors: the monitor of {it} is paused while {it} is gone; it is deleted on {day} unless {it} is back (`moi monitors sync` deletes it now)"
+        ))
+        .collect()
+}
+
+/// The monitors moi paused because their target is gone: what each watched, and the day it is deleted.
+pub fn paused(host: &dyn Host, db: &Db) -> Vec<(String, String)> {
     let Ok(absences) = absent::read(db, &boot(host)) else { return Vec::new() };
     let zone = crate::daemon::zone::Zone::load(host);
     let now = host::unix_seconds(host.now());
@@ -1743,10 +1753,7 @@ pub fn paused_lines(host: &dyn Host, db: &Db) -> Vec<String> {
             let absence = absences.get(&b.owner)?;
             let it = what(&b.owner);
             let until = now + (absent::DELETE_AFTER - absence.total).max(0);
-            Some(format!(
-                "monitors: the monitor of {it} is paused while {it} is gone; it is deleted on {} unless {it} is back (`moi monitors sync` deletes it now)",
-                day(&zone, until)
-            ))
+            Some((it, day(&zone, until)))
         })
         .collect()
 }

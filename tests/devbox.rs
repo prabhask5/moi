@@ -2770,3 +2770,76 @@ fn where_the_router_offers_upnp_mois_step_replaces_devboxs_router_line() {
         "{plan}"
     );
 }
+
+/// Every line the screen promises, drawn through the binary's own path (`moi` alone), on a server
+/// where each is there: devbox awake with its devices, a ban, a stopped daemon, a monitor paused
+/// while its container is gone (with the day it goes), the router's port that does not reach the
+/// devbox, a name that does not answer, and the recovery card's reminder.
+#[test]
+fn the_screen_through_moi_shows_every_line_it_promises() {
+    let s = server("devbox-screen-all");
+    assert_eq!(s.up().0, 0);
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
+    let loaded = cestmoi::config::load(s.host.as_ref(), &paths).unwrap();
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    let now_ms = now * 1000;
+    gateway_answers(
+        &s,
+        "running",
+        &[],
+        Some(serde_json::json!({
+            "v": 1, "state": "awake",
+            "idle": { "idleMs": 120_000, "limitMs": 900_000, "sleepsAt": now_ms + 780_000,
+                      "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
+            "ssh": { "banned": 1, "bans": 1, "failures": 5, "bannedAddresses": [
+                { "address": "198.51.100.7", "until": now_ms + 600_000, "after": "5 logins that failed: not a key of the devbox", "house": false }
+            ] }
+        })),
+    );
+    // a monitor moi paused two days ago, while its container is gone
+    let boot = s.host.read_to_string(Path::new("/proc/sys/kernel/random/boot_id")).map(|id| id.trim().to_string()).unwrap_or_default();
+    db.conn()
+        .execute_batch(&format!(
+            "INSERT INTO monitor_bindings (owner, kuma_id, paused_by_moi, updated_at)
+               VALUES ('container:bazarr', 41, 1, {now});
+             INSERT INTO monitor_absences (owner, seen, total, boot, boot_total)
+               VALUES ('container:bazarr', {now}, 172800, '{boot}', 172800);"
+        ))
+        .unwrap();
+    db.set_setting("monitors.standing", &serde_json::json!({ "at": now, "reached": true, "failed": 0, "undecided": [], "alerts": ["email"], "watchdog": true }).to_string());
+    // the router's port, which a try from outside did not get through
+    db.set_setting(
+        "devbox.router",
+        &serde_json::json!({ "agreed": true, "problem": ["the router at 192.0.2.1 does not keep port 2222 for this server", now - 3_600] }).to_string(),
+    );
+    // a name that does not answer, as the daemon's look found it
+    db.set_setting(
+        "routes.wrong",
+        &serde_json::json!([{ "name": "notes.example.com", "why": "its health path /_health answers 502", "fix": null }]).to_string(),
+    );
+    cestmoi::screen::write(&s.host, &loaded.config, &paths.config, &state, &loaded.masker, true).unwrap();
+    // the daemon that wrote it has stopped since (init is seen, so a missing process says something)
+    s.write("/proc/1/comm", "systemd\n", 0o444);
+    let facts = s.read(cestmoi::screen::FACTS);
+    let mut facts: serde_json::Value = serde_json::from_str(&facts).unwrap();
+    facts["pid"] = serde_json::json!(424_242);
+    s.write(cestmoi::screen::FACTS, &facts.to_string(), 0o644);
+    let (code, screen) = s.moi(&[]);
+    assert_eq!(code, 0, "{screen}");
+    common::assert_golden(&mine("screen-every-line.txt"), &screen);
+    for promised in [
+        "awake: 13 min until it sleeps",
+        "devbox's SSH has banned 198.51.100.7",
+        "moi devbox ssh unban 198.51.100.7",
+        "moi's service is stopped",
+        "the monitor of the container bazarr paused, deleted on",
+        "does not keep port 2222",
+        "notes.example.com",
+        "the recovery card's secrets to keep elsewhere",
+    ] {
+        let flat = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(flat.contains(promised), "{promised} is missing:\n{screen}");
+    }
+}

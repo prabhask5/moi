@@ -18,7 +18,8 @@ const LABEL: usize = 11;
 const LONGEST: usize = 35;
 /// The services that are never folded, healthy or not: the house depends on `dns`, and the others are
 /// what the server is for.
-const NEVER_FOLDED: [&str; 5] = ["dns", "containers", "sites", "tunnel", "backup"];
+/// devbox's line says when it sleeps and who may reach it, which "fine" does not.
+const NEVER_FOLDED: [&str; 6] = ["dns", "containers", "sites", "tunnel", "backup", "devbox"];
 
 /// Pieces of one line, each in its colour.
 #[derive(Default)]
@@ -346,7 +347,10 @@ fn services(facts: &Facts, live: &Live, zone: &Zone, style: Style, width: usize,
     let names = all.iter().map(|s| length(&s.name) + 1).max().unwrap_or(0).clamp(12, 16);
     let columns = if width >= TWO_COLUMNS { 2 } else { 1 };
     let cell = (width - 2) / columns;
-    let cells: Vec<Line> = all
+    // a line that does not fit its column has a row of its own, wrapped under its text: what devbox
+    // says of its sleep and its devices is cut nowhere
+    let whole = width - 2;
+    let cells: Vec<(Line, Option<Vec<Line>>)> = all
         .iter()
         .map(|s| {
             let (tone, dot) = match (s.state, style.unicode) {
@@ -361,21 +365,36 @@ fn services(facts: &Facts, live: &Live, zone: &Zone, style: Style, width: usize,
             let at = s.at.map(|at| when(at, live.now, zone)).unwrap_or_default();
             let says = [at, s.says.clone()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
             if s.name.is_empty() {
-                return Line::of(tone, dot).plain(" ").plain(cut(&s.says, cell.saturating_sub(3)));
+                return (Line::of(tone, dot).plain(" ").plain(cut(&s.says, cell.saturating_sub(3))), None);
             }
             let name = cut(&s.name, names - 1);
-            Line::of(tone, dot)
-                .plain(" ")
-                .with(Tone::Dim, pad(&name, names))
-                .plain(cut(&says, cell.saturating_sub(names + 3)))
+            let head = || Line::of(tone, dot).plain(" ").with(Tone::Dim, pad(&name, names));
+            let room = cell.saturating_sub(names + 3);
+            let wide = (columns == 2 && length(&says) > room).then(|| {
+                let text = whole.saturating_sub(names + 2);
+                wrap(&says, text, 3)
+                    .iter()
+                    .enumerate()
+                    .map(|(i, part)| {
+                        let start = if i == 0 { head() } else { Line::default().plain(" ".repeat(names + 2)) };
+                        start.plain(part.clone())
+                    })
+                    .collect()
+            });
+            (head().plain(cut(&says, room)), wide)
         })
         .collect();
     let mut lines = vec![Line::of(Tone::Accent, "  services")];
-    let mut cells = cells.into_iter();
-    while let Some(first) = cells.next() {
+    let mut cells = cells.into_iter().peekable();
+    while let Some((first, wide)) = cells.next() {
+        if let Some(rows) = wide {
+            lines.extend(rows.into_iter().map(|row| Line::default().plain("  ").join(row)));
+            continue;
+        }
         let mut line = Line::default().plain("  ").join(first);
         if columns == 2
-            && let Some(second) = cells.next()
+            && cells.peek().is_some_and(|(_, wide)| wide.is_none())
+            && let Some((second, _)) = cells.next()
         {
             line = line.filled(2 + cell).join(second);
         }

@@ -21,10 +21,12 @@
   /mnt/media    ━━━━━━━━━━━━────  72% of 8 TB    31 °C
 
   services
-  ● containers  44 running             ✗ dns         AdGuard does not answ…
+  ● containers  44 running
+  ✗ dns         AdGuard does not answer
   ● sites       12 at home, 3 public   ● backup      04:00
-  ✗ alerts      email refused          ✗ metrics     the agent does not an…
-  ● tunnel      ok                     ● 7 more are fine
+  ✗ alerts      email refused          ○ devbox      asleep
+  ✗ metrics     the agent does not answer
+  ● tunnel      ok                     ● 6 more are fine
 
   lately
   19:40            changed: /etc/hosts

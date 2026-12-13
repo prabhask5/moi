@@ -174,7 +174,7 @@ impl Core {
         // run in `moi log`, never the next job's
         {
             let _by = crate::talk::by(SCREEN);
-            if let Err(e) = crate::screen::write(&self.host, &self.config, &self.state, &self.masker, true) {
+            if let Err(e) = crate::screen::write(&self.host, &self.config, &self.paths.config, &self.state, &self.masker, true) {
                 Logger::new(Arc::clone(&self.host), "moi")
                     .with_masker(self.masker.clone())
                     .warn(&format!("screen: {e}"), &[]);

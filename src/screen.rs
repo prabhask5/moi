@@ -737,8 +737,12 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     if crate::monitors::who_is_told(config, db).nobody().is_some() {
         add(format!("{}: say who with", crate::monitors::NOBODY), "moi init monitors");
     }
-    // the monitors moi may not decide about, as the last look at them found
+    // the monitors moi may not decide about, as the last look at them found; and the ones it paused
+    // while their target is gone, with the day each is deleted
     if config.monitors.kuma.enabled {
+        for (it, day) in crate::monitors::paused(host, db) {
+            add(format!("the monitor of {it} paused, deleted on {day} unless it is back, see"), "moi monitors list");
+        }
         for case in crate::monitors::standing(db).map(|last| last.undecided).unwrap_or_default() {
             add(case, "moi monitors sync");
         }
@@ -856,12 +860,20 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
 pub fn write(
     host: &Arc<dyn Host>,
     config: &Config,
+    config_path: &Path,
     state: &StateDir,
     masker: &Masker,
     daemon: bool,
 ) -> Result<(), Error> {
     let db = state.open_db(host.as_ref())?;
     let mut facts = gather(host, config, state, &db, masker);
+    // the recovery card's secrets, until the owner says they are kept elsewhere
+    if crate::bundle::reminder(host.as_ref(), config, config_path, &db).is_some() {
+        facts.waiting.push(Waiting {
+            what: "the recovery card's secrets to keep elsewhere, see".to_string(),
+            command: "moi recovery-card".to_string(),
+        });
+    }
     facts.pid = if daemon {
         host.read_link(Path::new("/proc/self")).ok().and_then(|pid| pid.to_str()?.parse().ok())
     } else {

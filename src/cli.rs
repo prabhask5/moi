@@ -2202,7 +2202,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 })?;
                 // the screen says so at once, where a daemon keeps one
                 if host.exists(Path::new(crate::screen::FACTS)) {
-                    let _ = crate::screen::write(&host, config, &state, &loaded.masker, false);
+                    let _ = crate::screen::write(&host, config, &loaded.paths.config, &state, &loaded.masker, false);
                 }
                 if synced.plan.changes() > 0 {
                     let log = Logger::new(Arc::clone(&host), "moi").with_masker(loaded.masker.clone());
@@ -2470,14 +2470,7 @@ fn reminders(host: &dyn Host, cli: &Cli, config: Option<&crate::config::Config>)
         return Vec::new();
     }
     let Ok(db) = state.open_db(host) else { return Vec::new() };
-    let missing = crate::bundle::not_kept_off(host, config, &cli.paths().config, &db);
-    if missing.is_empty() {
-        return Vec::new();
-    }
-    vec![format!(
-        "recovery card: the values of {} are on this server only, inside the backup they unlock: `moi recovery-card` shows them once, for a password manager",
-        missing.join(", ")
-    )]
+    crate::bundle::reminder(host, config, &cli.paths().config, &db).into_iter().collect()
 }
 
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -4773,7 +4766,7 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     verify::record(host.as_ref(), &db, &items);
     // the screen says so at once, where a daemon keeps one
     if host.exists(Path::new(crate::screen::FACTS)) {
-        let _ = crate::screen::write(&host, &config, &state, &loaded.masker, false);
+        let _ = crate::screen::write(&host, &config, &loaded.paths.config, &state, &loaded.masker, false);
     }
     let failed = items.iter().filter(|i| !i.ok).count();
     if cli.json {
