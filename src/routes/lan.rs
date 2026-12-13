@@ -45,6 +45,10 @@ pub struct Seen {
     /// What the owner does first, where only they can make the name work (an app that answers only
     /// to the names it lists).
     pub steps: Option<crate::talk::Steps>,
+    /// It gets no new name for a reason that is not the owner's (the name it would get is answered by
+    /// another, or refused by the app): a name of moi's it has stays (ARCHITECTURE.md § Routes, "A name
+    /// that works is never given up").
+    pub stands: bool,
 }
 
 pub(crate) fn name_of(container: &Value) -> String {
@@ -212,6 +216,19 @@ pub fn refused(db: &crate::state::db::Db, docker: &Docker, site: &str) -> Option
     (!on).then(|| format!("{} answers only to the names in {key}, and {site} is not among them", app.name))
 }
 
+/// Whose a route in the proxy is, in words.
+fn whose(owner: &Owner, source: &str) -> String {
+    match owner {
+        Owner::Moi(key) => format!("moi's route {key} ({source})"),
+        Owner::Dokploy(app) => format!("Dokploy's application {app} ({source})"),
+        Owner::Other => format!("a route moi did not make ({source})"),
+    }
+}
+
+fn key_of(app: &App) -> &'static str {
+    app.hosts_env.unwrap_or_default()
+}
+
 /// The container whose network one lives in: itself, or the one its `container:<id>` names.
 fn home_of<'a>(containers: &'a [Value], c: &'a Value) -> Option<&'a Value> {
     let Some(id) = text(c, &["HostConfig", "NetworkMode"]).strip_prefix("container:") else { return Some(c) };
@@ -300,6 +317,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             health: None,
             task: !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty(),
             steps: None,
+            stands: false,
         };
         let no = |mut one: Seen, quiet: bool, why: String| {
             one.quiet = quiet;
@@ -360,26 +378,50 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         if !own
             && !book.labels.contains_key(&container)
             && let Some(app) = one.app
-            && let Some(key) = app.hosts_env
+            && app.hosts_env.is_some()
             && let Some(listed) = app.hosts_listed(&c["Config"]["Env"])
         {
             let bare: Vec<String> =
                 listed.iter().map(|n| n.split(':').next().unwrap_or_default().to_lowercase()).collect();
-            let fits = bare
-                .iter()
-                .find(|n| n.ends_with(&format!(".{ending}")))
-                .or_else(|| bare.iter().find(|n| *n == ending))
-                .cloned();
+            let ours = |n: &str| n.ends_with(&format!(".{ending}")) || n == ending;
+            // answered by a route that is not this container's own
+            let key = format!("lan:{container}");
+            let others = |n: &str| taken.iter().find(|t| t.host.eq_ignore_ascii_case(n) && t.owner != Owner::Moi(key.clone()));
+            // the name moi gave it already, while the app still lists it; then <app>.<ending>; then
+            // any name it lists that moi can take
+            let had = book.names.iter().find(|e| !e.public && e.container == container).map(|e| e.name.to_lowercase());
+            let fits = had
+                .filter(|n| bare.contains(n) && others(n).is_none())
+                .or_else(|| bare.iter().find(|n| **n == name.to_lowercase() && others(n).is_none()).cloned())
+                .or_else(|| bare.iter().find(|n| ours(n) && others(n).is_none()).cloned());
             match fits {
                 Some(fit) => name = fit,
                 None => {
+                    let clashes: Vec<String> = bare
+                        .iter()
+                        .filter(|n| ours(n))
+                        .filter_map(|n| others(n).map(|t| format!("{n} is answered by {}", whose(&t.owner, &t.source))))
+                        .collect();
                     one.name = Some(name.clone());
-                    one.steps = Some(allow_steps(c, app.name, key, &listed, &name));
-                    let why = format!(
-                        "{} answers only to the names in {key} ({}), and {name} is not among them: moi makes no name it would refuse (`moi route list` shows the line to add)",
-                        app.name,
-                        if listed.is_empty() { "none set".to_string() } else { listed.join(", ") }
-                    );
+                    // a name the app no longer lists does not work either: only one taken by another stands
+                    one.stands = !clashes.is_empty();
+                    let why = if clashes.is_empty() {
+                        one.steps = Some(allow_steps(c, app.name, key_of(app), &listed, &name));
+                        format!(
+                            "{} answers only to the names in {} ({}), and {name} is not among them: moi makes no name it would refuse (`moi route list` shows the line to add)",
+                            app.name,
+                            key_of(app),
+                            if listed.is_empty() { "none set".to_string() } else { listed.join(", ") }
+                        )
+                    } else {
+                        format!(
+                            "{} answers only to the names in {}, and moi can take none of them: {} (`moi route edit {} --name NAME` names one of them, once it is free)",
+                            app.name,
+                            key_of(app),
+                            clashes.join("; "),
+                            name
+                        )
+                    };
                     seen.push(no(one, false, why));
                     continue;
                 }
@@ -551,12 +593,9 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         // somebody else's route answers for the name already
         let key = format!("lan:{container}");
         if let Some(other) = taken.iter().find(|n| n.host == name && n.owner != Owner::Moi(key.clone())) {
-            let whose = match &other.owner {
-                Owner::Moi(key) => format!("moi's route {key}"),
-                Owner::Dokploy(app) => format!("Dokploy's application {app}"),
-                Owner::Other => "a route moi did not make".to_string(),
-            };
-            seen.push(no(one, false, format!("{name} is answered already by {whose} ({})", other.source)));
+            one.stands = true;
+            let by = whose(&other.owner, &other.source);
+            seen.push(no(one, false, format!("{name} is answered already by {by}")));
             continue;
         }
         if let Some(first) = seen.iter().find(|s| s.name.as_deref() == Some(&name) && s.why_not.is_none()) {
@@ -779,6 +818,18 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     let mut still_missing: BTreeMap<String, Missing> = BTreeMap::new();
     for (name, container) in mine.iter().filter(|(name, _)| !wanted.contains(name)) {
         let there = looked.containers.iter().find(|(c, _)| c == container);
+        // a name that works is never given up for one moi cannot make: it stays, and why is said
+        let stands = looked.seen.iter().find(|s| s.container == *container && s.stands);
+        if let (Some(one), Some((_, true))) = (stands, there)
+            && !looked.seen.iter().any(|s| s.container == *container && s.why_not.is_none())
+        {
+            kept.names += 1;
+            kept.problems.push(format!(
+                "{name} stays the name of {container}, though {}",
+                one.why_not.clone().unwrap_or_default()
+            ));
+            continue;
+        }
         // a container that is stopped is not gone: its name waits for it
         if matches!(there, Some((_, false))) {
             kept.names += 1;

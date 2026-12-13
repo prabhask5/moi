@@ -2481,3 +2481,39 @@ fn route_edit_asks_only_what_its_flags_leave_open_and_a_second_run_changes_nothi
     let who = asked.find("Who may open").unwrap();
     assert!(health < who, "{asked}");
 }
+
+/// A route the owner wrote by hand in Traefik's directory, answering `hosts`.
+fn hand_made(s: &Server, hosts: &[&str]) {
+    let mut text = String::from("http:\n  routers:\n");
+    for (i, host) in hosts.iter().enumerate() {
+        text.push_str(&format!("    mine{i}:\n      rule: Host(`{host}`)\n      service: mine\n"));
+    }
+    text.push_str("  services:\n    mine:\n      loadBalancer:\n        servers:\n          - url: http://192.168.1.20:3000\n");
+    s.write("/etc/dokploy/traefik/dynamic/homelab.yml", &text, 0o644);
+}
+
+#[test]
+fn a_name_an_app_lists_is_kept_and_never_given_up_for_one_another_route_answers() {
+    // a name moi gave it and the app still lists stays, before any other it lists
+    let s = Server::open("routes-allowed-keeps");
+    homepage_allows(&s, "homepage.home");
+    s.keep();
+    assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+    homepage_allows(&s, "192.168.1.165:3001,home,start.home,homepage.home");
+    hand_made(&s, &["start.home"]);
+    let kept = s.keep();
+    assert!(s.file().contains("Host(`homepage.home`)") && kept.removed.is_empty(), "{kept:?}");
+    // without one, <app>.<ending> comes before the first it lists
+    let s = Server::open("routes-allowed-prefers");
+    homepage_allows(&s, "192.168.1.165:3001,home,start.home,homepage.home");
+    s.keep();
+    assert!(s.file().contains("Host(`homepage.home`)") && !s.file().contains("start.home"), "{}", s.file());
+    // every name it lists is taken by a route somebody wrote: the one it has stays, said in one line
+    hand_made(&s, &["homepage.home", "start.home", "home"]);
+    let kept = s.keep();
+    assert!(kept.removed.is_empty(), "{kept:?}");
+    assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+    let said: Vec<&String> = kept.problems.iter().filter(|p| p.contains("homepage.home stays the name of homepage")).collect();
+    assert_eq!(said.len(), 1, "{kept:?}");
+    assert!(said[0].contains("start.home is answered by a route moi did not make"), "{said:?}");
+}
