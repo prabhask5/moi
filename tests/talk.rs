@@ -306,3 +306,12 @@ fn a_choice_is_typed_as_a_number_or_a_name_where_the_arrows_cannot_be_used() {
     let asked = host.asked().join("");
     assert!(asked.contains("  1. Email\n  2. Phone\n  3. Both\n  4. Not now (Enter)\nWhere? [4] "), "{asked}");
 }
+
+/// Each way of a set of steps ends in its own words: a second way that took the first one's Then or
+/// If not word for word would tell the owner of a command that way has none.
+#[test]
+#[should_panic(expected = "shares its Then or If not word for word")]
+fn a_second_way_that_shares_the_first_ones_ending_is_refused() {
+    let _ = cestmoi::talk::Steps::new("On a Mac", "the command ends with Done", "run the line it printed last")
+        .instead(cestmoi::talk::Steps::new("On Windows", "the command ends with Done", "run the line it printed last"));
+}

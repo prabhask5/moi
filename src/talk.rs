@@ -538,6 +538,12 @@ impl Steps {
     /// Another way to the same end.
     #[must_use]
     pub fn instead(mut self, other: Steps) -> Self {
+        // each way ends in its own words: the first way's check is not the other's
+        debug_assert!(
+            other.check != self.check && other.fails != self.fails,
+            "the other way of \"{}\" shares its Then or If not word for word",
+            self.title
+        );
         self.instead = Some(Box::new(other));
         self
     }
