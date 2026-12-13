@@ -3003,7 +3003,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             && config.heal.iter().any(|rule| rule.tell.is_none())
         {
             let _ = writeln!(out);
-            crate::init::groups::ask_tell(&host, &paths, &config.heal, false, "moi doctor")?;
+            crate::init::groups::ask_tell(&host, &paths, &config.heal, false, crate::init::groups::AskedIn::Doctor)?;
         }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }

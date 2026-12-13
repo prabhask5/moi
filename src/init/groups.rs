@@ -466,17 +466,33 @@ pub fn tell_question(rule: &crate::config::HealRule) -> Question {
     .undo("`moi init server` asks again.")
 }
 
+/// The command that asks how the owner hears of a heal rule's repairs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskedIn {
+    Init,
+    Doctor,
+}
+
+impl AskedIn {
+    fn command(self) -> &'static str {
+        match self {
+            Self::Init => "moi init",
+            Self::Doctor => "moi doctor",
+        }
+    }
+}
+
 /// Ask, for each heal rule whose owner has not chosen, how they hear of its repairs, and write the
-/// answer under the rule (`tell`). `--yes` writes nothing (unchosen works as "only when it does not
+/// answer under the rule (`tell`); returns the rules nobody answered for. `--yes` writes nothing (unchosen works as "only when it does not
 /// fix it", which `--yes` would take); nobody at a terminal leaves it open. Used by `moi init` and by
 /// `moi doctor` at a terminal.
-pub fn ask_tell(
+pub fn ask_tell<'a>(
     host: &Arc<dyn Host>,
     paths: &crate::config::Paths,
-    rules: &[crate::config::HealRule],
+    rules: &'a [crate::config::HealRule],
     yes: bool,
-    command: &str,
-) -> Result<Vec<String>, Error> {
+    asked_in: AskedIn,
+) -> Result<Vec<&'a crate::config::HealRule>, Error> {
     let mut open = Vec::new();
     for rule in untold(rules) {
         let question = tell_question(rule);
@@ -484,10 +500,7 @@ pub fn ask_tell(
             continue;
         }
         let Some(every) = crate::talk::ask_yes_no(host.as_ref(), &question, false) else {
-            open.push(format!(
-                "how you hear of the repairs of the rule {}: `moi init server` at a terminal asks",
-                rule.name
-            ));
+            open.push(rule);
             continue;
         };
         let tell = if every { crate::config::Tell::Always } else { crate::config::Tell::Unfixed };
@@ -500,7 +513,7 @@ pub fn ask_tell(
             crate::talk::Change::new(
                 crate::talk::Place::Server,
                 format!("how you hear of the repairs of the rule {}", rule.name),
-                format!("you said so in `{command}`"),
+                format!("you said so in `{}`", asked_in.command()),
             )
             .before("not chosen: only of a repair that does not fix it")
             .after(if every {
@@ -519,8 +532,11 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let loaded = s.loaded()?;
     if !s.flags.json {
         let host = Arc::clone(s.host);
-        for open in ask_tell(&host, s.paths, &loaded.config.heal, s.flags.yes, "moi init")? {
-            s.leave_open(open);
+        for rule in ask_tell(&host, s.paths, &loaded.config.heal, s.flags.yes, AskedIn::Init)? {
+            s.leave_open(format!(
+                "how you hear of the repairs of the rule {}: `moi init server` at a terminal asks",
+                rule.name
+            ));
         }
     }
     let additions = super::additions(s.found, &loaded.config);
