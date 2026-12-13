@@ -2579,3 +2579,32 @@ fn a_swarm_task_dokploy_serves_gets_its_port_from_dokploys_routing_file_and_its_
     let (_, out) = s.moi(&["route", "add", "stencil-planner-x7k2", "--port", "80", "--name", "plans", "--yes"]);
     assert!(!out.contains("--port <port>"), "{out}");
 }
+
+#[test]
+fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
+    let s = Server::open("routes-lan-take-over");
+    hand_made(&s, &["seerr.home"]);
+    let kept = s.keep();
+    assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    // the daemon never asks: it keeps a problem that names the command that does
+    assert!(
+        kept.problems.iter().any(|p| p.contains("seerr.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml): `moi route edit seerr.home` at a terminal asks")),
+        "{kept:?}"
+    );
+    // without a terminal nothing is taken
+    let (_, out) = s.moi(&["route", "edit", "seerr.home", "--on", "--yes"]);
+    assert!(!s.file().contains("Host(`seerr.home`)"), "{out}");
+    // at a terminal, the owner's yes
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["route", "edit", "seerr.home"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.contains("Now: seerr.home is answered by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml)."), "{asked}");
+    assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    assert!(s.moi(&["log", "seerr.home"]).1.contains("you said yes to moi's route taking the place"), "{out}");
+    // the daemon's next look keeps it, and has nothing more to say
+    let kept = s.keep();
+    assert!(s.file().contains("Host(`seerr.home`)") && !kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
+    let archive = s.host.read_dir(std::path::Path::new("/var/lib/moi/archive/routes")).unwrap();
+    assert!(archive.iter().any(|d| d.ends_with("-seerr")), "{archive:?}");
+}

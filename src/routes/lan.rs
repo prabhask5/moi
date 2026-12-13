@@ -49,6 +49,9 @@ pub struct Seen {
     /// another, or refused by the app): a name of moi's it has stays (ARCHITECTURE.md § Routes, "A name
     /// that works is never given up").
     pub stands: bool,
+    /// The route of somebody else's that answers the name it would get, where moi may take it over
+    /// after the owner's yes (`moi route edit <name>` at a terminal): its file or label.
+    pub over: Option<String>,
 }
 
 pub(crate) fn name_of(container: &Value) -> String {
@@ -333,6 +336,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             task: !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty(),
             steps: None,
             stands: false,
+            over: None,
         };
         let no = |mut one: Seen, quiet: bool, why: String| {
             one.quiet = quiet;
@@ -609,10 +613,19 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         }
         // somebody else's route answers for the name already
         let key = format!("lan:{container}");
-        if let Some(other) = taken.iter().find(|n| n.host == name && n.owner != Owner::Moi(key.clone())) {
+        // (moi's own route that answers in its place, after the owner's yes, settles it)
+        let ours = taken.iter().any(|n| n.host == name && n.owner == Owner::Moi(key.clone()));
+        if !ours && let Some(other) = taken.iter().find(|n| n.host == name && n.owner != Owner::Moi(key.clone())) {
             one.stands = true;
             let by = whose(&other.owner, &other.source);
-            seen.push(no(one, false, format!("{name} is answered already by {by}")));
+            // a label is the container's own say about its name: not offered
+            let why = if other.owner == Owner::Other && !other.source.starts_with("label of") {
+                one.over = Some(other.source.clone());
+                format!("{name} is answered already by {by}: `moi route edit {name}` at a terminal asks whether moi's route takes its place")
+            } else {
+                format!("{name} is answered already by {by}")
+            };
+            seen.push(no(one, false, why));
             continue;
         }
         if let Some(first) = seen.iter().find(|s| s.name.as_deref() == Some(&name) && s.why_not.is_none()) {
@@ -727,6 +740,10 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
     }
     // an app that refuses the name it would get waits for the owner's line in its settings
     for one in looked.seen.iter().filter(|s| s.steps.is_some()) {
+        kept.problems.extend(one.why_not.clone());
+    }
+    // a route moi did not make in the way: the daemon never asks, the command that asks is said
+    for one in looked.seen.iter().filter(|s| s.over.is_some()) {
         kept.problems.extend(one.why_not.clone());
     }
     let mut wanted: Vec<String> = Vec::new();
@@ -958,6 +975,8 @@ pub struct Change {
     pub port: Option<u16>,
     /// Switched on or off.
     pub on: Option<bool>,
+    /// Someone is there to ask whether moi's route takes the place of a route moi did not make.
+    pub ask: bool,
 }
 
 /// Write a change into the book: the next [`keep`] carries it out. `name` is the name, its first
@@ -981,6 +1000,67 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
     let ending = super::ending(&cx.loaded.config).to_string();
     let mut said = Vec::new();
     let mut changes: Vec<talk::Change> = Vec::new();
+    // a route moi did not make answers the name: taken over only after a yes, a copy kept
+    if let (Some(source), true, Some(opened), Some(to)) = (&one.over, change.ask, &opened, &one.to) {
+        let now = unix(cx.host.as_ref());
+        let kept = cx.state.archive().join("routes").join(format!("{now}-{container}"));
+        let question = talk::Question::yes_no(
+            format!("{full} in the reverse proxy {}", opened.found.container),
+            "Let moi's route answer in its place?",
+            format!("nothing changes, and {container} has no name at home through moi; the screen keeps saying so."),
+        )
+        .now(format!("{full} is answered by a route moi did not make ({source})."))
+        .yes(format!(
+            "moi's route answers {full}, to {container}; the other stays where it is, unanswered, with a copy of {source} in {}.",
+            kept.display()
+        ))
+        .undo(format!("`moi route edit {full} --off` takes moi's route away; the other answers again."));
+        if talk::ask_yes_no(cx.host.as_ref(), &question, false) == Some(true) {
+            let file = std::path::Path::new(source.as_str());
+            if cx.host.metadata(file).is_ok() {
+                cx.host.create_dir_all(&kept, 0o700).map_err(|e| e.to_string())?;
+                let text = cx.host.read(file).map_err(|e| e.to_string())?;
+                let copy = kept.join(file.file_name().unwrap_or_default());
+                cx.host.write(&copy, &text, 0o600).map_err(|e| e.to_string())?;
+            }
+            let entry = Entry {
+                name: full.clone(),
+                public: false,
+                container: container.clone(),
+                to: to.clone(),
+                app: one.app.map_or_else(|| container.clone(), |app| app.name.to_string()),
+                who: Who::Anyone,
+                health: one.health.unwrap_or_default().to_string(),
+                open: Vec::new(),
+                blocked: Vec::new(),
+                only: Vec::new(),
+                keyword: None,
+                over: true,
+                problem: None,
+                task: one.task,
+                home: None,
+                key: false,
+            };
+            opened.proxy.put_over(&entry.route(), &kept).map_err(|e| e.to_string())?;
+            crate::talk::changed(
+                cx.host.as_ref(),
+                talk::Change::new(
+                    talk::Place::Proxy,
+                    format!("route {full} in {}", opened.found.container),
+                    "you said yes to moi's route taking the place of the one that was there",
+                )
+                .before(format!("{full} answered by {source}"))
+                .after(format!("{full} → {}", to_words(to)))
+                .copy(kept.display().to_string())
+                .undo(format!("`moi route edit {full} --off`")),
+            );
+            book.note(now, &full, true);
+            book.put(entry);
+            book.save(cx.db);
+            said.push(format!("{full} is answered by moi's route now, to {container}"));
+            return Ok((container, said));
+        }
+    }
     let setting = |what: String, before: String, after: String, undo: String| {
         talk::Change::new(talk::Place::Server, what, "you changed it with `moi route edit`")
             .before(before)

@@ -4992,8 +4992,11 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
                 } else {
                     None
                 },
+                // whether moi's route takes the place of one moi did not make is only ever asked
+                ask: (nothing_said || args.on) && !settings.yes && host.at_terminal(),
             };
-            if nothing_said {
+            // a name moi does not have yet has nothing to change but whether it takes the name
+            if nothing_said && lan_name.is_some() {
                 use crate::talk::Question;
                 let (full, container, port) =
                     lan_name.clone().unwrap_or_else(|| (format!("{}.{ending}", args.route), args.route.clone(), 0));
