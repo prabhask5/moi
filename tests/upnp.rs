@@ -244,6 +244,11 @@ fn a_router_that_takes_the_rule_and_forwards_nothing_loses_mois_rule_and_the_own
     let again = router::prove_daily(&host, &loaded.config, &loaded.paths, &db, 1_000 + PROVE_EVERY).unwrap();
     assert_eq!(again, Proved::Reached("SSH-2.0-devbox".to_string()));
     assert_eq!(router::kept(&db).problem, None);
+    // what `moi doctor` says until the next try: whose forwarding it is, and when it was reached
+    assert_eq!(
+        router::kept(&db).reached_line(&cestmoi::daemon::zone::Zone::utc()).as_deref(),
+        Some("port 22 reaches devbox: it is forwarded by your router, not moi; last reached from outside at 00:16 UTC")
+    );
 }
 
 #[test]

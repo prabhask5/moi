@@ -2865,9 +2865,12 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
                 && let Ok(db) = state.open_db(host.as_ref())
             {
                 let now = crate::routes::unix(host.as_ref());
+                let kept = crate::devbox::router::kept(&db);
+                let zone = crate::daemon::zone::Zone::load(host.as_ref());
                 let said = crate::devbox::router::prove_daily(&host, config, &paths, &db, now)
                     .map(|proved| proved.line())
-                    .or_else(|| crate::devbox::router::kept(&db).problem.map(|(why, _)| why));
+                    .or_else(|| kept.problem.clone().map(|(why, _)| why))
+                    .or_else(|| kept.reached_line(&zone));
                 if let Some(said) = said {
                     let _ = writeln!(out, "\nRouter: {said}.");
                 }

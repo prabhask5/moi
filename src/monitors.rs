@@ -869,10 +869,14 @@ fn capitalised(text: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-/// A moment as the local time of day: `08:31`.
+/// A moment as the time of day: `08:31 UTC`, or `09:31 (08:31 UTC)` where the server keeps another zone.
 pub fn clock(zone: &crate::daemon::zone::Zone, at: i64) -> String {
-    let seconds = zone.to_local(at).rem_euclid(86_400);
-    format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
+    let hm = |t: i64| {
+        let seconds = t.rem_euclid(86_400);
+        format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
+    };
+    // devbox says its times in UTC: a local time says the UTC one beside it, so the two read alike
+    if zone.offset_at(at) == 0 { format!("{} UTC", hm(at)) } else { format!("{} ({} UTC)", hm(zone.to_local(at)), hm(at)) }
 }
 
 /// A moment as the local day: `Dec 18`.

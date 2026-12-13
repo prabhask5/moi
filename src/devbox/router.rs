@@ -63,6 +63,22 @@ pub struct Made {
     pub port: u16,
 }
 
+impl Kept {
+    /// How port [`EXTERNAL`] reaches devbox, from the last try from outside: whose forwarding it is
+    /// and when it was last reached. `None` before a try, or when the last one did not get through
+    /// (that is [`Kept::problem`]).
+    pub fn reached_line(&self, zone: &crate::daemon::zone::Zone) -> Option<String> {
+        let proof = self.proof.as_ref().filter(|proof| proof.reached == Some(true))?;
+        let when = crate::monitors::clock(zone, proof.at);
+        let whose = if self.made.is_some() {
+            "moi forwards it on your router over UPnP"
+        } else {
+            "it is forwarded by your router, not moi"
+        };
+        Some(format!("port {EXTERNAL} reaches devbox: {whose}; last reached from outside at {when}"))
+    }
+}
+
 pub fn kept(db: &Db) -> Kept {
     db.setting(SETTING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }

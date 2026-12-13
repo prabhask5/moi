@@ -23,7 +23,7 @@ radarr.home                 works  radarr                               7878   l
 seerr.home                  works  seerr                                5055   lan      /api/v1/status                   -                                                                                          -        -
 sonarr.home                 works  sonarr                               8989   lan      /ping                            -                                                                                          -        -
 supabase.home               works  supabase-envoy                       8000   lan      /storage/v1/status               -                                                                                          -        -
-STATE is what the daemon's look found, Nov 26 12:00.
+STATE is what the daemon's look found, Nov 26 12:00 (17:00 UTC).
 
 open to everybody, with no sign-in in front (Cloudflare Access) and no line in its log:
   https://code.example.com/__devbox/health
