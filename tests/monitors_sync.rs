@@ -583,7 +583,7 @@ fn a_paused_monitor_of_a_container_that_is_gone_is_asked_about_at_a_terminal_and
     let question = asked.last().unwrap();
     assert!(question.trim_start().starts_with("The monitor \"Docker: Watchtower\" in Uptime Kuma\n"), "{question}");
     assert!(
-        question.contains("The container watchtower has been gone since 08:21. Delete its monitor now (its history goes), or wait until 7 days are up (Dec 18)?"),
+        question.contains("The container watchtower has been gone since 08:21 (13:21 UTC). Delete its monitor now (its history goes), or wait until 7 days are up (Dec 18)?"),
         "{question}"
     );
     assert!(s.kuma.state().monitors.contains_key(&id), "Enter keeps it");
