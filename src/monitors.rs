@@ -1549,6 +1549,31 @@ pub fn local_inventory(host: &dyn Host, config: &Config, docker: &Docker) -> Res
         .ok_or_else(|| Error::Usage(format!("cannot read {located} (read-only): is it Uptime Kuma's database?")))
 }
 
+/// Kuma's monitors as Kuma says they are now, where moi can log in, with what only its database holds
+/// (the last heartbeat): its file alone can be behind Kuma, and showed a monitor moi had just paused
+/// as down. Without a login, the file.
+///
+/// # Errors
+/// As [`local_inventory`].
+pub fn live_inventory(host: &std::sync::Arc<dyn Host>, config: &Config, docker: &Docker) -> Result<Inventory, Error> {
+    let mut local = local_inventory(host.as_ref(), config, docker)?;
+    let has_login = config.monitors.kuma.username.is_some() && config.monitors.kuma.password.is_some();
+    let Some(live) = has_login.then(|| connect(host, config).ok()?.inventory().ok()).flatten() else {
+        return Ok(local);
+    };
+    local.monitors.retain(|m| live.by_id(m.id).is_some());
+    for m in &mut local.monitors {
+        if let Some(now) = live.by_id(m.id) {
+            let (last_status, last_beat) = (m.last_status.take(), m.last_beat.take());
+            *m = KumaMonitor { last_status, last_beat, ..now.clone() };
+        }
+    }
+    let new: Vec<KumaMonitor> = live.monitors.iter().filter(|now| local.by_id(now.id).is_none()).cloned().collect();
+    local.monitors.extend(new);
+    local.monitors.sort_by_key(|m| m.id);
+    Ok(local)
+}
+
 /// Log in to Kuma's socket API with the configured user.
 pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma::Kuma, Error> {
     let settings = &config.monitors.kuma;
@@ -1777,8 +1802,14 @@ pub fn look(
         .map(|owner| (*owner).to_string())
         .collect();
     let now = host::unix_seconds(host.now());
-    let absences =
-        absent::observe(db, now, &boot, &missing, &|owner| wanted.judged(owner), credit(!inventory.db.is_empty()))?;
+    let absences = absent::observe(
+        db,
+        now,
+        &boot,
+        &missing,
+        (&|owner| wanted.judged(owner), &|owner| wanted.has(owner)),
+        credit(!inventory.db.is_empty()),
+    )?;
     Ok(Look { wanted, absences })
 }
 
@@ -1789,7 +1820,18 @@ pub fn plan_for(config: &Config, db: &Db, look: &Look, inventory: &Inventory) ->
 
 /// Write down which monitor in Kuma is whose: the id and push token of every monitor of moi's. Kuma is
 /// the truth, so an empty `moi.db` is filled again from it, and nothing is created for that.
-pub fn remember(db: &Db, inventory: &Inventory, wanted: &Wanted, now: i64) -> Result<(), Error> {
+/// `from_kuma`: the inventory is Kuma's own answer. Only then is a monitor that is not in it over: a
+/// read of Kuma's database file can be behind Kuma (its newest writes still in the WAL), and forgetting
+/// a binding on that read forgot that moi had paused the monitor of a container that was gone.
+/// Returns the bindings it forgot: monitors of moi's that are no longer in Kuma, though moi did not
+/// delete them.
+pub fn remember(
+    db: &Db,
+    inventory: &Inventory,
+    wanted: &Wanted,
+    now: i64,
+    from_kuma: bool,
+) -> Result<Vec<Binding>, Error> {
     let known = bindings(db)?;
     let (chosen, _) = mine(inventory, &known);
     for (owner, m) in &chosen {
@@ -1799,12 +1841,18 @@ pub fn remember(db: &Db, inventory: &Inventory, wanted: &Wanted, now: i64) -> Re
         }
     }
     // what is neither in Kuma nor wanted is over; a wanted one keeps its token for when it is made again
+    let mut forgot = Vec::new();
+    if !from_kuma {
+        return Ok(forgot);
+    }
     for binding in known.iter().filter(|b| !chosen.contains_key(b.owner.as_str()) && !wanted.has(&b.owner)) {
         if wanted.judged(&binding.owner) {
             apply::unbind(db, &binding.owner)?;
+            absent::forget(db, &binding.owner);
+            forgot.push(binding.clone());
         }
     }
-    Ok(())
+    Ok(forgot)
 }
 
 /// What a sync did.
@@ -1834,7 +1882,17 @@ pub fn sync(
     inventory.db = inventory::locate(host.as_ref(), &docker).unwrap_or_default();
     let look = look(host.as_ref(), config, &docker, db, &inventory, true)?;
     let now = host::unix_seconds(host.now());
-    remember(db, &inventory, &look.wanted, now)?;
+    // a monitor of moi's that went from Kuma by another hand: what moi kept about it goes, and is said
+    for gone in remember(db, &inventory, &look.wanted, now, true)?.iter().filter(|b| b.kuma_id.is_some()) {
+        let it = what(&gone.owner);
+        let change = crate::talk::Change::new(
+            crate::talk::Place::Kuma,
+            format!("the monitor of {it} (id {})", gone.kuma_id.unwrap_or_default()),
+            "it is no longer in Uptime Kuma, and moi did not delete it: it was deleted there, so moi forgets it",
+        )
+        .before(if gone.paused_by_moi { "paused by moi while it is gone" } else { "moi's" });
+        crate::talk::changed(host.as_ref(), change);
+    }
     let mut plan = plan_for(config, db, &look, &inventory)?;
     plan.steps.retain(|s| keep(&s.owner));
     // a sync of a part leaves the questions about the rest as open as they were
@@ -1980,7 +2038,7 @@ pub fn keep_in_sync(
                 look_for_foreign(host, db, &local.db);
             }
             let look = look(host.as_ref(), config, &docker, db, &local, true)?;
-            remember(db, &local, &look.wanted, now)?;
+            remember(db, &local, &look.wanted, now, false)?;
             let plan = plan_for(config, db, &look, &local)?;
             if plan.changes() == 0 {
                 let undecided = plan.questions.iter().map(asks).chain(plan.left.iter().cloned()).collect();

@@ -1172,3 +1172,60 @@ fn sync_against_a_real_kuma_1_23() {
 fn sync_against_a_real_kuma_2() {
     against_a_real_kuma("sync-real-kuma2", &std::env::var("MOI_IT_KUMA2_URL").expect("MOI_IT_KUMA2_URL"));
 }
+
+/// The daemon's monitors job, as it runs on the server: Kuma's database file is behind Kuma (the
+/// fake's monitors are not in the fixture's `kuma.db`, as a real Kuma's newest writes are in its WAL).
+fn daemon_looks(s: &Server, daemon: &mut cestmoi::daemon::Daemon) {
+    assert!(daemon.trigger("monitors"));
+    let ran = daemon.tick().unwrap();
+    let (_, outcome) = ran.iter().find(|(name, _)| name == "monitors").expect("the monitors job ran");
+    assert_eq!(outcome.status, "ok", "{outcome:?}");
+    s.fixture.advance(FIVE_MINUTES);
+}
+
+#[test]
+fn the_daemon_pauses_a_gone_containers_monitor_keeps_it_paused_across_a_restart_and_says_its_day() {
+    let s = Server::synced("sync-gone-daemon", "1.23.17");
+    // 08:21 on Dec 11 in atlas's zone (New York)
+    s.fixture.set_now(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_995_260));
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let id = s.id_of("container:watchtower");
+    s.remove_container("watchtower");
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), loaded.clone()).unwrap();
+    for _ in 0..3 {
+        daemon_looks(&s, &mut daemon);
+    }
+    assert_eq!(s.mine("container:watchtower")["active"], false, "paused in Uptime Kuma itself");
+    assert!(s.bindings().iter().any(|b| b.owner == "container:watchtower" && b.paused_by_moi));
+    // `moi monitors list` says what Kuma says, not what its file still holds
+    let (code, list) = s.moi(&["monitors", "list"]);
+    assert_eq!(code, 0, "{list}");
+    let row = list.lines().find(|l| l.starts_with("Docker: Watchtower")).unwrap_or_else(|| panic!("{list}"));
+    assert!(row.contains("paused"), "{row}");
+    let status_line = |s: &Server| {
+        let (_, status) = s.moi(&["status"]);
+        status.lines().find(|l| l.contains("the monitor of the container watchtower")).map(str::to_string)
+    };
+    let line = status_line(&s).expect("moi status says it");
+    assert!(line.contains("it is deleted on Dec 18 "), "{line}");
+    // `moi log` has the pause, under the monitors job
+    let (_, log) = s.moi(&["log"]);
+    assert!(log.contains("the daemon's job monitors changed monitor \"Docker: Watchtower\""), "{log}");
+    assert!(log.contains("watching → paused"), "{log}");
+    // the daemon restarts (the same boot): nothing it knew was in its memory
+    drop(daemon);
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), loaded).unwrap();
+    for _ in 0..3 {
+        daemon_looks(&s, &mut daemon);
+    }
+    assert!(s.kuma.state().monitors.contains_key(&id), "not deleted before its day");
+    assert_eq!(s.mine("container:watchtower")["active"], false);
+    assert_eq!(status_line(&s), Some(line));
+    // deleted in Uptime Kuma by hand: moi forgets it, and says so
+    s.kuma.state().monitors.remove(&id);
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(unwrapped(&out).contains("it is no longer in Uptime Kuma, and moi did not delete it"), "{out}");
+    assert_eq!(status_line(&s), None);
+}

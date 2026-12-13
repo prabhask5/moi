@@ -286,3 +286,53 @@ fn the_config_takes_a_list_or_traefik_and_nothing_else() {
     assert!(loaded.config.checks.edge.public_urls.is_traefik());
     assert!(loaded.effective_toml().contains("public_urls = \"traefik\""));
 }
+
+#[test]
+fn a_home_name_of_mois_whose_container_is_gone_is_said_as_gone_not_failing() {
+    let host = server("edge-traefik-home-gone");
+    use_traefik(&host, "");
+    let route = "http:
+  routers:
+    qa-web:
+      rule: Host(`qa-web.home`)
+      entryPoints: [web]
+      service: qa-web
+  services:
+    qa-web:
+      loadBalancer:
+        servers: [{url: \"http://qa-web:80\"}]
+";
+    host.write(Path::new("/etc/dokploy/traefik/dynamic/qa-web.yml"), route.as_bytes(), 0o644).unwrap();
+    // moi made the name for a container that `docker rm -f` took away since
+    let h: Arc<dyn Host> = host.clone();
+    let state = StateDir::new("/var/lib/moi");
+    state.ensure(h.as_ref()).unwrap();
+    let db = state.open_db(h.as_ref()).unwrap();
+    let mut book = cestmoi::routes::Book::load(&db);
+    book.put(cestmoi::routes::Entry {
+        name: "qa-web.home".to_string(),
+        public: false,
+        container: "qa-web".to_string(),
+        to: cestmoi::proxy::To::Container { name: "qa-web".to_string(), port: 80 },
+        app: "qa-web".to_string(),
+        who: cestmoi::routes::Who::Anyone,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+    });
+    book.save(&db);
+    // Traefik answers 502 for it: no backend
+    host.set_http_at(
+        "127.0.0.1:80",
+        Arc::new(|_, _| b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".to_vec()),
+    );
+    let (_, message) = edge_message(&host);
+    assert!(!message.contains("traefik-lan:qa-web.home"), "{message}");
+    assert!(message.contains("qa-web.home (its container qa-web is gone)"), "{message}");
+}

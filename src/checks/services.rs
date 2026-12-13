@@ -267,22 +267,33 @@ impl Services {
         )
     }
 
-    /// The edge's entries; returns how many it checked and, with `public_urls = "traefik"`, the note
-    /// naming the hosts whose backends are paused.
+    /// The edge's entries; returns how many it checked and the note naming the hosts whose backends are
+    /// paused (with `public_urls = "traefik"`) or gone.
     fn edge(cx: &Cx, bad: &mut Failing, tag: &str) -> (usize, Option<String>) {
         let edge = &cx.config.checks.edge;
         let mut lan: Vec<(String, String)> = edge.lan_hosts.iter().map(|h| (h.clone(), "/".to_string())).collect();
-        let (public_urls, paused) = match &edge.public_urls {
-            PublicUrls::List(urls) => (urls.clone(), None),
+        let (public_urls, mut paused) = match &edge.public_urls {
+            PublicUrls::List(urls) => (urls.clone(), Vec::new()),
             PublicUrls::Traefik => {
                 let derived = crate::traefik::derive(&cx.host, &cx.docker, edge, &cx.config.routes.ending);
                 lan.extend(
                     derived.lan.into_iter().filter(|(h, _)| !edge.lan_hosts.iter().any(|l| l.eq_ignore_ascii_case(h))),
                 );
-                (derived.urls, crate::traefik::paused_note(&derived.paused))
+                (derived.urls, derived.paused)
             }
         };
         let host = cx.host.as_ref();
+        // a name of moi's at home whose container is gone is not failing: it is gone, as its monitor is,
+        // and the daemon takes it away after ten minutes (ARCHITECTURE.md § Routes)
+        let gone = gone_names(cx);
+        lan.retain(|(site, _)| match gone.iter().find(|(name, _)| name.eq_ignore_ascii_case(site)) {
+            Some((name, container)) => {
+                paused.push((name.clone(), format!("its container {container} is gone")));
+                false
+            }
+            None => true,
+        });
+        let paused = crate::traefik::paused_note(&paused);
         // 4b. LAN routing through the proxy
         let client = Client::new(cx.host.clone()).with_timeout(HTTP_TIMEOUT);
         let codes = side_by_side(&lan, |(site, path)| {
@@ -414,4 +425,21 @@ impl Check for Services {
             ))
         }
     }
+}
+
+/// moi's names at home whose container is not on this server any more: (name, container).
+fn gone_names(cx: &Cx) -> Vec<(String, String)> {
+    let host = cx.host.as_ref();
+    if !host.exists(&cx.state.db()) {
+        return Vec::new();
+    }
+    let Ok(db) = cx.state.open_db(host) else { return Vec::new() };
+    let Ok(containers) = cx.docker.containers_inspect() else { return Vec::new() };
+    let there = |name: &str| containers.iter().any(|c| crate::routes::lan::name_of(c) == name);
+    crate::routes::Book::load(&db)
+        .names
+        .into_iter()
+        .filter(|e| !e.public && !e.task && !e.container.is_empty() && !there(&e.container))
+        .map(|e| (e.name, e.container))
+        .collect()
 }

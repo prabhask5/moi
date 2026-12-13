@@ -2276,7 +2276,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
             if failed > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
         }
         MonitorsCommand::List => {
-            let inventory = monitors::local_inventory(host.as_ref(), config, &docker)?;
+            let inventory = monitors::live_inventory(&host, config, &docker)?;
             let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
             let plan = monitors::plan_for(config, &db, &look, &inventory)?;
             let owners = monitors::owners(&inventory, &monitors::bindings(&db)?);

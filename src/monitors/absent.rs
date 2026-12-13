@@ -54,14 +54,16 @@ pub fn read(db: &Db, boot: &str) -> Result<BTreeMap<String, Absence>, Error> {
 }
 
 /// One look: `missing` are gone now, `judged` says which owner keys this look could judge at all (what
-/// it could not judge keeps its row untouched). Whatever is judged and not missing is back, and its row
-/// goes. `credit` is the most one look may add: the time between two looks.
+/// it could not judge keeps its row untouched), `back` which are there again: only their rows go. A row
+/// whose monitor this look did not see at all stays as it is: a read of Kuma's database that is behind
+/// Kuma must not start a gone target's days again. `credit` is the most one look may add: the time
+/// between two looks.
 pub fn observe(
     db: &Db,
     now: i64,
     boot: &str,
     missing: &[String],
-    judged: &dyn Fn(&str) -> bool,
+    (judged, back): (&dyn Fn(&str) -> bool, &dyn Fn(&str) -> bool),
     credit: i64,
 ) -> Result<BTreeMap<String, Absence>, Error> {
     let tx = db.conn().unchecked_transaction().map_err(err)?;
@@ -70,7 +72,7 @@ pub fn observe(
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(err)?;
         rows.collect::<Result<_, _>>().map_err(err)?
     };
-    for (owner, ..) in known.iter().filter(|(owner, ..)| judged(owner) && !missing.contains(owner)) {
+    for (owner, ..) in known.iter().filter(|(owner, ..)| judged(owner) && back(owner) && !missing.contains(owner)) {
         tx.execute("DELETE FROM monitor_absences WHERE owner = ?1", [owner]).map_err(err)?;
     }
     for owner in missing.iter().filter(|owner| judged(owner)) {
