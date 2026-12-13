@@ -1,7 +1,7 @@
 //! `moi devbox`: devbox's host commands through moi's own host, firewall and records
 //! (ARCHITECTURE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
 //! fakes (`devbox_core::fake`), put behind a moi fixture host; what is printed is compared with
-//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.10` into `tests/fixtures/expected/devbox/`.
+//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.12` into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "fakes/cloudflare.rs"]
@@ -24,8 +24,8 @@ use devbox_core::system::{self as dsys, System};
 
 const HEALTH_OK: &str =
     r#"{"v":1,"status":"ok","problems":[],"vm":"running","phase":"idle","checkedAt":1790000000000}"#;
-const GATEWAY_STATUS: &str = r#"{"v":1,"version":"3f9c2d1","phase":"idle","vm":"running","idle":{"gatewayIdleMs":240000,"idleMs":0,"limitMs":900000,"vmBusy":["claude on pts/3","node vite"],"vmIdleMs":0},"lastStop":{"at":1789990000000,"reason":"idle","mode":"stateful","ms":4200},"ssh":{"banned":1,"bans":2,"failures":14}}"#;
-const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nagent_codex=yes\nagent_opencode=yes\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nbrowser=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles_mirror=main main 0 0 0\nagent_rules=yes\n";
+const GATEWAY_STATUS: &str = r#"{"v":1,"version":"3f9c2d1","phase":"idle","vm":"running","idle":{"gatewayIdleMs":240000,"idleMs":0,"limitMs":300000,"vmBusy":["claude on pts/3","node vite"],"vmIdleMs":0},"lastStop":{"at":1789990000000,"reason":"idle","mode":"stateful","ms":4200},"ssh":{"banned":1,"bans":2,"failures":14}}"#;
+const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nversion_claude=2.1.332 (Claude Code)\nagent_codex=yes\nversion_codex=codex-cli 0.174.0\nagent_opencode=yes\nversion_opencode=1.4.2\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nbrowser=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles_mirror=main main 0 0 0\nagent_rules=yes\n";
 const INCUS: &str = "/var/lib/incus/unix.socket";
 const GATEWAY_SSH: &str = "/var/lib/devbox/gateway/ssh";
 const KEYS: &str = "/etc/devbox/authorized_keys";
@@ -34,7 +34,7 @@ const TRAEFIK_CONTAINER: &str = r#"[{"Id": "53d84987f78e5788d4d86806a800f9afdee2
 const DOKPLOY_NETWORK: &str = r#"[{"Name": "dokploy-network", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.0/16", "Gateway": "172.18.0.1"}]}}]"#;
 const HOMELAB_NETWORK: &str = r#"[{"Name": "homelab", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.19.0.0/16", "Gateway": "172.19.0.1"}]}}]"#;
 /// What `moi devbox up` asks when no GitHub token is found, as `devbox up` asks it.
-const TOKEN_QUESTION: &str = "\nThere is no GitHub token on this host, so the VM would not clone or sync your repositories,\nand agents could not open pull requests.\nMake one at https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\nwith the scopes repo, workflow (to push changes to GitHub Actions) and read:org (which gh needs);\nor run `gh auth login --scopes workflow` and then moi devbox up again.\nIt is kept in /etc/devbox/github-token (mode 0600).\nGitHub token (not shown; Enter to go on without): ";
+const TOKEN_QUESTION: &str = "\nA GitHub token for the VM\n\nAt GitHub: make a token for devbox\n  1. Open this page, which fills in the scopes:\n     https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\n  2. Keep the scopes repo, workflow (to push changes to GitHub Actions) and\n     read:org (which gh needs), then click Generate token and copy it.\n  Then:       devbox asks GitHub what the token may do before it keeps it.\n  If not:     devbox says what it lacks; or run `gh auth login --scopes\n              workflow` and then `moi devbox up` again.\n\n  Now:      there is no GitHub token on this host, so the VM would not clone\n            or sync your repositories, and agents could not open pull\n            requests.\n  Typed:    it is kept in /etc/devbox/github-token (mode 0600), and the VM\n            clones and syncs your repositories with it.\n  If empty: devbox goes on without one: the VM clones and syncs nothing.\nGitHub token: (not shown as you type) ";
 
 const NO_TOKEN_YET: &str = "there is no Cloudflare API token yet";
 
@@ -438,13 +438,16 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert!(!s.host.exists(Path::new("/etc/devbox/devbox.toml")));
     // everything but the firewall step is devbox's own golden plan …
     let theirs = golden("plan-fresh.txt");
-    // moi's steps on the router, under devbox's line, are moi's too
+    // the router's part is steps on both sides: devbox's own (`render::for_owner`, with the address the
+    // provider may share in them) and moi's in place of devbox's lines (`render::human`), tried apart
     let steps = |text: &str| -> String {
         let mut kept = String::new();
         let mut in_steps = false;
         for line in text.lines() {
-            in_steps =
-                line.starts_with("    On your router: forward TCP port") || (in_steps && line.starts_with("      "));
+            in_steps = line.starts_with("    On your router: ")
+                || line.starts_with("    if the internet address on your router's status page")
+                || line.starts_with("    left to you: on your router's ")
+                || (in_steps && line.starts_with("      "));
             if !in_steps {
                 kept.push_str(line);
                 kept.push('\n');
@@ -478,7 +481,7 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert_eq!(
         differ,
         [
-            "ok: root, Incus 6.0.5, routing: moi's, firewall: moi",
+            "ok: root, Incus 6.0.5, routing by moi, firewall: moi",
             "Traefik network: homelab (172.19.0.1; from --traefik-network)",
             "check that it answers at http://172.19.0.1:8080/__devbox/health",
             "moi: https://code.example.com becomes a public name of moi's, only for you, to http://172.19.0.1:8080, once moi has a Cloudflare API token: `devbox up` at a terminal asks for one",
@@ -532,15 +535,20 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     let ours: serde_json::Value = serde_json::from_str(&doctor).unwrap();
     let firewall = ours["checks"].as_array().unwrap().iter().find(|c| c["id"] == "firewall").unwrap();
     assert_eq!(firewall["result"], "ok", "{firewall}");
-    // the routing is not devbox's to check: the editor's name is a route of moi's (`moi route test`)
+    // the routing is not devbox's to check: the editor's name is a route of moi's (`moi route test`),
+    // which devbox says by itself, from the command `moi devbox up` recorded in ssh-host.json
     let routing = ours["checks"].as_array().unwrap().iter().find(|c| c["id"] == "routing").unwrap();
     assert_eq!(
         (routing["result"].as_str(), routing["detail"].as_str()),
-        (Some("skipped"), Some("routing is left to you"))
+        (Some("skipped"), Some("the route is moi's, which checks it"))
     );
     let (code, text) = s.moi(&["devbox", "doctor"]);
     assert_eq!(code, 0, "{text}");
     common::assert_golden(&mine("doctor.txt"), &text);
+    assert!(text.contains("the route is moi's, which checks it") && !text.contains("left to you"), "{text}");
+    assert!(status.contains("\n  Routing     moi's route\n") && !status.contains("left to you"), "{status}");
+    let recorded: serde_json::Value = serde_json::from_str(&s.read("/etc/devbox/ssh-host.json")).unwrap();
+    assert_eq!(recorded["command"], "moi devbox", "{recorded}");
 
     // again: nothing to do, and nothing asked but what `devbox up` asks too while there is no
     // GitHub token (without echo; nobody answers, so it goes on without)
@@ -557,11 +565,9 @@ fn up_status_and_doctor_print_what_devbox_prints() {
         ]
     );
     assert!(again.contains("10. Firewall\n    up to date: moi: allow tcp 2222 from anywhere"), "{again}");
-    assert!(s.fixture.asked()[asked].starts_with("\nSet: domain example.com · user dev · dotfiles none\n"));
-    assert_eq!(
-        s.asked_from(asked),
-        [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()]
-    );
+    // devbox's review and its "Apply?" are put only to a person at a terminal (`talk::ask_yes_no`):
+    // nobody is, so the plan is shown and nothing is applied
+    assert_eq!(s.asked_from(asked), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
     assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
     // the release that was installed is the one in use: `up` does not update it
     assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v2.0.0"));
@@ -1537,6 +1543,23 @@ fn moi_devbox_is_devbox() {
             assert!(!have.contains(flag), "moi devbox {path} --{flag}: moi does that part itself");
         }
     }
+    // devbox's own list of its host commands (`commands::HOST_COMMANDS`) is the list here, both ways,
+    // each with devbox's help line, and the paths above are among them
+    let ours: BTreeSet<&str> = devbox.get_subcommands().map(clap::Command::get_name).collect();
+    let theirs: BTreeSet<&str> = devbox_core::commands::HOST_COMMANDS.iter().map(|c| c.name).collect();
+    assert_eq!(ours, theirs);
+    for command in devbox_core::commands::HOST_COMMANDS {
+        let about = devbox.find_subcommand(command.name).unwrap().get_about().map(ToString::to_string);
+        // moi may add to it (`ssh` says which of the two SSH commands it is), never say it otherwise
+        assert!(
+            about.as_deref().is_some_and(|a| a.starts_with(command.about)),
+            "moi devbox {}'s help: {about:?}",
+            command.name
+        );
+    }
+    for (path, _) in DEVBOX_HOST_COMMANDS {
+        assert!(theirs.contains(path.split(' ').next().unwrap()), "{path} is not devbox's");
+    }
     let architecture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ARCHITECTURE.md")).unwrap();
     for (path, _) in DEVBOX_HOST_COMMANDS {
         assert!(architecture.contains(&format!("`moi devbox {path}`")), "ARCHITECTURE.md § devbox lists {path}");
@@ -1570,8 +1593,42 @@ fn moi_devbox_is_devbox() {
             let (code, ours) = s.moi(&line);
             assert_eq!(code, 0, "moi {}: {ours}", line.join(" "));
             assert_eq!(ours.replace("moi devbox ", "devbox "), theirs, "moi {} is not devbox's", line.join(" "));
-            assert!(!ours.contains("moi") && !ours.contains("sudo devbox"), "moi {}: {ours}", line.join(" "));
+            // the host is moi's (devbox says "moi's route" as itself too); the commands it names are moi's
+            assert!(!ours.contains("`devbox ") && !ours.contains("sudo "), "moi {}: {ours}", line.join(" "));
         }
+    }
+
+    // `moi devbox doctor --fix` runs moi's `up` for a fix, the same one `moi devbox up` runs: the same
+    // plan, line for line, with moi's route and the record moi keeps (nobody is at the terminal, so
+    // neither applies it)
+    let (s, _api) = with_cloudflare("devbox-parity-fix");
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    s.host.remove_file(Path::new("/etc/devbox/secrets.toml")).unwrap();
+    let (_, fix) = s.moi(&["devbox", "doctor", "--fix"]);
+    let (_, up) = s.moi(&["devbox", "up"]);
+    let plan = |text: &str| -> String {
+        let from = text.find(" 1. Preflight").unwrap_or_else(|| panic!("no plan: {text}"));
+        let to = text[from..].find("Nothing was changed.").map_or(text.len(), |at| from + at);
+        text[from..to].to_string()
+    };
+    assert_eq!(plan(&fix), plan(&up), "{fix}");
+    assert!(fix.contains("on the server, `moi devbox up` fixes it"), "{fix}");
+    for said in [&fix, &up] {
+        let plan = plan(said);
+        assert!(plan.contains("+ moi: make https://code.example.com a public name of its own"), "{plan}");
+        assert!(
+            plan.contains("ok: moi: A devbox.example.com → 203.0.113.7, DNS only, kept current by moi's daemon"),
+            "{plan}"
+        );
+        for never in ["left to you: route", "at your DNS provider", "sudo moi", "sudo devbox"] {
+            assert!(!said.contains(never), "{never}: {said}");
+        }
+        let bare = said.match_indices("devbox ").filter(|(at, _)| {
+            let before = &said[..*at];
+            before.ends_with('`') || before.ends_with("run ")
+        });
+        assert_eq!(bare.count(), 0, "a command without `moi`: {said}");
     }
 }
 

@@ -597,6 +597,8 @@ pub enum Place {
     Beszel,
     Router,
     Dokploy,
+    /// The devbox VM, where devbox's own commands change it (`devbox_core::talk::Place::Devbox`).
+    Devbox,
 }
 
 impl Place {
@@ -611,6 +613,7 @@ impl Place {
             Place::Beszel => "Beszel",
             Place::Router => "The router",
             Place::Dokploy => "Dokploy",
+            Place::Devbox => "The devbox VM",
         }
     }
 
@@ -625,6 +628,7 @@ impl Place {
             Place::Beszel => "beszel",
             Place::Router => "router",
             Place::Dokploy => "dokploy",
+            Place::Devbox => "devbox",
         }
     }
 
@@ -638,6 +642,7 @@ impl Place {
             Place::Beszel,
             Place::Router,
             Place::Dokploy,
+            Place::Devbox,
         ]
         .into_iter()
         .find(|p| p.key() == key)
@@ -808,6 +813,19 @@ pub struct Record {
 pub static NOWHERE: LazyLock<Record> = LazyLock::new(Record::default);
 
 impl Record {
+    /// Keep `change` without showing it: it was shown already, as devbox's record shows its own
+    /// changes as they happen ([`from_devbox`]).
+    pub fn keep(&self, mut change: Change) {
+        let (run, by) = current_by();
+        if change.run.is_empty() {
+            change.run = run;
+        }
+        if change.by.is_empty() {
+            change.by = by;
+        }
+        self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(change);
+    }
+
     /// Keep `change`, and show it on the terminal as it happens.
     pub fn add(&self, mut change: Change) {
         let (run, by) = current_by();
@@ -853,6 +871,24 @@ impl Record {
             by.clone_into(&mut change.by);
         }
         mine
+    }
+}
+
+/// A change devbox's commands made under `moi devbox`, as one of moi's: its place by the same key,
+/// and who made it left to moi's record (the `moi devbox …` command that ran it). devbox's
+/// `talk` is moi's own, moved into devbox-core; until it has `Change::run` too, moi keeps its copy
+/// and carries devbox's changes over with this.
+pub fn from_devbox(change: devbox_core::talk::Change) -> Change {
+    Change {
+        place: Place::from_key(change.place.key()),
+        what: change.what,
+        before: change.before,
+        after: change.after,
+        why: change.why,
+        copy: change.copy,
+        undo: change.undo,
+        by: String::new(),
+        run: String::new(),
     }
 }
 

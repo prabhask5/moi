@@ -518,13 +518,39 @@ impl Manager for MoiFirewall {
 // run as `moi devbox`; what is here is moi's part around it: the firewall manager, the SSH host's
 // DNS record, the "Devbox updates" monitor, and the errors in moi's terms.
 
-/// How moi puts devbox's own questions: through its host, which pauses the terminal while it asks.
-/// Their text, layout and answers are devbox's (`devbox_core::commands`, ARCHITECTURE.md § devbox),
-/// which shapes them itself; moi only carries them, so they do not go through `talk::Question`.
-fn devbox_question(host: &dyn Host, text: &str, secret: bool) -> Option<String> {
-    let limit = Duration::from_secs(600);
-    let answer = if secret { Host::ask_secret(host, text, limit) } else { Host::ask(host, text, limit) };
-    answer.ok().flatten()
+/// moi's host as devbox's `talk::Terminal`: devbox's questions (devbox's `talk::Question`s, which are
+/// moi's own, moved into devbox-core) are asked through the host, which pauses the live region while it
+/// asks; the changes devbox's commands make are shown as they happen by devbox's record and kept in
+/// it, then carried into moi's ([`run_as`]), so the run's summary and `moi log` hold them too.
+struct Terminal<'a> {
+    host: &'a dyn Host,
+    record: devbox_core::talk::Record,
+}
+
+impl devbox_core::talk::Terminal for Terminal<'_> {
+    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        self.host.ask(prompt, timeout)
+    }
+
+    fn at_terminal(&self) -> bool {
+        self.host.at_terminal()
+    }
+
+    fn can_choose(&self) -> bool {
+        self.host.can_choose()
+    }
+
+    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
+        self.host.choose(body, options, default, timeout)
+    }
+
+    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        self.host.ask_secret(prompt, timeout)
+    }
+
+    fn changes(&self) -> &devbox_core::talk::Record {
+        &self.record
+    }
 }
 
 /// Runs one of devbox's commands as `moi devbox`, on moi's host.
@@ -543,10 +569,15 @@ pub fn run_as<T>(
     command: impl FnOnce(&Front<'_>) -> Result<T, Failed>,
 ) -> Result<T, Error> {
     let system = DevboxHost(host);
-    let ask = |question: &str, secret: bool| devbox_question(host, question, secret);
-    let front = Front { system: &system, program, ask: &ask };
+    let terminal = Terminal { host, record: devbox_core::talk::Record::default() };
+    let front = Front { system: &system, program, terminal: &terminal };
+    let done = command(&front);
+    // what devbox changed is moi's run's too, whether or not the command went to its end
+    for change in terminal.record.take() {
+        host.changes().keep(crate::talk::from_devbox(change));
+    }
     // what devbox says went wrong names the command typed here, as its plan does
-    command(&front).map_err(|failed| {
+    done.map_err(|failed| {
         Error::Usage(if program.starts_with("moi") { commands_here(&failed.message) } else { failed.message })
     })
 }
@@ -587,10 +618,6 @@ fn router_line_address(line: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The commands devbox names in its text, as the owner types them here.
-const DEVBOX_COMMANDS: [&str; 11] =
-    ["up", "down", "update", "status", "sleep", "doctor", "pair", "ssh", "ntfy", "password", "clean"];
-
 /// devbox's plan as it reads under moi: no line says that what moi does is left to the owner, and
 /// every command it names is the one typed here (`moi devbox …`, never with `sudo`).
 /// `route`: the editor's name is a public name of moi's already (`Some(true)`), is made after the
@@ -601,7 +628,7 @@ pub fn under_moi(text: &str, route: Option<bool>, monitor: bool) -> String {
     for line in text.lines() {
         let indent = &line[..line.len() - line.trim_start().len()];
         let said = line.trim_start();
-        let line = if let Some(rest) = said.strip_prefix("left to you: route https://") {
+        let line = if let Some(rest) = said.strip_prefix(ROUTE_LINE) {
             let (code, to) = rest.split_once(" to ").unwrap_or((rest, ""));
             match route {
                 Some(true) => format!(
@@ -621,7 +648,7 @@ pub fn under_moi(text: &str, route: Option<bool>, monitor: bool) -> String {
                 "{indent}+ moi: an Uptime Kuma push monitor \"Devbox Updates\" (heartbeat interval 26 h), which every update reports to"
             )
         } else {
-            line.replace("routing left to you", "routing: moi's")
+            line.to_string()
         };
         out.push_str(&commands_here(&line));
         out.push('\n');
@@ -640,7 +667,7 @@ fn commands_here(line: &str) -> String {
         let (before, from) = rest.split_at(at);
         let after = &from["devbox ".len()..];
         let word = after.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or_default();
-        let is_command = DEVBOX_COMMANDS.contains(&word)
+        let is_command = commands::HOST_COMMANDS.iter().any(|command| command.name == word)
             && !before.ends_with("moi ")
             && (before.is_empty() || before.ends_with(['`', ' ', '(']));
         if is_command {
@@ -664,10 +691,28 @@ struct RouterPlan {
     open: Option<(router::Looked, u16)>,
 }
 
-/// devbox's own words for the record it leaves to the owner; moi's DNS step stands in their place.
-const LEFT_TO_YOU_DNS: &str = "left to you: at your DNS provider: an A record ";
+/// How devbox's plan begins its line about the editor's route on a host where `moi devbox up` ran
+/// (devbox reads that from `ssh-host.json`): moi's lines about its public name stand in its place.
+const ROUTE_LINE: &str = "moi's route: https://";
 
-/// devbox's plan text with moi's steps in place of its "left to you: at your DNS provider: …" and
+/// How devbox's plan begins its line about the SSH host's DNS record under moi; moi's DNS step stands
+/// in its place.
+const DNS_LINE: &str = "moi's: the DNS record of ";
+
+/// The SSH host's record where moi does not keep it, in devbox's words for it when devbox runs alone
+/// (`devbox_core`'s `record_words` is not public): the address asked of api.ipify.org.
+fn record_left(host: &dyn Host, name: &str) -> String {
+    match dns::public(host).v4 {
+        Some(address) => format!(
+            "at your DNS provider: an A record for {name} with the address {address}, DNS only (not proxied); if that address changes, a DDNS updater keeps the record current"
+        ),
+        None => format!(
+            "at your DNS provider: an A record for {name} with this server's public address (https://api.ipify.org, opened on the server's network, shows it), DNS only (not proxied)"
+        ),
+    }
+}
+
+/// devbox's plan text with moi's steps in place of its "moi's: the DNS record of …" and
 /// "left to you: on your router's port forwarding page …", and the count of changes with moi's added.
 fn with_moi(
     text: &str,
@@ -678,7 +723,7 @@ fn with_moi(
     let mut out = String::new();
     for line in text.lines() {
         let replaced = match (dns, router) {
-            (Some(dns), _) if line.trim_start().starts_with(LEFT_TO_YOU_DNS) => Some(&dns.lines),
+            (Some(dns), _) if line.trim_start().starts_with(DNS_LINE) => Some(&dns.lines),
             (_, Some(router)) if left_to_you_router(line) => Some(&router.lines),
             _ => None,
         };
@@ -728,6 +773,55 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// moi's part of an `up` ([`MoiUp`]). Fails where no firewall can let devbox's ports in.
+    fn moi_up<'a, 'u>(&'a self, args: &'a UpArgs, updates: UpdatesUrl<'u>) -> Result<MoiUp<'a, 'u>, Error> {
+        Ok(MoiUp {
+            cx: self,
+            args,
+            updates,
+            manager: self.manager()?,
+            mine: false,
+            ran: false,
+            db: self.state.open_db(self.host.as_ref())?,
+            dns: None,
+            replace: None,
+            router: None,
+            router_asked: None,
+        })
+    }
+
+    /// What moi decides in an `up` where the owner did not: devbox's paths on this server; the
+    /// editor's public name is a route of moi's like any other, so devbox routes nothing; the gateway
+    /// listens where the proxy reaches the server, on the network moi's route to it goes over; with
+    /// Beszel on, the VM's agent lets in the hub moi keeps the devbox in.
+    fn moi_options(&self, options: &mut UpOptions, out: &mut dyn Write) {
+        use devbox_core::metrics::Setting;
+        let host = self.host;
+        options.paths = Paths::from_env(&DevboxHost(host.as_ref()));
+        options.routing = Some(setup::Routing::None);
+        if options.traefik_network.is_none() {
+            options.traefik_network = (|| {
+                let docker = crate::docker::Docker::new(Arc::clone(host));
+                let found = crate::proxy::find(host, &docker).into_iter().next()?;
+                let container = docker.container(&found.container).ok()?;
+                crate::proxy::host_network(&docker, &container).ok().flatten().map(|(network, _)| network)
+            })();
+        }
+        // neither flag: as it is, so that an `up` for something else keeps the agent that is there
+        if matches!(options.metrics, Setting::Keep) && self.config.beszel.enabled {
+            options.metrics = match crate::beszel::hub_key(host, self.config) {
+                Ok(key) => Setting::On(key),
+                Err(why) => {
+                    let _ = writeln!(
+                        out,
+                        "moi: Beszel's hub could not be asked for its key ({why}): the VM's metrics agent stays as it is"
+                    );
+                    Setting::Keep
+                }
+            };
+        }
+    }
+
     /// What moi would do about the SSH host's DNS record; `None` where moi has no part in it
     /// (`[devbox] dns = "off"`, or devbox's plan has no record to leave: SSH turned off). A token that is
     /// missing or cannot edit the zone is asked for here, where the plan needs it (not in a dry run, nor
@@ -745,8 +839,8 @@ impl Cx<'_> {
         use crate::config::DevboxDns;
         let name = planned.ssh_host.as_str();
         let text = render::human(planned);
-        let left = text.lines().map(str::trim_start).find(|l| l.starts_with(LEFT_TO_YOU_DNS));
-        let Some(left) = left.filter(|_| self.config.devbox.dns != DevboxDns::Off && !name.is_empty()) else {
+        let said = text.lines().map(str::trim_start).find(|l| l.starts_with(DNS_LINE));
+        let Some(_) = said.filter(|_| self.config.devbox.dns != DevboxDns::Off && !name.is_empty()) else {
             return Ok(None);
         };
         let explicit = self.config.devbox.dns == DevboxDns::Cloudflare;
@@ -788,7 +882,7 @@ impl Cx<'_> {
                 plan.lines.push(format!("STOP: {why}"));
                 plan.stop = Some(why);
             } else {
-                plan.lines.push(left.to_string());
+                plan.lines.push(format!("left to you: {}", record_left(self.host.as_ref(), name)));
                 plan.lines.push(format!("  moi does this for you with a Cloudflare API token: {why}. `moi devbox up` at a terminal asks for one ([devbox] dns = \"off\" in moi.toml: never)"));
             }
             return Ok(Some((api, plan)));
@@ -913,12 +1007,12 @@ impl Cx<'_> {
         match ports::in_charge(self.host.as_ref(), Some(self.config)) {
             Charge::Nobody => {
                 return Err(Error::Usage(
-                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `moi devbox up` again. Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw|nftables|none>`".to_string(),
+                    "no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off), so there is nowhere to let devbox's ports (SSH, the editor) in.\nStart the firewall this system ships, letting SSH in first (`sudo ufw allow OpenSSH`, then `sudo ufw enable`; or `sudo systemctl enable --now firewalld`), then `moi devbox up` again. Or set devbox up without moi, with a firewall of its own: [devbox] enabled = false in moi.toml, then devbox's own instructions".to_string(),
                 ));
             }
             Charge::Moi if !self.config.firewall.chains.iter().any(|chain| chain == "INPUT") => {
                 return Err(Error::Usage(format!(
-                    "devbox's ports are let in by rules in the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, then `moi devbox up` again. Or let devbox set up without moi, with a firewall of its own: `devbox up --firewall <ufw|nftables|none>`",
+                    "devbox's ports are let in by rules in the INPUT chain, which moi's firewall does not own (firewall.chains = {:?}).\nAdd \"INPUT\" to firewall.chains in moi.toml, with the INPUT rules this server needs in {}, then `moi devbox up` again. Or set devbox up without moi, with a firewall of its own: [devbox] enabled = false in moi.toml, then devbox's own instructions",
                     self.config.firewall.chains, self.config.firewall.rules_v4
                 )));
             }
@@ -1048,8 +1142,13 @@ struct MoiUp<'a, 'u> {
     cx: &'a Cx<'a>,
     args: &'a UpArgs,
     updates: UpdatesUrl<'u>,
-    /// Whether moi gives the monitor's URL (the owner did not pass `--kuma-updates-url`).
+    /// The firewall that lets devbox's ports in ([`Cx::manager`]).
+    manager: Arc<dyn Manager>,
+    /// Whether moi gives the monitor's URL (the owner did not pass `--kuma-updates-url`): set when
+    /// `up` begins ([`UpExtras::prepare`]).
     mine: bool,
+    /// Whether `up` applied its plan ([`UpExtras::applied`]): moi's part after it follows.
+    pub ran: bool,
     db: crate::state::db::Db,
     dns: Option<(crate::cloudflare::Api, dns::Plan)>,
     /// What the owner answered when asked whether moi may replace a record that is not its own.
@@ -1084,8 +1183,16 @@ impl MoiUp<'_, '_> {
 }
 
 impl UpExtras for MoiUp<'_, '_> {
+    /// moi's part of every `up` under moi, whichever command runs it (`moi devbox up`, a fix of
+    /// `doctor --fix`, pairing, a key): what the owner did not set is moi's.
     fn prepare(&mut self, options: &mut UpOptions, agreed: bool, out: &mut dyn Write) {
-        if self.mine && options.kuma_updates_url.is_none() {
+        if !agreed {
+            self.mine = options.kuma_updates_url.is_none();
+            self.cx.moi_options(options, out);
+        }
+        options.firewall_manager = Some(Arc::clone(&self.manager));
+        options.firewall = None;
+        if self.mine {
             options.kuma_updates_url = (self.updates)(agreed, out);
         }
     }
@@ -1107,7 +1214,19 @@ impl UpExtras for MoiUp<'_, '_> {
                 line.starts_with("+ moi: make https://") || line.starts_with("+ moi: an Uptime Kuma push monitor")
             })
             .count();
-        let text = under_moi(&with_moi(&text, (planned.changes, ours), plan, self.router.as_ref()), route, monitor);
+        let mut text = under_moi(&with_moi(&text, (planned.changes, ours), plan, self.router.as_ref()), route, monitor);
+        if self.dns.is_none() {
+            // devbox says the record is moi's to keep; with `[devbox] dns = "off"` it is the owner's
+            text = text
+                .lines()
+                .map(|line| match line.trim_start().strip_prefix(DNS_LINE) {
+                    Some(_) => format!("    left to you: {}", record_left(self.cx.host.as_ref(), &planned.ssh_host)),
+                    None => line.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                + if text.ends_with('\n') { "\n" } else { "" };
+        }
         Ok(Shown {
             text,
             changes: plan.map_or(0, |plan| plan.changes.len()) + opens + ours,
@@ -1117,6 +1236,7 @@ impl UpExtras for MoiUp<'_, '_> {
 
     /// devbox is in place: now the record that names it.
     fn applied(&mut self, _: &setup::UpReport, out: &mut dyn Write) -> Result<bool, String> {
+        self.ran = true;
         // a forwarding that was there already is tried from outside too
         let opening = self.router.as_ref().is_some_and(|r| r.open.is_some());
         if !opening && self.args.router_port != Some(false) && !self.args.flags.dry_run {
@@ -1176,40 +1296,65 @@ impl UpExtras for MoiUp<'_, '_> {
     }
 }
 
-/// `moi devbox up`: devbox's `up`, with moi's firewall manager, the push URL of moi's "Devbox
-/// updates" monitor where moi keeps one, and the SSH host's DNS record.
-pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Write) -> Result<Done, Error> {
-    let mut options = args.options.clone();
-    options.paths = Paths::from_env(&DevboxHost(cx.host.as_ref()));
-    options.firewall_manager = Some(cx.manager()?);
-    options.firewall = None;
-    let mine = options.kuma_updates_url.is_none();
-    let db = cx.state.open_db(cx.host.as_ref())?;
-    let mut extras = MoiUp { cx, args, updates, mine, db, dns: None, replace: None, router: None, router_asked: None };
+/// `moi devbox up`: devbox's `up`, with moi's part ([`MoiUp`]): the firewall manager, the push URL of
+/// moi's "Devbox updates" monitor where moi keeps one, the SSH host's DNS record and the router's port.
+/// The second value: whether the plan was applied, after which moi's part after `up` follows.
+pub fn up(cx: &Cx<'_>, args: &UpArgs, updates: UpdatesUrl<'_>, out: &mut dyn Write) -> Result<(Done, bool), Error> {
+    let options = args.options.clone();
+    let mut extras = cx.moi_up(args, updates)?;
     run(cx.host.as_ref(), |front| commands::up(front, options, &args.flags, &mut extras, out))
+        .map(|done| (done, extras.ran))
+}
+
+/// A command of devbox's that may run `up` on its way (pairing that turns the server's shell on, a fix,
+/// a key let in or taken out), with moi's part of `up` going along as under `moi devbox up`
+/// ([`MoiUp`]). Every path that runs devbox's `up` under moi goes through here or [`up`], never
+/// devbox's own `NoExtras`. The second value: whether `up` applied its plan.
+fn with_moi_up<T>(
+    cx: &Cx<'_>,
+    updates: UpdatesUrl<'_>,
+    command: impl FnOnce(&Front<'_>, &mut dyn UpExtras) -> Result<T, Failed>,
+) -> Result<(T, bool), Error> {
+    let args =
+        UpArgs { dns_token: crate::cloudflare::token::of(cx.host.as_ref(), cx.config, cx.paths), ..UpArgs::default() };
+    let mut extras = cx.moi_up(&args, updates)?;
+    run(cx.host.as_ref(), |front| command(front, &mut extras)).map(|done| (done, extras.ran))
 }
 
 /// `moi devbox pair`: devbox's `pair`. Where the device should reach this server's shell and that
-/// is off, devbox turns it on through its `up`; moi's part of `up` (the SSH host's record, the
-/// router's port) goes along, as it does under `moi devbox up`, and the monitor's address is the one
-/// kept.
-pub fn pair(cx: &Cx<'_>, asked: &commands::PairAsk<'_>, json: bool, out: &mut dyn Write) -> Result<Done, Error> {
-    let args =
-        UpArgs { dns_token: crate::cloudflare::token::of(cx.host.as_ref(), cx.config, cx.paths), ..UpArgs::default() };
-    let db = cx.state.open_db(cx.host.as_ref())?;
-    let mut none = |_: bool, _: &mut dyn Write| None;
-    let mut extras = MoiUp {
-        cx,
-        args: &args,
-        updates: &mut none,
-        mine: false,
-        db,
-        dns: None,
-        replace: None,
-        router: None,
-        router_asked: None,
-    };
-    run(cx.host.as_ref(), |front| commands::pair(front, asked, &mut extras, json, out))
+/// is off, devbox turns it on through its `up`, with moi's part ([`with_moi_up`]).
+pub fn pair(
+    cx: &Cx<'_>,
+    asked: &commands::PairAsk<'_>,
+    updates: UpdatesUrl<'_>,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<(Done, bool), Error> {
+    with_moi_up(cx, updates, |front, extras| commands::pair(front, asked, extras, json, out))
+}
+
+/// `moi devbox doctor --fix`: devbox's checks and fixes; a fix that runs `up` runs moi's
+/// ([`with_moi_up`]), the same `up` that `moi devbox up` runs.
+pub fn doctor_fix(cx: &Cx<'_>, updates: UpdatesUrl<'_>, out: &mut dyn Write) -> Result<(Done, bool), Error> {
+    with_moi_up(cx, updates, |front, extras| commands::doctor_fix_with(front, extras, out))
+}
+
+/// `moi devbox ssh keys …` (`host`: `--host`, the server's own shell): a change that runs `up` runs
+/// moi's ([`with_moi_up`]).
+pub fn ssh_keys(
+    cx: &Cx<'_>,
+    (keys, host): (Keys<'_>, bool),
+    updates: UpdatesUrl<'_>,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<(Done, bool), Error> {
+    with_moi_up(cx, updates, |front, extras| {
+        if host {
+            commands::ssh_host_keys_with(front, keys, extras, json, out)
+        } else {
+            commands::ssh_keys_with(front, keys, extras, json, out)
+        }
+    })
 }
 
 /// `moi devbox down`: devbox's `down`, with the rules out of moi's file. Whether the VM goes too is
@@ -1457,22 +1602,4 @@ pub fn hand_made(
         }
     }
     said
-}
-
-/// devbox's own `status` and `doctor` text, with moi's route for the editor where devbox says that
-/// routing is left to the owner. `route`: the editor's public name, where it is a route of moi's.
-pub fn routing_here(text: &str, route: Option<&str>) -> String {
-    let Some(code) = route else { return text.to_string() };
-    let ours = format!("moi's route https://{code} (`moi route test {code}`)");
-    text.lines()
-        .map(|line| {
-            if let Some(indent) = line.strip_suffix("Routing     left to you") {
-                format!("{indent}Routing     {ours}")
-            } else {
-                line.replace("routing is left to you", &ours)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        + if text.ends_with('\n') { "\n" } else { "" }
 }

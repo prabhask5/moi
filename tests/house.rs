@@ -638,22 +638,6 @@ fn a_hand_made_file_that_leads_to_the_editor_is_offered_to_go_into_the_archive_a
     assert!(offer(false).is_empty());
 }
 
-#[test]
-fn devboxs_status_and_doctor_name_mois_route_for_the_editor_where_they_say_routing_is_left_to_you() {
-    let status = "devbox on atlas\n  Routing     left to you\n  Sleeps      after 30m idle\n";
-    assert_eq!(
-        cestmoi::devbox::routing_here(status, Some("code.example.com")),
-        "devbox on atlas\n  Routing     moi's route https://code.example.com (`moi route test code.example.com`)\n  Sleeps      after 30m idle\n"
-    );
-    let doctor = "  - The editor's host is routed to the gateway: routing is left to you\n";
-    assert_eq!(
-        cestmoi::devbox::routing_here(doctor, Some("code.example.com")),
-        "  - The editor's host is routed to the gateway: moi's route https://code.example.com (`moi route test code.example.com`)\n"
-    );
-    // without a route of moi's, devbox's words stand
-    assert_eq!(cestmoi::devbox::routing_here(status, None), status);
-}
-
 // ------------------------------------------------------------------------------ the server's own DNS
 
 #[test]
