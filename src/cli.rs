@@ -1778,7 +1778,7 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
         // the custom files in /etc: kept after a yes, a group at a time; nobody edits moi.toml for it
         if host.at_terminal() && !cli.quiet && !audit.etc.is_empty() {
             let db = state.open_db(host.as_ref())?;
-            let added = crate::audit::etc::offer(host.as_ref(), &loaded.paths, &db, &audit.etc)?;
+            let added = crate::audit::etc::offer(host.as_ref(), &loaded.paths, &db, &audit.etc, &audit.etc_in_backup)?;
             if added > 0 {
                 let _ = writeln!(
                     out,

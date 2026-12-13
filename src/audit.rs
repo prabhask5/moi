@@ -139,6 +139,10 @@ pub struct Audit {
     /// The custom files in `/etc` a restore would not put back, for the question at a terminal.
     #[serde(skip)]
     pub etc: Vec<String>,
+    /// Those of them the backup archives already (what `moi backup` reads: [`Identity`]): the question
+    /// is then only whether a restore puts them back.
+    #[serde(skip)]
+    pub etc_in_backup: Vec<String>,
 }
 
 impl Audit {
@@ -356,8 +360,14 @@ pub fn run(host: &Arc<dyn Host>, config: &Config, state: &StateDir, masker: &Mas
     let told = db.as_ref().map(|db| crate::monitors::who_is_told(config, db));
     let mut etc = Vec::new();
     let configuration = config::section(&view, config, &live, &mut etc);
+    let etc_in_backup = etc
+        .iter()
+        .filter(|file| identity.enabled && identity.paths.iter().any(|(path, _)| crate::backup::under(file, path)))
+        .cloned()
+        .collect();
     let audit = Audit {
         etc,
+        etc_in_backup,
         hostname: view.hostname(),
         generated: host::format_rfc3339(host.now()),
         sections: vec![

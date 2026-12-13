@@ -617,10 +617,19 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
     // Dokploy writes these again when it starts: named, never offered
     s.host.create_dir_all(Path::new("/etc/dokploy/monitoring"), 0o755).unwrap();
     s.host.write(Path::new("/etc/dokploy/monitoring/monitoring.json"), b"{}\n", 0o644).unwrap();
+    // moi's own files: made again by moi, never offered as the owner's
+    for file in ["/etc/profile.d/moi.sh", "/etc/ssh/moi-access-ca.pub", "/etc/ssh/sshd_config.d/00-moi-access.conf"] {
+        s.host.create_dir_all(Path::new(file).parent().unwrap(), 0o755).unwrap();
+        s.host.write(Path::new(file), b"# Written by moi\n", 0o644).unwrap();
+    }
     // yes to /etc/homelab, no to /etc/sysctl.d
     let out = audit_at_terminal(&s, &["y", "n"], &["audit"]);
     let asked = s.fixture.asked();
     assert_eq!(asked.len(), 2, "{asked:#?}");
+    // whether they are in the backup is said as the backup has it, never guessed
+    let first = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(first.contains("They are not in the backup, and a restore would not put them back."), "{first}");
+    assert!(!asked.iter().any(|q| q.contains("moi.sh") || q.contains("moi-access")), "{asked:#?}");
     assert!(
         asked[0].contains("Custom files in /etc/homelab") && asked[0].contains("/etc/homelab/tuning.conf"),
         "{}",
@@ -639,6 +648,7 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
         "{out}"
     );
     let file = s.host.read_to_string(&s.state.audit()).unwrap();
+    assert!(file.contains("moi's own, made again on a new server by the part of moi that needs them: `/etc/profile.d/moi.sh`"), "{file}");
     assert!(
         file.contains("`/etc/dokploy/monitoring/` (1 file(s)) is made again by itself, so a restore needs none of it: Dokploy writes them again when it starts"),
         "{file}"
