@@ -1396,3 +1396,16 @@ fn init_with_a_group_asks_only_that_group_and_names_what_is_still_missing() {
     }
     assert!(!line.contains("domain"), "{line}");
 }
+
+#[test]
+fn backups_named_again_with_the_same_directory_change_nothing() {
+    let s = fresh("init-backup-again");
+    assert_eq!(s.moi(&["init", "--yes", "--backup-dir", "/mnt/storage/backups"]).0, 0);
+    s.fixture.answer("");
+    let (code, out) = s.moi_out(&["init", "backup"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = flat(s.fixture.asked().last().unwrap());
+    assert!(asked.contains("Now: backups run every night to /mnt/storage/backups."), "{asked}");
+    assert!(flat(&out).contains("Backups stay as they are: every night at"), "{out}");
+    assert!(!out.contains("backups ([backup]"), "{out}");
+}

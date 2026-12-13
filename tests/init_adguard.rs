@@ -507,6 +507,25 @@ fn the_router_way_shows_the_exact_value_and_is_tested_by_a_device_that_asks() {
     assert!(look(&server).set.contains(
         &"your router hands out 192.168.1.10 as the DNS server, so every device at home uses AdGuard Home".to_string()
     ));
+    // the group named again: the router's way is said, and neither asked nor shown again
+    for answer in ["", "", ""] {
+        server.fixture.answer(answer);
+    }
+    let asked = server.fixture.asked().len();
+    let flags = Flags { adguard: used_flags(), ..Flags::default() };
+    let ((result, _), out) = session(&server, &flags, true, |s| (group::ask(s), s.open.clone()));
+    result.unwrap();
+    assert!(flat(&out).contains("The devices at home use AdGuard Home through your router, which hands out 192.168.1.10 as the DNS server."), "{out}");
+    assert!(!out.contains("On your router: hand out AdGuard Home"), "{out}");
+    assert!(!server.fixture.asked()[asked..].iter().any(|q| q.contains("Which way?")), "{:?}", server.fixture.asked());
+}
+
+fn used_flags() -> Answers {
+    Answers {
+        adguard_user: Some(fake::USERNAME.to_string()),
+        adguard_password_file: Some("/etc/moi/adguard-password".into()),
+        ..Answers::default()
+    }
 }
 
 #[test]

@@ -1083,3 +1083,28 @@ fn turning_it_off_removes_what_moi_runs_and_asks_about_what_holds_history() {
     assert_eq!(ran(&other, "docker compose --project-directory /opt/services/beszel down"), 1);
     assert!(!other.host.exists(Path::new(install::DIR)));
 }
+
+#[test]
+fn a_public_name_beszel_has_is_said_on_a_named_run_and_enter_never_takes_it_away() {
+    let (server, _) = set_up("beszel-outside-kept", &|_| {});
+    let text = read(&server, "/etc/moi/moi.toml");
+    server
+        .host
+        .write(
+            Path::new("/etc/moi/moi.toml"),
+            format!("{text}\n[cloudflare]\ndomain = \"example.com\"\n").as_bytes(),
+            0o644,
+        )
+        .unwrap();
+    // what an earlier `moi init beszel` recorded after making the name
+    db(&server).set_setting("init.beszel_outside", "metrics.example.com");
+    answers(&server, &["", "", ""]);
+    let asked = server.fixture.asked().len();
+    let (out, _) = run(&server, Answers::default(), false, true);
+    assert!(
+        flat(&out).contains("Beszel is reached from outside at https://metrics.example.com, behind Cloudflare's sign-in."),
+        "{out}"
+    );
+    assert!(!server.fixture.asked()[asked..].iter().any(|q| q.contains("Reach it from outside?")), "{:?}", server.fixture.asked());
+    assert_eq!(db(&server).setting("init.beszel_outside").as_deref(), Some("metrics.example.com"));
+}

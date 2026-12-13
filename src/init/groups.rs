@@ -834,6 +834,24 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
     let survey = network::survey(s.host, &docker);
     let had = loaded.config.network.shared.clone();
     let mut shared = had.clone().filter(|_| !s.change);
+    // the group named: the network that is shared is asked about first, and Enter keeps it
+    if shared.is_none()
+        && s.flags.network.is_none()
+        && let Some(name) = had.clone().filter(|name| survey.networks.contains_key(name))
+    {
+        let question = Question::yes_no(
+            format!("The Docker network your apps share: {name}"),
+            format!("Keep {name}?"),
+            "moi shows the networks that could be the one instead, and you choose",
+        )
+        .now(format!("{name} is the Docker network your apps share: the reverse proxy reaches them on it, and what moi installs joins it."))
+        .yes(format!("{name} stays the shared network; nothing changes."))
+        .undo("`moi init network` chooses again.");
+        match s.confirm(&question, true) {
+            Some(true) | None => shared = Some(name),
+            Some(false) => {}
+        }
+    }
     if shared.is_none() {
         let chosen: Option<(String, bool)> = if let Some(name) = &s.flags.network {
             // the owner named it: used where it is there, made where it is not
@@ -1181,6 +1199,11 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         }
         return Ok(());
     };
+    // the directory backups go to already: nothing to change
+    if on && loaded.config.backup.local_dir.as_deref().map(|d| d.trim_end_matches('/')) == Some(dir.trim_end_matches('/')) {
+        s.say(&format!("Backups stay as they are: every night at {schedule} to {dir}."));
+        return Ok(());
+    }
     if !dir.starts_with('/') {
         return Err(Error::Usage(format!(
             "{dir} is not a directory from the root, so backups were not changed: type it like /mnt/backup/moi (`moi init backup`)"
@@ -1267,7 +1290,9 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
         None
     } else {
         let question = login_question(host.as_ref());
-        s.confirm(&question, true)
+        // Enter keeps what was decided: a no stays a no
+        let declined = s.state().is_ok_and(|(_, _, db)| db.setting(LOGIN_DECLINED).is_some());
+        s.confirm(&question, !declined || login::installed(host.as_ref()))
     };
     match wanted {
         Some(true) => {
@@ -1394,12 +1419,17 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         "Clear them every week?",
         "nothing is cleared without you; `moi clean` shows what is left over, with its size, and asks.",
     )
-    .now("Docker keeps what builds leave behind (its build cache), images that no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.")
+    .now(match (decided, was) {
+        (true, true) => format!("moi clears Docker's leftovers every week ({schedule}): its build cache, images no tag names any more, and the stopped containers of finished one-off tasks."),
+        (true, false) => "Docker's leftovers are cleared only when you say so: its build cache, images no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.".to_string(),
+        _ => "Docker keeps what builds leave behind (its build cache), images that no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.".to_string(),
+    })
     .yes(format!(
         "moi removes them every week ({schedule}). Never an image a container could go back to (one with a tag, or one a container uses), never a volume, never a running container."
     ))
     .undo("`moi init cleanup` and answer no. What was removed is not kept: an image is pulled again when it is needed.");
-    let answer = if s.flags.weekly_clean { Some(true) } else { s.remove(&question, true) };
+    // Enter keeps what was decided
+    let answer = if s.flags.weekly_clean { Some(true) } else { s.remove(&question, !decided || was) };
     match answer {
         Some(weekly) => {
             s.set("clean", "weekly", if weekly { "true" } else { "false" })?;

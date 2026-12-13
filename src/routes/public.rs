@@ -424,6 +424,22 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     };
     book.save(cx.db);
 
+    // a container with a public name already: the command for it is `edit`; a second name only when
+    // the owner names one
+    if editing.is_none()
+        && asked.name.is_none()
+        && !container.is_empty()
+        && let Some(has) = book.names.iter().find(|e| e.public && e.container == container)
+    {
+        return Ok(Planned::Stop(
+            format!(
+                "{app} has a public name already, {}, and nothing was changed: `moi route edit {}` changes it, `moi route add {container} --name NAME` gives it a second one",
+                has.name, has.name
+            ),
+            true,
+        ));
+    }
+
     // the domain and the token that may work in it
     let domain = asked.domain.clone().or_else(|| config.cloudflare.domain.clone()).or_else(|| {
         (!asked.yes && host.at_terminal())

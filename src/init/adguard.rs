@@ -758,6 +758,13 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
         decide("dhcp");
         return Ok(());
     }
+    // the router set up before is what is there: said, and nothing asked (only a flag changes it)
+    if record.devices.as_deref() == Some("router") && s.flags.adguard.adguard_devices.is_none() {
+        s.say(&format!(
+            "The devices at home use AdGuard Home through your router, which hands out {address} as the DNS server. `moi init adguard --adguard-devices dhcp` or `none` changes that."
+        ));
+        return Ok(());
+    }
     let how = match &s.flags.adguard.adguard_devices {
         Some(how) => how.clone(),
         // nobody stands at the router in a run that asks nothing

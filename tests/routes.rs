@@ -2466,6 +2466,11 @@ fn route_edit_asks_only_what_its_flags_leave_open_and_a_second_run_changes_nothi
     assert_eq!(code, 0, "{out}");
     assert!(out.contains(&format!("{NAME} is already as you said: nothing to change")), "{out}");
     assert_eq!(s.moi(&["log", "media-requests"]).1, before);
+    // `route add` again for the same container asks nothing and names the command that changes it
+    let asked = s.fixture.asked().len();
+    let (_, out) = s.moi(&["route", "add", "seerr"]);
+    assert!(out.contains(&format!("Seerr has a public name already, {NAME}, and nothing was changed: `moi route edit {NAME}` changes it")), "{out}");
+    assert_eq!(s.fixture.asked().len(), asked, "{out}");
     // without a flag every setting is asked, and each question's Now says what is there
     for _ in 0..12 {
         s.fixture.answer("");
