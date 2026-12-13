@@ -760,6 +760,10 @@ fn the_proxy_is_put_back_on_its_network_when_docker_restarts_it() {
 #[test]
 fn a_changed_file_runs_its_rule_and_what_the_rule_says_joins_the_services_message() {
     let s = server("daemon-heal-path");
+    // the owner hears of every repair of this rule: what it says is the services message
+    s.edit_config(|t| {
+        t.replace("name = \"traefik-config-guard\"\n", "name = \"traefik-config-guard\"\ntell = \"always\"\n")
+    });
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
     let guard = "/etc/moi/hooks/traefik-config-guard.py";
@@ -844,7 +848,7 @@ fn resets(s: &Server) -> usize {
 }
 
 #[test]
-fn a_network_card_that_hangs_is_reset_and_the_next_message_says_so() {
+fn a_network_card_that_hangs_is_reset_and_moi_status_says_so() {
     let (s, mut daemon) = with_network_rule("daemon-nic-hang");
     s.fixture.add_command(KERNEL_LOG, 0, HANG);
     // the second reset is the one that helps
@@ -865,7 +869,8 @@ fn a_network_card_that_hangs_is_reset_and_the_next_message_says_so() {
     let logged: Vec<String> = s.fixture.journal_entries().iter().map(|e| e[0].1.clone()).collect();
     assert!(logged.iter().any(|m| m == "heal eno1-hang: eno1 hangs: nothing sent for 30 s"), "{logged:?}");
 
-    // it sends again: left alone, and the owner hears of it once
+    // it sends again: left alone; the repair worked, so the monitor hears no "down" (the owner chose
+    // nothing: only a repair that does not fix it is told), and `moi status` says so until `moi log`
     for packets in 1002..1005 {
         sent(s.host.as_ref(), packets);
         assert_eq!(half_a_minute_later(&s, &mut daemon), None);
@@ -873,11 +878,13 @@ fn a_network_card_that_hangs_is_reset_and_the_next_message_says_so() {
     sent(s.host.as_ref(), 2000);
     s.fixture.advance(Duration::from_secs(300));
     let ran = daemon.tick().unwrap();
-    assert_eq!(
-        ran.iter().find(|(name, _)| name == "check:services").unwrap().1.message,
-        "Failing: [eno1 hung: reset] "
-    );
+    let services = &ran.iter().find(|(name, _)| name == "check:services").unwrap().1.message;
+    assert!(services.starts_with("All 35 containers") && services.ends_with(" checks OK"), "{services}");
     assert_eq!(resets(&s), 2);
+    let (_, status) = s.moi(&["status"]);
+    let line =
+        status.lines().find(|l| l.starts_with("repaired by itself: eno1 at ")).unwrap_or_else(|| panic!("{status}"));
+    assert!(line.ends_with(": moi reset the network card eno1. `moi log eno1` says why"), "{line}");
 }
 
 #[test]
