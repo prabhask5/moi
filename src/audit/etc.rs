@@ -100,11 +100,46 @@ pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, files: &[String], in_backu
                 let mut all = no.clone();
                 all.extend(files);
                 db.set_setting(DECLINED, &all.join("\n"));
+                // a remembered no is a change of its own
+                talk::changed(
+                    host,
+                    Change::new(
+                        Place::Server,
+                        format!("what `moi audit` asks about {group}"),
+                        "your no in `moi audit`: it does not ask about these files again",
+                    )
+                    .before("asked")
+                    .after(format!("not asked again: {list}"))
+                    .undo(format!("`moi audit --forget {group}` and `moi audit` at a terminal asks again")),
+                );
             }
             None => break,
         }
     }
     Ok(added)
+}
+
+/// Forget the no said to the files at or under `path`: `moi audit` asks about them again. Returns them.
+pub fn ask_again(host: &dyn Host, db: &Db, path: &str) -> Vec<String> {
+    let path = path.trim_end_matches('/');
+    let (gone, kept): (Vec<String>, Vec<String>) =
+        declined(db).into_iter().partition(|p| p == path || p.starts_with(&format!("{path}/")));
+    if gone.is_empty() {
+        return gone;
+    }
+    if kept.is_empty() {
+        db.unset_setting(DECLINED);
+    } else {
+        db.set_setting(DECLINED, &kept.join("\n"));
+    }
+    talk::changed(
+        host,
+        Change::new(Place::Server, format!("what `moi audit` asks about {path}"), format!("`moi audit --forget {path}`"))
+            .before(format!("not asked again: {}", gone.join(", ")))
+            .after("asked again at the next `moi audit` at a terminal")
+            .undo("answer no to the question again"),
+    );
+    gone
 }
 
 /// Take `path`, and everything under it, out of `restore.etc_paths`. Returns what was taken out.

@@ -1036,7 +1036,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
                     "so that they are connected again when they are made again",
                 )
                 .after(names(&all))
-                .undo(format!("take a name out of network.connect in {}", s.paths.config.display()));
+                .undo("`moi init network` asks again which containers moi keeps on the shared network");
                 if !connect.is_empty() {
                     change = change.before(names(connect));
                 }

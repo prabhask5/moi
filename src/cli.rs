@@ -1862,8 +1862,16 @@ fn recovery_values(
 fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let gone = crate::audit::etc::forget(host.as_ref(), &loaded.paths, &loaded.config.restore.etc_paths, path)?;
+    // a no said before is forgotten too: `moi audit` asks about those files again
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    let unasked = match state.open_db(host.as_ref()) {
+        Ok(db) => crate::audit::etc::ask_again(host.as_ref(), &db, path),
+        Err(_) => Vec::new(),
+    };
     if cli.json {
-        print_json(out, &json!({ "ok": true, "forgotten": gone }));
+        print_json(out, &json!({ "ok": true, "forgotten": gone, "asked_again": unasked }));
+    } else if gone.is_empty() && !unasked.is_empty() {
+        let _ = writeln!(out, "`moi audit` at a terminal asks about these again: {}", unasked.join(", "));
     } else if gone.is_empty() {
         let _ = writeln!(out, "nothing under {path} is in `restore.etc_paths`, so nothing changed");
     } else {

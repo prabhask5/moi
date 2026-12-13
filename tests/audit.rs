@@ -661,4 +661,12 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
     assert!(out.contains("out of the backup from the next one on: /etc/homelab/tuning.conf"), "{out}");
     let toml = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(!toml.contains("/etc/homelab/tuning.conf"), "{toml}");
+    // the no is a change of its own, and --forget takes it back: the question comes again
+    let log = audit_at_terminal(&s, &[], &["log", "sysctl.d"]);
+    assert!(log.contains("your no in `moi audit`"), "{log}");
+    let out = audit_at_terminal(&s, &[], &["audit", "--forget", "/etc/sysctl.d"]);
+    assert!(out.contains("`moi audit` at a terminal asks about these again: /etc/sysctl.d/"), "{out}");
+    let before = s.fixture.asked().len();
+    let _ = audit_at_terminal(&s, &["n", "n"], &["audit"]);
+    assert!(s.fixture.asked()[before..].iter().any(|q| q.contains("Custom files in /etc/sysctl.d")), "{:#?}", s.fixture.asked());
 }
