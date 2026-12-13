@@ -1200,7 +1200,9 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         return Ok(());
     };
     // the directory backups go to already: nothing to change
-    if on && loaded.config.backup.local_dir.as_deref().map(|d| d.trim_end_matches('/')) == Some(dir.trim_end_matches('/')) {
+    if on
+        && loaded.config.backup.local_dir.as_deref().map(|d| d.trim_end_matches('/')) == Some(dir.trim_end_matches('/'))
+    {
         s.say(&format!("Backups stay as they are: every night at {schedule} to {dir}."));
         return Ok(());
     }

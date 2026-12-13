@@ -234,7 +234,12 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
     let address = IpAddr::V4(lan.address);
     // AdGuard Home hands out the addresses from inside this server: the server's own must not be one
     let lease = (record.devices.as_deref() == Some("dhcp") && crate::lan::fixed(cx.host.as_ref(), &lan) == Some(false))
-        .then(|| (lan.address.to_string(), record.lease.as_ref().map_or(crate::routes::unix(cx.host.as_ref()), |(_, since)| *since)));
+        .then(|| {
+            (
+                lan.address.to_string(),
+                record.lease.as_ref().map_or(crate::routes::unix(cx.host.as_ref()), |(_, since)| *since),
+            )
+        });
     let ending = crate::routes::ending(&cx.loaded.config).to_string();
     let mut wanted = vec![format!("*.{ending}"), ending.clone()];
     wanted.extend(names.iter().filter(|name| covered.contains(name)).cloned());

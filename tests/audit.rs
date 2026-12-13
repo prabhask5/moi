@@ -648,7 +648,12 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
         "{out}"
     );
     let file = s.host.read_to_string(&s.state.audit()).unwrap();
-    assert!(file.contains("moi's own, made again on a new server by the part of moi that needs them: `/etc/profile.d/moi.sh`"), "{file}");
+    assert!(
+        file.contains(
+            "moi's own, made again on a new server by the part of moi that needs them: `/etc/profile.d/moi.sh`"
+        ),
+        "{file}"
+    );
     assert!(
         file.contains("`/etc/dokploy/monitoring/` (1 file(s)) is made again by itself, so a restore needs none of it: Dokploy writes them again when it starts"),
         "{file}"
@@ -668,5 +673,9 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
     assert!(out.contains("`moi audit` at a terminal asks about these again: /etc/sysctl.d/"), "{out}");
     let before = s.fixture.asked().len();
     let _ = audit_at_terminal(&s, &["n", "n"], &["audit"]);
-    assert!(s.fixture.asked()[before..].iter().any(|q| q.contains("Custom files in /etc/sysctl.d")), "{:#?}", s.fixture.asked());
+    assert!(
+        s.fixture.asked()[before..].iter().any(|q| q.contains("Custom files in /etc/sysctl.d")),
+        "{:#?}",
+        s.fixture.asked()
+    );
 }

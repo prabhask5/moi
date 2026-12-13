@@ -876,7 +876,11 @@ pub fn clock(zone: &crate::daemon::zone::Zone, at: i64) -> String {
         format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
     };
     // devbox says its times in UTC: a local time says the UTC one beside it, so the two read alike
-    if zone.offset_at(at) == 0 { format!("{} UTC", hm(at)) } else { format!("{} ({} UTC)", hm(zone.to_local(at)), hm(at)) }
+    if zone.offset_at(at) == 0 {
+        format!("{} UTC", hm(at))
+    } else {
+        format!("{} ({} UTC)", hm(zone.to_local(at)), hm(at))
+    }
 }
 
 /// A moment as the local day: `Dec 18`.
@@ -1018,7 +1022,10 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
                 "headers",
                 have.to_string(),
                 wanted,
-                format!("{} is asked with the key its app publishes, read from the app at each sync; {yours}", want.name),
+                format!(
+                    "{} is asked with the key its app publishes, read from the app at each sync; {yours}",
+                    want.name
+                ),
             );
         }
     }

@@ -1764,7 +1764,8 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
          echo \"  moi ssh authorize '$(cat \"$pub\")'\"\n\
          fi\n\
          )\n{steps}",
-        steps = connect_steps(alias, hostname, &known, &settings.user, &host_key.join(" ")).render(crate::talk::width()),
+        steps =
+            connect_steps(alias, hostname, &known, &settings.user, &host_key.join(" ")).render(crate::talk::width()),
         pin = quoted(&format!("{hostname} {}", host_key.join(" "))),
         user = settings.user,
     ))

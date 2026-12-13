@@ -529,7 +529,10 @@ fn make(
             .iter()
             .filter(|e| certificate.names.contains(&e.name))
             .map(|entry| opened.proxy.put(&entry.route()).is_ok())
-            .fold(true, |all, this| all && this);
+            // every route is put, also after one that could not be: counted, not short-circuited
+            .filter(|put| !put)
+            .count()
+            == 0;
         // a route that could not be moved still uses the old one: it stays, for the next try
         if moved {
             let _ = opened.proxy.certificate_remove(old);

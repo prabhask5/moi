@@ -1094,7 +1094,10 @@ fn a_snapshot_a_minute_later_on_an_idle_server_records_no_change_though_its_coun
     let second = s.snapshot();
     assert_eq!(second.changed, Vec::<String>::new());
     let subvolumes = s.read("snapshot/storage/btrfs-subvolumes.txt");
-    assert!(subvolumes.contains("ID 256 top level 5 path virtual-machines/devbox\n") && !subvolumes.contains("gen"), "{subvolumes}");
+    assert!(
+        subvolumes.contains("ID 256 top level 5 path virtual-machines/devbox\n") && !subvolumes.contains("gen"),
+        "{subvolumes}"
+    );
     // a new subvolume is a change
     s.fixture.add_command(
         "btrfs subvolume list /var/lib/incus/storage-pools/default",

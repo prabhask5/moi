@@ -660,7 +660,8 @@ fn rewrites(s: &mut Session<'_>, docker: &Docker, client: &Client, lan: &Lan) ->
         // one of the owner's that sends the name here already: it works, so the question is only
         // whose it is, and Enter leaves it the owner's
         if to == address {
-            let every = if name.starts_with("*.") { format!("every name that ends in .{ending}") } else { name.to_string() };
+            let every =
+                if name.starts_with("*.") { format!("every name that ends in .{ending}") } else { name.to_string() };
             let question = Question::yes_no(
                 format!("The DNS rewrite {name} in AdGuard Home"),
                 "Let moi keep it as its own?",
@@ -768,7 +769,11 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
     let record = house::kept(&db);
     // AdGuard Home hands out the addresses from this server: whether the server keeps its own is
     // checked on every run that comes here, set up or not
-    if record.in_use && record.devices.as_deref() == Some("dhcp") && !s.change && s.flags.adguard.adguard_devices.is_none() {
+    if record.in_use
+        && record.devices.as_deref() == Some("dhcp")
+        && !s.change
+        && s.flags.adguard.adguard_devices.is_none()
+    {
         own_address_with_dhcp_here(s, lan);
         return Ok(());
     }

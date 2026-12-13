@@ -400,14 +400,21 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     assert_eq!(row["default_name"], "Server Snapshot", "{row}");
 
     // renamed by the owner through moi: in place, by what it is for, and a name of another of moi's is refused
-    let other = v["monitors"].as_array().unwrap().iter().find(|m| m["whose"] == "moi" && m["id"] != id).unwrap()["name"].as_str().unwrap().to_string();
+    let other =
+        v["monitors"].as_array().unwrap().iter().find(|m| m["whose"] == "moi" && m["id"] != id).unwrap()["name"]
+            .as_str()
+            .unwrap()
+            .to_string();
     let (code, out) = s.moi(&["monitors", "rename", "snapshot", &other.to_uppercase().replace(' ', "  ")]);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("is the name of moi's monitor of") && out.contains("nothing was changed"), "{out}");
     let (code, out) = s.moi(&["monitors", "rename", "snapshot", "Nightly snapshot"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("The monitor of the snapshot is called \"Nightly snapshot\" now."), "{out}");
-    assert_eq!((&s.mine("freshness:snapshot")["name"], &s.mine("freshness:snapshot")["id"]), (&json!("Nightly snapshot"), &json!(id)));
+    assert_eq!(
+        (&s.mine("freshness:snapshot")["name"], &s.mine("freshness:snapshot")["id"]),
+        (&json!("Nightly snapshot"), &json!(id))
+    );
     let (_, log) = s.moi(&["log"]);
     assert!(log.contains("you named it with `moi monitors rename`"), "{log}");
     s.nothing_to_do();
@@ -422,7 +429,11 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
     let asked = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(asked.contains("Now: you renamed the monitor of the snapshot in Uptime Kuma: moi named it \"Server Snapshot\"."), "{asked}");
+    assert!(
+        asked
+            .contains("Now: you renamed the monitor of the snapshot in Uptime Kuma: moi named it \"Server Snapshot\"."),
+        "{asked}"
+    );
     assert!(asked.ends_with("Keep \"snap\" as its name? [Y/n]"), "{asked}");
     assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
 }

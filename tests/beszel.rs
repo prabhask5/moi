@@ -1102,9 +1102,14 @@ fn a_public_name_beszel_has_is_said_on_a_named_run_and_enter_never_takes_it_away
     let asked = server.fixture.asked().len();
     let (out, _) = run(&server, Answers::default(), false, true);
     assert!(
-        flat(&out).contains("Beszel is reached from outside at https://metrics.example.com, behind Cloudflare's sign-in."),
+        flat(&out)
+            .contains("Beszel is reached from outside at https://metrics.example.com, behind Cloudflare's sign-in."),
         "{out}"
     );
-    assert!(!server.fixture.asked()[asked..].iter().any(|q| q.contains("Reach it from outside?")), "{:?}", server.fixture.asked());
+    assert!(
+        !server.fixture.asked()[asked..].iter().any(|q| q.contains("Reach it from outside?")),
+        "{:?}",
+        server.fixture.asked()
+    );
     assert_eq!(db(&server).setting("init.beszel_outside").as_deref(), Some("metrics.example.com"));
 }

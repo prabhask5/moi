@@ -550,7 +550,12 @@ fn the_router_way_shows_the_exact_value_and_is_tested_by_a_device_that_asks() {
     let flags = Flags { adguard: used_flags(), ..Flags::default() };
     let ((result, _), out) = session(&server, &flags, true, |s| (group::ask(s), s.open.clone()));
     result.unwrap();
-    assert!(flat(&out).contains("The devices at home use AdGuard Home through your router, which hands out 192.168.1.10 as the DNS server."), "{out}");
+    assert!(
+        flat(&out).contains(
+            "The devices at home use AdGuard Home through your router, which hands out 192.168.1.10 as the DNS server."
+        ),
+        "{out}"
+    );
     assert!(!out.contains("On your router: hand out AdGuard Home"), "{out}");
     assert!(!server.fixture.asked()[asked..].iter().any(|q| q.contains("Which way?")), "{:?}", server.fixture.asked());
 }
@@ -677,13 +682,19 @@ fn with_adguard_home_handing_out_addresses_the_servers_own_address_is_checked_on
     server.fixture.add_command("ip -j -4 addr show dev eth0", 0, lease);
     let (out, open) = run(&server, flags, true, &[]);
     assert!(
-        open.iter().any(|l| l.starts_with("this server's address 192.168.1.10 is a lease from AdGuard Home's DHCP server, which runs on this server")),
+        open.iter().any(|l| l.starts_with(
+            "this server's address 192.168.1.10 is a lease from AdGuard Home's DHCP server, which runs on this server"
+        )),
         "{out}\n{open:?}"
     );
     assert_eq!(house::kept(&db(&server)).lease.map(|(address, _)| address).as_deref(), Some("192.168.1.10"));
     let state = cestmoi::state::StateDir::new("/var/lib/moi");
     let loaded = config::load(server.host.as_ref(), &paths()).unwrap();
     let facts = cestmoi::screen::gather(&server.host, &loaded.config, &state, &db(&server), &loaded.masker);
-    let problem = facts.problems.iter().find(|p| p.what.starts_with("this server's address 192.168.1.10 is a lease")).expect("a problem");
+    let problem = facts
+        .problems
+        .iter()
+        .find(|p| p.what.starts_with("this server's address 192.168.1.10 is a lease"))
+        .expect("a problem");
     assert_eq!(problem.command, "moi init adguard");
 }

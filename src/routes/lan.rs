@@ -405,7 +405,8 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             let ours = |n: &str| n.ends_with(&format!(".{ending}")) || n == ending;
             // answered by a route that is not this container's own
             let key = format!("lan:{container}");
-            let others = |n: &str| taken.iter().find(|t| t.host.eq_ignore_ascii_case(n) && t.owner != Owner::Moi(key.clone()));
+            let others =
+                |n: &str| taken.iter().find(|t| t.host.eq_ignore_ascii_case(n) && t.owner != Owner::Moi(key.clone()));
             // the name moi gave it already, while the app still lists it; then <app>.<ending>; then
             // any name it lists that moi can take
             let had = book.names.iter().find(|e| !e.public && e.container == container).map(|e| e.name.to_lowercase());
@@ -621,7 +622,9 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             // a label is the container's own say about its name: not offered
             let why = if other.owner == Owner::Other && !other.source.starts_with("label of") {
                 one.over = Some(other.source.clone());
-                format!("{name} is answered already by {by}: `moi route edit {name}` at a terminal asks whether moi's route takes its place")
+                format!(
+                    "{name} is answered already by {by}: `moi route edit {name}` at a terminal asks whether moi's route takes its place"
+                )
             } else {
                 format!("{name} is answered already by {by}")
             };
@@ -1090,7 +1093,7 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
         }
     }
     if let Some(port) = change.port {
-        let was = book.ports.get(&container).copied().or_else(|| match &one.to {
+        let was = book.ports.get(&container).copied().or(match &one.to {
             Some(To::Container { port, .. } | To::Host { port }) => Some(*port),
             _ => None,
         });

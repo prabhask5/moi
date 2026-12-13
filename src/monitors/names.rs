@@ -59,7 +59,13 @@ pub fn clash<'a>(wanted: &'a Wanted, owner: &str, name: &str) -> Option<&'a supe
 /// Put the owner's names on what moi wants (moi's own stays as `default`), and take up a name the
 /// owner changed in Uptime Kuma. `record`: a look that writes down (a dry run takes it up for itself
 /// only, and asks nothing).
-pub fn apply(host: &dyn Host, db: &Db, wanted: &mut Wanted, chosen: &BTreeMap<&str, &super::KumaMonitor>, record: bool) {
+pub fn apply(
+    host: &dyn Host,
+    db: &Db,
+    wanted: &mut Wanted,
+    chosen: &BTreeMap<&str, &super::KumaMonitor>,
+    record: bool,
+) {
     let mut own = own(db);
     let mut given = read(db, GIVEN);
     let before = (own.clone(), given.clone());
@@ -94,7 +100,10 @@ pub fn apply(host: &dyn Host, db: &Db, wanted: &mut Wanted, chosen: &BTreeMap<&s
                 format!("moi gives it its own name again, \"{moi_s}\", at this sync."),
             )
             .now(format!("you renamed the monitor of {it} in Uptime Kuma: moi named it \"{name}\"."))
-            .yes(format!("\"{}\" is its name from now on: moi keeps it, and the daemon never puts \"{moi_s}\" back.", m.name))
+            .yes(format!(
+                "\"{}\" is its name from now on: moi keeps it, and the daemon never puts \"{moi_s}\" back.",
+                m.name
+            ))
             .undo(format!("`moi monitors rename \"{}\" --default` gives it moi's name again.", m.name));
             crate::talk::ask_yes_no(host, &question, true) == Some(true)
         } else {

@@ -53,6 +53,9 @@ pub fn read(db: &Db, boot: &str) -> Result<BTreeMap<String, Absence>, Error> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// Whether a missing owner is judged at all, or is back: asked of each owner key.
+pub type Judge<'a> = &'a dyn Fn(&str) -> bool;
+
 /// One look: `missing` are gone now, `judged` says which owner keys this look could judge at all (what
 /// it could not judge keeps its row untouched), `back` which are there again: only their rows go. A row
 /// whose monitor this look did not see at all stays as it is: a read of Kuma's database that is behind
@@ -63,7 +66,7 @@ pub fn observe(
     now: i64,
     boot: &str,
     missing: &[String],
-    (judged, back): (&dyn Fn(&str) -> bool, &dyn Fn(&str) -> bool),
+    (judged, back): (Judge<'_>, Judge<'_>),
     credit: i64,
 ) -> Result<BTreeMap<String, Absence>, Error> {
     let tx = db.conn().unchecked_transaction().map_err(err)?;

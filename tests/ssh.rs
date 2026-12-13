@@ -1096,7 +1096,10 @@ fn connect_prints_the_one_command_for_a_computer() {
     let flat = windows.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(!flat.contains("the command ends with") && !flat.contains("the line the command printed last"), "{flat}");
     assert!(!flat.contains("type yes"), "{flat}");
-    assert!(flat.contains("notepad $env:USERPROFILE\\.ssh\\known_hosts_atlas ssh.example.com ssh-ed25519 AAAAC3"), "{flat}");
+    assert!(
+        flat.contains("notepad $env:USERPROFILE\\.ssh\\known_hosts_atlas ssh.example.com ssh-ed25519 AAAAC3"),
+        "{flat}"
+    );
     assert!(flat.contains("UserKnownHostsFile ~/.ssh/known_hosts_atlas StrictHostKeyChecking yes"), "{flat}");
 
     // what it does on a computer: run with a home of its own (in the test's scratch directory) and

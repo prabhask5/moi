@@ -603,7 +603,10 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     assert_eq!(s.moi(&["init", "login"]).0, 0);
     let question = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(question.contains("Now: whoever logs in to this server first sees moi's screen"), "{question}");
-    assert!(question.contains("Keep it at login?") && !question.contains("the text the system shows by itself"), "{question}");
+    assert!(
+        question.contains("Keep it at login?") && !question.contains("the text the system shows by itself"),
+        "{question}"
+    );
     assert!(login::installed(s.host.as_ref()));
 
     let (code, out) = s.moi(&["uninstall"]);

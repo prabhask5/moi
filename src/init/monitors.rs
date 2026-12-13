@@ -1466,9 +1466,15 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         for _ in 0..crate::secret::TRIES {
             // Enter never removes what is there: with one stored it stays, as it is
             let (prompt, empty) = if stored_url.is_some() {
-                ("Paste the new one (Enter keeps the one stored):", "the stored one stays as it is, and `moi status` says it does not work")
+                (
+                    "Paste the new one (Enter keeps the one stored):",
+                    "the stored one stays as it is, and `moi status` says it does not work",
+                )
             } else {
-                ("Paste it (Enter for no watchdog):", "no watchdog: when this server or Uptime Kuma is down, nobody is told")
+                (
+                    "Paste it (Enter for no watchdog):",
+                    "no watchdog: when this server or Uptime Kuma is down, nobody is told",
+                )
             };
             let mut question = Question::secret("The watchdog's ping address", prompt, empty)
             .yes(format!(

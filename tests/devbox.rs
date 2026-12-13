@@ -2799,7 +2799,11 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
         })),
     );
     // a monitor moi paused two days ago, while its container is gone
-    let boot = s.host.read_to_string(Path::new("/proc/sys/kernel/random/boot_id")).map(|id| id.trim().to_string()).unwrap_or_default();
+    let boot = s
+        .host
+        .read_to_string(Path::new("/proc/sys/kernel/random/boot_id"))
+        .map(|id| id.trim().to_string())
+        .unwrap_or_default();
     db.conn()
         .execute_batch(&format!(
             "INSERT INTO monitor_bindings (owner, kuma_id, paused_by_moi, updated_at)

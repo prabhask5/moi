@@ -1205,10 +1205,16 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
         lines[1],
         "Server Resources          push     up       somebody else's, where moi wants one: `moi monitors sync` asks"
     );
-    assert!(lines.contains(&"Notes                     http     up       dokploy-bridge's (its tag `dokploy-bridge`)"), "{out}");
+    assert!(
+        lines.contains(&"Notes                     http     up       dokploy-bridge's (its tag `dokploy-bridge`)"),
+        "{out}"
+    );
     // the containers that get no monitor, and why
     let left = out.split("containers without a monitor of their own:\n").nth(1).unwrap_or_else(|| panic!("{out}"));
-    assert!(left.contains("compass-ui-a5b6.1.92a3925352edf88002c619712: a task of the swarm service compass-ui-a5b6"), "{left}");
+    assert!(
+        left.contains("compass-ui-a5b6.1.92a3925352edf88002c619712: a task of the swarm service compass-ui-a5b6"),
+        "{left}"
+    );
     assert!(lines.contains(&"Media                     http     up       yours (tag `manual`)"), "{out}");
     assert!(lines.contains(&"devbox                    ping     paused   somebody else's"), "{out}");
     assert!(lines.contains(&"healthchecks.io watchdog  http     up       somebody else's (watchdog)"), "{out}");
@@ -1222,7 +1228,13 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     );
     assert_eq!(v["monitors"][21]["whose"], "moi");
     assert_eq!(v["monitors"][21]["owner"], "container:jellyfin");
-    assert!(v["containers_left_out"].as_array().unwrap().iter().any(|c| c["container"] == "compass-ui-a5b6.1.92a3925352edf88002c619712"));
+    assert!(
+        v["containers_left_out"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["container"] == "compass-ui-a5b6.1.92a3925352edf88002c619712")
+    );
 }
 
 #[test]

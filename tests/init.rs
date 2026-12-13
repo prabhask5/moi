@@ -708,11 +708,15 @@ fn a_dry_run_on_a_set_up_server_shows_the_groups_and_what_a_run_would_ask_never_
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("would be:") && !out.contains("[capture]"), "{out}");
     assert!(out.contains("/etc/moi/moi.toml is there, and `moi init` never writes over it. Each group of it"), "{out}");
-    assert!(out.contains("a run would ask about") || out.contains("Nothing is to do: a run would change nothing."), "{out}");
+    assert!(
+        out.contains("a run would ask about") || out.contains("Nothing is to do: a run would change nothing."),
+        "{out}"
+    );
     // the groups it would ask about are the ones the real run names as missing
     let (_, json) = s.moi_out(&["--json", "init", "--dry-run"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let would: Vec<String> = v["would_ask"].as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect();
+    let would: Vec<String> =
+        v["would_ask"].as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect();
     for key in &would {
         assert!(!v["groups"][key]["missing"].as_array().unwrap().is_empty(), "{key}: {json}");
         assert!(out.contains(&format!("(moi init {key})")), "{key}: {out}");
@@ -1425,12 +1429,16 @@ fn init_with_a_group_asks_only_that_group_and_names_what_is_still_missing() {
 fn what_is_still_missing_reads_as_a_sentence_for_one_two_and_three_groups() {
     use cestmoi::init::groups::{GROUPS, still_missing_text};
     let group = |key: &str| GROUPS.iter().find(|g| g.key == key).unwrap();
-    let adguard = (group("adguard"), vec!["AdGuard Home does not send names that end in .home to this server".to_string()]);
+    let adguard =
+        (group("adguard"), vec!["AdGuard Home does not send names that end in .home to this server".to_string()]);
     let backup = (group("backup"), vec!["where backups go".to_string()]);
     let r2 = (group("r2"), vec!["the bucket for backups".to_string(), "the bucket for shared context".to_string()]);
     assert_eq!(
         still_missing_text(std::slice::from_ref(&adguard)),
-        format!("still missing: {} (moi init adguard): AdGuard Home does not send names that end in .home to this server", cestmoi::init::groups::heading(adguard.0))
+        format!(
+            "still missing: {} (moi init adguard): AdGuard Home does not send names that end in .home to this server",
+            cestmoi::init::groups::heading(adguard.0)
+        )
     );
     let two = still_missing_text(&[adguard.clone(), backup.clone()]);
     assert_eq!(two.lines().count(), 3, "{two}");

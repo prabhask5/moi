@@ -47,14 +47,18 @@ pub fn offer(host: &dyn Host, paths: &Paths, db: &Db, files: &[String], in_backu
         let backed: Vec<&String> = files.iter().filter(|f| in_backup.contains(f)).collect();
         let (now, prompt, if_no, yes) = if backed.len() == files.len() {
             (
-                format!("{list}: no package owns them. They are in the backup already, but a restore does not put them back."),
+                format!(
+                    "{list}: no package owns them. They are in the backup already, but a restore does not put them back."
+                ),
                 "Let a restore put them back?",
                 "they stay in the backup as they are, a restore leaves them out, and moi does not ask about them again (the audit still lists them).",
                 "they are added to `restore.etc_paths` in moi.toml: a restore puts them back from the backup.",
             )
         } else if backed.is_empty() {
             (
-                format!("{list}: no package owns them. They are not in the backup, and a restore would not put them back."),
+                format!(
+                    "{list}: no package owns them. They are not in the backup, and a restore would not put them back."
+                ),
                 "Keep them in the backup?",
                 "they stay out of the backup, and moi does not ask about them again (the audit still lists them).",
                 "they are added to `restore.etc_paths` in moi.toml: the backup keeps them, and a restore puts them back.",
@@ -134,10 +138,14 @@ pub fn ask_again(host: &dyn Host, db: &Db, path: &str) -> Vec<String> {
     }
     talk::changed(
         host,
-        Change::new(Place::Server, format!("what `moi audit` asks about {path}"), format!("`moi audit --forget {path}`"))
-            .before(format!("not asked again: {}", gone.join(", ")))
-            .after("asked again at the next `moi audit` at a terminal")
-            .undo("answer no to the question again"),
+        Change::new(
+            Place::Server,
+            format!("what `moi audit` asks about {path}"),
+            format!("`moi audit --forget {path}`"),
+        )
+        .before(format!("not asked again: {}", gone.join(", ")))
+        .after("asked again at the next `moi audit` at a terminal")
+        .undo("answer no to the question again"),
     );
     gone
 }

@@ -520,7 +520,8 @@ pub fn monitor_words(entry: &Entry, header: Option<&str>) -> String {
         );
     }
     let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
-    let sends = header.map_or_else(String::new, |h| format!(", sending {}'s publishable key in the header {h}", entry.app));
+    let sends =
+        header.map_or_else(String::new, |h| format!(", sending {}'s publishable key in the header {h}", entry.app));
     let up = match &entry.keyword {
         Some(word) => format!("up on an answer of 2xx that holds \"{word}\""),
         None => "up on an answer of 2xx".to_string(),
@@ -532,7 +533,13 @@ pub fn monitor_words(entry: &Entry, header: Option<&str>) -> String {
 /// table's that answers here, else (for a path behind the app's key) the key the app publishes, sent and
 /// seen to answer, else no health path, said with what the monitor then checks. Only what moi saw answer
 /// is ever offered.
-pub fn offer(host: &std::sync::Arc<dyn Host>, docker: &Docker, shared: Option<&str>, entry: &Entry, why: &str) -> Offer {
+pub fn offer(
+    host: &std::sync::Arc<dyn Host>,
+    docker: &Docker,
+    shared: Option<&str>,
+    entry: &Entry,
+    why: &str,
+) -> Offer {
     let behind = Behind::of(docker, &entry.container);
     let ask = |health: &str, keyword: Option<&str>, header: Option<(&str, &str)>| {
         health_answers(host, docker, shared, &entry.to, &entry.name, &entry.app, health, keyword, header).is_ok()
@@ -543,7 +550,11 @@ pub fn offer(host: &std::sync::Arc<dyn Host>, docker: &Docker, shared: Option<&s
         return Offer {
             flag: "--health",
             value: path.to_string(),
-            says: format!("{}, which {} answers through moi's route without a key", monitor_words(&after, None), entry.app),
+            says: format!(
+                "{}, which {} answers through moi's route without a key",
+                monitor_words(&after, None),
+                entry.app
+            ),
             health: path.to_string(),
             key: false,
             keyword,
@@ -848,9 +859,11 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
     let seen = lan::look(cx, docker, &mut book, opened.as_ref().ok());
     book.save(cx.db);
     let zone = crate::daemon::zone::Zone::load(cx.host.as_ref());
-    let looked_at = (book.looked > 0)
-        .then(|| format!("{} {}", crate::monitors::day(&zone, book.looked), crate::monitors::clock(&zone, book.looked)))
-        .unwrap_or_default();
+    let looked_at = if book.looked > 0 {
+        format!("{} {}", crate::monitors::day(&zone, book.looked), crate::monitors::clock(&zone, book.looked))
+    } else {
+        String::new()
+    };
     let mut listing =
         Listing { stopped: opened.as_ref().err().cloned(), looked: book.looked, looked_at, ..Listing::default() };
     // what the last look found wrong with a saved name

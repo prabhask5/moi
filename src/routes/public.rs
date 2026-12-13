@@ -347,7 +347,10 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         && asked.said_anything()
         && !asked.changes(entry)
     {
-        return Ok(Planned::Stop(format!("{} is already as you said: nothing to change, and nothing was changed.", entry.name), true));
+        return Ok(Planned::Stop(
+            format!("{} is already as you said: nothing to change, and nothing was changed.", entry.name),
+            true,
+        ));
     }
 
     // what the name is for: a container with a page, or a port of the server itself
@@ -371,9 +374,8 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         // a port the owner names is where the page is, also where no page was found by asking: it
         // is written down, and the name on the LAN follows it
         // a swarm task's name stands for its service, whose tasks the owner may name instead
-        let task_of = |s: &super::lan::Seen, wanted: &str| {
-            s.task && s.container.split('.').next() == wanted.split('.').next()
-        };
+        let task_of =
+            |s: &super::lan::Seen, wanted: &str| s.task && s.container.split('.').next() == wanted.split('.').next();
         if let (Some(wanted), Some(port)) = (&asked.container, asked.port)
             && let Some(one) = seen.iter().find(|s| (s.container == *wanted || task_of(s, wanted)) && s.to.is_none())
         {
@@ -420,7 +422,9 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             let why = one.why_not.clone().unwrap_or_else(|| "no web page was found on its ports".into());
             // never the flag the owner gave as the way out
             return stop(match asked.port {
-                Some(port) => format!("{} cannot get a name, though you said its page is on port {port}: {why}", one.container),
+                Some(port) => {
+                    format!("{} cannot get a name, though you said its page is on port {port}: {why}", one.container)
+                }
                 None => format!(
                     "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it",
                     one.container, one.container
@@ -617,7 +621,9 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     let to = match (&target, asked.port) {
         (To::Container { name, .. }, Some(port)) => To::Container { name: name.clone(), port },
         (To::Host { .. }, Some(port)) => To::Host { port },
-        (To::Container { name: at, port }, None) if !asked.answers_itself() && host.at_terminal() && asked.on_host.is_none() => {
+        (To::Container { name: at, port }, None)
+            if !asked.answers_itself() && host.at_terminal() && asked.on_host.is_none() =>
+        {
             let question = Question::text(
                 format!("The port of {app}'s page"),
                 "Port:",
@@ -688,12 +694,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         None => match (editing, keys) {
             (Some(e), _) if e.health == health && e.key == key => e.keyword.clone(),
             (_, Some(k)) if key && k.health == health => k.answer.map(str::to_string),
-            _ => behind
-                .app
-                .or(table)
-                .filter(|app| app.health == health)
-                .and_then(|app| app.answer)
-                .map(str::to_string),
+            _ => behind.app.or(table).filter(|app| app.health == health).and_then(|app| app.answer).map(str::to_string),
         },
     };
     let read_key = |key: bool| -> Result<Option<(&'static str, String)>, String> {
@@ -792,7 +793,9 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             .yes(format!("{}.", offer.says))
             .undo(match editing {
                 Some(e) if e.key => format!("`moi route edit {name} --health-key publishable --health {}`", e.health),
-                Some(e) if !e.health.is_empty() && !offer.key => format!("`moi route edit {name} --health {}`", e.health),
+                Some(e) if !e.health.is_empty() && !offer.key => {
+                    format!("`moi route edit {name} --health {}`", e.health)
+                }
                 _ if offer.key => format!("`moi route edit {name} --health-key none`"),
                 _ => format!("`moi route edit {name} --health <path>`"),
             });

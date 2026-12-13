@@ -836,7 +836,11 @@ fn the_watchdog_offers_the_phones_ntfy_topic_as_its_integration_at_healthchecks_
     answers(&server, &[PING, "n"]);
     let (out, _) = run(&server, Answers::default(), false, false);
     let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(words.contains(&format!("find ntfy and click Add Integration. Topic: {topic}.")), "{out}\n{}", server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap());
+    assert!(
+        words.contains(&format!("find ntfy and click Add Integration. Topic: {topic}.")),
+        "{out}\n{}",
+        server.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap()
+    );
 }
 
 #[test]
@@ -1150,7 +1154,10 @@ fn a_watchdog_that_works_is_said_in_one_line_and_enter_never_removes_one_that_is
     let (_, out) = moi(&server, &["init", "monitors"]);
     let asked = server.fixture.asked_secret();
     let last = asked.last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(last.contains("Now: the ping address stored for the watchdog does not work: it answers HTTP 404"), "{last}");
+    assert!(
+        last.contains("Now: the ping address stored for the watchdog does not work: it answers HTTP 404"),
+        "{last}"
+    );
     assert!(last.contains("Paste the new one (Enter keeps the one stored):"), "{last}");
     assert!(out.contains("The watchdog's ping address stays as it was."), "{out}");
     assert_eq!(config(&server).monitors.healthchecks.ping_url.clone().unwrap().expose(), PING);
