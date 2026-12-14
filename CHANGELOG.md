@@ -32,6 +32,10 @@ moi's monitors.
 
 ### Added
 
+- **`moi init --ask-catch-all`** asks again whether moi's catch-all record at Cloudflare takes the
+  place of the one the owner said stays theirs. Without it, `moi init domain` says in one line
+  `*.example.com is yours, as you said on <day>; moi leaves it` and asks nothing.
+
 - **`moi monitors rename <monitor> <name>`** gives one of moi's monitors the owner's own name, in
   place, so its history stays. `<monitor>` is its name, its id or what it is for. The name is kept in
   `moi.db`; one of moi's other names (capitals and spaces aside) is refused; `--default` gives moi's
@@ -84,6 +88,9 @@ moi takes up devbox's crates at 0.9.12.
 
 ### Fixed
 
+- **A card in Homepage follows a name only once the name works**: its route answers and AdGuard Home
+  sends the house to it. Until then the card keeps the name it had, so a renamed app's card never
+  leads nowhere.
 - A change is kept by the run it belongs to, and named after what made it.
 - A gone container's monitor is paused and stays paused until its day; Kuma's database is read with
   its WAL; the screen lists it with the day it goes.
