@@ -417,15 +417,17 @@ fn what_waits_for_the_owner_is_a_list_with_commands() {
     // no Uptime Kuma is set up here, so nobody is told: that waits too, with the command that asks
     let nobody = ("nobody is told when something breaks: say who with", "moi init monitors");
     let upgrade = "sudo apt upgrade";
+    // the recovery card's secrets wait until the owner says they are kept off this server
+    let card = ("the recovery card's secrets to keep elsewhere, see", "moi recovery-card");
     assert_eq!(
         waiting,
-        [("a restart, with", "sudo reboot"), ("36 updates, with", upgrade), ("2 gaps in", "moi audit"), nobody]
+        [("a restart, with", "sudo reboot"), ("36 updates, with", upgrade), ("2 gaps in", "moi audit"), nobody, card]
     );
     let (_, out) = s.moi(&[]);
     let said = out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         said.contains(&format!(
-            "waiting for you: a restart, with sudo reboot, 36 updates, with {upgrade}, 2 gaps in moi audit, nobody"
+            "waiting for you: a restart, with sudo reboot; 36 updates, with {upgrade}; 2 gaps in moi audit; nobody is told when something breaks: say who with moi init monitors; the recovery card's secrets to keep elsewhere, see moi recovery-card"
         )),
         "{out}"
     );
@@ -546,11 +548,12 @@ fn the_login_is_changed_only_after_a_yes() {
         assert!(!login::installed(s.host.as_ref()) && s.mode(HEADER) == 0o755, "{args:?}: nobody answered");
     }
     // Enter for the questions before it (no group to change; no Cloudflare token in the passwords and
-    // keys step; no public domain, which nobody answered yet; `--yes` took the shared network and said
-    // no to Beszel, which is not asked again), no to Homepage, which `--yes` left open, then no
-    s.fixture.answer("");
-    s.fixture.answer("");
-    s.fixture.answer("");
+    // keys step; how the owner hears of each of the three heal rules' repairs; no public domain, which
+    // nobody answered yet; `--yes` took the shared network and said no to Beszel, which is not asked
+    // again), no to Homepage, which `--yes` left open, then no
+    for _ in 0..6 {
+        s.fixture.answer("");
+    }
     s.fixture.answer("n");
     s.fixture.answer("n");
     assert_eq!(s.moi(&["init"]).0, 0);
@@ -569,10 +572,10 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let s = ubuntu("screen-login-yes");
     let zprofile = s.host.read_to_string(Path::new(ZPROFILE)).unwrap();
     s.put(login::MESSAGE, "moi: verify FAILED: 1 of 25 checks\n", 0o644);
-    // Enter: no group to change, no Cloudflare token (the credentials step), the shared network as
-    // proposed, no public domain; no to AdGuard Home's names; no to Homepage; Enter to no Beszel and
-    // to the screen at login
-    for answer in ["", "", "", "", "n", "n", "", ""] {
+    // Enter: no group to change, no Cloudflare token (the credentials step), how the owner hears of
+    // each of the three heal rules' repairs, the shared network as proposed, no public domain; no to
+    // AdGuard Home's names; no to Homepage; Enter to no Beszel and to the screen at login
+    for answer in ["", "", "", "", "", "", "", "n", "n", "", ""] {
         s.fixture.answer(answer);
     }
     let (code, out) = s.moi(&["init"]);
@@ -598,6 +601,16 @@ fn a_yes_puts_moi_in_place_of_the_systems_text_and_uninstall_puts_that_back() {
     let script = s.host.read_to_string(Path::new(login::SCRIPT)).unwrap();
     assert_eq!(script.matches("# off /etc/update-motd.d/00-header 755\n").count(), 1, "{script}");
     assert_eq!(s.host.read_to_string(Path::new(ZPROFILE)).unwrap().matches("moi:begin").count(), 1);
+    // the group named: the question is whether it stays, and its Now says it is there; Enter keeps it
+    s.fixture.answer("");
+    assert_eq!(s.moi(&["init", "login"]).0, 0);
+    let question = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(question.contains("Now: whoever logs in to this server first sees moi's screen"), "{question}");
+    assert!(
+        question.contains("Keep it at login?") && !question.contains("the text the system shows by itself"),
+        "{question}"
+    );
+    assert!(login::installed(s.host.as_ref()));
 
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");
@@ -655,6 +668,21 @@ fn moi_s_screen_at_login_switches_ubuntus_login_news_off_and_uninstall_switches_
     let changes = s.host.changes().take();
     let news = changes.iter().find(|c| c.what == "timer motd-news.timer").expect("the timer's change");
     assert!(news.undo.as_deref().is_some_and(|u| u.contains("moi uninstall")), "{news:?}");
+    // its service's last failure is forgotten with it: nothing counts it as a failed unit any more
+    assert!(
+        s.fixture.commands_run().iter().any(|c| c == "systemctl reset-failed motd-news.timer motd-news.service"),
+        "{:?}",
+        s.fixture.commands_run()
+    );
+    // a moi before this one switched it off and left the failure: putting the screen in place again
+    // (as every `moi init` does) forgets it, and says so
+    s.fixture.add_command("systemctl is-enabled motd-news.timer", 1, "disabled\n");
+    s.fixture.add_command("systemctl is-failed motd-news.service", 0, "failed\n");
+    s.fixture.add_command("systemctl reset-failed motd-news.service", 0, "");
+    login::install(s.host.as_ref(), "/usr/local/bin/moi").unwrap();
+    assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl reset-failed motd-news.service"));
+    let changes = s.host.changes().take();
+    assert!(changes.iter().any(|c| c.what == "service motd-news.service"), "{changes:?}");
     // uninstall puts it back
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");

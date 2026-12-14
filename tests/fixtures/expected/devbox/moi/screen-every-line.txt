@@ -1,0 +1,43 @@
+
+  █▀▄▀█ █▀█ █   atlas · Ubuntu 26.04.1 LTS · 10:13
+  █ ▀ █ █▄█ █   I stopped looking at 10:13.
+
+  ✗ moi's service is stopped: nothing reports to Uptime Kuma, no backups
+    run, and what is below may be old
+    sudo systemctl start moi
+  ✗ notes.example.com: its health path /_health answers 502
+    moi route test notes.example.com
+  ✗ the router at 192.0.2.1 does not keep port 2222 for this server
+    moi devbox up  since 09:13
+  ✗ devbox: this CPU has no virtualization (or it is off in the BIOS)
+    moi doctor
+  ✗ devbox's SSH has banned 198.51.100.7 until 14:23 UTC, after 5 logins
+    that failed: not a key of the devbox
+    moi devbox ssh unban 198.51.100.7
+
+  vitals
+  memory     ━━━━━━──────────  38%
+  swap       ────────────────  2%
+  heat       ━━━━━━━━────────  48 °C
+
+  disks
+  /             ━━━━━───────────  31% of 246 GB
+  /mnt/storage  ━━━─────────────  19% of 3.9 TB
+
+  services
+  ? containers  42 running             ? sites       not checked yet
+  ? backup      none yet               ? drill       none yet
+  ✗ devbox      awake, nothing: it sleeps at 14:26 UTC, in 13 min; last
+                activity 14:11 UTC, typing in a terminal of the VM (laptop)
+                · 1 device: devbox up (devbox), 1 problem
+  ● 2 more are fine
+
+  lately
+  10:13      initial snapshot of atlas
+
+  waiting for you: the monitor of the container bazarr paused, deleted on
+  Sep 26 unless it is back, see moi monitors list; the recovery card's
+  secrets to keep elsewhere, see moi recovery-card
+
+  moi this screen   moi log what changed   moi --help everything else
+

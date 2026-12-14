@@ -1306,8 +1306,9 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     // the topic this server has stays: the phone that subscribed to it goes on hearing
     let (_, _, db) = s.state()?;
     let made = alerts::made(&db);
+    let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();
     let kept = connect(s).and_then(|mut kuma| kuma.notifications()).ok().and_then(|there| {
-        let mine = there.into_iter().find(|n| Some(n.id) == made.phone)?;
+        let mine = phone_of(&there, made.phone, &named)?;
         (mine.config["ntfyserverurl"].as_str() == Some(server.as_str()))
             .then(|| mine.config["ntfytopic"].as_str().map(str::to_string))?
     });
@@ -1352,10 +1353,25 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
 /// The ntfy server and topic of moi's phone notification in Uptime Kuma, where there is one.
 fn phone_topic(s: &Session<'_>) -> Option<(String, String)> {
     let (_, _, db) = s.state().ok()?;
-    let made = alerts::made(&db).phone?;
     let there = connect(s).and_then(|mut kuma| kuma.notifications()).ok()?;
-    let mine = there.into_iter().find(|n| n.id == made)?;
+    let named = s.loaded().map(|l| l.config.monitors.kuma.notifications).unwrap_or_default();
+    let mine = phone_of(&there, alerts::made(&db).phone, &named)?;
     Some((mine.config["ntfyserverurl"].as_str()?.to_string(), mine.config["ntfytopic"].as_str()?.to_string()))
+}
+
+/// The ntfy notification the phone hears from: the one moi made, else the one of moi's monitors'
+/// notifications (by name) that is ntfy, else the only ntfy notification in Uptime Kuma. One made by
+/// hand, or by a moi that did not write it down, is found as well as moi's own.
+fn phone_of<'a>(
+    there: &'a [crate::monitors::kuma::Notification],
+    made: Option<i64>,
+    named: &[String],
+) -> Option<&'a crate::monitors::kuma::Notification> {
+    let ntfy: Vec<&crate::monitors::kuma::Notification> = there.iter().filter(|n| n.kind == "ntfy").collect();
+    made.and_then(|id| ntfy.iter().find(|n| n.id == id))
+        .or_else(|| ntfy.iter().find(|n| named.contains(&n.name)))
+        .or_else(|| (ntfy.len() == 1).then(|| &ntfy[0]))
+        .copied()
 }
 
 /// The steps at healthchecks.io, for a watchdog; with the phone's ntfy topic, how healthchecks.io
@@ -1397,6 +1413,20 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         decide(s, WATCHDOG, DECLINED);
         return Ok(false);
     }
+    // a watchdog that works is said in one line, and nothing is asked: only a flag replaces it
+    let stored_url = loaded.config.monitors.healthchecks.ping_url.as_ref().map(|u| u.expose().to_string());
+    let broken = match (&stored_url, &flags.watchdog_url_file) {
+        (Some(url), None) => match alerts::try_ping(s.host, url) {
+            None => {
+                s.say(
+                    "The watchdog works: healthchecks.io answers its ping address just now. `moi init monitors --watchdog-url-file FILE` puts in another one, `--no-watchdog` stops it.",
+                );
+                return Ok(false);
+            }
+            Some(why) => Some(why),
+        },
+        _ => None,
+    };
     let server = loaded.config.server.name.clone();
     let name = monitors::fixed_name(monitors::WATCHDOG).unwrap_or_default();
     // one that is there pings healthchecks.io already: moi may take it over in place, with its history
@@ -1434,11 +1464,19 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         let mut stored = false;
         let mut refused: Option<String> = None;
         for _ in 0..crate::secret::TRIES {
-            let mut question = Question::secret(
-                "The watchdog's ping address",
-                "Paste it (Enter for no watchdog):",
-                "no watchdog: when this server or Uptime Kuma is down, nobody is told",
-            )
+            // Enter never removes what is there: with one stored it stays, as it is
+            let (prompt, empty) = if stored_url.is_some() {
+                (
+                    "Paste the new one (Enter keeps the one stored):",
+                    "the stored one stays as it is, and `moi status` says it does not work",
+                )
+            } else {
+                (
+                    "Paste it (Enter for no watchdog):",
+                    "no watchdog: when this server or Uptime Kuma is down, nobody is told",
+                )
+            };
+            let mut question = Question::secret("The watchdog's ping address", prompt, empty)
             .yes(format!(
                 "moi tries it, keeps it in {} as {PING_SECRET}, and makes the monitor \"{name}\" that pings it every minute",
                 s.paths.secrets.display()
@@ -1446,6 +1484,10 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
             .undo("`moi init monitors` asks again; delete the check at healthchecks.io to stop it");
             if let Some(why) = &refused {
                 question = question.now(format!("the last one does not work: {why}"));
+            } else if let Some(why) = &broken {
+                question = question.now(format!("the ping address stored for the watchdog does not work: {why}"));
+            } else {
+                question = question.now("this server has no watchdog: when it or Uptime Kuma is down, nobody is told");
             }
             // nobody answering is not a no: the question is asked again by the next `moi init`
             let Some(url) = crate::talk::ask_line(s.host.as_ref(), &question) else {
@@ -1470,6 +1512,10 @@ fn watchdog(s: &mut Session<'_>) -> Result<bool, Error> {
         s.leave_open("no watchdog: `moi init monitors` at a terminal asks for its ping address from healthchecks.io");
         return Ok(false);
     };
+    if !stored && stored_url.is_some() {
+        s.say("The watchdog's ping address stays as it was.");
+        return Ok(false);
+    }
     if !stored {
         decide(s, WATCHDOG, DECLINED);
         s.say("No watchdog: when this server or Uptime Kuma is down, nobody is told.");

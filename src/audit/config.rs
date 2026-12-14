@@ -81,6 +81,17 @@ const GENERATED: [&str; 33] = [
     "/etc/dokploy/compose",
 ];
 
+/// Files moi writes in `/etc` for a part of its own: moi makes them again on a new server when that part
+/// is set up there, so they are never offered to the owner as theirs.
+fn moi_s_own(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    [crate::ssh::SSHD_DROP_IN, crate::ssh::ACCESS_CA, crate::ssh::ACCESS_DROP_IN, crate::screen::login::SCRIPT]
+        .contains(&path)
+        || name == crate::proxy::traefik::FILE
+        || name == crate::proxy::traefik::CERTIFICATE_FILE
+        || (name.starts_with("moi-certificate.") && path.starts_with("/etc/"))
+}
+
 /// Files in `/etc` a program writes again by itself when it starts, and who: named, never offered.
 pub(crate) const REMADE: [(&str, &str); 1] = [("/etc/dokploy/monitoring", "Dokploy writes them again when it starts")];
 
@@ -192,7 +203,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
     } else {
         let walk = Walk { skip_paths: GENERATED.iter().map(ToString::to_string).collect(), ..Walk::default() };
         let untouched_until = live.installed.map(|t| t + Duration::from_secs(86_400));
-        let (mut stale, mut remade) = (Vec::new(), Vec::new());
+        let (mut stale, mut remade, mut mine) = (Vec::new(), Vec::new(), Vec::new());
         for file in walk_files(host, Path::new("/etc"), &walk) {
             let path = file.display().to_string();
             let Ok(md) = host.symlink_metadata(&file) else { continue };
@@ -205,6 +216,10 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
                 continue;
             }
             if restored(&path) {
+                continue;
+            }
+            if moi_s_own(&path) {
+                mine.push(path);
                 continue;
             }
             if untouched_until.is_some_and(|limit| md.mtime <= limit) {
@@ -221,6 +236,12 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live, custom: &mu
             if n > 0 {
                 s.ok(format!("`{dir}/` ({n} file(s)) is made again by itself, so a restore needs none of it: {who}"));
             }
+        }
+        if !mine.is_empty() {
+            s.ok(format!(
+                "moi's own, made again on a new server by the part of moi that needs them: {}",
+                mine.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ")
+            ));
         }
         if !custom.is_empty() {
             s.gap(format!(

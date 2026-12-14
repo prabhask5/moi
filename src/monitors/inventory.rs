@@ -32,6 +32,10 @@ pub struct KumaMonitor {
     pub dns_type: Option<String>,
     /// Kuma's free text; `Managed by moi (<owner key>)` on a monitor moi made.
     pub description: Option<String>,
+    /// The headers an http monitor sends, as Kuma keeps them (JSON). Never printed: it can hold the key
+    /// an app publishes.
+    #[serde(skip)]
+    pub headers: Option<String>,
     /// The group monitor it is in.
     pub parent: Option<i64>,
     pub tags: Vec<String>,
@@ -114,19 +118,46 @@ impl Inventory {
     }
 }
 
-/// Open Kuma's database without ever writing to it: read-only first, and if SQLite cannot even do that
-/// (WAL files it may not create), as an immutable file.
+/// Open Kuma's database without ever writing to it: read-only, and where SQLite cannot do that (it
+/// may not create the WAL's index beside a database of another user's), a copy of the database with
+/// its WAL, folded together. Never the file alone as immutable: Kuma's newest writes are in its WAL,
+/// and without them a monitor moi paused a minute ago read as watching, and one made a minute ago as
+/// not there.
 pub(crate) fn open_read_only(real: &Path) -> Option<Connection> {
-    for uri in [format!("file:{}?mode=ro", real.display()), format!("file:{}?mode=ro&immutable=1", real.display())] {
-        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        // an empty monitor table is still a Kuma database: preparing the query is the test
-        if let Ok(conn) = Connection::open_with_flags(&uri, flags)
-            && conn.prepare("SELECT 1 FROM monitor LIMIT 1").is_ok()
-        {
-            return Some(conn);
-        }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    // an empty monitor table is still a Kuma database: preparing the query is the test
+    let kuma = |conn: Connection| {
+        let is = conn.prepare("SELECT 1 FROM monitor LIMIT 1").is_ok();
+        is.then_some(conn)
+    };
+    if let Some(conn) =
+        Connection::open_with_flags(format!("file:{}?mode=ro", real.display()), flags).ok().and_then(kuma)
+    {
+        return Some(conn);
     }
-    None
+    copied(real).and_then(kuma)
+}
+
+/// A private copy of the database at `real` and of its WAL, with the WAL folded in; the copy's files
+/// are gone from the disk once it is open.
+fn copied(real: &Path) -> Option<Connection> {
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("moi-kuma-{}-{stamp}", std::process::id()));
+    std::fs::create_dir(&dir).ok()?;
+    let copy = dir.join("kuma.db");
+    let opened = (|| {
+        std::fs::copy(real, &copy).ok()?;
+        let wal = real.with_file_name(format!("{}-wal", real.file_name()?.to_string_lossy()));
+        if wal.exists() {
+            std::fs::copy(&wal, dir.join("kuma.db-wal")).ok()?;
+        }
+        let conn = Connection::open(&copy).ok()?;
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).ok();
+        conn.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(())).ok();
+        Some(conn)
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    opened
 }
 
 /// Where the Kuma container keeps its database on the host: the source of its `/app/data` mount.
@@ -185,6 +216,7 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
         "dns_resolve_server",
         "dns_resolve_type",
         "description",
+        "headers",
     ];
     let sql = format!("SELECT {} FROM monitor ORDER BY id", wanted.map(column).join(", "));
     let text = |r: &rusqlite::Row<'_>, i: usize| r.get::<_, Option<String>>(i).ok().flatten().filter(|s| !s.is_empty());
@@ -210,6 +242,7 @@ pub fn read(host: &dyn Host, db: &str) -> Option<Inventory> {
                     dns_server: text(r, 13),
                     dns_type: text(r, 14),
                     description: text(r, 15),
+                    headers: text(r, 16),
                     ..KumaMonitor::default()
                 })
             })

@@ -445,7 +445,7 @@ pub fn keep_current(shared: &Arc<dyn Host>, api: &Api, db: &Db) -> Result<String
             let docker = crate::docker::Docker::new(Arc::clone(shared));
             let who = crate::cloudflare::rivals::overwritten(host, &docker, db, &kept.host, &shown(record));
             said.push(format!(
-                "devbox dns: {} had been changed to {old} by {}: put back to {address}",
+                "devbox dns: {} had been changed to {old} by {}: put back to {address}. A change made on purpose cannot be kept while devbox's SSH host is moi's: `moi devbox down` gives it up",
                 kept.host,
                 who.unwrap_or_else(|| "something else".to_string())
             ));

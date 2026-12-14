@@ -239,7 +239,12 @@ pub fn new_token_for(server: &str, scopes: &[Scope]) -> Steps {
             "Click Continue to summary, then Create token, and copy the value Cloudflare shows.",
             "Cloudflare shows the value only this once. If it is lost, ⋯ → Roll → Confirm on the token makes a new one (the old value stops working).",
         );
-    let filled = Steps::new("At Cloudflare: the same page with these permissions filled in", check, fails)
+    // the link's own way can go wrong in its own way: a row the page left out
+    let filled = Steps::new(
+        "At Cloudflare: the same page with these permissions filled in",
+        "paste the value at the question below: moi tries it at once on everything the rows above allow, and nothing changes while it tries.",
+        "moi names the permission that is missing: the page the link opens leaves out without a word a row it does not know. Add that row to the same token (⋯ next to it → Edit → + Add more → Continue to summary → Update token) and paste the same value again.",
+    )
         .at("Open this link in a browser and sign in to Cloudflare (it is long: on a phone, copy all of it, or type dash.cloudflare.com/profile/api-tokens and make the rows by hand as above):", link_for(server, scopes))
         .step("Check that all the permissions above are listed (the page leaves out without a word one it does not know: add that one with + Add more), then Continue to summary → Create token, and copy the value.");
     by_hand.instead(filled)

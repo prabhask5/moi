@@ -1449,7 +1449,7 @@ pub(super) fn monitors(run: &mut Run<'_>) {
         let host = run.host.as_ref();
         let inventory = crate::monitors::local_inventory(host, &loaded.config, &docker)?;
         let look = crate::monitors::look(host, &loaded.config, &docker, &db, &inventory, false)?;
-        crate::monitors::remember(&db, &inventory, &look.wanted, crate::host::unix_seconds(host.now()))?;
+        crate::monitors::remember(&db, &inventory, &look.wanted, crate::host::unix_seconds(host.now()), false)?;
         crate::monitors::plan_for(&loaded.config, &db, &look, &inventory)
     });
     match plan {

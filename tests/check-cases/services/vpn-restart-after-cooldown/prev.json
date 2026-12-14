@@ -1,5 +1,8 @@
 {
  "heal": {
   "vpn-stack": 1800
+ },
+ "tell": {
+  "vpn-stack": "always"
  }
 }

@@ -306,3 +306,46 @@ fn a_choice_is_typed_as_a_number_or_a_name_where_the_arrows_cannot_be_used() {
     let asked = host.asked().join("");
     assert!(asked.contains("  1. Email\n  2. Phone\n  3. Both\n  4. Not now (Enter)\nWhere? [4] "), "{asked}");
 }
+
+/// Each way of a set of steps ends in its own words: a second way that took the first one's Then or
+/// If not word for word would tell the owner of a command that way has none.
+#[test]
+#[should_panic(expected = "shares its Then or If not word for word")]
+fn a_second_way_that_shares_the_first_ones_ending_is_refused() {
+    let _ = cestmoi::talk::Steps::new("On a Mac", "the command ends with Done", "run the line it printed last")
+        .instead(cestmoi::talk::Steps::new("On Windows", "the command ends with Done", "run the line it printed last"));
+}
+
+/// moi's `talk` is devbox's, re-exported: one implementation for both programs. `src/talk.rs` holds
+/// the re-export and where moi keeps the changes (`store`, `stored`), and nothing else; a copy of a
+/// question, a step or a change of moi's own would drift from devbox's.
+#[test]
+fn talk_is_devboxs_with_only_where_moi_keeps_the_changes() {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/talk.rs")).unwrap();
+    let kinds = [
+        "pub ",
+        "fn ",
+        "use ",
+        "struct ",
+        "enum ",
+        "impl",
+        "trait ",
+        "type ",
+        "const ",
+        "static ",
+        "mod ",
+        "macro_rules!",
+        "thread_local!",
+    ];
+    // every item at the top of the file, by its first line
+    let items: Vec<&str> = text
+        .lines()
+        .filter(|line| kinds.iter().any(|kind| line.starts_with(kind)))
+        .map(|line| line.split('(').next().unwrap_or(line))
+        .collect();
+    assert_eq!(items, ["pub use devbox_core::talk::*;", "pub fn store", "pub fn stored"], "{text}");
+    // and both use devbox's types: what moi stores is devbox's `Change`
+    let _: fn(&cestmoi::state::db::Db, std::time::SystemTime, &[devbox_core::talk::Change]) -> Result<(), _> =
+        talk::store;
+    let _: fn(&cestmoi::state::db::Db, Option<&str>, usize) -> Result<Vec<devbox_core::talk::Kept>, _> = talk::stored;
+}

@@ -468,6 +468,41 @@ fn a_rewrite_for_the_ending_that_moi_did_not_make_is_asked_about_and_yes_alone_l
     assert_eq!(rewrites, [pair("*.home"), pair("home")]);
 }
 
+/// Seen on a real server: a catch-all `*.home` of the owner's sent every name here, and moi called
+/// AdGuard Home a to-do all the same.
+#[test]
+fn a_rewrite_of_the_owners_that_sends_the_names_here_already_does_the_job_and_is_asked_whose_it_is() {
+    let (server, fake, flags) = used("init-adguard-catch-all");
+    fake.add_rewrite("*.home", ADDRESS);
+    let flags = Answers { adguard_devices: Some("none".to_string()), ..flags };
+    // nobody to ask: it works, so it is no to-do and nothing is left open about it
+    let (out, open) = run(&server, flags.clone(), true, &[]);
+    assert_eq!(open, Vec::<String>::new(), "{out}");
+    let standing = look(&server);
+    assert!(
+        standing.set.iter().any(|l| l == &format!("a rewrite of yours, *.home → {ADDRESS}, already sends every name here: `moi init adguard` asks whether moi keeps it")),
+        "{standing:?}"
+    );
+    assert!(!standing.missing.iter().any(|l| l.contains("does not send names")), "{standing:?}");
+    assert!(fake.rewrites().contains(&("*.home".to_string(), ADDRESS.to_string())));
+    // at a terminal: whose it is, and Enter leaves it the owner's
+    let (out, _) = run(&server, flags.clone(), false, &[""]);
+    let asked = server.fixture.asked();
+    let question = asked.last().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    assert!(
+        question.starts_with(&format!("The DNS rewrite *.home in AdGuard Home Now: a rewrite of yours, *.home → {ADDRESS}, already sends every name that ends in .home here. moi did not make it.")),
+        "{question}"
+    );
+    assert!(question.ends_with("Let moi keep it as its own? [y/N]"), "{question}");
+    assert!(out.contains("kept as yours: AdGuard Home answers *.home with"), "{out}");
+    assert!(!look(&server).missing.iter().any(|l| l.contains("does not send names")));
+    // nothing of it changed, and it is not asked again
+    assert!(fake.rewrites().contains(&("*.home".to_string(), ADDRESS.to_string())));
+    let before = server.fixture.asked().len();
+    run(&server, flags, false, &["unused"]);
+    assert!(!server.fixture.asked()[before..].iter().any(|q| q.contains("Let moi keep it")), "asked again");
+}
+
 // ------------------------------------------------------------------------------------------ the devices
 
 fn used(test: &str) -> (Server, FakeAdGuard, Answers) {
@@ -507,6 +542,30 @@ fn the_router_way_shows_the_exact_value_and_is_tested_by_a_device_that_asks() {
     assert!(look(&server).set.contains(
         &"your router hands out 192.168.1.10 as the DNS server, so every device at home uses AdGuard Home".to_string()
     ));
+    // the group named again: the router's way is said, and neither asked nor shown again
+    for answer in ["", "", ""] {
+        server.fixture.answer(answer);
+    }
+    let asked = server.fixture.asked().len();
+    let flags = Flags { adguard: used_flags(), ..Flags::default() };
+    let ((result, _), out) = session(&server, &flags, true, |s| (group::ask(s), s.open.clone()));
+    result.unwrap();
+    assert!(
+        flat(&out).contains(
+            "The devices at home use AdGuard Home through your router, which hands out 192.168.1.10 as the DNS server."
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("On your router: hand out AdGuard Home"), "{out}");
+    assert!(!server.fixture.asked()[asked..].iter().any(|q| q.contains("Which way?")), "{:?}", server.fixture.asked());
+}
+
+fn used_flags() -> Answers {
+    Answers {
+        adguard_user: Some(fake::USERNAME.to_string()),
+        adguard_password_file: Some("/etc/moi/adguard-password".into()),
+        ..Answers::default()
+    }
 }
 
 #[test]
@@ -580,7 +639,7 @@ fn before_the_routers_dhcp_goes_off_this_server_keeps_its_address_set_on_itself(
     let words = flat(&out);
     assert!(
         words.contains(
-            "This server keeps its address 192.168.1.10: it is set on the server itself, not handed out by the router."
+            "This server keeps its address 192.168.1.10: it is set on the server itself, not a lease from a DHCP server."
         ),
         "{out}"
     );
@@ -595,7 +654,7 @@ fn an_adguard_home_that_hands_out_addresses_already_is_left_as_it_is() {
     assert_eq!(open, Vec::<String>::new(), "{out}");
     assert!(
         flat(&out).contains(
-            "AdGuard Home hands out the addresses at home already, and itself as the DNS server: nothing to change."
+            "AdGuard Home hands out the addresses at home already, and itself as the DNS server: nothing to change there."
         ),
         "{out}"
     );
@@ -603,4 +662,39 @@ fn an_adguard_home_that_hands_out_addresses_already_is_left_as_it_is() {
     assert_eq!(fake.asked("POST /control/dhcp/find_active_dhcp"), 0);
     assert_eq!(house::kept(&db(&server)).devices.as_deref(), Some("dhcp"));
     assert_eq!(config::load(server.host.as_ref(), &paths()).unwrap().config.adguard.username.as_deref(), Some("owner"));
+}
+
+/// Seen on a real server: AdGuard Home handed out the addresses, and moi never said whether the
+/// server's own address was set on it or a lease from the DHCP server inside itself.
+#[test]
+fn with_adguard_home_handing_out_addresses_the_servers_own_address_is_checked_on_every_run() {
+    let (server, fake, flags) = used("init-adguard-dhcp-own-address");
+    fake.state().dhcp["enabled"] = json!(true);
+    fake::network(&server.fixture, "eth0", "192.168.1.10/24", &[]);
+    let fixed = r#"[{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.168.1.10","prefixlen":24,"valid_life_time":4294967295}]}]"#;
+    server.fixture.add_command("ip -j -4 addr show dev eth0", 0, fixed);
+    let (out, open) = run(&server, flags.clone(), true, &[]);
+    assert_eq!(open, Vec::<String>::new(), "{out}");
+    assert!(flat(&out).contains("This server keeps its address 192.168.1.10: it is set on the server itself"), "{out}");
+    assert_eq!(house::kept(&db(&server)).lease, None);
+    // a lease from AdGuard Home itself: a problem on a set-up server, on every run, and on the screen
+    let lease = r#"[{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.168.1.10","prefixlen":24,"dynamic":true,"valid_life_time":86000}]}]"#;
+    server.fixture.add_command("ip -j -4 addr show dev eth0", 0, lease);
+    let (out, open) = run(&server, flags, true, &[]);
+    assert!(
+        open.iter().any(|l| l.starts_with(
+            "this server's address 192.168.1.10 is a lease from AdGuard Home's DHCP server, which runs on this server"
+        )),
+        "{out}\n{open:?}"
+    );
+    assert_eq!(house::kept(&db(&server)).lease.map(|(address, _)| address).as_deref(), Some("192.168.1.10"));
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let loaded = config::load(server.host.as_ref(), &paths()).unwrap();
+    let facts = cestmoi::screen::gather(&server.host, &loaded.config, &state, &db(&server), &loaded.masker);
+    let problem = facts
+        .problems
+        .iter()
+        .find(|p| p.what.starts_with("this server's address 192.168.1.10 is a lease"))
+        .expect("a problem");
+    assert_eq!(problem.command, "moi init adguard");
 }

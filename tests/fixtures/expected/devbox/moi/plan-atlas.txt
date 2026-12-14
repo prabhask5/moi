@@ -1,5 +1,5 @@
  1. Preflight
-    ok: root, Incus 6.0.5, routing: moi's, firewall: moi
+    ok: root, Incus 6.0.5, routing by moi, firewall: moi
     Traefik network: homelab (172.19.0.1; from --traefik-network)
  2. Gateway user and keys
     + create the system user devbox-gateway, which the gateway runs as

@@ -501,7 +501,6 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
         };
         events.extend(rows().unwrap_or_default());
     };
-    query("SELECT last_run, rule, 0 FROM heal_cooldowns WHERE last_run > ?1", &|rule, _| format!("healed: {rule}"));
     query("SELECT at, status, duration_s FROM backup_runs WHERE at > ?1", &|status, seconds| {
         if status == "ok" {
             let took = crate::ui::duration(Duration::from_secs(u64::try_from(seconds).unwrap_or(0)));
@@ -510,6 +509,15 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
             "backup failed".to_string()
         }
     });
+    // the repairs heal rules made by themselves, and how each ended
+    for repair in crate::heal::repairs(db) {
+        let what = match (repair.fixed, repair.needs_look) {
+            (Some(_), false) if !repair.told => format!("{} repaired by itself: moi {}", repair.failed, repair.did),
+            (_, true) => format!("{}: moi {}, and it did not fix it", repair.failed, repair.did),
+            _ => format!("healed: {}", repair.rule),
+        };
+        events.push(Event { at: repair.at, what });
+    }
     // names that came and went, as the look that made or removed them wrote down; many at one moment
     // (the first look, a proxy that came back) are one line
     let mut names: BTreeMap<(i64, bool), Vec<String>> = BTreeMap::new();
@@ -532,6 +540,12 @@ fn lately(host: &dyn Host, state: &StateDir, db: &Db, checked: &BTreeMap<String,
     }
     let log = host.read_to_string(&state.volatile().join("changelog.txt")).unwrap_or_default();
     events.extend(log.lines().filter_map(change));
+    // devbox's updates, from its own record of them
+    for update in crate::devbox::updates(host) {
+        if let Some(at) = host::parse_rfc3339(&update.time) {
+            events.push(Event { at: host::unix_seconds(at), what: crate::devbox::updated(&update) });
+        }
+    }
     events.retain(|e| e.at > now - LATELY && e.at <= now);
     events.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.what.cmp(&b.what)));
     events.truncate(EVENTS);
@@ -639,6 +653,13 @@ fn problems(config: &Config, db: &Db, checked: &BTreeMap<String, Vec<Run>>, now:
     if let Some(dns) = house.dns.as_ref().filter(|dns| house.in_use && !dns.ok) {
         out.push(Problem { what: dns.said.clone(), since: Some(dns.since), command: "moi init adguard".to_string() });
     }
+    if let Some((address, since)) = house.lease.as_ref().filter(|_| house.in_use) {
+        out.push(Problem {
+            what: format!("this server's address {address} is a lease from AdGuard Home, which runs on it: after a restart where AdGuard Home comes up late, nothing at home has an address"),
+            since: Some(*since),
+            command: "moi init adguard".to_string(),
+        });
+    }
     let certificate = crate::certificate::kept(db);
     if let Some(days) = certificate.days_left(now).filter(|days| *days <= crate::certificate::PROBLEM_DAYS) {
         out.push(Problem {
@@ -737,8 +758,12 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     if crate::monitors::who_is_told(config, db).nobody().is_some() {
         add(format!("{}: say who with", crate::monitors::NOBODY), "moi init monitors");
     }
-    // the monitors moi may not decide about, as the last look at them found
+    // the monitors moi may not decide about, as the last look at them found; and the ones it paused
+    // while their target is gone, with the day each is deleted
     if config.monitors.kuma.enabled {
+        for (it, day) in crate::monitors::paused(host, db) {
+            add(format!("the monitor of {it} paused, deleted on {day} unless it is back, see"), "moi monitors list");
+        }
         for case in crate::monitors::standing(db).map(|last| last.undecided).unwrap_or_default() {
             add(case, "moi monitors sync");
         }
@@ -822,6 +847,11 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
                         command: format!("moi devbox ssh unban {}", ban.address),
                     });
                 }
+                // the VM's sleeps write its memory to the disk: past what devbox thinks a day may
+                // write, its warning, with the idle time that makes it sleep less often
+                if let Some((what, command)) = crate::devbox::sleeps_warning(host.as_ref(), config, db) {
+                    all.push(Problem { what: format!("devbox: {what}"), since: None, command });
+                }
             }
             // what devbox's gateway says is wrong: a storage pool that is nearly full, a VM that does not answer
             for problem in &devbox {
@@ -856,12 +886,20 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
 pub fn write(
     host: &Arc<dyn Host>,
     config: &Config,
+    config_path: &Path,
     state: &StateDir,
     masker: &Masker,
     daemon: bool,
 ) -> Result<(), Error> {
     let db = state.open_db(host.as_ref())?;
     let mut facts = gather(host, config, state, &db, masker);
+    // the recovery card's secrets, until the owner says they are kept elsewhere
+    if crate::bundle::reminder(host.as_ref(), config, config_path, &db).is_some() {
+        facts.waiting.push(Waiting {
+            what: "the recovery card's secrets to keep elsewhere, see".to_string(),
+            command: "moi recovery-card".to_string(),
+        });
+    }
     facts.pid = if daemon {
         host.read_link(Path::new("/proc/self")).ok().and_then(|pid| pid.to_str()?.parse().ok())
     } else {

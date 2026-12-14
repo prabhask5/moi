@@ -1,0 +1,2 @@
+down
+Failing: gluetun (exited) qbittorrent (no IP) sabnzbd (no IP) gluetun-portforward (no IP) [vpn-stack: restarted gluetun with qbittorrent and sabnzbd; gluetun (exited) still fails, needs a look] 

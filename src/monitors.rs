@@ -7,6 +7,7 @@ pub mod apply;
 pub mod install;
 pub mod inventory;
 pub mod kuma;
+pub mod names;
 pub mod page;
 pub mod sender;
 pub mod socket;
@@ -204,6 +205,9 @@ pub struct Desired {
     /// What it is for: `check:resources`, `container:jellyfin`. It stands in the monitor's description.
     pub owner: String,
     pub name: String,
+    /// moi's own name for it, where the owner gave it another (`name`).
+    #[serde(skip)]
+    pub default: Option<String>,
     pub kind: Kind,
     /// Seconds between checks, or between expected pushes.
     pub interval: u64,
@@ -227,12 +231,30 @@ pub struct Desired {
 /// How Kuma asks a public name of moi's: again after `retry` seconds when it failed, `timeout`
 /// seconds for an answer, success is 200–299, the certificate's expiry is watched, and where the
 /// app's answer is known it must hold `keyword`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct Web {
     pub retry: u64,
     pub timeout: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keyword: Option<String>,
+    /// The headers it sends, as Kuma keeps them (JSON): the key the app publishes, read from the app at
+    /// this sync (ARCHITECTURE.md § Routes, Keys an app publishes). Never serialized nor printed.
+    #[serde(skip)]
+    pub headers: Option<String>,
+    /// The names of those headers, which may be said.
+    #[serde(skip)]
+    pub header_names: Vec<String>,
+}
+
+// what the headers hold is never shown, not even in a debug line: only their names
+impl std::fmt::Debug for Web {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Web {{ retry: {}, timeout: {}, keyword: {:?}", self.retry, self.timeout, self.keyword)?;
+        if !self.header_names.is_empty() {
+            write!(f, ", sends: {:?}", self.header_names)?;
+        }
+        write!(f, " }}")
+    }
 }
 
 impl Desired {
@@ -240,6 +262,7 @@ impl Desired {
         Self {
             owner: owner.into(),
             name: name.into(),
+            default: None,
             kind,
             interval,
             retries,
@@ -254,6 +277,35 @@ impl Desired {
     fn push(owner: &str, name: &str, interval: u64) -> Self {
         Self::new(owner, name, Kind::Push, interval, 1)
     }
+}
+
+/// The containers that get no monitor of their own, each with why: what `moi monitors list` says
+/// below the monitors, as `moi route list` does for names.
+pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
+    let Ok(containers) = docker.containers_inspect() else { return Vec::new() };
+    let mut out: Vec<(String, String)> = containers
+        .iter()
+        .filter_map(|c| {
+            let name = c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
+            let service = c["Config"]["Labels"]["com.docker.swarm.service.name"].as_str().unwrap_or_default();
+            let restart = c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default();
+            let why = if !config.monitors.kuma.containers {
+                "containers get no monitors: [monitors.kuma] containers is off".to_string()
+            } else if !service.is_empty() {
+                if SERVICES.contains(&service) {
+                    return None;
+                }
+                format!("a task of the swarm service {service}: a task is replaced on every update, so moi watches none (the public name of its app has a monitor where it has one)")
+            } else if matches!(restart, "" | "no") {
+                "it is not set to restart when it stops, so it is not meant to run all the time (a one-off task, or one started by hand): `restart: unless-stopped` in its compose file gives it a monitor".to_string()
+            } else {
+                return None;
+            };
+            (!name.is_empty()).then_some((name, why))
+        })
+        .collect();
+    out.sort();
+    out
 }
 
 /// What moi wants monitored, and what this look could not find out.
@@ -401,15 +453,26 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     // (not the address devbox's own monitor above asks already)
     let asked: Vec<String> = out.iter().filter_map(|d| d.url.clone()).collect();
     for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
+        // behind the sign-in without a health path, a monitor would see only the sign-in page: none
+        if entry.health.is_empty() && entry.who == crate::routes::Who::Me {
+            continue;
+        }
         let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
         if asked.contains(&format!("https://{}{path}", entry.name)) {
             continue;
         }
         let kind = if entry.keyword.is_some() { Kind::Keyword } else { Kind::Http };
         let title = public_title(&entry.name, out);
+        // the key the app publishes, read from it now; without it the monitor asks as it is, and the
+        // routes look says why
+        let key = entry.key.then(|| crate::routes::Behind::of(docker, &entry.container).key().ok().flatten()).flatten();
+        let (headers, header_names) = match &key {
+            Some((header, key)) => (Some(serde_json::json!({ *header: key }).to_string()), vec![(*header).to_string()]),
+            None => (None, Vec::new()),
+        };
         out.push(Desired {
             url: Some(format!("https://{}{path}", entry.name)),
-            web: Some(Web { retry: 20, timeout: 48, keyword: entry.keyword.clone() }),
+            web: Some(Web { retry: 20, timeout: 48, keyword: entry.keyword.clone(), headers, header_names }),
             ..Desired::new(entry.monitor(), title, kind, 60, 2)
         });
     }
@@ -806,10 +869,18 @@ fn capitalised(text: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-/// A moment as the local time of day: `08:31`.
+/// A moment as the time of day: `08:31 UTC`, or `09:31 (08:31 UTC)` where the server keeps another zone.
 pub fn clock(zone: &crate::daemon::zone::Zone, at: i64) -> String {
-    let seconds = zone.to_local(at).rem_euclid(86_400);
-    format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
+    let hm = |t: i64| {
+        let seconds = t.rem_euclid(86_400);
+        format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
+    };
+    // devbox says its times in UTC: a local time says the UTC one beside it, so the two read alike
+    if zone.offset_at(at) == 0 {
+        format!("{} UTC", hm(at))
+    } else {
+        format!("{} ({} UTC)", hm(zone.to_local(at)), hm(at))
+    }
 }
 
 /// A moment as the local day: `Dec 18`.
@@ -902,6 +973,11 @@ struct Differs {
 }
 
 /// What a monitor does differently from what moi wants (empty: it is right).
+/// Headers as Kuma keeps them, `None` for none.
+fn blank(headers: &Option<String>) -> Option<&str> {
+    headers.as_deref().map(str::trim).filter(|h| !h.is_empty() && *h != "{}" && *h != "null")
+}
+
 fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inventory) -> Vec<Differs> {
     let mut differs = Vec::new();
     let yours = format!(
@@ -933,13 +1009,35 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     if want.kind == Kind::Dns && m.port != Some(53) {
         add("port", m.port.map_or_else(|| "none".to_string(), |p| p.to_string()), "53".to_string(), adguard.clone());
     }
+    if let Some(web) = &want.web {
+        // what the headers hold is never said: only which headers, and that the key changed
+        if blank(&m.headers) != blank(&web.headers) {
+            let have = if blank(&m.headers).is_some() { "other headers (not shown)" } else { "none" };
+            let wanted = if web.header_names.is_empty() {
+                "none".to_string()
+            } else {
+                format!("the header {} with the key the app publishes (not shown)", web.header_names.join(", "))
+            };
+            add(
+                "headers",
+                have.to_string(),
+                wanted,
+                format!(
+                    "{} is asked with the key its app publishes, read from the app at each sync; {yours}",
+                    want.name
+                ),
+            );
+        }
+    }
     let mut text = |what: &str, have: &Option<String>, wanted: &Option<String>, why: String| {
         if wanted.is_some() && have != wanted {
             add(what, have.clone().unwrap_or_else(|| "none".to_string()), wanted.clone().unwrap_or_default(), why);
         }
     };
     let server = config.server.name.to_lowercase();
-    let named = if m.name.to_lowercase().starts_with(&format!("{server}: "))
+    let named = if let Some(moi_s) = &want.default {
+        format!("you named it \"{}\" with `moi monitors rename` (moi's own name: \"{moi_s}\")", want.name)
+    } else if m.name.to_lowercase().starts_with(&format!("{server}: "))
         || m.name.to_lowercase().starts_with(&format!("{server} "))
     {
         "moi's names have no server name in them: every monitor moi makes is this server's".to_string()
@@ -1549,6 +1647,31 @@ pub fn local_inventory(host: &dyn Host, config: &Config, docker: &Docker) -> Res
         .ok_or_else(|| Error::Usage(format!("cannot read {located} (read-only): is it Uptime Kuma's database?")))
 }
 
+/// Kuma's monitors as Kuma says they are now, where moi can log in, with what only its database holds
+/// (the last heartbeat): its file alone can be behind Kuma, and showed a monitor moi had just paused
+/// as down. Without a login, the file.
+///
+/// # Errors
+/// As [`local_inventory`].
+pub fn live_inventory(host: &std::sync::Arc<dyn Host>, config: &Config, docker: &Docker) -> Result<Inventory, Error> {
+    let mut local = local_inventory(host.as_ref(), config, docker)?;
+    let has_login = config.monitors.kuma.username.is_some() && config.monitors.kuma.password.is_some();
+    let Some(live) = has_login.then(|| connect(host, config).ok()?.inventory().ok()).flatten() else {
+        return Ok(local);
+    };
+    local.monitors.retain(|m| live.by_id(m.id).is_some());
+    for m in &mut local.monitors {
+        if let Some(now) = live.by_id(m.id) {
+            let (last_status, last_beat) = (m.last_status.take(), m.last_beat.take());
+            *m = KumaMonitor { last_status, last_beat, ..now.clone() };
+        }
+    }
+    let new: Vec<KumaMonitor> = live.monitors.iter().filter(|now| local.by_id(now.id).is_none()).cloned().collect();
+    local.monitors.extend(new);
+    local.monitors.sort_by_key(|m| m.id);
+    Ok(local)
+}
+
 /// Log in to Kuma's socket API with the configured user.
 pub fn connect(host: &std::sync::Arc<dyn Host>, config: &Config) -> Result<kuma::Kuma, Error> {
     let settings = &config.monitors.kuma;
@@ -1627,6 +1750,16 @@ pub fn container_removed(
 /// The monitors moi paused because their target is gone, with when each is deleted, for `moi status`:
 /// one line each.
 pub fn paused_lines(host: &dyn Host, db: &Db) -> Vec<String> {
+    paused(host, db)
+        .into_iter()
+        .map(|(it, day)| format!(
+            "monitors: the monitor of {it} is paused while {it} is gone; it is deleted on {day} unless {it} is back (`moi monitors sync` deletes it now)"
+        ))
+        .collect()
+}
+
+/// The monitors moi paused because their target is gone: what each watched, and the day it is deleted.
+pub fn paused(host: &dyn Host, db: &Db) -> Vec<(String, String)> {
     let Ok(absences) = absent::read(db, &boot(host)) else { return Vec::new() };
     let zone = crate::daemon::zone::Zone::load(host);
     let now = host::unix_seconds(host.now());
@@ -1638,10 +1771,7 @@ pub fn paused_lines(host: &dyn Host, db: &Db) -> Vec<String> {
             let absence = absences.get(&b.owner)?;
             let it = what(&b.owner);
             let until = now + (absent::DELETE_AFTER - absence.total).max(0);
-            Some(format!(
-                "monitors: the monitor of {it} is paused while {it} is gone; it is deleted on {} unless {it} is back (`moi monitors sync` deletes it now)",
-                day(&zone, until)
-            ))
+            Some((it, day(&zone, until)))
         })
         .collect()
 }
@@ -1765,20 +1895,27 @@ pub fn look(
     inventory: &Inventory,
     record: bool,
 ) -> Result<Look, Error> {
-    let wanted = desired(host, config, docker, db);
+    let mut wanted = desired(host, config, docker, db);
+    let (chosen, _) = mine(inventory, &bindings(db)?);
+    names::apply(host, db, &mut wanted, &chosen, record);
     let boot = boot(host);
     if !record {
         return Ok(Look { wanted, absences: absent::read(db, &boot)? });
     }
-    let (chosen, _) = mine(inventory, &bindings(db)?);
     let missing: Vec<String> = chosen
         .keys()
         .filter(|owner| ends_by_itself(owner) && !wanted.has(owner))
         .map(|owner| (*owner).to_string())
         .collect();
     let now = host::unix_seconds(host.now());
-    let absences =
-        absent::observe(db, now, &boot, &missing, &|owner| wanted.judged(owner), credit(!inventory.db.is_empty()))?;
+    let absences = absent::observe(
+        db,
+        now,
+        &boot,
+        &missing,
+        (&|owner| wanted.judged(owner), &|owner| wanted.has(owner)),
+        credit(!inventory.db.is_empty()),
+    )?;
     Ok(Look { wanted, absences })
 }
 
@@ -1789,7 +1926,18 @@ pub fn plan_for(config: &Config, db: &Db, look: &Look, inventory: &Inventory) ->
 
 /// Write down which monitor in Kuma is whose: the id and push token of every monitor of moi's. Kuma is
 /// the truth, so an empty `moi.db` is filled again from it, and nothing is created for that.
-pub fn remember(db: &Db, inventory: &Inventory, wanted: &Wanted, now: i64) -> Result<(), Error> {
+/// `from_kuma`: the inventory is Kuma's own answer. Only then is a monitor that is not in it over: a
+/// read of Kuma's database file can be behind Kuma (its newest writes still in the WAL), and forgetting
+/// a binding on that read forgot that moi had paused the monitor of a container that was gone.
+/// Returns the bindings it forgot: monitors of moi's that are no longer in Kuma, though moi did not
+/// delete them.
+pub fn remember(
+    db: &Db,
+    inventory: &Inventory,
+    wanted: &Wanted,
+    now: i64,
+    from_kuma: bool,
+) -> Result<Vec<Binding>, Error> {
     let known = bindings(db)?;
     let (chosen, _) = mine(inventory, &known);
     for (owner, m) in &chosen {
@@ -1799,12 +1947,18 @@ pub fn remember(db: &Db, inventory: &Inventory, wanted: &Wanted, now: i64) -> Re
         }
     }
     // what is neither in Kuma nor wanted is over; a wanted one keeps its token for when it is made again
+    let mut forgot = Vec::new();
+    if !from_kuma {
+        return Ok(forgot);
+    }
     for binding in known.iter().filter(|b| !chosen.contains_key(b.owner.as_str()) && !wanted.has(&b.owner)) {
         if wanted.judged(&binding.owner) {
             apply::unbind(db, &binding.owner)?;
+            absent::forget(db, &binding.owner);
+            forgot.push(binding.clone());
         }
     }
-    Ok(())
+    Ok(forgot)
 }
 
 /// What a sync did.
@@ -1834,7 +1988,17 @@ pub fn sync(
     inventory.db = inventory::locate(host.as_ref(), &docker).unwrap_or_default();
     let look = look(host.as_ref(), config, &docker, db, &inventory, true)?;
     let now = host::unix_seconds(host.now());
-    remember(db, &inventory, &look.wanted, now)?;
+    // a monitor of moi's that went from Kuma by another hand: what moi kept about it goes, and is said
+    for gone in remember(db, &inventory, &look.wanted, now, true)?.iter().filter(|b| b.kuma_id.is_some()) {
+        let it = what(&gone.owner);
+        let change = crate::talk::Change::new(
+            crate::talk::Place::Kuma,
+            format!("the monitor of {it} (id {})", gone.kuma_id.unwrap_or_default()),
+            "it is no longer in Uptime Kuma, and moi did not delete it: it was deleted there, so moi forgets it",
+        )
+        .before(if gone.paused_by_moi { "paused by moi while it is gone" } else { "moi's" });
+        crate::talk::changed(host.as_ref(), change);
+    }
     let mut plan = plan_for(config, db, &look, &inventory)?;
     plan.steps.retain(|s| keep(&s.owner));
     // a sync of a part leaves the questions about the rest as open as they were
@@ -1980,7 +2144,7 @@ pub fn keep_in_sync(
                 look_for_foreign(host, db, &local.db);
             }
             let look = look(host.as_ref(), config, &docker, db, &local, true)?;
-            remember(db, &local, &look.wanted, now)?;
+            remember(db, &local, &look.wanted, now, false)?;
             let plan = plan_for(config, db, &look, &local)?;
             if plan.changes() == 0 {
                 let undecided = plan.questions.iter().map(asks).chain(plan.left.iter().cloned()).collect();

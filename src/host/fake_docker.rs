@@ -19,6 +19,9 @@ pub(crate) struct DockerState {
     pub requests: Vec<String>,
     /// Request path (no query) → JSON body, shadowing the fixture's files.
     pub overrides: BTreeMap<String, String>,
+    /// Request line without its query (`POST /containers/gluetun/restart`) → overrides it sets once it
+    /// comes: how a test has a restart change what the engine answers.
+    pub after: BTreeMap<String, Vec<(String, String)>>,
     /// What was sent with a request: the body of a `POST`, and for an exec whatever was written to its
     /// standard input afterwards. `(request line, bytes)`.
     pub sent: Vec<(String, Vec<u8>)>,
@@ -130,6 +133,9 @@ impl FakeConn {
             state.requests.push(format!("{method} {target}"));
             if method == "POST" && !body.is_empty() {
                 state.sent.push((format!("{method} {target}"), body.as_bytes().to_vec()));
+            }
+            if let Some(then) = state.after.get(&format!("{method} {path}")).cloned() {
+                state.overrides.extend(then);
             }
             state.overrides.get(&path).cloned()
         };

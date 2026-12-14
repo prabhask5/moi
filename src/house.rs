@@ -56,6 +56,9 @@ pub struct Kept {
     pub rewrites: Vec<(String, String)>,
     /// Names with a rewrite of somebody else's that the owner keeps.
     pub theirs: Vec<String>,
+    /// Names with a rewrite moi did not make that answers with this server already (a catch-all of
+    /// the owner's, `*.home`): it does the job, and nobody has said yet whether it is moi's to keep.
+    pub alike: Vec<String>,
     /// How devices come to use AdGuard Home: `router`, `dhcp` or `none`.
     pub devices: Option<String>,
     /// What moi changed of systemd-resolved, for `moi uninstall`.
@@ -67,6 +70,9 @@ pub struct Kept {
     pub synced: i64,
     /// How AdGuard Home's DNS stood at the last look.
     pub dns: Option<Dns>,
+    /// With AdGuard Home handing out the addresses, this server took its own as a lease from it at
+    /// the last look: the address and since when.
+    pub lease: Option<(String, i64)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +107,19 @@ pub fn keep(db: &Db, kept: &Kept) {
 }
 
 // ------------------------------------------------------------------------------------- AdGuard Home
+
+/// Whether the people at home are sent to this server for `name` (a name that ends in `ending`): yes
+/// where moi does not use an AdGuard Home (nothing of it to wait for), else when a rewrite for the
+/// name, or the ending's catch-all, answers with this server (moi's, or one alike of the owner's).
+pub fn answers_at_home(db: &Db, ending: &str, name: &str) -> bool {
+    let kept = kept(db);
+    if !kept.in_use {
+        return true;
+    }
+    let catch_all = format!("*.{ending}");
+    let wanted = |rewrite: &str| rewrite == name || rewrite == catch_all;
+    kept.rewrites.iter().any(|(rewrite, _)| wanted(rewrite)) || kept.alike.iter().any(|rewrite| wanted(rewrite))
+}
 
 /// The AdGuard Home of this server: moi's own when there is one, else the first that runs.
 pub fn adguard(host: &Arc<dyn Host>, docker: &Docker) -> Option<Found> {
@@ -173,7 +192,8 @@ pub struct Synced {
 }
 
 /// Asks the owner about a rewrite that is not moi's: `Some(true)` replace it, `Some(false)` keep
-/// it, `None` nobody answered.
+/// it, `None` nobody answered. Where it answers with this server already (`to` is `address` alone),
+/// `Some(true)` is moi keeping it as its own, as it is.
 pub type AskRewrite<'a> = &'a mut dyn FnMut(&str, &[String], &str) -> Option<bool>;
 
 /// Put the house right: the certificate for the names answered at home, then AdGuard Home's
@@ -225,27 +245,46 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
         },
     };
     let address = IpAddr::V4(lan.address);
+    // AdGuard Home hands out the addresses from inside this server: the server's own must not be one
+    let lease = (record.devices.as_deref() == Some("dhcp") && crate::lan::fixed(cx.host.as_ref(), &lan) == Some(false))
+        .then(|| {
+            (
+                lan.address.to_string(),
+                record.lease.as_ref().map_or(crate::routes::unix(cx.host.as_ref()), |(_, since)| *since),
+            )
+        });
     let ending = crate::routes::ending(&cx.loaded.config).to_string();
     let mut wanted = vec![format!("*.{ending}"), ending.clone()];
     wanted.extend(names.iter().filter(|name| covered.contains(name)).cloned());
     // moi's own that are no longer wanted, or lead to an address this server no longer has
     let mut still = Vec::new();
+    // taken out only to be made again at the new address: put back if that cannot be done
+    let mut moved: Vec<(String, String)> = Vec::new();
     for (name, to) in std::mem::take(&mut record.rewrites) {
         if wanted.contains(&name) && to == address.to_string() {
             still.push((name, to));
             continue;
         }
         match to.parse().map(|to| client.remove_rewrite(&name, to)) {
+            Ok(Ok(_)) if wanted.contains(&name) => {
+                moved.push((name.clone(), to.clone()));
+                crate::talk::changed(
+                    cx.host.as_ref(),
+                    Change::new(
+                        Place::AdGuard,
+                        format!("DNS rewrite {name}"),
+                        format!("this server's address on the home network is no longer {to}"),
+                    )
+                    .before(format!("devices at home that ask for {name} get {to}"))
+                    .undo("none needed: moi makes it again when a name needs it"),
+                );
+            }
             Ok(Ok(_)) => crate::talk::changed(
                 cx.host.as_ref(),
                 Change::new(
                     Place::AdGuard,
                     format!("DNS rewrite {name}"),
-                    if wanted.contains(&name) {
-                        format!("this server's address on the home network is no longer {to}")
-                    } else {
-                        format!("nothing of moi's is called {name} any more")
-                    },
+                    format!("nothing of moi's is called {name} any more"),
                 )
                 .before(format!("devices at home that ask for {name} get {to}"))
                 .undo("none needed: moi makes it again when a name needs it"),
@@ -266,9 +305,41 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                     record.rewrites.push((name.clone(), address.to_string()));
                 }
                 record.theirs.retain(|n| n != name);
+                record.alike.retain(|n| n != name);
                 crate::talk::changed(cx.host.as_ref(), rewrite_made(name, address, &ending));
             }
-            Ok(Added::Already) => {}
+            Ok(Added::Already) if recorded || record.theirs.contains(name) => {}
+            // somebody else's that sends the name here already: it works, and is never a to-do
+            Ok(Added::Already) => {
+                let here = [address.to_string()];
+                match ask.as_mut().and_then(|ask| ask(name, &here, &address.to_string())) {
+                    Some(true) => {
+                        record.rewrites.push((name.clone(), address.to_string()));
+                        record.alike.retain(|n| n != name);
+                        crate::talk::changed(
+                            cx.host.as_ref(),
+                            Change::new(
+                                Place::AdGuard,
+                                format!("DNS rewrite {name}"),
+                                "you said moi keeps the rewrite you made, which sends the names here already",
+                            )
+                            .before(format!("{name} → {address}, yours"))
+                            .after(format!("{name} → {address}, moi's: kept at this server's address, removed by `moi uninstall`"))
+                            .undo("`moi init adguard` and answer no keeps it yours again"),
+                        );
+                    }
+                    Some(false) => {
+                        record.theirs.push(name.clone());
+                        record.alike.retain(|n| n != name);
+                        done.lines.push(format!("kept as yours: AdGuard Home answers {name} with {address}, this server"));
+                    }
+                    None => {
+                        if !record.alike.contains(name) {
+                            record.alike.push(name.clone());
+                        }
+                    }
+                }
+            }
             Ok(Added::SwitchedOff) => done.problems.push(format!(
                 "the rewrite {name} → {address} is switched off in AdGuard Home, and moi leaves it so: switch it on there (Filters → DNS rewrites)"
             )),
@@ -307,13 +378,30 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                     )),
                 }
             }
-            Err(e) => done.problems.push(format!("{name} → {address} could not be put into AdGuard Home: {e}")),
+            Err(e) => {
+                // a rewrite that worked is never given up for one that cannot be made
+                let back = moved.iter().find(|(n, _)| n == name).and_then(|(_, old)| {
+                    let old: IpAddr = old.parse().ok()?;
+                    client.add_rewrite(name, old).ok().map(|_| old)
+                });
+                match back {
+                    Some(old) => {
+                        record.rewrites.push((name.clone(), old.to_string()));
+                        done.problems.push(format!(
+                            "{name} → {address} could not be put into AdGuard Home ({e}), so {name} → {old} was put back"
+                        ));
+                    }
+                    None => done.problems.push(format!("{name} → {address} could not be put into AdGuard Home: {e}")),
+                }
+            }
         }
     }
     let at = crate::routes::unix(cx.host.as_ref());
     keep_with(cx.db, |now| {
         now.rewrites.clone_from(&record.rewrites);
         now.theirs.clone_from(&record.theirs);
+        now.alike.clone_from(&record.alike);
+        now.lease = lease;
         now.synced = at;
     });
     done

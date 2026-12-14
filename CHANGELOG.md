@@ -3,6 +3,126 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## 0.9.11
+
+Fixes from the second pass over a real server on 0.9.10. moi keeps what works until its replacement
+works, asks only what is missing, says each thing once and in one place, and lets the owner name
+moi's monitors.
+
+### Breaking
+
+- **`moi init --dry-run --json` on a set-up server** prints `config` (the file's path), `groups` (how
+  each group stands, as the real run reads it) and `would_ask` (the groups a run would ask about).
+  It no longer prints a whole new configuration there, so `found`, `files`, `unanswered` and `asks`
+  are gone from it. On a server without `moi.toml` the dry run is as before.
+- **`moi route list` has a STATE column** (`works`, `fails`, `not tried yet`, as the daemon's last look
+  found it) and a line that says when that look was.
+- **Every clock time says UTC**: `08:31 UTC`, or `09:31 (08:31 UTC)` where the server keeps another
+  zone, as devbox says its times.
+- **A heal rule repairs first, then tells** (unless the owner chose otherwise). With a rule's default,
+  a repair that fixes it sends nothing to Uptime Kuma: the services message is the one of the check
+  after the repair, `All … checks OK`. A repair that does not fix it ends the message with
+  `[{rule}: {what moi did}; {what} still fails, needs a look]` instead of the rule's `report`, and a
+  network repair that does not hold with `…; {container} is still not on {network}, needs a look]`.
+  A rule the owner hears of every time (`tell = "always"`) keeps its report, and the first `up` after
+  it ends in `; {what} healthy again, {n} min after moi {did} at {time}`. Monitors and scripts that read
+  the services message see these.
+- **What `moi init` leaves missing** reads `still missing: Backups (moi init r2): …`, one group to a
+  line when there are several. `--json` keeps `still_missing` as it was.
+
+### Added
+
+- **`moi init --ask-catch-all`** asks again whether moi's catch-all record at Cloudflare takes the
+  place of the one the owner said stays theirs. Without it, `moi init domain` says in one line
+  `*.example.com is yours, as you said on <day>; moi leaves it` and asks nothing.
+
+- **`moi monitors rename <monitor> <name>`** gives one of moi's monitors the owner's own name, in
+  place, so its history stays. `<monitor>` is its name, its id or what it is for. The name is kept in
+  `moi.db`; one of moi's other names (capitals and spaces aside) is refused; `--default` gives moi's
+  name back. A name changed in Uptime Kuma is asked about at a terminal, kept, and never put back by
+  the daemon. `moi monitors list` shows both names (`--json`: `default_name`).
+- **`moi log [WHAT]`** shows only the entries that mention a name, a container or a monitor.
+- **How the owner hears of a heal rule's repairs** is asked by `moi init` (server) and `moi doctor` at
+  a terminal, for each rule: every time (a down with what moi did, then an up that says what fixed
+  it), or only when it does not fix itself, the default. A repair that worked is in `moi log` (each
+  container before and after, what the check found and for how long, and the rule), the screen's
+  lately list and `moi status` (`repaired by itself: …`, `--json`: `repaired`) until `moi log` showed
+  it.
+- **`moi route add|edit --health-key publishable|none`**: the monitor of an app that publishes a key to
+  every browser (Supabase's anon key) can send it, read from the app each time and never kept.
+- **`moi monitors list`** says whose a tagged monitor of another's is, and which containers get no
+  monitor and why (`--json`: `tag`, `containers_left_out`).
+
+### devbox-core 0.9.13
+
+moi takes up devbox's crates at 0.9.13.
+
+- **moi's `talk` is devbox's**, re-exported: one implementation of every question, step and change for
+  `moi` and `moi devbox`. moi's host is devbox's terminal, so what devbox changes under `moi devbox`
+  goes straight into moi's run. Nothing moi prints changed for it.
+- **devbox's SSH bans**: the phone is told of a ban only when the address could be the owner's, with
+  `moi devbox ssh unban …`; `moi devbox status` says how many of the day's bans could be ("none of them
+  ever yours"), `moi devbox doctor` calls a stranger's ban fine. No push from devbox is ever blank.
+
+### devbox-core 0.9.12
+
+moi takes up devbox's crates at 0.9.12.
+
+- **`moi devbox doctor --fix`, `moi devbox pair` and `moi devbox ssh keys [--host] …`** run moi's own
+  `up` wherever devbox runs one for them: the same plan as `moi devbox up`, with moi's route, the DNS
+  record moi's daemon keeps, the monitors, the records and the snapshot. Before, a fix ran devbox's
+  own `up`, which left the route and the record to the owner.
+- **`moi log`** shows the changes devbox made by itself (its daily update) beside moi's, from devbox's
+  own file, marked as devbox's (`--json`: `devbox_changes`).
+- **The daily job** records devbox's own update, and the screen's lately list says "devbox updated
+  from vX to vY".
+- **The screen's devbox line and `moi status`** say devbox's own line for how the VM is now, the one
+  `moi devbox status --why` begins with (`moi status --json`: `devbox_now`). Where the VM's sleeps of a
+  day wrote more than devbox warns about, the warning is a problem on the screen, with the command
+  that makes it sleep less often.
+- **devbox's defaults** are 5 minutes idle before the VM sleeps and 10 minutes up after a wake;
+  `moi devbox up --idle`'s help says devbox's default.
+- **devbox's questions** under `moi devbox` are asked only of a person at a terminal, in devbox's
+  question layout; nothing is applied without one. `devbox status` and `doctor` say "moi's route" by
+  themselves on a server moi set up.
+
+### Fixed
+
+- **A card in Homepage follows a name only once the name works**: its route answers and AdGuard Home
+  sends the house to it. Until then the card keeps the name it had, so a renamed app's card never
+  leads nowhere.
+- A change is kept by the run it belongs to, and named after what made it.
+- A gone container's monitor is paused and stays paused until its day; Kuma's database is read with
+  its WAL; the screen lists it with the day it goes.
+- A health path is offered only where moi saw it answer; `moi doctor` offers the fix that works.
+- A second run asks only what is missing: the watchdog, the login screen, `route edit`'s flags, a
+  named group, the cleanup.
+- A name at home that works is never given up for one moi cannot make, and a rewrite, a name or a
+  certificate stays until its replacement works.
+- A snapshot no longer records btrfs generations and LVM fill percentages as changes.
+- A swarm task gets its port from what routes to it already.
+- A name at home answered by a route moi did not make is taken over only after a yes at
+  `moi route edit`, with a copy kept.
+- The screen shows devbox's whole line, and the recovery card's secrets wait there until they are
+  kept elsewhere.
+- A unit moi switches off (Ubuntu's `motd-news`, what the cleanup, Beszel, the tunnel and a rival DNS
+  updater stop) leaves no failed state behind.
+- The watchdog's steps name the phone's ntfy topic also when the phone's notification was made by hand.
+- A rewrite of the owner's in AdGuard Home that already sends the names here does the job, and is asked
+  about once.
+- `moi ssh connect`'s Windows steps pin the server's key as the command does.
+- With AdGuard Home handing out addresses, every run says whether this server's own address is set on
+  it, and the screen keeps a lease as a problem.
+- On a terminal, log lines go to the journal while the live region is drawn.
+- `moi audit` says whether the backup holds each group of custom files in `/etc`, never offers moi's
+  own files, counts cloud-init's and the software catalogue's state as no gap; a no is a change in
+  `moi log`, and `moi audit --forget` takes it back.
+- `moi doctor` says whose forwarding brings port 22 to devbox and when it was last reached.
+- A DNS record moi put back says that a change made on purpose cannot be kept, and which command gives
+  the name up.
+- `moi devbox up` offers to move a file of the owner's whose every route leads to devbox's editor into
+  moi's archive; `moi devbox status` and `doctor` name moi's route for the editor.
+
 ## 0.9.10
 
 Every question and every step explained, every change shown; and six fixes from moving a real server

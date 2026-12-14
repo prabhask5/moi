@@ -529,6 +529,8 @@ pub fn down(host: &dyn Host, shared: Option<&Path>) -> Result<(), String> {
         systemctl(host, &["disable", "--now", SERVICE])?;
         host.remove_file(Path::new(UNIT)).map_err(|e| format!("cannot remove {UNIT}: {e}"))?;
         systemctl(host, &["daemon-reload"])?;
+        // a unit that failed once stays among the failed ones, file gone or not
+        let _ = systemctl(host, &["reset-failed", SERVICE]);
     }
     if host.exists(Path::new(TOKEN)) {
         host.remove_file(Path::new(TOKEN)).map_err(|e| format!("cannot remove {TOKEN}: {e}"))?;

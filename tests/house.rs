@@ -583,6 +583,61 @@ fn the_editors_name_at_home_sends_the_browser_to_its_public_name_and_goes_again(
     assert_eq!(s.with(house::code_remove), Vec::<String>::new());
 }
 
+/// Seen on a real server: a `devbox.yml` made by hand before moi routed the editor stayed in Traefik's
+/// folder, leading the editor's names to its gateway beside moi's route, and nothing said so.
+#[test]
+fn a_hand_made_file_that_leads_to_the_editor_is_offered_to_go_into_the_archive_and_a_no_is_remembered() {
+    let s = Server::open("house-code-hand-made");
+    let file = format!("{DYNAMIC}/devbox.yml");
+    let text = "http:\n  routers:\n    devbox:\n      rule: Host(`code.example.com`)\n      service: devbox\n  services:\n    devbox:\n      loadBalancer:\n        servers:\n          - url: http://172.17.0.1:8080\n";
+    s.host.write(Path::new(&file), text.as_bytes(), 0o644).unwrap();
+    let offer = |ask: bool| {
+        s.with(|cx, docker| {
+            let opened = routes::open(cx, docker, false).unwrap();
+            cestmoi::devbox::hand_made(cx, &opened, "code.home", 8080, ask)
+        })
+    };
+    // without a terminal: said, with the command that asks, and nothing moved
+    let said = offer(false);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with(&format!("{file}, a file moi did not make, leads code.example.com → "))
+            && said[0].ends_with("`moi devbox up` at a terminal asks whether it goes"),
+        "{said:?}"
+    );
+    assert!(s.there(&file) && s.fixture.asked().is_empty());
+    // a no: kept, recorded, and not asked again
+    s.fixture.answer("n");
+    assert!(offer(true).is_empty());
+    let asked = s.fixture.asked();
+    assert_eq!(asked.len(), 1);
+    let question = flat(&asked[0]);
+    assert!(question.contains("is a file moi did not make. It leads code.example.com"), "{question}");
+    assert!(question.contains("Move it out of the proxy's folder, into moi's archive?"), "{question}");
+    assert!(s.there(&file));
+    let changes = s.host.changes().take();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].after.as_deref(), Some("kept as yours, not asked again"));
+    assert!(offer(true).is_empty() && offer(false).is_empty());
+    assert_eq!(s.fixture.asked().len(), 1, "not asked again");
+    // a yes, where the no was not said: the file goes into the archive, with the change and its undo
+    s.db().unset_setting("devbox.hand_made_kept");
+    s.fixture.answer("y");
+    let said = offer(true);
+    assert!(said.len() == 1 && said[0].starts_with(&format!("{file} is in moi's archive now: ")), "{said:?}");
+    assert!(!s.there(&file));
+    let changes = s.host.changes().take();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    let copy = changes[0].copy.clone().expect("the copy");
+    assert_eq!(s.read(&copy), text);
+    assert!(changes[0].undo.as_deref().is_some_and(|u| u.contains(&copy)), "{changes:?}");
+    // a file that also leads somewhere else is not the editor's alone: never offered
+    let other = format!("{DYNAMIC}/mixed.yml");
+    let mixed = "http:\n  routers:\n    a:\n      rule: Host(`code.example.com`)\n      service: a\n    b:\n      rule: Host(`notes.example.com`)\n      service: b\n  services:\n    a:\n      loadBalancer:\n        servers:\n          - url: http://172.17.0.1:8080\n    b:\n      loadBalancer:\n        servers:\n          - url: http://172.17.0.1:3000\n";
+    s.host.write(Path::new(&other), mixed.as_bytes(), 0o644).unwrap();
+    assert!(offer(false).is_empty());
+}
+
 // ------------------------------------------------------------------------------ the server's own DNS
 
 #[test]

@@ -1,4 +1,14 @@
 {
+  "awake": {
+    "agents": [],
+    "lastActivity": null,
+    "running": [
+      "claude on pts/3",
+      "node vite"
+    ],
+    "sleepsAt": null,
+    "text": "running: claude on pts/3, node vite; it sleeps 5 min after that stops"
+  },
   "domain": "example.com",
   "dotfiles": null,
   "gateway": {
@@ -6,7 +16,7 @@
     "idle": {
       "gatewayIdleMs": 240000,
       "idleMs": 0,
-      "limitMs": 900000,
+      "limitMs": 300000,
       "vmBusy": [
         "claude on pts/3",
         "node vite"
@@ -24,7 +34,8 @@
     "ssh": {
       "banned": 1,
       "bans": 2,
-      "failures": 14
+      "failures": 14,
+      "yoursBans": 0
     },
     "version": "3f9c2d1"
   },
@@ -47,12 +58,17 @@
   },
   "release": "v2.0.0",
   "routing": {
-    "file": "/etc/dokploy/traefik/dynamic/devbox.yml",
+    "by": "moi",
+    "file": null,
     "provider": "none"
   },
   "sleep": {
-    "idle": "15m",
+    "idle": "5m",
     "mode": "stateful"
+  },
+  "sleeps": {
+    "bytesWritten": 0,
+    "day": 0
   },
   "update": null,
   "v": 1,

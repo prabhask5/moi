@@ -267,6 +267,16 @@ pub fn keep_off(host: &dyn Host, db: &crate::state::db::Db, names: &[String]) {
 
 /// The card's secrets whose values the owner has not said are kept off this server: what `moi
 /// status` reminds of.
+/// The reminder of the recovery card's secrets, for `moi status` and the screen: `None` once the owner
+/// said their values are kept off this server.
+pub fn reminder(host: &dyn Host, config: &Config, config_path: &Path, db: &crate::state::db::Db) -> Option<String> {
+    let missing = not_kept_off(host, config, config_path, db);
+    (!missing.is_empty()).then(|| format!(
+        "recovery card: the values of {} are on this server only, inside the backup they unlock: `moi recovery-card` shows them once, for a password manager",
+        missing.join(", ")
+    ))
+}
+
 pub fn not_kept_off(host: &dyn Host, config: &Config, config_path: &Path, db: &crate::state::db::Db) -> Vec<String> {
     let kept = kept_off(db).map(|(_, names)| names).unwrap_or_default();
     card_secrets(host, config, config_path).into_iter().map(|(_, name)| name).filter(|n| !kept.contains(n)).collect()

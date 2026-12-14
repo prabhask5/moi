@@ -116,6 +116,7 @@ fn web_fields(web: &super::Web) -> Vec<(&'static str, Value)> {
     if let Some(keyword) = &web.keyword {
         fields.push(("keyword", json!(keyword)));
     }
+    fields.push(("headers", web.headers.as_ref().map_or(Value::Null, |h| json!(h))));
     fields
 }
 impl Context<'_> {
@@ -476,10 +477,13 @@ pub fn apply(
                 }
                 (Action::Create, None, Some(want)) => {
                     cx.create(kuma, want, now)?;
+                    // the name moi gave: another name there later was given by hand
+                    super::names::given(db, owner, &want.name);
                     report.created += 1;
                 }
                 (Action::Update, Some(id), Some(want)) => {
                     cx.update(kuma, id, want)?;
+                    super::names::given(db, owner, &want.name);
                     report.updated += 1;
                 }
                 (Action::Pause, Some(id), _) => {

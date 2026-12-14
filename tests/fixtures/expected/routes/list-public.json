@@ -9,6 +9,7 @@
       "only": [],
       "open": [],
       "port": 3000,
+      "state": "works",
       "who": "anyone"
     },
     {
@@ -22,6 +23,7 @@
         "/__devbox/health"
       ],
       "port": 8080,
+      "state": "works",
       "who": "only me"
     },
     {
@@ -43,6 +45,7 @@
         "/analytics/v1/"
       ],
       "port": 8000,
+      "state": "works",
       "who": "only me"
     },
     {
@@ -56,6 +59,7 @@
         "/api/trpc/settings.health"
       ],
       "port": 3000,
+      "state": "works",
       "who": "only me"
     },
     {
@@ -69,6 +73,7 @@
         "/healthcheck"
       ],
       "port": 8080,
+      "state": "works",
       "who": "only me"
     },
     {
@@ -80,6 +85,7 @@
       "only": [],
       "open": [],
       "port": 5055,
+      "state": "works",
       "who": "anyone"
     },
     {
@@ -91,6 +97,7 @@
       "only": [],
       "open": [],
       "port": 8096,
+      "state": "works",
       "who": "anyone"
     },
     {
@@ -104,6 +111,7 @@
         "/api/4/status"
       ],
       "port": 61208,
+      "state": "works",
       "who": "only me"
     },
     {
@@ -115,6 +123,7 @@
       "only": [],
       "open": [],
       "port": 3000,
+      "state": "works",
       "who": "anyone"
     },
     {
@@ -132,6 +141,7 @@
       ],
       "open": [],
       "port": 3001,
+      "state": "works",
       "who": "anyone"
     },
     {
@@ -143,6 +153,7 @@
       "only": [],
       "open": [],
       "port": 8085,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -154,6 +165,7 @@
       "only": [],
       "open": [],
       "port": 6767,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -165,6 +177,7 @@
       "only": [],
       "open": [],
       "port": 3000,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -188,6 +201,7 @@
       "only": [],
       "open": [],
       "port": 8080,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -199,6 +213,7 @@
       "only": [],
       "open": [],
       "port": 61208,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -210,6 +225,7 @@
       "only": [],
       "open": [],
       "port": 3000,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -221,6 +237,7 @@
       "only": [],
       "open": [],
       "port": 8080,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -244,6 +261,7 @@
       "only": [],
       "open": [],
       "port": 3000,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -255,6 +273,7 @@
       "only": [],
       "open": [],
       "port": 9000,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -266,6 +285,7 @@
       "only": [],
       "open": [],
       "port": 9696,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -288,6 +308,7 @@
       "only": [],
       "open": [],
       "port": 7878,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -310,6 +331,7 @@
       "only": [],
       "open": [],
       "port": 5055,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -321,6 +343,7 @@
       "only": [],
       "open": [],
       "port": 8989,
+      "state": "works",
       "who": "lan"
     },
     {
@@ -332,6 +355,7 @@
       "only": [],
       "open": [],
       "port": 8000,
+      "state": "works",
       "who": "lan"
     },
     {

@@ -700,6 +700,14 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
     let name = match flags.beszel_name.as_deref() {
         Some("none") => None,
         Some(name) => Some(name.to_string()),
+        // a public name that is there stays, as it is: only a flag changes it, and Enter never takes it away
+        None if before.as_deref().is_some_and(|b| b != DECLINED) => {
+            let had = before.clone().unwrap_or_default();
+            s.say(&format!(
+                "Beszel is reached from outside at https://{had}, behind Cloudflare's sign-in. `moi init beszel --beszel-name NAME` gives it another name, `--beszel-name none` takes it away."
+            ));
+            return Ok(());
+        }
         None => {
             let container = loaded.config.beszel.container.clone().unwrap_or_default();
             let ending = crate::routes::ending(&loaded.config).to_string();

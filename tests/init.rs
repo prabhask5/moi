@@ -584,6 +584,11 @@ fn a_server_without_docker_gets_a_configuration_without_container_sections() {
     let overlay = common::scratch("init-minimal");
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("minimal")).unwrap().with_overlay(&overlay).unwrap());
     let s = Server { host: fixture.clone(), fixture };
+    // the fixture keeps a moi.toml for the configuration's tests: this is init on a server without one
+    let config = Path::new("/etc/moi/moi.toml");
+    s.host.write(config, b"", 0o600).unwrap();
+    s.host.remove_file(config).unwrap();
+    assert!(!s.host.exists(config));
     let (text, files) = dry_run(&s);
     common::assert_golden(&expected("minimal/init.toml"), &text);
     assert!(files.is_empty(), "{files:?}");
@@ -694,6 +699,35 @@ fn the_dry_run_writes_nothing_and_asks_nothing() {
     assert_eq!(files, ["/etc/moi/firewall/rules4.txt", "/etc/moi/firewall/rules6.txt"]);
     // it is the configuration `moi init` then writes
     common::assert_golden(&expected("atlas/init.toml"), &text);
+}
+
+/// Seen on a real server: with moi.toml there and every group set up, the dry run printed a whole
+/// new file, as if the owner's would be replaced.
+#[test]
+fn a_dry_run_on_a_set_up_server_shows_the_groups_and_what_a_run_would_ask_never_a_new_file() {
+    let s = fresh("init-dry-run-again");
+    assert_eq!(s.moi(&["init", "--yes", "--backup-dir", "/mnt/storage/backups"]).0, 0);
+    let before = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    let asked = s.fixture.asked().len();
+    let (code, out) = s.moi_out(&["init", "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("would be:") && !out.contains("[capture]"), "{out}");
+    assert!(out.contains("/etc/moi/moi.toml is there, and `moi init` never writes over it. Each group of it"), "{out}");
+    assert!(
+        out.contains("a run would ask about") || out.contains("Nothing is to do: a run would change nothing."),
+        "{out}"
+    );
+    // the groups it would ask about are the ones the real run names as missing
+    let (_, json) = s.moi_out(&["--json", "init", "--dry-run"]);
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let would: Vec<String> =
+        v["would_ask"].as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect();
+    for key in &would {
+        assert!(!v["groups"][key]["missing"].as_array().unwrap().is_empty(), "{key}: {json}");
+        assert!(out.contains(&format!("(moi init {key})")), "{key}: {out}");
+    }
+    assert_eq!(s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap(), before, "nothing written");
+    assert_eq!(s.fixture.asked().len(), asked, "nothing asked");
 }
 
 #[test]
@@ -1113,8 +1147,10 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
     // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
-    // groups before Uptime Kuma's: the shared network (yes), the ending of names and the public domain
-    // (Enter, Enter) and where backups go (none for now)
+    // groups before Uptime Kuma's: how the owner hears of gluetun-stack's repairs (Enter: only when one
+    // does not fix it), the shared network (yes), the ending of names and the public domain (Enter,
+    // Enter) and where backups go (none for now)
+    s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("y");
     s.fixture.answer("");
@@ -1147,9 +1183,9 @@ fn the_kuma_login_is_asked_for_tried_and_stored() {
     let s = fresh("init-bad-login");
     let kuma = FakeKuma::new("2.0.2", "admin", "FAKE-kuma-pw");
     kuma.serve(&s.fixture);
-    // the first question is AdGuard Home's port, which nothing on this network shows: Enter; then the
-    // groups before Uptime Kuma's: the shared network (yes), the ending of names and the public domain
-    // (Enter, Enter) and where backups go (none for now)
+    // as above: AdGuard Home's port, gluetun-stack's repairs, the shared network, the ending, the
+    // public domain and where backups go
+    s.fixture.answer("");
     s.fixture.answer("");
     s.fixture.answer("y");
     s.fixture.answer("");
@@ -1386,13 +1422,47 @@ fn init_with_a_group_asks_only_that_group_and_names_what_is_still_missing() {
         ["What the names of your apps at home end in", "A domain for names reached from outside your home"],
         "{asked:#?}"
     );
-    let flat_out = flat(&out);
-    let at = flat_out.find("still missing: ").unwrap_or_else(|| panic!("{out}"));
-    let line =
-        &flat_out[at..flat_out[at..].find(": moi init").map_or(flat_out.len(), |end| at + end + ": moi init".len())];
-    assert!(line.ends_with(": moi init"), "{line}");
+    // each group by its name and the command that asks it, one to a line, with what it misses
+    let at = out.find("still missing:").unwrap_or_else(|| panic!("{out}"));
+    let block = &out[at..];
     for group in ["r2", "monitors"] {
-        assert!(line.contains(group), "{line}");
+        assert!(block.lines().any(|l| l.starts_with("  ") && l.contains(&format!(" (moi init {group}): "))), "{block}");
     }
-    assert!(!line.contains("domain"), "{line}");
+    assert!(!block.contains("moi init domain"), "{block}");
+    assert!(!block.contains(": moi init\n"), "{block}");
+}
+
+#[test]
+fn what_is_still_missing_reads_as_a_sentence_for_one_two_and_three_groups() {
+    use cestmoi::init::groups::{GROUPS, still_missing_text};
+    let group = |key: &str| GROUPS.iter().find(|g| g.key == key).unwrap();
+    let adguard =
+        (group("adguard"), vec!["AdGuard Home does not send names that end in .home to this server".to_string()]);
+    let backup = (group("backup"), vec!["where backups go".to_string()]);
+    let r2 = (group("r2"), vec!["the bucket for backups".to_string(), "the bucket for shared context".to_string()]);
+    assert_eq!(
+        still_missing_text(std::slice::from_ref(&adguard)),
+        format!(
+            "still missing: {} (moi init adguard): AdGuard Home does not send names that end in .home to this server",
+            cestmoi::init::groups::heading(adguard.0)
+        )
+    );
+    let two = still_missing_text(&[adguard.clone(), backup.clone()]);
+    assert_eq!(two.lines().count(), 3, "{two}");
+    assert!(two.lines().nth(2).unwrap().ends_with("(moi init backup): where backups go"), "{two}");
+    let three = still_missing_text(&[adguard, backup, r2]);
+    assert!(three.ends_with("(moi init r2): the bucket for backups; the bucket for shared context"), "{three}");
+}
+
+#[test]
+fn backups_named_again_with_the_same_directory_change_nothing() {
+    let s = fresh("init-backup-again");
+    assert_eq!(s.moi(&["init", "--yes", "--backup-dir", "/mnt/storage/backups"]).0, 0);
+    s.fixture.answer("");
+    let (code, out) = s.moi_out(&["init", "backup"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = flat(s.fixture.asked().last().unwrap());
+    assert!(asked.contains("Now: backups run every night to /mnt/storage/backups."), "{asked}");
+    assert!(flat(&out).contains("Backups stay as they are: every night at"), "{out}");
+    assert!(!out.contains("backups ([backup]"), "{out}");
 }

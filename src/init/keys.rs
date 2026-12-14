@@ -217,13 +217,22 @@ pub const KEYS: &[Key] = &[
     key("heal[].report_cooldown", Extra, OWN_RULE),
     key("heal[].report_failed", Extra, OWN_RULE),
     key("heal[].report_stdout", Extra, OWN_RULE),
+    key(
+        "heal[].tell",
+        Asked("server"),
+        "when the phone hears of a repair: every time, or only when it does not fix it",
+    ),
     key("heal[].when.docker_event", Extra, OWN_RULE),
     key("heal[].when.failing", Found("server"), RULE),
     key("heal[].when.network_hang", Found("server"), RULE),
     key("heal[].when.path_changed", Extra, OWN_RULE),
     key("homepage.enabled", Asked("homepage"), "whether moi keeps a card in Homepage for every name at home"),
     key("monitors.healthchecks.expect_watchdog", Asked("monitors"), "on with a watchdog, moi's or one that is there"),
-    key("monitors.healthchecks.ping_url", Asked("monitors"), "hidden, tried, kept as a secret; Enter: no watchdog"),
+    key(
+        "monitors.healthchecks.ping_url",
+        Asked("monitors"),
+        "hidden, tried, kept as a secret; asked only when none works; Enter: no watchdog, or the stored one stays",
+    ),
     key(
         "monitors.kuma.container",
         Found("monitors"),

@@ -136,6 +136,10 @@ pub struct Wildcard {
     /// A wildcard record somebody else made stands there, and the owner did not have it replaced.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub theirs: bool,
+    /// When the owner said, at a terminal, that it stays theirs (Unix seconds): not asked again until
+    /// `moi init domain --ask-catch-all`. `None`: nobody was there to answer, so it is asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<i64>,
     /// Where the copy of the record that was there before moi's is kept: put back when moi's goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
@@ -478,7 +482,17 @@ impl Account<'_> {
             self.changed(
                 Change::new(Place::Cloudflare, format!("DNS record {}", route.hostname), wrong_reason(&how))
                     .before(describe_record(mine))
-                    .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server))),
+                    .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server)))
+                    // there is no keeping a change to it: the name is moi's, or it is given up
+                    .undo(format!(
+                        "a change made to it on purpose cannot be kept: moi puts it back while {} is a name of moi's. {} gives the name up, record and all; then it is yours to set",
+                        route.hostname,
+                        if route.service.starts_with("ssh://") {
+                            "`moi ssh down`".to_string()
+                        } else {
+                            format!("`moi route remove {}`", route.hostname)
+                        }
+                    )),
             );
         }
         Ok(Was::Wrong(how))

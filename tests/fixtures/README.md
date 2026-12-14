@@ -30,7 +30,7 @@ The fake Docker engine (`docker/`, absent = no Docker on this host):
 - `GET /containers/<c>/logs` returns `containers/<id>/logs.txt` as stdout and `logs.err` as stderr.
 - `GET /services?status=true` adds `ServiceStatus` to `services.json`: every wanted replica running, unless `service-status.json` (`{"name": "running/wanted"}`) says otherwise.
 - `fail` lists requests the engine refuses: `METHOD /path-prefix status message` per line.
-- Anything else (`POST`, `DELETE`) is accepted with 204 and changes nothing. Every request is recorded (`docker_requests()`), and a test can replace an answer with `set_docker(path, json)`.
+- Anything else (`POST`, `DELETE`) is accepted with 204 and changes nothing. Every request is recorded (`docker_requests()`), and a test can replace an answer with `set_docker(path, json)`, or have one replaced once a request comes with `set_docker_after("POST /containers/x/restart", path, json)` (a restart that fixes what it restarted).
 
 ### `net`
 
@@ -145,7 +145,7 @@ Nginx Proxy Manager. A real Traefik 3 and a real Nginx Proxy Manager take these 
 
 ## `expected/devbox/`
 
-Golden files of devbox itself, copied from its `crates-v0.9.10` tag (`tests/fixtures/setup/` there): `moi devbox`
+Golden files of devbox itself, copied from its `crates-v0.9.12` tag (`tests/fixtures/setup/` there): `moi devbox`
 must print what `devbox` prints. `expected/devbox/moi/` holds what is moi's own (the plan with moi's firewall step,
 `doctor` with the firewall check that a moi host runs, the snapshot, context and audit pieces). The tests put
 devbox's own fakes (`devbox_core::fake`: programs and an Incus in memory) behind a fixture host with

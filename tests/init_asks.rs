@@ -241,9 +241,16 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
     ] {
         assert!(change.contains(line), "{change}");
     }
+    // the network that is shared is what the question is about, and Enter would keep it
+    let keep = flat(
+        asked
+            .iter()
+            .find(|q| q.trim_start().starts_with("The Docker network your apps share: web\n"))
+            .expect("the question"),
+    );
     assert!(
-        asked.iter().any(|q| q.trim_start().starts_with("The Docker network your apps share: web\n")),
-        "{asked:#?}"
+        keep.contains("Now: web is the Docker network your apps share") && keep.contains("Keep web? [Y/n]"),
+        "{keep}"
     );
     assert_eq!(toml(&server), first, "the owner said no, and nothing else was asked");
 }
@@ -278,4 +285,30 @@ fn a_no_to_connecting_a_container_is_remembered_until_the_group_is_named() {
     assert_eq!(connected(&server), 1, "{out}");
     let (_, out) = moi(&server, &["init", "--yes", "--verbose"]);
     assert!(!flat(&out).contains("not connected: wiki"), "{out}");
+}
+
+#[test]
+fn a_named_group_says_what_is_there_and_enter_keeps_what_was_decided() {
+    let server = server::named("shared").open("init-enter-keeps");
+    assert_eq!(moi(&server, &["init", "--yes"]).0, 0);
+    // a no to the weekly cleanup: asked again when named, said as it is, and Enter keeps the no
+    server.fixture.answer("n");
+    assert_eq!(moi(&server, &["init", "cleanup"]).0, 0);
+    assert!(toml(&server).contains("weekly = false"), "{}", toml(&server));
+    server.fixture.answer("");
+    let (_, out) = moi(&server, &["init", "cleanup"]);
+    let asked = flat(server.fixture.asked().iter().rev().find(|q| q.contains("Clear them every week?")).unwrap());
+    assert!(
+        asked.contains("Now: Docker's leftovers are cleared only when you say so") && asked.ends_with("[y/N]"),
+        "{asked}"
+    );
+    assert!(toml(&server).contains("weekly = false"), "{out}");
+    // a no to the screen at login: Enter keeps it a no
+    server.fixture.answer("n");
+    assert_eq!(moi(&server, &["init", "login"]).0, 0);
+    server.fixture.answer("");
+    assert_eq!(moi(&server, &["init", "login"]).0, 0);
+    let asked = flat(server.fixture.asked().last().unwrap());
+    assert!(asked.ends_with("Show it at login? [y/N]"), "{asked}");
+    assert!(!server.host.exists(std::path::Path::new(cestmoi::screen::login::SCRIPT)));
 }

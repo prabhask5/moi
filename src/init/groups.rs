@@ -36,6 +36,8 @@ pub struct Flags {
     pub ending: Option<String>,
     /// The public domain; `none` for no public names.
     pub domain: Option<String>,
+    /// Ask again whether moi's catch-all record takes the place of one the owner said stays theirs.
+    pub ask_catch_all: bool,
     /// The answers of the group "notifications and Uptime Kuma".
     pub alerts_flags: super::monitors::Answers,
     /// The answers of the group "Homepage".
@@ -428,13 +430,117 @@ fn server_look(s: &Session<'_>) -> Standing {
             super::count(config.checks.storage.mounts.len(), "mount watched for space", "mounts watched for space"),
             super::count(probes, "app", "apps")
         )],
-        missing: super::additions(s.found, config).into_iter().map(|(text, _)| text).collect(),
+        missing: super::additions(s.found, config)
+            .into_iter()
+            .map(|(text, _)| text)
+            // asked only of somebody at a terminal: unchosen works as the default, which `--yes` takes
+            .chain(
+                untold(&config.heal)
+                    .filter(|_| s.answered() && !s.flags.yes)
+                    .map(|rule| format!("how you hear of the repairs of the rule {}", rule.name)),
+            )
+            .collect(),
     }
+}
+
+/// The heal rules whose owner has not said how they hear of their repairs.
+fn untold(rules: &[crate::config::HealRule]) -> impl Iterator<Item = &crate::config::HealRule> {
+    rules.iter().filter(|rule| rule.tell.is_none())
+}
+
+/// Whether the owner hears of every repair a heal rule makes by itself, or only of those that do not
+/// fix it (ARCHITECTURE.md § Daemon (Heal rules)).
+pub fn tell_question(rule: &crate::config::HealRule) -> Question {
+    let when = match &rule.when {
+        crate::config::When::Failing(names) => format!("when {} fails", names.join(" or ")),
+        _ => format!("when {} needs it", crate::heal::subject(rule)),
+    };
+    Question::yes_no(
+        format!("The repairs of the rule {}", rule.name),
+        "Tell you of every one?",
+        "moi repairs first and checks again, and your phone hears only when that did not fix it, with what moi tried. A repair that worked is in `moi log` with why, and `moi status` says so until you have looked there.",
+    )
+    .now(format!(
+        "{when}, moi {} by itself; nothing is chosen yet, so you hear only of a repair that does not fix it",
+        crate::heal::did(&rule.action)
+    ))
+    .yes("your phone hears of every repair: a \"down\" when it fails, with what moi did, and an \"up\" once it is well that says what fixed it.")
+    .undo("`moi init server` asks again.")
+}
+
+/// The command that asks how the owner hears of a heal rule's repairs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskedIn {
+    Init,
+    Doctor,
+}
+
+impl AskedIn {
+    fn command(self) -> &'static str {
+        match self {
+            Self::Init => "moi init",
+            Self::Doctor => "moi doctor",
+        }
+    }
+}
+
+/// Ask, for each heal rule whose owner has not chosen, how they hear of its repairs, and write the
+/// answer under the rule (`tell`); returns the rules nobody answered for. `--yes` writes nothing (unchosen works as "only when it does not
+/// fix it", which `--yes` would take); nobody at a terminal leaves it open. Used by `moi init` and by
+/// `moi doctor` at a terminal.
+pub fn ask_tell<'a>(
+    host: &Arc<dyn Host>,
+    paths: &crate::config::Paths,
+    rules: &'a [crate::config::HealRule],
+    yes: bool,
+    asked_in: AskedIn,
+) -> Result<Vec<&'a crate::config::HealRule>, Error> {
+    let mut open = Vec::new();
+    for rule in untold(rules) {
+        let question = tell_question(rule);
+        if yes {
+            continue;
+        }
+        let Some(every) = crate::talk::ask_yes_no(host.as_ref(), &question, false) else {
+            open.push(rule);
+            continue;
+        };
+        let tell = if every { crate::config::Tell::Always } else { crate::config::Tell::Unfixed };
+        edit::apply(host.as_ref(), paths, |text| {
+            edit::set_in_entry(text, "heal", &rule.name, "tell", &format!("\"{}\"", tell.word()))
+                .unwrap_or_else(|| text.to_string())
+        })?;
+        crate::talk::changed(
+            host.as_ref(),
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                format!("how you hear of the repairs of the rule {}", rule.name),
+                format!("you said so in `{}`", asked_in.command()),
+            )
+            .before("not chosen: only of a repair that does not fix it")
+            .after(if every {
+                "of every repair, with an \"up\" that says what fixed it"
+            } else {
+                "only of a repair that does not fix it"
+            })
+            .undo("`moi init server` asks again"),
+        );
+    }
+    Ok(open)
 }
 
 /// What the machine shows and the file lacks is taken after a yes; nothing that is there is changed.
 fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let loaded = s.loaded()?;
+    if !s.flags.json {
+        let host = Arc::clone(s.host);
+        for rule in ask_tell(&host, s.paths, &loaded.config.heal, s.flags.yes, AskedIn::Init)? {
+            s.leave_open(format!(
+                "how you hear of the repairs of the rule {}: `moi init server` at a terminal asks",
+                rule.name
+            ));
+        }
+    }
     let additions = super::additions(s.found, &loaded.config);
     if additions.is_empty() {
         return Ok(());
@@ -530,6 +636,13 @@ fn domain_look(s: &Session<'_>) -> Standing {
         );
     }
     match pieces.wildcards.iter().find(|w| w.domain == *domain) {
+        Some(crate::cloudflare::pieces::Wildcard { theirs: true, said: Some(said), .. }) => {
+            let zone = crate::daemon::zone::Zone::load(s.host.as_ref());
+            standing.set.push(format!(
+                "{wildcard} is yours, as you said on {}; moi leaves it. `moi init domain --ask-catch-all` asks again",
+                crate::monitors::day(&zone, *said)
+            ));
+        }
         Some(w) if w.theirs => {
             standing.set.push(format!("the catch-all record {wildcard} is not moi's, and stays as it is"));
         }
@@ -710,7 +823,9 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let docker = Docker::new(Arc::clone(s.host));
     let wildcard = crate::routes::wildcard::name(&domain);
     let person = !s.flags.yes && !s.flags.json && s.host.at_terminal();
-    match crate::routes::wildcard::make(&cx, &docker, &domain, person)? {
+    match crate::routes::wildcard::make(&cx, &docker, &domain, person, s.flags.ask_catch_all)? {
+        // said in the group's overview just above, with the day and how to be asked again
+        crate::routes::wildcard::Outcome::Yours(_) => {}
         crate::routes::wildcard::Outcome::Stands(done) => {
             for line in done {
                 s.say(&line);
@@ -834,6 +949,24 @@ fn network_choose(s: &mut Session<'_>) -> Result<Option<String>, Error> {
     let survey = network::survey(s.host, &docker);
     let had = loaded.config.network.shared.clone();
     let mut shared = had.clone().filter(|_| !s.change);
+    // the group named: the network that is shared is asked about first, and Enter keeps it
+    if shared.is_none()
+        && s.flags.network.is_none()
+        && let Some(name) = had.clone().filter(|name| survey.networks.contains_key(name))
+    {
+        let question = Question::yes_no(
+            format!("The Docker network your apps share: {name}"),
+            format!("Keep {name}?"),
+            "moi shows the networks that could be the one instead, and you choose",
+        )
+        .now(format!("{name} is the Docker network your apps share: the reverse proxy reaches them on it, and what moi installs joins it."))
+        .yes(format!("{name} stays the shared network; nothing changes."))
+        .undo("`moi init network` chooses again.");
+        match s.confirm(&question, true) {
+            Some(true) | None => shared = Some(name),
+            Some(false) => {}
+        }
+    }
     if shared.is_none() {
         let chosen: Option<(String, bool)> = if let Some(name) = &s.flags.network {
             // the owner named it: used where it is there, made where it is not
@@ -1018,7 +1151,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
                     "so that they are connected again when they are made again",
                 )
                 .after(names(&all))
-                .undo(format!("take a name out of network.connect in {}", s.paths.config.display()));
+                .undo("`moi init network` asks again which containers moi keeps on the shared network");
                 if !connect.is_empty() {
                     change = change.before(names(connect));
                 }
@@ -1181,6 +1314,13 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         }
         return Ok(());
     };
+    // the directory backups go to already: nothing to change
+    if on
+        && loaded.config.backup.local_dir.as_deref().map(|d| d.trim_end_matches('/')) == Some(dir.trim_end_matches('/'))
+    {
+        s.say(&format!("Backups stay as they are: every night at {schedule} to {dir}."));
+        return Ok(());
+    }
     if !dir.starts_with('/') {
         return Err(Error::Usage(format!(
             "{dir} is not a directory from the root, so backups were not changed: type it like /mnt/backup/moi (`moi init backup`)"
@@ -1267,7 +1407,9 @@ fn login_ask(s: &mut Session<'_>) -> Result<(), Error> {
         None
     } else {
         let question = login_question(host.as_ref());
-        s.confirm(&question, true)
+        // Enter keeps what was decided: a no stays a no
+        let declined = s.state().is_ok_and(|(_, _, db)| db.setting(LOGIN_DECLINED).is_some());
+        s.confirm(&question, !declined || login::installed(host.as_ref()))
     };
     match wanted {
         Some(true) => {
@@ -1394,12 +1536,17 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
         "Clear them every week?",
         "nothing is cleared without you; `moi clean` shows what is left over, with its size, and asks.",
     )
-    .now("Docker keeps what builds leave behind (its build cache), images that no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.")
+    .now(match (decided, was) {
+        (true, true) => format!("moi clears Docker's leftovers every week ({schedule}): its build cache, images no tag names any more, and the stopped containers of finished one-off tasks."),
+        (true, false) => "Docker's leftovers are cleared only when you say so: its build cache, images no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.".to_string(),
+        _ => "Docker keeps what builds leave behind (its build cache), images that no tag names any more, and the stopped containers of finished one-off tasks. They only take disk space.".to_string(),
+    })
     .yes(format!(
         "moi removes them every week ({schedule}). Never an image a container could go back to (one with a tag, or one a container uses), never a volume, never a running container."
     ))
     .undo("`moi init cleanup` and answer no. What was removed is not kept: an image is pulled again when it is needed.");
-    let answer = if s.flags.weekly_clean { Some(true) } else { s.remove(&question, true) };
+    // Enter keeps what was decided
+    let answer = if s.flags.weekly_clean { Some(true) } else { s.remove(&question, !decided || was) };
     match answer {
         Some(weekly) => {
             s.set("clean", "weekly", if weekly { "true" } else { "false" })?;
@@ -1509,13 +1656,26 @@ pub fn planned(session: &Session<'_>, chosen: &[String], named: bool) -> Vec<Pla
 }
 
 /// The groups that still miss something and this run did not ask: said at the end, with the command.
-pub fn still_missing(session: &Session<'_>, plan: &[Planned]) -> Vec<&'static str> {
+pub fn still_missing(session: &Session<'_>, plan: &[Planned]) -> Vec<(&'static Group, Vec<String>)> {
     GROUPS
         .iter()
         .filter(|g| g.ask.is_some() && !plan.iter().any(|p| p.only.is_none() && p.group.key == g.key))
-        .filter(|g| g.look.is_some_and(|look| !look(session).missing.is_empty()))
-        .map(|g| g.key)
+        .filter_map(|g| Some((g, g.look?(session).missing)).filter(|(_, missing)| !missing.is_empty()))
         .collect()
+}
+
+/// What a run that named its groups left missing, in words: each group by its name with the command
+/// that asks it, and what it misses. One on the line itself, more one to a line.
+pub fn still_missing_text(still: &[(&Group, Vec<String>)]) -> String {
+    let lines: Vec<String> = still
+        .iter()
+        .map(|(group, missing)| format!("{} (moi init {}): {}", heading(group), group.key, missing.join("; ")))
+        .collect();
+    match lines.as_slice() {
+        [] => String::new(),
+        [one] => format!("still missing: {one}"),
+        more => format!("still missing:\n{}", more.iter().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n")),
+    }
 }
 
 /// A group's title as a heading: its first letter capital.

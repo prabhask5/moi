@@ -10,6 +10,7 @@ use std::sync::Arc;
 use cestmoi::cli;
 use cestmoi::host::{FileKind, FixtureHost, Host};
 use cestmoi::restore::{self, Options};
+use cestmoi::talk::Terminal as _;
 
 const BUNDLE: &str = "/root/moi-bundle";
 

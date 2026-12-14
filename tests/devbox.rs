@@ -1,7 +1,7 @@
 //! `moi devbox`: devbox's host commands through moi's own host, firewall and records
 //! (ARCHITECTURE.md § devbox). The machine's Incus and the programs devbox runs are devbox's own
 //! fakes (`devbox_core::fake`), put behind a moi fixture host; what is printed is compared with
-//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.10` into `tests/fixtures/expected/devbox/`.
+//! devbox's golden files, copied from its `tests/fixtures/setup/` at `crates-v0.9.13` into `tests/fixtures/expected/devbox/`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "fakes/cloudflare.rs"]
@@ -24,8 +24,8 @@ use devbox_core::system::{self as dsys, System};
 
 const HEALTH_OK: &str =
     r#"{"v":1,"status":"ok","problems":[],"vm":"running","phase":"idle","checkedAt":1790000000000}"#;
-const GATEWAY_STATUS: &str = r#"{"v":1,"version":"3f9c2d1","phase":"idle","vm":"running","idle":{"gatewayIdleMs":240000,"idleMs":0,"limitMs":900000,"vmBusy":["claude on pts/3","node vite"],"vmIdleMs":0},"lastStop":{"at":1789990000000,"reason":"idle","mode":"stateful","ms":4200},"ssh":{"banned":1,"bans":2,"failures":14}}"#;
-const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nagent_codex=yes\nagent_opencode=yes\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nbrowser=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles_mirror=main main 0 0 0\nagent_rules=yes\n";
+const GATEWAY_STATUS: &str = r#"{"v":1,"version":"3f9c2d1","phase":"idle","vm":"running","idle":{"gatewayIdleMs":240000,"idleMs":0,"limitMs":300000,"vmBusy":["claude on pts/3","node vite"],"vmIdleMs":0},"lastStop":{"at":1789990000000,"reason":"idle","mode":"stateful","ms":4200},"ssh":{"banned":1,"bans":2,"failures":14,"yoursBans":0}}"#;
+const VM_FINE: &str = "code_server=active\ncontext_timer=active\ngateway_key=ssh-ed25519 AAAAFAKEGATEWAYUPSTREAMKEY\nhost_key=ssh-ed25519 AAAAFAKEVMHOSTKEY\nagent_claude=yes\nversion_claude=2.1.332 (Claude Code)\nagent_codex=yes\nversion_codex=codex-cli 0.174.0\nagent_opencode=yes\nversion_opencode=1.4.2\nlogin_claude=yes\ngithub=yes\ngit_author=yes\ndocker=yes\nbrowser=yes\nsync=2026-09-21T14:00:00Z\ncontext=2026-09-21T12:00:00Z\ndotfiles_mirror=main main 0 0 0\nagent_rules=yes\n";
 const INCUS: &str = "/var/lib/incus/unix.socket";
 const GATEWAY_SSH: &str = "/var/lib/devbox/gateway/ssh";
 const KEYS: &str = "/etc/devbox/authorized_keys";
@@ -34,7 +34,10 @@ const TRAEFIK_CONTAINER: &str = r#"[{"Id": "53d84987f78e5788d4d86806a800f9afdee2
 const DOKPLOY_NETWORK: &str = r#"[{"Name": "dokploy-network", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.0/16", "Gateway": "172.18.0.1"}]}}]"#;
 const HOMELAB_NETWORK: &str = r#"[{"Name": "homelab", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.19.0.0/16", "Gateway": "172.19.0.1"}]}}]"#;
 /// What `moi devbox up` asks when no GitHub token is found, as `devbox up` asks it.
-const TOKEN_QUESTION: &str = "\nThere is no GitHub token on this host, so the VM would not clone or sync your repositories,\nand agents could not open pull requests.\nMake one at https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\nwith the scopes repo, workflow (to push changes to GitHub Actions) and read:org (which gh needs);\nor run `gh auth login --scopes workflow` and then moi devbox up again.\nIt is kept in /etc/devbox/github-token (mode 0600).\nGitHub token (not shown; Enter to go on without): ";
+const TOKEN_QUESTION: &str = "\nA GitHub token for the VM\n\nAt GitHub: make a token for devbox\n  1. Open this page, which fills in the scopes:\n     https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=devbox\n  2. Keep the scopes repo, workflow (to push changes to GitHub Actions) and\n     read:org (which gh needs), then click Generate token and copy it.\n  Then:       devbox asks GitHub what the token may do before it keeps it.\n  If not:     devbox says what it lacks; or run `gh auth login --scopes\n              workflow` and then `moi devbox up` again.\n\n  Now:      there is no GitHub token on this host, so the VM would not clone\n            or sync your repositories, and agents could not open pull\n            requests.\n  Typed:    it is kept in /etc/devbox/github-token (mode 0600), and the VM\n            clones and syncs your repositories with it.\n  If empty: devbox goes on without one: the VM clones and syncs nothing.\nGitHub token: (not shown as you type) ";
+
+/// devbox's "Apply?" after its plan, a question with its If yes, If no and Undo.
+const APPLY: &str = "\nThe plan above\n  If yes:   each change in it is made, shown as it is done, and summed up at\n            the end.\n  If no:    nothing changes.\n  Undo:     `moi devbox down` takes away what devbox added; nothing of yours\n            goes.\nApply? [y/N] ";
 
 const NO_TOKEN_YET: &str = "there is no Cloudflare API token yet";
 
@@ -46,12 +49,16 @@ fn dns_question(why: &str) -> String {
 /// One of the questions `devbox up` asks before it plans (the user, the dotfiles, the size of a new
 /// VM; on a later run one line with what is set): devbox's own, put through moi's host.
 fn settling(question: &str) -> bool {
-    question.contains("\n  Where it comes from: ") || question.starts_with("\nSet: ")
+    // devbox's questions of the settings (`1 of 3 · The user in the VM`, each saying where its value
+    // comes from) and its review of them
+    question.contains("Where it comes from: ") || question.starts_with("\nSet: ")
 }
 
 fn golden(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/expected/devbox").join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    let theirs = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    // as devbox prints it under moi: the commands it names are the one typed here (`render::retyped`)
+    devbox_core::render::retyped(&theirs, "moi devbox")
 }
 
 fn mine(name: &str) -> PathBuf {
@@ -438,13 +445,16 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert!(!s.host.exists(Path::new("/etc/devbox/devbox.toml")));
     // everything but the firewall step is devbox's own golden plan …
     let theirs = golden("plan-fresh.txt");
-    // moi's steps on the router, under devbox's line, are moi's too
+    // the router's part is steps on both sides: devbox's own (`render::for_owner`, with the address the
+    // provider may share in them) and moi's in place of devbox's lines (`render::human`), tried apart
     let steps = |text: &str| -> String {
         let mut kept = String::new();
         let mut in_steps = false;
         for line in text.lines() {
-            in_steps =
-                line.starts_with("    On your router: forward TCP port") || (in_steps && line.starts_with("      "));
+            in_steps = line.starts_with("    On your router: ")
+                || line.starts_with("    if the internet address on your router's status page")
+                || line.starts_with("    left to you: on your router's ")
+                || (in_steps && line.starts_with("      "));
             if !in_steps {
                 kept.push_str(line);
                 kept.push('\n');
@@ -478,7 +488,7 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     assert_eq!(
         differ,
         [
-            "ok: root, Incus 6.0.5, routing: moi's, firewall: moi",
+            "ok: root, Incus 6.0.5, routing by moi, firewall: moi",
             "Traefik network: homelab (172.19.0.1; from --traefik-network)",
             "check that it answers at http://172.19.0.1:8080/__devbox/health",
             "moi: https://code.example.com becomes a public name of moi's, only for you, to http://172.19.0.1:8080, once moi has a Cloudflare API token: `devbox up` at a terminal asks for one",
@@ -532,15 +542,20 @@ fn up_status_and_doctor_print_what_devbox_prints() {
     let ours: serde_json::Value = serde_json::from_str(&doctor).unwrap();
     let firewall = ours["checks"].as_array().unwrap().iter().find(|c| c["id"] == "firewall").unwrap();
     assert_eq!(firewall["result"], "ok", "{firewall}");
-    // the routing is not devbox's to check: the editor's name is a route of moi's (`moi route test`)
+    // the routing is not devbox's to check: the editor's name is a route of moi's (`moi route test`),
+    // which devbox says by itself, from the command `moi devbox up` recorded in ssh-host.json
     let routing = ours["checks"].as_array().unwrap().iter().find(|c| c["id"] == "routing").unwrap();
     assert_eq!(
         (routing["result"].as_str(), routing["detail"].as_str()),
-        (Some("skipped"), Some("routing is left to you"))
+        (Some("skipped"), Some("the route is moi's, which checks it"))
     );
     let (code, text) = s.moi(&["devbox", "doctor"]);
     assert_eq!(code, 0, "{text}");
     common::assert_golden(&mine("doctor.txt"), &text);
+    assert!(text.contains("the route is moi's, which checks it") && !text.contains("left to you"), "{text}");
+    assert!(status.contains("\n  Routing     moi's route\n") && !status.contains("left to you"), "{status}");
+    let recorded: serde_json::Value = serde_json::from_str(&s.read("/etc/devbox/ssh-host.json")).unwrap();
+    assert_eq!(recorded["command"], "moi devbox", "{recorded}");
 
     // again: nothing to do, and nothing asked but what `devbox up` asks too while there is no
     // GitHub token (without echo; nobody answers, so it goes on without)
@@ -557,11 +572,9 @@ fn up_status_and_doctor_print_what_devbox_prints() {
         ]
     );
     assert!(again.contains("10. Firewall\n    up to date: moi: allow tcp 2222 from anywhere"), "{again}");
-    assert!(s.fixture.asked()[asked].starts_with("\nSet: domain example.com · user dev · dotfiles none\n"));
-    assert_eq!(
-        s.asked_from(asked),
-        [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()]
-    );
+    // devbox's review and its "Apply?" are put only to a person at a terminal (`talk::ask_yes_no`):
+    // nobody is, so the plan is shown and nothing is applied
+    assert_eq!(s.asked_from(asked), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
     assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
     // the release that was installed is the one in use: `up` does not update it
     assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v2.0.0"));
@@ -584,7 +597,7 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     let (code, out) = s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.fixture.asked_secret(), [TOKEN_QUESTION.to_string(), dns_question(NO_TOKEN_YET)]);
-    assert_eq!(s.asked_from(0)[2], "Apply? [y/N] ");
+    assert_eq!(s.asked_from(0)[2], APPLY);
     // the questions before it are devbox's own: the user, the dotfiles and the size, each with its place
     assert!(s.fixture.asked()[0].starts_with("\n1 of 3 · The user in the VM\n"), "{:?}", s.fixture.asked()[0]);
     assert!(
@@ -604,12 +617,8 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     // found from then on: not asked again
     let asked = s.fixture.asked().len();
     assert_eq!(s.moi(&["devbox", "up"]).0, 0);
-    // (and whether to apply moi's own part, which this fixture cannot make)
-    assert_eq!(
-        s.asked_from(asked),
-        [dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()],
-        "only what is still missing"
-    );
+    // (nobody answers: devbox's "Apply?" is put only to a person at the terminal)
+    assert_eq!(s.asked_from(asked), [dns_question(NO_TOKEN_YET)], "only what is still missing");
 
     // one in the environment is used as it is, and --yes never asks
     let s = server("devbox-github-token-env");
@@ -618,7 +627,7 @@ fn up_asks_for_a_github_token_without_echo_when_none_is_found_and_keeps_it() {
     s.fixture.answer("");
     s.fixture.answer("n");
     let (_, out) = s.moi(&["devbox", "up", "--domain", "example.com"]);
-    assert_eq!(s.asked_from(0), [dns_question(NO_TOKEN_YET), "Apply? [y/N] ".to_string()], "{out}");
+    assert_eq!(s.asked_from(0), [dns_question(NO_TOKEN_YET), APPLY.to_string()], "{out}");
     let s = server("devbox-github-token-yes");
     assert_eq!(s.up().0, 0);
     assert!(s.fixture.asked().is_empty());
@@ -633,7 +642,7 @@ fn the_dry_run_shows_the_release_install_the_proxy_s_network_and_the_snapshot() 
     assert_eq!(code, 0, "{plan}");
     // routing is moi's (`moi route`), and the gateway listens on the bridge network over which the
     // proxy reaches this server: moi names it to devbox
-    assert!(plan.contains("    ok: root, Incus 6.0.5, routing: moi's, firewall: moi\n"), "{plan}");
+    assert!(plan.contains("    ok: root, Incus 6.0.5, routing by moi, firewall: moi\n"), "{plan}");
     assert!(plan.contains("    Traefik network: homelab (172.19.0.1; from --traefik-network)\n"), "{plan}");
     // the owner's own word wins
     let (_, named) =
@@ -704,10 +713,20 @@ fn ntfy_prints_what_devbox_prints_and_a_new_topic_is_recorded() {
     assert_eq!(code, 0, "{out}");
     assert!(
         out.starts_with("made a new topic in /etc/devbox/ntfy.toml")
-            && out.ends_with("moi: snapshot and CONTEXT.md updated\n"),
+            && out.contains("moi: snapshot and CONTEXT.md updated\n")
+            // devbox's change is moi's run's, summed up at its end, and the topic is not in it
+            && out.contains("- the ntfy topic in /etc/devbox/ntfy.toml: the old topic → a new")
+            && out.ends_with("Every change is kept: `moi log` shows them again, with what made each.\n"),
         "{out}"
     );
     assert!(!s.read("/etc/devbox/ntfy.toml").contains(&topic));
+    let new = s.read("/etc/devbox/ntfy.toml");
+    let new = new.split("devbox-").nth(1).unwrap().split('"').next().unwrap();
+    assert!(
+        !out.contains(new) || out.contains(&format!("https://ntfy.sh/devbox-{new}\n")),
+        "only where devbox shows it"
+    );
+    assert!(!s.moi(&["log"]).1.contains(new), "the topic is not kept in moi's log");
 }
 
 #[test]
@@ -735,13 +754,19 @@ fn update_asks_first_and_says_how_it_went() {
         dry_run: true,
     };
     let theirs = devbox_core::setup::update::update(&system, &options).unwrap();
-    assert_eq!(out, devbox_core::render::human(&theirs));
+    // devbox's own report, in the words of the command typed here
+    assert_eq!(out, devbox_core::render::retyped(&devbox_core::render::human(&theirs), "moi devbox"));
     assert_eq!(theirs.outcome, devbox_core::setup::update::UpdateOutcome::Planned, "{out}");
     assert!(out.contains("v2.1.0"), "{out}");
-    // not agreed to: nothing changes, nothing is recorded
+    // nobody at the terminal: devbox asks nobody, and nothing changes
     let (code, out) = s.moi(&["devbox", "update"]);
     assert!(code == 0 && out.ends_with("Nothing was changed.\n") && !out.contains("moi:"), "{out}");
-    assert!(s.fixture.asked().iter().any(|q| q == "Update devbox? [y/N] "));
+    assert!(s.fixture.asked().is_empty(), "{:?}", s.fixture.asked());
+    // a no: nothing changes, nothing is recorded
+    s.fixture.answer("n");
+    let (code, out) = s.moi(&["devbox", "update"]);
+    assert!(code == 0 && out.ends_with("Nothing was changed.\n") && !out.contains("moi:"), "{out}");
+    assert!(s.fixture.asked().iter().any(|q| q.contains("Update devbox?")), "{:?}", s.fixture.asked());
     assert_eq!(s.host.read_link(Path::new("/usr/local/lib/devbox/current")).unwrap(), Path::new("releases/v2.0.0"));
 }
 
@@ -908,6 +933,21 @@ fn gateway_answers(s: &Server, vm: &str, problems: &[&str], status: Option<serde
     let health = if problems.is_empty() { "ok" } else { "problem" };
     let body = serde_json::json!({ "v": 1, "status": health, "problems": problems, "vm": vm, "phase": "idle", "checkedAt": 1_790_000_000_000_u64 }).to_string();
     let status = status.map(|status| status.to_string());
+    // devbox asks the same gateway with curl (its "now" line, its status): the same answers
+    let (theirs, health) = (status.clone(), body.clone());
+    s.machine.program("curl", move |command| {
+        let url = command.args.last().map(String::as_str).unwrap_or_default();
+        if url.ends_with("/__devbox/health") {
+            printed(&health)
+        } else if url.contains("/__devbox/status") {
+            match &theirs {
+                Some(status) => printed(status),
+                None => failed(22),
+            }
+        } else {
+            None
+        }
+    });
     s.fixture.set_http_at(
         "172.19.0.1:8080",
         Arc::new(move |_, request| {
@@ -974,21 +1014,35 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
                   "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
         "ssh": { "banned": 0, "bannedAddresses": [], "bans": 0, "failures": 0 }
     });
+    // the line is devbox's own, the one `moi devbox status --why` begins with, and `moi status` says it too
+    let now = || -> String {
+        let (code, why) = s.moi(&["devbox", "status", "--why", "--json"]);
+        assert_eq!(code, 0, "{why}");
+        serde_json::from_str::<serde_json::Value>(&why).unwrap()["now"].as_str().unwrap().to_string()
+    };
     gateway_answers(&s, "running", &[], Some(awake.clone()));
     let facts = look();
-    assert_eq!(
-        line(&facts),
-        (
-            State::Good,
-            format!("awake: 13 min until it sleeps (last: typing in a terminal of the VM (laptop)) · {devices}")
-        )
+    let said = now();
+    assert_eq!(line(&facts), (State::Good, format!("{said} · {devices}")));
+    assert!(
+        said.starts_with("awake, ")
+            && said.contains("in 13 min")
+            && said.contains("typing in a terminal of the VM (laptop)"),
+        "{said}"
     );
+    let (_, status) = s.moi(&["status"]);
+    assert!(status.contains(&format!("\ndevbox: {said}\n")), "{status}");
+    let (_, json) = s.moi(&["status", "--json"]);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&json).unwrap()["devbox_now"], said.as_str());
 
     // something runs in the VM: that is why
     let mut busy = awake.clone();
     busy["idle"]["vmBusy"] = serde_json::json!(["cargo build"]);
     gateway_answers(&s, "running", &[], Some(busy));
-    assert_eq!(line(&look()).1, format!("awake: running cargo build · {devices}"));
+    let facts = look();
+    let said = now();
+    assert_eq!(line(&facts).1, format!("{said} · {devices}"));
+    assert!(said.contains("cargo build"), "{said}");
 
     // a banned address is a problem, with the command that lifts the ban
     let mut banned = awake.clone();
@@ -1004,7 +1058,6 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
 
     // asleep: since when, as the gateway put it to sleep
     s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
-    let zone = cestmoi::daemon::zone::Zone::load(s.host.as_ref());
     let stopped = now_ms - 3_600_000;
     gateway_answers(
         &s,
@@ -1012,12 +1065,77 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
         &[],
         Some(serde_json::json!({ "v": 1, "state": "asleep", "lastStop": { "at": stopped, "by": "idle" } })),
     );
-    let since = cestmoi::monitors::clock(&zone, stopped / 1000);
-    assert_eq!(line(&look()), (State::Resting, format!("asleep since {since} · {devices}")));
+    let since = cestmoi::monitors::clock(&cestmoi::daemon::zone::Zone::utc(), stopped / 1000);
+    let facts = look();
+    assert_eq!(line(&facts), (State::Resting, format!("{} · {devices}", now())));
+    assert!(line(&facts).1.starts_with(&format!("asleep since {since}")), "{:?}", line(&facts));
 
     // an older gateway without a status: Incus's word alone
     gateway_answers(&s, "stopped", &[], None);
     assert_eq!(line(&look()), (State::Resting, format!("asleep · {devices}")));
+}
+
+#[test]
+fn devboxs_own_update_is_recorded_by_the_daily_job_and_its_sleeps_warning_is_a_problem_on_the_screen() {
+    use cestmoi::screen;
+    let s = server("devbox-daily");
+    assert_eq!(s.up().0, 0);
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), loaded.clone()).unwrap();
+    let daily = |daemon: &mut cestmoi::daemon::Daemon| -> String {
+        let next = daemon.jobs().iter().find(|j| j.name == "daily").unwrap().next;
+        s.fixture.set_now(UNIX_EPOCH + Duration::from_secs(u64::try_from(next).unwrap()));
+        let ran = daemon.tick().unwrap();
+        ran.into_iter().find(|(name, _)| name == "daily").expect("the daily job ran").1.message
+    };
+    // the first look: no update of devbox's yet, and a day without many sleeps
+    let first = daily(&mut daemon);
+    assert!(!first.contains("devbox"), "{first}");
+    let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    assert!(!facts.problems.iter().any(|p| p.what.contains("sleeps")), "{:?}", facts.problems);
+
+    // devbox's daily update, by its own timer: devbox keeps it in its own file
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    let at = cestmoi::host::format_rfc3339(UNIX_EPOCH + Duration::from_secs(u64::try_from(now + 3_600).unwrap()));
+    let change =
+        devbox_core::kept::update(Some("v2.0.0"), "v2.1.0", "devbox's daily update found a newer release", "devbox");
+    let line = serde_json::to_string(&devbox_core::talk::Kept {
+        time: at,
+        change: devbox_core::talk::Change { by: "devbox update".into(), ..change },
+    })
+    .unwrap();
+    s.write("/var/lib/devbox/changes.jsonl", &format!("{line}\n"), 0o600);
+    // and a day of sleeps, each writing the VM's 5 GiB of memory: past what devbox thinks a disk should take
+    // within the day before the next daily look
+    let next = daemon.jobs().iter().find(|j| j.name == "daily").unwrap().next;
+    let ms = (next - 60) * 1000;
+    let slept: Vec<serde_json::Value> = (0..24)
+        .map(|n| serde_json::json!({ "at": ms - n * 3_000_000, "kind": "slept", "text": "idle for 5 min" }))
+        .collect();
+    s.write("/var/lib/devbox/gateway/decisions.json", &serde_json::to_string(&slept).unwrap(), 0o644);
+
+    let second = daily(&mut daemon);
+    assert!(second.contains("; devbox updated from v2.0.0 to v2.1.0"), "{second}");
+    // one log, read from both files: devbox's change is shown as devbox's, and not copied into moi's
+    let (code, log) = s.moi(&["log", "release"]);
+    assert_eq!(code, 0, "{log}");
+    assert!(log.contains("devbox update changed devbox's release (This server)"), "{log}");
+    assert!(log.contains("v2.0.0 → v2.1.0"), "{log}");
+    assert!(log.contains("kept by devbox, in /var/lib/devbox/changes.jsonl"), "{log}");
+    assert!(cestmoi::talk::stored(&db, Some("v2.1.0"), 10).unwrap().is_empty(), "never copied into moi's");
+    let (_, json) = s.moi(&["log", "release", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["devbox_changes"][0]["after"], "v2.1.0", "{json}");
+    // the screen: what happened lately, and the sleeps' warning in devbox's words, with what to do
+    let facts = screen::gather(&s.host, &loaded.config, &state, &db, &loaded.masker);
+    assert!(facts.lately.iter().any(|e| e.what == "devbox updated from v2.0.0 to v2.1.0"), "{:?}", facts.lately);
+    let sleeps = facts.problems.iter().find(|p| p.what.contains("sleeps")).expect("the sleeps' warning");
+    assert!(sleeps.what.starts_with("devbox: the VM's sleeps wrote 24 in the last day, about "), "{}", sleeps.what);
+    assert!(sleeps.what.contains("a longer `--idle` writes less"), "{}", sleeps.what);
+    assert_eq!(sleeps.command, "moi devbox up --idle 10m");
 }
 
 #[test]
@@ -1047,6 +1165,12 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     for healthy in [false, true] {
         if healthy {
             gateway_says(&s, &[]);
+        } else {
+            // not to devbox either, which asks it with curl
+            s.machine.program("curl", |command| {
+                let url = command.args.last().map(String::as_str).unwrap_or_default();
+                if url.contains("/__devbox/") { failed(7) } else { None }
+            });
         }
         let facts = look();
         assert_eq!(line(&facts), (State::Good, format!("awake{DEVICES}")));
@@ -1087,7 +1211,8 @@ fn without_a_managed_firewall_moi_refuses_and_says_what_to_do() {
     assert_eq!(code, 2, "{out}");
     assert!(
         out.contains("no firewall is in charge of this server: neither firewalld nor ufw runs, and moi does not manage one (firewall.manage is off)")
-            && out.contains("devbox up --firewall <ufw|nftables|none>"),
+            && out.contains("Or set devbox up without moi, with a firewall of its own: [devbox] enabled = false in moi.toml")
+            && !out.contains("`devbox "),
         "{out}"
     );
     assert!(!s.host.exists(Path::new("/etc/devbox/devbox.toml")), "nothing was set up");
@@ -1176,26 +1301,32 @@ fn down_takes_the_block_out_and_restores_what_up_wrote_and_both_are_recorded() {
 
 #[test]
 fn down_deletes_the_vm_only_when_its_name_is_typed() {
-    let vm_question = "\nAlso delete the VM devbox with everything on it? Type its name, or Enter to keep it: ";
+    let vm_question = "\n  Undo:     none: a deleted VM cannot be brought back.\nType devbox to delete it: ";
     // no flag deletes it
     for flag in ["--destroy", "--keep-vm"] {
         assert!(cli::parse(&["devbox", "down", flag]).is_err(), "{flag}");
     }
-    // nobody at a terminal: asked, not answered, nothing removed
+    // nobody at a terminal: nobody is asked, nothing removed
     let s = server("devbox-down-vm");
     assert_eq!(s.up().0, 0);
     let asked = s.fixture.asked().len();
     let (code, out) = s.moi(&["devbox", "down"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.ends_with("Nothing was changed.\n"), "{out}");
-    assert_eq!(s.fixture.asked()[asked], vm_question);
+    assert_eq!(s.fixture.asked().len(), asked, "{:?}", s.fixture.asked());
     assert!(s.host.exists(Path::new("/etc/devbox/devbox.toml")));
     // Enter keeps it
     s.fixture.answer("");
     s.fixture.answer("y");
     let (code, out) = s.moi(&["devbox", "down"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(s.fixture.asked().last().unwrap(), "Take devbox down, and keep the VM devbox? [y/N] ");
+    assert!(s.fixture.asked()[asked].ends_with(vm_question), "{:?}", s.fixture.asked());
+    let last = s.fixture.asked().last().unwrap().clone();
+    assert!(
+        last.contains("If yes:   devbox removes it, and keeps the VM devbox.")
+            && last.ends_with("Take devbox down? [y/N] "),
+        "{last}"
+    );
     assert!(s.machine.incus(|incus| incus.instances.contains_key("devbox")));
     // its name typed: it goes with the rest
     let s = server("devbox-down-vm-deleted");
@@ -1204,7 +1335,11 @@ fn down_deletes_the_vm_only_when_its_name_is_typed() {
     s.fixture.answer("y");
     let (code, out) = s.moi(&["devbox", "down"]);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(s.fixture.asked().last().unwrap(), "Take devbox down, and delete the VM devbox? [y/N] ");
+    let last = s.fixture.asked().last().unwrap().clone();
+    assert!(
+        last.contains("delete") && last.contains("the VM devbox") && last.ends_with("Take devbox down? [y/N] "),
+        "{last}"
+    );
     assert!(!s.machine.incus(|incus| incus.instances.contains_key("devbox")), "{out}");
 }
 
@@ -1288,10 +1423,13 @@ fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
     s.write("/home/dev/desk.pub", "ssh-ed25519 AAAAdeskFAKEFAKE dev@desk\n", 0o644);
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "add", "/home/dev/desk.pub"]);
     assert_eq!(code, 0, "{out}");
+    // devbox's change is moi's run's: summed up at the end, and kept for `moi log`
     assert_eq!(
         out,
-        "Added dev@desk (ED25519 SHA256:deskFAKEFAKE). It can log in now: ssh devbox\nmoi: snapshot and CONTEXT.md updated\n"
+        "Added dev@desk (ED25519 SHA256:deskFAKEFAKE). It can log in now: ssh devbox\nmoi: snapshot and CONTEXT.md updated\n\nWhat changed in this run (1 change):\n  This server\n    - SSH key dev@desk (SHA256:deskFAKEFAKE): none → let in, reaching\n      devbox; because you added it with `moi devbox ssh keys add`; undo:\n      `moi devbox ssh keys remove SHA256:deskFAKEFAKE`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
+    let (_, log) = s.moi(&["log", "desk"]);
+    assert!(log.contains("moi devbox ssh changed SSH key dev@desk (SHA256:deskFAKEFAKE) (This server)"), "{log}");
     let recorded = s.read("/var/lib/moi/state/snapshot/devbox/status.json");
     assert!(recorded.contains("\"name\": \"dev@desk\"") && recorded.contains("SHA256:deskFAKEFAKE"), "{recorded}");
     assert!(!recorded.contains("AAAAdeskFAKEFAKE"), "the key itself is not in the state: {recorded}");
@@ -1319,7 +1457,7 @@ fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
-        "Removed Ada's MacBook Pro (ED25519 SHA256:laptopFAKEFAKEFAKE). Connections that came in with it are closed within two seconds.\nmoi: snapshot and CONTEXT.md updated\n"
+        "Removed Ada's MacBook Pro (ED25519 SHA256:laptopFAKEFAKEFAKE). Connections that came in with it are closed within two seconds.\nmoi: snapshot and CONTEXT.md updated\n\nWhat changed in this run (1 change):\n  This server\n    - SSH key Ada's MacBook Pro (SHA256:laptopFAKEFAKEFAKE): let in → gone;\n      because you removed it with `moi devbox ssh keys remove`; undo: `moi\n      devbox pair` lets that device in again\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
     assert_eq!(s.moi(&["devbox", "ssh", "keys", "remove", "SHA256:serverFAKEFAKE"]).0, 0);
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "remove", "nobody"]);
@@ -1399,13 +1537,20 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "pair"]);
     assert_eq!(code, 0, "{out}");
     // devbox's own words for its pair flow
-    assert!(out.starts_with("On the phone or tablet, open this link (it works once, for 10 minutes). In Rex:\nSettings → Keys → the key → Copy Public Key; paste it on the page and send.\nIt is let in as phone.\n\n  https://code.example.com/__devbox/pair/"), "{out}");
+    assert!(out.starts_with("On the phone or tablet: let Rex's key in\n  1. Open this link (it works once, for 10 minutes):\n     https://code.example.com/__devbox/pair/"), "{out}");
+    assert!(out.contains("  Then:       devbox lets it in as phone,"), "{out}");
+    assert!(out.contains("`moi devbox pair` makes\n              another."), "{out}");
     assert!(
-        out.contains("or scan this with the phone's camera:\n\n[QR of https://code.example.com/__devbox/pair/"),
+        out.contains("Or scan this with the phone's camera, in place of step 1:\n\n[QR of https://code.example.com/__devbox/pair/"),
         "{out}"
     );
     assert!(out.contains("\nLet in: phone (ED25519 SHA256:phoneFAKEFAKE), to the devbox (dev@).\n"), "{out}");
-    assert!(out.ends_with("moi: snapshot and CONTEXT.md updated\n"), "{out}");
+    // moi's records follow, and devbox's change is moi's run's
+    assert!(out.contains("moi: snapshot and CONTEXT.md updated\n"), "{out}");
+    assert!(
+        out.contains("    - SSH key phone (SHA256:phoneFAKEFAKE): none → let in, reaching devbox;\n      because the phone sent it through `moi devbox pair`'s link;"),
+        "{out}"
+    );
     assert!(s.read(KEYS).contains("\nssh-ed25519 AAAAphoneFAKEFAKE phone paired 2026-09-21\n"));
     // the link is spent
     assert!(!s.host.exists(Path::new("/etc/devbox/pair.json")));
@@ -1419,7 +1564,7 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "pair", "--name", "tablet"]);
     assert_eq!(code, 2, "{out}");
     assert!(
-        out.contains("It is let in as tablet.")
+        out.contains("devbox lets it in as tablet,")
             && out.contains("(With qrencode installed, a QR code to scan is shown here.)"),
         "{out}"
     );
@@ -1430,6 +1575,31 @@ fn the_phone_pairs_through_a_one_time_link_and_is_recorded() {
     );
     assert_eq!(s.read(KEYS), before);
     assert!(!s.host.exists(Path::new("/etc/devbox/pair.json")));
+}
+
+#[test]
+fn on_a_phone_devboxs_questions_under_moi_devbox_fit_its_width() {
+    // a phone held upright: 40 columns, as moi's entry measures them for moi's questions and devbox's
+    let s = server("devbox-phone");
+    let look = |width| devbox_core::talk::Look { width, color: false };
+    let _theirs = devbox_core::talk::look_as(look(40));
+    let _ours = cestmoi::talk::look_as(cestmoi::talk::Look { width: 40, color: false });
+    s.fixture.answer("");
+    let (code, out) = s.moi(&["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    assert!(asked.iter().any(|q| q.contains("A GitHub token for the VM")), "{asked:?}");
+    for question in &asked {
+        // the prompt's own line may run on: what is typed follows it
+        let body = question.rsplit_once('\n').map_or("", |(body, _)| body);
+        for line in body.lines() {
+            // a link, or a word longer than the room, is not broken, so that it can be opened or copied
+            if line.contains("https://") || !line.trim().contains(' ') {
+                continue;
+            }
+            assert!(devbox_core::ui::columns(line) <= 40, "wider than a phone: {line:?} in {question}");
+        }
+    }
 }
 
 #[test]
@@ -1448,98 +1618,46 @@ fn the_two_ssh_commands_say_which_is_which() {
     assert!(devbox.contains("SSH to the devbox VM") && devbox.contains("(this server itself: `moi ssh`)"), "{devbox}");
 }
 
-/// devbox's host commands at 0.9.11, each with its flags (`--json` is moi's global flag, and every
-/// one of devbox's that has it is held to the same keys below). What runs in the VM (`sync`, `busy`,
-/// `awake`, `wake`, `maintain`, `alerts`, `clean`, `session`, `agents`, `dotfiles`, `docker-proxy`,
-/// `context`) is not a host command. ARCHITECTURE.md § devbox lists the same.
-const DEVBOX_HOST_COMMANDS: [(&str, &[&str]); 17] = [
-    (
-        "up",
-        &[
-            "dry-run",
-            "yes",
-            "domain",
-            "code-host",
-            "ssh-host",
-            "instance",
-            "cpu",
-            "memory",
-            "disk",
-            "image",
-            "user",
-            "dotfiles",
-            "idle",
-            "no-agents",
-            "traefik-network",
-            "kuma-updates-url",
-            "ntfy-url",
-            "ntfy-topic",
-            "ntfy-token-file",
-            "wake-password-file",
-            "github-token-from",
-            "release",
-            "no-install",
-            "metrics-key",
-            "no-metrics",
-            "ssh-port",
-            "http-port",
-            "cleanup",
-            "host-shell",
-            "no-host-shell",
-            "host-shell-key",
-            "host-user",
-            "ssh-keys",
-            "binaries",
-            "keep-asleep",
-        ],
-    ),
-    ("down", &["dry-run", "yes"]),
-    ("update", &["release", "dry-run", "yes"]),
-    ("status", &["why"]),
-    ("sleep", &["yes", "if-idle"]),
-    ("doctor", &["fix"]),
-    ("pair", &["to", "device", "name"]),
-    ("ssh keys", &["host"]),
-    ("ssh keys add", &["name"]),
-    ("ssh keys pair", &["name"]),
-    ("ssh keys remove", &["from"]),
-    ("ssh connect", &["name", "port"]),
-    ("ssh status", &[]),
-    ("ssh unban", &[]),
-    ("ntfy show", &[]),
-    ("ntfy test", &[]),
-    ("password", &["password-file"]),
-];
-
 /// devbox's `up` flags that moi does not take, and why: moi does that part itself.
 const NOT_UNDER_MOI: [&str; 4] = ["routing", "traefik-file", "firewall", "kuma-monitor"];
 
 #[test]
 fn moi_devbox_is_devbox() {
     use clap::CommandFactory;
-    // every host command of devbox's is `moi devbox <the same>`, with its flags
+    // devbox's own list of its host commands (`commands::HOST_COMMANDS`) is the list here, both ways,
+    // each with devbox's help line. devbox exports no definition of its flags (its clap `Cli` is
+    // private to devbox-cli), so they are held to devbox's by the goldens of what each prints, and
+    // to nothing written here by hand
     let mut top = cestmoi::cli::Cli::command();
     let devbox = top.find_subcommand_mut("devbox").unwrap().clone();
-    for (path, flags) in DEVBOX_HOST_COMMANDS {
-        let mut command = &devbox;
-        for word in path.split(' ') {
-            command = command.find_subcommand(word).unwrap_or_else(|| panic!("moi devbox {path}: missing"));
+    // what moi does itself is never a flag of `moi devbox`, anywhere below it
+    let mut below = vec![&devbox];
+    while let Some(command) = below.pop() {
+        for flag in command.get_arguments().filter_map(clap::Arg::get_long) {
+            assert!(
+                !NOT_UNDER_MOI.contains(&flag),
+                "moi devbox {} --{flag}: moi does that part itself",
+                command.get_name()
+            );
         }
-        let have: BTreeSet<String> = command
-            .get_arguments()
-            .chain(devbox.get_arguments())
-            .filter_map(|a| a.get_long().map(str::to_string))
-            .collect();
-        for flag in flags {
-            assert!(have.contains(*flag), "moi devbox {path} --{flag}: missing");
-        }
-        for flag in NOT_UNDER_MOI {
-            assert!(!have.contains(flag), "moi devbox {path} --{flag}: moi does that part itself");
-        }
+        below.extend(command.get_subcommands());
+    }
+    let ours: BTreeSet<&str> = devbox.get_subcommands().map(clap::Command::get_name).collect();
+    let theirs: BTreeSet<&str> = devbox_core::commands::HOST_COMMANDS.iter().map(|c| c.name).collect();
+    assert_eq!(ours, theirs);
+    for command in devbox_core::commands::HOST_COMMANDS {
+        let about = devbox.find_subcommand(command.name).unwrap().get_about().map(ToString::to_string);
+        // moi may add to it (`ssh` says which of the two SSH commands it is), never say it otherwise
+        assert!(
+            about.as_deref().is_some_and(|a| a.starts_with(command.about)),
+            "moi devbox {}'s help: {about:?}",
+            command.name
+        );
     }
     let architecture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ARCHITECTURE.md")).unwrap();
-    for (path, _) in DEVBOX_HOST_COMMANDS {
-        assert!(architecture.contains(&format!("`moi devbox {path}`")), "ARCHITECTURE.md § devbox lists {path}");
+    for command in devbox_core::commands::HOST_COMMANDS {
+        let name = command.name;
+        assert!(architecture.contains(&format!("`moi devbox {name}")), "ARCHITECTURE.md § devbox lists {name}");
     }
 
     // and says the same, byte for byte but for the command's name: what only looks, run as `devbox`
@@ -1570,8 +1688,42 @@ fn moi_devbox_is_devbox() {
             let (code, ours) = s.moi(&line);
             assert_eq!(code, 0, "moi {}: {ours}", line.join(" "));
             assert_eq!(ours.replace("moi devbox ", "devbox "), theirs, "moi {} is not devbox's", line.join(" "));
-            assert!(!ours.contains("moi") && !ours.contains("sudo devbox"), "moi {}: {ours}", line.join(" "));
+            // the host is moi's (devbox says "moi's route" as itself too); the commands it names are moi's
+            assert!(!ours.contains("`devbox ") && !ours.contains("sudo "), "moi {}: {ours}", line.join(" "));
         }
+    }
+
+    // `moi devbox doctor --fix` runs moi's `up` for a fix, the same one `moi devbox up` runs: the same
+    // plan, line for line, with moi's route and the record moi keeps (nobody is at the terminal, so
+    // neither applies it)
+    let (s, _api) = with_cloudflare("devbox-parity-fix");
+    let (code, out) = s.up();
+    assert_eq!(code, 0, "{out}");
+    s.host.remove_file(Path::new("/etc/devbox/secrets.toml")).unwrap();
+    let (_, fix) = s.moi(&["devbox", "doctor", "--fix"]);
+    let (_, up) = s.moi(&["devbox", "up"]);
+    let plan = |text: &str| -> String {
+        let from = text.find(" 1. Preflight").unwrap_or_else(|| panic!("no plan: {text}"));
+        let to = text[from..].find("Nothing was changed.").map_or(text.len(), |at| from + at);
+        text[from..to].to_string()
+    };
+    assert_eq!(plan(&fix), plan(&up), "{fix}");
+    assert!(fix.contains("on the server, `moi devbox up` fixes it"), "{fix}");
+    for said in [&fix, &up] {
+        let plan = plan(said);
+        assert!(plan.contains("+ moi: make https://code.example.com a public name of its own"), "{plan}");
+        assert!(
+            plan.contains("ok: moi: A devbox.example.com → 203.0.113.7, DNS only, kept current by moi's daemon"),
+            "{plan}"
+        );
+        for never in ["left to you: route", "at your DNS provider", "sudo moi", "sudo devbox"] {
+            assert!(!said.contains(never), "{never}: {said}");
+        }
+        let bare = said.match_indices("devbox ").filter(|(at, _)| {
+            let before = &said[..*at];
+            before.ends_with('`') || before.ends_with("run ")
+        });
+        assert_eq!(bare.count(), 0, "a command without `moi`: {said}");
     }
 }
 
@@ -1976,8 +2128,13 @@ fn a_vm_that_is_not_devboxs_stops_up_and_is_set_aside_only_by_an_answer() {
         assert_eq!(incus.instances.keys().collect::<Vec<_>>(), ["devbox"]);
         assert_eq!(incus.instances["devbox"].config.get("user.kept").map(String::as_str), Some("theirs"));
     });
-    // at a terminal devbox asks, through moi's host; anything but yes stops there too
+    // nobody at a terminal: nobody is asked, and it stops
     let up = ["devbox", "up", "--domain", "example.com", "--wake-password-file", "/root/wake"];
+    let (code, out) = s.moi(&up);
+    assert_eq!(code, 2, "{out}");
+    assert!(s.fixture.asked().is_empty(), "{:?}", s.fixture.asked());
+    // at a terminal devbox asks, through moi's host; anything but yes stops there too
+    s.fixture.answer("n");
     let (code, out) = s.moi(&up);
     assert_eq!(code, 2, "{out}");
     assert!(s.fixture.asked()[0].ends_with("Set devbox aside? [y/N] "), "{:?}", s.fixture.asked());
@@ -2216,7 +2373,7 @@ fn a_record_that_is_not_mois_is_left_alone_without_an_answer_and_up_goes_on() {
         "A 192.0.2.1, proxied, comment \"ddns\"",
         "~ moi: replace A devbox.example.com (A 192.0.2.1, proxied, comment \"ddns\"): DNS only → 203.0.113.7, commented \"managed by moi (devbox)\"; it is moi's from then on, and the daemon keeps it current",
     );
-    assert_eq!(s.asked_from(0)[..3], [TOKEN_QUESTION.to_string(), question, "Apply? [y/N] ".to_string()]);
+    assert_eq!(s.asked_from(0)[..3], [TOKEN_QUESTION.to_string(), question, APPLY.to_string()]);
     assert!(out.contains(stays) && api.changes().is_empty(), "{out}");
     assert!(s.host.exists(Path::new("/etc/devbox/devbox.toml")));
 
@@ -2769,4 +2926,81 @@ fn where_the_router_offers_upnp_mois_step_replaces_devboxs_router_line() {
         ),
         "{plan}"
     );
+}
+
+/// Every line the screen promises, drawn through the binary's own path (`moi` alone), on a server
+/// where each is there: devbox awake with its devices, a ban, a stopped daemon, a monitor paused
+/// while its container is gone (with the day it goes), the router's port that does not reach the
+/// devbox, a name that does not answer, and the recovery card's reminder.
+#[test]
+fn the_screen_through_moi_shows_every_line_it_promises() {
+    let s = server("devbox-screen-all");
+    assert_eq!(s.up().0, 0);
+    let state = cestmoi::state::StateDir::new("/var/lib/moi");
+    let paths = cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None);
+    let loaded = cestmoi::config::load(s.host.as_ref(), &paths).unwrap();
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    let now_ms = now * 1000;
+    gateway_answers(
+        &s,
+        "running",
+        &[],
+        Some(serde_json::json!({
+            "v": 1, "state": "awake",
+            "idle": { "idleMs": 120_000, "limitMs": 900_000, "sleepsAt": now_ms + 780_000,
+                      "lastActivity": { "at": now_ms - 120_000, "kind": "ssh-vm", "detail": "typing in a terminal of the VM (laptop)" } },
+            "ssh": { "banned": 1, "bans": 1, "failures": 5, "bannedAddresses": [
+                { "address": "198.51.100.7", "until": now_ms + 600_000, "after": "5 logins that failed: not a key of the devbox", "house": false }
+            ] }
+        })),
+    );
+    // a monitor moi paused two days ago, while its container is gone
+    let boot = s
+        .host
+        .read_to_string(Path::new("/proc/sys/kernel/random/boot_id"))
+        .map(|id| id.trim().to_string())
+        .unwrap_or_default();
+    db.conn()
+        .execute_batch(&format!(
+            "INSERT INTO monitor_bindings (owner, kuma_id, paused_by_moi, updated_at)
+               VALUES ('container:bazarr', 41, 1, {now});
+             INSERT INTO monitor_absences (owner, seen, total, boot, boot_total)
+               VALUES ('container:bazarr', {now}, 172800, '{boot}', 172800);"
+        ))
+        .unwrap();
+    db.set_setting("monitors.standing", &serde_json::json!({ "at": now, "reached": true, "failed": 0, "undecided": [], "alerts": ["email"], "watchdog": true }).to_string());
+    // the router's port, which a try from outside did not get through
+    db.set_setting(
+        "devbox.router",
+        &serde_json::json!({ "agreed": true, "problem": ["the router at 192.0.2.1 does not keep port 2222 for this server", now - 3_600] }).to_string(),
+    );
+    // a name that does not answer, as the daemon's look found it
+    db.set_setting(
+        "routes.wrong",
+        &serde_json::json!([{ "name": "notes.example.com", "why": "its health path /_health answers 502", "fix": null }]).to_string(),
+    );
+    cestmoi::screen::write(&s.host, &loaded.config, &paths.config, &state, &loaded.masker, true).unwrap();
+    // the daemon that wrote it has stopped since (init is seen, so a missing process says something)
+    s.write("/proc/1/comm", "systemd\n", 0o444);
+    let facts = s.read(cestmoi::screen::FACTS);
+    let mut facts: serde_json::Value = serde_json::from_str(&facts).unwrap();
+    facts["pid"] = serde_json::json!(424_242);
+    s.write(cestmoi::screen::FACTS, &facts.to_string(), 0o644);
+    let (code, screen) = s.moi(&[]);
+    assert_eq!(code, 0, "{screen}");
+    common::assert_golden(&mine("screen-every-line.txt"), &screen);
+    for promised in [
+        "it sleeps at 14:26 UTC, in 13 min",
+        "devbox's SSH has banned 198.51.100.7",
+        "moi devbox ssh unban 198.51.100.7",
+        "moi's service is stopped",
+        "the monitor of the container bazarr paused, deleted on",
+        "does not keep port 2222",
+        "notes.example.com",
+        "the recovery card's secrets to keep elsewhere",
+    ] {
+        let flat = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(flat.contains(promised), "{promised} is missing:\n{screen}");
+    }
 }

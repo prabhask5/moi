@@ -54,6 +54,57 @@ pub struct Asked {
     pub on_host: Option<(u16, String)>,
     /// The entry that is being changed: its values are the defaults, and that it exists is no error.
     pub editing: Option<Entry>,
+    /// Whether the monitor sends the key the app publishes (`--health-key publishable|none`).
+    pub key: Option<bool>,
+}
+
+impl Asked {
+    /// Whether the command line said anything about the name's settings.
+    pub fn said_anything(&self) -> bool {
+        self.name.is_some()
+            || self.port.is_some()
+            || self.who.is_some()
+            || self.email.is_some()
+            || self.health.is_some()
+            || self.open.is_some()
+            || self.blocked.is_some()
+            || self.only.is_some()
+            || self.keyword.is_some()
+            || self.at_home.is_some()
+            || self.key.is_some()
+    }
+
+    /// Nothing is asked: `--yes`, or an edit whose flags say what changes (the rest stays as it is).
+    pub fn answers_itself(&self) -> bool {
+        self.yes || (self.editing.is_some() && self.said_anything())
+    }
+
+    /// Whether what the flags say differs from `entry` as it is.
+    pub fn changes(&self, entry: &Entry) -> bool {
+        let first = entry.name.split('.').next().unwrap_or_default();
+        let paths = |flag: &Option<String>, now: &[String]| {
+            flag.as_deref().is_some_and(|text| paths_of(text).map_or(true, |p| p != now))
+        };
+        let health = self.health.as_deref().map(|h| match h.trim() {
+            "none" | "-" | "" => String::new(),
+            h => h.to_string(),
+        });
+        let keyword = self.keyword.as_deref().map(|k| match k.trim() {
+            "none" | "" => None,
+            k => Some(k.to_string()),
+        });
+        self.name.as_deref().is_some_and(|n| n != entry.name && n != first)
+            || self.port.is_some_and(|p| p != entry.port())
+            || self.who.is_some_and(|w| w != entry.who)
+            || self.email.is_some()
+            || health.is_some_and(|h| h != entry.health)
+            || paths(&self.open, &entry.open)
+            || paths(&self.blocked, &entry.blocked)
+            || self.only.as_deref().is_some_and(|text| only_paths_of(text).map_or(true, |p| p != entry.only))
+            || keyword.is_some_and(|k| k != entry.keyword)
+            || self.at_home.is_some_and(|h| Some(h) != entry.home && (h || entry.home.is_some()))
+            || self.key.is_some_and(|k| k != entry.key)
+    }
 }
 
 /// Everything `apply` needs, found and agreed.
@@ -72,6 +123,8 @@ pub struct Plan {
     pub service: String,
     /// What will be made, for a person to read.
     pub lines: Vec<String>,
+    /// The name as it was, when it is being changed.
+    pub was: Option<Entry>,
 }
 
 /// How planning ended.
@@ -88,7 +141,7 @@ fn stop<T>(why: impl Into<String>) -> Result<Planned, T> {
 
 /// A question with a default: Enter takes it. Nobody to ask: the default.
 fn typed(host: &dyn Host, asked: &Asked, question: &Question, default: &str) -> String {
-    if asked.yes || !host.at_terminal() {
+    if asked.answers_itself() || !host.at_terminal() {
         return default.to_string();
     }
     match crate::talk::ask_line(host, question).as_deref() {
@@ -290,6 +343,15 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     let server = config.server.name.as_str();
     let mut book = Book::load(cx.db);
     let editing = asked.editing.as_ref();
+    if let Some(entry) = editing
+        && asked.said_anything()
+        && !asked.changes(entry)
+    {
+        return Ok(Planned::Stop(
+            format!("{} is already as you said: nothing to change, and nothing was changed.", entry.name),
+            true,
+        ));
+    }
 
     // what the name is for: a container with a page, or a port of the server itself
     let opened = match super::open(cx, docker, true) {
@@ -311,8 +373,11 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         };
         // a port the owner names is where the page is, also where no page was found by asking: it
         // is written down, and the name on the LAN follows it
+        // a swarm task's name stands for its service, whose tasks the owner may name instead
+        let task_of =
+            |s: &super::lan::Seen, wanted: &str| s.task && s.container.split('.').next() == wanted.split('.').next();
         if let (Some(wanted), Some(port)) = (&asked.container, asked.port)
-            && let Some(one) = seen.iter().find(|s| s.container == *wanted && s.to.is_none() && s.quiet)
+            && let Some(one) = seen.iter().find(|s| (s.container == *wanted || task_of(s, wanted)) && s.to.is_none())
         {
             book.ports.insert(one.container.clone(), port);
             seen = match super::lan::look(cx, docker, &mut book, Some(&opened)) {
@@ -347,7 +412,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                 || s.name.as_deref() == Some(wanted.as_str())
                 || s.name.as_deref().and_then(|n| n.split('.').next()) == Some(wanted.as_str())
         });
-        let found = found.or_else(|| seen.iter().find(|s| s.task && s.container == service));
+        let found = found.or_else(|| seen.iter().find(|s| task_of(s, service)));
         let Some(one) = found else {
             return stop(format!(
                 "there is no container called {wanted} on this server: `moi route list --all` shows every container and why one has no name"
@@ -355,15 +420,37 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         };
         let Some(to) = one.to.clone() else {
             let why = one.why_not.clone().unwrap_or_else(|| "no web page was found on its ports".into());
-            return stop(format!(
-                "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it",
-                one.container, one.container
-            ));
+            // never the flag the owner gave as the way out
+            return stop(match asked.port {
+                Some(port) => {
+                    format!("{} cannot get a name, though you said its page is on port {port}: {why}", one.container)
+                }
+                None => format!(
+                    "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it",
+                    one.container, one.container
+                ),
+            });
         };
         let app = one.app.map_or_else(|| crate::monitors::capital_case(&one.container), |app| app.name.to_string());
         (one.container.clone(), to, app, one.health.unwrap_or_default().to_string(), one.app)
     };
     book.save(cx.db);
+
+    // a container with a public name already: the command for it is `edit`; a second name only when
+    // the owner names one
+    if editing.is_none()
+        && asked.name.is_none()
+        && !container.is_empty()
+        && let Some(has) = book.names.iter().find(|e| e.public && e.container == container)
+    {
+        return Ok(Planned::Stop(
+            format!(
+                "{app} has a public name already, {}, and nothing was changed: `moi route edit {}` changes it, `moi route add {container} --name NAME` gives it a second one",
+                has.name, has.name
+            ),
+            true,
+        ));
+    }
 
     // the domain and the token that may work in it
     let domain = asked.domain.clone().or_else(|| config.cloudflare.domain.clone()).or_else(|| {
@@ -451,7 +538,10 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     let name = asked.name.clone().unwrap_or_else(|| {
         let question =
             Question::text(format!("The public name of {app}"), "Its public name:", format!("it is {default}."))
-                .now(format!("{app} has no name on the internet through moi."))
+                .now(match editing {
+                    Some(entry) => format!("{} is {app}'s public name through moi.", entry.name),
+                    None => format!("{app} has no name on the internet through moi."),
+                })
                 .yes(format!("that name, under {}; a word alone gets .{} added.", zone.name, zone.name));
         typed(host.as_ref(), asked, &question, &default)
     });
@@ -475,11 +565,65 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         ));
     }
 
+    // what answers for the name in the proxy already: asked before anything else, so that a no costs
+    // nothing (a name Dokploy serves is the usual case)
+    let own_key = format!("public:{name}");
+    let mut over_other = editing.is_some_and(|e| e.over);
+    let mut over = None;
+    let names = match opened.proxy.list() {
+        Ok(names) => names,
+        Err(e) => return stop(e.to_string()),
+    };
+    for other in names.iter().filter(|n| n.host == name) {
+        match &other.owner {
+            Owner::Moi(key) if *key == own_key => {}
+            Owner::Moi(key) => {
+                return stop(format!(
+                    "{name} is answered in the reverse proxy by another route of moi's ({key}), and nothing was changed: `moi route list` shows what has it"
+                ));
+            }
+            Owner::Dokploy(application) => {
+                if let Some(why) = take_from_dokploy(cx, &opened, &name, application, &other.source)? {
+                    return stop(why);
+                }
+            }
+            Owner::Other if over_other => {}
+            Owner::Other => {
+                let what = format!("{} → {} ({})", other.host, other.to, other.source);
+                let question = Question::yes_no(
+                    format!("{name} in the reverse proxy {}", opened.found.container),
+                    "Let moi's route answer in its place?",
+                    format!("nothing changes, and {name} gets no public name."),
+                )
+                .now(format!("{name} is answered by a route moi did not make: {what}."))
+                .yes(format!(
+                    "moi's route answers {name} instead, to {}. Where the proxy holds one entry a name, the other one is deleted after a copy goes into {}; where two can stand, moi's comes first and the other stays, unanswered.",
+                    app,
+                    cx.state.archive().join("routes").display()
+                ))
+                .undo(format!("`moi route remove {name}` takes moi's route away; the copy of the other is in that directory, to be put back by hand."));
+                match agreed(host.as_ref(), &question) {
+                    Some(true) => {}
+                    Some(false) => return left_alone(),
+                    None => {
+                        return stop(format!(
+                            "{name} is answered in the reverse proxy by a route moi did not make ({what}), and nothing was changed: `moi route add` at a terminal on this server asks whether moi's replaces it"
+                        ));
+                    }
+                }
+                over_other = true;
+                over = Some(what);
+            }
+        }
+    }
+
     // the port
     let to = match (&target, asked.port) {
         (To::Container { name, .. }, Some(port)) => To::Container { name: name.clone(), port },
         (To::Host { .. }, Some(port)) => To::Host { port },
-        (To::Container { name: at, port }, None) if !asked.yes && host.at_terminal() && asked.on_host.is_none() => {
+        (To::Container { name: at, port }, None)
+            if !asked.answers_itself() && host.at_terminal() && asked.on_host.is_none() =>
+        {
             let question = Question::text(
                 format!("The port of {app}'s page"),
                 "Port:",
@@ -499,6 +643,183 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
         (to, _) => to.clone(),
     };
+
+    // the health path, settled before anything else is asked: what the monitor checks, seen to work
+    // through moi's route, which passes a path on as it is (no other proxy's rewrites, no key but the one
+    // the app publishes, after a question). A refusal here costs no other question
+    let behind = super::Behind::of(docker, &container);
+    let keys = behind.app.and_then(|a| a.keys);
+    let mut key = asked.key.unwrap_or_else(|| editing.is_some_and(|e| e.key));
+    if asked.key == Some(true) && keys.is_none() {
+        return stop(format!(
+            "{app} publishes no key moi knows of, so its monitor can send none, and nothing was changed"
+        ));
+    }
+    let table_health = if container.is_empty() {
+        table_health
+    } else {
+        behind.healths().first().map(ToString::to_string).unwrap_or_default()
+    };
+    let default_health = match (asked.key, editing) {
+        (Some(true), _) => keys.map(|k| k.health.to_string()).unwrap_or_default(),
+        (_, Some(e)) => e.health.clone(),
+        (_, None) => table_health,
+    };
+    let health = asked.health.clone().unwrap_or_else(|| {
+        let question = Question::text(
+            format!("The path that says whether {app} is well"),
+            "Path (`none` for none):",
+            keeps(&default_health, "none: the monitor opens the first page."),
+        )
+        .now(match editing {
+            Some(e) if !e.health.is_empty() => format!("the monitor of {name} asks {}.", e.health),
+            Some(_) => format!("{name} has no health path."),
+            None if default_health.is_empty() => format!("moi knows no path that says whether {app} is well."),
+            None => format!("{default_health} is {app}'s own health path, and leads to a part of it that runs here."),
+        })
+        .yes(format!(
+            "Uptime Kuma's monitor opens https://{name}<path>; with only you let in, that one path is open to everybody, so that the monitor reaches it."
+        ));
+        typed(host.as_ref(), asked, &question, &default_health)
+    });
+    let mut health = match health.trim() {
+        "" | "none" | "-" => String::new(),
+        path if path.starts_with('/') => path.to_string(),
+        other => return stop(format!("`{other}` is not a path, and nothing was changed: write it like /health")),
+    };
+    // `none`, as for the paths, is no word at all
+    let mut keyword = match asked.keyword.as_deref().map(str::trim) {
+        Some("none" | "") => None,
+        Some(word) => Some(word.to_string()),
+        None => match (editing, keys) {
+            (Some(e), _) if e.health == health && e.key == key => e.keyword.clone(),
+            (_, Some(k)) if key && k.health == health => k.answer.map(str::to_string),
+            _ => behind.app.or(table).filter(|app| app.health == health).and_then(|app| app.answer).map(str::to_string),
+        },
+    };
+    let read_key = |key: bool| -> Result<Option<(&'static str, String)>, String> {
+        if !key {
+            return Ok(None);
+        }
+        match behind.key() {
+            Ok(Some(found)) => Ok(Some(found)),
+            Ok(None) => Err(format!(
+                "{app} publishes no key now ({} is set in none of its containers), so its monitor can send none, and nothing was changed",
+                keys.map(|k| k.publishable.join(", ")).unwrap_or_default()
+            )),
+            Err(why) => Err(format!("{why}, and nothing was changed")),
+        }
+    };
+    let mut header = match read_key(key) {
+        Ok(header) => header,
+        Err(why) => return stop(why),
+    };
+    let draft = |health: &str, key: bool, keyword: &Option<String>| Entry {
+        name: name.clone(),
+        public: true,
+        container: container.clone(),
+        to: to.clone(),
+        app: app.clone(),
+        who: editing.map_or(Who::Me, |e| e.who),
+        health: health.to_string(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: keyword.clone(),
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key,
+    };
+    let shared = config.network.shared.as_deref();
+    let probe = |health: &str, keyword: &Option<String>, header: &Option<(&'static str, String)>| {
+        super::health_answers(
+            host,
+            docker,
+            shared,
+            &to,
+            &name,
+            &app,
+            health,
+            keyword.as_deref(),
+            header.as_ref().map(|(h, k)| (*h, k.as_str())),
+        )
+    };
+    let tried = if health.is_empty() { Ok(String::new()) } else { probe(&health, &keyword, &header) };
+    // nothing to judge the path by where this server cannot ask the app: it is kept, and said
+    let untried = match &tried {
+        Err(super::Health::Unreached(why)) => Some(why.clone()),
+        _ => None,
+    };
+    let mut warnings = Vec::new();
+    match tried {
+        Ok(_) if !health.is_empty() => {
+            if let Some(parent) = super::like_any_path(
+                host,
+                docker,
+                shared,
+                &to,
+                &name,
+                &health,
+                header.as_ref().map(|(h, k)| (*h, k.as_str())),
+            ) {
+                let real = behind.healths().into_iter().find(|p| *p != health && !below(p, &parent));
+                warnings.push(format!(
+                    "{health} answers like any address under {parent}, so a monitor there cannot tell whether {app} works{}",
+                    real.map_or_else(String::new, |p| format!(": {app}'s own health path is {p} (`--health {p}`)"))
+                ));
+            }
+        }
+        Err(super::Health::Wrong(why)) => {
+            let offer = super::offer(host, docker, shared, &draft(&health, key, &keyword), &why);
+            let keyed = why.contains("HTTP 401") || why.contains("HTTP 403");
+            let because = if keyed {
+                String::new()
+            } else {
+                " moi's route passes a path on as it is, without another proxy's rewrites, and a monitor that asks it could only be down.".to_string()
+            };
+            let prompt = match (offer.key, offer.value.as_str()) {
+                (true, _) => format!("Send {app}'s publishable key?"),
+                (false, "none") => "Do without a health path?".to_string(),
+                (false, path) => format!("Use {path} instead?"),
+            };
+            let question = Question::yes_no(
+                format!("The health path of {name}"),
+                prompt,
+                "nothing is saved, and the command stops here.",
+            )
+            .now(format!("{health} does not work through moi's route: {why}.{because}"))
+            .yes(format!("{}.", offer.says))
+            .undo(match editing {
+                Some(e) if e.key => format!("`moi route edit {name} --health-key publishable --health {}`", e.health),
+                Some(e) if !e.health.is_empty() && !offer.key => {
+                    format!("`moi route edit {name} --health {}`", e.health)
+                }
+                _ if offer.key => format!("`moi route edit {name} --health-key none`"),
+                _ => format!("`moi route edit {name} --health <path>`"),
+            });
+            let agreed = !asked.yes
+                && host.at_terminal()
+                && crate::talk::ask_yes_no(host.as_ref(), &question, true) == Some(true);
+            if !agreed {
+                let verb = match editing {
+                    Some(_) => format!("moi route edit {name}"),
+                    None => format!("moi route add {container} --name {name}"),
+                };
+                return stop(format!(
+                    "the health path {health} does not work through moi's route, so nothing was saved: {why}.{because} What works here: `{verb} {} {}`: {}",
+                    offer.flag, offer.value, offer.says
+                ));
+            }
+            (health, key, keyword) = (offer.health, offer.key, offer.keyword);
+            header = match read_key(key) {
+                Ok(header) => header,
+                Err(why) => return stop(why),
+            };
+        }
+        _ => {}
+    }
 
     // who may open it
     let was = editing.map(|e| e.who);
@@ -522,7 +843,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             .yes(format!(
                 "Me: nobody but you even reaches {app}; Cloudflare asks for the sign-in in front of it. Anyone: {app}'s own login is all that stands in the way."
             ));
-            let chosen = if asked.yes || !host.at_terminal() {
+            let chosen = if asked.answers_itself() || !host.at_terminal() {
                 Some(default)
             } else {
                 crate::talk::ask_choice(host.as_ref(), &question, &options, default)
@@ -574,7 +895,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
     }
 
-    // health and paths
+    // the paths
     let list = |flag: &Option<String>, question: Question, default: &[String]| -> Result<Vec<String>, String> {
         match flag {
             Some(text) => paths_of(text),
@@ -586,33 +907,15 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         }
     };
     let strings = |paths: &[&str]| paths.iter().map(ToString::to_string).collect::<Vec<String>>();
-    // the table's path for what the route leads to: the gateway's own where it is a gateway
-    let own_health = match (editing, table) {
-        (Some(entry), Some(app)) => match (&app.front, &entry.to) {
-            (Some(front), To::Container { port, .. }) if *port == front.port => front.health.to_string(),
-            _ => app.health.to_string(),
-        },
-        _ => table_health.clone(),
-    };
-    let default_health = editing.map_or(table_health, |e| e.health.clone());
-    let health = asked.health.clone().unwrap_or_else(|| {
-        let question = Question::text(
-            format!("The path that says whether {app} is well"),
-            "Path (`none` for none):",
-            keeps(&default_health, "none: the monitor opens the first page."),
-        )
-        .yes(format!(
-            "Uptime Kuma's monitor opens https://{name}<path>; with only you let in, that one path is open to everybody, so that the monitor reaches it."
-        ));
-        typed(host.as_ref(), asked, &question, &default_health)
-    });
-    let health = match health.trim() {
-        "" | "none" | "-" => String::new(),
-        path if path.starts_with('/') => path.to_string(),
-        other => return stop(format!("`{other}` is not a path, and nothing was changed: write it like /health")),
-    };
     let defaults = |of: fn(&Entry) -> &Vec<String>, table: Vec<String>| editing.map_or(table, |e| of(e).clone());
-    let table_open = table.filter(|_| asked.on_host.is_none()).map(|app| strings(app.public)).unwrap_or_default();
+    // a path that leads to a service that does not run here is not opened by default
+    let table_open: Vec<String> = table
+        .filter(|_| asked.on_host.is_none())
+        .map(|app| strings(app.public))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| behind.serves(p))
+        .collect();
     let table_blocked = table.map(|app| strings(app.blocked)).unwrap_or_default();
     let open = if who == Who::Me {
         let question = Question::text(
@@ -684,15 +987,6 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if let Some(path) = open.iter().find(|p| blocked.iter().any(|b| below(p, b) || below(b, p))) {
         return stop(format!("{path} cannot be open to everybody and refused at once"));
     }
-    // `none`, as for the paths, is no word at all
-    let keyword = match asked.keyword.as_deref().map(str::trim) {
-        Some("none" | "") => None,
-        Some(word) => Some(word.to_string()),
-        None => match editing {
-            Some(entry) => entry.keyword.clone(),
-            None => table.filter(|app| app.health == health).and_then(|app| app.answer).map(str::to_string),
-        },
-    };
 
     // video: what Cloudflare's terms say, once
     if table.is_some_and(|app| app.large) && editing.is_none() {
@@ -761,7 +1055,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         ));
     }
 
-    let mut entry = Entry {
+    let entry = Entry {
         name: name.clone(),
         public: true,
         container,
@@ -773,75 +1067,16 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         blocked,
         only,
         keyword,
-        over: editing.is_some_and(|e| e.over),
+        over: over_other,
         problem: None,
         task: false,
         home,
+        key,
     };
+    let nowhere: Vec<&String> = entry.open.iter().filter(|p| !behind.serves(p)).collect();
     if let Err(e) = entry.route().check() {
         return stop(e.to_string());
     }
-    // the monitor asks the health path through moi's route, which passes the path on as it is: a
-    // path that only another proxy's rewrite made work, or one behind the app's key, would leave a
-    // monitor that can only be down
-    let probe = |health: &str| {
-        super::health_answers(
-            host,
-            docker,
-            config.network.shared.as_deref(),
-            &entry.to,
-            &name,
-            &entry.app,
-            health,
-            entry.keyword.as_deref(),
-        )
-    };
-    let tried = if entry.health.is_empty() { Ok(String::new()) } else { probe(&entry.health) };
-    // nothing to judge the path by where this server cannot ask the app: it is kept, and said
-    let untried = match &tried {
-        Err(super::Health::Unreached(why)) => Some(why.clone()),
-        _ => None,
-    };
-    if let Err(super::Health::Wrong(why)) = tried {
-        let table = Some(own_health.as_str())
-            .filter(|path| !path.is_empty() && *path != entry.health && *path != "/")
-            .filter(|path| probe(path).is_ok());
-        let keyed = why.contains("HTTP 401") || why.contains("HTTP 403");
-        let because = if keyed {
-            String::new()
-        } else {
-            " moi's route passes a path on as it is, without another proxy's rewrites, and a monitor that asks it could only be down.".to_string()
-        };
-        // at a terminal the path the table knows is offered, and taken after a yes
-        let offered = table.filter(|_| !asked.yes && host.at_terminal()).and_then(|path| {
-            let question = Question::yes_no(
-                format!("The health path of {name}"),
-                format!("Use {path} instead?"),
-                "nothing is saved, and the command stops here.",
-            )
-            .now(format!("{} does not work through moi's route: {why}.{because}", entry.health))
-            .yes(format!(
-                "the monitor asks https://{name}{path}, which {} answers through moi's route without a key",
-                entry.app
-            ))
-            .undo(format!("`moi route edit {name} --health <path>`"));
-            (crate::talk::ask_yes_no(host.as_ref(), &question, true) == Some(true)).then(|| path.to_string())
-        });
-        match offered {
-            Some(path) => entry.health = path,
-            None => {
-                let instead = match table {
-                    Some(path) => format!(" {}'s own health path is {path}: `--health {path}`", entry.app),
-                    None => " Give the path the app itself answers on with `--health`, or `--health none`".to_string(),
-                };
-                return stop(format!(
-                    "the health path {} does not work through moi's route, so nothing was saved: {why}.{because}{instead}",
-                    entry.health
-                ));
-            }
-        }
-    }
-
     // another program that keeps the same DNS record would undo moi's: asked about first
     if editing.is_none()
         && let Err(why) = crate::cloudflare::rivals::settle(
@@ -853,55 +1088,6 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         )
     {
         return stop(why);
-    }
-
-    // what answers for the name in the proxy already
-    let mut over = None;
-    let names = match opened.proxy.list() {
-        Ok(names) => names,
-        Err(e) => return stop(e.to_string()),
-    };
-    for other in names.iter().filter(|n| n.host == name) {
-        match &other.owner {
-            Owner::Moi(key) if *key == entry.key() => {}
-            Owner::Moi(key) => {
-                return stop(format!(
-                    "{name} is answered in the reverse proxy by another route of moi's ({key}), and nothing was changed: `moi route list` shows what has it"
-                ));
-            }
-            Owner::Dokploy(application) => {
-                if let Some(why) = take_from_dokploy(cx, &opened, &name, application, &other.source)? {
-                    return stop(why);
-                }
-            }
-            Owner::Other if entry.over => {}
-            Owner::Other => {
-                let what = format!("{} → {} ({})", other.host, other.to, other.source);
-                let question = Question::yes_no(
-                    format!("{name} in the reverse proxy {}", opened.found.container),
-                    "Let moi's route answer in its place?",
-                    format!("nothing changes, and {name} gets no public name."),
-                )
-                .now(format!("{name} is answered by a route moi did not make: {what}."))
-                .yes(format!(
-                    "moi's route answers {name} instead, to {}. Where the proxy holds one entry a name, the other one is deleted after a copy goes into {}; where two can stand, moi's comes first and the other stays, unanswered.",
-                    entry.app,
-                    cx.state.archive().join("routes").display()
-                ))
-                .undo(format!("`moi route remove {name}` takes moi's route away; the copy of the other is in that directory, to be put back by hand."));
-                match agreed(host.as_ref(), &question) {
-                    Some(true) => {}
-                    Some(false) => return left_alone(),
-                    None => {
-                        return stop(format!(
-                            "{name} is answered in the reverse proxy by a route moi did not make ({what}), and nothing was changed: `moi route add` at a terminal on this server asks whether moi's replaces it"
-                        ));
-                    }
-                }
-                entry.over = true;
-                over = Some(what);
-            }
-        }
     }
 
     // what sits on the name at Cloudflare
@@ -991,10 +1177,17 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         let not_tried = untried.map_or_else(String::new, |why| {
             format!(" (not tried from this server, which cannot ask {}: {why})", entry.app)
         });
+        lines.push(format!("{}{not_tried}", super::monitor_words(&entry, header.as_ref().map(|(h, _)| *h))));
+    }
+    if !nowhere.is_empty() {
         lines.push(format!(
-            "a monitor in Uptime Kuma on https://{name}{}{not_tried}",
-            if entry.health.is_empty() { "/" } else { &entry.health }
+            "open to everybody and leading nowhere, because no part of {} that answers them runs here: {}",
+            entry.app,
+            nowhere.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(" ")
         ));
+    }
+    for warning in &warnings {
+        lines.push(format!("careful: {warning}"));
     }
     if entry.home == Some(true) {
         lines.push("at home AdGuard Home answers it with this server's own address, and the proxy gets a certificate from Let's Encrypt for it: nothing goes through Cloudflare at home".to_string());
@@ -1009,7 +1202,17 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     if let Some(what) = &over {
         lines.push(format!("moi's route in the reverse proxy answers in place of {what}"));
     }
-    Ok(Planned::Go(Box::new(Plan { entry, zone, token: secret, email, replace: foreign, over, service, lines })))
+    Ok(Planned::Go(Box::new(Plan {
+        entry,
+        zone,
+        token: secret,
+        email,
+        replace: foreign,
+        over,
+        service,
+        lines,
+        was: editing.cloned(),
+    })))
 }
 
 /// Where a route leads, in words.
@@ -1061,6 +1264,14 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
     let Err(why) = result else {
         let mut book = Book::load(cx.db);
         let new = book.entry(&plan.entry.name).is_none();
+        // what the owner's settings were is a change of its own, also where nothing at Cloudflare moved
+        if let Some(change) = plan
+            .was
+            .as_ref()
+            .and_then(|was| super::settings_changed(was, &plan.entry, "you changed it with `moi route edit`"))
+        {
+            crate::talk::changed(host.as_ref(), change);
+        }
         book.put(plan.entry.clone());
         if new {
             book.note(unix(host.as_ref()), &plan.entry.name, true);

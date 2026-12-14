@@ -325,6 +325,27 @@ fn the_daily_look_puts_moi_s_own_right_and_says_what_it_cannot() {
     assert_eq!(rules, ["notes.example.com", HOSTNAME, "*"]);
     assert!(s.job().fixed.is_empty());
 
+    // the record changed by hand: put back, and the change says that a change on purpose cannot be
+    // kept while the name is moi's, and how to give it up
+    s.host.changes().take();
+    s.api
+        .state()
+        .records
+        .iter_mut()
+        .filter(|r| r["name"] == HOSTNAME)
+        .for_each(|r| r["content"] = json!("elsewhere.example.net"));
+    let report = s.job();
+    assert_eq!(report.fixed.len(), 1, "{report:?}");
+    let changes = s.host.changes().take();
+    let record = changes.iter().find(|c| c.what == format!("DNS record {HOSTNAME}")).expect("the record's change");
+    assert!(
+        record
+            .undo
+            .as_deref()
+            .is_some_and(|u| u.contains("cannot be kept") && u.contains("`moi ssh down` gives the name up")),
+        "{record:?}"
+    );
+
     // the connector's unit was edited: written again and restarted
     s.host.write(Path::new(tunnel::UNIT), b"[Service]\nExecStart=/bin/false\n", 0o644).unwrap();
     let report = s.job();

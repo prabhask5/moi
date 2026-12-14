@@ -597,6 +597,23 @@ fn gluetun_down(s: &Server) {
 
 const VPN_DOWN: &str = "Failing: gluetun (exited) qbittorrent (no IP) sabnzbd (no IP) gluetun-portforward (no IP) ";
 
+/// What the services check found when Gluetun is down, as the heal rule's reason says it.
+const VPN_FOUND: &str =
+    "the services check found gluetun (exited), qbittorrent (no IP), sabnzbd (no IP), gluetun-portforward (no IP)";
+
+/// The owner chose to hear of every repair of the VPN stack.
+fn told_every_time(s: &Server) {
+    s.edit_config(|t| t.replace("name = \"vpn-stack\"\n", "name = \"vpn-stack\"\ntell = \"always\"\n"));
+}
+
+/// Restarting Gluetun fixes it: it runs again, with its addresses.
+fn restart_fixes_gluetun(s: &Server) {
+    let (id, gluetun) = container("gluetun");
+    for path in [format!("/containers/{id}/json"), "/containers/gluetun/json".to_string()] {
+        s.fixture.set_docker_after("POST /containers/gluetun/restart", &path, &gluetun.to_string());
+    }
+}
+
 #[test]
 fn a_manual_check_reports_what_is_failing_and_heals_nothing() {
     let s = server("checks-services-dry");
@@ -611,6 +628,7 @@ fn a_manual_check_reports_what_is_failing_and_heals_nothing() {
 fn a_recorded_check_restarts_the_vpn_stack_in_order_and_then_waits_out_the_cooldown() {
     let s = server("checks-services-heal");
     gluetun_down(&s);
+    told_every_time(&s);
     s.fixture.set_env("JOURNAL_STREAM", "8:1");
     let (config, db, services) = (s.config(), s.db(), s.check("services"));
     let first = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
@@ -629,7 +647,7 @@ fn a_recorded_check_restarts_the_vpn_stack_in_order_and_then_waits_out_the_coold
     // what triggered it is in the journal
     let entry =
         s.fixture.journal_entries().into_iter().find(|e| e[0].1.starts_with("heal vpn-stack")).expect("heal is logged");
-    assert_eq!(entry[0].1, "heal vpn-stack: gluetun is failing");
+    assert_eq!(entry[0].1, format!("heal vpn-stack: {VPN_FOUND}"));
     assert!(entry.contains(&("MOI_RULE".to_string(), "vpn-stack".to_string())), "{entry:?}");
 
     // five minutes later it is still down: no second restart
@@ -646,7 +664,9 @@ fn a_recorded_check_restarts_the_vpn_stack_in_order_and_then_waits_out_the_coold
         .expect("a heal held back by its cooldown is logged");
     assert_eq!(
         held[0].1,
-        "heal vpn-stack not run: gluetun is failing, but it ran less than 30m ago (its cooldown); needs a look"
+        format!(
+            "heal vpn-stack not run: {VPN_FOUND}; it has found something failing since 12:00 (17:00 UTC), but it ran less than 30m ago (its cooldown); needs a look"
+        )
     );
     assert!(held.contains(&("MOI_RULE".to_string(), "vpn-stack".to_string())), "{held:?}");
     // after the cooldown it is tried again
@@ -661,13 +681,99 @@ fn a_recorded_check_restarts_the_vpn_stack_in_order_and_then_waits_out_the_coold
 }
 
 #[test]
+fn a_repair_that_works_is_checked_again_and_sends_nothing_but_is_kept_with_why() {
+    let s = server("checks-services-repaired");
+    gluetun_down(&s);
+    restart_fixes_gluetun(&s);
+    let (config, db, services) = (s.config(), s.db(), s.check("services"));
+    let result = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
+    // repaired first and checked again: nothing is failing, so the monitor hears nothing but "up"
+    assert_eq!(result.status.as_str(), "up", "{}", result.message);
+    assert!(result.message.starts_with("All ") && result.message.ends_with(" checks OK"), "{}", result.message);
+    assert_eq!(
+        heal_requests(&s),
+        [
+            "POST /containers/gluetun/restart",
+            "POST /containers/qbittorrent/restart",
+            "POST /containers/sabnzbd/restart"
+        ]
+    );
+    // each container from how it was to how it is, why, and the rule
+    let changes = s.host.changes().take();
+    let said: Vec<(String, String, String)> = changes
+        .iter()
+        .map(|c| (c.what.clone(), c.before.clone().unwrap_or_default(), c.after.clone().unwrap_or_default()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("the container gluetun".to_string(), "exited".to_string(), "restarted, running".to_string()),
+            ("the container qbittorrent".to_string(), "running".to_string(), "restarted, running".to_string()),
+            ("the container sabnzbd".to_string(), "running".to_string(), "restarted, running".to_string()),
+        ]
+    );
+    assert_eq!(
+        changes[0].why,
+        format!("{VPN_FOUND}; the heal rule vpn-stack restarts gluetun, then qbittorrent and sabnzbd")
+    );
+    // kept for `moi status` until `moi log` shows it
+    let unseen = cestmoi::heal::unseen(&db);
+    assert_eq!(unseen.len(), 1);
+    assert_eq!(
+        unseen[0].repaired(&cestmoi::daemon::zone::Zone::load(s.host.as_ref())),
+        "gluetun at 12:00 (17:00 UTC): moi restarted gluetun with qbittorrent and sabnzbd"
+    );
+}
+
+#[test]
+fn a_repair_that_does_not_fix_it_sends_the_down_with_what_was_tried() {
+    let s = server("checks-services-not-repaired");
+    gluetun_down(&s);
+    let (config, db, services) = (s.config(), s.db(), s.check("services"));
+    let result = checks::run(&s.host, &config, &db, &services, Mode::Record).unwrap();
+    assert_eq!(
+        result.message,
+        format!(
+            "{VPN_DOWN}[vpn-stack: restarted gluetun with qbittorrent and sabnzbd; gluetun (exited) still fails, needs a look] "
+        )
+    );
+    assert!(cestmoi::heal::unseen(&db).is_empty(), "nothing for `moi status`: the down said it");
+    assert_eq!(cestmoi::heal::needing_a_look(&db).len(), 1);
+}
+
+#[test]
+fn moi_init_asks_at_a_terminal_how_the_owner_hears_of_each_rules_repairs_and_writes_it_under_the_rule() {
+    let s = server("checks-services-tell-asked");
+    // nobody at a terminal: nothing asked, nothing written
+    s.moi(&["init", "server"]);
+    assert!(s.config().heal.iter().all(|rule| rule.tell.is_none()));
+    // the owner answers yes to each of the three rules
+    for _ in 0..3 {
+        s.fixture.answer("y");
+    }
+    s.moi(&["init", "server"]);
+    let asked = s.fixture.asked().join("\n");
+    for rule in ["traefik-homelab", "traefik-config-guard", "vpn-stack"] {
+        assert!(asked.contains(&format!("The repairs of the rule {rule}")), "{asked}");
+    }
+    assert!(asked.contains("Tell you of every one?"), "{asked}");
+    assert!(s.config().heal.iter().all(|rule| rule.tell == Some(config::Tell::Always)), "{:?}", s.config().heal);
+    let text = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
+    assert!(text.contains("name = \"vpn-stack\"\ntell = \"always\"\n"), "{text}");
+    // asked once: the next run has nothing to ask about them
+    let before = s.fixture.asked().len();
+    s.moi(&["init", "server"]);
+    assert!(!s.fixture.asked()[before..].iter().any(|q| q.contains("The repairs of the rule")));
+}
+
+#[test]
 fn a_rule_without_reports_gets_plain_ones_and_a_failed_action_says_why() {
     let s = server("checks-services-heal-defaults");
     gluetun_down(&s);
     s.edit_config(|t| {
         let start = t.find("[[heal]]\nname = \"vpn-stack\"").unwrap();
         let end = t[start..].find("\n\n").unwrap() + start;
-        format!("{}[[heal]]\nname = \"vpn\"\nwhen = {{ failing = [\"gluetun\"] }}\naction = {{ run = \"/usr/local/bin/fix-vpn --now\" }}\ncooldown = \"10m\"{}", &t[..start], &t[end..])
+        format!("{}[[heal]]\nname = \"vpn\"\ntell = \"always\"\nwhen = {{ failing = [\"gluetun\"] }}\naction = {{ run = \"/usr/local/bin/fix-vpn --now\" }}\ncooldown = \"10m\"{}", &t[..start], &t[end..])
     });
     let (config, db, services) = (s.config(), s.db(), s.check("services"));
     // the script is not there

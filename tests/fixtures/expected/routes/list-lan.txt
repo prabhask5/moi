@@ -1,17 +1,18 @@
-NAME            CONTAINER       PORT  WHO  HEALTH              OPEN TO ALL  BLOCKED  ONLY
-adguard.home    adguard         8085  lan  /login.html         -            -        -
-bazarr.home     bazarr          6767  lan  /api/system/ping    -            -        -
-bookorbit.home  bookorbit       3000  lan  /api/v1/health      -            -        -
-dozzle.home     dozzle          8080  lan  /healthcheck        -            -        -
-home            homepage        3000  lan  /api/healthcheck    -            -        -
-host-logs.home  host-logs       8080  lan  /healthcheck        -            -        -
-outline.home    outline         3000  lan  /_health            -            -        -
-portainer.home  portainer       9000  lan  /api/system/status  -            -        -
-prowlarr.home   prowlarr        9696  lan  /ping               -            -        -
-radarr.home     radarr          7878  lan  /ping               -            -        -
-seerr.home      seerr           5055  lan  /api/v1/status      -            -        -
-sonarr.home     sonarr          8989  lan  /ping               -            -        -
-supabase.home   supabase-envoy  8000  lan  /storage/v1/status  -            -        -
+NAME            STATE  CONTAINER       PORT  WHO  HEALTH              OPEN TO ALL  BLOCKED  ONLY
+adguard.home    works  adguard         8085  lan  /login.html         -            -        -
+bazarr.home     works  bazarr          6767  lan  /api/system/ping    -            -        -
+bookorbit.home  works  bookorbit       3000  lan  /api/v1/health      -            -        -
+dozzle.home     works  dozzle          8080  lan  /healthcheck        -            -        -
+home            works  homepage        3000  lan  /api/healthcheck    -            -        -
+host-logs.home  works  host-logs       8080  lan  /healthcheck        -            -        -
+outline.home    works  outline         3000  lan  /_health            -            -        -
+portainer.home  works  portainer       9000  lan  /api/system/status  -            -        -
+prowlarr.home   works  prowlarr        9696  lan  /ping               -            -        -
+radarr.home     works  radarr          7878  lan  /ping               -            -        -
+seerr.home      works  seerr           5055  lan  /api/v1/status      -            -        -
+sonarr.home     works  sonarr          8989  lan  /ping               -            -        -
+supabase.home   works  supabase-envoy  8000  lan  /storage/v1/status  -            -        -
+STATE is what the daemon's look found, Nov 26 12:00 (17:00 UTC).
 
 without a name:
   bookorbit-db: it is PostgreSQL, a database: it has no web page

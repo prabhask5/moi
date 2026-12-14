@@ -219,6 +219,8 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
             if done.status != 0 {
                 return Err(format!("{name} could not be stopped: {}", done.stderr_str().trim()));
             }
+            // stopped for good, so a failure it had before is nothing to show any more
+            let _ = host.run(&Cmd::new("systemctl").args(["reset-failed", &format!("{name}.service")]));
             file
         }
         Kind::Cron { file: crontab, line } => {

@@ -439,7 +439,8 @@ fn remove(host: &Arc<dyn Host>, engine: &Docker, item: &Item) -> Result<(), Stri
         Action::Files { files, units } => {
             if !units.is_empty() {
                 // one that is not loaded or not enabled is fine
-                let _ = h.run(&host::Cmd::new("systemctl").args(["disable", "--now"]).args(units.iter().cloned()));
+                let units: Vec<&str> = units.iter().map(String::as_str).collect();
+                crate::system::switch_off(h, &units);
             }
             for path in files {
                 delete(path)?;

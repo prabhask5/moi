@@ -1,0 +1,1 @@
+4a: the proxy is not on the network, and the owner is told only of what a repair does not fix (the default). Reconnecting is accepted, but the proxy is still not on the network afterwards, so the message says what was tried and that it needs a look.

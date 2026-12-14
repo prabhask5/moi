@@ -251,82 +251,6 @@ impl Host for RealHost {
         Ok(Box::new(UnixStream::connect(path)?))
     }
 
-    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
-        // The terminal's live region steps aside while the terminal is someone else's.
-        crate::ui::current().pause(|| {
-            use std::io::{BufRead, Write};
-            if !self.is_system() {
-                return Err(self.refuse("ask at the terminal"));
-            }
-            let mut stderr = io::stderr();
-            write!(stderr, "{prompt}")?;
-            stderr.flush()?;
-            // reading a line cannot be interrupted: read on a thread and stop waiting
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::Builder::new().name("moi-ask".into()).spawn(move || {
-                let mut line = String::new();
-                let read = io::stdin().lock().read_line(&mut line);
-                let _ = tx.send(read.ok().filter(|n| *n > 0).map(|_| line.trim().to_string()));
-            })?;
-            Ok(rx.recv_timeout(timeout).ok().flatten())
-        })
-    }
-
-    fn at_terminal(&self) -> bool {
-        use std::io::IsTerminal;
-        self.is_system() && io::stdin().is_terminal() && io::stderr().is_terminal()
-    }
-
-    fn can_choose(&self) -> bool {
-        self.at_terminal() && std::env::var("TERM").is_ok_and(|term| !term.is_empty() && term != "dumb")
-    }
-
-    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
-        crate::ui::current().pause(|| {
-            if !self.is_system() {
-                return Err(self.refuse("ask at the terminal"));
-            }
-            choose::run(body, options, default, timeout)
-        })
-    }
-
-    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
-        // The terminal's live region steps aside while the terminal is someone else's.
-        crate::ui::current().pause(|| {
-            use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
-            use std::io::{BufRead, Write};
-            if !self.is_system() {
-                return Err(self.refuse("ask at the terminal"));
-            }
-            // not a terminal (a pipe, /dev/null): nobody to ask
-            let Ok(saved) = tcgetattr(io::stdin()) else {
-                return Err(io::Error::new(io::ErrorKind::NotConnected, "standard input is not a terminal"));
-            };
-            let mut quiet = saved.clone();
-            quiet.local_modes.remove(LocalModes::ECHO);
-            quiet.local_modes.insert(LocalModes::ECHONL);
-            let mut stderr = io::stderr();
-            write!(stderr, "{prompt}")?;
-            stderr.flush()?;
-            tcsetattr(io::stdin(), OptionalActions::Flush, &quiet)?;
-            let (tx, rx) = std::sync::mpsc::channel();
-            let spawned = std::thread::Builder::new().name("moi-ask".into()).spawn(move || {
-                let mut line = String::new();
-                let read = io::stdin().lock().read_line(&mut line);
-                let _ = tx.send(read.ok().filter(|n| *n > 0).map(|_| line.trim_end_matches(['\r', '\n']).to_string()));
-            });
-            let answer = spawned.map(|_| rx.recv_timeout(timeout).ok().flatten());
-            // whatever happened, the terminal echoes again
-            let restored = tcsetattr(io::stdin(), OptionalActions::Now, &saved);
-            if answer.as_ref().is_ok_and(Option::is_none) {
-                let _ = writeln!(stderr);
-            }
-            let answer = answer?;
-            restored?;
-            Ok(answer)
-        })
-    }
-
     fn stdin_line(&self) -> io::Result<Option<String>> {
         use std::io::BufRead;
         let mut line = String::new();
@@ -470,10 +394,6 @@ impl Host for RealHost {
         Ok(buf)
     }
 
-    fn changes(&self) -> &crate::talk::Record {
-        &self.changes
-    }
-
     fn now(&self) -> SystemTime {
         SystemTime::now()
     }
@@ -489,6 +409,88 @@ impl Host for RealHost {
         let socket = std::os::unix::net::UnixDatagram::unbound()?;
         socket.send_to(&crate::log::encode_journal(fields), JOURNAL_SOCKET)?;
         Ok(())
+    }
+}
+
+impl crate::talk::Terminal for RealHost {
+    fn ask(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        // The terminal's live region steps aside while the terminal is someone else's.
+        crate::ui::current().pause(|| {
+            use std::io::{BufRead, Write};
+            if !self.is_system() {
+                return Err(self.refuse("ask at the terminal"));
+            }
+            let mut stderr = io::stderr();
+            write!(stderr, "{prompt}")?;
+            stderr.flush()?;
+            // reading a line cannot be interrupted: read on a thread and stop waiting
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::Builder::new().name("moi-ask".into()).spawn(move || {
+                let mut line = String::new();
+                let read = io::stdin().lock().read_line(&mut line);
+                let _ = tx.send(read.ok().filter(|n| *n > 0).map(|_| line.trim().to_string()));
+            })?;
+            Ok(rx.recv_timeout(timeout).ok().flatten())
+        })
+    }
+
+    fn at_terminal(&self) -> bool {
+        use std::io::IsTerminal;
+        self.is_system() && io::stdin().is_terminal() && io::stderr().is_terminal()
+    }
+
+    fn can_choose(&self) -> bool {
+        self.at_terminal() && std::env::var("TERM").is_ok_and(|term| !term.is_empty() && term != "dumb")
+    }
+
+    fn choose(&self, body: &str, options: &[String], default: usize, timeout: Duration) -> io::Result<Option<usize>> {
+        crate::ui::current().pause(|| {
+            if !self.is_system() {
+                return Err(self.refuse("ask at the terminal"));
+            }
+            choose::run(body, options, default, timeout)
+        })
+    }
+
+    fn ask_secret(&self, prompt: &str, timeout: Duration) -> io::Result<Option<String>> {
+        // The terminal's live region steps aside while the terminal is someone else's.
+        crate::ui::current().pause(|| {
+            use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
+            use std::io::{BufRead, Write};
+            if !self.is_system() {
+                return Err(self.refuse("ask at the terminal"));
+            }
+            // not a terminal (a pipe, /dev/null): nobody to ask
+            let Ok(saved) = tcgetattr(io::stdin()) else {
+                return Err(io::Error::new(io::ErrorKind::NotConnected, "standard input is not a terminal"));
+            };
+            let mut quiet = saved.clone();
+            quiet.local_modes.remove(LocalModes::ECHO);
+            quiet.local_modes.insert(LocalModes::ECHONL);
+            let mut stderr = io::stderr();
+            write!(stderr, "{prompt}")?;
+            stderr.flush()?;
+            tcsetattr(io::stdin(), OptionalActions::Flush, &quiet)?;
+            let (tx, rx) = std::sync::mpsc::channel();
+            let spawned = std::thread::Builder::new().name("moi-ask".into()).spawn(move || {
+                let mut line = String::new();
+                let read = io::stdin().lock().read_line(&mut line);
+                let _ = tx.send(read.ok().filter(|n| *n > 0).map(|_| line.trim_end_matches(['\r', '\n']).to_string()));
+            });
+            let answer = spawned.map(|_| rx.recv_timeout(timeout).ok().flatten());
+            // whatever happened, the terminal echoes again
+            let restored = tcsetattr(io::stdin(), OptionalActions::Now, &saved);
+            if answer.as_ref().is_ok_and(Option::is_none) {
+                let _ = writeln!(stderr);
+            }
+            let answer = answer?;
+            restored?;
+            Ok(answer)
+        })
+    }
+
+    fn changes(&self) -> &crate::talk::Record {
+        &self.changes
     }
 }
 

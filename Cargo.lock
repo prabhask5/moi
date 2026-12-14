@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "cestmoi"
-version = "0.9.10"
+version = "0.9.11"
 dependencies = [
  "clap",
  "clap_complete",
@@ -374,9 +374,9 @@ dependencies = [
 
 [[package]]
 name = "devbox-core"
-version = "0.9.11"
+version = "0.9.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e359f739c3b1bbfbe5eb5a99fe55f13dea290235f50eb282af369c1829cee41"
+checksum = "9b95ed9de2ddd6447221299b394b37d3b2dec6d089d12a79ca7b2263b6027a8c"
 dependencies = [
  "argon2",
  "serde",

@@ -185,6 +185,8 @@ pub struct Name {
     pub owner: Owner,
     /// The file, label or entry it comes from.
     pub source: String,
+    /// The port it leads to, where the proxy's configuration says it.
+    pub port: Option<u16>,
 }
 
 /// What a `put` or a `remove` did.

@@ -78,22 +78,29 @@ On Windows
        HostName ssh.example.com
        User owner
        ProxyCommand cloudflared access ssh --hostname %h
+       UserKnownHostsFile ~/.ssh/known_hosts_atlas
+       StrictHostKeyChecking yes
        ServerAliveInterval 15
-  6. Show this computer's key:
+  6. Open the file of the server's key in Notepad (say yes if it asks to
+     make it), paste this one line, then save and close Notepad:
+     notepad $env:USERPROFILE\.ssh\known_hosts_atlas
+       ssh.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEhostkeyFAKEhostkeyFAKEhostkeyFAKEhostkey0
+  7. Show this computer's key:
      type $env:USERPROFILE\.ssh\id_ed25519.pub
-  7. On the server, run `moi ssh authorize '<that whole line>'`.
-  8. Then type `ssh atlas`: the first time it asks whether to trust the
-     server's key; type yes. Or use WSL (Windows Subsystem for Linux) and
-     the command above, as on Linux.
-  Then:       the command ends with `Done. Connect with: ssh atlas`. Then
-              `ssh atlas` opens a browser at Cloudflare's sign-in for
+  8. On the server, run `moi ssh authorize '<that whole line>'`.
+  9. Then type `ssh atlas`. Or use WSL (Windows Subsystem for Linux) and the
+     command above, as on Linux.
+  Then:       `ssh atlas` opens a browser at Cloudflare's sign-in for
               ssh.example.com (the first time, then once a month): type your
               e-mail address, select Send login code, and type the code
               Cloudflare e-mails you (from noreply@notify.cloudflare.com),
-              then Sign in.
-  If not:     `cloudflared: command not found`: step 1 is missing, or the
-              terminal was open before it (open a new one). `Permission
-              denied (publickey)`: run on the server the line the command
-              printed last, then `ssh atlas` again. `That account does not
-              have access.` at the sign-in: the address typed is not the one
-              let in (`moi ssh status` on the server names it).
+              then Sign in. No question about the server's key comes: step 6
+              told this computer which key is the server's.
+  If not:     `'cloudflared' is not recognized`: step 2 is missing, or
+              PowerShell was open before it (close it and open it again).
+              `Permission denied (publickey)`: step 8 is missing; run it on
+              the server, then `ssh atlas` again. `Host key verification
+              failed`: the line of step 6 is not in known_hosts_atlas
+              exactly as shown. `That account does not have access.` at the
+              sign-in: the address typed is not the one let in (`moi ssh
+              status` on the server names it).

@@ -665,6 +665,7 @@ impl super::Proxy for Traefik {
                 to: e.to(),
                 owner: Owner::Moi(e.route.key.clone()),
                 source: source.clone(),
+                port: None,
             })
             .collect();
         let dokploy = self.running.name() == "dokploy-traefik" || self.directory.starts_with("/etc/dokploy");
@@ -675,7 +676,13 @@ impl super::Proxy for Traefik {
                     continue;
                 }
                 let owner = owner(&router, dokploy, &containers);
-                names.push(Name { host, to: backend(&router.backend), owner, source: router.source.clone() });
+                names.push(Name {
+                    host,
+                    to: backend(&router.backend),
+                    owner,
+                    source: router.source.clone(),
+                    port: router.port,
+                });
             }
         }
         names.sort_by(|a, b| (&a.host, &a.source).cmp(&(&b.host, &b.source)));

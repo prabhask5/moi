@@ -1090,6 +1090,17 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert!(out.contains("printf '%s\\n' 'ssh.example.com ssh-ed25519 AAAAC3"), "{out}");
     assert!(!out.contains("root@server") && !out.contains("FAKEcloudflare"), "{out}");
     assert!(s.api.state().requests.is_empty(), "Cloudflare is not asked");
+    // Windows has no command: its steps end in their own words, and pin the server's key as the
+    // command does, never by typing yes
+    let windows = out.split("On Windows").nth(1).unwrap_or_else(|| panic!("{out}"));
+    let flat = windows.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(!flat.contains("the command ends with") && !flat.contains("the line the command printed last"), "{flat}");
+    assert!(!flat.contains("type yes"), "{flat}");
+    assert!(
+        flat.contains("notepad $env:USERPROFILE\\.ssh\\known_hosts_atlas ssh.example.com ssh-ed25519 AAAAC3"),
+        "{flat}"
+    );
+    assert!(flat.contains("UserKnownHostsFile ~/.ssh/known_hosts_atlas StrictHostKeyChecking yes"), "{flat}");
 
     // what it does on a computer: run with a home of its own (in the test's scratch directory) and
     // a stand-in for cloudflared; a ~/.ssh/config that is a link stays one, and a second run

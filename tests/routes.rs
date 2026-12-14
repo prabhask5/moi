@@ -257,6 +257,13 @@ fn a_name_on_the_lan_is_switched_off_renamed_and_switched_on() {
     // the daemon's look leaves it off
     s.keep();
     assert!(!s.file().contains("bazarr.home"));
+    // what was changed is kept, and the same again changes nothing
+    let log = s.moi(&["log", "bazarr"]).1;
+    assert!(log.contains("bazarr.home"), "{log}");
+    let (code, out) = s.moi(&["route", "edit", "bazarr.home", "--off"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("bazarr.home is already as you said: nothing to change"), "{out}");
+    assert_eq!(s.moi(&["log", "bazarr"]).1, log);
     let (code, out) = s.moi(&["route", "edit", "bazarr", "--on", "--name", "subtitles"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.file().contains("Host(`subtitles.home`)") && !s.file().contains("bazarr.home"), "{}", s.file());
@@ -620,11 +627,46 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
         assert!(asked.contains(part), "{part}: {asked}");
     }
     assert_eq!(s.api.records_of(WILDCARD)[0]["content"], "elsewhere.example.net");
-    // a yes: a copy first, then the same record leads to moi's tunnel, so no name stops resolving
+    // the no is kept: a second run, at a terminal, asks nothing and says so in one line, which names
+    // how to be asked again
+    let asked = s.fixture.asked().len();
+    for answer in ["", ""] {
+        s.fixture.answer(answer);
+    }
+    let (ended, said, open) = s.domain_group(&flags(None, None, false), false, true);
+    assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
+    assert!(
+        !s.fixture.asked()[asked..].iter().any(|q| q.contains("The catch-all record")),
+        "{:#?}",
+        &s.fixture.asked()[asked..]
+    );
+    let standing = s.domain_standing(&flags(None, None, false));
+    assert!(
+        standing.missing.is_empty()
+            && standing.set.contains(&format!(
+                "{WILDCARD} is yours, as you said on Nov 26; moi leaves it. `moi init domain --ask-catch-all` asks again"
+            )),
+        "{standing:?}"
+    );
+    // and so does the command itself, run as the owner runs it
+    let asked = s.fixture.asked().len();
+    let (code, out) = s.moi(&["init", "domain"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.fixture.asked()[asked..].iter().any(|q| q.contains("The catch-all record")), "{out}");
+    // said once, in one line
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = format!(
+        "{WILDCARD} is yours, as you said on Nov 26; moi leaves it. `moi init domain --ask-catch-all` asks again"
+    );
+    assert_eq!(flat.matches(&line).count(), 1, "{out}");
+    assert!(!flat.contains("is not moi's, and stays as it is"), "{out}");
+    // a yes, asked for again: a copy first, then the same record leads to moi's tunnel, so no name
+    // stops resolving
     for answer in ["", "", "y"] {
         s.fixture.answer(answer);
     }
-    let (ended, said, _) = s.domain_group(&flags(None, None, false), false, true);
+    let again = groups::Flags { ask_catch_all: true, ..flags(None, None, false) };
+    let (ended, said, _) = s.domain_group(&again, false, true);
     assert_eq!(ended, Ok(()), "{said}");
     let tunnel = s.api.tunnel("moi-atlas").unwrap();
     let records = s.api.records_of(WILDCARD);
@@ -1444,8 +1486,9 @@ fn the_screen_counts_moi_s_names_and_names_the_one_that_does_not_work() {
     let after = facts(&s);
     let problem = after.problems.iter().find(|p| p.command == "moi route test subtitles.home");
     assert!(problem.is_some_and(|p| p.what.starts_with("subtitles.home: ")), "{:?}", after.problems);
+    // bazarr.home stays until subtitles.home works: the old name and the new one that does not work yet
     let sites = after.services.iter().find(|line| line.name == "sites").unwrap();
-    assert_eq!(sites.says, "13 at home, 1 public, 1 not working", "{sites:?}");
+    assert_eq!(sites.says, "14 at home, 1 public, 1 not working", "{sites:?}");
 }
 
 #[test]
@@ -1678,6 +1721,11 @@ fn moi_s_own_beszel_hub_gets_a_name_at_home_and_a_card_though_it_publishes_no_po
     for known_as in [BESZEL, "beszel"] {
         s.fixture.set_docker(&format!("/containers/{known_as}/json"), &inspect.to_string());
     }
+    // the hub answers its page, so its name is in force and its card follows it (§ Homepage cards)
+    s.fixture.set_http_at(
+        "172.19.0.88:8090",
+        Arc::new(|_, _| b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 9\r\n\r\n<html/>\r\n".to_vec()),
+    );
     let kept = s.keep();
     assert!(kept.added.iter().any(|n| n == "beszel.home"), "{kept:?}");
     assert!(s.file().contains("Host(`beszel.home`)"), "{}", s.file());
@@ -1885,7 +1933,7 @@ fn a_health_path_that_works_only_through_another_proxy_is_refused_and_nothing_is
         out.contains("the health path /status does not work through moi's route, so nothing was saved: seerr answers HTTP 404 at /status: \"Not Found\""),
         "{out}"
     );
-    assert!(out.contains("`--health /api/v1/status`"), "{out}");
+    assert!(out.contains("`moi route add seerr --name media-requests.example.com --health /api/v1/status`"), "{out}");
     assert!(s.book().entry(NAME).is_none());
     assert!(!s.file().contains(NAME));
     assert_eq!(s.api.records_of(NAME), Vec::<Value>::new());
@@ -2094,9 +2142,7 @@ fn the_container_is_asked_on_the_network_the_proxy_uses_never_on_an_overlay_netw
 fn supabases_gateway_asks_for_its_key_on_auth_and_its_table_path_needs_none() {
     assert_eq!(
         cestmoi::apps::asks_key("Supabase", "/auth/v1/health").as_deref(),
-        Some(
-            "Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key"
-        )
+        Some("Supabase's gateway asks for its key there (401 means it answers, not that it is well)")
     );
     // the storage service's status wants no key
     assert_eq!(cestmoi::apps::asks_key("Supabase", "/storage/v1/status"), None);
@@ -2169,7 +2215,7 @@ fn a_health_path_behind_the_apps_key_is_refused_and_the_tables_path_is_offered()
     let (code, out) = s.moi(&with_yes);
     assert_ne!(code, 0, "{out}");
     assert!(
-        out.contains("the health path /auth/v1/health does not work through moi's route, so nothing was saved: supabase-envoy answers HTTP 401 at /auth/v1/health: Supabase's gateway asks for its key there (401 means it answers, not that it is well); /storage/v1/status needs no key, and moi never puts an app's key into a monitor. Supabase's own health path is /storage/v1/status: `--health /storage/v1/status`"),
+        out.contains("the health path /auth/v1/health does not work through moi's route, so nothing was saved: supabase-envoy answers HTTP 401 at /auth/v1/health: Supabase's gateway asks for its key there (401 means it answers, not that it is well). What works here: `moi route add supabase-envoy --name supa.example.com --health /storage/v1/status`: a monitor in Uptime Kuma on https://supa.example.com/storage/v1/status; up on an answer of 2xx, which Supabase answers through moi's route without a key"),
         "{out}"
     );
     assert!(s.book().entry("supa.example.com").is_none(), "nothing saved");
@@ -2325,4 +2371,351 @@ fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_que
     assert_eq!(book.ports.get("adguard"), Some(&80), "the no kept it: {fixed}");
     assert_eq!(book.entry(NAME).unwrap().health, "/api/v1/status", "{fixed}");
     assert_eq!(routes::recheck::kept(&s.db()).len(), 1, "{fixed}");
+}
+
+#[test]
+fn a_name_the_daemons_look_takes_away_is_in_moi_log_under_its_job() {
+    let s = Server::open("routes-daemon-log");
+    s.keep();
+    let db = s.db();
+    let mut book = Book::load(&db);
+    book.off.push("outline".to_string());
+    book.save(&db);
+    s.host.changes().take();
+    // the daemon's own job, as it runs on the server, where Docker's socket is
+    s.write(cestmoi::docker::DEFAULT_SOCKET, "", 0o660);
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), s.loaded()).unwrap();
+    assert!(daemon.trigger("routes"), "{:?}", daemon.jobs().iter().map(|j| &j.name).collect::<Vec<_>>());
+    let ran = daemon.tick().unwrap();
+    assert!(ran.iter().any(|(name, _)| name == "routes"), "{ran:?}");
+    let (code, log) = s.moi(&["log"]);
+    assert_eq!(code, 0, "{log}");
+    assert!(log.contains("the daemon's job routes changed route outline.home"), "{log}");
+    assert!(log.contains("outline is to have no name at home"), "{log}");
+}
+
+/// Supabase's gateway as seen on a real server without its storage service: every path the gateway
+/// keeps for storage answers 503, the auth service's health answers only with the key the app publishes.
+fn supabase_without_storage(s: &Server, publishable: &'static str) {
+    s.write(cestmoi::docker::DEFAULT_SOCKET, "", 0o660);
+    for (container, running, env) in [
+        ("supabase-storage", false, None),
+        (
+            "supabase-studio",
+            true,
+            Some(json!([
+                "PATH=/usr/bin",
+                format!("SUPABASE_ANON_KEY={publishable}"),
+                "SERVICE_ROLE_KEY=FAKE-service-role-key"
+            ])),
+        ),
+    ] {
+        let mut inspect: Value =
+            serde_json::from_str(&s.fixture_docker(&format!("containers/{}/json.json", s.id_of(container)))).unwrap();
+        inspect["State"]["Running"] = json!(running);
+        if let Some(env) = env {
+            inspect["Config"]["Env"] = env;
+        }
+        for known_as in [s.id_of(container), container.to_string()] {
+            s.fixture.set_docker(&format!("/containers/{known_as}/json"), &inspect.to_string());
+        }
+    }
+    let gateway: cestmoi::host::HttpHandler = Arc::new(move |_, request| {
+        let request = String::from_utf8_lossy(request).to_lowercase();
+        let path = request.split_whitespace().nth(1).unwrap_or_default().to_string();
+        let keyed = request.contains(&format!("apikey: {}", publishable.to_lowercase()));
+        match path.as_str() {
+            p if p.starts_with("/storage/") => answer(503, "no healthy upstream"),
+            "/auth/v1/health" if keyed => answer(200, r#"{"version":"v2.182.1","name":"GoTrue"}"#),
+            p if p.starts_with("/auth/") && !keyed => answer(401, r#"{"message":"No API key found in request"}"#),
+            _ => answer(404, "{}"),
+        }
+    });
+    // on the shared network and on the project's own
+    for at in ["172.19.0.22:8000", "172.21.0.23:8000"] {
+        s.fixture.set_http_at(at, Arc::clone(&gateway));
+    }
+}
+
+#[test]
+fn a_supabase_without_storage_is_put_right_by_doctor_with_the_key_it_publishes_and_never_a_secret() {
+    let s = Server::open("routes-health-publishable");
+    s.public();
+    s.keep();
+    let (code, out) = s.moi(&[
+        "route",
+        "add",
+        "supabase-envoy",
+        "--name",
+        "supa",
+        "--who",
+        "anyone",
+        "--email",
+        EMAIL,
+        "--port",
+        "8000",
+        "--health",
+        "/storage/v1/status",
+        "--public",
+        "none",
+        "--block",
+        "/pg/",
+        "--only",
+        "none",
+        "--yes",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    // then the storage service goes, as on the server it never ran on
+    supabase_without_storage(&s, "sb_publishable_FAKE0000example");
+    let (_, out) = s.moi(&["doctor"]);
+    assert!(
+        out.contains("Names: supa.example.com: its health path /storage/v1/status does not work through moi's route"),
+        "{out}"
+    );
+    assert!(out.contains("`moi route edit supa.example.com --health-key publishable` puts it right"), "{out}");
+    assert!(
+        out.contains("Then: a monitor in Uptime Kuma on https://supa.example.com/auth/v1/health, sending Supabase's publishable key in the header apikey; up on an answer of 2xx that holds \"GoTrue\". That key is public by design"),
+        "{out}"
+    );
+    assert!(!out.contains("moi route test"), "a fix that works is offered, not a test: {out}");
+    // what the look found is the name's state in `moi route list`
+    let (_, json) = s.moi(&["--json", "route", "list"]);
+    let rows: Value = serde_json::from_str(&json).unwrap();
+    let row = rows["names"].as_array().unwrap().iter().find(|r| r["name"] == "supa.example.com").cloned().unwrap();
+    assert_eq!(row["state"], "fails", "{row}");
+    assert!(s.moi(&["route", "list"]).1.lines().any(|l| l.starts_with("supa.example.com") && l.contains(" fails ")));
+    s.fixture.answer("y");
+    let (_, out) = s.moi(&["doctor", "--fix"]);
+    let asked = s.fixture.asked().join("\n");
+    assert!(asked.contains("Put it right?"), "{asked}");
+    assert!(asked.contains("Undo:     `moi route edit supa.example.com --health-key none`"), "{asked}");
+    let entry = s.book().entry("supa.example.com").cloned().unwrap();
+    assert_eq!(
+        (entry.health.as_str(), entry.key, entry.keyword.as_deref()),
+        ("/auth/v1/health", true, Some("GoTrue")),
+        "{out}"
+    );
+    // the change is shown and kept; the key itself is never written anywhere of moi's
+    assert!(s.moi(&["log", "supa"]).1.contains("the settings of the public name supa.example.com"), "{out}");
+    assert!(!s.moi(&["route", "list", "--json"]).1.contains("sb_publishable_FAKE0000example"));
+    assert!(!out.contains("sb_publishable_FAKE0000example"), "{out}");
+    // and the name is judged again at once: nothing wrong is left to show
+    assert!(cestmoi::routes::recheck::kept(&s.db()).is_empty(), "{out}");
+    // its monitor sends the key, read from the app at the sync, and says only the header's name
+    let docker = cestmoi::docker::Docker::new(s.host.clone());
+    let wanted = cestmoi::monitors::desired(s.host.as_ref(), &s.loaded().config, &docker, &s.db());
+    let monitor = wanted.rows.iter().find(|d| d.owner == "route:supa.example.com").unwrap();
+    let web = monitor.web.as_ref().unwrap();
+    assert_eq!(monitor.url.as_deref(), Some("https://supa.example.com/auth/v1/health"));
+    assert_eq!(web.headers.as_deref(), Some(r#"{"apikey":"sb_publishable_FAKE0000example"}"#));
+    assert_eq!(format!("{web:?}"), r#"Web { retry: 20, timeout: 48, keyword: Some("GoTrue"), sends: ["apikey"] }"#);
+
+    // a variable that holds a secret is never sent
+    let s = Server::open("routes-health-secret-refused");
+    s.public();
+    s.keep();
+    supabase_without_storage(&s, "FAKE-service-role-key");
+    let (code, out) = s.moi(&[
+        "route",
+        "add",
+        "supabase-envoy",
+        "--name",
+        "supa",
+        "--who",
+        "anyone",
+        "--email",
+        EMAIL,
+        "--port",
+        "8000",
+        "--health-key",
+        "publishable",
+        "--public",
+        "none",
+        "--only",
+        "none",
+        "--yes",
+    ]);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("Supabase's SUPABASE_ANON_KEY does not hold a key it publishes"), "{out}");
+    assert!(s.book().entry("supa.example.com").is_none());
+}
+
+#[test]
+fn route_edit_asks_only_what_its_flags_leave_open_and_a_second_run_changes_nothing() {
+    let s = Server::open("routes-edit-asks-nothing");
+    s.public();
+    s.keep();
+    let (code, out) = s.add();
+    assert_eq!(code, 0, "{out}");
+    // at a terminal, a flag says what changes: nothing else is asked, not even whether to go
+    let (code, out) = s.moi(&["route", "edit", NAME, "--who", "anyone"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.fixture.asked(), Vec::<String>::new(), "{out}");
+    assert_eq!(s.book().entry(NAME).unwrap().who, cestmoi::routes::Who::Anyone);
+    assert!(s.moi(&["log", "media-requests"]).1.contains("the settings of the public name"), "{out}");
+    // the same again: nothing to change, nothing asked, nothing kept
+    let before = s.moi(&["log", "media-requests"]).1;
+    let (code, out) = s.moi(&["route", "edit", NAME, "--who", "anyone"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(&format!("{NAME} is already as you said: nothing to change")), "{out}");
+    assert_eq!(s.moi(&["log", "media-requests"]).1, before);
+    // `route add` again for the same container asks nothing and names the command that changes it
+    let asked = s.fixture.asked().len();
+    let (_, out) = s.moi(&["route", "add", "seerr"]);
+    assert!(
+        out.contains(&format!(
+            "Seerr has a public name already, {NAME}, and nothing was changed: `moi route edit {NAME}` changes it"
+        )),
+        "{out}"
+    );
+    assert_eq!(s.fixture.asked().len(), asked, "{out}");
+    // without a flag every setting is asked, and each question's Now says what is there
+    for _ in 0..12 {
+        s.fixture.answer("");
+    }
+    let _ = s.moi(&["route", "edit", NAME]);
+    let asked = s.fixture.asked().join("\n");
+    assert!(asked.contains(&format!("Now:      {NAME} is Seerr's public name through moi.")), "{asked}");
+    assert!(asked.contains(&format!("Now:      the monitor of {NAME} asks /api/v1/status.")), "{asked}");
+    assert!(asked.contains(&format!("Now:      {NAME} is open to anyone")), "{asked}");
+    assert!(!asked.contains("has no name on the internet"), "{asked}");
+    // the health path is asked before who may open it
+    let health = asked.find("The path that says whether").unwrap();
+    let who = asked.find("Who may open").unwrap();
+    assert!(health < who, "{asked}");
+}
+
+/// A route the owner wrote by hand in Traefik's directory, answering `hosts`.
+fn hand_made(s: &Server, hosts: &[&str]) {
+    let mut text = String::from("http:\n  routers:\n");
+    for (i, host) in hosts.iter().enumerate() {
+        text.push_str(&format!("    mine{i}:\n      rule: Host(`{host}`)\n      service: mine\n"));
+    }
+    text.push_str(
+        "  services:\n    mine:\n      loadBalancer:\n        servers:\n          - url: http://192.168.1.20:3000\n",
+    );
+    s.write("/etc/dokploy/traefik/dynamic/homelab.yml", &text, 0o644);
+}
+
+#[test]
+fn a_name_an_app_lists_is_kept_and_never_given_up_for_one_another_route_answers() {
+    // a name moi gave it and the app still lists stays, before any other it lists
+    let s = Server::open("routes-allowed-keeps");
+    homepage_allows(&s, "homepage.home");
+    s.keep();
+    assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+    homepage_allows(&s, "192.168.1.165:3001,home,start.home,homepage.home");
+    hand_made(&s, &["start.home"]);
+    let kept = s.keep();
+    assert!(s.file().contains("Host(`homepage.home`)") && kept.removed.is_empty(), "{kept:?}");
+    // without one, <app>.<ending> comes before the first it lists
+    let s = Server::open("routes-allowed-prefers");
+    homepage_allows(&s, "192.168.1.165:3001,home,start.home,homepage.home");
+    s.keep();
+    assert!(s.file().contains("Host(`homepage.home`)") && !s.file().contains("start.home"), "{}", s.file());
+    // every name it lists is taken by a route somebody wrote: the one it has stays, said in one line
+    hand_made(&s, &["homepage.home", "start.home", "home"]);
+    let kept = s.keep();
+    assert!(kept.removed.is_empty(), "{kept:?}");
+    assert!(s.file().contains("Host(`homepage.home`)"), "{}", s.file());
+    let said: Vec<&String> =
+        kept.problems.iter().filter(|p| p.contains("homepage.home stays the name of homepage")).collect();
+    assert_eq!(said.len(), 1, "{kept:?}");
+    assert!(said[0].contains("start.home is answered by a route moi did not make"), "{said:?}");
+}
+
+#[test]
+fn a_name_whose_page_one_look_does_not_find_stays_while_its_container_runs() {
+    let s = Server::open("routes-lan-page-flake");
+    // glances says its port and answers on it: it gets a name
+    let id = s.id_of("glances");
+    let mut inspect: Value = serde_json::from_str(&s.fixture_docker(&format!("containers/{id}/json.json"))).unwrap();
+    inspect["Config"]["ExposedPorts"] = json!({ "61208/tcp": {} });
+    for at in [id.as_str(), "glances"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+    s.fixture.set_http_at("172.19.0.31:61208", Arc::new(|_, _| answer(200, "<html>glances</html>")));
+    let kept = s.keep();
+    assert!(s.file().contains("Host(`glances.home`)"), "{kept:?}");
+    // started again, and this once its page does not answer the look
+    inspect["State"]["StartedAt"] = json!("2026-12-01T09:00:00.000000000Z");
+    for at in [id.as_str(), "glances"] {
+        s.fixture.set_docker(&format!("/containers/{at}/json"), &inspect.to_string());
+    }
+    s.fixture.set_http_at("172.19.0.31:61208", Arc::new(|_, _| Vec::new()));
+    let kept = s.keep();
+    assert!(kept.removed.is_empty() && s.file().contains("Host(`glances.home`)"), "{kept:?}");
+    assert!(kept.problems.iter().any(|p| p.starts_with("glances.home stays the name of glances")), "{kept:?}");
+}
+
+#[test]
+fn a_swarm_task_dokploy_serves_gets_its_port_from_dokploys_routing_file_and_its_name_is_asked_about_first() {
+    let s = Server::open("routes-swarm-dokploy");
+    s.public();
+    // Dokploy serves compass under a public name: its routing file names the service and its port
+    s.write(
+        "/etc/dokploy/traefik/dynamic/compass-ui-a5b6.yml",
+        "http:\n  routers:\n    compass-ui-a5b6-router-websecure-7:\n      rule: Host(`compass.example.com`)\n      service: compass-ui-a5b6-service-7\n      entryPoints:\n        - websecure\n  services:\n    compass-ui-a5b6-service-7:\n      loadBalancer:\n        servers:\n          - url: http://compass-ui-a5b6:8080\n        passHostHeader: true\n",
+        0o644,
+    );
+    s.keep();
+    let (_, list) = s.moi(&["route", "list", "--all"]);
+    assert!(!list.contains("compass-ui-a5b6.1.92a3925352edf88002c619712: no web page was found"), "{list}");
+    // the task's name, as `docker ps` shows it: the name is Dokploy's, which is what is said, and the
+    // port is the one Dokploy's file gives
+    let (code, out) = s.moi(&[
+        "route",
+        "add",
+        "compass-ui-a5b6.1.92a3925352edf88002c619712",
+        "--name",
+        "compass",
+        "--who",
+        "anyone",
+        "--email",
+        EMAIL,
+        "--yes",
+    ]);
+    assert_ne!(code, 0, "{out}");
+    assert!(!out.contains("no web page was found"), "{out}");
+    assert!(out.contains("Dokploy"), "{out}");
+    // with the port given, the port is never what moi asks for
+    let (_, out) = s.moi(&["route", "add", "stencil-planner-x7k2", "--port", "80", "--name", "plans", "--yes"]);
+    assert!(!out.contains("--port <port>"), "{out}");
+}
+
+#[test]
+fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
+    let s = Server::open("routes-lan-take-over");
+    hand_made(&s, &["seerr.home"]);
+    let kept = s.keep();
+    assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    // the daemon never asks: it keeps a problem that names the command that does
+    assert!(
+        kept.problems.iter().any(|p| p.contains("seerr.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml): `moi route edit seerr.home` at a terminal asks")),
+        "{kept:?}"
+    );
+    // without a terminal nothing is taken
+    let (_, out) = s.moi(&["route", "edit", "seerr.home", "--on", "--yes"]);
+    assert!(!s.file().contains("Host(`seerr.home`)"), "{out}");
+    // at a terminal, the owner's yes
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["route", "edit", "seerr.home"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        asked.contains(
+            "Now: seerr.home is answered by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml)."
+        ),
+        "{asked}"
+    );
+    assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    assert!(s.moi(&["log", "seerr.home"]).1.contains("you said yes to moi's route taking the place"), "{out}");
+    // the daemon's next look keeps it, and has nothing more to say
+    let kept = s.keep();
+    assert!(
+        s.file().contains("Host(`seerr.home`)") && !kept.problems.iter().any(|p| p.contains("seerr.home")),
+        "{kept:?}"
+    );
+    let archive = s.host.read_dir(std::path::Path::new("/var/lib/moi/archive/routes")).unwrap();
+    assert!(archive.iter().any(|d| d.ends_with("-seerr")), "{archive:?}");
 }
