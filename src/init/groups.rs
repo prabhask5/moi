@@ -36,6 +36,8 @@ pub struct Flags {
     pub ending: Option<String>,
     /// The public domain; `none` for no public names.
     pub domain: Option<String>,
+    /// Ask again whether moi's catch-all record takes the place of one the owner said stays theirs.
+    pub ask_catch_all: bool,
     /// The answers of the group "notifications and Uptime Kuma".
     pub alerts_flags: super::monitors::Answers,
     /// The answers of the group "Homepage".
@@ -634,6 +636,13 @@ fn domain_look(s: &Session<'_>) -> Standing {
         );
     }
     match pieces.wildcards.iter().find(|w| w.domain == *domain) {
+        Some(crate::cloudflare::pieces::Wildcard { theirs: true, said: Some(said), .. }) => {
+            let zone = crate::daemon::zone::Zone::load(s.host.as_ref());
+            standing.set.push(format!(
+                "{wildcard} is yours, as you said on {}; moi leaves it. `moi init domain --ask-catch-all` asks again",
+                crate::monitors::day(&zone, *said)
+            ));
+        }
         Some(w) if w.theirs => {
             standing.set.push(format!("the catch-all record {wildcard} is not moi's, and stays as it is"));
         }
@@ -814,7 +823,9 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
     let docker = Docker::new(Arc::clone(s.host));
     let wildcard = crate::routes::wildcard::name(&domain);
     let person = !s.flags.yes && !s.flags.json && s.host.at_terminal();
-    match crate::routes::wildcard::make(&cx, &docker, &domain, person)? {
+    match crate::routes::wildcard::make(&cx, &docker, &domain, person, s.flags.ask_catch_all)? {
+        // said in the group's overview just above, with the day and how to be asked again
+        crate::routes::wildcard::Outcome::Yours(_) => {}
         crate::routes::wildcard::Outcome::Stands(done) => {
             for line in done {
                 s.say(&line);

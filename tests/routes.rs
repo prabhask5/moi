@@ -627,11 +627,46 @@ fn a_wildcard_record_moi_did_not_make_is_replaced_only_after_a_yes_at_a_terminal
         assert!(asked.contains(part), "{part}: {asked}");
     }
     assert_eq!(s.api.records_of(WILDCARD)[0]["content"], "elsewhere.example.net");
-    // a yes: a copy first, then the same record leads to moi's tunnel, so no name stops resolving
+    // the no is kept: a second run, at a terminal, asks nothing and says so in one line, which names
+    // how to be asked again
+    let asked = s.fixture.asked().len();
+    for answer in ["", ""] {
+        s.fixture.answer(answer);
+    }
+    let (ended, said, open) = s.domain_group(&flags(None, None, false), false, true);
+    assert_eq!((ended, open.len()), (Ok(()), 0), "{said}");
+    assert!(
+        !s.fixture.asked()[asked..].iter().any(|q| q.contains("The catch-all record")),
+        "{:#?}",
+        &s.fixture.asked()[asked..]
+    );
+    let standing = s.domain_standing(&flags(None, None, false));
+    assert!(
+        standing.missing.is_empty()
+            && standing.set.contains(&format!(
+                "{WILDCARD} is yours, as you said on Nov 26; moi leaves it. `moi init domain --ask-catch-all` asks again"
+            )),
+        "{standing:?}"
+    );
+    // and so does the command itself, run as the owner runs it
+    let asked = s.fixture.asked().len();
+    let (code, out) = s.moi(&["init", "domain"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.fixture.asked()[asked..].iter().any(|q| q.contains("The catch-all record")), "{out}");
+    // said once, in one line
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = format!(
+        "{WILDCARD} is yours, as you said on Nov 26; moi leaves it. `moi init domain --ask-catch-all` asks again"
+    );
+    assert_eq!(flat.matches(&line).count(), 1, "{out}");
+    assert!(!flat.contains("is not moi's, and stays as it is"), "{out}");
+    // a yes, asked for again: a copy first, then the same record leads to moi's tunnel, so no name
+    // stops resolving
     for answer in ["", "", "y"] {
         s.fixture.answer(answer);
     }
-    let (ended, said, _) = s.domain_group(&flags(None, None, false), false, true);
+    let again = groups::Flags { ask_catch_all: true, ..flags(None, None, false) };
+    let (ended, said, _) = s.domain_group(&again, false, true);
     assert_eq!(ended, Ok(()), "{said}");
     let tunnel = s.api.tunnel("moi-atlas").unwrap();
     let records = s.api.records_of(WILDCARD);

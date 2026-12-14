@@ -136,6 +136,10 @@ pub struct Wildcard {
     /// A wildcard record somebody else made stands there, and the owner did not have it replaced.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub theirs: bool,
+    /// When the owner said, at a terminal, that it stays theirs (Unix seconds): not asked again until
+    /// `moi init domain --ask-catch-all`. `None`: nobody was there to answer, so it is asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<i64>,
     /// Where the copy of the record that was there before moi's is kept: put back when moi's goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,

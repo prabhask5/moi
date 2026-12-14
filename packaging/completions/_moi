@@ -74,6 +74,7 @@ _arguments "${_arguments_options[@]}" : \
 '--weekly-clean[Let the daemon clear Docker'\''s build cache, untagged images and finished task containers every week]' \
 '--login-screen[Show moi'\''s screen at login, in place of the system'\''s text]' \
 '--no-start[Leave moi'\''s daemon stopped where it is stopped (init says what stays undone)]' \
+'--ask-catch-all[Ask again whether moi'\''s catch-all record at Cloudflare takes the place of the one you said stays yours]' \
 '--no-kuma[Do not install Uptime Kuma where none runs]' \
 '--default-notifications[Give moi'\''s notifications to every monitor made in Uptime Kuma from now on, also by other tools]' \
 '--no-watchdog[No watchdog]' \

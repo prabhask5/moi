@@ -21,6 +21,9 @@ pub enum Outcome {
     Stands(Vec<String>),
     /// A wildcard record somebody else made is there and stays: what it is.
     Theirs(String),
+    /// The owner said, at this moment (Unix seconds), that the record that is there stays theirs:
+    /// nothing was asked or looked at.
+    Yours(i64),
     /// It could not be made yet, and why.
     Open(String),
 }
@@ -116,10 +119,17 @@ fn question(
 /// person is there for the token and for the question about a record that is not moi's; without one
 /// such a record is kept and the token is not asked for. Every change is recorded as it is made;
 /// `Stands` carries only what is left to say.
-pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Outcome, Error> {
+pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool, again: bool) -> Result<Outcome, Error> {
     let host = cx.host;
     let server = cx.loaded.config.server.name.as_str();
     let wildcard = name(domain);
+    // the owner said the record stays theirs: said once, and not asked again unless they ask for it
+    if !again
+        && let Some(said) =
+            Pieces::load(cx.db).wildcards.iter().find(|w| w.domain == domain && w.theirs).and_then(|w| w.said)
+    {
+        return Ok(Outcome::Yours(said));
+    }
     let mut found = match token::stored(host.as_ref(), cx.loaded) {
         Some(secret) => match token::try_it(host, &Api::new(host, secret.clone()), &secret, Some(domain)) {
             Ok(trial) => match trial.why_not(Some(domain)) {
@@ -181,7 +191,8 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Out
         let kept = cx.state.archive().join("routes").join(format!("{}-wildcard", unix(host.as_ref())));
         let names = through_catch_all(cx, docker, &api, &zone.id, domain);
         let question = question(domain, &theirs, (&names.0, &names.1), door.as_ref(), &tunnel_name, &kept);
-        let yes = ask && crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true);
+        let answer = if ask { crate::talk::ask_yes_no(host.as_ref(), &question, false) } else { None };
+        let yes = answer == Some(true);
         if !yes {
             pieces.wildcards.retain(|w| w.domain != domain);
             pieces.wildcards.push(Wildcard {
@@ -190,6 +201,8 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Out
                 record: None,
                 theirs: true,
                 kept: None,
+                // only a no somebody said is kept as theirs; without a person it is asked next time
+                said: (answer == Some(false)).then(|| unix(host.as_ref())),
             });
             pieces.save(cx.db);
             return Ok(Outcome::Theirs(what));
@@ -282,6 +295,7 @@ pub fn make(cx: &Cx<'_>, docker: &Docker, domain: &str, ask: bool) -> Result<Out
         record: route.record,
         theirs: false,
         kept: kept_dir.map(|k| k.display().to_string()),
+        said: None,
     });
     pieces.save(cx.db);
     Ok(Outcome::Stands(notes))

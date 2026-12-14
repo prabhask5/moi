@@ -194,6 +194,7 @@ fn mois_tunnel_with_no_name_left_goes_with_its_connector_after_a_yes() {
             record: None,
             theirs: false,
             kept: None,
+            said: None,
         }],
         ..Pieces::default()
     }

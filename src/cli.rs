@@ -726,6 +726,9 @@ pub struct InitArgs {
     /// Your domain at Cloudflare for public names (`none`: no public names); asked when left out
     #[arg(long, value_name = "DOMAIN")]
     pub domain: Option<String>,
+    /// Ask again whether moi's catch-all record at Cloudflare takes the place of the one you said stays yours
+    #[arg(long)]
+    pub ask_catch_all: bool,
     #[command(flatten)]
     pub alerts: crate::init::monitors::Answers,
     #[command(flatten)]
@@ -3500,6 +3503,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         login_screen: args.login_screen,
         ending: args.ending.clone(),
         domain: args.domain.clone(),
+        ask_catch_all: args.ask_catch_all,
         alerts_flags: args.alerts.clone(),
         beszel_flags: args.beszel.clone(),
         homepage_flags: args.homepage.clone(),
