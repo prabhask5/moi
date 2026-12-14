@@ -1721,6 +1721,11 @@ fn moi_s_own_beszel_hub_gets_a_name_at_home_and_a_card_though_it_publishes_no_po
     for known_as in [BESZEL, "beszel"] {
         s.fixture.set_docker(&format!("/containers/{known_as}/json"), &inspect.to_string());
     }
+    // the hub answers its page, so its name is in force and its card follows it (§ Homepage cards)
+    s.fixture.set_http_at(
+        "172.19.0.88:8090",
+        Arc::new(|_, _| b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 9\r\n\r\n<html/>\r\n".to_vec()),
+    );
     let kept = s.keep();
     assert!(kept.added.iter().any(|n| n == "beszel.home"), "{kept:?}");
     assert!(s.file().contains("Host(`beszel.home`)"), "{}", s.file());
