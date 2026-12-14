@@ -108,6 +108,19 @@ pub fn keep(db: &Db, kept: &Kept) {
 
 // ------------------------------------------------------------------------------------- AdGuard Home
 
+/// Whether the people at home are sent to this server for `name` (a name that ends in `ending`): yes
+/// where moi does not use an AdGuard Home (nothing of it to wait for), else when a rewrite for the
+/// name, or the ending's catch-all, answers with this server (moi's, or one alike of the owner's).
+pub fn answers_at_home(db: &Db, ending: &str, name: &str) -> bool {
+    let kept = kept(db);
+    if !kept.in_use {
+        return true;
+    }
+    let catch_all = format!("*.{ending}");
+    let wanted = |rewrite: &str| rewrite == name || rewrite == catch_all;
+    kept.rewrites.iter().any(|(rewrite, _)| wanted(rewrite)) || kept.alike.iter().any(|rewrite| wanted(rewrite))
+}
+
 /// The AdGuard Home of this server: moi's own when there is one, else the first that runs.
 pub fn adguard(host: &Arc<dyn Host>, docker: &Docker) -> Option<Found> {
     let mut found = adguard::find(host, docker).ok()?;

@@ -347,6 +347,62 @@ fn the_look_keeps_a_card_for_every_name_at_home_in_a_homepage_that_was_there() {
 }
 
 #[test]
+fn a_card_follows_a_new_name_only_once_it_is_in_force() {
+    let server = open("cards-in-force", true, Some(true));
+    let run = Run::new(&server);
+    run.names(the_three());
+    run.keep().unwrap();
+    let card = |text: &str, name: &str| text.contains(&format!("href: http://{name}\n"));
+    assert!(card(&file(&server), "sonarr.home"));
+    // AdGuard Home sends the house here for every name in .home
+    cestmoi::house::keep(
+        &run.db,
+        &cestmoi::house::Kept {
+            in_use: true,
+            rewrites: vec![("*.home".into(), "192.168.1.10".into())],
+            ..cestmoi::house::Kept::default()
+        },
+    );
+    // Sonarr's name is changed, and its new route does not answer yet: the card keeps the name it had
+    let rename = |problem: Option<&str>| {
+        let mut book = Book::load(&run.db);
+        let sonarr = book.names.iter_mut().find(|e| e.container == "sonarr").unwrap();
+        sonarr.name = "series.home".into();
+        sonarr.problem = problem.map(str::to_string);
+        book.save(&run.db);
+    };
+    rename(Some("the proxy does not answer for it"));
+    let synced = run.keep().unwrap();
+    assert_eq!(synced.summary(), None, "nothing changed: {synced:?}");
+    assert!(card(&file(&server), "sonarr.home") && !card(&file(&server), "series.home"), "{}", file(&server));
+    // it answers now, but AdGuard Home has no rewrite that sends the house to it: still the old name
+    cestmoi::house::keep(&run.db, &cestmoi::house::Kept { in_use: true, ..cestmoi::house::Kept::default() });
+    rename(None);
+    run.keep().unwrap();
+    assert!(card(&file(&server), "sonarr.home") && !card(&file(&server), "series.home"), "{}", file(&server));
+    // in force: the look after moves the card
+    cestmoi::house::keep(
+        &run.db,
+        &cestmoi::house::Kept {
+            in_use: true,
+            rewrites: vec![("*.home".into(), "192.168.1.10".into())],
+            ..cestmoi::house::Kept::default()
+        },
+    );
+    let synced = run.keep().unwrap();
+    assert_eq!(synced.addressed, ["series.home"], "{synced:?}");
+    assert!(card(&file(&server), "series.home") && !card(&file(&server), "sonarr.home"), "{}", file(&server));
+    // and a name that has never worked gets no card until it does
+    let mut book = Book::load(&run.db);
+    let mut radarr = entry("radarr", "radarr.home", "Radarr", 7878);
+    radarr.problem = Some("the proxy does not answer for it".into());
+    book.names.push(radarr);
+    book.save(&run.db);
+    run.keep().unwrap();
+    assert!(!file(&server).contains("radarr"), "{}", file(&server));
+}
+
+#[test]
 fn a_swarm_task_and_what_runs_on_the_server_get_a_card_that_asks_the_server_where_the_proxy_reaches_it() {
     let server = open("cards-sites", true, Some(true));
     let run = Run::new(&server);

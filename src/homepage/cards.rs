@@ -209,15 +209,32 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
     let mut server: Option<Option<String>> = None;
     let mut at_server = || server.get_or_insert_with(|| server_address(cx, docker)).clone();
     let mut wants = Vec::new();
+    let before = Record::load(cx.db).cards;
+    let ending = &cx.loaded.config.routes.ending;
     for entry in book.names.iter().filter(|e| !e.public) {
         if book.no_card.contains(&entry.container) || entry.container == homepage {
             continue;
         }
+        // a card follows a name once it is in force: its route answers, and AdGuard Home sends the
+        // house to it. Until then a card keeps the name it had, and a new one waits
+        let in_force = entry.problem.is_none() && crate::house::answers_at_home(cx.db, ending, &entry.name);
+        let name = if in_force {
+            entry.name.clone()
+        } else {
+            // a container's card is known by its container, a swarm task's by its address
+            let had = before.iter().find(|k| {
+                if entry.task { k.container.is_empty() && k.name == entry.name } else { k.container == entry.container }
+            });
+            match had {
+                Some(had) => had.name.clone(),
+                None => continue,
+            }
+        };
         let app = apps::APPS.iter().find(|app| app.name == entry.app);
         wants.push(Want {
             // a swarm task's container name changes with every update: its card is known by its address
             container: if entry.task { String::new() } else { entry.container.clone() },
-            name: entry.name.clone(),
+            name,
             title: entry.app.clone(),
             icon: app.map(|app| format!("{}.png", app.icon)),
             // the task is reached on the server's port, and asked there
