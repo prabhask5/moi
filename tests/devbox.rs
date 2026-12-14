@@ -1618,97 +1618,30 @@ fn the_two_ssh_commands_say_which_is_which() {
     assert!(devbox.contains("SSH to the devbox VM") && devbox.contains("(this server itself: `moi ssh`)"), "{devbox}");
 }
 
-/// devbox's host commands at 0.9.11, each with its flags (`--json` is moi's global flag, and every
-/// one of devbox's that has it is held to the same keys below). What runs in the VM (`sync`, `busy`,
-/// `awake`, `wake`, `maintain`, `alerts`, `clean`, `session`, `agents`, `dotfiles`, `docker-proxy`,
-/// `context`) is not a host command. ARCHITECTURE.md § devbox lists the same.
-const DEVBOX_HOST_COMMANDS: [(&str, &[&str]); 17] = [
-    (
-        "up",
-        &[
-            "dry-run",
-            "yes",
-            "domain",
-            "code-host",
-            "ssh-host",
-            "instance",
-            "cpu",
-            "memory",
-            "disk",
-            "image",
-            "user",
-            "dotfiles",
-            "idle",
-            "no-agents",
-            "traefik-network",
-            "kuma-updates-url",
-            "ntfy-url",
-            "ntfy-topic",
-            "ntfy-token-file",
-            "wake-password-file",
-            "github-token-from",
-            "release",
-            "no-install",
-            "metrics-key",
-            "no-metrics",
-            "ssh-port",
-            "http-port",
-            "cleanup",
-            "host-shell",
-            "no-host-shell",
-            "host-shell-key",
-            "host-user",
-            "ssh-keys",
-            "binaries",
-            "keep-asleep",
-        ],
-    ),
-    ("down", &["dry-run", "yes"]),
-    ("update", &["release", "dry-run", "yes"]),
-    ("status", &["why"]),
-    ("sleep", &["yes", "if-idle"]),
-    ("doctor", &["fix"]),
-    ("pair", &["to", "device", "name"]),
-    ("ssh keys", &["host"]),
-    ("ssh keys add", &["name"]),
-    ("ssh keys pair", &["name"]),
-    ("ssh keys remove", &["from"]),
-    ("ssh connect", &["name", "port"]),
-    ("ssh status", &[]),
-    ("ssh unban", &[]),
-    ("ntfy show", &[]),
-    ("ntfy test", &[]),
-    ("password", &["password-file"]),
-];
-
 /// devbox's `up` flags that moi does not take, and why: moi does that part itself.
 const NOT_UNDER_MOI: [&str; 4] = ["routing", "traefik-file", "firewall", "kuma-monitor"];
 
 #[test]
 fn moi_devbox_is_devbox() {
     use clap::CommandFactory;
-    // every host command of devbox's is `moi devbox <the same>`, with its flags
+    // devbox's own list of its host commands (`commands::HOST_COMMANDS`) is the list here, both ways,
+    // each with devbox's help line. devbox exports no definition of its flags (its clap `Cli` is
+    // private to devbox-cli), so they are held to devbox's by the goldens of what each prints, and
+    // to nothing written here by hand
     let mut top = cestmoi::cli::Cli::command();
     let devbox = top.find_subcommand_mut("devbox").unwrap().clone();
-    for (path, flags) in DEVBOX_HOST_COMMANDS {
-        let mut command = &devbox;
-        for word in path.split(' ') {
-            command = command.find_subcommand(word).unwrap_or_else(|| panic!("moi devbox {path}: missing"));
+    // what moi does itself is never a flag of `moi devbox`, anywhere below it
+    let mut below = vec![&devbox];
+    while let Some(command) = below.pop() {
+        for flag in command.get_arguments().filter_map(clap::Arg::get_long) {
+            assert!(
+                !NOT_UNDER_MOI.contains(&flag),
+                "moi devbox {} --{flag}: moi does that part itself",
+                command.get_name()
+            );
         }
-        let have: BTreeSet<String> = command
-            .get_arguments()
-            .chain(devbox.get_arguments())
-            .filter_map(|a| a.get_long().map(str::to_string))
-            .collect();
-        for flag in flags {
-            assert!(have.contains(*flag), "moi devbox {path} --{flag}: missing");
-        }
-        for flag in NOT_UNDER_MOI {
-            assert!(!have.contains(flag), "moi devbox {path} --{flag}: moi does that part itself");
-        }
+        below.extend(command.get_subcommands());
     }
-    // devbox's own list of its host commands (`commands::HOST_COMMANDS`) is the list here, both ways,
-    // each with devbox's help line, and the paths above are among them
     let ours: BTreeSet<&str> = devbox.get_subcommands().map(clap::Command::get_name).collect();
     let theirs: BTreeSet<&str> = devbox_core::commands::HOST_COMMANDS.iter().map(|c| c.name).collect();
     assert_eq!(ours, theirs);
@@ -1721,12 +1654,10 @@ fn moi_devbox_is_devbox() {
             command.name
         );
     }
-    for (path, _) in DEVBOX_HOST_COMMANDS {
-        assert!(theirs.contains(path.split(' ').next().unwrap()), "{path} is not devbox's");
-    }
     let architecture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ARCHITECTURE.md")).unwrap();
-    for (path, _) in DEVBOX_HOST_COMMANDS {
-        assert!(architecture.contains(&format!("`moi devbox {path}`")), "ARCHITECTURE.md § devbox lists {path}");
+    for command in devbox_core::commands::HOST_COMMANDS {
+        let name = command.name;
+        assert!(architecture.contains(&format!("`moi devbox {name}")), "ARCHITECTURE.md § devbox lists {name}");
     }
 
     // and says the same, byte for byte but for the command's name: what only looks, run as `devbox`
