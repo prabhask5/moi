@@ -34,6 +34,7 @@ Product pillars, used to break ties:
 | `moi backup [--dry-run]` | Database dumps + identity data → local archive → restic off-site (+ state bundle) |
 | `moi push` / `moi pull` | Upload/download the encrypted state bundle |
 | `moi restore` / `moi verify` | Phased rebuild on new hardware; post-reboot verification |
+| `moi boot [remove <dir> \| add <dir>]` | The stacks the daemon brings up after a boot (`boot.compose_up`, but `boot.leave`), each with how it stands: only those that ran before the boot are brought up, so a stack the owner stopped stays stopped; `remove` and `add` take one off and put it back, as changes |
 | `moi recovery-card` | What must be kept outside the server to rebuild it; at a terminal, after a yes, the values of its secrets once (they are only on this server, inside the backup they unlock), then whether they are kept elsewhere, which `moi status` reminds of until a yes |
 | `moi daemon` | The service: scheduler, watcher, checks, heal actions, boot tasks, backups |
 | `moi status` | What the daemon runs and when (asked over `/run/moi.sock`); one line for each part in use that does not work on this system, for each thing devbox's gateway says is wrong, and for each repair a heal rule made by itself that fixed it, until `moi log` showed it |

@@ -493,6 +493,87 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(boot)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__boot_commands" \
+"*::: :->boot" \
+&& ret=0
+
+    case $state in
+    (boot)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-boot-command-$line[1]:"
+        case $line[1] in
+            (remove)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':dir -- The stack'\''s directory, as `moi boot` lists it:_default' \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':dir -- The directory of the stack'\''s compose file:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__boot__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-boot-help-command-$line[1]:"
+        case $line[1] in
+            (remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (recovery-card)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -2187,6 +2268,30 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(boot)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__boot_commands" \
+"*::: :->boot" \
+&& ret=0
+
+    case $state in
+    (boot)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-boot-command-$line[1]:"
+        case $line[1] in
+            (remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (recovery-card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2598,6 +2703,7 @@ _moi_commands() {
 'pull:Download the latest state bundle (on a new machine)' \
 'restore:Rebuild this machine from a state bundle and the data backup' \
 'verify:Check that everything that should run, runs (also after every boot)' \
+'boot:The stacks moi brings up after a boot\: list them, take one off or put one back' \
 'recovery-card:Print what you must keep outside the server to rebuild it' \
 'firewall:Host firewall rules managed by moi' \
 'config:Configuration' \
@@ -2627,6 +2733,49 @@ _moi__subcmd__audit_commands() {
 _moi__subcmd__backup_commands() {
     local commands; commands=()
     _describe -t commands 'moi backup commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot_commands] )) ||
+_moi__subcmd__boot_commands() {
+    local commands; commands=(
+'remove:Take a stack off what moi brings up after a boot' \
+'add:Put a stack back on what moi brings up after a boot' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi boot commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__add_commands] )) ||
+_moi__subcmd__boot__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__help_commands] )) ||
+_moi__subcmd__boot__subcmd__help_commands() {
+    local commands; commands=(
+'remove:Take a stack off what moi brings up after a boot' \
+'add:Put a stack back on what moi brings up after a boot' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi boot help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__add_commands] )) ||
+_moi__subcmd__boot__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot help add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__boot__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__remove_commands] )) ||
+_moi__subcmd__boot__subcmd__help__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot help remove commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__remove_commands] )) ||
+_moi__subcmd__boot__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__certificate_commands] )) ||
 _moi__subcmd__certificate_commands() {
@@ -3310,6 +3459,7 @@ _moi__subcmd__help_commands() {
 'pull:Download the latest state bundle (on a new machine)' \
 'restore:Rebuild this machine from a state bundle and the data backup' \
 'verify:Check that everything that should run, runs (also after every boot)' \
+'boot:The stacks moi brings up after a boot\: list them, take one off or put one back' \
 'recovery-card:Print what you must keep outside the server to rebuild it' \
 'firewall:Host firewall rules managed by moi' \
 'config:Configuration' \
@@ -3339,6 +3489,24 @@ _moi__subcmd__help__subcmd__audit_commands() {
 _moi__subcmd__help__subcmd__backup_commands() {
     local commands; commands=()
     _describe -t commands 'moi help backup commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__boot_commands] )) ||
+_moi__subcmd__help__subcmd__boot_commands() {
+    local commands; commands=(
+'remove:Take a stack off what moi brings up after a boot' \
+'add:Put a stack back on what moi brings up after a boot' \
+    )
+    _describe -t commands 'moi help boot commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__boot__subcmd__add_commands] )) ||
+_moi__subcmd__help__subcmd__boot__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help boot add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__boot__subcmd__remove_commands] )) ||
+_moi__subcmd__help__subcmd__boot__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help boot remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__certificate_commands] )) ||
 _moi__subcmd__help__subcmd__certificate_commands() {

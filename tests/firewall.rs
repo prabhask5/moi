@@ -416,6 +416,49 @@ fn the_first_start_after_a_boot_applies_the_firewall_and_starts_missing_stacks()
     assert!(boot_outcome(&mut s.daemon()).is_some());
 }
 
+/// PP of QA pass 3: a stack on the boot list that the owner stopped came back at every boot, because
+/// the boot job brought up every stack of the list. The daemon records which stacks run (after a
+/// snapshot, and daily), and a boot brings up only those that ran before it.
+#[test]
+fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
+    let s = server("boot-owner-stopped");
+    let config = s.config();
+    let mut daemon = s.daemon();
+    let db =
+        cestmoi::state::StateDir::new(std::path::PathBuf::from(&config.state.dir)).open_db(s.host.as_ref()).unwrap();
+    // old-wiki is not running when the daemon looks: the owner stopped it
+    cestmoi::boot::record(&s.host, &config, &db);
+    assert_eq!(cestmoi::boot::stopped_before(&db).unwrap().0, ["/opt/services/old-wiki"]);
+    let (status, message) = boot_outcome(&mut daemon).expect("the first start since the machine booted");
+    assert_eq!(status, "ok");
+    assert!(
+        message.ends_with("0 stacks started; left stopped, as they were before the boot: /opt/services/old-wiki"),
+        "{message}"
+    );
+    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("docker compose")), "nothing is brought up");
+
+    // `moi status` says so; `moi boot` lists it; taking it off is a change, with its undo
+    let (_, listed) = s.moi(&["boot"]);
+    assert!(
+        listed
+            .lines()
+            .any(|l| l.starts_with("/opt/services/old-wiki ")
+                && l.ends_with(" stopped by you: left stopped after a boot")),
+        "{listed}"
+    );
+    let (code, out) = s.moi(&["boot", "remove", "/opt/services/old-wiki"]);
+    assert_eq!(code, 0, "{out}");
+    // it is under `/opt/services/**`: moi leaves it, by `boot.leave`
+    assert_eq!(s.config().boot.leave, ["/opt/services/old-wiki"]);
+    let (code, out) = s.moi(&["log", "-n", "1"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("what moi brings up at boot: /opt/services/old-wiki"), "{out}");
+    assert!(out.contains("`moi boot add /opt/services/old-wiki`"), "{out}");
+    let (code, out) = s.moi(&["boot", "add", "/opt/services/old-wiki"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.config().boot.leave.is_empty());
+}
+
 #[test]
 fn stacks_are_not_started_while_their_data_is_missing() {
     // the USB drive did not come up

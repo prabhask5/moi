@@ -106,6 +106,11 @@ pub enum Command {
     Restore(RestoreArgs),
     /// Check that everything that should run, runs (also after every boot)
     Verify,
+    /// The stacks moi brings up after a boot: list them, take one off or put one back
+    Boot {
+        #[command(subcommand)]
+        action: Option<BootCommand>,
+    },
     /// Print what you must keep outside the server to rebuild it
     RecoveryCard,
     /// Host firewall rules managed by moi
@@ -882,6 +887,20 @@ pub enum FirewallCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum BootCommand {
+    /// Take a stack off what moi brings up after a boot
+    Remove {
+        /// The stack's directory, as `moi boot` lists it
+        dir: String,
+    },
+    /// Put a stack back on what moi brings up after a boot
+    Add {
+        /// The directory of the stack's compose file
+        dir: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum SecretCommand {
     /// Store a secret: asked for without echo, or from --stdin or --from-file
     Set {
@@ -1093,6 +1112,7 @@ impl Command {
             | Command::RecoveryCard
             | Command::Config(_)
             | Command::Secret(_)
+            | Command::Boot { .. }
             | Command::Status
             | Command::Doctor { .. }
             | Command::Clean
@@ -1223,6 +1243,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
     match &cli.command {
         Command::Config(cmd) => config(cli, cmd, host, out),
         Command::Secret(cmd) => secret(cli, cmd, host, out),
+        Command::Boot { action } => boot(cli, action.as_ref(), host, out),
         Command::Snapshot(args) => snapshot(cli, args, host, out),
         Command::Log { what, count } => log(cli, what.as_deref(), *count, host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
@@ -1440,6 +1461,62 @@ fn config(cli: &Cli, cmd: &ConfigCommand, host: Arc<dyn Host>, out: &mut dyn Wri
         }
     }
     Ok(())
+}
+
+/// `moi boot`: the stacks moi brings up after a boot, how each stands, and whether it ran before the
+/// last look; `remove` and `add` change the list as changes (PP of QA pass 3).
+fn boot(cli: &Cli, action: Option<&BootCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let paths = cli.paths();
+    let loaded = crate::config::load(host.as_ref(), &paths)?;
+    let config = &loaded.config;
+    match action {
+        Some(BootCommand::Remove { dir }) => {
+            crate::boot::take_off(host.as_ref(), config, &paths, dir, "you asked for it with `moi boot remove`")
+                .map_err(Error::Usage)?;
+            if cli.json {
+                print_json(out, &json!({"ok": true, "removed": dir}));
+            }
+            Ok(())
+        }
+        Some(BootCommand::Add { dir }) => {
+            let added = crate::boot::put_on(host.as_ref(), config, &paths, dir).map_err(Error::Usage)?;
+            if cli.json {
+                print_json(out, &json!({"ok": true, "added": added}));
+            } else if !added {
+                let _ =
+                    writeln!(out, "{dir} is brought up at boot already: nothing to change, and nothing was changed");
+            }
+            Ok(())
+        }
+        None => {
+            let stacks = crate::boot::stacks(host.as_ref(), config);
+            let running = crate::boot::running(&host);
+            let db = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref()).ok();
+            let stopped = db.as_ref().and_then(crate::boot::stopped_before).map(|(s, _)| s).unwrap_or_default();
+            let state = |dir: &String| match &running {
+                None => "Docker does not answer",
+                Some(up) if up.contains(dir) => "runs: brought up after a boot",
+                Some(_) if stopped.contains(dir) => "stopped by you: left stopped after a boot",
+                Some(_) => "not running: brought up after the next boot",
+            };
+            if cli.json {
+                let list: Vec<serde_json::Value> =
+                    stacks.iter().map(|d| json!({"dir": d, "state": state(d)})).collect();
+                print_json(out, &json!({"ok": true, "stacks": list}));
+                return Ok(());
+            }
+            if stacks.is_empty() {
+                let _ = writeln!(out, "moi brings up no stack after a boot (boot.compose_up is empty)");
+                return Ok(());
+            }
+            let width = stacks.iter().map(String::len).max().unwrap_or(0);
+            for dir in &stacks {
+                let _ = writeln!(out, "{dir:width$}  {}", state(dir));
+            }
+            let _ = writeln!(out, "`moi boot remove <dir>` takes one off; a stack you stop stays stopped after a boot");
+            Ok(())
+        }
+    }
 }
 
 fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -2627,7 +2704,10 @@ fn reminders(host: &dyn Host, cli: &Cli, config: Option<&crate::config::Config>)
         return Vec::new();
     }
     let Ok(db) = state.open_db(host) else { return Vec::new() };
-    crate::bundle::reminder(host, config, &cli.paths().config, &db).into_iter().collect()
+    crate::bundle::reminder(host, config, &cli.paths().config, &db)
+        .into_iter()
+        .chain(crate::boot::reminders(host, config, &db))
+        .collect()
 }
 
 /// How devbox's VM is now, in devbox's line, as the screen shows it ([`crate::devbox::now_kept`]).
@@ -3010,6 +3090,12 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         {
             let _ = writeln!(out);
             crate::init::groups::ask_tell(&host, &paths, &config.heal, false, crate::init::groups::AskedIn::Doctor)?;
+        }
+        // a stack of the boot list the owner stopped: whether to take it off, asked once (PP)
+        if let Some(config) = &config
+            && let Ok(db) = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref())
+        {
+            crate::boot::ask_about_stopped(&host, config, &paths, &db, out);
         }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }

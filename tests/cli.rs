@@ -29,6 +29,7 @@ fn help_lists_every_command() {
         "pull",
         "restore",
         "verify",
+        "boot",
         "recovery-card",
         "firewall",
         "config",

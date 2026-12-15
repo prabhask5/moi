@@ -376,6 +376,8 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
         if audit.gaps() > 0 {
             log.warn(&format!("audit: {} gaps (moi audit)", audit.gaps()), &[("job", "daily")]);
         }
+        // which stacks of the boot list run, for the next boot
+        crate::boot::record(host, &core.config, &db);
         Ok(message)
     })();
     // links that have expired are deleted even if their bucket rule did not
@@ -423,6 +425,9 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
     let (report, commit) = crate::snapshot::capture(host, &core.config, &core.state, &db, &core.masker)?;
+    // the snapshot follows a change once things are quiet: a stack the owner stopped is recorded here,
+    // so that the next boot leaves it stopped
+    crate::boot::record(host, &core.config, &db);
     let mut message = match &commit {
         Some(entry) => format!("{} files changed: {}", report.changed.len(), entry.subject),
         None => "nothing changed".to_string(),
@@ -576,7 +581,8 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     Err(e) => problems.push(format!("firewall not applied: {e}")),
                 }
             }
-            // 4. stacks, in the configured order — unless what they keep their data on is missing
+            // 4. stacks, in the configured order — unless what they keep their data on is missing. Only
+            // those that ran before the boot: a stack the owner stopped stays stopped (PP of QA pass 3)
             if missing.is_empty() {
                 let running: Vec<String> = docker
                     .containers(false)
@@ -584,6 +590,9 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     .iter()
                     .filter_map(|c| c["Labels"]["com.docker.compose.project.working_dir"].as_str().map(str::to_string))
                     .collect();
+                let db = core.state.open_db(host.as_ref())?;
+                let stopped = crate::boot::stopped_before(&db).map(|(stopped, _)| stopped).unwrap_or_default();
+                let mut left = Vec::new();
                 let healer = crate::heal::Healer {
                     host: Arc::clone(host),
                     docker: docker.clone(),
@@ -591,8 +600,12 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     act: true,
                 };
                 let mut started = 0;
-                for dir in stacks.iter().flat_map(|entry| compose_dirs(host.as_ref(), entry)) {
+                for dir in crate::boot::stacks(host.as_ref(), config) {
                     if running.contains(&dir) {
+                        continue;
+                    }
+                    if stopped.contains(&dir) {
+                        left.push(dir);
                         continue;
                     }
                     match healer.compose_up(
@@ -604,6 +617,9 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     }
                 }
                 done.push(format!("{started} stacks started"));
+                if !left.is_empty() {
+                    done.push(format!("left stopped, as they were before the boot: {}", left.join(", ")));
+                }
             } else if !stacks.is_empty() {
                 problems.push("stacks not started: their data is not mounted".to_string());
             }
