@@ -1332,7 +1332,7 @@ pub fn execute(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<()
 /// whose document stands alone), and stored for `moi log` where there is a state directory
 /// (ARCHITECTURE.md § How moi talks).
 fn keep_changes(cli: &Cli, host: &dyn Host, by: &str, out: &mut dyn Write) {
-    let changes = crate::talk::taken(host, by);
+    let changes = crate::undo::taken(host, by);
     if changes.is_empty() {
         return;
     }
@@ -4307,7 +4307,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
             done.push(line);
             // the record of this run has nowhere left to be kept, and must not make the directory again:
             // it is shown here, and only here
-            let changes = crate::talk::taken(host.as_ref(), &cli.command.label());
+            let changes = crate::undo::taken(host.as_ref(), &cli.command.label());
             if !cli.json && !changes.is_empty() {
                 let _ = writeln!(out, "{}", crate::talk::summary(&changes, crate::talk::width()));
             }

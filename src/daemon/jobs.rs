@@ -24,7 +24,7 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
 
 /// Write what the run `by` changed to the journal, and keep it for `moi log`.
 pub(crate) fn keep_changes(core: &Core, by: &str) {
-    let changes = crate::talk::taken(core.host.as_ref(), by);
+    let changes = crate::undo::taken(core.host.as_ref(), by);
     if changes.is_empty() {
         return;
     }

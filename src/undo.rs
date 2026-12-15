@@ -666,3 +666,17 @@ pub fn is_a_moi_command(text: &str) -> Result<(), String> {
     let words = crate::cli::split_words(&rest[..end]);
     crate::cli::parses(&words).map_err(|e| format!("`moi {}` is not a command moi knows: {e}", &rest[..end]))
 }
+
+/// The changes of the run `by`, taken from `host` for showing and keeping: what devbox's library
+/// changed names devbox's commands as typed by itself (`` `devbox down` ``), which under moi are
+/// `` `moi devbox down` `` (devbox's own `commands::typed` does this for what it prints, not for the
+/// changes it records).
+pub fn taken(host: &dyn crate::host::Host, by: &str) -> Vec<crate::talk::Change> {
+    let mut changes = host.changes().take_by(by);
+    for change in &mut changes {
+        if let Some(undo) = &mut change.undo {
+            *undo = undo.replace("`devbox ", "`moi devbox ");
+        }
+    }
+    changes
+}
