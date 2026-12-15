@@ -29,13 +29,24 @@ const FILEFLAGS: u32 = 1037;
 const DIRINDEXES: u32 = 1116;
 const BASENAMES: u32 = 1117;
 const DIRNAMES: u32 = 1118;
+const INSTALLTID: u32 = 1128;
 const FILEDIGESTALGO: u32 = 5011;
 
-/// An installed package: its name and `[epoch:]version-release`.
+/// An installed package: its name, `[epoch:]version-release`, and the transaction that installed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Rpm {
     pub name: String,
     pub version: String,
+    /// RPM's id of the transaction that installed it (0 when unknown).
+    pub transaction: u32,
+}
+
+/// The packages installed with the system: in RPM's first transaction, the one the installer (or the
+/// image's build) ran. A package upgraded since has a later one, and is told apart by the manager's
+/// own record instead.
+pub(super) fn with_the_system(all: &[Rpm]) -> std::collections::BTreeSet<String> {
+    let Some(first) = all.iter().map(|p| p.transaction).filter(|t| *t != 0).min() else { return Default::default() };
+    all.iter().filter(|p| p.transaction == first).map(|p| p.name.clone()).collect()
 }
 
 /// A file of a package.
@@ -104,6 +115,7 @@ impl<'a> Header<'a> {
         Rpm {
             name: self.string(NAME).to_string(),
             version: format!("{epoch}{}-{}", self.string(VERSION), self.string(RELEASE)),
+            transaction: self.numbers(INSTALLTID).first().copied().unwrap_or(0),
         }
     }
 
@@ -157,10 +169,12 @@ pub(super) fn packages(cx: &Read<'_>) -> Option<Vec<Rpm>> {
     if sqlite {
         headers(cx, dir, &mut |header| out.push(header.package()))?;
     } else {
-        let format = "%{NAME}\\t%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\\n";
+        let format = "%{NAME}\\t%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\\t%{INSTALLTID}\\n";
         for line in query(cx.host, Cmd::new("rpm").args(["-qa", "--qf", format]))?.lines() {
-            if let Some((name, version)) = line.split_once('\t') {
-                out.push(Rpm { name: name.to_string(), version: version.to_string() });
+            let cells: Vec<&str> = line.split('\t').collect();
+            if let [name, version, rest @ ..] = cells.as_slice() {
+                let transaction = rest.first().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+                out.push(Rpm { name: (*name).to_string(), version: (*version).to_string(), transaction });
             }
         }
     }

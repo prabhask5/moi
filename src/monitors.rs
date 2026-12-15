@@ -811,7 +811,7 @@ impl Question {
             self.monitor
         ))
         .undo(format!(
-            "after a no: `moi monitors managed {}` takes the tag `{MANUAL_TAG}` off, and the next `moi monitors sync` asks again. After a yes: the copy in the archive has every setting to make it again in Uptime Kuma",
+            "`moi monitors managed {}` after a no: it takes the tag `{MANUAL_TAG}` off, and the next `moi monitors sync` asks again. After a yes, the history is gone with it; the copy in the archive keeps every setting it had",
             self.kuma_id
         ))
     }
@@ -874,7 +874,7 @@ impl Gone {
             "moi paused this monitor because {it} is gone. A container that goes may come back (an update, a `docker compose down`), so moi waits 7 days before it deletes the monitor"
         ))
         .yes(format!("{it} is gone for good: the monitor is deleted now, with its history"))
-        .undo(format!("moi makes a new monitor (without the history) when {it} is back"))
+        .undo(format!("none: the history goes with it; moi makes a new monitor (without the history) when {it} is back"))
     }
 }
 

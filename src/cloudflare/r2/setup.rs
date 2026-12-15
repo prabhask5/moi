@@ -236,7 +236,8 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
                 paths.config.display()
             ))
             .undo(format!(
-                "what [backup.offsite] said before is kept, word for word, under [backup.offsite.previous] in {}: copy it back over [backup.offsite] to go back.",
+                "{}: it puts {} back as it was, with [backup.offsite] as it said before",
+                crate::undo::LISTED,
                 paths.config.display()
             )),
         ),
@@ -358,6 +359,8 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
                 .undo(format!("`moi secret unset {key}`")),
             );
         }
+        let config_back =
+            crate::undo::keep_copy(host.as_ref(), &crate::undo::archive(host.as_ref(), paths), &paths.config);
         loaded = write_config(host.as_ref(), paths, &before, &after)?;
         let mut sections = Vec::new();
         if want_backup {
@@ -377,7 +380,8 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
             } else {
                 "not there"
             })
-            .after("moi's buckets, with the keys above"),
+            .after("moi's buckets, with the keys above")
+            .undo(config_back),
         );
         buckets.save(&db);
         if want_backup {

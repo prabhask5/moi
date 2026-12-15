@@ -485,13 +485,13 @@ impl Account<'_> {
                     .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server)))
                     // there is no keeping a change to it: the name is moi's, or it is given up
                     .undo(format!(
-                        "a change made to it on purpose cannot be kept: moi puts it back while {} is a name of moi's. {} gives the name up, record and all; then it is yours to set",
-                        route.hostname,
+                        "{} gives the name up, record and all; then it is yours to set. A change made to it on purpose cannot be kept while {} is a name of moi's: moi puts it back",
                         if route.service.starts_with("ssh://") {
                             "`moi ssh down`".to_string()
                         } else {
                             format!("`moi route remove {}`", route.hostname)
-                        }
+                        },
+                        route.hostname,
                     )),
             );
         }

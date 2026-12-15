@@ -39,6 +39,8 @@ pub struct Domain {
     pub port: Option<u64>,
     pub path: String,
     pub https: bool,
+    /// The id of the application (or compose service) it belongs to: where `moi undo` makes it again.
+    pub parent: String,
 }
 
 impl Dokploy {
@@ -99,6 +101,7 @@ impl Dokploy {
                                 port: domain["port"].as_u64(),
                                 path: text(domain, "path"),
                                 https: domain["https"].as_bool().unwrap_or(false),
+                                parent: text(one, id_key),
                             });
                         }
                     }
@@ -114,6 +117,30 @@ impl Dokploy {
     /// What Dokploy answered.
     pub fn delete(&self, domain: &Domain) -> Result<(), String> {
         self.call("POST", "domain.delete", Some(&json!({ "domainId": domain.id }))).map(|_| ())
+    }
+
+    /// Make a domain of an application again, as [`Dokploy::delete`] took it away (`moi undo`).
+    ///
+    /// # Errors
+    /// What Dokploy answered.
+    pub fn create(
+        &self,
+        name: &str,
+        application: &str,
+        port: Option<u64>,
+        path: &str,
+        https: bool,
+    ) -> Result<(), String> {
+        let body = json!({
+            "host": name,
+            "path": if path.is_empty() { "/" } else { path },
+            "port": port,
+            "https": https,
+            "certificateType": if https { "letsencrypt" } else { "none" },
+            "domainType": "application",
+            "applicationId": application,
+        });
+        self.call("POST", "domain.create", Some(&body)).map(|_| ())
     }
 }
 

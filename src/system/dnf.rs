@@ -15,9 +15,18 @@ pub(super) struct Dnf;
 const DNF5_REASONS: &str = "/usr/lib/sysimage/libdnf5/packages.toml";
 const DNF4_HISTORY: &str = "/var/lib/dnf/history.sqlite";
 
-/// Package names that came along as dependencies, as dnf has them on record. A package dnf has no
-/// record of was installed around it (with `rpm`, by the installer), and dnf itself counts it as chosen.
-fn dependencies(cx: &Read<'_>) -> BTreeSet<String> {
+/// Why dnf installed a package, as it has it on record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reason {
+    /// Somebody asked for it by name.
+    User,
+    /// It came along with another, or with a group (the installer's `@core` and its like).
+    Other,
+}
+
+/// Each package dnf has a record of, by name, with the reason of its latest install. A package dnf has
+/// no record of was installed around it (with `rpm`, by the installer or the image's build).
+fn reasons(cx: &Read<'_>) -> BTreeMap<String, Reason> {
     if let Ok(text) = cx.host.read_to_string(Path::new(DNF5_REASONS)) {
         let parsed: toml::Table = text.parse().unwrap_or_default();
         return parsed
@@ -25,14 +34,18 @@ fn dependencies(cx: &Read<'_>) -> BTreeSet<String> {
             .and_then(toml::Value::as_table)
             .into_iter()
             .flatten()
-            .filter(|(_, entry)| {
-                matches!(entry.get("reason").and_then(toml::Value::as_str), Some("Dependency" | "Weak Dependency"))
+            .map(|(key, entry)| {
+                let reason = match entry.get("reason").and_then(toml::Value::as_str) {
+                    Some("User") => Reason::User,
+                    _ => Reason::Other,
+                };
+                // the key is name.arch
+                (key.rsplit_once('.').map_or(key.as_str(), |(name, _)| name).to_string(), reason)
             })
-            // the key is name.arch
-            .map(|(key, _)| key.rsplit_once('.').map_or(key.as_str(), |(name, _)| name).to_string())
             .collect();
     }
-    // dnf 4: the reason of a package's latest transaction; 1 is a dependency, 4 a weak one
+    // dnf 4: the reason of a package's latest transaction; 2 is a user's, 1 a dependency, 4 a weak one,
+    // 5 a group's
     let latest: Option<BTreeMap<String, i64>> = with_sqlite(cx, Path::new(DNF4_HISTORY), |conn| {
         let mut statement = conn
             .prepare("SELECT r.name, ti.reason FROM trans_item ti JOIN rpm r ON r.item_id = ti.item_id ORDER BY ti.trans_id, ti.id")
@@ -40,7 +53,11 @@ fn dependencies(cx: &Read<'_>) -> BTreeSet<String> {
         let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))).ok()?;
         Some(rows.flatten().collect())
     });
-    latest.unwrap_or_default().into_iter().filter(|(_, reason)| matches!(reason, 1 | 4)).map(|(name, _)| name).collect()
+    latest
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, reason)| (name, if reason == 2 { Reason::User } else { Reason::Other }))
+        .collect()
 }
 
 impl PackageManager for Dnf {
@@ -52,16 +69,28 @@ impl PackageManager for Dnf {
         "dnf"
     }
 
+    fn remove(&self, packages: &[&str]) -> Cmd {
+        Cmd::new("dnf").args(["remove", "-y", "-q"]).args(packages.iter().copied())
+    }
+
     fn install(&self, packages: &[&str]) -> Cmd {
         Cmd::new("dnf").args(["install", "-y", "-q"]).args(packages.iter().copied())
     }
 
     fn installed(&self, cx: &Read<'_>) -> Option<Vec<Package>> {
         let all = rpm::packages(cx)?;
-        let dependencies = dependencies(cx);
+        let reasons = reasons(cx);
+        let system = rpm::with_the_system(&all);
+        // the owner's: asked for by name (or installed with `rpm`, where dnf has no record), and not
+        // with the system: the installer's own picks are on dnf's record as a user's too
         Some(
             all.into_iter()
-                .map(|p| Package { chosen: !dependencies.contains(&p.name), name: p.name, version: p.version })
+                .map(|p| Package {
+                    chosen: reasons.get(&p.name).is_none_or(|reason| *reason == Reason::User)
+                        && !system.contains(&p.name),
+                    name: p.name,
+                    version: p.version,
+                })
                 .collect(),
         )
     }

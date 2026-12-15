@@ -467,7 +467,6 @@ pub fn offer(
     let parts: Vec<&str> =
         findings.iter().filter(|f| (f.in_use || !decided) && !f.install.is_empty()).map(|f| f.title).collect();
     let lines: Vec<String> = commands.iter().map(Cmd::line).collect();
-    let manager = system.manager().map_or("the package manager", |m| m.program());
     let question = Question::yes_no(
         format!("Install {}", names.join(" and ")),
         "Install them now?",
@@ -475,7 +474,7 @@ pub fn offer(
     )
     .now(format!("{} {} not installed, and {} need{} them.", names.join(", "), if names.len() == 1 { "is" } else { "are" }, parts.join(", "), if parts.len() == 1 { "s" } else { "" }))
     .yes(format!("moi runs, as root: {}", lines.join("; then ")))
-    .undo(format!("{manager} removes them again, as it removes any package."));
+    .undo(crate::undo::LISTED);
     if !talk::ask_yes_no(host, &question, true).unwrap_or(false) {
         return false;
     }
@@ -524,7 +523,9 @@ fn install(
         Change::new(Place::Server, format!("the packages {}", names.join(", ")), why)
             .before("not installed")
             .after(format!("installed by {manager}"))
-            .undo(format!("{manager} removes them again, as it removes any package")),
+            .undo(crate::undo::command(crate::undo::Action::Packages {
+                remove: names.iter().map(ToString::to_string).collect(),
+            })),
     );
     true
 }

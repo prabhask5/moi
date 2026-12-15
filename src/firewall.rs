@@ -391,7 +391,7 @@ fn confirmation(config: &Config, saved: &[(Family, String)]) -> crate::talk::Que
         config.firewall.chains.join(", ")
     ))
     .yes(format!("the rules stay, and the timer {ROLLBACK_UNIT} that would put the old ones back is stopped. Answer within {} seconds.", CONFIRM.as_secs()))
-    .undo(format!("the rules there were are saved: {} puts them back.", put_back(saved)))
+    .undo(format!("{} puts back the rules there were, saved before the apply", put_back(saved)))
 }
 
 /// Apply both families with the way back arranged first: the rules in place are saved, and over SSH —

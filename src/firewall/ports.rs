@@ -233,7 +233,11 @@ fn undo(owner: &str, before: &[Port], after: &[Port]) -> String {
                     .filter(|port| !after.contains(port))
                     .map(|port| format!("`moi firewall open {}{}`", port.short(), flag(port))),
             );
-            commands.join(", then ")
+            if commands.is_empty() {
+                "none needed: what moi lets in for you is as it was".to_string()
+            } else {
+                commands.join(", then ")
+            }
         }
         super::file::DEVBOX => "`moi devbox down` closes devbox's ports; `moi devbox up` opens them again".to_string(),
         _ => "`moi uninstall` asks whether to close the ports moi let in".to_string(),

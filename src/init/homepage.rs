@@ -292,7 +292,11 @@ fn install_own(s: &mut Session<'_>, docker: &Docker) -> Result<bool, Error> {
                 "Homepage's settings are yours to edit, and a rebuild needs them",
             )
             .after(format!("{} is backed up with the rest every night", homepage::DIR))
-            .undo(format!("take {} out of backup.paths in {}", homepage::DIR, s.paths.config.display())),
+            .undo(crate::undo::command(crate::undo::Action::ConfigRemove {
+                section: "backup".into(),
+                key: "paths".into(),
+                item: format!("\"{}\"", homepage::DIR),
+            })),
         );
     }
     Ok(true)
@@ -334,7 +338,7 @@ fn weather(s: &mut Session<'_>) -> Option<Weather> {
                     "no weather on the page",
                 )
                 .yes("a town's name: moi asks open-meteo.com once where it is, and Homepage then asks open-meteo.com for its weather. Or `name,latitude,longitude`, which asks nobody.")
-                .undo(format!("edit or delete the openmeteo widget in {}/config/widgets.yaml", homepage::DIR));
+                .undo("none needed: Enter puts no weather on the page, and the weather is a widget of Homepage's, yours to change");
                 match s.answer(&question) {
                     Reply::Said(answer) => answer,
                     _ => return None,
@@ -440,10 +444,7 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                     "moi keeps a copy of services.yaml in {}, then takes these cards out of it. Your own cards stay.",
                     archive.display()
                 ))
-                .undo(format!(
-                    "copy the cards from the copy in {} back into services.yaml, or `moi init homepage` and answer yes",
-                    archive.display()
-                ));
+                .undo(format!("{}; or `moi init homepage`, answered yes, adds moi's cards again", crate::undo::LISTED));
                 s.confirm(&question, true)
             }
         };
@@ -471,12 +472,7 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                         homepage::DIR,
                         keep.display()
                     ))
-                    .undo(format!(
-                        "move the directory from {} back to {}, then `docker compose --project-directory {} up -d`",
-                        keep.display(),
-                        homepage::DIR,
-                        homepage::DIR
-                    ));
+                    .undo(crate::undo::LISTED);
                     s.confirm(&question, false)
                 }
             };
@@ -488,12 +484,13 @@ fn off(s: &mut Session<'_>, was: Option<bool>) -> Result<(), Error> {
                     Change::new(Place::Server, format!("Homepage in {}", homepage::DIR), why)
                         .before(format!("the container {} ran from {}", homepage::CONTAINER, homepage::DIR))
                         .copy(keep.display().to_string())
-                        .undo(format!(
-                            "move {} back to {}, then `docker compose --project-directory {} up -d`",
-                            keep.display(),
-                            homepage::DIR,
-                            homepage::DIR
-                        )),
+                        .undo(crate::undo::command(crate::undo::Action::All(vec![
+                            crate::undo::Action::Moved {
+                                now: keep.display().to_string(),
+                                was: homepage::DIR.to_string(),
+                            },
+                            crate::undo::Action::Compose { dir: homepage::DIR.to_string() },
+                        ]))),
                 );
             } else {
                 s.tell(&format!("Homepage stays installed in {}, and is yours from now on.", homepage::DIR));

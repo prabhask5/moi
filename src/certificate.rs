@@ -555,7 +555,7 @@ fn make(
         certificate.names.join(", "),
         date(certificate.not_after)
     ))
-    .undo("the daemon renews it; it goes by itself with the last name that needs it");
+    .undo("none needed: the daemon renews it, and it goes by itself with the last name that needs it");
     if !record.names.is_empty() {
         change = change.before(format!("for {}, until {}", record.names.join(", "), date(record.not_after)));
     }

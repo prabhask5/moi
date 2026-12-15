@@ -113,12 +113,14 @@ pub(super) fn storage(run: &mut Run<'_>) {
     )
     .now("the old server kept data on mdadm RAID arrays; their disks are in the list above only if they were moved into this machine.")
     .yes("moi runs `mdadm --assemble --scan`: arrays whose disks are here come together as they were, and nothing on them is erased.")
-    .undo("`mdadm --stop <array>` takes an array apart again.");
+    .undo(crate::restore::undo_text("storage"));
     if !run.snapshot_file("storage/mdadm-scan.txt").trim().is_empty() && run.confirm(&arrays, false) {
         if !run.have("mdadm") {
             run.install_tool(Tool::Mdadm, "storage");
         }
-        run.act(&["mdadm", "--assemble", "--scan"]);
+        if run.act(&["mdadm", "--assemble", "--scan"]) {
+            run.way_back(crate::undo::Action::Storage { kind: crate::undo::StorageKind::Raid, name: String::new() });
+        }
     }
     let pools = run.snapshot_lines("storage/zpool-list.txt");
     let import = Question::yes_no(
@@ -128,13 +130,18 @@ pub(super) fn storage(run: &mut Run<'_>) {
     )
     .now("the old server kept data in these ZFS pools; their disks are here only if they were moved into this machine.")
     .yes("moi runs `zpool import -f` for each: a pool whose disks are here is used as it was, and nothing on it is erased.")
-    .undo("`zpool export <pool>` lets a pool go again.");
+    .undo(crate::restore::undo_text("storage"));
     if !pools.is_empty() && run.confirm(&import, false) {
         if !run.have("zpool") {
             run.install_tool(Tool::Zfs, "storage");
         }
         for pool in pools.iter().filter_map(|l| l.split_whitespace().next()) {
-            if !run.act(&["zpool", "import", "-f", pool]) {
+            if run.act(&["zpool", "import", "-f", pool]) {
+                run.way_back(crate::undo::Action::Storage {
+                    kind: crate::undo::StorageKind::Zfs,
+                    name: pool.to_string(),
+                });
+            } else {
                 run.warn(&format!("could not import the pool {pool}"));
             }
         }
@@ -145,11 +152,12 @@ pub(super) fn storage(run: &mut Run<'_>) {
             &Question::yes_no("The old server's LVM volume groups", "Activate them now?", "they stay inactive, and the filesystems on them cannot be mounted.")
                 .now("the old server kept filesystems on LVM volumes; those whose disks are here are found but not active.")
                 .yes("moi runs `vgchange -ay`: their volumes appear under /dev, ready to be mounted below. Nothing is erased.")
-                .undo("`vgchange -an <group>` makes a group inactive again."),
+                .undo(crate::restore::undo_text("storage")),
             true,
         )
+        && run.act(&["vgchange", "-ay"])
     {
-        run.act(&["vgchange", "-ay"]);
+        run.way_back(crate::undo::Action::Storage { kind: crate::undo::StorageKind::Lvm, name: String::new() });
     }
 
     // the fstab as it is stays next to the new one
@@ -157,7 +165,9 @@ pub(super) fn storage(run: &mut Run<'_>) {
         && let Ok(current) = run.host.read(Path::new("/etc/fstab"))
     {
         let kept = format!("/etc/fstab.pre-moi.{}", crate::host::unix_seconds(run.host.now()));
-        let _ = run.host.write(Path::new(&kept), &current, 0o644);
+        if run.host.write(Path::new(&kept), &current, 0o644).is_ok() {
+            run.wrote(Path::new("/etc/fstab"), Some(Path::new(&kept)));
+        }
     }
     let old_fstab = run.host.read_to_string(&run.files.join("etc/fstab")).unwrap_or_default();
     let now_fstab = run.host.read_to_string(Path::new("/etc/fstab")).unwrap_or_default();
@@ -198,7 +208,7 @@ pub(super) fn storage(run: &mut Run<'_>) {
             )
             .now("it is a network or pooled filesystem: it names no disk of this machine, so its line can stay as it was.".to_string())
             .yes(format!("moi makes the directory {target} and adds the old line to /etc/fstab: it is mounted at every boot."))
-            .undo("take the line out of /etc/fstab; the fstab as it was is next to it as /etc/fstab.pre-moi.<time>.");
+            .undo(crate::restore::undo_text("storage"));
             if run.confirm(&question, true) {
                 run.act(&["mkdir", "-p", target]);
                 run.fstab_line(&format!("{source} {target} {fstype} {options} {dump} {pass}"));
@@ -215,7 +225,7 @@ pub(super) fn storage(run: &mut Run<'_>) {
             )
             .now(format!("the very filesystem the old server mounted at {target} is here, on {device}: its disk was moved over."))
             .yes(format!("moi adds it to /etc/fstab by its UUID: it is mounted at {target} at every boot. Nothing on it is erased."))
-            .undo("take the line out of /etc/fstab; the fstab as it was is next to it as /etc/fstab.pre-moi.<time>.");
+            .undo(crate::restore::undo_text("storage"));
             if run.confirm(&question, true) {
                 run.act(&["mkdir", "-p", target]);
                 // by UUID whatever the old line said: device names are not stable across machines
@@ -302,7 +312,7 @@ pub(super) fn storage(run: &mut Run<'_>) {
             )
             .now(format!("the old server's {target} was {fstype}; {device} already has a {current} filesystem."))
             .yes(format!("moi mounts {device} at {target} as it is, without formatting: what is on it stays."))
-            .undo("take its line out of /etc/fstab; the fstab as it was is next to it as /etc/fstab.pre-moi.<time>.");
+            .undo(crate::restore::undo_text("storage"));
             if !run.confirm(&question, false) {
                 continue;
             }

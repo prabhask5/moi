@@ -29,6 +29,10 @@ impl PackageManager for Pacman {
 
     /// `-S` and never `-Sy`: new package lists without a full upgrade leave a half-upgraded system that
     /// may not boot.
+    fn remove(&self, packages: &[&str]) -> Cmd {
+        Cmd::new("pacman").args(["-R", "--noconfirm"]).args(packages.iter().copied())
+    }
+
     fn install(&self, packages: &[&str]) -> Cmd {
         Cmd::new("pacman").args(["-S", "--noconfirm", "--needed"]).args(packages.iter().copied())
     }

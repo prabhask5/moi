@@ -145,7 +145,7 @@ pub fn forget_no(host: &dyn Host, db: &Db, path: &str) -> Vec<String> {
         )
         .before(format!("not asked again: {}", gone.join(", ")))
         .after("asked again at the next `moi audit` at a terminal")
-        .undo("answer no to the question again"),
+        .undo("`moi audit` at a terminal asks again, and a no keeps it out once more"),
     );
     gone
 }

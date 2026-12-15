@@ -242,12 +242,16 @@ impl Healer {
                 Change::new(Place::Server, format!("the container {}", target.container), why)
                     .before(format!("not on the network {}", target.network))
                     .after(format!("connected to {}", target.network))
-                    .undo(format!("`docker network disconnect {} {}`", target.network, target.container))
+                    .undo(crate::undo::command(crate::undo::Action::Joined {
+                        network: target.network.clone(),
+                        container: target.container.clone(),
+                        joined: false,
+                    }))
             }
             Action::Restart { .. } => return,
             Action::Run { run } => Change::new(Place::Server, format!("`{run}`"), why)
                 .after("ran, and finished without an error")
-                .undo("what the command did is the heal rule's own: undo it by hand if needed"),
+                .undo("none from moi: what the command did is the heal rule's own (heal in moi.toml), and moi knows no way back from it"),
             Action::ComposeUp { .. } => return,
             Action::ResetNetwork { reset_network: interface } => {
                 Change::new(Place::Server, format!("the network card {interface}"), why)
@@ -307,7 +311,7 @@ impl Healer {
                 Ok(out.stdout_str().into_owned())
             }
             Action::ComposeUp { compose_up: dir } => {
-                let undo = format!("`docker compose --project-directory {dir} stop`");
+                let undo = crate::undo::command(crate::undo::Action::ComposeStopped { dir: dir.clone() });
                 self.compose_up(dir, why, &undo).map(|()| String::new())
             }
             Action::ResetNetwork { reset_network: interface } => self.reset_network(interface).map(|()| String::new()),

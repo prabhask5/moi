@@ -407,7 +407,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                     "moi makes this server's tunnel and the sign-in for {hostname} first; only when they stand does it delete or change what is listed, at Cloudflare, so that {hostname} leads to this server's SSH. What it led to before is no longer reached through {hostname}."
                 ))
                 .undo(format!(
-                    "each thing replaced is kept as Cloudflare had it, in {}/<time>/record.json; made over an SSH connection and not confirmed, it is put back from there by itself. `moi ssh down` removes moi's, and puts nothing back.",
+                    "`moi ssh down --rollback <directory>` puts back each thing replaced, as Cloudflare had it (kept in {}/<time>/record.json, which the change names); made over an SSH connection and not confirmed, it comes back by itself. `moi ssh down` alone removes moi's and puts nothing back",
                     archive_root(cx.state).display()
                 ));
                 crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true)
@@ -873,7 +873,7 @@ pub fn apply_path(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String
             Change::new(Place::Cloudflare, what, format!("you said yes to replacing what was on {hostname}"))
                 .before(before)
                 .copy(copy.clone())
-                .undo("within the 5 minutes of a change made over SSH, `moi ssh down --rollback <that directory>` puts it back"),
+                .undo(format!("`moi ssh down --rollback {}` puts back what this replaced", archive.display())),
         );
     };
     // the name first: whatever is made from here on, `down` knows what it was for
@@ -1003,7 +1003,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
                 format!("Cloudflare's terminal in the browser logs in as the part before @ of {}", plan.email),
             )
             .after(format!("{alias}, with {user}'s id {uid}, its password locked"))
-            .undo(format!("`moi ssh down` (or `sudo userdel {alias}`: the home stays)")),
+            .undo(crate::undo::command(crate::undo::Action::UserGone { user: alias.to_string() })),
         );
     }
     let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
@@ -1838,7 +1838,8 @@ fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str, host_key:
 /// What happened to a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Authorized {
-    Added(String),
+    /// The key's name, and the undo of adding its line.
+    Added(String, String),
     AlreadyThere(String),
 }
 
@@ -1928,13 +1929,15 @@ pub fn authorize(host: &dyn Host, user: &str, key: &str, name: Option<&str>) -> 
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
-    text.push_str(format!("{kind} {blob} {label}").trim_end());
+    let line = format!("{kind} {blob} {label}").trim_end().to_string();
+    text.push_str(&line);
     text.push('\n');
     host.write(&file, text.as_bytes(), 0o600)
         .map_err(|e| Error::host(format!("cannot write {}", file.display()), e))?;
     let _ = host.set_mode(&file, 0o600);
     let _ = host.set_owner(&file, uid, gid);
-    Ok(Authorized::Added(label))
+    let undo = crate::undo::command(crate::undo::Action::LineGone { path: file.display().to_string(), line });
+    Ok(Authorized::Added(label, undo))
 }
 
 /// Standard or URL-safe base64, padded or not.

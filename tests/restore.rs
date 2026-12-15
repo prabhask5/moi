@@ -864,3 +864,41 @@ fn moi_s_access_name_is_not_restored_and_a_shared_home_is_put_back_once() {
     assert!(out.contains("alex and alexbuild: /home/alex, which they share, put back once"), "{out}");
     assert!(!out.contains("alex.example: /home/alex"), "{out}");
 }
+
+/// `moi restore --undo config`: each file the phase replaced comes back from its `.pre-moi` copy, one
+/// it added goes into moi's archive, the hostname is set back, and the way back is used once.
+#[test]
+fn a_phase_is_undone_in_one_command_from_its_pre_moi_copies() {
+    let host = new_machine("restore-undo-phase");
+    host.create_dir_all(Path::new("/etc/ssh/sshd_config.d"), 0o755).unwrap();
+    let existing =
+        host.read_dir(&Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc/ssh/sshd_config.d")).unwrap();
+    let target = Path::new("/etc/ssh/sshd_config.d").join(existing.first().unwrap());
+    host.write(&target, b"PasswordAuthentication yes\n", 0o600).unwrap();
+    let (_, out) = run(&host, &only(&["config"]));
+    assert!(host.exists(Path::new("/var/lib/moi/restore/undo/config.json")), "the phase keeps its way back: {out}");
+    assert_ne!(host.read_to_string(&target).unwrap(), "PasswordAuthentication yes\n");
+    let added: Vec<String> = host
+        .read_dir(&Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc/ssh/sshd_config.d"))
+        .unwrap()
+        .into_iter()
+        .filter(|name| !host.exists(Path::new(&format!("/etc/ssh/sshd_config.d/{name}.pre-moi"))))
+        .collect();
+    // the hostname this machine had before the phase is set again
+    host.add_command("hostnamectl set-hostname myserver", 0, "");
+    let dynamic: Arc<dyn Host> = host.clone();
+    let mut out = Vec::new();
+    cli::execute(&cli::parse(&["restore", "--undo", "config", "--yes"]).unwrap(), Arc::clone(&dynamic), &mut out)
+        .unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(host.read_to_string(&target).unwrap(), "PasswordAuthentication yes\n", "{out}");
+    assert!(!host.exists(Path::new(&format!("{}.pre-moi", target.display()))));
+    for name in added {
+        assert!(!host.exists(&Path::new("/etc/ssh/sshd_config.d").join(&name)), "{name} was added by the phase");
+    }
+    assert!(out.contains("the phase config is undone: 16 file(s) as they were before it"), "{out}");
+    assert!(host.commands_run().iter().any(|c| c == "hostnamectl set-hostname myserver"));
+    let mut again = Vec::new();
+    let refused = cli::execute(&cli::parse(&["restore", "--undo", "config", "--yes"]).unwrap(), dynamic, &mut again);
+    assert!(refused.unwrap_err().to_string().contains("nothing to undo"));
+}

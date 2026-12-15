@@ -191,10 +191,7 @@ pub fn question(name: &str, theirs: &[String], would: &[String]) -> Question {
         "moi changes {it} at Cloudflare, and the daemon keeps it on this server's public address from then on:\n{}",
         would.join("\n")
     ))
-    .undo(format!(
-        "what is there now is not kept: its value is shown here and in `moi log`, and can be typed back at Cloudflare (https://dash.cloudflare.com → {} → DNS → Records). `moi devbox down` deletes moi's record.",
-        name.split_once('.').map_or(name, |(_, zone)| zone)
-    ))
+    .undo(format!("{}: it puts the record back as Cloudflare has it now; `moi devbox down` deletes moi's", crate::undo::LISTED))
 }
 
 /// What `up` would do about the record of `name`, with a token that may edit its zone
@@ -344,10 +341,21 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
                     kept.records.retain(|r| r.kind != *kind);
                     kept.records.push(KeptRecord { id: id.clone(), kind: kind.clone() });
                 }
+                // what it said before, by its id: the way back sets it again
+                let back = before.iter().find(|r| text(&r["id"]) == id).map_or_else(
+                    || undo.clone(),
+                    |r| {
+                        crate::undo::command(crate::undo::Action::CloudflarePatch {
+                            zone: zone.clone(),
+                            id: id.clone(),
+                            fields: json!({ "content": r["content"], "proxied": r["proxied"], "comment": r["comment"] }),
+                        })
+                    },
+                );
                 let mut change =
                     Changed::new(Place::Cloudflare, format!("DNS record {kind} {}", plan.host), why.clone())
                         .after(format!("{kind} {content}, DNS only (not proxied), moi's, kept current by its daemon"))
-                        .undo(undo.clone());
+                        .undo(back);
                 if let Some(was) = was(id) {
                     change = change.before(was);
                 }
@@ -373,7 +381,14 @@ pub fn apply(api: &Api, plan: &Plan, db: &Db) -> Result<Vec<String>, String> {
                         ),
                     )
                     .before(what.clone())
-                    .undo(format!("make it again at Cloudflare: {what}")),
+                    .undo(match before.iter().find(|r| text(&r["id"]) == id) {
+                        Some(r) => crate::undo::command(crate::undo::Action::CloudflareRecord {
+                            zone: zone.clone(),
+                            made: None,
+                            before: Some(r.clone()),
+                        }),
+                        None => format!("none from moi: Cloudflare did not show the record before; it was {what}"),
+                    }),
                 );
             }
         }

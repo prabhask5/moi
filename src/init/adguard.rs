@@ -235,9 +235,7 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
         adguard::IMAGE,
         adguard::WEB_PORT
     ))
-    .undo(format!(
-        "`moi uninstall` asks whether it goes, with its data; or `docker compose --project-directory {DIR} down`, then delete {DIR}."
-    ));
+    .undo("`moi uninstall` asks whether it goes, with its data, and nothing else of moi's goes without its own yes");
     match s.confirm(&question, true) {
         Some(true) => {}
         Some(false) => {
@@ -272,9 +270,7 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
                 adguard::IMAGE,
                 adguard::VERSION
             ))
-            .undo(format!(
-                "`moi uninstall` asks whether it goes; or `docker compose --project-directory {DIR} down`, then delete {DIR}"
-            )),
+            .undo("`moi uninstall` asks whether it goes, with its data, and nothing else of moi's goes without its own yes"),
     );
     let user = match &s.flags.adguard.adguard_user {
         Some(user) => user.clone(),
@@ -328,10 +324,7 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
                 house::RESOLVED_FILE,
                 house::OWN_DNS.join(" ")
             ))
-            .undo(format!(
-                "`moi uninstall` puts it back; by hand: delete {}, point /etc/resolv.conf at /run/systemd/resolve/stub-resolv.conf again and `sudo systemctl restart systemd-resolved`.",
-                house::RESOLVED_FILE
-            ));
+            .undo(crate::undo::LISTED);
             let agreed = if s.flags.adguard.free_port_53 { Some(true) } else { s.remove(&question, true) };
             if agreed != Some(true) {
                 s.leave_open("AdGuard Home is installed and answers no DNS: systemd-resolved holds port 53. `moi init adguard --free-port-53` (or `moi init adguard` at a terminal) switches its listener off");
@@ -358,13 +351,13 @@ fn place(s: &mut Session<'_>, docker: &Docker, lan: &Lan) -> Result<Option<Clien
                 "the user {user}; DNS answered on {address}, port 53; its page on port {}",
                 adguard::WEB_PORT
             ))
-            .undo(format!("its user and ports are in {DIR}/conf/AdGuardHome.yaml")),
+            .undo("`moi uninstall` asks whether AdGuard Home goes, with its user and settings"),
     );
     s.changed(
         Change::new(Place::AdGuard, "AdGuard Home's settings", "moi installed it just now, and these are what moi sets in a new one")
             .before("AdGuard Home's own defaults")
             .after("it asks Quad9 (over HTTPS) and 1.1.1.1 for names, checks DNSSEC, blocks with the AdGuard DNS filter, updated every day, keeps statistics for a day and the query log for 90 days")
-            .undo("change any of it in its page: Settings → DNS settings, Filters → DNS blocklists, Settings → General settings"),
+            .undo("`moi uninstall` asks whether AdGuard Home goes, with its settings; the settings themselves are yours to change on its page"),
     );
     keep_login(s, &login, "moi made this user when it set AdGuard Home up")?;
     s.tell(&format!(
@@ -637,7 +630,11 @@ fn backed_up(s: &mut Session<'_>) -> Result<(), Error> {
                 "AdGuard Home's settings, lists and rewrites are part of this server, and a rebuild needs them",
             )
             .after(format!("{DIR} is backed up with the rest every night"))
-            .undo(format!("take {DIR} out of backup.paths in {}", s.paths.config.display())),
+            .undo(crate::undo::command(crate::undo::Action::ConfigRemove {
+                section: "backup".into(),
+                key: "paths".into(),
+                item: quoted(DIR),
+            })),
         );
     }
     Ok(())
@@ -684,10 +681,7 @@ fn rewrites(s: &mut Session<'_>, docker: &Docker, client: &Client, lan: &Lan) ->
             "moi keeps a copy of it in {}, deletes it, and adds {name} → {address} in its place: every device at home that asks for {name} then reaches this server ({lan_address}), where your proxy sends each name to its app.",
             archive.display()
         ))
-        .undo(format!(
-            "in AdGuard Home's page, Filters → DNS rewrites: delete {name} → {address} and add {name} → {to} again (the copy in {} has it).",
-            archive.display()
-        ));
+        .undo(format!("{} (it puts {name} → {to} back)", crate::undo::LISTED));
         crate::talk::ask_yes_no(host.as_ref(), &question, false)
     };
     let synced = house::sync_with(&cx, docker, Some(client), Some(&mut ask));
@@ -820,7 +814,7 @@ fn devices(s: &mut Session<'_>, client: &mut Client, lan: &Lan) -> Result<(), Er
             .yes(format!(
                 "Router: you type {address} as the DNS server in your router's settings (moi shows the steps, then checks that a device asks AdGuard Home). Best where the router can do it: devices still get an address while this server is down. AdGuard Home hands out the addresses: it becomes the DHCP server at home{range}, for a router that cannot set the DNS server; the router's own DHCP server is switched off first."
             ))
-            .undo("Router: type the old DNS server in again, or leave the field empty. AdGuard Home: in its page, Settings → DHCP settings, Disable DHCP server, then switch the router's DHCP server on again.");
+            .undo("none from moi for the router: its DNS server is your router's setting, which moi only shows the steps for. For AdGuard Home's addresses, `moi undo` lists the change with the code that switches its DHCP server off again (then switch the router's on)");
             let options = [
                 format!("The router hands out {address} (best)"),
                 "AdGuard Home hands out the addresses".to_string(),
@@ -1023,10 +1017,7 @@ fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Err
     .yes(format!(
         "AdGuard Home hands out {first} to {last} on {interface}, each for a day, with {gateway} as the router, mask {mask}, and itself ({address}) as the DNS server. Devices take it when they next join the network. The firewall lets DHCP (UDP port 67) in."
     ))
-    .undo(format!(
-        "in AdGuard Home's page (http://{address}:{}), Settings → DHCP settings, Disable DHCP server; then switch the router's DHCP server on again.",
-        adguard::WEB_PORT
-    ));
+    .undo(format!("{}; then switch the router's DHCP server on again", crate::undo::LISTED));
     match s.confirm(&question, true) {
         Some(true) => {}
         _ => {
@@ -1047,7 +1038,10 @@ fn hand_out(s: &mut Session<'_>, client: &Client, lan: &Lan) -> Result<bool, Err
                 .after(format!(
                     "on: it hands out {first} to {last}, each for a day, with {gateway} as the router and itself ({address}) as the DNS server"
                 ))
-                .undo("in AdGuard Home's page, Settings → DHCP settings, Disable DHCP server; then switch the router's DHCP server on again"),
+                .undo(format!(
+                    "{}; then switch the router's DHCP server on again",
+                    crate::undo::command(crate::undo::Action::AdGuardDhcpOff)
+                )),
             );
             Ok(true)
         }

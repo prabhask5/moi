@@ -25,6 +25,13 @@ pub fn store(
 ) -> Result<(), crate::error::Error> {
     let seconds = crate::host::unix_seconds(time);
     for c in changes {
+        // every undo is a moi command, or says there is none (ARCHITECTURE.md § How moi talks)
+        if cfg!(debug_assertions)
+            && let Some(undo) = &c.undo
+            && let Err(why) = crate::undo::is_a_moi_command(undo)
+        {
+            panic!("the change of {} has an undo that is not a moi command: {why}", c.what);
+        }
         db.conn()
             .execute(
                 "INSERT INTO changes (time, by, place, what, before, after, why, copy, undo)
@@ -33,7 +40,7 @@ pub fn store(
             )
             .map_err(|e| crate::error::Error::Db(e.to_string()))?;
     }
-    Ok(())
+    crate::undo::keep(db, seconds, changes)
 }
 
 /// The latest `count` changes stored that mention `what` (in what changed, before, after, why, who or

@@ -59,6 +59,14 @@ pub enum Command {
         #[arg(short = 'n', default_value_t = 40)]
         count: usize,
     },
+    /// Undo a change moi made, by the code its undo names (without one: what can be undone)
+    Undo {
+        /// The code `moi log` and the change's undo name
+        code: Option<String>,
+        /// Do it without asking (without a terminal, nothing is undone unless this is given)
+        #[arg(long)]
+        yes: bool,
+    },
     /// Show what changed in a snapshot (default: the latest)
     Diff {
         /// Revision (git syntax, e.g. HEAD~3)
@@ -858,6 +866,9 @@ pub struct RestoreArgs {
     /// Restore the data from this restic snapshot instead of the latest one
     #[arg(long, value_name = "ID")]
     pub snapshot: Option<String>,
+    /// Put back what this phase replaced, from its .pre-moi copies, and undo what else it did
+    #[arg(long, value_name = "PHASE", conflicts_with_all = ["only", "from", "skip", "list", "snapshot", "dry_run"])]
+    pub undo: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1114,6 +1125,7 @@ impl Command {
             Command::Devbox(command) => devbox_core::commands::host_command(command.name())?.activity?,
             // the rest are instant, interactive or data
             Command::Log { .. }
+            | Command::Undo { .. }
             | Command::Diff { .. }
             | Command::Notes
             | Command::RecoveryCard
@@ -1175,6 +1187,128 @@ fn select_host() -> Result<Arc<dyn Host>, Error> {
         host.set_env(&name, &value);
     }
     Ok(Arc::new(host))
+}
+
+/// The words of a command as an undo text writes it: split at spaces, a "quoted" part one word.
+pub fn split_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ' ' if !quoted => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            }
+            _ => word.push(c),
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// Whether moi's command line takes these words (after `moi`): what `moi --help` knows.
+///
+/// # Errors
+/// clap's own words for what is wrong.
+pub fn parses(words: &[String]) -> Result<(), String> {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    parse(&words).map(|_| ())
+}
+
+/// `moi undo`: what can be undone, or one change undone (ARCHITECTURE.md § How moi talks).
+fn undo(cli: &Cli, code: Option<&str>, yes: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::undo;
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    let db = state.open_db(host.as_ref())?;
+    let zone = crate::daemon::zone::Zone::load(host.as_ref());
+    let when = |time: i64| {
+        crate::state::history::display_time_in(
+            &zone,
+            &crate::host::format_rfc3339(
+                std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(time).unwrap_or(0)),
+            ),
+        )
+    };
+    let Some(code) = code else {
+        let list = undo::list(&db, 40);
+        if cli.json {
+            print_json(out, &json!({ "ok": true, "undoable": list }));
+        } else if list.is_empty() {
+            let _ = writeln!(out, "nothing moi changed can be undone by moi: `moi log` shows every change");
+        } else {
+            for u in &list {
+                let done = u.done.map(|d| format!(" (undone {})", when(d))).unwrap_or_default();
+                let _ = writeln!(
+                    out,
+                    "{}  {}  {}, by {}{done}\n          `moi undo {}` {}",
+                    u.code,
+                    when(u.time),
+                    u.what,
+                    u.by,
+                    u.code,
+                    u.does
+                );
+            }
+        }
+        return Ok(());
+    };
+    let Some((action, done)) = undo::stored(&db, code) else {
+        return Err(Error::Usage(format!(
+            "no change of moi's has the undo code {code}: `moi undo` lists those that have one"
+        )));
+    };
+    if let Some(done) = done {
+        return Err(Error::Usage(format!(
+            "{code} was undone {}: what that did is in `moi log`, with its own way back",
+            when(done)
+        )));
+    }
+    let question = crate::talk::Question::yes_no("Undo a change of moi's", "Undo it?", "nothing changes")
+        .now(format!("the change {code} is in force"))
+        .yes(format!("moi {}", action.describe()))
+        .undo(match action.inverse() {
+            Some(back) => format!("`moi undo {}`, which this prints when it is done", undo::code(&back)),
+            None => {
+                "none needed beyond what this prints when it is done: where there is a way back, it names its command"
+                    .to_string()
+            }
+        });
+    let go = yes || crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true);
+    if !go {
+        if host.at_terminal() {
+            let _ = writeln!(out, "nothing was undone");
+            return Ok(());
+        }
+        return Err(Error::Usage(format!(
+            "nothing was undone: `moi undo {code}` at a terminal asks first, or `moi undo {code} --yes`"
+        )));
+    }
+    let cx = undo::Cx { host: &host, loaded: &loaded, state: &state, db: &db };
+    let back = undo::run(&cx, &action).map_err(Error::Usage)?;
+    undo::done(&db, code, crate::host::unix_seconds(host.now()));
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("the change {code}"),
+            format!("you asked for it with `moi undo {code}`"),
+        )
+        .before("in force")
+        .after(format!("undone: moi {}", action.describe()))
+        .undo(
+            back.unwrap_or_else(|| "none: this one has no way back of its own; `moi log` shows how it was".to_string()),
+        ),
+    );
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "undone": code }));
+    }
+    Ok(())
 }
 
 /// Parse a command line (without the program name). For tests and embedding; `run` is the real entry.
@@ -1253,6 +1387,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Boot { action } => boot(cli, action.as_ref(), host, out),
         Command::Snapshot(args) => snapshot(cli, args, host, out),
         Command::Log { what, count } => log(cli, what.as_deref(), *count, host, out),
+        Command::Undo { code, yes } => undo(cli, code.as_deref(), *yes, host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
         Command::Notes => notes(cli, host, out),
         Command::Audit { forget: Some(path) } => audit_forget(cli, path, host, out),
@@ -2169,7 +2304,7 @@ fn context_share(
             )
             .now(format!("the bucket {} refuses what [context.share] holds, so no link can be made", config.context.share.bucket))
             .yes("moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]; then it shares")
-            .undo("each setting it writes is a change in `moi log` with how it was before");
+            .undo("`moi log` shows each setting it writes with how it was before, and `moi undo` lists each with the code that puts it back");
             if crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(true) {
                 return Err(e);
             }
@@ -3315,7 +3450,10 @@ fn fix_what_loses_nothing(
                     )
                     .before(format!("mode {:04o}: other users too", meta.mode))
                     .after(format!("mode {:04o}: only root", meta.mode & 0o700))
-                    .undo(format!("`chmod {:o} {}`", meta.mode & 0o7777, secrets.display())),
+                    .undo(crate::undo::command(crate::undo::Action::Mode {
+                        path: secrets.display().to_string(),
+                        mode: meta.mode & 0o7777,
+                    })),
                 );
                 changed = true;
             }
@@ -3760,7 +3898,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         host.write(&paths.config, text.as_bytes(), 0o644)
             .map_err(|e| Error::host(format!("cannot write {}", paths.config.display()), e))?;
         let why = "the first `moi init` on this server writes what it found";
-        let delete = |path: &Path| format!("delete {}: the next `moi init` writes it again", path.display());
+        let delete = |path: &Path| crate::undo::file(path, None);
         crate::talk::changed(
             host.as_ref(),
             Change::new(Place::Server, paths.config.display().to_string(), why)
@@ -4532,6 +4670,15 @@ fn newest_bundle(host: &dyn Host, cli: &Cli) -> Option<PathBuf> {
 
 fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::restore::{self, Options, PHASES};
+    if let Some(phase) = &args.undo {
+        let undone = restore::undo_phase(&host, phase, args.yes).map_err(Error::Usage)?;
+        if cli.json {
+            print_json(out, &json!({ "ok": true, "undone": phase, "files": undone }));
+        } else {
+            let _ = writeln!(out, "the phase {phase} is undone: {undone} file(s) as they were before it");
+        }
+        return Ok(());
+    }
     if args.list {
         if cli.json {
             let phases: Vec<_> = PHASES.iter().map(|(name, what)| json!({ "name": name, "what": what })).collect();
@@ -5208,7 +5355,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 .filter(|u| !u.is_empty())
                 .unwrap_or_else(|| "root".to_string());
             let done = ssh::authorize(host.as_ref(), &user, key, name.as_deref())?;
-            if let ssh::Authorized::Added(label) = &done {
+            if let ssh::Authorized::Added(label, undo) = &done {
                 crate::talk::changed(
                     host.as_ref(),
                     crate::talk::Change::new(
@@ -5218,11 +5365,11 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                     )
                     .before("the keys already there")
                     .after(format!("the key {label} may log in too"))
-                    .undo(format!("delete its line (ending in {label}) from that file")),
+                    .undo(undo.clone()),
                 );
             }
             let (added, label) = match &done {
-                ssh::Authorized::Added(label) => (true, label),
+                ssh::Authorized::Added(label, _) => (true, label),
                 ssh::Authorized::AlreadyThere(label) => (false, label),
             };
             if cli.json {

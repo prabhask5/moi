@@ -617,6 +617,23 @@ impl Docker {
     }
 
     /// Remove a network no container is on (Docker refuses another).
+    /// The directory of the Compose project a container was made from, as Docker labels it: one
+    /// container's inspect document, or one entry of the container list.
+    pub fn compose_dir(container: &Value) -> Option<String> {
+        let labels = if container["Config"]["Labels"].is_object() {
+            &container["Config"]["Labels"]
+        } else {
+            &container["Labels"]
+        };
+        labels["com.docker.compose.project.working_dir"].as_str().map(str::to_string)
+    }
+
+    /// Take a container off a network (`moi undo`).
+    pub fn network_disconnect(&self, network: &str, container: &str) -> Result<()> {
+        let path = format!("/networks/{}/disconnect", http::encode(network));
+        self.send("POST", &path, Some(&json!({ "Container": container })), false).map(|_| ())
+    }
+
     pub fn remove_network(&self, id: &str) -> Result<()> {
         self.send("DELETE", &format!("/networks/{}", http::encode(id)), None, false).map(|_| ())
     }

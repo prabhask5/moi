@@ -188,10 +188,7 @@ pub fn question(keeper: &Keeper, name: &str, archive: &Path) -> Question {
         "moi copies its settings to {} first, then stops and removes {what}; from then on moi alone keeps {name}",
         archive.display()
     ))
-    .undo(format!(
-        "the copy in {} has every setting to make it again; then `moi route remove {name}` (or `moi init domain`) gives the name back to it",
-        archive.display()
-    ))
+    .undo(format!("{}; then `moi route remove {name}` gives the name back to it", crate::undo::LISTED))
 }
 
 /// Stop and remove a keeper, its settings copied to `archive` first.
@@ -200,9 +197,11 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
     let write = |file: &Path, bytes: &[u8]| {
         host.write(file, bytes, 0o600).map_err(|e| format!("cannot write {}: {e}", file.display()))
     };
+    let back;
     let copy = match &keeper.kind {
         Kind::Container(name) => {
             let inspected = docker.container(name).map_err(|e| format!("{name} cannot be read: {e}"))?;
+            back = Docker::compose_dir(&inspected).map(|dir| crate::undo::Action::Compose { dir });
             let file = archive.join(format!("{name}.json"));
             write(&file, &serde_json::to_vec_pretty(&inspected).unwrap_or_default())?;
             let _ = docker.stop(name);
@@ -221,6 +220,11 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
             }
             // stopped for good, so a failure it had before is nothing to show any more
             let _ = host.run(&Cmd::new("systemctl").args(["reset-failed", &format!("{name}.service")]));
+            back = Some(crate::undo::Action::Unit {
+                unit: format!("{name}.service"),
+                active: Some(true),
+                enabled: Some(true),
+            });
             file
         }
         Kind::Cron { file: crontab, line } => {
@@ -230,6 +234,7 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
             let rest: Vec<&str> = content.lines().filter(|l| l.trim() != line).collect();
             host.overwrite(Path::new(crontab), format!("{}\n", rest.join("\n")).as_bytes())
                 .map_err(|e| format!("cannot write {crontab}: {e}"))?;
+            back = Some(crate::undo::Action::LineBack { path: crontab.clone(), line: line.clone() });
             file
         }
     };
@@ -241,7 +246,13 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
                 if keeper.names.is_empty() { "not said".to_string() } else { keeper.names.join(", ") }
             ))
             .copy(copy.display().to_string())
-            .undo(format!("the copy in {} has every setting to make it again", copy.display())),
+            .undo(match back {
+                Some(back) => crate::undo::command(back),
+                None => format!(
+                    "none from moi: it was not made from a Compose project; the copy in {} has every setting to make it again",
+                    copy.display()
+                ),
+            }),
     );
     Ok(copy)
 }

@@ -244,7 +244,7 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         )
         .now(format!("{} lead devices at home to their apps, through the reverse proxy {proxy}.", some(&home)))
         .yes("these names stop answering at home. The apps keep running, and their own addresses (this server's address and their ports) still work.".to_string())
-        .undo("installing moi again and `moi init` make them again.");
+        .undo("`moi init` makes them again, as on a new server (where moi itself is gone too, install it first)");
         if ask(h, &question, None) {
             let mut book = Book::load(cx.db);
             for name in &home {
@@ -782,7 +782,7 @@ fn apps(cx: &Cx<'_>, out: &mut Outside) {
             "moi stops it and removes its containers; its data in {} stays unless you also say so in the next question.",
             app.dir
         ))
-        .undo(format!("while its data is kept, `docker compose --project-directory {} up -d` starts it again as it was.", app.dir));
+        .undo(crate::undo::LISTED);
         if app.dir == crate::house::DIR {
             question = question.after_steps(router_back());
         }
@@ -802,7 +802,7 @@ fn apps(cx: &Cx<'_>, out: &mut Outside) {
                     Change::new(Place::Server, format!("{}'s containers", app.name), WHY)
                         .before("running")
                         .after(format!("removed; its data is still in {}", app.dir))
-                        .undo(format!("`docker compose --project-directory {} up -d`", app.dir)),
+                        .undo(crate::undo::command(crate::undo::Action::Compose { dir: app.dir.to_string() })),
                 );
             }
             Ok(done) => {

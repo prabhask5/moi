@@ -292,7 +292,7 @@ pub fn forget_news_failure(host: &dyn Host) -> bool {
         )
         .before("failed")
         .after("its failure forgotten: it does not run any more")
-        .undo(format!("nothing to undo: `moi init login` and answer no switches {NEWS_TIMER} on again")),
+        .undo(format!("none needed: `moi init login`, answered no, switches {NEWS_TIMER} on again")),
     );
     true
 }
@@ -327,7 +327,11 @@ pub fn remove(host: &dyn Host) -> Result<Option<String>, String> {
                         )
                         .before("disabled by moi")
                         .after("enabled and started")
-                        .undo(format!("`sudo systemctl disable --now {path}`")),
+                        .undo(crate::undo::command(crate::undo::Action::Unit {
+                            unit: path.to_string(),
+                            active: Some(false),
+                            enabled: Some(false),
+                        })),
                     );
                 }
                 on || !host.run(&Cmd::new("systemctl").args(["cat", path])).is_ok_and(|o| o.success())

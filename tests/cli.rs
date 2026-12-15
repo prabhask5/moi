@@ -30,6 +30,7 @@ fn help_lists_every_command() {
         "restore",
         "verify",
         "boot",
+        "undo",
         "recovery-card",
         "firewall",
         "config",

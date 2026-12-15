@@ -660,7 +660,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     )
                     .before("exited, with a start error")
                     .after("started")
-                    .undo(format!("`docker stop {name}`")),
+                    .undo(crate::undo::command(crate::undo::Action::Container { name: name.clone(), running: false })),
                 );
             }
             done.push(format!("started what Docker gave up on at boot: {}", started.join(", ")));

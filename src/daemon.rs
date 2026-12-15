@@ -350,7 +350,7 @@ impl Daemon {
                     )
                     .before(format!("moi {before}"))
                     .after(format!("moi {now}"))
-                    .undo(format!("the installer puts the release before back: `curl -fsSL https://get.prabhas.io/moi/install.sh | sh -s -- --version {before}`")),
+                    .undo(format!("none from moi itself: a release is installed by moi's installer or your package manager, and the installer takes the release before (install.sh --version {before})")),
                 );
                 drop(by);
                 jobs::keep_changes(&self.core, BY);

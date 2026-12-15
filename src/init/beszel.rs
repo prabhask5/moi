@@ -291,8 +291,9 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
                 "moi stops and removes the container {}. Its data directory stays where it is; what it recorded is not moved into the new hub.",
                 hub.container
             ))
-            .undo("start it again from its compose file: `docker compose up -d` in its directory.");
+            .undo(crate::undo::LISTED);
             if s.remove(&question, false) == Some(true) {
+                let dir = docker.container(&hub.container).ok().and_then(|c| crate::docker::Docker::compose_dir(&c));
                 let gone = docker.stop(&hub.container).and_then(|()| docker.remove_container(&hub.container));
                 match gone {
                     Ok(()) => s.changed(
@@ -302,7 +303,10 @@ fn turn_on(s: &mut Session<'_>) -> Result<bool, Error> {
                             "you said the old hub goes",
                         )
                         .before("Beszel's hub, not moi's")
-                        .undo("`docker compose up -d` in the directory of its compose file; its data is where it was"),
+                        .undo(match dir {
+                            Some(dir) => crate::undo::command(crate::undo::Action::Compose { dir }),
+                            None => "none from moi: it was not made from a Compose project moi knows of; its data is where it was".to_string(),
+                        }),
                     ),
                     Err(e) => s.tell(&format!("The container {} could not be removed ({e}): it stays.", hub.container)),
                 }
@@ -381,7 +385,11 @@ fn installed(s: &mut Session<'_>, docker: &Docker, network: Option<&str>) -> Res
                 "the hub's key and what it recorded are part of this server, and a rebuild needs them",
             )
             .after(format!("{} is backed up with the rest every night", install::DIR))
-            .undo(format!("take {} out of backup.paths in {}", install::DIR, s.paths.config.display())),
+            .undo(crate::undo::command(crate::undo::Action::ConfigRemove {
+                section: "backup".into(),
+                key: "paths".into(),
+                item: format!("\"{}\"", install::DIR),
+            })),
         );
     }
     Ok(Some(container.to_string()))
@@ -460,7 +468,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
             let question = Question::text("The first user of Beszel's new hub", "Your email address:", "the hub has no user yet, and moi cannot add this server to it. `moi init beszel` asks again.")
                 .now(format!("the hub in the container {container} is new and has no user: until it has one, anybody at home who opens its page could make one."))
                 .yes(format!("your email address becomes the hub's first user, its admin, and your login to its page (at home: http://{container}.{ending}). moi makes the password and shows it once."))
-                .undo("change the address or the password on the hub's admin page, its address followed by /_/.");
+                .undo("none needed: the user is yours, and `moi init beszel` asks for its login again when you change it on the hub's page");
             let Some(address) = email(s, &question) else {
                 s.leave_open("Beszel's hub has no user yet, so anybody at home who opens its page could make one: `moi init beszel` at a terminal asks for your email address (or `--beszel-email`)");
                 return Ok(false);
@@ -478,7 +486,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                     "the hub was new and had no user",
                 )
                 .after("its admin, with a password moi made")
-                .undo("change the address or the password on the hub's admin page, its address followed by /_/"),
+                .undo("none needed: the user is yours, and `moi init beszel` asks for its login again when you change it on the hub's page"),
             );
             keep_login(s, &address, &password, "moi made this user when it set the hub up")?;
             s.tell(&format!(
@@ -603,7 +611,7 @@ fn let_through(s: &mut Session<'_>) -> Result<(), Error> {
     }
     let now: Vec<String> = blocked.iter().map(beszel::agent::Blocked::sentence).collect();
     let yes: Vec<String> = blocked.iter().map(beszel::agent::Blocked::change).collect();
-    let undo: Vec<String> = blocked.iter().map(|b| format!("`chmod o-x {}`", b.dir.display())).collect();
+
     let question = Question::yes_no(
         "Beszel's agent and the folder the hub shares",
         "Let the agent through?",
@@ -611,7 +619,7 @@ fn let_through(s: &mut Session<'_>) -> Result<(), Error> {
     )
     .now(format!("{}.", now.join("; ")))
     .yes(format!("{}; nothing else of the folder changes.", capital(&yes.join("; "))))
-    .undo(format!("{}; the agent then cannot reach its socket again.", undo.join(", ")));
+    .undo(crate::undo::LISTED);
     let said = if typing(s) { crate::talk::ask_yes_no(s.host.as_ref(), &question, true) } else { None };
     match said {
         Some(true) => {
@@ -720,7 +728,7 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
             .yes(format!(
                 "moi gives it a public name in {domain} (asked next, like metrics.{domain}): first Cloudflare's sign-in, which lets in your email address alone, then the record at Cloudflare and the route in your proxy to the container {container}. Nobody else can open it."
             ))
-            .undo("`moi route remove <the name>` takes it away at once.");
+            .undo("`moi route remove <name>` takes it away at once.");
             match s.confirm(&question, false) {
                 None => {
                     s.leave_open("whether Beszel is reached from outside your home: `moi init beszel` at a terminal asks (or `--beszel-name`)");
@@ -735,7 +743,7 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
                         format!("it is {proposed}"),
                     )
                     .yes(format!("a name in {domain}, for Beszel alone"))
-                    .undo("`moi route remove <the name>`.");
+                    .undo("`moi route remove <name>` takes it away at once.");
                     match s.answer(&question) {
                         Reply::Said(answer) if !answer.is_empty() => Some(answer),
                         Reply::Said(_) | Reply::Default => Some(proposed),

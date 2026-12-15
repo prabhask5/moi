@@ -332,7 +332,10 @@ pub fn let_through(host: &dyn Host, blocked: &[Blocked]) -> Result<(), String> {
             )
             .before(format!("{} ({:04o})", ls_mode(folder.mode), folder.mode))
             .after(format!("{} ({mode:04o}): others may pass through, not list or read it", ls_mode(mode)))
-            .undo(format!("`chmod o-x {}`; the agent then cannot reach its socket again", folder.dir.display())),
+            .undo(crate::undo::command(crate::undo::Action::Mode {
+                path: folder.dir.display().to_string(),
+                mode: folder.mode,
+            })),
         );
     }
     Ok(())

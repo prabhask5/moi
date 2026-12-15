@@ -195,9 +195,7 @@ fn take_from_dokploy(
     .yes(format!(
         "moi asks Dokploy, through its API (with a key you make in its page, asked for next), to delete the domain {name} of {application}. The application keeps running, with its other domains; then moi's route answers {name}."
     ))
-    .undo(format!(
-        "`moi route remove {name}`, then in Dokploy, the application {application} → Domains → Add Domain, as it was (the change in `moi log` says how)."
-    ));
+    .undo(format!("`moi route remove {name}` takes moi's route away, and `moi undo` lists the change with the code that gives the domain back to {application}"));
     // what keeps the name Dokploy's after an answer: the steps by hand, or a deploy
     let mut left = String::new();
     let taken = match agreed(host.as_ref(), &question) {
@@ -219,10 +217,20 @@ fn take_from_dokploy(
                             "you said yes in `moi route add`, so that moi's route can answer it",
                         )
                         .before(was.clone())
-                        .undo(format!(
-                            "in Dokploy, the application {} → Domains → Add Domain: {was}",
-                            domain.application
-                        )),
+                        .undo(if domain.compose {
+                            format!(
+                                "none from moi: {name} was a domain of the compose service {}, which Dokploy makes again only from its page ({was})",
+                                domain.application
+                            )
+                        } else {
+                            crate::undo::command(crate::undo::Action::DokployDomain {
+                                name: name.to_string(),
+                                application: domain.parent.clone(),
+                                port: domain.port,
+                                path: domain.path.clone(),
+                                https: domain.https,
+                            })
+                        }),
                     );
                     if domain.compose {
                         let deploy = Question::text(
@@ -1407,7 +1415,10 @@ fn foreign_apps(
                 )
                 .before(foreign.describe())
                 .copy(kept.join(format!("access-application-{id}.json")).display().to_string())
-                .undo("add it again at Cloudflare (Zero Trust → Access → Applications) from the copy"),
+                .undo(crate::undo::command(crate::undo::Action::CloudflareAccess {
+                    kind: "apps".into(),
+                    copy: kept.join(format!("access-application-{id}.json")).display().to_string(),
+                })),
             );
         }
     }
@@ -1543,7 +1554,11 @@ fn make(
                     )
                     .before(pieces::describe_record(old))
                     .copy(kept.join(format!("dns-record-{id}.json")).display().to_string())
-                    .undo("add it again at Cloudflare (your domain → DNS → Records → Add record) from the copy"),
+                    .undo(crate::undo::command(crate::undo::Action::CloudflareRecord {
+                        zone: route.zone.clone(),
+                        made: None,
+                        before: Some(old.clone()),
+                    })),
                 );
             }
         }

@@ -127,6 +127,21 @@ _arguments "${_arguments_options[@]}" : \
 '::what -- Only the entries that mention this (a name, a container, a monitor), from all that are kept:_default' \
 && ret=0
 ;;
+(undo)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--yes[Do it without asking (without a terminal, nothing is undone unless this is given)]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'::code -- The code `moi log` and the change'\''s undo name:_default' \
+&& ret=0
+;;
 (diff)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -466,6 +481,7 @@ _arguments "${_arguments_options[@]}" : \
 '--from=[Start at this phase]:FROM:_default' \
 '*--skip=[Skip these phases (comma separated)]:SKIP:_default' \
 '--snapshot=[Restore the data from this restic snapshot instead of the latest one]:ID:_default' \
+'(--only --from --skip --list --snapshot --dry-run)--undo=[Put back what this phase replaced, from its .pre-moi copies, and undo what else it did]:PHASE:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print every action without changing anything]' \
@@ -2186,6 +2202,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(undo)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (diff)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2713,6 +2733,7 @@ _moi_commands() {
 'init:Discover the server, write config, install the service, take the first snapshot' \
 'snapshot:Capture the full server state into the versioned state dir' \
 'log:Every change moi made (what, before → after, why, the copy and the undo) and the snapshots' \
+'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
 'diff:Show what changed in a snapshot (default\: the latest)' \
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
 'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
@@ -3481,6 +3502,7 @@ _moi__subcmd__help_commands() {
 'init:Discover the server, write config, install the service, take the first snapshot' \
 'snapshot:Capture the full server state into the versioned state dir' \
 'log:Every change moi made (what, before → after, why, the copy and the undo) and the snapshots' \
+'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
 'diff:Show what changed in a snapshot (default\: the latest)' \
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
 'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
@@ -4019,6 +4041,11 @@ _moi__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi help status commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__help__subcmd__undo_commands] )) ||
+_moi__subcmd__help__subcmd__undo_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help undo commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__help__subcmd__uninstall_commands] )) ||
 _moi__subcmd__help__subcmd__uninstall_commands() {
     local commands; commands=()
@@ -4399,6 +4426,11 @@ _moi__subcmd__ssh__subcmd__up_commands() {
 _moi__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__undo_commands] )) ||
+_moi__subcmd__undo_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi undo commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__uninstall_commands] )) ||
 _moi__subcmd__uninstall_commands() {

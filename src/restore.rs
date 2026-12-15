@@ -90,6 +90,103 @@ pub struct Run<'a> {
     /// What the running phase did (or, in a dry run, would do): commands run, files put back.
     acted: usize,
     written: usize,
+    /// The way back from the running phase, for `moi restore --undo <phase>`: each file it wrote, with
+    /// the `.pre-moi` copy of what was there (none: it was not there), and what else it did.
+    way_back: WayBack,
+}
+
+/// The way back from one phase of a rebuild: kept in [`WAY_BACK`]`/<phase>.json` once the phase is
+/// done, and done by `moi restore --undo <phase>` (EE of QA pass 3).
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct WayBack {
+    /// Each file the phase wrote, and the copy of what was there before.
+    pub files: Vec<(String, Option<String>)>,
+    /// What else it did, undone in the opposite order after the files.
+    pub actions: Vec<crate::undo::Action>,
+}
+
+/// Where the way back from each phase is kept.
+pub const WAY_BACK: &str = "/var/lib/moi/restore/undo";
+
+/// `moi restore --undo <phase>`: put back what the phase replaced, from the `.pre-moi` copy next to
+/// each file (a file it added goes into moi's archive), then undo what else it did, last first. Asks at
+/// a terminal unless `yes`; records a change. Returns how many files are as they were.
+///
+/// # Errors
+/// No way back is kept for the phase, nothing was said yes to, or a step failed (what was done before
+/// it stays done, and the way back is kept for another try).
+pub fn undo_phase(host: &Arc<dyn Host>, phase: &str, yes: bool) -> Result<usize, String> {
+    if !PHASES.iter().any(|(name, _)| *name == phase) {
+        return Err(format!("{phase} is not a phase of a rebuild: `moi restore --list` names them"));
+    }
+    let file = Path::new(WAY_BACK).join(format!("{phase}.json"));
+    let way_back: WayBack =
+        host.read_to_string(&file).ok().and_then(|text| serde_json::from_str(&text).ok()).ok_or_else(|| {
+            format!("no rebuild on this machine ran the phase {phase}, or it was undone already: nothing to undo")
+        })?;
+    let replaced = way_back.files.iter().filter(|(_, copy)| copy.is_some()).count();
+    let added = way_back.files.len() - replaced;
+    let mut does = vec![format!(
+        "{replaced} file(s) it replaced come back from their .pre-moi copies, {added} it added go into moi's archive"
+    )];
+    does.extend(way_back.actions.iter().rev().map(crate::undo::Action::describe));
+    let question = Question::yes_no(format!("Undo the rebuild's phase {phase}"), "Undo it?", "nothing changes")
+        .now(format!("the phase {phase} of `moi restore` ran on this machine"))
+        .yes(format!("moi {}", does.join("; ")))
+        .undo(format!("`moi restore --only {phase}` does the phase again"));
+    if !yes && talk::ask_yes_no(host.as_ref(), &question, false) != Some(true) {
+        return Err(format!("nothing was undone: `moi restore --undo {phase}` at a terminal asks first, or add --yes"));
+    }
+    let archive = Path::new("/var/lib/moi/archive")
+        .join("restore")
+        .join(format!("{phase}-{}", crate::host::unix_seconds(host.now())));
+    let mut done = 0;
+    for (path, copy) in way_back.files.iter().rev() {
+        let target = Path::new(path);
+        match copy {
+            Some(copy) => {
+                let copy = Path::new(copy);
+                let bytes = host.read(copy).map_err(|e| format!("cannot read {}: {e}", copy.display()))?;
+                let mode = host.metadata(copy).map_or(0o644, |m| m.mode & 0o7777);
+                host.write(target, &bytes, mode).map_err(|e| format!("cannot write {path}: {e}"))?;
+                let _ = host.remove_file(copy);
+            }
+            None => {
+                if let Ok(bytes) = host.read(target) {
+                    let kept = archive.join(path.trim_start_matches('/'));
+                    if let Some(dir) = kept.parent() {
+                        let _ = host.create_dir_all(dir, 0o700);
+                    }
+                    host.write(&kept, &bytes, 0o600).map_err(|e| format!("cannot keep {path}: {e}"))?;
+                    host.remove_file(target).map_err(|e| format!("cannot remove {path}: {e}"))?;
+                }
+            }
+        }
+        done += 1;
+    }
+    for action in way_back.actions.iter().rev() {
+        crate::undo::local(host, &archive, action)?;
+    }
+    let _ = host.remove_file(&file);
+    talk::changed(
+        host.as_ref(),
+        Change::new(
+            Place::Server,
+            format!("restore phase {phase}"),
+            format!("you asked for it with `moi restore --undo {phase}`"),
+        )
+        .before("as the old server had it")
+        .after(format!("as this machine was before the phase: {}", does.join("; ")))
+        .undo(format!("`moi restore --only {phase}` does the phase again")),
+    );
+    Ok(done)
+}
+
+/// The undo every phase of a rebuild prints, and each question in it.
+pub fn undo_text(phase: &str) -> String {
+    format!(
+        "`moi restore --undo {phase}` puts back what the phase replaced, from the .pre-moi copy next to each file, and undoes what else it did"
+    )
 }
 
 impl std::fmt::Debug for Run<'_> {
@@ -156,11 +253,26 @@ impl<'a> Run<'a> {
             warnings: 0,
             acted: 0,
             written: 0,
+            way_back: WayBack::default(),
         })
     }
 
     pub fn dry(&self) -> bool {
         self.options.dry_run
+    }
+
+    /// Something the running phase did that `moi restore --undo <phase>` undoes, besides its files.
+    pub fn way_back(&mut self, action: crate::undo::Action) {
+        if !self.dry() {
+            self.way_back.actions.push(action);
+        }
+    }
+
+    /// A file the running phase wrote outside [`Run::restore_path`], with the copy of what was there.
+    pub fn wrote(&mut self, path: &Path, copy: Option<&Path>) {
+        if !self.dry() {
+            self.way_back.files.push((path.display().to_string(), copy.map(|c| c.display().to_string())));
+        }
     }
 
     /// Say something: to the terminal, and (when really running) to the restore log.
@@ -345,6 +457,10 @@ impl<'a> Run<'a> {
                     let previous_mode = self.host.metadata(&target).map_or(0o600, |m| m.mode);
                     let _ = self.host.write(&kept, &previous, previous_mode);
                 }
+                self.way_back.files.push((
+                    target.display().to_string(),
+                    (exists && self.host.exists(&kept)).then(|| kept.display().to_string()),
+                ));
                 self.host.write(&target, &content, mode)
             };
             match done {
@@ -367,8 +483,15 @@ impl<'a> Run<'a> {
     /// run, the line of what it would change).
     fn phase_done(&mut self, phase: &str) {
         let (acted, written) = (std::mem::take(&mut self.acted), std::mem::take(&mut self.written));
+        let way_back = std::mem::take(&mut self.way_back);
         if acted == 0 && written == 0 {
             return;
+        }
+        if !self.dry() {
+            let file = Path::new(WAY_BACK).join(format!("{phase}.json"));
+            let _ = self.host.create_dir_all(Path::new(WAY_BACK), 0o700);
+            let _ =
+                self.host.write(&file, serde_json::to_string_pretty(&way_back).unwrap_or_default().as_bytes(), 0o600);
         }
         let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut after = Vec::new();
@@ -391,7 +514,7 @@ impl<'a> Run<'a> {
         )
         .before("as this machine was")
         .after(after.join(", "))
-        .undo(format!("move a <file>.pre-moi back over its file; {LOG} lists every command"));
+        .undo(undo_text(phase));
         if written > 0 {
             change = change.copy("<file>.pre-moi, next to each file it replaced");
         }
@@ -519,7 +642,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         )
         .now(format!("this machine runs {}, the old server ran {}.", run.system.name, run.old_system.name))
         .yes("moi goes through the phases, asking before each, as said above: what fits here comes back, the rest is listed.")
-        .undo("each file moi replaces is kept next to it as <file>.pre-moi.");
+        .undo(undo_text("<phase>"));
         if !run.dry() && !run.confirm(&question, true) {
             run.say("stopped: nothing was changed on this machine");
             return Ok(run.warnings);
@@ -536,7 +659,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
             format!("it is skipped and nothing in it changes; `moi restore --from {phase}` runs it later."),
         )
         .yes(format!("moi does it now ({what}), asking again before anything that cannot be undone."))
-        .undo(format!("a file it replaces is kept next to it as <file>.pre-moi; {LOG} lists every command it runs."));
+        .undo(undo_text(phase));
         if !run.dry() && phase != "preflight" && !run.confirm(&question, true) {
             run.info("skipped: nothing in it was changed");
             continue;

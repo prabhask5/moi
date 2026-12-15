@@ -397,9 +397,7 @@ fn record_changes(host: &dyn Host, homepage: &Homepage, wants: &[Want], before: 
         )
         .before(format!("a card in {file}, opening http://{name}"));
         if let Some(copy) = &synced.archived {
-            change = change
-                .copy(copy.display().to_string())
-                .undo(format!("copy the card from {} back into {file}", copy.display()));
+            change = change.copy(copy.display().to_string()).undo(crate::undo::file(&file, Some(copy)));
         }
         changed(host, change);
     }

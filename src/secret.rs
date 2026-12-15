@@ -401,9 +401,9 @@ pub fn question(host: &dyn Host, paths: &Paths, name: &str, what: Option<&str>, 
         format!("{file} has no value for {name} yet.")
     };
     let undo = if there {
-        format!("the value before is not kept: `moi secret set {name}` with that value puts it back.")
+        format!("`moi secret set {name}` with the value before puts it back: moi does not keep it")
     } else {
-        format!("`moi secret unset {name}` takes it out again.")
+        format!("`moi secret unset {name}` takes it out again")
     };
     Question::secret(format!("The secret {name}{used}"), prompt, no)
         .now(now)
@@ -564,7 +564,7 @@ pub fn kuma_login(
             "{said} It is the login you sign in to Uptime Kuma's web page with ({url}), for a user without two-factor sign-in."
         ))
         .yes(format!("moi asks for its password next, tries both, and only when they work keeps them. {where_kept}"))
-        .undo(format!("delete the username and password lines under [monitors.kuma] in {}.", paths.config.display()));
+        .undo(crate::undo::LISTED);
         let Some(username) = crate::talk::ask_line(host.as_ref(), &user).filter(|u| !u.is_empty()) else {
             return Err(error);
         };
@@ -578,6 +578,8 @@ pub fn kuma_login(
         let mut kuma = Kuma::connect(host, url).map_err(Error::Monitors)?;
         match kuma.login(&username, &password) {
             Ok(()) => {
+                let back =
+                    crate::undo::keep_copy(host.as_ref(), &crate::undo::archive(host.as_ref(), paths), &paths.config);
                 keep_kuma_login(host.as_ref(), paths, &username, &password)?;
                 crate::talk::changed(
                     host.as_ref(),
@@ -588,10 +590,7 @@ pub fn kuma_login(
                     )
                     .before(if has_login { "a login Uptime Kuma refused" } else { "none" })
                     .after(format!("user {username}, the password (not shown)"))
-                    .undo(format!(
-                        "delete the username and password lines under [monitors.kuma] in {}",
-                        paths.config.display()
-                    )),
+                    .undo(back),
                 );
                 return Ok(kuma);
             }

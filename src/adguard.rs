@@ -939,6 +939,14 @@ impl Client {
         });
         self.send("switch DHCP on", "POST", "/control/dhcp/set_config", &config)
     }
+
+    /// Switch DHCP off, keeping its range (`moi undo`).
+    ///
+    /// # Errors
+    /// AdGuard Home refused it.
+    pub fn dhcp_off(&self) -> Result<()> {
+        self.send("switch DHCP off", "POST", "/control/dhcp/set_config", &json!({ "enabled": false }))
+    }
 }
 
 /// The same name: capitals and a dot at the end do not make another one.

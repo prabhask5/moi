@@ -310,10 +310,11 @@ fn packages_come_from_state_files() {
     let s = server("snap-packages");
     s.snapshot();
     assert_eq!(s.read("snapshot/packages/family"), "debian\n");
-    // installed, not auto-installed; the removed-but-configured nano is not installed
+    // installed, not auto-installed, not of the base install (bash is Essential); the
+    // removed-but-configured nano is not installed
     assert_eq!(
         lines(&s.read("snapshot/packages/apt-manual.txt")),
-        ["bash", "chrony", "docker-compose-v2", "docker.io", "incus", "linux-image-generic", "restic", "smartmontools"]
+        ["chrony", "docker-compose-v2", "docker.io", "incus", "linux-image-generic", "restic", "smartmontools"]
     );
     assert_eq!(s.read("snapshot/packages/apt-hold.txt"), "linux-image-generic\n");
     assert_eq!(lines(&s.read("volatile/apt-all.tsv")).len(), 12);
@@ -1105,4 +1106,24 @@ fn a_snapshot_a_minute_later_on_an_idle_server_records_no_change_though_its_coun
         "ID 256 gen 913 top level 5 path virtual-machines/devbox\nID 258 gen 913 top level 5 path virtual-machines/other\n",
     );
     assert_eq!(s.snapshot().changed, vec!["snapshot/storage/btrfs-subvolumes.txt".to_string()]);
+}
+
+/// A package Ubuntu's installer recorded (`/var/log/installer/initial-status.gz`) came with the system,
+/// not by the owner's choice, and is not installed again from the list by `moi restore`.
+#[test]
+fn what_the_installer_put_there_is_not_the_owners_choice() {
+    use std::io::Write as _;
+    let s = server("snap-packages-installer");
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(
+        b"Package: chrony\nStatus: install ok installed\n\nPackage: smartmontools\nStatus: install ok installed\n",
+    )
+    .unwrap();
+    s.host.create_dir_all(Path::new("/var/log/installer"), 0o755).unwrap();
+    s.host.write(Path::new("/var/log/installer/initial-status.gz"), &gz.finish().unwrap(), 0o644).unwrap();
+    s.snapshot();
+    assert_eq!(
+        lines(&s.read("snapshot/packages/apt-manual.txt")),
+        ["docker-compose-v2", "docker.io", "incus", "linux-image-generic", "restic"]
+    );
 }

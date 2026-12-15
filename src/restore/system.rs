@@ -112,7 +112,7 @@ fn from_the_list(run: &mut Run<'_>, manager: &dyn PackageManager) {
     )
     .now(format!("the old server ran release {old}, this machine runs {new}: sources written for {old} may not fit {new}."))
     .yes(format!("moi copies the old {name} sources and third-party repositories here: packages may then come from the wrong release."))
-    .undo("each file it replaced is next to it as <file>.pre-moi: move that back over it.");
+    .undo(crate::restore::undo_text("packages"));
     if same || run.confirm(&question, false) {
         for path in repositories.replace {
             run.restore_path(path, false);
@@ -149,6 +149,17 @@ fn from_the_list(run: &mut Run<'_>, manager: &dyn PackageManager) {
         None => (wanted.iter().cloned().collect(), Vec::new()),
     };
     run.info(&format!("installing {} {name} packages", install.len()));
+    // the way back takes out again what this machine did not have before
+    let here: BTreeSet<String> = manager
+        .installed(&crate::system::packages::Read { host: run.host.as_ref(), scratch: None })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    let new: Vec<String> = install.iter().filter(|p| !here.contains(*p)).cloned().collect();
+    if !new.is_empty() {
+        run.way_back(crate::undo::Action::Packages { remove: new });
+    }
     let names: Vec<&str> = install.iter().map(String::as_str).collect();
     if !names.is_empty() && !run.install(&names) {
         run.warn("installing them together failed: trying one by one");
@@ -455,7 +466,7 @@ pub(super) fn dirs(run: &mut Run<'_>) {
         )
         .now(format!("the old server had them, with their owners and modes; they are not under {root} here."))
         .yes("moi makes them, empty, with the old owners and modes, so that the data and the apps find them as they were.")
-        .undo("they are empty until the data phase: `rmdir` takes one away.".to_string());
+        .undo(crate::restore::undo_text("dirs"));
         if !run.confirm(&question, true) {
             continue;
         }
@@ -475,6 +486,7 @@ pub(super) fn dirs(run: &mut Run<'_>) {
                     groups.get(&row[2]).copied().unwrap_or(0),
                 );
                 created += 1;
+                run.way_back(crate::undo::Action::DirGone { path: row[3].clone() });
             }
         }
         run.ok(&format!("{root}: created {created} directories"));
@@ -628,12 +640,14 @@ pub(super) fn config(run: &mut Run<'_>) {
             )
             .now(format!("this machine is called {}.", crate::host::short_hostname(run.host.as_ref())))
             .yes(format!("moi runs `hostnamectl set-hostname {old_host}`: names in configuration files, monitors and backups keep matching."))
-            .undo(format!("`hostnamectl set-hostname {}` gives it its name back.", crate::host::short_hostname(run.host.as_ref())))
+            .undo(crate::restore::undo_text("config"))
             ,
             true,
         )
     {
+        let now = crate::host::short_hostname(run.host.as_ref());
         run.act(&["hostnamectl", "set-hostname", &old_host]);
+        run.way_back(crate::undo::Action::Hostname { name: now });
     }
     let zone = run.snapshot_file("meta/timezone").trim().to_string();
     if !zone.is_empty() {
@@ -655,9 +669,10 @@ pub(super) fn config(run: &mut Run<'_>) {
             )
             .now("the old server's SSH settings are back in /etc/ssh, and they check out (`sshd -t`); SSH still runs with this machine's.")
             .yes(format!("moi reloads {unit}: new SSH logins take the old server's settings. If they allow keys only, your key must be in ~/.ssh/authorized_keys (the home phase put it back); this session stays open."))
-            .undo("the files they replaced are next to them as <file>.pre-moi: move those back and `systemctl reload` SSH.");
+            .undo(crate::restore::undo_text("config"));
             if run.confirm(&question, true) {
                 run.act(&["systemctl", "reload", unit]);
+                run.way_back(crate::undo::Action::Reload { unit: unit.to_string() });
             }
         } else {
             run.warn("the restored sshd configuration does not pass `sshd -t`: not reloaded. The previous files are *.pre-moi");
@@ -797,10 +812,16 @@ pub(super) fn systemd(run: &mut Run<'_>) {
             start.iter().map(|u| u.as_str()).collect::<Vec<_>>().join(", ")
         ))
         .yes("moi starts them now, as they ran on the old server.")
-        .undo("`systemctl disable --now <unit>` stops one and keeps it from starting at boot.");
+        .undo(crate::restore::undo_text("systemd"));
         if run.confirm(&question, true) {
             for unit in start {
-                if !run.act(&["systemctl", "restart", unit]) {
+                if run.act(&["systemctl", "restart", unit]) {
+                    run.way_back(crate::undo::Action::Unit {
+                        unit: unit.clone(),
+                        active: Some(false),
+                        enabled: Some(false),
+                    });
+                } else {
                     run.warn(&format!("{unit} failed to start"));
                 }
             }
@@ -842,7 +863,7 @@ pub(super) fn cron(run: &mut Run<'_>) {
         )
         .now("the jobs above back up somewhere: if the old server still runs, both machines would write into the same backups, which damages them.")
         .yes("moi puts every crontab and /etc/cron.* back: the jobs above run on this machine from now on. Switch off the old server's first.")
-        .undo("`crontab -e -u <user>` edits a user's jobs; each file in /etc/cron.* that was replaced is next to it as <file>.pre-moi.");
+        .undo(crate::restore::undo_text("cron"));
         if !run.confirm(&question, true) {
             return;
         }

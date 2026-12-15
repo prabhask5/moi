@@ -328,7 +328,7 @@ pub fn repair(host: &Arc<dyn Host>) -> Result<u64, String> {
             Change::new(Place::Server, format!("service {SERVICE}"), "it was not connected to Cloudflare")
                 .before("running, not connected")
                 .after("started again")
-                .undo("nothing to undo: it is the same connector, started again"),
+                .undo("none needed: it is the same connector, started again"),
         );
     }
     wait_connected(host)
@@ -447,7 +447,7 @@ pub fn connect(host: &Arc<dyn Host>, token: &Secret) -> Result<Vec<String>, Stri
                 )
                 .before(address(*was))
                 .after(format!("{}: the next free port", address(choice.port)))
-                .undo("nothing to undo: the port is moi's to choose, and `moi check ssh` reads the new one"),
+                .undo("none needed: the port is moi's to choose, and `moi check ssh` reads the new one"),
             );
         }
         systemctl(h, &["daemon-reload"])?;
