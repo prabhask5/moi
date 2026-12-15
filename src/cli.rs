@@ -4467,6 +4467,27 @@ fn pull_with(
     let root = loaded.map_or_else(|| PathBuf::from("/var/lib/moi"), |l| PathBuf::from(&l.config.state.dir));
     host.create_dir_all(&root, 0o700).map_err(|e| Error::host(format!("cannot create {}", root.display()), e))?;
     let pulled = crate::bundle::pull(host, &restic, &root)?;
+    // the copy is a change like any: what it is, how big, and when moi takes it away (DD of QA pass 3)
+    let size = crate::backup::run::tree_size(host.as_ref(), Path::new(&pulled.dir));
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            pulled.dir.clone(),
+            format!(
+                "`moi pull`: the moi state of {} from {}, for `moi restore`",
+                pulled.host,
+                history::display_time(&pulled.time)
+            ),
+        )
+        .before("none")
+        .after(format!(
+            "a copy of the bundle, {}; moi's daily job removes it {} days after it was pulled, the newest copy aside",
+            crate::audit::human(size),
+            crate::bundle::PULLED_DAYS
+        ))
+        .undo("none needed: `moi restore` reads it, and the daily job takes it away; `moi pull` brings it again"),
+    );
     if cli.json {
         print_json(out, &json!({ "ok": true, "dir": pulled.dir, "host": pulled.host, "time": pulled.time }));
     } else {

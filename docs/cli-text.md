@@ -1074,6 +1074,7 @@ Every question now has an "If no" and an "Undo"; the default is always to keep. 
 | src/cli.rs (init) | `{moi.toml} is there. The group(s) you named:` | QA pass 3, R | a named run printed every group, every key and the parts table first |
 | src/homepage/cards.rs | change `card {name}`: a card of yours is {app}'s already…, so moi's second one goes | QA pass 3, N | |
 | src/monitors.rs (plan) | undo of putting a monitor right: `moi monitors rename …` for its name, `moi init monitors` for its notifications, else `moi monitors manual "{name}"` hands it to you | QA pass 3, Q | was "in Uptime Kuma, Edit on the monitor…" |
+| src/cli.rs (pull), src/bundle.rs | change `{dir}`: none → a copy of the bundle, {size}; the daily job removes it 14 days after…; and its removal, undo `moi pull` brings the newest again | QA pass 3, DD | the download was recorded nowhere |
 | src/dokploy.rs | `Dokploy's: left to Dokploy (it deploys and routes it)` | QA pass 3, L | `moi route list` and `moi clean` for an app Dokploy deployed |
 | src/routes/lan.rs | change "route {name}", why `{container}: Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy` | QA pass 3, L | the names moi made for Dokploy's apps are taken away |
 | src/monitors.rs | `service {service}: a swarm service: its tasks are replaced on every update, so moi watches none …` | QA pass 3, S | was one line a task, every time |

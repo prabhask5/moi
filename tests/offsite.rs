@@ -506,11 +506,27 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     let (code, out) = s.moi(&["pull", "--repository", "s3:https://FAKE.r2.example.com/bucket"]);
     assert!(s.fixture.asked().is_empty(), "everything is in the environment");
     assert_eq!(code, 0, "{out}");
-    assert_eq!(
-        out,
-        format!(
+    assert!(
+        out.starts_with(&format!(
             "the moi state of atlas from 2026-11-26 08:41 (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
-        )
+        )),
+        "{out}"
+    );
+    // DD of QA pass 3: the copy is a change, with its size and when it goes
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains(&format!("{dir}: none → a copy of the bundle,")), "{out}");
+    assert!(flat.contains("moi's daily job removes it 14 days after it was pulled, the newest copy aside"), "{out}");
+    // an older copy, past its days, goes; the newest stays whatever its age
+    let old = "/var/lib/moi/restore/2026-10-01T120000Z";
+    s.host.create_dir_all(Path::new(old), 0o700).unwrap();
+    s.host.write(Path::new(&format!("{old}/marker")), b"x", 0o600).unwrap();
+    s.fixture.advance(std::time::Duration::from_secs(30 * 86_400));
+    assert_eq!(cestmoi::bundle::prune_pulled(s.host.as_ref(), Path::new("/var/lib/moi")), 1);
+    assert!(!s.host.exists(Path::new(old)) && s.host.exists(Path::new(dir)));
+    let changes = s.host.changes().take();
+    assert!(
+        changes.iter().any(|c| c.what == old && c.undo.as_deref() == Some("`moi pull` brings the newest again")),
+        "{changes:?}"
     );
     // the newest snapshot, into a private directory; the repository goes to restic in its environment
     assert_eq!(
