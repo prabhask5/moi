@@ -2719,3 +2719,49 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     let archive = s.host.read_dir(std::path::Path::new("/var/lib/moi/archive/routes")).unwrap();
     assert!(archive.iter().any(|d| d.ends_with("-seerr")), "{archive:?}");
 }
+
+/// L of QA pass 3: moi gave the apps Dokploy deploys names at home, cards and monitors, and reported
+/// them broken. One test decides what is Dokploy's (`dokploy::deployed`), and every place that acts
+/// on every container asks it: Dokploy itself is moi's to watch, what it deploys is not.
+#[test]
+fn the_apps_dokploy_deploys_are_left_to_dokploy_and_dokploy_itself_is_not() {
+    let host: Arc<dyn Host> = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas"))
+            .unwrap()
+            .with_overlay(&common::scratch("dokploy-apps"))
+            .unwrap(),
+    );
+    let docker = Docker::new(Arc::clone(&host));
+    let containers = docker.containers_inspect().unwrap();
+    let name = |c: &Value| c["Name"].as_str().unwrap().trim_start_matches('/').split('.').next().unwrap().to_string();
+    let mut deployed: Vec<String> = containers.iter().filter(|c| cestmoi::dokploy::deployed(c)).map(name).collect();
+    deployed.sort();
+    assert_eq!(
+        deployed,
+        [
+            "compass-ui-a5b6",
+            "dokploy-beacon-c7d8",
+            "shelfmark-app-p9q1",
+            "shelfmark-redis-m3n4",
+            "stencil-planner-x7k2"
+        ]
+    );
+    // a compose application Dokploy deployed, as Docker lists it
+    assert!(cestmoi::dokploy::deployed(
+        &json!({"Labels": {"com.docker.compose.project.working_dir": "/etc/dokploy/compose/blog-x1/code"}})
+    ));
+    // as the snapshot keeps a service
+    assert!(cestmoi::dokploy::deployed(
+        &json!({"name": "blog-x1", "replicas": 1, "networks": [{"name": "dokploy-network"}]})
+    ));
+    assert!(!cestmoi::dokploy::deployed(
+        &json!({"name": "dokploy-postgres", "replicas": 1, "networks": [{"name": "dokploy-network"}]})
+    ));
+
+    // `moi monitors list` says nothing of them, and a service once
+    let config = cestmoi::config::load(host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
+        .unwrap()
+        .config;
+    let left = cestmoi::monitors::left_out(&config, &docker);
+    assert!(left.iter().all(|(c, _)| !deployed.iter().any(|d| c.contains(d.as_str()))), "{left:?}");
+}

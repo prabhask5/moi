@@ -1058,6 +1058,9 @@ Every question now has an "If no" and an "Undo"; the default is always to keep. 
 | src/daemon/jobs.rs (boot) | `left stopped, as they were before the boot: {dirs}` | QA pass 3, PP | a stack the owner stopped came back at every boot |
 | src/boot.rs | `boot: the stack in {dir} is stopped, so moi leaves it stopped after a boot; `moi doctor` asks whether to take it off what moi brings up` | QA pass 3, PP | `moi status` says a stopped stack of the boot list |
 | src/boot.rs | question "The stack in {dir}: Take it out of what moi brings up at boot?" (Now / If yes / If no / Undo `moi boot add {dir}`) | QA pass 3, PP | asked once in `moi doctor`; nobody edits `[boot]` by hand |
+| src/dokploy.rs | `Dokploy's: left to Dokploy (it deploys and routes it)` | QA pass 3, L | `moi route list` and `moi clean` for an app Dokploy deployed |
+| src/routes/lan.rs | change "route {name}", why `{container}: Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy` | QA pass 3, L | the names moi made for Dokploy's apps are taken away |
+| src/monitors.rs | `service {service}: a swarm service: its tasks are replaced on every update, so moi watches none …` | QA pass 3, S | was one line a task, every time |
 | src/cloudflare/rivals.rs | `dns: {container} keeps {names} too, which moi keeps; `moi doctor` asks whether to stop it` | QA pass 3, NN | a retired DDNS stack came back with a reboot and fought moi over the catch-all |
 | src/cloudflare/rivals.rs | question "{container}, which keeps DNS records: It updates the records moi keeps: stop it and take it out of what moi brings up at boot?" (Undo `moi boot add {dir}`) | QA pass 3, NN | asked once in `moi doctor` |
 | src/restore/verify.rs | `{dir} came back with the reboot: it was stopped before` | QA pass 3, NN | a stack the owner stopped came back through its restart policy |

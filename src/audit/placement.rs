@@ -79,7 +79,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
     let states = view.container_states();
     // (name, mounts as (type, source, destination)) of running containers and of swarm services
     let mut workloads: Vec<(String, Vec<Mount>)> = Vec::new();
-    for c in view.containers() {
+    for c in view.containers().iter().filter(|c| !crate::dokploy::deployed(c)) {
         let name = c["name"].as_str().unwrap_or_default().to_string();
         if states.get(&name).is_some_and(|state| state != "running") {
             continue;
@@ -90,7 +90,7 @@ pub(super) fn section(view: &View<'_>, config: &Config, live: &Live) -> Section 
         });
         workloads.push((name, mounts.collect()));
     }
-    for service in view.services() {
+    for service in view.services().iter().filter(|s| !crate::dokploy::deployed(s)) {
         let mounts = service["mounts"].as_array().into_iter().flatten().map(|m| {
             let text = |key: &str| m[key].as_str().unwrap_or_default().to_string();
             (text("type"), text("source"), text("destination"))

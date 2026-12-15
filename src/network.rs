@@ -169,7 +169,9 @@ fn predefined(name: &str) -> bool {
 pub fn survey(host: &Arc<dyn Host>, docker: &Docker) -> Survey {
     let proxies: Vec<String> = crate::proxy::find(host, docker).into_iter().map(|p| p.container).collect();
     let containers = docker.containers_inspect().unwrap_or_default();
-    let members: Vec<Member> = containers.iter().map(|c| member(c, &proxies)).collect();
+    // Dokploy's apps are Dokploy's: moi puts none of them on a network (L of QA pass 3)
+    let members: Vec<Member> =
+        containers.iter().filter(|c| !crate::dokploy::deployed(c)).map(|c| member(c, &proxies)).collect();
     let mut survey = Survey { proxies, members, ..Survey::default() };
     for network in docker.networks().unwrap_or_default() {
         let name = text(&network["Name"]).to_string();

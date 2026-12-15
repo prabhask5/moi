@@ -496,7 +496,10 @@ fn a_ddns_stack_that_keeps_moi_s_records_is_asked_about_and_stopped_for_good() {
     let paths = Paths::new("/etc/moi/moi.toml".into(), None);
     cestmoi::cloudflare::rivals::ask_in_the_way(&s.host, &config, &paths, &db, &mut out);
     let asked = s.fixture.asked().join("\n");
-    assert!(asked.contains("It updates the records moi keeps: stop it and take it out of what moi brings up at boot?"), "{asked}");
+    assert!(
+        asked.contains("It updates the records moi keeps: stop it and take it out of what moi brings up at boot?"),
+        "{asked}"
+    );
     assert!(asked.contains("`moi boot add /opt/services/ddns`"), "{asked}");
     assert_eq!(s.config().boot.leave, ["/opt/services/ddns"]);
     let requests = s.fixture.docker_requests();
@@ -513,7 +516,10 @@ fn a_ddns_stack_that_keeps_moi_s_records_is_asked_about_and_stopped_for_good() {
     assert!(s.config().boot.leave.is_empty());
     let sent = s.fixture.docker_sent();
     let back = sent.iter().filter(|(r, _)| r.contains("/containers/ddns/update")).last().unwrap();
-    assert_eq!(serde_json::from_slice::<serde_json::Value>(&back.1).unwrap()["RestartPolicy"]["Name"], "unless-stopped");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&back.1).unwrap()["RestartPolicy"]["Name"],
+        "unless-stopped"
+    );
 }
 
 #[test]

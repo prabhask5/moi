@@ -1059,6 +1059,8 @@ impl Command {
                 "Sending a test alert",
                 Some("Uptime Kuma sends one through every place moi's alerts go, and waits for each to be taken"),
             ),
+            // a list reads what is there: it shows no spinner (S of QA pass 3)
+            Command::Monitors(MonitorsCommand::List) => return None,
             Command::Monitors(MonitorsCommand::Rename { .. }) => {
                 ("Renaming the monitor", Some("Changing its name in Uptime Kuma, in place: its history stays"))
             }

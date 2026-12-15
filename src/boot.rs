@@ -163,7 +163,9 @@ fn stop(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>,
     let mut done = Vec::new();
     for (name, policy, running) in containers_of(host, dir) {
         if !policy.is_empty() && policy != "no" {
-            docker.set_restart_policy(&name, "no").map_err(|e| format!("{name}'s restart policy could not be changed: {e}"))?;
+            docker
+                .set_restart_policy(&name, "no")
+                .map_err(|e| format!("{name}'s restart policy could not be changed: {e}"))?;
             kept.insert(name.clone(), policy.clone());
             done.push(format!("{name}: restart policy {policy} → no"));
         }
@@ -186,7 +188,9 @@ fn start(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>
     let containers = containers_of(host, dir);
     for (name, ..) in &containers {
         if let Some(policy) = kept.remove(name) {
-            docker.set_restart_policy(name, &policy).map_err(|e| format!("{name}'s restart policy could not be changed: {e}"))?;
+            docker
+                .set_restart_policy(name, &policy)
+                .map_err(|e| format!("{name}'s restart policy could not be changed: {e}"))?;
             done.push(format!("{name}: restart policy no → {policy}"));
         }
     }
@@ -200,7 +204,10 @@ fn start(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>
         let out = host.run(&cmd).map_err(|e| format!("cannot run docker compose: {e}"))?;
         if out.timed_out || out.status != 0 {
             let said = out.stderr_str();
-            return Err(format!("docker compose up in {dir} failed: {}", said.lines().last().unwrap_or("no output").trim()));
+            return Err(format!(
+                "docker compose up in {dir} failed: {}",
+                said.lines().last().unwrap_or("no output").trim()
+            ));
         }
         done.push("brought up (`docker compose up -d`)".to_string());
     }
@@ -215,7 +222,14 @@ fn start(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>
 /// # Errors
 ///
 /// When it is not among the stacks, or `moi.toml` cannot be written, or Docker refuses.
-pub fn take_off(host: &Arc<dyn Host>, config: &Config, paths: &Paths, db: Option<&Db>, dir: &str, why: &str) -> Result<(), String> {
+pub fn take_off(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    paths: &Paths,
+    db: Option<&Db>,
+    dir: &str,
+    why: &str,
+) -> Result<(), String> {
     let dir = dir.trim_end_matches('/');
     let on_list = stacks(host.as_ref(), config).iter().any(|d| d == dir);
     // off the list already, but running (a restart policy brought it back): it is only stopped
@@ -260,7 +274,13 @@ pub fn take_off(host: &Arc<dyn Host>, config: &Config, paths: &Paths, db: Option
 /// # Errors
 ///
 /// When it has no compose file, `moi.toml` cannot be written, or Compose fails.
-pub fn put_on(host: &Arc<dyn Host>, config: &Config, paths: &Paths, db: Option<&Db>, dir: &str) -> Result<bool, String> {
+pub fn put_on(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    paths: &Paths,
+    db: Option<&Db>,
+    dir: &str,
+) -> Result<bool, String> {
     let dir = dir.trim_end_matches('/');
     if stacks(host.as_ref(), config).iter().any(|d| d == dir) {
         return Ok(false);

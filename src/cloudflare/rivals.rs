@@ -335,7 +335,8 @@ pub fn kept_by_moi(db: &Db) -> Vec<String> {
     let pieces = super::pieces::Pieces::load(db);
     let mut names: Vec<String> =
         pieces.routes.iter().filter(|r| r.record.is_some()).map(|r| r.hostname.to_lowercase()).collect();
-    names.extend(pieces.wildcards.iter().filter(|w| !w.theirs && w.record.is_some()).map(|w| format!("*.{}", w.domain)));
+    names
+        .extend(pieces.wildcards.iter().filter(|w| !w.theirs && w.record.is_some()).map(|w| format!("*.{}", w.domain)));
     if let Some(kept) = crate::devbox::dns::kept(db) {
         names.push(kept.host.to_lowercase());
     }
@@ -372,8 +373,11 @@ pub fn in_the_way(docker: &Docker, db: &Db) -> Vec<InTheWay> {
         let env: Vec<&str> = c["Config"]["Env"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let image = text(&c["Config"]["Image"]).to_string();
         let Some(theirs) = names_in(&image, &env) else { continue };
-        let names: Vec<String> =
-            if theirs.is_empty() { ours.clone() } else { ours.iter().filter(|n| theirs.contains(n)).cloned().collect() };
+        let names: Vec<String> = if theirs.is_empty() {
+            ours.clone()
+        } else {
+            ours.iter().filter(|n| theirs.contains(n)).cloned().collect()
+        };
         if names.is_empty() {
             continue;
         }

@@ -351,6 +351,11 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             seen.push(no(one, true, "it is the reverse proxy".to_string()));
             continue;
         }
+        // an app Dokploy deployed is Dokploy's to route: moi gives it no name, no card, no rewrite (L)
+        if crate::dokploy::deployed(c) {
+            seen.push(no(one, false, crate::dokploy::LEFT_TO_DOKPLOY.to_string()));
+            continue;
+        }
         let (front, app) = found(c);
         // a store of data (a database, a pooler, a cache) has no page, even where a port of it answers
         if (front, app) == (None, None)
@@ -901,7 +906,17 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     talk::Change::new(
                         talk::Place::Proxy,
                         format!("route {name} in {}", opened.found.container),
-                        if there.is_some() {
+                        if let Some(why) = looked
+                            .seen
+                            .iter()
+                            .find(|s| {
+                                s.container == *container
+                                    && s.why_not.as_deref() == Some(crate::dokploy::LEFT_TO_DOKPLOY)
+                            })
+                            .and(Some("Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy"))
+                        {
+                            format!("{container}: {why}")
+                        } else if there.is_some() {
                             format!("{container} is to have no name at home (switched off, renamed or no page)")
                         } else {
                             format!("the container {container} has been gone for ten minutes")

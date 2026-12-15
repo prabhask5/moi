@@ -850,8 +850,10 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
         "a container that was just seen missing is left as it is"
     );
     // ten minutes seen missing since the boot: paused; seven days in all: deleted
-    case.absences.insert("container:portainer".to_string(), Absence { total: 600, this_boot: 600, seen: true, settled: false });
-    case.absences.insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600, seen: true, settled: false });
+    case.absences
+        .insert("container:portainer".to_string(), Absence { total: 600, this_boot: 600, seen: true, settled: false });
+    case.absences
+        .insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600, seen: true, settled: false });
     let plan = case.plan(all.clone());
     assert_eq!(
         brief(&plan),
@@ -866,7 +868,8 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
     all[3].active = false;
     assert_eq!(brief(&case.plan(all.clone())).len(), 3);
     // whatever was written down before: nothing is deleted before ten minutes of this boot
-    case.absences.insert("adguard:dns".to_string(), Absence { total: 30 * 86_400, this_boot: 300, seen: true, settled: false });
+    case.absences
+        .insert("adguard:dns".to_string(), Absence { total: 30 * 86_400, this_boot: 300, seen: true, settled: false });
     assert_eq!(brief(&case.plan(all.clone())).len(), 2);
     // with `containers = false` the container monitors are switched off, not gone
     case.config.monitors.kuma.containers = false;
@@ -879,7 +882,8 @@ fn what_could_not_be_judged_is_left_exactly_as_it_is() {
     case.unjudged = vec!["container:", "service:", "adguard:dns"];
     // even with every timer run out
     for owner in ["container:jellyfin", "service:dokploy", "adguard:dns"] {
-        case.absences.insert(owner.to_string(), Absence { total: 30 * 86_400, this_boot: 86_400, seen: true, settled: false });
+        case.absences
+            .insert(owner.to_string(), Absence { total: 30 * 86_400, this_boot: 86_400, seen: true, settled: false });
     }
     let mut resources = mine(1, "Server Resources", "push", "check:resources");
     resources.interval = Some(360);

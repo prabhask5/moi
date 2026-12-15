@@ -285,9 +285,13 @@ pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
     let Ok(containers) = docker.containers_inspect() else { return Vec::new() };
     let mut out: Vec<(String, String)> = containers
         .iter()
+        // Dokploy's apps are Dokploy's: nothing is said of them (L and S of QA pass 3)
+        .filter(|c| !crate::dokploy::deployed(c))
         .filter_map(|c| {
             let name = c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
             let service = c["Config"]["Labels"]["com.docker.swarm.service.name"].as_str().unwrap_or_default();
+            // a swarm service is said once, by its own name, not once for each of its tasks
+            let name = if service.is_empty() { name } else { format!("service {service}") };
             let restart = c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default();
             let why = if !config.monitors.kuma.containers {
                 "containers get no monitors: [monitors.kuma] containers is off".to_string()
@@ -295,7 +299,7 @@ pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
                 if SERVICES.contains(&service) {
                     return None;
                 }
-                format!("a task of the swarm service {service}: a task is replaced on every update, so moi watches none (the public name of its app has a monitor where it has one)")
+                "a swarm service: its tasks are replaced on every update, so moi watches none (the public name of its app has a monitor where it has one)".to_string()
             } else if matches!(restart, "" | "no") {
                 "it is not set to restart when it stops, so it is not meant to run all the time (a one-off task, or one started by hand): `restart: unless-stopped` in its compose file gives it a monitor".to_string()
             } else {
@@ -305,6 +309,7 @@ pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
         })
         .collect();
     out.sort();
+    out.dedup();
     out
 }
 
@@ -520,6 +525,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     }
     let watched = |c: &serde_json::Value| {
         label(c, "com.docker.swarm.task.id").is_empty()
+            && !crate::dokploy::deployed(c)
             && !matches!(c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default(), "" | "no")
             && !name_of(c).is_empty()
     };
