@@ -1723,25 +1723,39 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         };
         return Ok(());
     }
-    // newest first, the two kinds by their time
-    let mut lines: Vec<(String, String)> = commits
-        .iter()
-        .map(|c| (c.time.clone(), format!("{}  snapshot: {}\n", history::display_time(&c.time), c.subject)))
-        .collect();
+    // newest first, the two kinds by their time, as the server's clock shows it, with its zone
+    let zone = crate::daemon::zone::Zone::load(host.as_ref());
+    let shown = |time: &str| history::display_time_in(&zone, time);
+    let mut lines: Vec<(String, String)> =
+        commits.iter().map(|c| (c.time.clone(), format!("{}  snapshot: {}\n", shown(&c.time), c.subject))).collect();
     let devbox_file = crate::devbox::kept_file(host.as_ref());
     let theirs = devbox_changes.iter().map(|kept| (kept, true));
     for (kept, devbox_s) in changes.iter().map(|kept| (kept, false)).chain(theirs) {
         let c = &kept.change;
-        let pad = " ".repeat(18);
-        let mut text = format!(
+        let when = shown(&kept.time);
+        let pad = " ".repeat(when.chars().count() + 2);
+        // an update reads as one (G of QA pass 3): what was updated, from which release to which
+        let updated = match (c.what.as_str(), &c.before, &c.after) {
+            (devbox_core::kept::RELEASE, Some(from), Some(to)) if !from.is_empty() => {
+                Some(format!("{when}  devbox updated from {from} to {to} ({})\n", devbox_core::kept::notes(to)))
+            }
+            ("moi", Some(from), Some(to)) => Some(format!(
+                "{when}  moi updated from {} to {}\n",
+                from.trim_start_matches("moi "),
+                to.trim_start_matches("moi ")
+            )),
+            _ => None,
+        };
+        let mut text = updated.unwrap_or_default();
+        text.push_str(&format!(
             "{}  {} changed {} ({})\n{pad}{}\n{pad}because {}\n",
-            history::display_time(&kept.time),
+            when,
             c.by,
             c.what,
             c.place.title(),
             c.transition(),
             c.why
-        );
+        ));
         if let Some(copy) = &c.copy {
             text.push_str(&format!("{pad}the old one is in {copy}\n"));
         }
@@ -2754,6 +2768,16 @@ fn devbox_now(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> O
     crate::devbox::now_kept(host, config, &state.open_db(host.as_ref()).ok()?)
 }
 
+/// The problem of a daemon that runs another release than the `moi` installed (H of QA pass 3: the
+/// installer replaced the binary, and the old daemon went on, with none of the new release's fixes).
+fn daemon_outdated(status: &serde_json::Value) -> Option<String> {
+    let runs = status["version"].as_str()?;
+    let installed = env!("CARGO_PKG_VERSION");
+    (runs != installed).then(|| {
+        format!("daemon: runs moi {runs}, and moi {installed} is installed: `moi doctor --fix` starts it again with {installed}")
+    })
+}
+
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let asked = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }));
     let Some(status) = asked else {
@@ -2874,6 +2898,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         when(&status["started"]),
         status["version"].as_str().unwrap_or_default()
     );
+    if let Some(line) = daemon_outdated(&status) {
+        let _ = writeln!(out, "{line}");
+    }
     let mut down = 0;
     for job in status["jobs"].as_array().into_iter().flatten() {
         let name = job["name"].as_str().unwrap_or_default();
@@ -3111,6 +3138,35 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         // the names moi keeps, asked as they are served: one saved before its checks existed is found here
         if let Some(config) = &config {
             fixed |= recheck_names(&host, config, fix, out);
+        }
+        // a daemon of another release than the one installed: started again with `--fix` (H)
+        if let Some(status) = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }))
+            && let Some(line) = daemon_outdated(&status)
+        {
+            if fix {
+                let runs = status["version"].as_str().unwrap_or_default().to_string();
+                match host.run(&crate::host::Cmd::new("systemctl").args(["restart", "moi.service"])) {
+                    Ok(done) if done.status == 0 => {
+                        crate::talk::changed(
+                            host.as_ref(),
+                            crate::talk::Change::new(
+                                crate::talk::Place::Server,
+                                "moi's daemon (moi.service)",
+                                "`moi doctor --fix`: it ran another release than the one installed",
+                            )
+                            .before(format!("runs moi {runs}"))
+                            .after(format!("runs moi {}", env!("CARGO_PKG_VERSION")))
+                            .undo("none needed: it is the release installed"),
+                        );
+                        fixed = true;
+                    }
+                    _ => {
+                        let _ = writeln!(out, "{line}; it could not be started again");
+                    }
+                }
+            } else {
+                let _ = writeln!(out, "{line}");
+            }
         }
         // each use of the R2 keys is tried, not only claimed (BB of QA pass 3): the links bucket here
         if let Some(config) = config.as_ref().filter(|c| c.context.share.enabled)

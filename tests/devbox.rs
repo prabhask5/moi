@@ -1122,6 +1122,8 @@ fn devboxs_own_update_is_recorded_by_the_daily_job_and_its_sleeps_warning_is_a_p
     // one log, read from both files: devbox's change is shown as devbox's, and not copied into moi's
     let (code, log) = s.moi(&["log", "release"]);
     assert_eq!(code, 0, "{log}");
+    // an update reads as one, with its release notes (G of QA pass 3)
+    assert!(log.contains("  devbox updated from v2.0.0 to v2.1.0 (https://github.com/"), "{log}");
     assert!(log.contains("devbox update changed devbox's release (This server)"), "{log}");
     assert!(log.contains("v2.0.0 → v2.1.0"), "{log}");
     assert!(log.contains("kept by devbox, in /var/lib/devbox/changes.jsonl"), "{log}");

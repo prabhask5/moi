@@ -1066,6 +1066,10 @@ Every question now has an "If no" and an "Undo"; the default is always to keep. 
 | src/context/share.rs | `{what} failed: HTTP {status} {code}[: {message}] ({what it means for that key and bucket}). `moi context share`, run at a terminal, asks whether to set the links bucket up again: …` | QA pass 3, BB | was `HTTP 401 Unauthorized Unauthorized` and nothing else |
 | src/cli.rs (context share) | question "The links bucket of `moi context share`: Set it up again?" | QA pass 3, BB | the fix is a question, not a command to copy |
 | src/cli.rs (doctor) | `context share: works (the bucket {bucket} takes its keys)` / `context share: does not work: {why}` | QA pass 3, BB | doctor said nothing of a sharing that failed |
+| src/cli.rs (log) | `{local time} ({utc} UTC)` / `{time} UTC`; `moi updated from {a} to {b}`, `devbox updated from {a} to {b} ({notes})` | QA pass 3, G | times said no zone; updates did not read as updates |
+| src/daemon.rs | change `moi`: `moi {a}` → `moi {b}`, why "a new release was installed, and the daemon started with it (release notes: …)" | QA pass 3, G | |
+| src/cli.rs (status, doctor) | `daemon: runs moi {a}, and moi {b} is installed: `moi doctor --fix` starts it again with {b}` | QA pass 3, H | an old daemon ran on, unsaid |
+| install.sh | `moi's daemon restarted: it runs {version} now` | QA pass 3, H | |
 | src/dokploy.rs | `Dokploy's: left to Dokploy (it deploys and routes it)` | QA pass 3, L | `moi route list` and `moi clean` for an app Dokploy deployed |
 | src/routes/lan.rs | change "route {name}", why `{container}: Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy` | QA pass 3, L | the names moi made for Dokploy's apps are taken away |
 | src/monitors.rs | `service {service}: a swarm service: its tasks are replaced on every update, so moi watches none …` | QA pass 3, S | was one line a task, every time |

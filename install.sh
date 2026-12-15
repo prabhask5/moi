@@ -49,6 +49,12 @@ $SUDO install -m 755 "$TMP/$NAME/moi" "$PREFIX/bin/moi"
 # SELinux: the label of the place, or systemd may not start what was copied there
 if command -v restorecon >/dev/null 2>&1; then $SUDO restorecon "$PREFIX/bin/moi" 2>/dev/null || true; fi
 echo "installed $PREFIX/bin/moi ($("$PREFIX/bin/moi" --version))"
+# a daemon that runs goes on with the old binary until it starts again: it is restarted, and it writes
+# the update into `moi log` when it starts
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet moi.service 2>/dev/null; then
+  if [ "$(id -u)" -eq 0 ]; then systemctl restart moi.service; else sudo systemctl restart moi.service; fi \
+    && echo "moi's daemon restarted: it runs $VERSION now"
+fi
 # off-site backups need restic: offered, never installed unasked
 if ! command -v restic >/dev/null 2>&1; then
   if command -v apt-get >/dev/null 2>&1; then GET="apt-get install -y restic"

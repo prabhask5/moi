@@ -1373,3 +1373,34 @@ fn a_repair_that_works_sends_no_down_and_is_in_moi_status_until_moi_log_shows_it
     let (_, status) = s.moi(&["status"]);
     assert!(!status.contains("repaired by itself"), "{status}");
 }
+
+/// OO, G and H of QA pass 3: after a restart `moi status` said the backup had "not run yet" though it
+/// had run that afternoon, and an update of moi was nowhere in `moi log`.
+#[test]
+fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
+    let s = server("daemon-restart-remembers");
+    let first = s.daemon();
+    drop(first);
+    let db = s.db();
+    db.conn()
+        .execute("INSERT INTO schedule_runs (job, last_run, last_status) VALUES ('backup', 1764160000, 'ok')", [])
+        .unwrap();
+    // the daemon before ran an older moi
+    db.set_setting("moi.version", "0.9.10");
+    let daemon = s.daemon();
+    let status = daemon.status();
+    let backup = status["jobs"].as_array().unwrap().iter().find(|j| j["name"] == "backup").expect("a backup job");
+    assert_eq!(backup["last"]["status"], "ok", "{backup}");
+    assert_eq!(backup["last"]["message"], "before the daemon last started");
+    let kept = cestmoi::talk::stored(&db, Some("moi"), 10).unwrap();
+    let update = kept.iter().find(|k| k.change.what == "moi").expect("the update is in moi log");
+    assert_eq!(update.change.transition(), format!("moi 0.9.10 → moi {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(db.setting("moi.version").as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    // the next start writes nothing again
+    drop(daemon);
+    let _again = s.daemon();
+    assert_eq!(
+        cestmoi::talk::stored(&db, Some("moi"), 10).unwrap().iter().filter(|k| k.change.what == "moi").count(),
+        1
+    );
+}
