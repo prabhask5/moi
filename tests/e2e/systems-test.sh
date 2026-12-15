@@ -45,6 +45,13 @@ chosen() {  # the packages the owner chose, as the package manager lists them
     zypper) echo "zypper --non-interactive --quiet packages --userinstalled | awk -F'|' 'NR>2 {gsub(/ /, \"\", \$3); print \$3}'" ;;
   esac
 }
+base() {  # the system's base install, which moi leaves out of what the owner chose (src/system/apt.rs, rpm.rs)
+  case $1 in
+    apt) echo "dpkg-query -W -f='\${Package}|\${Essential}|\${Priority}\n' | awk -F'|' '\$2==\"yes\" || \$3==\"required\" || \$3==\"important\" {print \$1}'; [ -f /var/log/installer/initial-status.gz ] && zcat /var/log/installer/initial-status.gz | sed -n 's/^Package: //p'; true" ;;
+    dnf|zypper) echo "rpm -qa --qf '%{INSTALLTID} %{NAME}\n' | awk '\$1 != 0 {print}' | sort -n | awk 'NR==1 {first=\$1} \$1==first {print \$2}'" ;;
+    pacman) echo 'true' ;;
+  esac
+}
 config_of() {  # a configuration file smartmontools ships
   case $1 in
     apt) echo "dpkg-query -W -f='\${Conffiles}\n' smartmontools | awk 'NF {print \$1; exit}'" ;;
@@ -103,8 +110,9 @@ assert not missing, f"installed, and the program is not there: {missing}"' "$wor
   in_box 'find /etc /usr /var -xdev -newer /tmp/stamp -not -path /var/lib -not -path /var/lib/moi -not -path "/var/lib/moi/*"' > "$work/trace"
   [[ ! -s $work/trace ]] || { cat "$work/trace"; fail "the snapshot left a trace in the system outside /var/lib/moi"; }
   in_box "cat /var/lib/moi/state/snapshot/packages/*-manual.txt" | sort -u > "$work/mine"
-  in_box "$(chosen "$manager")" | sed '/^$/d' | sort -u > "$work/theirs"
-  diff "$work/theirs" "$work/mine" > "$work/diff" || { cat "$work/diff"; fail "the packages the owner chose are not the ones $manager lists (< $manager, > moi)"; }
+  in_box "$(base "$manager")" | sed '/^$/d' | sort -u > "$work/base"
+  in_box "$(chosen "$manager")" | sed '/^$/d' | sort -u | comm -23 - "$work/base" > "$work/theirs"
+  diff "$work/theirs" "$work/mine" > "$work/diff" || { cat "$work/diff"; fail "the packages the owner chose are not the ones $manager lists, without the base install (< $manager, > moi)"; }
   echo "  chosen by the owner: $(wc -l < "$work/mine") packages, as $manager lists them"
   [[ $(in_box "cat /var/lib/moi/state/snapshot/packages/*-hold.txt") == bash ]] || fail "the held package is not recorded"
 

@@ -1240,13 +1240,13 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!((code, report(&out)), (0, "1 resumed"), "{out}");
     let back = of(&watch.refresh().unwrap(), "container:watchtower");
     assert_eq!((back.id, back.active), (watchtower.id, true));
-    // ---- what the configuration turns off is deleted; nothing else goes
+    // ---- what the configuration turns off is paused, with its history (M); nothing goes
     s.edit_config(|t| t.replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
     let (code, out) = s.moi(&["monitors", "sync"]);
-    assert_eq!((code, report(&out)), (0, "1 deleted"), "{out}");
+    assert_eq!((code, report(&out)), (0, "1 paused"), "{out}");
     let after = watch.refresh().unwrap();
-    assert!(!after.monitors.iter().any(|m| m.owner_key() == Some("backup:drill")));
-    assert_eq!(after.monitors.len(), live.monitors.len() - 1);
+    assert!(!of(&after, "backup:drill").active);
+    assert_eq!(after.monitors.len(), live.monitors.len());
     assert_eq!(strip(human_made(&mut watch)), strip(before));
     nothing(&s);
 }
