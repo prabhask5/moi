@@ -40,13 +40,16 @@ its undo.
 - `moi undo [code] [--yes]`: puts back a change whose undo names its code; alone, lists them.
 - `moi restore --undo PHASE`: puts a phase of a rebuild back from its `.pre-moi` copies.
 - A name moi routes that another file or label in the proxy answers too is said by the daemon and
-  `moi route list`, with who made it, and `moi doctor` asks which one stays.
+  `moi route list`, with who made it, and `moi doctor` asks which one stays: for a file, a yes moves
+  it into moi's archive; for a container's label, which moi never changes, a yes lets moi's route go first.
 - `moi doctor` asks whether to stop a DNS updater that keeps moi's records too, tries the links
   bucket of `moi context share`, and restarts a daemon that runs another release than the one installed.
 - `moi status` says the daemon's release when it is not the one installed, and the devbox VM's own disk.
 
 ### Fixed
 
+- Every change moi makes or plans names its undo, Cloudflare's pieces, monitors made and the
+  dry runs' lines included; under `moi devbox`, devbox's undos name `moi devbox down`.
 - Alerts of a container, push or DNS monitor reached email but not ntfy: Uptime Kuma 1.23's ntfy
   alert needs the monitor's address, and these had none. `moi monitors test` sends without one,
   which is why it reached both.
