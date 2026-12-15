@@ -2143,7 +2143,29 @@ fn context_share(
     if !host.exists(&state.snapshot()) {
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
-    let shared = share::share(&host, &config, &state, &db, &loaded.masker, ttl)?;
+    let shared = match share::share(&host, &config, &state, &db, &loaded.masker, ttl) {
+        Ok(shared) => shared,
+        // the bucket refuses its keys: at a terminal, the owner is asked whether to set it up again
+        Err(e) if share::Bucket::refused(&e) && !cli.json && host.at_terminal() => {
+            let _ = writeln!(out, "{e}");
+            let question = crate::talk::Question::yes_no(
+                "The links bucket of `moi context share`",
+                "Set it up again?",
+                "nothing changes: [context.share] stays as it is, and sharing fails the same way until it is set up again.",
+            )
+            .now(format!("the bucket {} refuses what [context.share] holds, so no link can be made", config.context.share.bucket))
+            .yes("moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]; then it shares")
+            .undo("each setting it writes is a change in `moi log` with how it was before");
+            if crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(true) {
+                return Err(e);
+            }
+            let again = crate::config::load(host.as_ref(), &cli.paths())?;
+            let again = share::setup::run(&host, &cli.paths(), &again, out)?;
+            let config = Arc::new(again.config);
+            share::share(&host, &config, &state, &db, &again.masker, ttl)?
+        }
+        Err(e) => return Err(e),
+    };
     // an unexpected share should be noticed: it is always in the journal
     log.log(
         Level::Notice,
@@ -3089,6 +3111,20 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         // the names moi keeps, asked as they are served: one saved before its checks existed is found here
         if let Some(config) = &config {
             fixed |= recheck_names(&host, config, fix, out);
+        }
+        // each use of the R2 keys is tried, not only claimed (BB of QA pass 3): the links bucket here
+        if let Some(config) = config.as_ref().filter(|c| c.context.share.enabled)
+            && let Ok(bucket) = crate::context::share::Bucket::new(&host, &config.context.share)
+        {
+            let _ = match bucket.list() {
+                Ok(_) => {
+                    writeln!(out, "context share: works (the bucket {} takes its keys)", config.context.share.bucket)
+                }
+                Err(e) => match bucket.explained(e) {
+                    Error::Share(why) => writeln!(out, "context share: does not work: {why}"),
+                    other => writeln!(out, "context share: does not work: {other}"),
+                },
+            };
         }
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
