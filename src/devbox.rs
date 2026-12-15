@@ -134,6 +134,16 @@ pub fn problems(host: &Arc<dyn Host>, config: &Config) -> Option<Vec<String>> {
     Some(health["problems"].as_array()?.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
 }
 
+/// The VM's own disk in devbox's words (`devbox_core::sessions::disk_line`): used of its size and what
+/// is free, from 85% with what to do; from the gateway's status, which the VM keeps it in. `None`
+/// where the gateway does not answer or the VM has not said yet (KK of QA pass 3: the VM's disk was
+/// full and nothing of moi's said so).
+pub fn vm_disk(host: &Arc<dyn Host>, config: &Config) -> Option<String> {
+    let status = gateway_json(host, config, "/__devbox/status")?;
+    let disk = &status["vmDisk"];
+    Some(devbox_core::sessions::disk_line(disk["total"].as_u64()?, disk["free"].as_u64()?))
+}
+
 /// The setting in `moi.db` that holds the gateway's last answer and when it was asked.
 const HEALTH_KEPT: &str = "devbox.health";
 /// How long the gateway's answer stands for the daemon's jobs and the screen: the job `metrics` and every

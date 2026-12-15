@@ -2817,6 +2817,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             if let Some(now) = &devbox_now {
                 let _ = writeln!(out, "devbox: {now}");
             }
+            if let Some(disk) = crate::devbox::vm_disk(&host, &loaded.config) {
+                let _ = writeln!(out, "devbox: the VM's disk {disk}");
+            }
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
             }
@@ -2905,6 +2908,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     }
     if let Some(now) = &devbox_now {
         let _ = writeln!(out, "devbox: {now}");
+    }
+    if let Some(disk) = config.as_ref().and_then(|config| crate::devbox::vm_disk(&host, config)) {
+        let _ = writeln!(out, "devbox: the VM's disk {disk}");
     }
     for problem in devbox.iter().flatten() {
         let _ = writeln!(out, "devbox: {problem}");

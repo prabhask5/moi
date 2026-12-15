@@ -1034,6 +1034,18 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     assert!(status.contains(&format!("\ndevbox: {said}\n")), "{status}");
     let (_, json) = s.moi(&["status", "--json"]);
     assert_eq!(serde_json::from_str::<serde_json::Value>(&json).unwrap()["devbox_now"], said.as_str());
+    // KK of QA pass 3: the VM's own disk, in devbox's words, with what to do once it is nearly full
+    let mut full = awake.clone();
+    full["vmDisk"] = serde_json::json!({ "total": 62_277_025_792_u64, "free": 514_850_816_u64 });
+    gateway_answers(&s, "running", &[], Some(full));
+    let (_, status) = s.moi(&["status"]);
+    assert!(
+        status.contains("\ndevbox: the VM's disk ")
+            && status.contains("(100%)")
+            && status.contains("`devbox clean` in the VM"),
+        "{status}"
+    );
+    gateway_answers(&s, "running", &[], Some(awake.clone()));
 
     // something runs in the VM: that is why
     let mut busy = awake.clone();
@@ -1065,7 +1077,10 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
         &[],
         Some(serde_json::json!({ "v": 1, "state": "asleep", "lastStop": { "at": stopped, "by": "idle" } })),
     );
-    let since = cestmoi::monitors::clock(&cestmoi::daemon::zone::Zone::utc(), stopped / 1000);
+    // devbox says the time in the server's own zone (devbox-core 0.9.14): the hour as the server's clock has it
+    let zone = cestmoi::daemon::zone::Zone::load(s.host.as_ref());
+    let local = zone.to_local(stopped / 1000).rem_euclid(86_400);
+    let since = format!("{:02}:{:02}", local / 3600, local % 3600 / 60);
     let facts = look();
     assert_eq!(line(&facts), (State::Resting, format!("{} · {devices}", now())));
     assert!(line(&facts).1.starts_with(&format!("asleep since {since}")), "{:?}", line(&facts));

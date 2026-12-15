@@ -1078,6 +1078,7 @@ Every question now has an "If no" and an "Undo"; the default is always to keep. 
 | src/ssh.rs (status) | `  account    {name}: moi's second name for your account, for the terminal in a browser (…); `moi ssh down` removes it` | QA pass 3, EE | |
 | src/restore/system.rs | `{name}: moi's second name for the account whose home is {home}, …: not restored, `moi ssh up` makes it again`; `{a} and {b}: {home}, which they share, put back once` | QA pass 3, EE | one home was restored twice |
 | src/restore.rs | phase change why: `… this server is rebuilt as the old one was, and this phase does its part ({what})`; `(1 file)` | QA pass 3, EE | the why was the command |
+| src/cli.rs (status) | `devbox: the VM's disk {used} used of {size} ({n}%), {free} free[ ✗ nearly full: …]` | QA pass 3, KK | devbox's words, from its gateway |
 | src/dokploy.rs | `Dokploy's: left to Dokploy (it deploys and routes it)` | QA pass 3, L | `moi route list` and `moi clean` for an app Dokploy deployed |
 | src/routes/lan.rs | change "route {name}", why `{container}: Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy` | QA pass 3, L | the names moi made for Dokploy's apps are taken away |
 | src/monitors.rs | `service {service}: a swarm service: its tasks are replaced on every update, so moi watches none …` | QA pass 3, S | was one line a task, every time |
