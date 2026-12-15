@@ -158,8 +158,16 @@ pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -
         // a card of the owner's that opens the same name, or names another container of the same app,
         // is the app's card: moi adds none, takes its own out where it added one, and changes nothing of
         // the owner's (N of QA pass 3: Supabase twice, the owner's naming its database, moi's its gateway)
+        // (only the owner's: a card moi added, before or in this plan, for a sibling is not one)
+        let mine: Vec<usize> = before
+            .iter()
+            .chain(plan.kept.iter())
+            .filter(|kept| kept.added)
+            .flat_map(|kept| cards_of(&read, &kept.container, &kept.name).into_iter().map(|card| card.line))
+            .collect();
         let theirs = read.cards().into_iter().any(|card| {
             !there.contains(&card.line)
+                && !mine.contains(&card.line)
                 && (card.address.as_deref().is_some_and(|a| opens(a, &want.name))
                     || card.container.as_ref().is_some_and(|c| want.siblings.contains(c)))
         });
