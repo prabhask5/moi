@@ -2801,3 +2801,61 @@ fn the_apps_dokploy_deploys_are_left_to_dokploy_and_dokploy_itself_is_not() {
     let left = cestmoi::monitors::left_out(&config, &docker);
     assert!(left.iter().all(|(c, _)| !deployed.iter().any(|d| c.contains(d.as_str()))), "{left:?}");
 }
+
+/// V of QA pass 3, for a label: a container's label that answers a name moi routes, leading
+/// elsewhere, is said with the command that asks; moi never changes a label, so a yes lets moi's route
+/// go first (asked no more), and a no switches moi's name at home off.
+#[test]
+fn a_label_that_answers_a_name_moi_routes_is_asked_about_and_a_yes_puts_mois_route_first() {
+    let labelled = |s: &Server| {
+        let mut list: Value = serde_json::from_str(&s.fixture_docker("containers/json.json")).unwrap();
+        for c in list.as_array_mut().unwrap() {
+            if c["Names"][0] == "/jellyfin" {
+                c["Labels"]["traefik.http.routers.other.rule"] = json!("Host(`seerr.home`)");
+            }
+        }
+        s.fixture.set_docker("/containers/json", &list.to_string());
+    };
+    let doubles = |s: &Server, ask: bool| {
+        let loaded = s.loaded();
+        let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+        let db = s.db();
+        let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
+        let opened = routes::open(&cx, &Docker::new(s.host.clone()), false).unwrap();
+        if ask {
+            routes::doubles::ask(&cx, &opened)
+        } else {
+            routes::doubles::look(&cx, &opened).iter().map(|d| d.line()).collect()
+        }
+    };
+    let s = Server::open("routes-double-label");
+    s.keep();
+    assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    labelled(&s);
+    let said = doubles(&s, false);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("seerr.home is answered by moi's route and by the label of jellyfin as well"),
+        "{said:?}"
+    );
+    assert!(said[0].ends_with("`moi doctor` at a terminal asks which one stays"), "{said:?}");
+    // a yes: moi's route goes first, the label is not touched, and it is not asked again
+    s.fixture.answer("y");
+    assert_eq!(doubles(&s, true), ["seerr.home: moi's route goes first now"]);
+    let asked = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.contains("moi does not change a container's labels"), "{asked}");
+    assert!(asked.ends_with("Let moi's route for seerr.home go first? [y/N]"), "{asked}");
+    assert!(s.file().contains("priority:"), "{}", s.file());
+    let changes = s.host.changes().take();
+    let first = changes.iter().find(|c| c.what.starts_with("route seerr.home")).expect("the change");
+    assert!(first.undo.as_deref().is_some_and(|u| u.starts_with("`moi route edit seerr.home --off`")), "{first:?}");
+    assert!(doubles(&s, false).is_empty() && doubles(&s, true).is_empty());
+    // a no on another server: moi's name at home goes, and the label alone answers it
+    let s = Server::open("routes-double-label-no");
+    s.keep();
+    labelled(&s);
+    s.fixture.answer("n");
+    assert!(doubles(&s, true).is_empty());
+    assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    assert!(s.book().off.contains(&"seerr".to_string()));
+}

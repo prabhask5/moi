@@ -46,7 +46,7 @@ impl Double {
                 self.host, self.source, self.by, self.to
             ),
             None => format!(
-                "{} is answered by moi's route and by the {} as well ({}), which leads it to {}: take that label off the container (in its compose file) for moi's route alone to answer",
+                "{} is answered by moi's route and by the {} as well ({}), which leads it to {}: `moi doctor` at a terminal asks which one stays",
                 self.host, self.source, self.by, self.to
             ),
         }
@@ -106,6 +106,10 @@ pub fn look(cx: &Cx<'_>, opened: &Opened) -> Vec<Double> {
     // two routes to the same container change nothing for a visitor: an app's own label for the name
     // moi gives it is no double
     found.retain(|d| {
+        // a name the owner already said moi's route takes over (K): settled, moi's route goes first
+        if book.entry(&d.host).is_some_and(|e| e.over) {
+            return false;
+        }
         let container = book.entry(&d.host).map(|e| e.container.as_str()).unwrap_or_default();
         container.is_empty() || d.to != format!("container {container}")
     });
@@ -121,10 +125,10 @@ pub fn ask(cx: &Cx<'_>, opened: &Opened) -> Vec<String> {
     let mut said = Vec::new();
     for double in look(cx, opened) {
         let Some(file) = double.file() else {
-            said.push(double.line());
+            said.extend(ask_label(cx, opened, &double));
             continue;
         };
-        let mut book = Book::load(cx.db);
+        let book = Book::load(cx.db);
         let public = book.entry(&double.host).is_some_and(|e| e.public);
         let container = book.entry(&double.host).map(|e| e.container.clone()).unwrap_or_default();
         let now = unix(host);
@@ -189,42 +193,122 @@ pub fn ask(cx: &Cx<'_>, opened: &Opened) -> Vec<String> {
                     Err(e) => said.push(format!("{} was NOT moved: {e}", double.source)),
                 }
             }
-            Some(false) => {
-                let mut change = Change::new(
-                    Place::Server,
-                    format!("what moi does with {host_name}, answered by {} too", double.source),
-                    format!("you said {} stays", double.source),
-                )
-                .before("asked about");
-                if public || container.is_empty() {
-                    let was = cx.db.setting(KEPT);
-                    let mut all = kept(cx);
-                    all.push(format!("{host_name} {}", double.source));
-                    cx.db.set_setting(KEPT, &all.join("\n"));
-                    change = change.after("both stay, and moi does not ask again").undo(crate::undo::command(
-                        crate::undo::Action::Setting {
-                            key: KEPT.to_string(),
-                            value: was,
-                            means: format!("has `moi doctor` ask about {} again", double.source),
-                        },
-                    ));
-                } else {
-                    if !book.off.contains(&container) {
-                        book.off.push(container.clone());
-                    }
-                    let _ = opened.proxy.remove(host_name);
-                    if let Some(entry) = book.take(host_name) {
-                        book.note(now, &entry.name, false);
-                    }
-                    change = change
-                        .after(format!("{} alone answers it; moi gives {container} no name at home", double.source))
-                        .undo(format!("`moi route edit {host_name} --on` gives the name back to moi's route"));
-                }
-                book.save(cx.db);
-                talk::changed(host, change);
-            }
+            Some(false) => keep_theirs(cx, opened, &double),
             None => said.push(double.line()),
         }
     }
     said
+}
+
+/// A no: the other route stays. A name at home of moi's is switched off, so the other answers it
+/// alone; a public one (or one without a container) stays moi's too, and the no is remembered.
+fn keep_theirs(cx: &Cx<'_>, opened: &Opened, double: &Double) {
+    let host = cx.host.as_ref();
+    let mut book = Book::load(cx.db);
+    let public = book.entry(&double.host).is_some_and(|e| e.public);
+    let container = book.entry(&double.host).map(|e| e.container.clone()).unwrap_or_default();
+    let now = unix(host);
+    let host_name = &double.host;
+    let mut change = Change::new(
+        Place::Server,
+        format!("what moi does with {host_name}, answered by {} too", double.source),
+        format!("you said {} stays", double.source),
+    )
+    .before("asked about");
+    if public || container.is_empty() {
+        let was = cx.db.setting(KEPT);
+        let mut all = kept(cx);
+        all.push(format!("{host_name} {}", double.source));
+        cx.db.set_setting(KEPT, &all.join("\n"));
+        change = change.after("both stay, and moi does not ask again").undo(crate::undo::command(
+            crate::undo::Action::Setting {
+                key: KEPT.to_string(),
+                value: was,
+                means: format!("has `moi doctor` ask about {} again", double.source),
+            },
+        ));
+    } else {
+        if !book.off.contains(&container) {
+            book.off.push(container.clone());
+        }
+        let _ = opened.proxy.remove(host_name);
+        if let Some(entry) = book.take(host_name) {
+            book.note(now, &entry.name, false);
+        }
+        change = change
+            .after(format!("{} alone answers it; moi gives {container} no name at home", double.source))
+            .undo(format!("`moi route edit {host_name} --on` gives the name back to moi's route"));
+    }
+    book.save(cx.db);
+    talk::changed(host, change);
+}
+
+/// At a terminal, a double that is a container's label: moi cannot change a container's labels, so a
+/// yes lets moi's route go first in Traefik (the precedence of K: the label stays and answers nothing
+/// for the name while moi's route is there), and a no is [`keep_theirs`].
+fn ask_label(cx: &Cx<'_>, opened: &Opened, double: &Double) -> Vec<String> {
+    let host = cx.host.as_ref();
+    let mut book = Book::load(cx.db);
+    let Some(entry) = book.entry(&double.host).cloned() else { return vec![double.line()] };
+    if opened.found.kind != crate::proxy::Kind::Traefik {
+        return vec![double.line()];
+    }
+    let host_name = &double.host;
+    let container = entry.container.clone();
+    let (back, no) = if entry.public {
+        (
+            format!("`moi route remove {host_name}` gives the name up, so the label alone answers it again"),
+            format!(
+                "both stay, and moi does not ask about it again; the proxy goes on picking one of the two (`moi route remove {host_name}` gives the name up to the label)"
+            ),
+        )
+    } else {
+        (
+            format!("`moi route edit {host_name} --off` takes moi's route away, so the label alone answers it again"),
+            format!(
+                "the label alone answers {host_name}: moi takes its own route away and gives {container} no name at home, as `moi route edit {host_name} --off` does"
+            ),
+        )
+    };
+    let question = Question::yes_no(
+        format!("{host_name}, answered twice in the reverse proxy {}", opened.found.container),
+        format!("Let moi's route for {host_name} go first?"),
+        no,
+    )
+    .now(format!(
+        "{host_name} is answered by moi's route and by the {} ({}), which leads it to {}; the proxy answers with one of the two by its own rules, so the name may lead there instead of where moi sends it. moi does not change a container's labels.",
+        double.source, double.by, double.to
+    ))
+    .yes(format!(
+        "moi's route for {host_name} goes first in Traefik (a higher priority): the label stays on the container and answers nothing for {host_name} while moi's route is there."
+    ))
+    .undo(format!("{}; after a no, `moi route edit {host_name} --on` gives the name back to moi's route", back));
+    match talk::ask_yes_no(host, &question, false) {
+        Some(true) => match opened.proxy.put_over(&entry.route(), &cx.state.archive().join("routes")) {
+            Ok(_) => {
+                if let Some(kept) = book.names.iter_mut().find(|e| e.name.eq_ignore_ascii_case(host_name)) {
+                    kept.over = true;
+                }
+                book.save(cx.db);
+                talk::changed(
+                    host,
+                    Change::new(
+                        Place::Proxy,
+                        format!("route {host_name} in {}", opened.found.container),
+                        format!("you said moi's route stays: {host_name} was answered by the {} too", double.source),
+                    )
+                    .before(format!("moi's route or the {}, as the proxy picked", double.source))
+                    .after(format!("moi's route goes first: {host_name} → {}", super::lan::to_words(&entry.to)))
+                    .undo(back),
+                );
+                vec![format!("{host_name}: moi's route goes first now")]
+            }
+            Err(e) => vec![format!("{host_name}: moi's route could NOT be put first: {e}")],
+        },
+        Some(false) => {
+            keep_theirs(cx, opened, double);
+            Vec::new()
+        }
+        None => vec![double.line()],
+    }
 }
