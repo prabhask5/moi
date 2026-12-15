@@ -522,12 +522,17 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
         daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "run", "job": "daily" })).unwrap(),
         serde_json::json!({ "ok": true })
     );
-    let ran = (0..400).any(|_| {
+    // (the daily job does a good deal: up to 30 s on a loaded machine; a run remembered from before the
+    // daemon started is not this one)
+    let ran = (0..1200).any(|_| {
         std::thread::sleep(Duration::from_millis(25));
-        daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" }))
-            .is_some_and(|status| status["jobs"][3]["last"]["status"] == "ok")
+        daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" })).is_some_and(|status| {
+            let last = &status["jobs"][3]["last"];
+            last["status"] == "ok" && last["message"] != "before the daemon last started"
+        })
     });
-    assert!(ran, "a triggered job runs without waiting for its time");
+    let last = daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" })).map(|st| st["jobs"][3].clone());
+    assert!(ran, "a triggered job runs without waiting for its time: {last:?}");
 }
 
 // ------------------------------------------------------------------ watching: changes, debounce, heal triggers

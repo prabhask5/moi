@@ -1403,13 +1403,18 @@ fn todays_public_names_are_made_again_by_route_add() {
 fn played_edge(behind_access: bool, open: &'static str) -> HttpHandler {
     Arc::new(move |_, raw| {
         let (_, path) = asked_for(raw);
-        let (status, more) = if behind_access && path != open {
-            (302, "Location: https://FAKEteam.cloudflareaccess.com/cdn-cgi/access/login/x\r\n")
+        // what gets through answers as the app does: Outline's health path says "OK", the keyword its
+        // monitor looks for (O of QA pass 3: `moi route test` checks it)
+        let (status, more, body) = if behind_access && path != open {
+            (302, "Location: https://FAKEteam.cloudflareaccess.com/cdn-cgi/access/login/x\r\n", "")
         } else {
-            (200, "")
+            (200, "", "OK")
         };
-        format!("HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\n{more}Content-Length: 0\r\nConnection: close\r\n\r\n")
-            .into_bytes()
+        format!(
+            "HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
     })
 }
 

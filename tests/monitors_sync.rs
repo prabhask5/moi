@@ -485,6 +485,8 @@ const FIVE_MINUTES: std::time::Duration = std::time::Duration::from_secs(300);
 #[test]
 fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_seven_days() {
     let s = Server::synced("sync-gone", "1.23.17");
+    // just booted: a container that is missing waits ten minutes (P of QA pass 3: one up for longer pauses at once)
+    s.host.write(Path::new("/proc/uptime"), b"120.00 100.00\n", 0o444).unwrap();
     let id = s.id_of("container:watchtower");
     s.remove_container("watchtower");
     // just gone: not a word, and the same five minutes later
@@ -502,7 +504,7 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
     assert_eq!(code, 0, "{out}");
     assert!(
         unwrapped(&out).contains(
-            "- monitor \"Docker: Watchtower\": watching → paused; because the container watchtower has been gone for 10 minutes"
+            "- monitor \"Docker: Watchtower\": watching → paused; because the container watchtower is gone, or stopped and not set to restart"
         ),
         "{out}"
     );
@@ -560,6 +562,8 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
 #[test]
 fn a_paused_monitor_of_a_container_that_is_gone_is_asked_about_at_a_terminal_and_waits_unless_told() {
     let s = Server::synced("sync-gone-asked", "1.23.17");
+    // just booted: a container that is missing waits ten minutes (P of QA pass 3: one up for longer pauses at once)
+    s.host.write(Path::new("/proc/uptime"), b"120.00 100.00\n", 0o444).unwrap();
     let id = s.id_of("container:watchtower");
     // 08:21 on Dec 11 in atlas's zone (New York)
     s.fixture.set_now(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_995_260));

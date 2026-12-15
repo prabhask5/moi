@@ -169,10 +169,11 @@ fn what_is_not_a_container_is_known_by_its_address() {
     let gone = cards::plan(&theirs, &[], &plan.kept, None).unwrap();
     assert_eq!(gone.text, OWNERS);
 
-    // a container's card with the same address is not the editor's
+    // a card of the owner's that opens the address is the editor's card too, whatever container it
+    // names: moi adds none beside it (N of QA pass 3)
     let other = format!("{OWNERS}    - Mine:\n        href: http://code.home\n        container: something\n");
     let plan = cards::plan(&other, &[editor], &[], None).unwrap();
-    assert_eq!(plan.added, ["code.home"]);
+    assert!(plan.added.is_empty(), "{:?}", plan.added);
 }
 
 #[test]
@@ -900,4 +901,15 @@ fn a_card_of_the_owners_that_opens_the_name_or_names_the_same_app_is_the_apps_ca
     let links = "- Links:\n    - Database:\n        href: http://supabase.home/project/default\n";
     let plan = cards::plan(links, &[container("supabase-envoy", "supabase.home")], &[], None).unwrap();
     assert_eq!(plan.text, links);
+    // the cards moi adds for apps of one Compose project are not the owner's: each gets its own, at
+    // once and on every later look
+    let mut sonarr = container("sonarr", "sonarr.home");
+    sonarr.siblings = vec!["prowlarr".into()];
+    let mut prowlarr = container("prowlarr", "prowlarr.home");
+    prowlarr.siblings = vec!["sonarr".into()];
+    let both = [sonarr, prowlarr];
+    let first = cards::plan(links, &both, &[], None).unwrap();
+    assert_eq!(first.added, ["sonarr.home", "prowlarr.home"]);
+    let again = cards::plan(&first.text, &both, &first.kept, None).unwrap();
+    assert_eq!((again.text.as_str(), again.added.len(), again.doubled.len()), (first.text.as_str(), 0, 0));
 }
