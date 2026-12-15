@@ -866,6 +866,11 @@ pub enum FirewallCommand {
     Apply,
     /// Show the difference between live and configured rules
     Diff,
+    /// Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)
+    Restore {
+        /// The saving, as `moi log` names it: 2026-11-26T170000Z
+        saving: String,
+    },
     /// Show which firewall is in charge, what moi opened in it, and the state of moi's own chains
     Status,
     /// Let a port in, in the firewall that is in charge (firewalld, ufw or moi's rules file)
@@ -3419,8 +3424,44 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             }
             if all.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
         }
+        FirewallCommand::Restore { saving } => {
+            let files = firewall::restore_saving(host.as_ref(), &state, saving)?;
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "restored": files.iter().map(|(_, f)| f).collect::<Vec<_>>() }));
+            }
+            crate::talk::changed(
+                host.as_ref(),
+                crate::talk::Change::new(
+                    crate::talk::Place::Server,
+                    format!("the firewall's chains {}", config.firewall.chains.join(", ")),
+                    format!("you ran `moi firewall restore {saving}`"),
+                )
+                .before(format!("the rules of {} and {}", config.firewall.rules_v4, config.firewall.rules_v6))
+                .after(format!("the rules there were before the apply, saved in {}", firewall::saved_in(&files)))
+                .undo("`moi firewall apply`"),
+            );
+            Ok(())
+        }
         FirewallCommand::Apply => {
+            // nothing to change: nothing is applied, and nothing is recorded (CC of QA pass 3)
+            let mut differs = String::new();
+            for family in Family::ALL {
+                differs.push_str(&firewall::diff(host.as_ref(), config, &db, family)?);
+            }
+            if differs.is_empty() {
+                if cli.json {
+                    print_json(out, &json!({ "ok": true, "changed": false }));
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "nothing to change, and nothing was changed: the managed chains are what the rules files say"
+                    );
+                }
+                return Ok(());
+            }
             let log = Logger::new(Arc::clone(&host), "moi").with_masker(loaded.masker.clone());
+            let live_before: Vec<String> =
+                Family::ALL.iter().map(|f| firewall::live(host.as_ref(), config, *f).unwrap_or_default()).collect();
             let firewall::Guarded { applied, saved } = match firewall::apply_guarded(&host, config, &state, &db) {
                 Ok(done) => done,
                 Err(e) => {
@@ -3453,7 +3494,22 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
                     ),
                 )
                 .before("the rules that were in force (saved)")
-                .after(summary.join(", "))
+                .after({
+                    // the rules in force before and after, each family: what was added and taken away
+                    let mut lines = Vec::new();
+                    for (family, before) in Family::ALL.iter().zip(&live_before) {
+                        let after = firewall::live(host.as_ref(), config, *family).unwrap_or_default();
+                        let changed = firewall::changed_lines(&crate::state::diff::unified(before, &after, 0));
+                        if !changed.is_empty() {
+                            lines.push(format!("{}:\n{changed}", family.name()));
+                        }
+                    }
+                    if lines.is_empty() {
+                        format!("{}; the rules in force are the same as before", summary.join(", "))
+                    } else {
+                        format!("{}; the rules that differ:\n{}", summary.join(", "), lines.join("\n"))
+                    }
+                })
                 .copy(firewall::saved_in(&saved))
                 .undo(firewall::put_back(&saved)),
             );

@@ -330,7 +330,7 @@ fn cloudflare(cx: &Cx<'_>, out: &mut Outside) {
         }
     }
     if let Some(hostname) = crate::ssh::hostname_of(cx) {
-        let over = h.env("SSH_CONNECTION").is_some();
+        let over = crate::firewall::over_ssh(h);
         let warning =
             if over { " You are connected over SSH now: if it came through this name, your session ends." } else { "" };
         let question = Question::yes_no(

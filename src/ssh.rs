@@ -1115,7 +1115,7 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
     let host = cx.host.as_ref();
     let archive = new_archive(host, cx.state);
     let usage = Error::Usage;
-    if !(host.env("SSH_CONNECTION").is_some() && plan.touches_the_path) {
+    if !(crate::firewall::over_ssh(host) && plan.touches_the_path) {
         let done = apply_path(cx, plan, &archive).map_err(|why| {
             usage(format!(
                 "{why}\n`moi ssh up` again goes on from where this stopped; `moi ssh down` removes what was made so far"

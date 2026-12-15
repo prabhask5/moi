@@ -149,7 +149,9 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             let before = crate::routes::recheck::kept(&db);
             let book = crate::routes::Book::load(&db);
             // a public name behind the sign-in with no health path: its monitor hears from this job (M)
-            for entry in book.names.iter().filter(|e| e.public && e.health.is_empty() && e.who == crate::routes::Who::Me) {
+            for entry in
+                book.names.iter().filter(|e| e.public && e.health.is_empty() && e.who == crate::routes::Who::Me)
+            {
                 let (status, said) = match &entry.problem {
                     None => ("up", "the proxy answers for it".to_string()),
                     Some(why) => ("down", why.clone()),

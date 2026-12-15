@@ -634,6 +634,20 @@ _arguments "${_arguments_options[@]}" : \
 '--version[Print version]' \
 && ret=0
 ;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':saving -- The saving, as `moi log` names it\: 2026-11-26T170000Z:_default' \
+&& ret=0
+;;
 (status)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -694,6 +708,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (diff)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2316,6 +2334,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (status)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -3367,6 +3389,7 @@ _moi__subcmd__firewall_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
+'restore:Put back the rules a \`moi firewall apply\` replaced (the saving its change in \`moi log\` names)' \
 'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
 'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
 'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
@@ -3394,6 +3417,7 @@ _moi__subcmd__firewall__subcmd__help_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
+'restore:Put back the rules a \`moi firewall apply\` replaced (the saving its change in \`moi log\` names)' \
 'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
 'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
 'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
@@ -3426,6 +3450,11 @@ _moi__subcmd__firewall__subcmd__help__subcmd__open_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall help open commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__restore_commands] )) ||
+_moi__subcmd__firewall__subcmd__help__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi firewall help restore commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__status_commands] )) ||
 _moi__subcmd__firewall__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
@@ -3435,6 +3464,11 @@ _moi__subcmd__firewall__subcmd__help__subcmd__status_commands() {
 _moi__subcmd__firewall__subcmd__open_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall open commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__firewall__subcmd__restore_commands] )) ||
+_moi__subcmd__firewall__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi firewall restore commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__firewall__subcmd__status_commands] )) ||
 _moi__subcmd__firewall__subcmd__status_commands() {
@@ -3744,6 +3778,7 @@ _moi__subcmd__help__subcmd__firewall_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
+'restore:Put back the rules a \`moi firewall apply\` replaced (the saving its change in \`moi log\` names)' \
 'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
 'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
 'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
@@ -3769,6 +3804,11 @@ _moi__subcmd__help__subcmd__firewall__subcmd__diff_commands() {
 _moi__subcmd__help__subcmd__firewall__subcmd__open_commands() {
     local commands; commands=()
     _describe -t commands 'moi help firewall open commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__restore_commands] )) ||
+_moi__subcmd__help__subcmd__firewall__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help firewall restore commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__status_commands] )) ||
 _moi__subcmd__help__subcmd__firewall__subcmd__status_commands() {

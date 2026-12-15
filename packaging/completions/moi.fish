@@ -330,18 +330,19 @@ complete -c moi -n "__fish_moi_using_subcommand recovery-card" -l json -d 'Machi
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand recovery-card" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -l config -d 'Config file' -r -F
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -l json -d 'Machine-readable JSON output where supported'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -s q -l quiet -d 'Only print warnings and errors'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -s h -l help -d 'Print help'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -s V -l version -d 'Print version'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -f -a "diff" -d 'Show the difference between live and configured rules'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -f -a "open" -d 'Let a port in, in the firewall that is in charge (firewalld, ufw or moi\'s rules file)'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -f -a "close" -d 'Stop letting in a port that `moi firewall open` opened; no other port is ever closed'
-complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff status open close help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "diff" -d 'Show the difference between live and configured rules'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "restore" -d 'Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "open" -d 'Let a port in, in the firewall that is in charge (firewalld, ufw or moi\'s rules file)'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "close" -d 'Stop letting in a port that `moi firewall open` opened; no other port is ever closed'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and not __fish_seen_subcommand_from apply diff restore status open close help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from apply" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from apply" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from apply" -l json -d 'Machine-readable JSON output where supported'
@@ -354,6 +355,12 @@ complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from diff" -s q -l quiet -d 'Only print warnings and errors'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from diff" -s h -l help -d 'Print help'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from diff" -s V -l version -d 'Print version'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from restore" -l config -d 'Config file' -r -F
+complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from restore" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
+complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from restore" -l json -d 'Machine-readable JSON output where supported'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from restore" -s q -l quiet -d 'Only print warnings and errors'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from restore" -s h -l help -d 'Print help'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from restore" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from status" -l config -d 'Config file' -r -F
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from status" -l secrets -d 'Secrets file [default: secrets.toml next to the config file]' -r -F
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from status" -l json -d 'Machine-readable JSON output where supported'
@@ -376,6 +383,7 @@ complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcom
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from close" -s V -l version -d 'Print version'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "diff" -d 'Show the difference between live and configured rules'
+complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "restore" -d 'Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "open" -d 'Let a port in, in the firewall that is in charge (firewalld, ufw or moi\'s rules file)'
 complete -c moi -n "__fish_moi_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "close" -d 'Stop letting in a port that `moi firewall open` opened; no other port is ever closed'
@@ -886,6 +894,7 @@ complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from boot" -f -a "add" -d 'Put a stack back on what moi brings up after a boot'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "apply" -d 'Apply the managed chains (auto-rollback when run over SSH)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "diff" -d 'Show the difference between live and configured rules'
+complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "restore" -d 'Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "status" -d 'Show which firewall is in charge, what moi opened in it, and the state of moi\'s own chains'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "open" -d 'Let a port in, in the firewall that is in charge (firewalld, ufw or moi\'s rules file)'
 complete -c moi -n "__fish_moi_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "close" -d 'Stop letting in a port that `moi firewall open` opened; no other port is ever closed'

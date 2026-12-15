@@ -476,7 +476,7 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
     .save(&s.db());
     let wanted = s.wanted();
     let row = wanted.rows.iter().find(|d| d.owner == "route:database.example.com").expect("a monitor is wanted");
-    assert_eq!((row.name.as_str(), row.kind.clone()), ("Database", Kind::Push));
+    assert_eq!((row.name.as_str(), row.kind), ("Database", Kind::Push));
 
     // once the owner removed it, its monitor goes, and the reason says it was the owner's removal
     let case = Case::new(Vec::new());
