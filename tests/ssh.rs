@@ -1051,6 +1051,18 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     );
     assert_eq!(s.ran("useradd").len(), 1);
     assert_eq!(s.api.app("ssh.example.com (moi)").unwrap()["type"], "ssh");
+    // EE of QA pass 3: `moi ssh status` names the second name and why it is there
+    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
+    s.write(
+        "/etc/passwd",
+        &format!("{passwd}me:x:1000:1000:owner, signing in through Cloudflare Access (moi):/home/owner:/bin/bash\n"),
+        0o644,
+    );
+    let (_, status) = s.moi(&["ssh", "status"]);
+    assert!(
+        status.contains("  account    me: moi's second name for your account, for the terminal in a browser"),
+        "{status}"
+    );
     // sshd trusts another certificate authority already: the sign-in stands, without a terminal
     let s = fresh("ssh-browser-owner-ca");
     s.world();

@@ -304,8 +304,9 @@ impl<'a> Run<'a> {
         }
         if self.dry() {
             self.say(&format!(
-                "    [dry-run] restore {path} ({} files{})",
+                "    [dry-run] restore {path} ({} {}{})",
                 entries.len(),
+                if entries.len() == 1 { "file" } else { "files" },
                 if keep_existing { ", keeping what is there" } else { "" }
             ));
             self.written += entries.len();
@@ -377,10 +378,16 @@ impl<'a> Run<'a> {
         if acted > 0 {
             after.push(format!("{} run", count(acted, "command", "commands")));
         }
+        // why: what the phase puts back, to make this server the old one again (EE of QA pass 3: the
+        // "because" was the command)
+        let puts_back = PHASES.iter().find(|(name, _)| *name == phase).map_or("", |(_, what)| *what);
         let mut change = Change::new(
             Place::Server,
             format!("restore phase {phase}"),
-            if self.options.yes { "`moi restore --yes`" } else { "you said yes to the phase" },
+            format!(
+                "{}: this server is rebuilt as the old one was, and this phase does its part ({puts_back})",
+                if self.options.yes { "`moi restore --yes`" } else { "you said yes to the phase" }
+            ),
         )
         .before("as this machine was")
         .after(after.join(", "))
@@ -389,7 +396,8 @@ impl<'a> Run<'a> {
             change = change.copy("<file>.pre-moi, next to each file it replaced");
         }
         if self.dry() {
-            change.why = "`moi restore --dry-run`".to_string();
+            change.why =
+                format!("this server would be rebuilt as the old one was, and this phase does its part ({puts_back})");
             self.say(&format!("  {}", change.would()));
         } else {
             talk::changed(self.host.as_ref(), change);

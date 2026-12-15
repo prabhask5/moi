@@ -843,3 +843,24 @@ fn sqlite_databases_come_back_to_their_place_from_their_consistent_copies() {
     assert!(ran.iter().any(|c| c == "systemctl stop moi.service"), "{ran:?}");
     assert!(!h.exists(Path::new(staged)));
 }
+
+/// EE of QA pass 3: the home phase listed one home twice, once for moi's own second name for the
+/// owner's account (Cloudflare Access's sign-in), which restore took for a user of its own.
+#[test]
+fn moi_s_access_name_is_not_restored_and_a_shared_home_is_put_back_once() {
+    let host = new_machine("restore-access-alias");
+    let passwd = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/users/users.passwd");
+    let mut text = host.read_to_string(&passwd).unwrap();
+    text.push_str("alex.example:x:1000:1000:alex, signing in through Cloudflare Access (moi):/home/alex:/bin/bash\n");
+    text.push_str("alexbuild:x:1002:1002:Builds:/home/alex:/bin/bash\n");
+    host.write(&passwd, text.as_bytes(), 0o600).unwrap();
+    let home = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/home/alex");
+    host.create_dir_all(&home, 0o755).unwrap();
+    host.write(&home.join(".profile"), b"# alex\n", 0o644).unwrap();
+    let (_, out) =
+        run(&host, &Options { dry_run: true, only: vec!["users".into(), "home".into()], ..Options::default() });
+    assert!(out.contains("alex.example: moi's second name for the account whose home is /home/alex"), "{out}");
+    assert!(!out.contains("useradd -u 1000 -g 1000 -d /home/alex -m -s /bin/bash -c alex, signing"), "{out}");
+    assert!(out.contains("alex and alexbuild: /home/alex, which they share, put back once"), "{out}");
+    assert!(!out.contains("alex.example: /home/alex"), "{out}");
+}

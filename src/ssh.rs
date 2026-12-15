@@ -37,6 +37,13 @@ pub const ACCESS_CA: &str = "/etc/ssh/moi-access-ca.pub";
 pub const ACCESS_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-access.conf";
 /// The comment of a second name moi gives the user's account, by which `down` knows it again.
 const ALIAS_MARK: &str = "signing in through Cloudflare Access (moi)";
+
+/// Whether an account's comment (`/etc/passwd`'s fifth field) marks it as moi's second name for the
+/// owner's account, for Cloudflare Access's sign-in: it is moi's, made again by `moi ssh up`, and no
+/// account of the owner's (EE of QA pass 3: restore listed it as a second user with the same home).
+pub fn is_access_alias(comment: &str) -> bool {
+    comment.ends_with(ALIAS_MARK)
+}
 const BLOCK_BEGIN: &str = "# >>> moi ssh up (managed block: `moi ssh down` removes it)";
 const BLOCK_END: &str = "# <<< moi ssh up";
 
@@ -2032,6 +2039,8 @@ pub struct Status {
     pub keys: Vec<(String, String)>,
     /// A change made over the tunnel waits for `moi ssh confirm`.
     pub awaiting_confirmation: bool,
+    /// The second names moi gave the owner's account, for Cloudflare Access's sign-in (EE).
+    pub aliases: Vec<String>,
 }
 
 pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
@@ -2050,6 +2059,7 @@ pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
         sshd: sshd_findings(host.as_ref()).unwrap_or_default(),
         keys: authorized_keys(host.as_ref(), &settings.user),
         awaiting_confirmation: pending(cx.db).is_some(),
+        aliases: alias_users(host.as_ref()),
     };
     let pieces = Pieces::load(cx.db);
     if let (Some(secret), Some(tunnel), Some(mut route)) =
@@ -2087,6 +2097,11 @@ pub fn render_status(status: &Status) -> String {
     }
     if let Some(dns) = &status.dns {
         out.push_str(&format!("  dns        {dns}\n"));
+    }
+    for alias in &status.aliases {
+        out.push_str(&format!(
+            "  account    {alias}: moi's second name for your account, for the terminal in a browser (Cloudflare Access signs in by the name in your e-mail address); `moi ssh down` removes it\n"
+        ));
     }
     for finding in &status.sshd {
         out.push_str(&format!("  ⚠ {finding}\n"));

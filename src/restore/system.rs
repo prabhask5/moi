@@ -311,6 +311,11 @@ pub(super) fn users(run: &mut Run<'_>) {
         if uid == "0" || name.is_empty() {
             continue;
         }
+        // moi's own second name for the owner's account: `moi ssh up` makes it again with the sign-in
+        if crate::ssh::is_access_alias(&gecos) {
+            run.info(&format!("{name}: moi's second name for the account whose home is {home}, for Cloudflare Access's sign-in: not restored, `moi ssh up` makes it again"));
+            continue;
+        }
         match users.iter().find(|u| field(u, 0) == name) {
             Some(existing) => {
                 if field(existing, 2) != uid {
@@ -383,12 +388,27 @@ pub(super) fn users(run: &mut Run<'_>) {
 }
 
 pub(super) fn home(run: &mut Run<'_>) {
+    // each home once: accounts that share one are named together (EE of QA pass 3), and moi's own
+    // second name for an account is none of them
+    let mut homes: Vec<(String, Vec<String>)> = Vec::new();
     for line in run.snapshot_lines("users/users.passwd") {
         let cells: Vec<&str> = line.split(':').collect();
         let (Some(name), Some(home)) = (cells.first(), cells.get(5)) else { continue };
-        if run.captured(home) {
-            run.info(&format!("{name}: {home}"));
-            run.restore_path(home, false);
+        if cells.get(4).is_some_and(|comment| crate::ssh::is_access_alias(comment)) {
+            continue;
+        }
+        match homes.iter_mut().find(|(h, _)| h == home) {
+            Some((_, names)) => names.push((*name).to_string()),
+            None => homes.push(((*home).to_string(), vec![(*name).to_string()])),
+        }
+    }
+    for (home, names) in homes {
+        if run.captured(&home) {
+            match names.as_slice() {
+                [one] => run.info(&format!("{one}: {home}")),
+                more => run.info(&format!("{}: {home}, which they share, put back once", more.join(" and "))),
+            }
+            run.restore_path(&home, false);
         }
     }
 }

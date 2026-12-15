@@ -1108,7 +1108,11 @@ pub(super) fn moi(run: &mut Run<'_>) {
     }
     files.sort();
     if run.dry() {
-        run.say(&format!("    [dry-run] restore /etc/moi ({} files)", files.len()));
+        run.say(&format!(
+            "    [dry-run] restore /etc/moi ({} {})",
+            files.len(),
+            if files.len() == 1 { "file" } else { "files" }
+        ));
     }
     for from in &files {
         let Ok(relative) = from.strip_prefix(&etc) else { continue };

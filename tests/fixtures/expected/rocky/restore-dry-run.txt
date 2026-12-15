@@ -7,7 +7,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
   Containers: 0  stacks: 0  custom units: 0
     [dry-run] dnf install -y -q epel-release
     [dry-run] dnf install -y -q curl restic
-  would change restore phase preflight: as this machine was → 2 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
+  would change restore phase preflight: as this machine was → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (compare the old machine with this one; install base tools); undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: packages — the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm
     [dry-run] restore /etc/yum.repos.d (10 files, keeping what is there)
@@ -15,7 +15,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
     installing 10 dnf packages
     [dry-run] dnf install -y -q bash dnf gzip less python3-dnf-plugin-versionlock rocky-release tree usermode vim-minimal yum
     [dry-run] dnf versionlock add bash
-  would change restore phase packages: as this machine was → 12 files of the old server's put back, 2 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
+  would change restore phase packages: as this machine was → 12 files of the old server's put back, 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (the package manager's repositories and keys, the packages the owner chose, holds, snaps, pipx, npm); undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: users — groups and users with the same ids, password hashes, group memberships
 
@@ -26,7 +26,7 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
   THIS machine:
     [dry-run] systemctl daemon-reload
     [dry-run] mount -a
-  would change restore phase storage: as this machine was → 2 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
+  would change restore phase storage: as this machine was → 2 commands run; because this server would be rebuilt as the old one was, and this phase does its part (map the old mounts to this machine's disks; fstab); undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: dirs — recreate the directory trees of the data roots with owners and modes
 
@@ -35,81 +35,81 @@ moi restore (DRY RUN — nothing will change)  bundle: /root/moi-bundle  (2026-1
     [dry-run] systemctl daemon-reload
     [dry-run] systemctl enable docker
     [dry-run] systemctl restart docker
-  would change restore phase docker-engine: as this machine was → 3 commands run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
+  would change restore phase docker-engine: as this machine was → 3 commands run; because this server would be rebuilt as the old one was, and this phase does its part (install Docker and the compose plugin; /etc/docker and its drop-ins); undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: data — restore the backed-up data from the off-site repository
 WARN: the old server had no off-site backup configured: there is nothing to restore the data from. Copy it over yourself, then go on with --from config
 
 ==> phase: config — /etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone
-    [dry-run] restore /etc/GREP_COLORS (1 files)
-    [dry-run] restore /etc/aliases (1 files)
+    [dry-run] restore /etc/GREP_COLORS (1 file)
+    [dry-run] restore /etc/aliases (1 file)
     [dry-run] restore /etc/authselect (9 files)
-    [dry-run] restore /etc/bash_completion.d (1 files)
-    [dry-run] restore /etc/bashrc (1 files)
-    [dry-run] restore /etc/csh.cshrc (1 files)
-    [dry-run] restore /etc/csh.login (1 files)
-    [dry-run] restore /etc/debuginfod (1 files)
+    [dry-run] restore /etc/bash_completion.d (1 file)
+    [dry-run] restore /etc/bashrc (1 file)
+    [dry-run] restore /etc/csh.cshrc (1 file)
+    [dry-run] restore /etc/csh.login (1 file)
+    [dry-run] restore /etc/debuginfod (1 file)
     [dry-run] restore /etc/dnf (10 files)
-    [dry-run] restore /etc/environment (1 files)
-    [dry-run] restore /etc/ethertypes (1 files)
-    [dry-run] restore /etc/exports (1 files)
-    [dry-run] restore /etc/filesystems (1 files)
-    [dry-run] restore /etc/host.conf (1 files)
-    [dry-run] restore /etc/inputrc (1 files)
-    [dry-run] restore /etc/issue (1 files)
-    [dry-run] restore /etc/issue.net (1 files)
+    [dry-run] restore /etc/environment (1 file)
+    [dry-run] restore /etc/ethertypes (1 file)
+    [dry-run] restore /etc/exports (1 file)
+    [dry-run] restore /etc/filesystems (1 file)
+    [dry-run] restore /etc/host.conf (1 file)
+    [dry-run] restore /etc/inputrc (1 file)
+    [dry-run] restore /etc/issue (1 file)
+    [dry-run] restore /etc/issue.net (1 file)
     [dry-run] restore /etc/keys (3 files)
-    [dry-run] restore /etc/krb5.conf (1 files)
-    [dry-run] restore /etc/krb5.conf.d (1 files)
-    [dry-run] restore /etc/ld.so.conf (1 files)
-    [dry-run] restore /etc/libaudit.conf (1 files)
-    [dry-run] restore /etc/logrotate.d (1 files)
-    [dry-run] restore /etc/motd (1 files)
-    [dry-run] restore /etc/myapp.conf (1 files)
-    [dry-run] restore /etc/networks (1 files)
-    [dry-run] restore /etc/nsswitch.conf (1 files)
-    [dry-run] restore /etc/openldap (1 files)
+    [dry-run] restore /etc/krb5.conf (1 file)
+    [dry-run] restore /etc/krb5.conf.d (1 file)
+    [dry-run] restore /etc/ld.so.conf (1 file)
+    [dry-run] restore /etc/libaudit.conf (1 file)
+    [dry-run] restore /etc/logrotate.d (1 file)
+    [dry-run] restore /etc/motd (1 file)
+    [dry-run] restore /etc/myapp.conf (1 file)
+    [dry-run] restore /etc/networks (1 file)
+    [dry-run] restore /etc/nsswitch.conf (1 file)
+    [dry-run] restore /etc/openldap (1 file)
     [dry-run] restore /etc/pam.d (5 files)
     [dry-run] restore /etc/pki/tls (3 files)
-    [dry-run] restore /etc/printcap (1 files)
-    [dry-run] restore /etc/profile (1 files)
-    [dry-run] restore /etc/profile.d/colorgrep.csh (1 files)
-    [dry-run] restore /etc/profile.d/colorgrep.sh (1 files)
-    [dry-run] restore /etc/profile.d/colorzgrep.csh (1 files)
-    [dry-run] restore /etc/profile.d/colorzgrep.sh (1 files)
-    [dry-run] restore /etc/profile.d/csh.local (1 files)
-    [dry-run] restore /etc/profile.d/debuginfod.csh (1 files)
-    [dry-run] restore /etc/profile.d/debuginfod.sh (1 files)
-    [dry-run] restore /etc/profile.d/gawk.csh (1 files)
-    [dry-run] restore /etc/profile.d/gawk.sh (1 files)
-    [dry-run] restore /etc/profile.d/lang.csh (1 files)
-    [dry-run] restore /etc/profile.d/lang.sh (1 files)
-    [dry-run] restore /etc/profile.d/less.csh (1 files)
-    [dry-run] restore /etc/profile.d/less.sh (1 files)
-    [dry-run] restore /etc/profile.d/sh.local (1 files)
-    [dry-run] restore /etc/protocols (1 files)
-    [dry-run] restore /etc/redhat-release (1 files)
-    [dry-run] restore /etc/request-key.conf (1 files)
-    [dry-run] restore /etc/rocky-release (1 files)
-    [dry-run] restore /etc/rocky-release-upstream (1 files)
-    [dry-run] restore /etc/rpc (1 files)
+    [dry-run] restore /etc/printcap (1 file)
+    [dry-run] restore /etc/profile (1 file)
+    [dry-run] restore /etc/profile.d/colorgrep.csh (1 file)
+    [dry-run] restore /etc/profile.d/colorgrep.sh (1 file)
+    [dry-run] restore /etc/profile.d/colorzgrep.csh (1 file)
+    [dry-run] restore /etc/profile.d/colorzgrep.sh (1 file)
+    [dry-run] restore /etc/profile.d/csh.local (1 file)
+    [dry-run] restore /etc/profile.d/debuginfod.csh (1 file)
+    [dry-run] restore /etc/profile.d/debuginfod.sh (1 file)
+    [dry-run] restore /etc/profile.d/gawk.csh (1 file)
+    [dry-run] restore /etc/profile.d/gawk.sh (1 file)
+    [dry-run] restore /etc/profile.d/lang.csh (1 file)
+    [dry-run] restore /etc/profile.d/lang.sh (1 file)
+    [dry-run] restore /etc/profile.d/less.csh (1 file)
+    [dry-run] restore /etc/profile.d/less.sh (1 file)
+    [dry-run] restore /etc/profile.d/sh.local (1 file)
+    [dry-run] restore /etc/protocols (1 file)
+    [dry-run] restore /etc/redhat-release (1 file)
+    [dry-run] restore /etc/request-key.conf (1 file)
+    [dry-run] restore /etc/rocky-release (1 file)
+    [dry-run] restore /etc/rocky-release-upstream (1 file)
+    [dry-run] restore /etc/rpc (1 file)
     [dry-run] restore /etc/security (2 files)
-    [dry-run] restore /etc/selinux (1 files)
-    [dry-run] restore /etc/shells (1 files)
+    [dry-run] restore /etc/selinux (1 file)
+    [dry-run] restore /etc/shells (1 file)
     [dry-run] restore /etc/skel (3 files)
-    [dry-run] restore /etc/subgid (1 files)
-    [dry-run] restore /etc/subuid (1 files)
-    [dry-run] restore /etc/system-release (1 files)
-    [dry-run] restore /etc/system-release-cpe (1 files)
+    [dry-run] restore /etc/subgid (1 file)
+    [dry-run] restore /etc/subuid (1 file)
+    [dry-run] restore /etc/system-release (1 file)
+    [dry-run] restore /etc/system-release-cpe (1 file)
     [dry-run] restore /etc/tpm2-tss (5 files)
-    [dry-run] restore /etc/virc (1 files)
-    [dry-run] restore /etc/xattr.conf (1 files)
+    [dry-run] restore /etc/virc (1 file)
+    [dry-run] restore /etc/xattr.conf (1 file)
     [dry-run] restore /etc/yum (3 files)
-    [dry-run] restore /etc/yum.conf (1 files)
+    [dry-run] restore /etc/yum.conf (1 file)
     99 files under /etc would be put back
     [dry-run] sysctl --system
     [dry-run] sshd -t, then (after asking) systemctl reload sshd
-  would change restore phase config: as this machine was → 99 files of the old server's put back, 1 command run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
+  would change restore phase config: as this machine was → 99 files of the old server's put back, 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (/etc as it was: ssh, sysctl, sudoers and every other captured file; hostname, time zone); undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: ssh — the tunnel connector for SSH from anywhere, its ingress and DNS confirmed; the public handshake
     the old server had no [ssh]
@@ -122,13 +122,13 @@ WARN: the old server had no off-site backup configured: there is nothing to rest
 ==> phase: docker — networks, databases first with their dumps, then every stack; swarm services
 
 ==> phase: moi — moi's own configuration and history; the service
-    [dry-run] restore /etc/moi (1 files)
+    [dry-run] restore /etc/moi (1 file)
     /var/lib/moi/state already has a history: kept
     [dry-run] install /etc/systemd/system/moi.service; systemctl daemon-reload; systemctl enable --now moi.service
 
 ==> phase: systemd — remaining custom units; units that were enabled
     [dry-run] systemctl daemon-reload
-  would change restore phase systemd: as this machine was → 1 command run; because `moi restore --dry-run`; undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
+  would change restore phase systemd: as this machine was → 1 command run; because this server would be rebuilt as the old one was, and this phase does its part (remaining custom units; units that were enabled); undo: move a <file>.pre-moi back over its file; /var/lib/moi/restore/restore.log lists every command
 
 ==> phase: cron — crontabs and /etc/cron.*
 
