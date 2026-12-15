@@ -331,6 +331,14 @@ fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
         "{out}"
     );
     assert!(out.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"), "{out}");
+    assert!(out.contains(&format!("  program    cloudflared {}\n", tunnel::PROGRAM.version)), "{out}");
+    // H of QA pass 3: the release shown is the one the unit starts, not the file downloaded last
+    let current = tunnel::PROGRAM.path().display().to_string();
+    let older = current.replace(tunnel::PROGRAM.version, "2025.1.0");
+    s.host.write(Path::new(tunnel::UNIT), unit.replace(&current, &older).as_bytes(), 0o644).unwrap();
+    let (_, out) = s.moi(&["ssh", "status"]);
+    assert!(out.contains("  program    cloudflared 2025.1.0\n"), "{out}");
+    s.host.write(Path::new(tunnel::UNIT), unit.as_bytes(), 0o644).unwrap();
 
     // down: what would go, then gone, in the reverse order
     let (code, out) = s.moi(&["ssh", "down", "--dry-run"]);

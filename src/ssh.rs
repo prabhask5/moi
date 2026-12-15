@@ -2055,8 +2055,8 @@ pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
         up,
         message,
         connector_version: tunnel::PROGRAM
-            .installed(host.as_ref())
-            .then(|| format!("cloudflared {}", tunnel::PROGRAM.version)),
+            .started_by(host.as_ref(), tunnel::UNIT)
+            .map(|version| format!("cloudflared {version}")),
         ingress: None,
         dns: None,
         sshd: sshd_findings(host.as_ref()).unwrap_or_default(),

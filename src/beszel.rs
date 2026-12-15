@@ -233,6 +233,12 @@ fn look(host: &Arc<dyn Host>, config: &Config, db: &Db, kept: &mut Kept) {
     let h = host.as_ref();
     let devbox = devbox(h, config);
     kept.standing.devbox = devbox.is_some();
+    // the agent on moi's release first: an update never waits for the hub (H)
+    if agent::there(h)
+        && let Err(why) = agent::keep_release(host)
+    {
+        kept.standing.agent = Some(format!("{} is not on moi's release of it: {why}", agent::SERVICE));
+    }
     // whatever else is wrong, the services say for themselves whether they run
     let services = |standing: &mut Standing| {
         if !agent::running(h) {

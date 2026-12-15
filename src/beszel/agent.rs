@@ -155,6 +155,53 @@ pub fn unit(
     )
 }
 
+/// A unit's text without its `ExecStart` line: what is the same when only the release differs.
+fn unit_without_program(text: &str) -> String {
+    text.lines().filter(|l| !l.starts_with("ExecStart=")).collect::<Vec<_>>().join("\n")
+}
+
+/// The program the unit that is there starts (`ExecStart`): the release that runs.
+pub fn started(host: &dyn Host) -> Option<String> {
+    let text = host.read_to_string(Path::new(UNIT)).ok()?;
+    text.lines().find_map(|line| line.strip_prefix("ExecStart=")).map(str::to_string)
+}
+
+/// The agent onto moi's release of it, whatever the hub says (H of QA pass 3): a unit that starts an
+/// older program gets the pinned one in its place, and the service is started again, so that no update
+/// leaves the old release running while the hub cannot be reached or refuses moi's login. Nothing else
+/// of the unit changes; that is [`up`]'s, with the hub's answers. Nothing to do: `Ok(false)`.
+///
+/// # Errors
+/// The release could not be downloaded, or the service not started again.
+pub fn keep_release(host: &Arc<dyn Host>) -> Result<bool, String> {
+    let h = host.as_ref();
+    let want = PROGRAM.path().display().to_string();
+    let Some(was) = started(h) else { return Ok(false) };
+    if was == want {
+        return Ok(false);
+    }
+    if !PROGRAM.installed(h) {
+        PROGRAM.install(host)?;
+    }
+    let text = h.read_to_string(Path::new(UNIT)).map_err(|e| format!("cannot read {UNIT}: {e}"))?;
+    let text = text.replace(&format!("ExecStart={was}\n"), &format!("ExecStart={want}\n"));
+    h.write(Path::new(UNIT), text.as_bytes(), 0o644).map_err(|e| format!("cannot write {UNIT}: {e}"))?;
+    systemctl(h, &["daemon-reload"])?;
+    systemctl(h, &["restart", SERVICE])?;
+    changed(
+        h,
+        Change::new(
+            Place::Server,
+            format!("the service {SERVICE} ({UNIT})"),
+            format!("this release of moi brings Beszel's agent {}, and the service still ran the one before", PROGRAM.version),
+        )
+        .before(format!("running {was}"))
+        .after(format!("running release {} ({want})", PROGRAM.version))
+        .undo("none needed: moi keeps the agent on the release it was built with, and installing the moi before brings its own back"),
+    );
+    Ok(true)
+}
+
 /// The hub's key the unit that is there lets in.
 pub fn key(host: &dyn Host) -> Option<String> {
     let text = host.read_to_string(Path::new(UNIT)).ok()?;
@@ -460,10 +507,13 @@ pub fn up(host: &Arc<dyn Host>, shared: &Path, key: &str, dial: Option<(&str, &s
         let mut change = Change::new(
             Place::Server,
             format!("the service {SERVICE} ({UNIT})"),
-            if before.is_some() {
-                "the hub's key, or the drives and groups the agent reads, are not what the service had"
-            } else {
-                "Beszel is on, and its hub asks this server's agent every minute"
+            match &before {
+                // the release alone is said as such, not as settings that did not change
+                Some(before) if unit_without_program(before) == unit_without_program(&wanted) => {
+                    "this release of moi brings another release of Beszel's agent"
+                }
+                Some(_) => "the hub's key, or the drives and groups the agent reads, are not what the service had",
+                None => "Beszel is on, and its hub asks this server's agent every minute",
             },
         )
         .after(match dial {
