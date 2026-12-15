@@ -82,6 +82,7 @@ enabled = false
 
 [boot]
 compose_up = []
+leave = []
 reach = []
 verify_after = "4m"
 wait_for_mounts = []
