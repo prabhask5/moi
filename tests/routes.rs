@@ -2718,6 +2718,13 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     );
     let archive = s.host.read_dir(std::path::Path::new("/var/lib/moi/archive/routes")).unwrap();
     assert!(archive.iter().any(|d| d.ends_with("-seerr")), "{archive:?}");
+    // K of QA pass 3: the owner's old rule is replaced for good. Even where moi's route is not found
+    // under the key it was put with (a swarm task answers under a new name, or the file was lost), the
+    // old rule is never in the way again, and moi's route is put back over it
+    s.host.remove_file(&Path::new(DYNAMIC).join(FILE)).unwrap();
+    let kept = s.keep();
+    assert!(!kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
+    assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
 }
 
 /// L of QA pass 3: moi gave the apps Dokploy deploys names at home, cards and monitors, and reported

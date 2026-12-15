@@ -621,7 +621,14 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         let key = format!("lan:{container}");
         // (moi's own route that answers in its place, after the owner's yes, settles it)
         let ours = taken.iter().any(|n| n.host == name && n.owner == Owner::Moi(key.clone()));
-        if !ours && let Some(other) = taken.iter().find(|n| n.host == name && n.owner != Owner::Moi(key.clone())) {
+        // a route of somebody else's that moi's took the place of after a yes is replaced, and never in
+        // the way again, whichever task answers the name now (K of QA pass 3)
+        let replaced = book.names.iter().any(|e| !e.public && e.over && e.name.eq_ignore_ascii_case(&name));
+        if !ours
+            && let Some(other) = taken.iter().find(|n| {
+                n.host == name && n.owner != Owner::Moi(key.clone()) && !(replaced && n.owner == Owner::Other)
+            })
+        {
             one.stands = true;
             let by = whose(&other.owner, &other.source);
             // a label is the container's own say about its name: not offered
@@ -793,7 +800,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             blocked: Vec::new(),
             only: Vec::new(),
             keyword: None,
-            over: false,
+            // what took somebody else's place after a yes keeps that yes
+            over: book.names.iter().any(|e| !e.public && e.over && e.name.eq_ignore_ascii_case(name)),
             problem: None,
             task: one.task,
             home: None,
@@ -803,7 +811,15 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         let booked = book.entry(name).cloned();
         let new = booked.is_none();
         let mut written = false;
-        let problem = match opened.proxy.put(&entry.route()) {
+        // a route that took another's place after a yes is put over it again (the copy was kept then).
+        // Traefik's precedence removes nothing; Nginx Proxy Manager's would delete a host the owner
+        // made since, which only a question may do
+        let put = if entry.over && opened.found.kind == crate::proxy::Kind::Traefik {
+            opened.proxy.put_over(&entry.route(), &cx.state.archive().join("routes"))
+        } else {
+            opened.proxy.put(&entry.route())
+        };
+        let problem = match put {
             Ok(applied) => {
                 written = true;
                 if new {
