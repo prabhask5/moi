@@ -1305,20 +1305,26 @@ fn every_monitor_the_daemon_makes_or_keeps_alerts_through_every_notification_of_
     let kept = s.id_of("container:jellyfin");
     let made = s.id_of("container:seerr");
     s.kuma.state().monitors.remove(&made);
-    let config = cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
-        .unwrap()
-        .config;
-    {
-        let _by = cestmoi::talk::by("the daemon's job monitors");
-        monitors::keep_in_sync(&s.host, &config, &StateDir::new("/var/lib/moi"), &s.db(), true).unwrap();
-    }
+    // one made before the address: Kuma 1.23 sends a monitor's address with every alert to ntfy (the
+    // "Open" button), and ntfy refuses an alert whose button has none
+    s.kuma.state().monitors.get_mut(&kept).unwrap()["url"] = Value::Null;
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), loaded).unwrap();
+    daemon_looks(&s, &mut daemon);
     let both = json!({ "1": true, "2": true });
     assert_eq!(s.kuma.state().monitors[&kept]["notificationIDList"], both);
-    assert_eq!(s.mine("container:seerr")["notificationIDList"], both);
-    let changes = s.host.changes().take_by("the daemon's job monitors");
-    assert!(
-        changes.iter().any(|c| c.what == "monitor \"Docker: Jellyfin\""
-            && c.after.as_deref().is_some_and(|a| a.contains("Email, Phone"))),
-        "{changes:?}"
-    );
+    assert_eq!(s.mine("container:seerr")["notificationIDList"], both, "made by the daemon");
+    // every monitor of moi's has an address: the one it makes, the one it keeps, the push and DNS ones
+    for owner in ["container:seerr", "container:jellyfin"] {
+        assert_eq!(s.mine(owner)["url"], "https://", "{owner}");
+    }
+    for binding in s.bindings() {
+        let m = s.mine(&binding.owner);
+        assert!(m["url"].as_str().is_some_and(|u| !u.is_empty()), "{m}");
+    }
+    let (_, log) = s.moi(&["log"]);
+    assert!(log.contains("the daemon's job monitors changed monitor \"Docker: Jellyfin\""), "{log}");
+    assert!(log.contains("Email, Phone"), "{log}");
+    assert!(log.contains("ntfy refuses Uptime Kuma 1.23's alerts of a monitor without an address"), "{log}");
 }

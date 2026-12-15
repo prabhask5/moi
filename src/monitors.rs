@@ -992,6 +992,12 @@ fn blank(headers: &Option<String>) -> Option<&str> {
     headers.as_deref().map(str::trim).filter(|h| !h.is_empty() && *h != "{}" && *h != "null")
 }
 
+/// The address a monitor without one has, as Kuma itself fills its empty field: Uptime Kuma 1.23 puts
+/// a monitor's address into every alert it sends to ntfy (as the alert's "Open" button), and ntfy
+/// refuses an alert whose button has none, so a docker, push or DNS monitor without it never reached
+/// the phone. Kuma 2 leaves the button out for this one.
+pub const NO_ADDRESS: &str = "https://";
+
 fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inventory) -> Vec<Differs> {
     let mut differs = Vec::new();
     let yours = format!(
@@ -1081,6 +1087,14 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     } else {
         let asked = format!("{} is asked at {}", want.name, want.url.as_deref().unwrap_or_default());
         text("url", &m.url, &want.url, asked);
+    }
+    if !matches!(want.kind, Kind::Http | Kind::Keyword) && m.url.as_deref().is_none_or(str::is_empty) {
+        text(
+            "url",
+            &None,
+            &Some(NO_ADDRESS.to_string()),
+            "ntfy refuses Uptime Kuma 1.23's alerts of a monitor without an address, so they never reach your phone; Kuma's own empty address is enough".to_string(),
+        );
     }
     text("asks for", &m.hostname, &want.hostname, adguard.clone());
     text("dns server", &m.dns_server, &want.dns_server, adguard.clone());

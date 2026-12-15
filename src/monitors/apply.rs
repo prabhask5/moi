@@ -265,6 +265,9 @@ impl Context<'_> {
                 None
             }
         };
+        if !matches!(want.kind, Kind::Http | Kind::Keyword) {
+            fields["url"] = json!(super::NO_ADDRESS);
+        }
         let tag = self.tag(kuma, TAG, "#4B5563")?;
         let mark = format!("{}{}", super::CREATING, want.owner);
         self.db.set_setting(&mark, &now.to_string());
@@ -291,6 +294,7 @@ impl Context<'_> {
     /// Put every setting moi keeps right, in the monitor as Kuma has it: nothing else of it changes.
     fn update(&mut self, kuma: &mut Kuma, id: i64, want: &Desired) -> Result<(), String> {
         let mut monitor = kuma.monitor(id)?;
+        let no_address = monitor["url"].as_str().is_none_or(str::is_empty);
         let mut set = |key: &str, value: Value| {
             if monitor[key] != value {
                 monitor[key] = value;
@@ -299,6 +303,12 @@ impl Context<'_> {
         set("name", json!(want.name));
         set("interval", json!(want.interval));
         set("maxretries", json!(want.retries));
+        match want.kind {
+            Kind::Push | Kind::Docker | Kind::Dns if no_address => {
+                set("url", json!(super::NO_ADDRESS));
+            }
+            _ => {}
+        }
         match want.kind {
             Kind::Push => {}
             Kind::Docker => {
