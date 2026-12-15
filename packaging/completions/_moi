@@ -1485,6 +1485,7 @@ _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--why[Show instead what the gateway decided about sleep and waking in the last 24 hours, with the reason for each]' \
+'--all[With --why\: every decision of the last 24 hours, not only the latest]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -2826,7 +2827,7 @@ _moi__subcmd__devbox_commands() {
 'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; the editor or Rex wakes it' \
+'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
@@ -2853,7 +2854,7 @@ _moi__subcmd__devbox__subcmd__help_commands() {
 'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; the editor or Rex wakes it' \
+'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
@@ -3438,7 +3439,7 @@ _moi__subcmd__help__subcmd__devbox_commands() {
 'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; the editor or Rex wakes it' \
+'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \

@@ -1654,6 +1654,19 @@ fn moi_devbox_is_devbox() {
             command.name
         );
     }
+    // every flag devbox lists for a command (`HostCommand::flags`), but those moi does itself, is
+    // one of moi's for it; `--json` is moi's global flag
+    for command in devbox_core::commands::HOST_COMMANDS {
+        let ours = devbox.find_subcommand(command.name).unwrap();
+        let flags: BTreeSet<String> =
+            ours.get_arguments().filter_map(clap::Arg::get_long).map(|f| format!("--{f}")).collect();
+        for flag in command.flags {
+            if *flag == "--json" || NOT_UNDER_MOI.iter().any(|own| flag.trim_start_matches("--") == *own) {
+                continue;
+            }
+            assert!(flags.contains(*flag), "moi devbox {} has no {flag}, which devbox's has", command.name);
+        }
+    }
     let architecture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ARCHITECTURE.md")).unwrap();
     for command in devbox_core::commands::HOST_COMMANDS {
         let name = command.name;
@@ -1667,9 +1680,10 @@ fn moi_devbox_is_devbox() {
     assert_eq!(code, 0, "{out}");
     use devbox_core::commands;
     type Run = fn(&devbox_core::commands::Front<'_>, bool, &mut dyn Write) -> Result<commands::Done, commands::Failed>;
-    let runs: [(&[&str], Run); 6] = [
+    let runs: [(&[&str], Run); 7] = [
         (&["status"], |f, json, out| commands::status(f, json, out)),
-        (&["status", "--why"], |f, json, out| commands::status_why(f, json, out)),
+        (&["status", "--why"], |f, json, out| commands::status_why(f, json, false, out)),
+        (&["status", "--why", "--all"], |f, json, out| commands::status_why(f, json, true, out)),
         (&["ssh", "status"], |f, json, out| commands::ssh_status(f, json, out)),
         (&["ssh", "connect"], |f, json, out| commands::ssh_connect(f, ("devbox", 22), json, out)),
         (&["ssh", "keys"], |f, json, out| commands::ssh_keys(f, commands::Keys::List, json, out)),

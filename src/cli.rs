@@ -188,8 +188,11 @@ pub enum DevboxCommand {
         /// with the reason for each
         #[arg(long)]
         why: bool,
+        /// With --why: every decision of the last 24 hours, not only the latest
+        #[arg(long, requires = "why")]
+        all: bool,
     },
-    /// Put the VM to sleep now, its memory saved; the editor or Rex wakes it
+    /// Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal
     Sleep {
         /// Do not ask when an agent is at work or a program runs: sleep anyway
         #[arg(long, conflicts_with = "if_idle")]
@@ -4653,9 +4656,11 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             };
             devbox::run(host.as_ref(), |front| commands::update(front, &options, (*yes, json), out))?
         }
-        DevboxCommand::Status { why: false } => devbox::run(host.as_ref(), |front| commands::status(front, json, out))?,
-        DevboxCommand::Status { why: true } => {
-            devbox::run(host.as_ref(), |front| commands::status_why(front, json, out))?
+        DevboxCommand::Status { why: false, .. } => {
+            devbox::run(host.as_ref(), |front| commands::status(front, json, out))?
+        }
+        DevboxCommand::Status { why: true, all } => {
+            devbox::run(host.as_ref(), |front| commands::status_why(front, json, *all, out))?
         }
         DevboxCommand::Sleep { yes, if_idle } => devbox::run(host.as_ref(), |front| {
             commands::sleep(front, commands::SleepAsked { yes: *yes, if_idle: *if_idle }, out)
