@@ -715,7 +715,7 @@ fn ntfy_prints_what_devbox_prints_and_a_new_topic_is_recorded() {
         out.starts_with("made a new topic in /etc/devbox/ntfy.toml")
             && out.contains("moi: snapshot and CONTEXT.md updated\n")
             // devbox's change is moi's run's, summed up at its end, and the topic is not in it
-            && out.contains("- the ntfy topic in /etc/devbox/ntfy.toml: the old topic → a new")
+            && out.contains("- the ntfy topic in /etc/devbox/ntfy.toml: the old topic (not shown) → a")
             && out.ends_with("Every change is kept: `moi log` shows them again, with what made each.\n"),
         "{out}"
     );
@@ -3022,7 +3022,7 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
     assert_eq!(code, 0, "{screen}");
     common::assert_golden(&mine("screen-every-line.txt"), &screen);
     for promised in [
-        "it sleeps at 14:26 UTC, in 13 min",
+        "it sleeps at 10:26 EDT (in 13 min)",
         "devbox's SSH has banned 198.51.100.7",
         "moi devbox ssh unban 198.51.100.7",
         "moi's service is stopped",
