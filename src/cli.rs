@@ -3282,7 +3282,8 @@ fn fix_what_loses_nothing(
 ) -> bool {
     let secrets = paths.secrets.as_path();
     let configured = config.is_some();
-    let mut changed = false;
+    // the failure of a service whose timer moi switched off, left by an older moi (J of QA pass 3)
+    let mut changed = crate::screen::login::forget_news_failure(host);
     // moi's own rules are not applied where another firewall is in charge: the setting that says
     // otherwise only misleads, and turning it off loses nothing
     if let Some(config) = config.filter(|c| c.firewall.manage)

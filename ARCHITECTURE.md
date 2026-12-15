@@ -1317,7 +1317,7 @@ The names were read off the real repositories in containers; `tests/e2e/systems-
 - **The screen** counts waiting updates through `PackageManager::updates_counted` (a file the system keeps) and `updates_asked` (a command, run by the daily job only): § The screen.
 - **CONTEXT.md** has a `Packages` row in its System table with the family's own commands for installing, removing and upgrading, so that an assistant does not suggest `apt` on Fedora; "Installed software" names the manager it lists.
 
-**A unit moi switches off is left as other tools read fine** (0.9.11): `system::switch_off` runs `disable --now`, then `reset-failed` for the unit and, for a timer, its service, so a unit that failed before moi stopped it does not stay a failed unit in Beszel or `systemctl --failed`. The cleanup, the login screen (motd-news), Beszel, the tunnel and a rival DNS updater use it.
+**A unit moi switches off is left as other tools read fine** (0.9.11): `system::switch_off` runs `disable --now`, then `reset-failed` for the unit and, for a timer, its service, so a unit that failed before moi stopped it does not stay a failed unit in Beszel or `systemctl --failed`. The cleanup, the login screen (motd-news), Beszel, the tunnel and a rival DNS updater use it. Where an older moi switched motd-news off and left its failure, `login::forget_news_failure` forgets it as a change, from `moi init login`, `moi doctor --fix` and the daemon's daily job (J of QA pass 3: only the switch itself cleared it, so a server switched before 0.9.11 kept a failed unit).
 
 ### Firewalls and SELinux
 

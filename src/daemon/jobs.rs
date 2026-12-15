@@ -336,6 +336,8 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     if !devbox_updates.is_empty() {
         crate::devbox::records::extend_backup_paths(host.as_ref(), &core.config, &core.paths);
     }
+    // a failure of Ubuntu's news service, left by a moi before this one that switched its timer off (J)
+    crate::screen::login::forget_news_failure(host.as_ref());
     // what the VM's sleeps wrote in the last day, which devbox warns about past what a disk should take
     if crate::devbox::enabled(host.as_ref(), &core.config) {
         crate::devbox::look_at_sleeps(host.as_ref(), &db);

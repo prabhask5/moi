@@ -259,31 +259,42 @@ pub fn install(host: &dyn Host, binary: &str) -> Result<(), Error> {
             .undo(format!("`moi init login` and answer no, or `moi uninstall`, switches it on again (`sudo systemctl enable --now {NEWS_TIMER}`)")),
         );
     }
-    // switched off by a moi before this one, which left its last failure among the failed units
-    let news_service = NEWS_TIMER.replace(".timer", ".service");
-    let switched_off = record.iter().any(|line| *line == format!("timer {NEWS_TIMER} enabled"));
-    if !news
-        && switched_off
-        && host
-            .run(&Cmd::new("systemctl").args(["is-failed", &news_service]))
-            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "failed")
-        && host.run(&Cmd::new("systemctl").args(["reset-failed", &news_service])).is_ok_and(|o| o.success())
-    {
-        crate::talk::changed(
-            host,
-            crate::talk::Change::new(
-                crate::talk::Place::Server,
-                format!("service {news_service}"),
-                format!("moi switched {NEWS_TIMER} off, and its last failure still counted as a failed unit (Beszel, `systemctl --failed`)"),
-            )
-            .before("failed")
-            .after("its failure forgotten: it does not run any more")
-            .undo(format!("nothing to undo: `moi init login` and answer no switches {NEWS_TIMER} on again")),
-        );
+    if !news {
+        forget_news_failure(host);
     }
     // the screen says how the last boot went, and keeps saying it truthfully
     let _ = host.remove_file(Path::new(MESSAGE));
     Ok(())
+}
+
+/// Where moi switched Ubuntu's news timer off (now, or a moi before this one), its service's last
+/// failure is forgotten as a change: it does not run any more, and it counted as a failed unit. Called
+/// by `moi init login`, `moi doctor --fix` and the daemon's daily job (J of QA pass 3: a server whose
+/// timer an older moi switched off kept the failure, because only the switch cleared it). Returns
+/// whether it forgot one.
+pub fn forget_news_failure(host: &dyn Host) -> bool {
+    let news_service = NEWS_TIMER.replace(".timer", ".service");
+    let switched_off = recorded(host).iter().any(|line| *line == format!("timer {NEWS_TIMER} enabled"));
+    if !(switched_off
+        && host
+            .run(&Cmd::new("systemctl").args(["is-failed", &news_service]))
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "failed")
+        && host.run(&Cmd::new("systemctl").args(["reset-failed", &news_service])).is_ok_and(|o| o.success()))
+    {
+        return false;
+    }
+    crate::talk::changed(
+        host,
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("service {news_service}"),
+            format!("moi switched {NEWS_TIMER} off, and its last failure still counted as a failed unit (Beszel, `systemctl --failed`)"),
+        )
+        .before("failed")
+        .after("its failure forgotten: it does not run any more")
+        .undo(format!("nothing to undo: `moi init login` and answer no switches {NEWS_TIMER} on again")),
+    );
+    true
 }
 
 /// Undo [`install`]. Returns what was done.
