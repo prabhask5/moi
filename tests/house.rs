@@ -638,6 +638,69 @@ fn a_hand_made_file_that_leads_to_the_editor_is_offered_to_go_into_the_archive_a
     assert!(offer(false).is_empty());
 }
 
+/// V of QA pass 3: devbox's old `devbox.yml` still answers the editor's name beside moi's route. The
+/// routes job and `moi route list` say so, naming the file and who made it; `moi doctor` at a terminal
+/// asks which one stays: a yes moves the file into the archive (`moi undo` puts it back), a no keeps
+/// both and is not asked again.
+#[test]
+fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about() {
+    let s = Server::open("house-code-double");
+    s.with(|cx, docker| house::code_put(cx, docker, "code.example.com")).unwrap();
+    s.host.changes().take();
+    let file = format!("{DYNAMIC}/devbox.yml");
+    let text = "http:\n  routers:\n    devbox:\n      rule: Host(`code.home`)\n      service: devbox\n  services:\n    devbox:\n      loadBalancer:\n        servers:\n          - url: http://172.17.0.1:8080\n";
+    s.write(&file, text, 0o644);
+    let found = s.with(|cx, docker| routes::doubles::look(cx, &routes::open(cx, docker, false).unwrap()));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].host.as_str(), found[0].source.as_str()), ("code.home", file.as_str()));
+    assert_eq!(found[0].by, "devbox's own route file, from before moi routed devbox's editor");
+    let line = found[0].line();
+    assert!(line.ends_with("`moi doctor` at a terminal asks which one stays"), "{line}");
+    // the routes job and `moi route list` say it
+    let kept = s.with(|cx, docker| routes::lan::keep(cx, docker, false));
+    assert!(kept.problems.contains(&line), "{kept:?}");
+    let (_, list) = s.moi(&["route", "list"]);
+    assert!(flat(&list).contains(&format!("answered twice: {}", flat(&line))), "{list}");
+    let (_, json) = s.moi(&["route", "list", "--json"]);
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["doubles"][0]["source"], file.as_str());
+    // atlas's Traefik is Dokploy's: its files for its own apps are Dokploy's, never named (L)
+    assert_eq!(json["doubles"].as_array().map(Vec::len), Some(1), "{json}");
+    // at a terminal: a yes keeps moi's route and moves the file, with a way back of one command
+    s.fixture.answer("y");
+    let said = s.with(|cx, docker| routes::doubles::ask(cx, &routes::open(cx, docker, false).unwrap()));
+    assert!(said.len() == 1 && said[0].starts_with(&format!("{file} is in moi's archive now: ")), "{said:?}");
+    let question = flat(&s.fixture.asked()[0]);
+    for part in [
+        "code.home, answered twice in the reverse proxy",
+        "Now: code.home is answered by moi's route and by /etc/dokploy/traefik/dynamic/devbox.yml, a file moi did not make (devbox's own route file",
+        "If yes:",
+        "If no:",
+        "Undo: `moi undo` lists it",
+        "Keep moi's route, and move /etc/dokploy/traefik/dynamic/devbox.yml into moi's archive?",
+    ] {
+        assert!(question.contains(part), "{part}: {question}");
+    }
+    assert!(!s.there(&file));
+    let changes = s.host.changes().since(0);
+    let undo = changes[0].undo.clone().unwrap();
+    assert!(undo.starts_with("`moi undo "), "{undo}");
+    // the way back: kept with the next command's changes, the code its undo names puts the file back
+    s.moi(&["config", "check"]);
+    let code = undo.trim_start_matches("`moi undo ").split('`').next().unwrap().to_string();
+    let (status, out) = s.moi(&["undo", &code, "--yes"]);
+    assert_eq!(status, 0, "{out}");
+    assert_eq!(s.read(&file), text);
+    // a no: both stay, and it is not asked again
+    s.fixture.answer("n");
+    let said = s.with(|cx, docker| routes::doubles::ask(cx, &routes::open(cx, docker, false).unwrap()));
+    assert!(said.is_empty(), "{said:?}");
+    assert!(s.there(&file));
+    let asked = s.fixture.asked().len();
+    let again = s.with(|cx, docker| routes::doubles::ask(cx, &routes::open(cx, docker, false).unwrap()));
+    assert!(again.is_empty() && s.fixture.asked().len() == asked, "not asked again");
+}
+
 // ------------------------------------------------------------------------------ the server's own DNS
 
 #[test]

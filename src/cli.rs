@@ -3258,6 +3258,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         // the names moi keeps, asked as they are served: one saved before its checks existed is found here
         if let Some(config) = &config {
             fixed |= recheck_names(&host, config, fix, out);
+            doubled_names(&host, &paths, out);
         }
         // a daemon of another release than the one installed: started again with `--fix` (H)
         if let Some(status) = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }))
@@ -3354,6 +3355,28 @@ fn ask_about_paused_monitors(
     });
     if let Err(e) = synced {
         let _ = writeln!(out, "monitors: the paused ones were not asked about ({e}): `moi monitors sync` asks");
+    }
+}
+
+/// `moi doctor`'s look for a name moi routes that another route answers too (V): at a terminal, which
+/// one stays; otherwise each is said, with what it leads to.
+fn doubled_names(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) {
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    if !host.exists(&state.db()) {
+        return;
+    }
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let cx = crate::routes::Cx { host, loaded: &loaded, state: &state, db: &db };
+    let Ok(opened) = crate::routes::open(&cx, &docker, false) else { return };
+    let said = if host.at_terminal() {
+        crate::routes::doubles::ask(&cx, &opened)
+    } else {
+        crate::routes::doubles::look(&cx, &opened).iter().map(crate::routes::doubles::Double::line).collect()
+    };
+    for line in said {
+        let _ = writeln!(out, "\nNames: {line}.");
     }
 }
 
@@ -5604,7 +5627,12 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
             if cli.json {
                 print_json(
                     out,
-                    &json!({ "ok": listing.stopped.is_none(), "names": listing.rows, "stopped": listing.stopped }),
+                    &json!({
+                        "ok": listing.stopped.is_none(),
+                        "names": listing.rows,
+                        "stopped": listing.stopped,
+                        "doubles": listing.doubles,
+                    }),
                 );
             } else {
                 let _ = write!(out, "{}", loaded.masker.mask(&listing.render()));

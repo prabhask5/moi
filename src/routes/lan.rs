@@ -753,6 +753,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             }
         }
     }
+    // a name of moi's that another route answers too: said at every look, asked in `moi doctor` (V)
+    kept.problems.extend(super::doubles::look(cx, &opened).iter().map(super::doubles::Double::line));
     // an app that refuses the name it would get waits for the owner's line in its settings
     for one in looked.seen.iter().filter(|s| s.steps.is_some()) {
         kept.problems.extend(one.why_not.clone());

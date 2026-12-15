@@ -6,6 +6,7 @@
 //!
 //! Spec: ARCHITECTURE.md § Routes.
 
+pub mod doubles;
 pub mod lan;
 pub mod public;
 pub mod recheck;
@@ -847,6 +848,9 @@ pub struct Listing {
     pub steps: Vec<Steps>,
     /// When the daemon last looked at the names (unix seconds), 0 for never.
     pub looked: i64,
+    /// Names moi routes that another route answers too (V).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doubles: Vec<doubles::Double>,
     /// The same, as the owner reads it: `Dec 12 21:38`.
     #[serde(skip)]
     pub looked_at: String,
@@ -925,6 +929,9 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
             why: one.why_not.clone().or(problem),
         });
     }
+    if let Ok(opened) = &opened {
+        listing.doubles = doubles::look(cx, opened);
+    }
     listing
 }
 
@@ -981,6 +988,12 @@ impl Listing {
                     row.why.as_deref().unwrap_or_default(),
                     row.name
                 );
+            }
+        }
+        if !self.doubles.is_empty() {
+            out.push_str("\nanswered twice:\n");
+            for double in &self.doubles {
+                let _ = writeln!(out, "  {}", double.line());
             }
         }
         let open: Vec<&Row> = self.rows.iter().filter(|r| !r.open.is_empty()).collect();
