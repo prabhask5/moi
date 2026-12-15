@@ -306,14 +306,17 @@ impl Healer {
                 }
                 Ok(out.stdout_str().into_owned())
             }
-            Action::ComposeUp { compose_up: dir } => self.compose_up(dir, why).map(|()| String::new()),
+            Action::ComposeUp { compose_up: dir } => {
+                let undo = format!("`docker compose --project-directory {dir} stop`");
+                self.compose_up(dir, why, &undo).map(|()| String::new())
+            }
             Action::ResetNetwork { reset_network: interface } => self.reset_network(interface).map(|()| String::new()),
         }
     }
 
     /// `docker compose up -d` in a project directory. Compose has no API of its own: the `docker compose`
     /// plugin is the interface.
-    pub fn compose_up(&self, dir: &str, why: &str) -> Result<(), String> {
+    pub fn compose_up(&self, dir: &str, why: &str, undo: &str) -> Result<(), String> {
         let cmd = Cmd::new("docker").args(["compose", "--project-directory", dir, "up", "-d"]).timeout(RUN_TIMEOUT);
         let out = self.host.run(&cmd).map_err(|e| format!("cannot run docker compose: {e}"))?;
         if out.timed_out || out.status != 0 {
@@ -328,7 +331,7 @@ impl Healer {
             Change::new(Place::Server, format!("the Compose project in {dir}"), why)
                 .before("not all of its containers running")
                 .after("brought up (`docker compose up -d`)")
-                .undo(format!("`docker compose --project-directory {dir} stop`")),
+                .undo(undo),
         );
         Ok(())
     }

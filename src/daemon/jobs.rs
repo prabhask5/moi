@@ -591,6 +591,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     .filter_map(|c| c["Labels"]["com.docker.compose.project.working_dir"].as_str().map(str::to_string))
                     .collect();
                 let db = core.state.open_db(host.as_ref())?;
+                crate::boot::keep_before(&db);
                 let stopped = crate::boot::stopped_before(&db).map(|(stopped, _)| stopped).unwrap_or_default();
                 let mut left = Vec::new();
                 let healer = crate::heal::Healer {
@@ -608,9 +609,11 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                         left.push(dir);
                         continue;
                     }
+                    let undo = format!("`moi boot remove {dir}`");
                     match healer.compose_up(
                         &dir,
-                        "after a boot, the stacks of `boot.compose_up` are brought up once Docker runs",
+                        "after a boot, the stacks of `boot.compose_up` that ran before it are brought up once Docker runs",
+                        &undo,
                     ) {
                         Ok(()) => started += 1,
                         Err(e) => problems.push(e),

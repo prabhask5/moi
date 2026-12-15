@@ -1058,6 +1058,9 @@ Every question now has an "If no" and an "Undo"; the default is always to keep. 
 | src/daemon/jobs.rs (boot) | `left stopped, as they were before the boot: {dirs}` | QA pass 3, PP | a stack the owner stopped came back at every boot |
 | src/boot.rs | `boot: the stack in {dir} is stopped, so moi leaves it stopped after a boot; `moi doctor` asks whether to take it off what moi brings up` | QA pass 3, PP | `moi status` says a stopped stack of the boot list |
 | src/boot.rs | question "The stack in {dir}: Take it out of what moi brings up at boot?" (Now / If yes / If no / Undo `moi boot add {dir}`) | QA pass 3, PP | asked once in `moi doctor`; nobody edits `[boot]` by hand |
+| src/cloudflare/rivals.rs | `dns: {container} keeps {names} too, which moi keeps; `moi doctor` asks whether to stop it` | QA pass 3, NN | a retired DDNS stack came back with a reboot and fought moi over the catch-all |
+| src/cloudflare/rivals.rs | question "{container}, which keeps DNS records: It updates the records moi keeps: stop it and take it out of what moi brings up at boot?" (Undo `moi boot add {dir}`) | QA pass 3, NN | asked once in `moi doctor` |
+| src/restore/verify.rs | `{dir} came back with the reboot: it was stopped before` | QA pass 3, NN | a stack the owner stopped came back through its restart policy |
 | src/cli.rs (boot) | `{dir}  runs: brought up after a boot` / `stopped by you: left stopped after a boot` / `not running: brought up after the next boot` | QA pass 3, PP | `moi boot` lists the stacks |
 | src/daemon/jobs.rs (boot) | `started what Docker gave up on at boot: {names}` | 3 | plus a Change per container `the container {name}: exited, with a start error → started` |
 | src/daemon/jobs.rs (`firewall`) | `firewall: {n} rules in {chains}` | 3 | plus a Change `the firewall chains {chains}: none → {n} rules, as configured`, why: after a boot (the kernel keeps no rules across a reboot), or Docker started again and rebuilt its own rules |

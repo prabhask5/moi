@@ -1471,7 +1471,8 @@ fn boot(cli: &Cli, action: Option<&BootCommand>, host: Arc<dyn Host>, out: &mut 
     let config = &loaded.config;
     match action {
         Some(BootCommand::Remove { dir }) => {
-            crate::boot::take_off(host.as_ref(), config, &paths, dir, "you asked for it with `moi boot remove`")
+            let db = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref()).ok();
+            crate::boot::take_off(&host, config, &paths, db.as_ref(), dir, "you asked for it with `moi boot remove`")
                 .map_err(Error::Usage)?;
             if cli.json {
                 print_json(out, &json!({"ok": true, "removed": dir}));
@@ -1479,7 +1480,8 @@ fn boot(cli: &Cli, action: Option<&BootCommand>, host: Arc<dyn Host>, out: &mut 
             Ok(())
         }
         Some(BootCommand::Add { dir }) => {
-            let added = crate::boot::put_on(host.as_ref(), config, &paths, dir).map_err(Error::Usage)?;
+            let db = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref()).ok();
+            let added = crate::boot::put_on(&host, config, &paths, db.as_ref(), dir).map_err(Error::Usage)?;
             if cli.json {
                 print_json(out, &json!({"ok": true, "added": added}));
             } else if !added {
@@ -2697,7 +2699,9 @@ fn screen(cli: &Cli, host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> 
 
 /// What the owner has still to do that is no fault: the recovery card's secrets, until the owner
 /// says their values are kept off this server.
-fn reminders(host: &dyn Host, cli: &Cli, config: Option<&crate::config::Config>) -> Vec<String> {
+fn reminders(host: &Arc<dyn Host>, cli: &Cli, config: Option<&crate::config::Config>) -> Vec<String> {
+    let shared = Arc::clone(host);
+    let host = host.as_ref();
     let Some(config) = config else { return Vec::new() };
     let state = StateDir::new(PathBuf::from(&config.state.dir));
     if !host.exists(&state.db()) {
@@ -2707,6 +2711,7 @@ fn reminders(host: &dyn Host, cli: &Cli, config: Option<&crate::config::Config>)
     crate::bundle::reminder(host, config, &cli.paths().config, &db)
         .into_iter()
         .chain(crate::boot::reminders(host, config, &db))
+        .chain(crate::cloudflare::rivals::in_the_way_lines(&crate::docker::Docker::new(shared), &db))
         .collect()
 }
 
@@ -2753,7 +2758,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 "paused_monitors": paused_monitors(&host, Some(&loaded.config)),
                 "repaired": repaired(&host, Some(&loaded.config)),
                 "fights": fought(&host, Some(&loaded.config)),
-                "reminders": reminders(host.as_ref(), cli, Some(&loaded.config)),
+                "reminders": reminders(&host, cli, Some(&loaded.config)),
             });
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
@@ -2787,7 +2792,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 .into_iter()
                 .chain(paused_monitors(&host, Some(&loaded.config)))
                 .chain(fought(&host, Some(&loaded.config)))
-                .chain(reminders(host.as_ref(), cli, Some(&loaded.config)))
+                .chain(reminders(&host, cli, Some(&loaded.config)))
             {
                 let _ = writeln!(out, "{line}");
             }
@@ -2823,7 +2828,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         status["paused_monitors"] = json!(paused_monitors(&host, config.as_ref()));
         status["repaired"] = json!(repaired(&host, config.as_ref()));
         status["fights"] = json!(fought(&host, config.as_ref()));
-        status["reminders"] = json!(reminders(host.as_ref(), cli, config.as_ref()));
+        status["reminders"] = json!(reminders(&host, cli, config.as_ref()));
         if let Some(problems) = &devbox {
             status["devbox_problems"] = json!(problems);
         }
@@ -2874,7 +2879,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         .into_iter()
         .chain(paused_monitors(&host, config.as_ref()))
         .chain(fights.iter().cloned())
-        .chain(reminders(host.as_ref(), cli, config.as_ref()))
+        .chain(reminders(&host, cli, config.as_ref()))
     {
         let _ = writeln!(out, "{line}");
     }
@@ -3095,6 +3100,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         if let Some(config) = &config
             && let Ok(db) = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref())
         {
+            crate::cloudflare::rivals::ask_in_the_way(&host, config, &paths, &db, out);
             crate::boot::ask_about_stopped(&host, config, &paths, &db, out);
         }
     }

@@ -459,6 +459,63 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
     assert!(s.config().boot.leave.is_empty());
 }
 
+/// NN of QA pass 3: a DDNS stack the owner had retired came back and fought moi over the records it
+/// keeps. moi says so in `moi status`, and asks once whether to stop it and take it off the boot list;
+/// the restart policy is set to `no` so that Docker does not bring it back either, and `moi boot add`
+/// puts everything back.
+#[test]
+fn a_ddns_stack_that_keeps_moi_s_records_is_asked_about_and_stopped_for_good() {
+    use cestmoi::cloudflare::pieces::{Pieces, Route};
+    let s = server("boot-ddns-in-the-way");
+    let config = s.config();
+    let state = cestmoi::state::StateDir::new(std::path::PathBuf::from(&config.state.dir));
+    state.ensure(s.host.as_ref()).unwrap();
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    // moi keeps home.example.com, which the container ddns keeps too (DOMAINS=home.example.com)
+    Pieces {
+        routes: vec![Route {
+            hostname: "home.example.com".into(),
+            record: Some("FAKErecord".into()),
+            ..Route::default()
+        }],
+        ..Pieces::default()
+    }
+    .save(&db);
+    // it was stopped before the boot and runs after it: `moi verify` names it
+    db.set_setting("boot.stacks", r#"{"at":1,"running":[],"stopped":["/opt/services/ddns"]}"#);
+    cestmoi::boot::keep_before(&db);
+    assert_eq!(cestmoi::boot::came_back(&s.host, &db), ["/opt/services/ddns"]);
+    let (_, status) = s.moi(&["status"]);
+    assert!(
+        status.contains("dns: ddns keeps home.example.com too, which moi keeps; `moi doctor` asks whether to stop it"),
+        "{status}"
+    );
+
+    s.fixture.answer("y");
+    let mut out = Vec::new();
+    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
+    cestmoi::cloudflare::rivals::ask_in_the_way(&s.host, &config, &paths, &db, &mut out);
+    let asked = s.fixture.asked().join("\n");
+    assert!(asked.contains("It updates the records moi keeps: stop it and take it out of what moi brings up at boot?"), "{asked}");
+    assert!(asked.contains("`moi boot add /opt/services/ddns`"), "{asked}");
+    assert_eq!(s.config().boot.leave, ["/opt/services/ddns"]);
+    let requests = s.fixture.docker_requests();
+    assert!(requests.iter().any(|r| r == "POST /containers/ddns/update"), "{requests:?}");
+    assert!(requests.iter().any(|r| r == "POST /containers/ddns/stop"), "{requests:?}");
+    let sent = s.fixture.docker_sent();
+    let update = sent.iter().find(|(r, _)| r.contains("/containers/ddns/update")).expect("the policy was changed");
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&update.1).unwrap()["RestartPolicy"]["Name"], "no");
+
+    // the undo puts the policy back and brings it up
+    s.fixture.add_command("docker compose --project-directory /opt/services/ddns up -d", 0, "");
+    let (code, out) = s.moi(&["boot", "add", "/opt/services/ddns"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.config().boot.leave.is_empty());
+    let sent = s.fixture.docker_sent();
+    let back = sent.iter().filter(|(r, _)| r.contains("/containers/ddns/update")).last().unwrap();
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&back.1).unwrap()["RestartPolicy"]["Name"], "unless-stopped");
+}
+
 #[test]
 fn stacks_are_not_started_while_their_data_is_missing() {
     // the USB drive did not come up
