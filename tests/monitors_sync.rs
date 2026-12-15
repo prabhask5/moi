@@ -1275,3 +1275,35 @@ fn the_daemon_pauses_a_gone_containers_monitor_keeps_it_paused_across_a_restart_
     assert!(unwrapped(&out).contains("it is no longer in Uptime Kuma, and moi did not delete it"), "{out}");
     assert_eq!(status_line(&s), None);
 }
+
+/// T of QA pass 3: the monitor the daemon made for a new container alerted by email but not on the
+/// phone, though alerts go through both. Every monitor moi makes, the daemon's included, carries every
+/// notification of `[monitors.kuma]`, and the daemon's look puts one that lacks one right.
+#[test]
+fn every_monitor_the_daemon_makes_or_keeps_alerts_through_every_notification_of_the_configuration() {
+    let s = Server::synced("sync-daemon-notifications", "1.23.17");
+    s.kuma.state().notifications.push(
+        json!({ "id": 2, "name": "Phone", "active": true, "isDefault": false, "userId": 1, "config": "{\"type\":\"ntfy\"}" }),
+    );
+    s.edit_config(|text| text.replace("notifications = [\"Email\"]", "notifications = [\"Email\", \"Phone\"]"));
+    // one made before the phone was added, and one the daemon makes now for a container it never watched
+    let kept = s.id_of("container:jellyfin");
+    let made = s.id_of("container:seerr");
+    s.kuma.state().monitors.remove(&made);
+    let config = cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
+        .unwrap()
+        .config;
+    {
+        let _by = cestmoi::talk::by("the daemon's job monitors");
+        monitors::keep_in_sync(&s.host, &config, &StateDir::new("/var/lib/moi"), &s.db(), true).unwrap();
+    }
+    let both = json!({ "1": true, "2": true });
+    assert_eq!(s.kuma.state().monitors[&kept]["notificationIDList"], both);
+    assert_eq!(s.mine("container:seerr")["notificationIDList"], both);
+    let changes = s.host.changes().take_by("the daemon's job monitors");
+    assert!(
+        changes.iter().any(|c| c.what == "monitor \"Docker: Jellyfin\""
+            && c.after.as_deref().is_some_and(|a| a.contains("Email, Phone"))),
+        "{changes:?}"
+    );
+}
