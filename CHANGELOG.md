@@ -3,6 +3,51 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## Unreleased
+
+Fixes from the third pass over a real server, on the way to 1.0.0. moi leaves Dokploy's apps to
+Dokploy, keeps a stack the owner stopped stopped, and every change it makes names a moi command as
+its undo.
+
+### Breaking
+
+- **`moi log` times say their zone**: `2026-11-26 17:00 UTC`, or `2026-11-26 12:00 (17:00 UTC)`
+  where the server keeps another zone. An update of moi or devbox has a line of its own above its change.
+- **The apps Dokploy deploys get no name at home, no card and no monitor**; moi's earlier ones go
+  as changes. Dokploy itself (its UI, Postgres, Redis, Traefik) is still watched. `moi route list`,
+  the audit and `moi monitors list` say they are left to Dokploy.
+- **`moi firewall apply` with nothing to change applies nothing**, and its change lists the rules
+  that differ; its undo is `moi firewall restore <saving>`.
+- **`moi context share` errors** say S3's code and message once, then what a 401, 403 or 404 means
+  for which key and bucket; `--list` fails where the bucket cannot be read.
+- **A monitor rename is one change**, Uptime Kuma's.
+
+### New
+
+- `moi boot [remove <dir> | add <dir>]`, and `boot.leave` in `moi.toml`: after a boot only the
+  stacks that ran before it are brought up; a stack can be taken off the list and stopped for good.
+- `moi firewall restore <saving>`.
+- `moi doctor` asks whether to stop a DNS updater that keeps moi's records too, tries the links
+  bucket of `moi context share`, and restarts a daemon that runs another release than the one installed.
+- `moi status` says the daemon's release when it is not the one installed, and the devbox VM's own disk.
+
+### Fixed
+
+- A removed container's monitor, or one the owner stopped for good, is paused at the first look,
+  across a restart of the daemon.
+- A public name without a health path keeps a monitor.
+- A route moi's took the place of after a yes is never reported as in the way again.
+- `moi route test` asks a health path as its monitor does, with the app's key, and suggests only
+  what it saw answer.
+- A Homepage card of the owner's for the same app (by address or by a container of its Compose
+  project) is the app's card: moi's second one goes.
+- `moi init <group>` shows that group only.
+- The failure of `motd-news.service` an older moi left is forgotten by `moi doctor --fix` and the daemon.
+- The installer restarts a running daemon; a restarted daemon remembers what each job did last.
+- `moi pull`'s copy is a change, and goes after 14 days, never the newest.
+- `moi restore` leaves moi's own Access name for the owner's account to `moi ssh up` and puts a shared
+  home back once; `moi ssh status` names that second name.
+
 ## 0.9.11
 
 Fixes from the second pass over a real server on 0.9.10. moi keeps what works until its replacement
