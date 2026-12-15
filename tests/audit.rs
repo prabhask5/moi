@@ -217,9 +217,8 @@ fn storage_placement_follows_the_disk_audit_script() {
         !report.contains("envoy.yaml") && !report.contains("| host-logs |"),
         "single-file mounts are configuration"
     );
-    assert!(report.contains(
-        "| stencil-planner-x7k2 | SSD | volume | /app/data | /var/lib/docker/volumes/stencil-data/_data |  |"
-    ));
+    // an app Dokploy deploys is Dokploy's: its placement is not moi's to judge (L of QA pass 3)
+    assert!(!report.contains("| stencil-planner-x7k2 |"), "{report}");
 }
 
 #[test]
@@ -513,7 +512,7 @@ fn moi_audit_prints_gaps_exits_1_and_takes_a_snapshot_if_there_is_none() {
     assert!(text.contains("\n  review "), "{text}");
     // a finding's list is shown under it, not only in the report
     assert!(text.contains("offers to keep them, by group:\n      /etc/sysctl.d/99-homelab.conf\n"), "{text}");
-    assert!(text.ends_with("6 gap(s), 20 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
+    assert!(text.ends_with("6 gap(s), 19 to review — full report: /var/lib/moi/state/audit.md\n"), "{text}");
     assert!(s.host.exists(&s.state.snapshot().join("meta/hostname")), "the audit took the missing snapshot itself");
 
     // --quiet keeps the gaps only
