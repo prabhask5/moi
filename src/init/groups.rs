@@ -1772,8 +1772,8 @@ fn fresh(session: &mut Session<'_>, key: &str) {
 
 /// The overview at the start of a later run: one line for each group, `✓` where it is set and `•`
 /// where something is to do, with a few words, cut to the width. With `verbose`, every line each
-/// group holds.
-pub fn overview(session: &Session<'_>, verbose: bool) -> Vec<String> {
+/// group holds. `only`: the groups named on the command line, the only ones shown; none, every one.
+pub fn overview(session: &Session<'_>, verbose: bool, only: &[String]) -> Vec<String> {
     let width = crate::talk::width();
     let cut = |text: String| -> String {
         // two columns of indent and two of the mark go before it
@@ -1787,7 +1787,9 @@ pub fn overview(session: &Session<'_>, verbose: bool) -> Vec<String> {
     };
     let mut lines = Vec::new();
     for (group, standing) in standings(session) {
-        if standing.set.is_empty() && standing.missing.is_empty() {
+        if (standing.set.is_empty() && standing.missing.is_empty())
+            || (!only.is_empty() && !only.iter().any(|g| g == group.key))
+        {
             continue;
         }
         let title = heading(group);

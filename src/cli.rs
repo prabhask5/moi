@@ -3629,7 +3629,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         let config = crate::config::load(host.as_ref(), &paths).ok().filter(|_| exists).map(|loaded| loaded.config);
         let findings = parts::survey(host.as_ref(), &system, config.as_ref());
         let server = crate::host::short_hostname(host.as_ref());
-        let _ = writeln!(out, "{}", parts::overview(&server, &system, &findings));
+        // `moi init <group>` is about that group: the whole table is plain `moi init`'s (R of QA pass 3,
+        // where four named runs printed about 80 lines each before their own question)
+        if args.groups.is_empty() || config.is_none() {
+            let _ = writeln!(out, "{}", parts::overview(&server, &system, &findings));
+        }
         // the same installation `moi doctor` offers; a dry run and `--yes` ask nothing
         if !args.dry_run && !args.yes && parts::offer(host.as_ref(), &system, &findings, config.is_some(), false, out) {
             let _ = writeln!(out);
@@ -3661,7 +3665,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             })
             .map(|(group, standing)| (*group, standing.missing.clone()))
             .collect();
-        let overview = groups::overview(&session, args.verbose);
+        let overview = groups::overview(&session, args.verbose, &[]);
         if cli.json {
             let groups_json: serde_json::Map<String, serde_json::Value> =
                 standings.iter().map(|(group, standing)| (group.key.to_string(), json!(standing))).collect();
@@ -3824,11 +3828,20 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     }
     let mut chosen: Vec<String> = args.groups.clone();
     if !first && !cli.json {
-        session.tell(&format!(
-            "{} is there. Each group of it (the word in brackets is its name; ✓ set, • to do):",
-            paths.config.display()
-        ));
-        for line in groups::overview(&session, args.verbose) {
+        let named_only = !args.groups.is_empty();
+        session.tell(&if named_only {
+            format!(
+                "{} is there. The group{} you named:",
+                paths.config.display(),
+                if args.groups.len() == 1 { "" } else { "s" }
+            )
+        } else {
+            format!(
+                "{} is there. Each group of it (the word in brackets is its name; ✓ set, • to do):",
+                paths.config.display()
+            )
+        });
+        for line in groups::overview(&session, args.verbose, &args.groups) {
             // a short line is cut to the width; every line of `--verbose` is wrapped
             if args.verbose {
                 session.tell(&format!("  {line}"));

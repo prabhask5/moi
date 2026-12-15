@@ -182,6 +182,10 @@ pub fn section(s: &mut Session<'_>, plan: &[Planned], named: bool, n: usize, of:
     let entries = crate::secret::list(s.host.as_ref(), s.paths).unwrap_or_default();
     let mut token_tested: Option<token::Tested> = None;
     for credential in CREDENTIALS {
+        // a run of named groups shows the passwords and keys those groups use, and no others (R)
+        if named && !credential.uses.iter().any(|u| plan.iter().any(|p| p.group.key == u.group)) {
+            continue;
+        }
         let refs: Vec<&crate::secret::Entry> =
             entries.iter().filter(|e| e.used_by.iter().any(|u| credential.settings.contains(&u.as_str()))).collect();
         let missing: Vec<&str> =
