@@ -2501,6 +2501,30 @@ fn a_supabase_without_storage_is_put_right_by_doctor_with_the_key_it_publishes_a
     assert!(!out.contains("sb_publishable_FAKE0000example"), "{out}");
     // and the name is judged again at once: nothing wrong is left to show
     assert!(cestmoi::routes::recheck::kept(&s.db()).is_empty(), "{out}");
+    // O of QA pass 3: `moi route test` asks the health path as the monitor does, with the key, and
+    // passes where the monitor is up; it never says the monitor holds no key
+    s.fixture.set_http_at(
+        "supa.example.com:443",
+        Arc::new(|_, raw| {
+            let asked = String::from_utf8_lossy(raw).to_lowercase();
+            let (status, body) = if asked.contains("apikey: sb_publishable_fake0000example") {
+                (200, "{\"name\":\"GoTrue\"}")
+            } else {
+                (401, "{\"message\":\"No API key found in request\"}")
+            };
+            format!(
+                "HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes()
+        }),
+    );
+    let (_, out) = s.moi(&["route", "test", "supa.example.com"]);
+    assert!(
+        out.contains("https://supa.example.com/auth/v1/health answers HTTP 200 without a sign-in, with Supabase's publishable key as its monitor sends it"),
+        "{out}"
+    );
+    assert!(!out.contains("holds no key") && !out.contains("/storage/v1/status"), "{out}");
     // its monitor sends the key, read from the app at the sync, and says only the header's name
     let docker = cestmoi::docker::Docker::new(s.host.clone());
     let wanted = cestmoi::monitors::desired(s.host.as_ref(), &s.loaded().config, &docker, &s.db());
