@@ -283,8 +283,9 @@ fn over_ssh_the_way_back_is_arranged_before_anything_changes() {
         position("systemd-run") < position("iptables-restore --noflush"),
         "the rollback is scheduled before any rule changes"
     );
+    // (what follows only reads the chains, for the change's list of the rules that differ)
     assert_eq!(
-        commands.last().unwrap(),
+        commands.iter().rfind(|c| !c.contains(" -S ")).unwrap(),
         "systemctl stop moi-firewall-rollback.timer",
         "confirmed: the timer is disarmed"
     );

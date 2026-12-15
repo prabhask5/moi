@@ -3521,6 +3521,10 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             Ok(())
         }
         FirewallCommand::Apply => {
+            // a rules file with a mistake stops it before anything is read or changed
+            for family in Family::ALL {
+                firewall::rules(host.as_ref(), config, family)?;
+            }
             // nothing to change: nothing is applied, and nothing is recorded (CC of QA pass 3)
             let mut differs = String::new();
             for family in Family::ALL {
