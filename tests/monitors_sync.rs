@@ -415,13 +415,22 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
         (&s.mine("freshness:snapshot")["name"], &s.mine("freshness:snapshot")["id"]),
         (&json!("Nightly snapshot"), &json!(id))
     );
-    let (_, log) = s.moi(&["log"]);
-    assert!(log.contains("you named it with `moi monitors rename`"), "{log}");
+    // one change, in Uptime Kuma, with the rename's undo: never an edit by hand (Q of QA pass 3)
+    let (_, log) = s.moi(&["log", "Nightly snapshot"]);
+    assert!(log.contains("you named it \"Nightly snapshot\" with `moi monitors rename`"), "{log}");
+    assert!(log.contains("undo: `moi monitors rename \"Nightly snapshot\" --default`"), "{log}");
+    assert!(!log.contains("in Uptime Kuma, Edit") && !log.contains("the name moi keeps"), "{log}");
+    assert_eq!(log.matches(" changed ").count(), 1, "{log}");
     s.nothing_to_do();
     // and back to moi's own name
     let (code, out) = s.moi(&["monitors", "rename", "Nightly snapshot", "--default"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
+    assert!(
+        s.moi(&["log", "Server Snapshot"])
+            .1
+            .contains("undo: `moi monitors rename \"Server Snapshot\" \"Nightly snapshot\"`")
+    );
     s.nothing_to_do();
     // at a terminal a name changed in Uptime Kuma is asked about; a no gives it moi's name again
     s.kuma.state().monitors.get_mut(&id).unwrap()["name"] = json!("snap");

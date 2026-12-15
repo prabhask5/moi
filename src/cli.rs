@@ -2602,30 +2602,9 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 return Ok(());
             }
             let it = monitors::what(&owner);
+            // one change, Uptime Kuma's, with the rename's undo (Q of QA pass 3: a rename was two changes,
+            // and the second's undo was an edit by hand)
             monitors::names::set(&db, &owner, (!*default).then_some(new.as_str()));
-            crate::talk::changed(
-                host.as_ref(),
-                crate::talk::Change::new(
-                    crate::talk::Place::Server,
-                    format!("the name moi keeps for the monitor of {it}"),
-                    if *default {
-                        "you gave it moi's own name again"
-                    } else {
-                        "you named it with `moi monitors rename`"
-                    },
-                )
-                .before(format!("\"{}\"", m.name))
-                .after(if *default {
-                    format!("\"{new}\", moi's")
-                } else {
-                    format!("\"{new}\", yours (moi's own: \"{moi_s}\")")
-                })
-                .undo(if *default {
-                    format!("`moi monitors rename \"{new}\" \"{}\"`", m.name)
-                } else {
-                    format!("`moi monitors rename \"{new}\" --default`")
-                }),
-            );
             // renamed in place by a sync of this one monitor: its history stays
             let synced =
                 monitors::sync(&host, config, &state, &db, &mut kuma, &|o| o == owner, &mut |_| None, &mut |_| false)?;

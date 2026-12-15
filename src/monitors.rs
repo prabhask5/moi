@@ -1214,9 +1214,19 @@ pub fn plan(
                     Some(join(&|d| format!("{} {}", d.what, d.have))),
                     Some(join(&|d| format!("{} {}", d.what, d.want))),
                 );
-                plan.steps.push(made.undone(
-                    "in Uptime Kuma, Edit on the monitor; first `moi monitors manual` with its id, or moi puts it back",
-                ));
+                // the undo is a command of moi's, never an edit by hand in Uptime Kuma (Q of QA pass 3)
+                let undo = match differs.iter().find(|d| d.what == "name") {
+                    Some(_) if want.default.is_some() => format!("`moi monitors rename \"{}\" --default`", want.name),
+                    Some(d) if differs.len() == 1 => format!("`moi monitors rename \"{}\" \"{}\"`", want.name, d.have),
+                    _ if differs.iter().all(|d| d.what == "notifications") => {
+                        "`moi init monitors` chooses again where alerts go".to_string()
+                    }
+                    _ => format!(
+                        "`moi monitors manual \"{}\"` hands it to you: moi then keeps it as you set it",
+                        want.name
+                    ),
+                };
+                plan.steps.push(made.undone(&undo));
             }
             // paused by the owner stays paused: moi resumes only what it paused itself
             if !m.active && bindings.iter().any(|b| b.owner == want.owner && b.paused_by_moi) {
