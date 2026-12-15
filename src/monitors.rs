@@ -820,7 +820,7 @@ pub struct Plan {
     pub gone: Vec<Gone>,
 }
 
-/// A paused monitor whose container has been gone for more than ten minutes, and not yet seven days.
+/// A paused monitor whose container is gone (or stopped and not set to restart), not yet seven days.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gone {
     pub owner: String,
@@ -1310,8 +1310,7 @@ pub fn plan(
         }
         if !absence.delete() && absence.pause() && m.active {
             let why = format!(
-                "{it} has been gone for {} minutes: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} is back, and is deleted after {} days",
-                absent::PAUSE_AFTER / 60,
+                "{it} is gone, or stopped and not set to restart: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} is back, and is deleted after {} days",
                 absent::DELETE_AFTER / 86_400
             );
             plan.steps.push(
@@ -1899,8 +1898,16 @@ pub fn look(
     let (chosen, _) = mine(inventory, &bindings(db)?);
     names::apply(host, db, &mut wanted, &chosen, record);
     let boot = boot(host);
+    // Docker's list is whole once the machine has been up ten minutes: what it lacks then is gone
+    let settled = crate::clean::files::uptime(host).is_some_and(|up| up >= absent::PAUSE_AFTER);
+    let settle = |mut all: BTreeMap<String, Absence>| {
+        for absence in all.values_mut() {
+            absence.settled = settled;
+        }
+        all
+    };
     if !record {
-        return Ok(Look { wanted, absences: absent::read(db, &boot)? });
+        return Ok(Look { wanted, absences: settle(absent::read(db, &boot)?) });
     }
     let missing: Vec<String> = chosen
         .keys()
@@ -1916,7 +1923,7 @@ pub fn look(
         (&|owner| wanted.judged(owner), &|owner| wanted.has(owner)),
         credit(!inventory.db.is_empty()),
     )?;
-    Ok(Look { wanted, absences })
+    Ok(Look { wanted, absences: settle(absences) })
 }
 
 /// The plan for what a look found and what Kuma has.

@@ -7,7 +7,7 @@
 //! data, which is removed only after the name of its group was typed.
 
 mod docker;
-mod files;
+pub mod files;
 mod works;
 
 use std::collections::BTreeSet;

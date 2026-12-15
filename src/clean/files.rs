@@ -142,8 +142,9 @@ fn shown(host: &dyn Host, units: &[String]) -> BTreeMap<String, BTreeMap<String,
     out
 }
 
-/// How long the machine has been up, in seconds.
-fn uptime(host: &dyn Host) -> Option<i64> {
+/// How long the machine has been up, in seconds: the one reader of `/proc/uptime` for a decision
+/// (`moi`'s screen shows the file as it is).
+pub fn uptime(host: &dyn Host) -> Option<i64> {
     let uptime: f64 = host.read_to_string(Path::new("/proc/uptime")).ok()?.split_whitespace().next()?.parse().ok()?;
     #[allow(clippy::cast_possible_truncation)]
     Some(uptime as i64)

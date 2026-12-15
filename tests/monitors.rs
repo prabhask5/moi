@@ -850,8 +850,8 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
         "a container that was just seen missing is left as it is"
     );
     // ten minutes seen missing since the boot: paused; seven days in all: deleted
-    case.absences.insert("container:portainer".to_string(), Absence { total: 600, this_boot: 600 });
-    case.absences.insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600 });
+    case.absences.insert("container:portainer".to_string(), Absence { total: 600, this_boot: 600, seen: true, settled: false });
+    case.absences.insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600, seen: true, settled: false });
     let plan = case.plan(all.clone());
     assert_eq!(
         brief(&plan),
@@ -866,7 +866,7 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
     all[3].active = false;
     assert_eq!(brief(&case.plan(all.clone())).len(), 3);
     // whatever was written down before: nothing is deleted before ten minutes of this boot
-    case.absences.insert("adguard:dns".to_string(), Absence { total: 30 * 86_400, this_boot: 300 });
+    case.absences.insert("adguard:dns".to_string(), Absence { total: 30 * 86_400, this_boot: 300, seen: true, settled: false });
     assert_eq!(brief(&case.plan(all.clone())).len(), 2);
     // with `containers = false` the container monitors are switched off, not gone
     case.config.monitors.kuma.containers = false;
@@ -879,7 +879,7 @@ fn what_could_not_be_judged_is_left_exactly_as_it_is() {
     case.unjudged = vec!["container:", "service:", "adguard:dns"];
     // even with every timer run out
     for owner in ["container:jellyfin", "service:dokploy", "adguard:dns"] {
-        case.absences.insert(owner.to_string(), Absence { total: 30 * 86_400, this_boot: 86_400 });
+        case.absences.insert(owner.to_string(), Absence { total: 30 * 86_400, this_boot: 86_400, seen: true, settled: false });
     }
     let mut resources = mine(1, "Server Resources", "push", "check:resources");
     resources.interval = Some(360);
@@ -1078,6 +1078,27 @@ fn a_container_that_is_gone_is_paused_after_ten_minutes_and_deleted_after_seven_
     }
     s.fixture.advance(step);
     assert_eq!(look(&s), [(Action::Delete, "Nextcloud".to_string())], "seven days");
+}
+
+/// P of QA pass 3: a container the owner removed, or stopped for good (restart policy `no`), had its
+/// monitor go down and alert for ten minutes before moi paused it. On a machine up for longer than ten
+/// minutes, Docker's list is whole, so the first look that finds it missing pauses its monitor, and
+/// `moi monitors sync` then asks whether to delete it now.
+#[test]
+fn a_container_removed_or_stopped_for_good_is_paused_at_the_first_look() {
+    let s = server("monitors-gone-at-once");
+    s.host.write(std::path::Path::new("/proc/uptime"), b"86400.12 170000.50\n", 0o444).unwrap();
+    kuma_with(&s, &["jellyfin", "nextcloud"]);
+    assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())], "nextcloud does not exist");
+    // the owner stops jellyfin and sets it not to restart
+    let (id, mut jellyfin) = inspect_of("jellyfin");
+    jellyfin["State"]["Running"] = false.into();
+    jellyfin["State"]["Status"] = "exited".into();
+    jellyfin["HostConfig"]["RestartPolicy"]["Name"] = "no".into();
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &jellyfin.to_string());
+    let mut paused = look(&s);
+    paused.sort_by(|a, b| a.1.cmp(&b.1));
+    assert_eq!(paused, [(Action::Pause, "Jellyfin".to_string()), (Action::Pause, "Nextcloud".to_string())]);
 }
 
 #[test]
