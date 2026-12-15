@@ -723,6 +723,7 @@ pub fn write_section(host: &dyn Host, paths: &Paths, domain: Option<&str>) -> Re
         )
     };
     edit::write(host, paths, &before, &after).map_err(|e| e.to_string())?;
+    let back = crate::undo::keep_text(host, &crate::undo::archive(host, paths), &paths.config, &before);
     crate::talk::changed(
         host,
         crate::talk::Change::new(
@@ -733,7 +734,8 @@ pub fn write_section(host: &dyn Host, paths: &Paths, domain: Option<&str>) -> Re
                 None => "moi keeps the Cloudflare API token: the file now says where it is".to_string(),
             },
         )
-        .after(what),
+        .after(what)
+        .undo(back),
     );
     Ok(())
 }

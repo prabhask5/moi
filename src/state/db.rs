@@ -181,6 +181,19 @@ pub const MIGRATIONS: &[Migration] = &[
         CREATE INDEX changes_time ON changes (time);
     ",
     },
+    Migration {
+        version: 8,
+        name: "every undo is a moi command",
+        sql: "
+        -- what `moi undo <code>` does, for the changes whose undo names it (§ How moi talks)
+        CREATE TABLE undos (
+            code   TEXT    PRIMARY KEY,           -- the action's digest, as the undo text names it
+            action TEXT    NOT NULL,              -- JSON: what it does
+            time   INTEGER NOT NULL,              -- unix seconds: when the change was made
+            done   INTEGER                        -- unix seconds: when `moi undo` did it
+        ) WITHOUT ROWID;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

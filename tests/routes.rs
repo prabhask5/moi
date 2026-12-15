@@ -1403,13 +1403,18 @@ fn todays_public_names_are_made_again_by_route_add() {
 fn played_edge(behind_access: bool, open: &'static str) -> HttpHandler {
     Arc::new(move |_, raw| {
         let (_, path) = asked_for(raw);
-        let (status, more) = if behind_access && path != open {
-            (302, "Location: https://FAKEteam.cloudflareaccess.com/cdn-cgi/access/login/x\r\n")
+        // what gets through answers as the app does: Outline's health path says "OK", the keyword its
+        // monitor looks for (O of QA pass 3: `moi route test` checks it)
+        let (status, more, body) = if behind_access && path != open {
+            (302, "Location: https://FAKEteam.cloudflareaccess.com/cdn-cgi/access/login/x\r\n", "")
         } else {
-            (200, "")
+            (200, "", "OK")
         };
-        format!("HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\n{more}Content-Length: 0\r\nConnection: close\r\n\r\n")
-            .into_bytes()
+        format!(
+            "HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
     })
 }
 
@@ -2501,6 +2506,30 @@ fn a_supabase_without_storage_is_put_right_by_doctor_with_the_key_it_publishes_a
     assert!(!out.contains("sb_publishable_FAKE0000example"), "{out}");
     // and the name is judged again at once: nothing wrong is left to show
     assert!(cestmoi::routes::recheck::kept(&s.db()).is_empty(), "{out}");
+    // O of QA pass 3: `moi route test` asks the health path as the monitor does, with the key, and
+    // passes where the monitor is up; it never says the monitor holds no key
+    s.fixture.set_http_at(
+        "supa.example.com:443",
+        Arc::new(|_, raw| {
+            let asked = String::from_utf8_lossy(raw).to_lowercase();
+            let (status, body) = if asked.contains("apikey: sb_publishable_fake0000example") {
+                (200, "{\"name\":\"GoTrue\"}")
+            } else {
+                (401, "{\"message\":\"No API key found in request\"}")
+            };
+            format!(
+                "HTTP/1.1 {status} X\r\nCF-RAY: FAKEray-AMS\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes()
+        }),
+    );
+    let (_, out) = s.moi(&["route", "test", "supa.example.com"]);
+    assert!(
+        out.contains("https://supa.example.com/auth/v1/health answers HTTP 200 without a sign-in, with Supabase's publishable key as its monitor sends it"),
+        "{out}"
+    );
+    assert!(!out.contains("holds no key") && !out.contains("/storage/v1/status"), "{out}");
     // its monitor sends the key, read from the app at the sync, and says only the header's name
     let docker = cestmoi::docker::Docker::new(s.host.clone());
     let wanted = cestmoi::monitors::desired(s.host.as_ref(), &s.loaded().config, &docker, &s.db());
@@ -2718,4 +2747,115 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     );
     let archive = s.host.read_dir(std::path::Path::new("/var/lib/moi/archive/routes")).unwrap();
     assert!(archive.iter().any(|d| d.ends_with("-seerr")), "{archive:?}");
+    // K of QA pass 3: the owner's old rule is replaced for good. Even where moi's route is not found
+    // under the key it was put with (a swarm task answers under a new name, or the file was lost), the
+    // old rule is never in the way again, and moi's route is put back over it
+    s.host.remove_file(&Path::new(DYNAMIC).join(FILE)).unwrap();
+    let kept = s.keep();
+    assert!(!kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
+    assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+}
+
+/// L of QA pass 3: moi gave the apps Dokploy deploys names at home, cards and monitors, and reported
+/// them broken. One test decides what is Dokploy's (`dokploy::deployed`), and every place that acts
+/// on every container asks it: Dokploy itself is moi's to watch, what it deploys is not.
+#[test]
+fn the_apps_dokploy_deploys_are_left_to_dokploy_and_dokploy_itself_is_not() {
+    let host: Arc<dyn Host> = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas"))
+            .unwrap()
+            .with_overlay(&common::scratch("dokploy-apps"))
+            .unwrap(),
+    );
+    let docker = Docker::new(Arc::clone(&host));
+    let containers = docker.containers_inspect().unwrap();
+    let name = |c: &Value| c["Name"].as_str().unwrap().trim_start_matches('/').split('.').next().unwrap().to_string();
+    let mut deployed: Vec<String> = containers.iter().filter(|c| cestmoi::dokploy::deployed(c)).map(name).collect();
+    deployed.sort();
+    assert_eq!(
+        deployed,
+        [
+            "compass-ui-a5b6",
+            "dokploy-beacon-c7d8",
+            "shelfmark-app-p9q1",
+            "shelfmark-redis-m3n4",
+            "stencil-planner-x7k2"
+        ]
+    );
+    // a compose application Dokploy deployed, as Docker lists it
+    assert!(cestmoi::dokploy::deployed(
+        &json!({"Labels": {"com.docker.compose.project.working_dir": "/etc/dokploy/compose/blog-x1/code"}})
+    ));
+    // as the snapshot keeps a service
+    assert!(cestmoi::dokploy::deployed(
+        &json!({"name": "blog-x1", "replicas": 1, "networks": [{"name": "dokploy-network"}]})
+    ));
+    assert!(!cestmoi::dokploy::deployed(
+        &json!({"name": "dokploy-postgres", "replicas": 1, "networks": [{"name": "dokploy-network"}]})
+    ));
+
+    // `moi monitors list` says nothing of them, and a service once
+    let config = cestmoi::config::load(host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None))
+        .unwrap()
+        .config;
+    let left = cestmoi::monitors::left_out(&config, &docker);
+    assert!(left.iter().all(|(c, _)| !deployed.iter().any(|d| c.contains(d.as_str()))), "{left:?}");
+}
+
+/// V of QA pass 3, for a label: a container's label that answers a name moi routes, leading
+/// elsewhere, is said with the command that asks; moi never changes a label, so a yes lets moi's route
+/// go first (asked no more), and a no switches moi's name at home off.
+#[test]
+fn a_label_that_answers_a_name_moi_routes_is_asked_about_and_a_yes_puts_mois_route_first() {
+    let labelled = |s: &Server| {
+        let mut list: Value = serde_json::from_str(&s.fixture_docker("containers/json.json")).unwrap();
+        for c in list.as_array_mut().unwrap() {
+            if c["Names"][0] == "/jellyfin" {
+                c["Labels"]["traefik.http.routers.other.rule"] = json!("Host(`seerr.home`)");
+            }
+        }
+        s.fixture.set_docker("/containers/json", &list.to_string());
+    };
+    let doubles = |s: &Server, ask: bool| {
+        let loaded = s.loaded();
+        let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+        let db = s.db();
+        let cx = routes::Cx { host: &s.host, loaded: &loaded, state: &state, db: &db };
+        let opened = routes::open(&cx, &Docker::new(s.host.clone()), false).unwrap();
+        if ask {
+            routes::doubles::ask(&cx, &opened)
+        } else {
+            routes::doubles::look(&cx, &opened).iter().map(|d| d.line()).collect()
+        }
+    };
+    let s = Server::open("routes-double-label");
+    s.keep();
+    assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    labelled(&s);
+    let said = doubles(&s, false);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("seerr.home is answered by moi's route and by the label of jellyfin as well"),
+        "{said:?}"
+    );
+    assert!(said[0].ends_with("`moi doctor` at a terminal asks which one stays"), "{said:?}");
+    // a yes: moi's route goes first, the label is not touched, and it is not asked again
+    s.fixture.answer("y");
+    assert_eq!(doubles(&s, true), ["seerr.home: moi's route goes first now"]);
+    let asked = s.fixture.asked().last().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(asked.contains("moi does not change a container's labels"), "{asked}");
+    assert!(asked.ends_with("Let moi's route for seerr.home go first? [y/N]"), "{asked}");
+    assert!(s.file().contains("priority:"), "{}", s.file());
+    let changes = s.host.changes().take();
+    let first = changes.iter().find(|c| c.what.starts_with("route seerr.home")).expect("the change");
+    assert!(first.undo.as_deref().is_some_and(|u| u.starts_with("`moi route edit seerr.home --off`")), "{first:?}");
+    assert!(doubles(&s, false).is_empty() && doubles(&s, true).is_empty());
+    // a no on another server: moi's name at home goes, and the label alone answers it
+    let s = Server::open("routes-double-label-no");
+    s.keep();
+    labelled(&s);
+    s.fixture.answer("n");
+    assert!(doubles(&s, true).is_empty());
+    assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
+    assert!(s.book().off.contains(&"seerr".to_string()));
 }

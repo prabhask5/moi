@@ -761,8 +761,18 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
     // the monitors moi may not decide about, as the last look at them found; and the ones it paused
     // while their target is gone, with the day each is deleted
     if config.monitors.kuma.enabled {
-        for (it, day) in crate::monitors::paused(host, db) {
-            add(format!("the monitor of {it} paused, deleted on {day} unless it is back, see"), "moi monitors list");
+        for paused in crate::monitors::paused(host, db) {
+            let it = &paused.it;
+            match &paused.on {
+                Some(day) => add(
+                    format!("the monitor of {it} paused, deleted on {day} unless it is back, see"),
+                    "moi monitors list",
+                ),
+                None => add(
+                    format!("the monitor of {it} paused while {}: delete it with", paused.while_),
+                    "moi monitors sync",
+                ),
+            }
         }
         for case in crate::monitors::standing(db).map(|last| last.undecided).unwrap_or_default() {
             add(case, "moi monitors sync");

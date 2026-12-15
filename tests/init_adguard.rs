@@ -310,10 +310,7 @@ fn systemd_resolveds_listener_is_switched_off_only_after_a_yes_and_never_by_yes_
         "{question}"
     );
     assert!(question.contains("so this server asks 9.9.9.9 and 1.1.1.1 itself"), "{question}");
-    assert!(
-        question.contains("Undo: `moi uninstall` puts it back; by hand: delete /etc/systemd/resolved.conf.d/moi.conf"),
-        "{question}"
-    );
+    assert!(question.contains("Undo: `moi undo` lists it once it is done, with the code that undoes it"), "{question}");
     assert!(question.ends_with("Switch systemd-resolved's listener off? [Y/n]"), "{question}");
     assert!(read(&server, house::RESOLVED_FILE).contains("DNSStubListener=no\n"));
     assert!(fake.state().set_up);
@@ -461,7 +458,7 @@ fn a_rewrite_for_the_ending_that_moi_did_not_make_is_asked_about_and_yes_alone_l
     let question = asked.last().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     assert!(question.starts_with("The DNS rewrite *.home in AdGuard Home Now: AdGuard Home answers *.home with 192.168.1.77. moi did not make that rewrite."), "{question}");
     assert!(question.contains("adds *.home → 192.168.1.10 in its place"), "{question}");
-    assert!(question.contains("add *.home → 192.168.1.77 again"), "{question}");
+    assert!(question.contains("Undo: `moi undo` lists it once it is done, with the code that undoes it (it puts *.home → 192.168.1.77 back)"), "{question}");
     assert!(question.ends_with("Put this server in its place? [y/N]"), "{question}");
     let mut rewrites = fake.rewrites();
     rewrites.sort();
@@ -593,7 +590,7 @@ fn adguard_hands_out_addresses_only_when_no_other_dhcp_server_answers() {
     assert!(question.contains("If yes: AdGuard Home hands out 192.168.1.102 to 192.168.1.250 on eth0, each for a day, with 192.168.1.1 as the router, mask 255.255.255.0, and itself (192.168.1.10) as the DNS server."), "{question}");
     assert!(
         question.contains(
-            "Undo: in AdGuard Home's page (http://192.168.1.10:8085), Settings → DHCP settings, Disable DHCP"
+            "Undo: `moi undo` lists it once it is done, with the code that undoes it; then switch the router's DHCP server on again"
         ),
         "{question}"
     );

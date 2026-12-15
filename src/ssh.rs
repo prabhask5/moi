@@ -37,6 +37,13 @@ pub const ACCESS_CA: &str = "/etc/ssh/moi-access-ca.pub";
 pub const ACCESS_DROP_IN: &str = "/etc/ssh/sshd_config.d/00-moi-access.conf";
 /// The comment of a second name moi gives the user's account, by which `down` knows it again.
 const ALIAS_MARK: &str = "signing in through Cloudflare Access (moi)";
+
+/// Whether an account's comment (`/etc/passwd`'s fifth field) marks it as moi's second name for the
+/// owner's account, for Cloudflare Access's sign-in: it is moi's, made again by `moi ssh up`, and no
+/// account of the owner's (EE of QA pass 3: restore listed it as a second user with the same home).
+pub fn is_access_alias(comment: &str) -> bool {
+    comment.ends_with(ALIAS_MARK)
+}
 const BLOCK_BEGIN: &str = "# >>> moi ssh up (managed block: `moi ssh down` removes it)";
 const BLOCK_END: &str = "# <<< moi ssh up";
 
@@ -400,7 +407,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                     "moi makes this server's tunnel and the sign-in for {hostname} first; only when they stand does it delete or change what is listed, at Cloudflare, so that {hostname} leads to this server's SSH. What it led to before is no longer reached through {hostname}."
                 ))
                 .undo(format!(
-                    "each thing replaced is kept as Cloudflare had it, in {}/<time>/record.json; made over an SSH connection and not confirmed, it is put back from there by itself. `moi ssh down` removes moi's, and puts nothing back.",
+                    "`moi ssh down --rollback <directory>` puts back each thing replaced, as Cloudflare had it (kept in {}/<time>/record.json, which the change names); made over an SSH connection and not confirmed, it comes back by itself. `moi ssh down` alone removes moi's and puts nothing back",
                     archive_root(cx.state).display()
                 ));
                 crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true)
@@ -866,7 +873,7 @@ pub fn apply_path(cx: &Cx<'_>, plan: &Plan, archive: &Path) -> Result<Vec<String
             Change::new(Place::Cloudflare, what, format!("you said yes to replacing what was on {hostname}"))
                 .before(before)
                 .copy(copy.clone())
-                .undo("within the 5 minutes of a change made over SSH, `moi ssh down --rollback <that directory>` puts it back"),
+                .undo(format!("`moi ssh down --rollback {}` puts back what this replaced", archive.display())),
         );
     };
     // the name first: whatever is made from here on, `down` knows what it was for
@@ -996,7 +1003,7 @@ pub fn trust_access(cx: &Cx<'_>, plan: &Plan) -> Result<Option<String>, String> 
                 format!("Cloudflare's terminal in the browser logs in as the part before @ of {}", plan.email),
             )
             .after(format!("{alias}, with {user}'s id {uid}, its password locked"))
-            .undo(format!("`moi ssh down` (or `sudo userdel {alias}`: the home stays)")),
+            .undo(crate::undo::command(crate::undo::Action::UserGone { user: alias.to_string() })),
         );
     }
     let on_disk = |path: &str| host.read_to_string(Path::new(path)).unwrap_or_default();
@@ -1115,7 +1122,7 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
     let host = cx.host.as_ref();
     let archive = new_archive(host, cx.state);
     let usage = Error::Usage;
-    if !(host.env("SSH_CONNECTION").is_some() && plan.touches_the_path) {
+    if !(crate::firewall::over_ssh(host) && plan.touches_the_path) {
         let done = apply_path(cx, plan, &archive).map_err(|why| {
             usage(format!(
                 "{why}\n`moi ssh up` again goes on from where this stopped; `moi ssh down` removes what was made so far"
@@ -1365,7 +1372,8 @@ pub(crate) fn leave_tunnel(
     }
     if let Some(id) = pieces.tunnel.clone() {
         let change = Change::new(Place::Cloudflare, format!("tunnel {}", pieces::tunnel_name(cx.server())), why)
-            .before(format!("there (id {id}), with this server connected to it"));
+            .before(format!("there (id {id}), with this server connected to it"))
+            .undo("`moi ssh up` makes it again");
         say.change(host, change, || gone(api.delete_tunnel(account.id, &id)))?;
     }
     for (id, name, what) in [
@@ -1373,7 +1381,9 @@ pub(crate) fn leave_tunnel(
         (pieces.public_api.clone(), pieces::PUBLIC_API, "lets everybody through to the paths other programs need"),
     ] {
         if let Some(id) = id {
-            let change = Change::new(Place::Cloudflare, format!("Access policy \"{name}\""), why).before(what);
+            let change = Change::new(Place::Cloudflare, format!("Access policy \"{name}\""), why)
+                .before(what)
+                .undo("`moi ssh up` makes it again");
             say.change(host, change, || gone(api.delete_access(account.id, "policies", &id)))?;
         }
     }
@@ -1552,7 +1562,8 @@ pub fn rollback(cx: &Cx<'_>, archive: &Path, dry_run: bool) -> Result<Vec<String
         let change = Change::new(Place::Cloudflare, foreign.describe(), why)
             .before(format!("moi's, for {hostname}"))
             .after("put back as it was")
-            .copy(archive.join("record.json").display().to_string());
+            .copy(archive.join("record.json").display().to_string())
+            .undo(format!("`moi ssh up` asks again before it takes {hostname}"));
         say.change(host, change, || match foreign {
             Foreign::Record(old) => {
                 let mut as_it_was = serde_json::json!({ "comment": "" });
@@ -1593,7 +1604,8 @@ pub fn rollback(cx: &Cx<'_>, archive: &Path, dry_run: bool) -> Result<Vec<String
     if record.passwords_closed {
         let change = Change::new(Place::Server, format!("sshd: password logins ({SSHD_DROP_IN})"), why)
             .before("keys only")
-            .after("passwords accepted, as before (sshd reloaded)");
+            .after("passwords accepted, as before (sshd reloaded)")
+            .undo("`moi ssh up` turns password logins off again");
         say.change(host, change, || match host.remove_file(Path::new(SSHD_DROP_IN)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("cannot remove {SSHD_DROP_IN}: {e}")),
             _ => reload_sshd(cx),
@@ -1831,7 +1843,8 @@ fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str, host_key:
 /// What happened to a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Authorized {
-    Added(String),
+    /// The key's name, and the undo of adding its line.
+    Added(String, String),
     AlreadyThere(String),
 }
 
@@ -1921,13 +1934,15 @@ pub fn authorize(host: &dyn Host, user: &str, key: &str, name: Option<&str>) -> 
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
-    text.push_str(format!("{kind} {blob} {label}").trim_end());
+    let line = format!("{kind} {blob} {label}").trim_end().to_string();
+    text.push_str(&line);
     text.push('\n');
     host.write(&file, text.as_bytes(), 0o600)
         .map_err(|e| Error::host(format!("cannot write {}", file.display()), e))?;
     let _ = host.set_mode(&file, 0o600);
     let _ = host.set_owner(&file, uid, gid);
-    Ok(Authorized::Added(label))
+    let undo = crate::undo::command(crate::undo::Action::LineGone { path: file.display().to_string(), line });
+    Ok(Authorized::Added(label, undo))
 }
 
 /// Standard or URL-safe base64, padded or not.
@@ -2032,6 +2047,8 @@ pub struct Status {
     pub keys: Vec<(String, String)>,
     /// A change made over the tunnel waits for `moi ssh confirm`.
     pub awaiting_confirmation: bool,
+    /// The second names moi gave the owner's account, for Cloudflare Access's sign-in (EE).
+    pub aliases: Vec<String>,
 }
 
 pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
@@ -2043,13 +2060,14 @@ pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
         up,
         message,
         connector_version: tunnel::PROGRAM
-            .installed(host.as_ref())
-            .then(|| format!("cloudflared {}", tunnel::PROGRAM.version)),
+            .started_by(host.as_ref(), tunnel::UNIT)
+            .map(|version| format!("cloudflared {version}")),
         ingress: None,
         dns: None,
         sshd: sshd_findings(host.as_ref()).unwrap_or_default(),
         keys: authorized_keys(host.as_ref(), &settings.user),
         awaiting_confirmation: pending(cx.db).is_some(),
+        aliases: alias_users(host.as_ref()),
     };
     let pieces = Pieces::load(cx.db);
     if let (Some(secret), Some(tunnel), Some(mut route)) =
@@ -2087,6 +2105,11 @@ pub fn render_status(status: &Status) -> String {
     }
     if let Some(dns) = &status.dns {
         out.push_str(&format!("  dns        {dns}\n"));
+    }
+    for alias in &status.aliases {
+        out.push_str(&format!(
+            "  account    {alias}: moi's second name for your account, for the terminal in a browser (Cloudflare Access signs in by the name in your e-mail address); `moi ssh down` removes it\n"
+        ));
     }
     for finding in &status.sshd {
         out.push_str(&format!("  ⚠ {finding}\n"));

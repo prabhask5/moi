@@ -625,7 +625,11 @@ pub fn start_daemon(s: &mut groups::Session<'_>, no_start: bool) {
                         )
                         .before(format!("stopped{since}"))
                         .after("running")
-                        .undo("`sudo systemctl stop moi` (or `moi init --no-start` next time)"),
+                        .undo(crate::undo::command(crate::undo::Action::Unit {
+                            unit: "moi.service".into(),
+                            active: Some(false),
+                            enabled: None,
+                        })),
                     );
                     s.tell(&format!(
                         "moi's daemon was stopped{since}; it runs again: checks report to Uptime Kuma from now on."
@@ -725,6 +729,10 @@ pub struct Uninstalled {
     pub said: Vec<String>,
 }
 
+/// The undo of what `moi uninstall` takes away of moi's own: `moi init` makes it all again.
+const AGAIN: &str =
+    "`moi init` makes it again, as it makes it on a new server (where moi itself is gone too, install it first)";
+
 /// Take moi's own things off the server: the service, the screen at login, the screen's facts, the
 /// context copies and moi's block in Claude Code's instructions. Each removal is recorded as a change.
 pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uninstalled {
@@ -732,10 +740,7 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
     let why = "you asked for moi to be uninstalled";
     let mut done = Uninstalled::default();
     let removed = |done: &mut Uninstalled, what: String, before: &str, line: String| {
-        changed(
-            host,
-            Change::new(Place::Server, what, why).before(before).undo("install moi again and run `moi init`"),
-        );
+        changed(host, Change::new(Place::Server, what, why).before(before).undo(AGAIN));
         done.removed.push(line);
     };
     if host.exists(Path::new(UNIT_PATH)) {
@@ -758,7 +763,7 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
             Change::new(Place::Server, "the service moi.service", why)
                 .before("enabled at boot and running")
                 .after(format!("stopped and disabled; {PACKAGED_UNIT} belongs to the package: your package manager removes it with moi"))
-                .undo("`sudo systemctl enable --now moi.service`"),
+                .undo(AGAIN),
         );
         done.removed.push(format!("stopped and disabled moi.service ({PACKAGED_UNIT} belongs to the package: remove that with your package manager)"));
     }
@@ -769,7 +774,7 @@ pub fn uninstall(host: &dyn Host, config: Option<&crate::config::Config>) -> Uni
                 Change::new(Place::Server, "moi's screen at login", why)
                     .before("shown when you log in, in place of the system's own text")
                     .after("the system's own text at login is back, as it was before moi")
-                    .undo("install moi again and run `moi init`"),
+                    .undo(AGAIN),
             );
             done.removed.push(line);
         }

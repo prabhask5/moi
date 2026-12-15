@@ -479,7 +479,13 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
         std::thread::sleep(Duration::from_millis(25));
         daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" }))
             // jobs run on threads of their own: wait for all three checks, in whatever order they finish
-            .filter(|status| (0..3).all(|job| status["jobs"][job]["last"].is_object()))
+            // (what a job did before the daemon started is remembered: wait for this daemon's own runs)
+            .filter(|status| {
+                (0..3).all(|job| {
+                    status["jobs"][job]["last"].is_object()
+                        && status["jobs"][job]["last"]["message"] != "before the daemon last started"
+                })
+            })
     });
     let status = asked.expect("the daemon answers on its socket and has run its checks");
     assert_eq!(status["jobs"][0]["last"]["message"], "OK: RAM 38%, swap 2%, CPU 48C");
@@ -516,12 +522,17 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
         daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "run", "job": "daily" })).unwrap(),
         serde_json::json!({ "ok": true })
     );
-    let ran = (0..400).any(|_| {
+    // (the daily job does a good deal: up to 30 s on a loaded machine; a run remembered from before the
+    // daemon started is not this one)
+    let ran = (0..1200).any(|_| {
         std::thread::sleep(Duration::from_millis(25));
-        daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" }))
-            .is_some_and(|status| status["jobs"][3]["last"]["status"] == "ok")
+        daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" })).is_some_and(|status| {
+            let last = &status["jobs"][3]["last"];
+            last["status"] == "ok" && last["message"] != "before the daemon last started"
+        })
     });
-    assert!(ran, "a triggered job runs without waiting for its time");
+    let last = daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" })).map(|st| st["jobs"][3].clone());
+    assert!(ran, "a triggered job runs without waiting for its time: {last:?}");
 }
 
 // ------------------------------------------------------------------ watching: changes, debounce, heal triggers
@@ -1095,8 +1106,9 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
     for (id, owner, name, kind, interval) in rows {
         let token = (*kind == "push").then(|| format!("FAKEmoisOwnToken{id}"));
         conn.execute(
-            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, docker_container, docker_host, description) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7, ?8)",
-            (id, name, kind, interval, token, owner.strip_prefix("container:"), owner.strip_prefix("container:").map(|_| 1), format!("Managed by moi ({owner})")),
+            // a docker or push monitor of moi's has the address ntfy's alerts need (T of QA pass 3)
+            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, docker_container, docker_host, description, url) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7, ?8, ?9)",
+            (id, name, kind, interval, token, owner.strip_prefix("container:"), owner.strip_prefix("container:").map(|_| 1), format!("Managed by moi ({owner})"), cestmoi::monitors::NO_ADDRESS),
         )
         .unwrap();
         conn.execute("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (?1, 50, '')", [id]).unwrap();
@@ -1122,13 +1134,14 @@ fn a_container_that_goes_is_paused_by_the_daemon_and_resumed_when_it_is_back() {
             [],
         )
         .unwrap();
-    // it goes away: paused once it was seen missing for ten minutes, and not before
+    // it goes away on a server that has been up for a while: paused at the first look that misses it
+    // (P of QA pass 3), and it stays paused
     s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
     let mut said = Vec::new();
     for _ in 0..3 {
         said.push(monitors_job(&s, &mut daemon));
         let paused = kuma.state().monitors[&210]["active"] == false;
-        assert_eq!(paused, said.len() == 3, "after {} looks: {:?}", said.len(), said.last());
+        assert!(paused, "after {} looks: {:?}", said.len(), said.last());
     }
     assert!(said.iter().all(|outcome| outcome.status == "ok"), "{said:?}");
     assert!(kuma.changes().contains(&"pauseMonitor 210".to_string()));
@@ -1372,4 +1385,35 @@ fn a_repair_that_works_sends_no_down_and_is_in_moi_status_until_moi_log_shows_it
     // the owner has looked
     let (_, status) = s.moi(&["status"]);
     assert!(!status.contains("repaired by itself"), "{status}");
+}
+
+/// OO, G and H of QA pass 3: after a restart `moi status` said the backup had "not run yet" though it
+/// had run that afternoon, and an update of moi was nowhere in `moi log`.
+#[test]
+fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
+    let s = server("daemon-restart-remembers");
+    let first = s.daemon();
+    drop(first);
+    let db = s.db();
+    db.conn()
+        .execute("INSERT INTO schedule_runs (job, last_run, last_status) VALUES ('backup', 1764160000, 'ok')", [])
+        .unwrap();
+    // the daemon before ran an older moi
+    db.set_setting("moi.version", "0.9.10");
+    let daemon = s.daemon();
+    let status = daemon.status();
+    let backup = status["jobs"].as_array().unwrap().iter().find(|j| j["name"] == "backup").expect("a backup job");
+    assert_eq!(backup["last"]["status"], "ok", "{backup}");
+    assert_eq!(backup["last"]["message"], "before the daemon last started");
+    let kept = cestmoi::talk::stored(&db, Some("moi"), 10).unwrap();
+    let update = kept.iter().find(|k| k.change.what == "moi").expect("the update is in moi log");
+    assert_eq!(update.change.transition(), format!("moi 0.9.10 → moi {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(db.setting("moi.version").as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    // the next start writes nothing again
+    drop(daemon);
+    let _again = s.daemon();
+    assert_eq!(
+        cestmoi::talk::stored(&db, Some("moi"), 10).unwrap().iter().filter(|k| k.change.what == "moi").count(),
+        1
+    );
 }

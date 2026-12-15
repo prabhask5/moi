@@ -328,7 +328,7 @@ pub fn repair(host: &Arc<dyn Host>) -> Result<u64, String> {
             Change::new(Place::Server, format!("service {SERVICE}"), "it was not connected to Cloudflare")
                 .before("running, not connected")
                 .after("started again")
-                .undo("nothing to undo: it is the same connector, started again"),
+                .undo("none needed: it is the same connector, started again"),
         );
     }
     wait_connected(host)
@@ -447,7 +447,7 @@ pub fn connect(host: &Arc<dyn Host>, token: &Secret) -> Result<Vec<String>, Stri
                 )
                 .before(address(*was))
                 .after(format!("{}: the next free port", address(choice.port)))
-                .undo("nothing to undo: the port is moi's to choose, and `moi check ssh` reads the new one"),
+                .undo("none needed: the port is moi's to choose, and `moi check ssh` reads the new one"),
             );
         }
         systemctl(h, &["daemon-reload"])?;
@@ -520,7 +520,9 @@ pub fn down(host: &dyn Host) -> Result<(), String> {
         let _ = systemctl(host, &["reset-failed", SERVICE]);
         crate::talk::changed(
             host,
-            Change::new(Place::Server, format!("service {SERVICE} ({UNIT})"), why).before("running, enabled at boot"),
+            Change::new(Place::Server, format!("service {SERVICE} ({UNIT})"), why)
+                .before("running, enabled at boot")
+                .undo("`moi ssh up` (or `moi route add`) runs the connector again when something of moi's goes through the tunnel"),
         );
     }
     match host.remove_file(Path::new(TOKEN_FILE)) {
@@ -533,7 +535,8 @@ pub fn down(host: &dyn Host) -> Result<(), String> {
             crate::talk::changed(
                 host,
                 Change::new(Place::Server, format!("directory {}", dir.display()), why)
-                    .before("the program cloudflared"),
+                    .before("the program cloudflared")
+                    .undo("`moi ssh up` (or `moi route add`) downloads it again when the tunnel is needed"),
             );
         }
     }

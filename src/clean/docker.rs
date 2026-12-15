@@ -172,6 +172,12 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
             .find(|c| c["Id"] == id.as_str())
             .and_then(|c| c["SizeRw"].as_u64());
         let finished = unix(text(&container["State"]["FinishedAt"]));
+        // Dokploy's apps are Dokploy's, finished tasks included (L of QA pass 3); what they hold is
+        // still in use, so their images stay
+        if crate::dokploy::deployed(container) {
+            never(survey, format!("the container {name}"), crate::dokploy::LEFT_TO_DOKPLOY);
+            continue;
+        }
         if labels["com.docker.swarm.task.id"].as_str().is_some_and(|t| !t.is_empty()) {
             if running {
                 never(survey, format!("the container {name}"), "a workload's: a swarm service's running task");

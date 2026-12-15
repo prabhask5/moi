@@ -53,7 +53,7 @@ impl Collector for Ssh {
 
         access["connector"] = json!({
             "unit": host.exists(Path::new(tunnel::UNIT)).then_some(tunnel::UNIT),
-            "version": tunnel::PROGRAM.installed(host).then_some(tunnel::PROGRAM.version),
+            "version": tunnel::PROGRAM.started_by(host, tunnel::UNIT),
             "metrics": settings.metrics,
         });
         let active = run_tool(host, "systemctl", &["is-active", tunnel::SERVICE]).map(|s| s.trim().to_string());

@@ -188,10 +188,7 @@ pub fn question(keeper: &Keeper, name: &str, archive: &Path) -> Question {
         "moi copies its settings to {} first, then stops and removes {what}; from then on moi alone keeps {name}",
         archive.display()
     ))
-    .undo(format!(
-        "the copy in {} has every setting to make it again; then `moi route remove {name}` (or `moi init domain`) gives the name back to it",
-        archive.display()
-    ))
+    .undo(format!("{}; then `moi route remove {name}` gives the name back to it", crate::undo::LISTED))
 }
 
 /// Stop and remove a keeper, its settings copied to `archive` first.
@@ -200,9 +197,11 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
     let write = |file: &Path, bytes: &[u8]| {
         host.write(file, bytes, 0o600).map_err(|e| format!("cannot write {}: {e}", file.display()))
     };
+    let back;
     let copy = match &keeper.kind {
         Kind::Container(name) => {
             let inspected = docker.container(name).map_err(|e| format!("{name} cannot be read: {e}"))?;
+            back = Docker::compose_dir(&inspected).map(|dir| crate::undo::Action::Compose { dir });
             let file = archive.join(format!("{name}.json"));
             write(&file, &serde_json::to_vec_pretty(&inspected).unwrap_or_default())?;
             let _ = docker.stop(name);
@@ -221,6 +220,11 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
             }
             // stopped for good, so a failure it had before is nothing to show any more
             let _ = host.run(&Cmd::new("systemctl").args(["reset-failed", &format!("{name}.service")]));
+            back = Some(crate::undo::Action::Unit {
+                unit: format!("{name}.service"),
+                active: Some(true),
+                enabled: Some(true),
+            });
             file
         }
         Kind::Cron { file: crontab, line } => {
@@ -230,6 +234,7 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
             let rest: Vec<&str> = content.lines().filter(|l| l.trim() != line).collect();
             host.overwrite(Path::new(crontab), format!("{}\n", rest.join("\n")).as_bytes())
                 .map_err(|e| format!("cannot write {crontab}: {e}"))?;
+            back = Some(crate::undo::Action::LineBack { path: crontab.clone(), line: line.clone() });
             file
         }
     };
@@ -241,7 +246,13 @@ pub fn remove(host: &Arc<dyn Host>, docker: &Docker, keeper: &Keeper, archive: &
                 if keeper.names.is_empty() { "not said".to_string() } else { keeper.names.join(", ") }
             ))
             .copy(copy.display().to_string())
-            .undo(format!("the copy in {} has every setting to make it again", copy.display())),
+            .undo(match back {
+                Some(back) => crate::undo::command(back),
+                None => format!(
+                    "none from moi: it was not made from a Compose project; the copy in {} has every setting to make it again",
+                    copy.display()
+                ),
+            }),
     );
     Ok(copy)
 }
@@ -326,4 +337,153 @@ pub fn fights(db: &Db, now: i64) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// The names moi keeps at Cloudflare: each public name with a record of moi's, the catch-all moi made,
+/// devbox's SSH name.
+#[must_use]
+pub fn kept_by_moi(db: &Db) -> Vec<String> {
+    let pieces = super::pieces::Pieces::load(db);
+    let mut names: Vec<String> =
+        pieces.routes.iter().filter(|r| r.record.is_some()).map(|r| r.hostname.to_lowercase()).collect();
+    names
+        .extend(pieces.wildcards.iter().filter(|w| !w.theirs && w.record.is_some()).map(|w| format!("*.{}", w.domain)));
+    if let Some(kept) = crate::devbox::dns::kept(db) {
+        names.push(kept.host.to_lowercase());
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// A running DDNS container that keeps names moi keeps (NN of QA pass 3: after a reboot a DDNS stack
+/// the owner had retired came back and tried to make the catch-all an address record, which would have
+/// led every public name past the tunnel and Cloudflare Access).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InTheWay {
+    pub container: String,
+    pub image: String,
+    /// The directory of its Compose project, when it has one.
+    pub dir: Option<String>,
+    /// The names of moi's it keeps (all of moi's where its settings do not say).
+    pub names: Vec<String>,
+}
+
+/// The running DDNS containers that keep names moi keeps.
+#[must_use]
+pub fn in_the_way(docker: &Docker, db: &Db) -> Vec<InTheWay> {
+    let ours = kept_by_moi(db);
+    if ours.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for c in docker.containers_inspect().unwrap_or_default() {
+        if c["State"]["Running"] != true {
+            continue;
+        }
+        let env: Vec<&str> = c["Config"]["Env"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let image = text(&c["Config"]["Image"]).to_string();
+        let Some(theirs) = names_in(&image, &env) else { continue };
+        let names: Vec<String> = if theirs.is_empty() {
+            ours.clone()
+        } else {
+            ours.iter().filter(|n| theirs.contains(n)).cloned().collect()
+        };
+        if names.is_empty() {
+            continue;
+        }
+        found.push(InTheWay {
+            container: text(&c["Name"]).trim_start_matches('/').to_string(),
+            image,
+            dir: c["Config"]["Labels"]["com.docker.compose.project.working_dir"].as_str().map(str::to_string),
+            names,
+        });
+    }
+    found
+}
+
+/// Where a no to stopping a DDNS container is kept, by its name.
+const LEFT_RUNNING: &str = "dns.keeper_left_running";
+
+fn left_running(db: &Db) -> Vec<String> {
+    db.setting(LEFT_RUNNING).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+/// The question about a DDNS stack in the way: stop it and take it off what moi brings up at boot.
+#[must_use]
+pub fn stop_question(way: &InTheWay, dir: &str) -> Question {
+    Question::yes_no(
+        format!("{}, which keeps DNS records", way.container),
+        "It updates the records moi keeps: stop it and take it out of what moi brings up at boot?",
+        "it runs as it does: each time it changes one of moi's records the daemon puts it back, and `moi status` says so. Not asked again.",
+    )
+    .now(format!(
+        "{} ({}) runs and keeps {} at Cloudflare, which moi keeps too. The two undo each other; while it wins, a name leads past the tunnel and Cloudflare Access straight to this house.",
+        way.container,
+        way.image,
+        way.names.join(", ")
+    ))
+    .yes(format!(
+        "moi stops the stack in {dir}, sets its containers' restart policy to no so that Docker does not bring it back at a boot, and takes it out of what moi brings up at boot. Its files and settings stay as they are."
+    ))
+    .undo(format!("`moi boot add {dir}`"))
+}
+
+/// `moi status`'s line for each DDNS container in the way that the owner was not asked about yet.
+#[must_use]
+pub fn in_the_way_lines(docker: &Docker, db: &Db) -> Vec<String> {
+    let left = left_running(db);
+    in_the_way(docker, db)
+        .into_iter()
+        .filter(|w| !left.contains(&w.container))
+        .map(|w| {
+            format!(
+                "dns: {} keeps {} too, which moi keeps; `moi doctor` asks whether to stop it",
+                w.container,
+                w.names.join(", ")
+            )
+        })
+        .collect()
+}
+
+/// At a terminal (`moi doctor`): for each DDNS stack in the way not asked about, whether to stop it and
+/// take it off what moi brings up at boot; a no is kept. A container without a Compose project is
+/// named only: the question it gets is the one before moi takes a name (`settle`).
+pub fn ask_in_the_way(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    paths: &crate::config::Paths,
+    db: &Db,
+    out: &mut dyn std::io::Write,
+) {
+    if !host.at_terminal() {
+        return;
+    }
+    let docker = Docker::new(Arc::clone(host));
+    let left = left_running(db);
+    for way in in_the_way(&docker, db).into_iter().filter(|w| !left.contains(&w.container)) {
+        let Some(dir) = way.dir.clone() else {
+            let _ = writeln!(
+                out,
+                "dns: {} keeps {} too, which moi keeps; it has no Compose project, so moi asks about it when it next takes one of those names",
+                way.container,
+                way.names.join(", ")
+            );
+            continue;
+        };
+        match crate::talk::ask_yes_no(host.as_ref(), &stop_question(&way, &dir), false) {
+            Some(true) => {
+                let why = format!("{} updates the records moi keeps, and you said stop it", way.container);
+                if let Err(why) = crate::boot::take_off(host, config, paths, Some(db), &dir, &why) {
+                    let _ = writeln!(out, "{why}");
+                }
+            }
+            Some(false) => {
+                let mut left = left_running(db);
+                left.push(way.container.clone());
+                db.set_setting(LEFT_RUNNING, &serde_json::to_string(&left).unwrap_or_default());
+            }
+            None => {}
+        }
+    }
 }

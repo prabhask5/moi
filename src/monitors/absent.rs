@@ -1,7 +1,9 @@
 //! How long a monitor's target has been gone (ARCHITECTURE.md § Monitors, "What is gone").
 //!
-//! A container that no longer exists has its monitor paused after ten minutes and deleted after seven
-//! days. Both are counted in time moi *saw* the target missing, not in time on the clock: each look adds
+//! A container that no longer exists has its monitor paused at the first look that finds it missing
+//! (once the machine has been up ten minutes: Docker lists too little right after a boot) and deleted
+//! after seven days. Paused at once, because a monitor of a container the owner removed or stopped
+//! for good goes down and alerts within two minutes (P of QA pass 3). Both are counted in time moi *saw* the target missing, not in time on the clock: each look adds
 //! what passed since the look before, and never more than one look's worth. A server that was off for
 //! two weeks, a clock that jumps and a Docker that lists nothing right after a boot therefore cannot
 //! add up to a deletion.
@@ -11,7 +13,7 @@ use std::collections::BTreeMap;
 use crate::error::Error;
 use crate::state::db::Db;
 
-/// Seen missing for this long since the boot: the monitor is paused.
+/// Seen missing for this long since the boot, or the machine up this long: the monitor is paused.
 pub const PAUSE_AFTER: i64 = 600;
 /// Seen missing for this long in all (and for [`PAUSE_AFTER`] since the boot): it is deleted.
 pub const DELETE_AFTER: i64 = 7 * 86_400;
@@ -23,15 +25,19 @@ pub struct Absence {
     pub total: i64,
     /// Seconds it was seen missing since this boot.
     pub this_boot: i64,
+    /// A look found it missing (it has a row).
+    pub seen: bool,
+    /// The machine has been up long enough that Docker's list is whole.
+    pub settled: bool,
 }
 
 impl Absence {
     pub fn pause(self) -> bool {
-        self.this_boot >= PAUSE_AFTER
+        self.seen && (self.settled || self.this_boot >= PAUSE_AFTER)
     }
 
     pub fn delete(self) -> bool {
-        self.total >= DELETE_AFTER && self.pause()
+        self.total >= DELETE_AFTER && self.seen && self.this_boot >= PAUSE_AFTER
     }
 }
 
@@ -47,7 +53,7 @@ pub fn read(db: &Db, boot: &str) -> Result<BTreeMap<String, Absence>, Error> {
         .query_map([], |r| {
             let seen_in: String = r.get(2)?;
             let this_boot = if seen_in == boot { r.get(3)? } else { 0 };
-            Ok((r.get::<_, String>(0)?, Absence { total: r.get(1)?, this_boot }))
+            Ok((r.get::<_, String>(0)?, Absence { total: r.get(1)?, this_boot, seen: true, settled: false }))
         })
         .map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)

@@ -184,35 +184,73 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
             Err(e) => Err(format!("{what} does not answer on port {port}: {e}")),
         }
     });
-    // the health path from outside, as the monitor asks it
+    // the health path from outside, exactly as the monitor asks it: with the key it sends and the word
+    // it looks for (O of QA pass 3: asked without the key, it was down where the monitor was up)
     if entry.public && !entry.health.is_empty() {
-        run("health", &mut || match client.send("GET", &format!("https://{name}{health}"), &[], None) {
-            Ok(answer) if answer.is_success() => {
-                Ok(format!("https://{name}{health} answers HTTP {} without a sign-in", answer.status))
+        let shared = cx.loaded.config.network.shared.as_deref();
+        run("health", &mut || {
+            let header = if entry.key {
+                match super::Behind::of(docker, &entry.container).key() {
+                    Ok(Some(found)) => Some(found),
+                    Ok(None) => {
+                        return Err(format!(
+                            "its monitor is to send {}'s publishable key, and {} publishes none now",
+                            entry.app, entry.app
+                        ));
+                    }
+                    Err(why) => {
+                        return Err(format!("its monitor is to send {}'s publishable key, and {why}", entry.app));
+                    }
+                }
+            } else {
+                None
+            };
+            let headers: Vec<(String, String)> = header.iter().map(|(h, k)| ((*h).to_string(), k.clone())).collect();
+            let sends = if header.is_some() {
+                format!(", with {}'s publishable key as its monitor sends it", entry.app)
+            } else {
+                String::new()
+            };
+            // only a way moi saw answer here is ever suggested
+            let instead = |why: &str| {
+                let offer = super::offer(host, docker, shared, entry, why);
+                if offer.flag == "--health" || (offer.flag == "--health-key" && !entry.key) {
+                    format!(": `moi route edit {name} {} {}` ({})", offer.flag, offer.value, offer.says)
+                } else {
+                    String::new()
+                }
+            };
+            match client.send("GET", &format!("https://{name}{health}"), &headers, None) {
+                Ok(answer) if answer.is_success() => match &entry.keyword {
+                    Some(word) if !String::from_utf8_lossy(&answer.body).contains(word.as_str()) => {
+                        let why = format!("its answer does not hold \"{word}\"");
+                        Err(format!(
+                            "https://{name}{health} answers HTTP {}{sends}, but {why}, so its monitor is down{}",
+                            answer.status,
+                            instead(&why)
+                        ))
+                    }
+                    _ => Ok(format!("https://{name}{health} answers HTTP {} without a sign-in{sends}", answer.status)),
+                },
+                Ok(answer) if matches!(answer.status, 401 | 403) => {
+                    let why = if header.is_some() {
+                        format!("{}'s publishable key is refused there", entry.app)
+                    } else {
+                        crate::apps::asks_key(&entry.app, health)
+                            .unwrap_or_else(|| "this path needs the app's key".to_string())
+                    };
+                    Err(format!(
+                        "https://{name}{health} answers HTTP {}{sends}: {why}, so its monitor is down{}",
+                        answer.status,
+                        instead(&why)
+                    ))
+                }
+                Ok(answer) if to_access(&answer) => Err(format!(
+                    "https://{name}{health} asks for the sign-in: the monitor cannot reach it (its bypass application is missing)"
+                )),
+                Ok(answer) => Err(format!("https://{name}{health} answers HTTP {}{sends}", answer.status)),
+                Err(e) => Err(format!("https://{name}{health} does not answer: {e}")),
             }
-            Ok(answer) if matches!(answer.status, 401 | 403) => {
-                let why = crate::apps::asks_key(&entry.app, health)
-                    .unwrap_or_else(|| "this path needs the app's key".to_string());
-                let instead = crate::apps::APPS
-                    .iter()
-                    .find(|a| a.name == entry.app)
-                    .map(|app| match (&app.front, &entry.to) {
-                        (Some(front), To::Container { port, .. }) if *port == front.port => front.health,
-                        _ => app.health,
-                    })
-                    .filter(|path| *path != health && *path != "/")
-                    .map(|path| format!(": `moi route edit {name} --health {path}`"))
-                    .unwrap_or_default();
-                Err(format!(
-                    "https://{name}{health} answers HTTP {}: {why}, and a monitor holds no key, so it can only be down{instead}",
-                    answer.status
-                ))
-            }
-            Ok(answer) if to_access(&answer) => Err(format!(
-                "https://{name}{health} asks for the sign-in: the monitor cannot reach it (its bypass application is missing)"
-            )),
-            Ok(answer) => Err(format!("https://{name}{health} answers HTTP {}", answer.status)),
-            Err(e) => Err(format!("https://{name}{health} does not answer: {e}")),
         });
     }
     // the proxy and the health path from outside reach it: only this server's own check could not

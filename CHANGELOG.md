@@ -3,6 +3,73 @@
 What changed in each release of moi, as the owner of a server sees it. Breaking changes come first:
 whatever another tool or a script reads from moi, and settings that moi no longer takes.
 
+## Unreleased
+
+Fixes from the third pass over a real server, on the way to 1.0.0. moi leaves Dokploy's apps to
+Dokploy, keeps a stack the owner stopped stopped, and every change it makes names a moi command as
+its undo.
+
+### Breaking
+
+- **`moi log` times say their zone**: `2026-11-26 17:00 UTC`, or `2026-11-26 12:00 (17:00 UTC)`
+  where the server keeps another zone. An update of moi or devbox has a line of its own above its change.
+- **The apps Dokploy deploys get no name at home, no card and no monitor**; moi's earlier ones go
+  as changes. Dokploy itself (its UI, Postgres, Redis, Traefik) is still watched. `moi route list`,
+  the audit and `moi monitors list` say they are left to Dokploy.
+- **`moi firewall apply` with nothing to change applies nothing**, and its change lists the rules
+  that differ; its undo is `moi firewall restore <saving>`.
+- **`moi context share` errors** say S3's code and message once, then what a 401, 403 or 404 means
+  for which key and bucket; `--list` fails where the bucket cannot be read.
+- **A monitor rename is one change**, Uptime Kuma's.
+- **moi deletes a monitor only where you removed what it watched** (`moi route remove`, a container
+  gone for 7 days) **or after your yes** at a terminal. What the configuration switches off, and a
+  container stopped and set not to start again, is paused and asked about in `moi monitors sync`
+  and `moi doctor`; `moi status` says which day a gone container's monitor goes.
+- **Every undo is one moi command.** Raw commands and "in Uptime Kuma, …" are gone from what moi
+  prints and logs; `--json` changes carry the new text.
+- **The packages the system's installer put there are no longer "chosen"** in the snapshot, so a
+  restore does not try to install them by name.
+- **moi's docker, push and DNS monitors get `https://` as their address**, which their ntfy alerts need.
+- `moi route list --json` has `doubles`.
+
+### New
+
+- `moi boot [remove <dir> | add <dir>]`, and `boot.leave` in `moi.toml`: after a boot only the
+  stacks that ran before it are brought up; a stack can be taken off the list and stopped for good.
+- `moi firewall restore <saving>`.
+- `moi undo [code] [--yes]`: puts back a change whose undo names its code; alone, lists them.
+- `moi restore --undo PHASE`: puts a phase of a rebuild back from its `.pre-moi` copies.
+- A name moi routes that another file or label in the proxy answers too is said by the daemon and
+  `moi route list`, with who made it, and `moi doctor` asks which one stays: for a file, a yes moves
+  it into moi's archive; for a container's label, which moi never changes, a yes lets moi's route go first.
+- `moi doctor` asks whether to stop a DNS updater that keeps moi's records too, tries the links
+  bucket of `moi context share`, and restarts a daemon that runs another release than the one installed.
+- `moi status` says the daemon's release when it is not the one installed, and the devbox VM's own disk.
+
+### Fixed
+
+- Every change moi makes or plans names its undo, Cloudflare's pieces, monitors made and the
+  dry runs' lines included; under `moi devbox`, devbox's undos name `moi devbox down`.
+- Alerts of a container, push or DNS monitor reached email but not ntfy: Uptime Kuma 1.23's ntfy
+  alert needs the monitor's address, and these had none. `moi monitors test` sends without one,
+  which is why it reached both.
+- An update of Beszel's agent runs at the next look even while the hub does not answer; cloudflared's
+  release shown is the one its service starts.
+- A removed container's monitor, or one the owner stopped for good, is paused at the first look,
+  across a restart of the daemon.
+- A public name without a health path keeps a monitor.
+- A route moi's took the place of after a yes is never reported as in the way again.
+- `moi route test` asks a health path as its monitor does, with the app's key, and suggests only
+  what it saw answer.
+- A Homepage card of the owner's for the same app (by address or by a container of its Compose
+  project) is the app's card: moi's second one goes.
+- `moi init <group>` shows that group only.
+- The failure of `motd-news.service` an older moi left is forgotten by `moi doctor --fix` and the daemon.
+- The installer restarts a running daemon; a restarted daemon remembers what each job did last.
+- `moi pull`'s copy is a change, and goes after 14 days, never the newest.
+- `moi restore` leaves moi's own Access name for the owner's account to `moi ssh up` and puts a shared
+  home back once; `moi ssh status` names that second name.
+
 ## 0.9.11
 
 Fixes from the second pass over a real server on 0.9.10. moi keeps what works until its replacement

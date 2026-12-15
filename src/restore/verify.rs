@@ -368,6 +368,14 @@ pub fn verify(
             ));
         }
     }
+    // ---- stacks stopped before the boot that came back with it (NN of QA pass 3): moi does not bring
+    // them up, but a restart policy of `always` does
+    for dir in crate::boot::came_back(host, db) {
+        items.push(bad(
+            format!("{dir} came back with the reboot: it was stopped before"),
+            format!("`moi boot remove {dir}` stops it and keeps it stopped across a reboot; `moi boot add {dir}` brings it back"),
+        ));
+    }
     // ---- listening ports
     if !expect.ports.is_empty() {
         // `ss` prints: protocol, state, queues, local address, peer, process

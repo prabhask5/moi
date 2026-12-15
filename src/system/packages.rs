@@ -103,6 +103,9 @@ pub trait PackageManager: fmt::Debug + Send + Sync {
         None
     }
 
+    /// The command that removes these packages (`moi undo` of an install of moi's).
+    fn remove(&self, packages: &[&str]) -> Cmd;
+
     /// The command that removes them, after a yes in `moi clean`.
     fn remove_unneeded(&self, _packages: &[String]) -> Option<Cmd> {
         None

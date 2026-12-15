@@ -59,6 +59,14 @@ pub enum Command {
         #[arg(short = 'n', default_value_t = 40)]
         count: usize,
     },
+    /// Undo a change moi made, by the code its undo names (without one: what can be undone)
+    Undo {
+        /// The code `moi log` and the change's undo name
+        code: Option<String>,
+        /// Do it without asking (without a terminal, nothing is undone unless this is given)
+        #[arg(long)]
+        yes: bool,
+    },
     /// Show what changed in a snapshot (default: the latest)
     Diff {
         /// Revision (git syntax, e.g. HEAD~3)
@@ -106,6 +114,11 @@ pub enum Command {
     Restore(RestoreArgs),
     /// Check that everything that should run, runs (also after every boot)
     Verify,
+    /// The stacks moi brings up after a boot: list them, take one off or put one back
+    Boot {
+        #[command(subcommand)]
+        action: Option<BootCommand>,
+    },
     /// Print what you must keep outside the server to rebuild it
     RecoveryCard,
     /// Host firewall rules managed by moi
@@ -188,8 +201,11 @@ pub enum DevboxCommand {
         /// with the reason for each
         #[arg(long)]
         why: bool,
+        /// With --why: every decision of the last 24 hours, not only the latest
+        #[arg(long, requires = "why")]
+        all: bool,
     },
-    /// Put the VM to sleep now, its memory saved; the editor or Rex wakes it
+    /// Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal
     Sleep {
         /// Do not ask when an agent is at work or a program runs: sleep anyway
         #[arg(long, conflicts_with = "if_idle")]
@@ -850,6 +866,9 @@ pub struct RestoreArgs {
     /// Restore the data from this restic snapshot instead of the latest one
     #[arg(long, value_name = "ID")]
     pub snapshot: Option<String>,
+    /// Put back what this phase replaced, from its .pre-moi copies, and undo what else it did
+    #[arg(long, value_name = "PHASE", conflicts_with_all = ["only", "from", "skip", "list", "snapshot", "dry_run"])]
+    pub undo: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -858,6 +877,11 @@ pub enum FirewallCommand {
     Apply,
     /// Show the difference between live and configured rules
     Diff,
+    /// Put back the rules a `moi firewall apply` replaced (the saving its change in `moi log` names)
+    Restore {
+        /// The saving, as `moi log` names it: 2026-11-26T170000Z
+        saving: String,
+    },
     /// Show which firewall is in charge, what moi opened in it, and the state of moi's own chains
     Status,
     /// Let a port in, in the firewall that is in charge (firewalld, ufw or moi's rules file)
@@ -875,6 +899,20 @@ pub enum FirewallCommand {
         /// The network it was opened for
         #[arg(long, value_name = "NETWORK")]
         from: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BootCommand {
+    /// Take a stack off what moi brings up after a boot
+    Remove {
+        /// The stack's directory, as `moi boot` lists it
+        dir: String,
+    },
+    /// Put a stack back on what moi brings up after a boot
+    Add {
+        /// The directory of the stack's compose file
+        dir: String,
     },
 }
 
@@ -1037,6 +1075,8 @@ impl Command {
                 "Sending a test alert",
                 Some("Uptime Kuma sends one through every place moi's alerts go, and waits for each to be taken"),
             ),
+            // a list reads what is there: it shows no spinner (S of QA pass 3)
+            Command::Monitors(MonitorsCommand::List) => return None,
             Command::Monitors(MonitorsCommand::Rename { .. }) => {
                 ("Renaming the monitor", Some("Changing its name in Uptime Kuma, in place: its history stays"))
             }
@@ -1085,11 +1125,13 @@ impl Command {
             Command::Devbox(command) => devbox_core::commands::host_command(command.name())?.activity?,
             // the rest are instant, interactive or data
             Command::Log { .. }
+            | Command::Undo { .. }
             | Command::Diff { .. }
             | Command::Notes
             | Command::RecoveryCard
             | Command::Config(_)
             | Command::Secret(_)
+            | Command::Boot { .. }
             | Command::Status
             | Command::Doctor { .. }
             | Command::Clean
@@ -1147,6 +1189,128 @@ fn select_host() -> Result<Arc<dyn Host>, Error> {
     Ok(Arc::new(host))
 }
 
+/// The words of a command as an undo text writes it: split at spaces, a "quoted" part one word.
+pub fn split_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ' ' if !quoted => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            }
+            _ => word.push(c),
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// Whether moi's command line takes these words (after `moi`): what `moi --help` knows.
+///
+/// # Errors
+/// clap's own words for what is wrong.
+pub fn parses(words: &[String]) -> Result<(), String> {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    parse(&words).map(|_| ())
+}
+
+/// `moi undo`: what can be undone, or one change undone (ARCHITECTURE.md § How moi talks).
+fn undo(cli: &Cli, code: Option<&str>, yes: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    use crate::undo;
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    let db = state.open_db(host.as_ref())?;
+    let zone = crate::daemon::zone::Zone::load(host.as_ref());
+    let when = |time: i64| {
+        crate::state::history::display_time_in(
+            &zone,
+            &crate::host::format_rfc3339(
+                std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(time).unwrap_or(0)),
+            ),
+        )
+    };
+    let Some(code) = code else {
+        let list = undo::list(&db, 40);
+        if cli.json {
+            print_json(out, &json!({ "ok": true, "undoable": list }));
+        } else if list.is_empty() {
+            let _ = writeln!(out, "nothing moi changed can be undone by moi: `moi log` shows every change");
+        } else {
+            for u in &list {
+                let done = u.done.map(|d| format!(" (undone {})", when(d))).unwrap_or_default();
+                let _ = writeln!(
+                    out,
+                    "{}  {}  {}, by {}{done}\n          `moi undo {}` {}",
+                    u.code,
+                    when(u.time),
+                    u.what,
+                    u.by,
+                    u.code,
+                    u.does
+                );
+            }
+        }
+        return Ok(());
+    };
+    let Some((action, done)) = undo::stored(&db, code) else {
+        return Err(Error::Usage(format!(
+            "no change of moi's has the undo code {code}: `moi undo` lists those that have one"
+        )));
+    };
+    if let Some(done) = done {
+        return Err(Error::Usage(format!(
+            "{code} was undone {}: what that did is in `moi log`, with its own way back",
+            when(done)
+        )));
+    }
+    let question = crate::talk::Question::yes_no("Undo a change of moi's", "Undo it?", "nothing changes")
+        .now(format!("the change {code} is in force"))
+        .yes(format!("moi {}", action.describe()))
+        .undo(match action.inverse() {
+            Some(back) => format!("`moi undo {}`, which this prints when it is done", undo::code(&back)),
+            None => {
+                "none needed beyond what this prints when it is done: where there is a way back, it names its command"
+                    .to_string()
+            }
+        });
+    let go = yes || crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true);
+    if !go {
+        if host.at_terminal() {
+            let _ = writeln!(out, "nothing was undone");
+            return Ok(());
+        }
+        return Err(Error::Usage(format!(
+            "nothing was undone: `moi undo {code}` at a terminal asks first, or `moi undo {code} --yes`"
+        )));
+    }
+    let cx = undo::Cx { host: &host, loaded: &loaded, state: &state, db: &db };
+    let back = undo::run(&cx, &action).map_err(Error::Usage)?;
+    undo::done(&db, code, crate::host::unix_seconds(host.now()));
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("the change {code}"),
+            format!("you asked for it with `moi undo {code}`"),
+        )
+        .before("in force")
+        .after(format!("undone: moi {}", action.describe()))
+        .undo(
+            back.unwrap_or_else(|| "none: this one has no way back of its own; `moi log` shows how it was".to_string()),
+        ),
+    );
+    if cli.json {
+        print_json(out, &json!({ "ok": true, "undone": code }));
+    }
+    Ok(())
+}
+
 /// Parse a command line (without the program name). For tests and embedding; `run` is the real entry.
 pub fn parse(args: &[&str]) -> Result<Cli, String> {
     command_line(std::iter::once("moi").chain(args.iter().copied()).map(Into::into).collect())
@@ -1168,7 +1332,7 @@ pub fn execute(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<()
 /// whose document stands alone), and stored for `moi log` where there is a state directory
 /// (ARCHITECTURE.md § How moi talks).
 fn keep_changes(cli: &Cli, host: &dyn Host, by: &str, out: &mut dyn Write) {
-    let changes = host.changes().take_by(by);
+    let changes = crate::undo::taken(host, by);
     if changes.is_empty() {
         return;
     }
@@ -1220,8 +1384,10 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
     match &cli.command {
         Command::Config(cmd) => config(cli, cmd, host, out),
         Command::Secret(cmd) => secret(cli, cmd, host, out),
+        Command::Boot { action } => boot(cli, action.as_ref(), host, out),
         Command::Snapshot(args) => snapshot(cli, args, host, out),
         Command::Log { what, count } => log(cli, what.as_deref(), *count, host, out),
+        Command::Undo { code, yes } => undo(cli, code.as_deref(), *yes, host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
         Command::Notes => notes(cli, host, out),
         Command::Audit { forget: Some(path) } => audit_forget(cli, path, host, out),
@@ -1439,6 +1605,64 @@ fn config(cli: &Cli, cmd: &ConfigCommand, host: Arc<dyn Host>, out: &mut dyn Wri
     Ok(())
 }
 
+/// `moi boot`: the stacks moi brings up after a boot, how each stands, and whether it ran before the
+/// last look; `remove` and `add` change the list as changes (PP of QA pass 3).
+fn boot(cli: &Cli, action: Option<&BootCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let paths = cli.paths();
+    let loaded = crate::config::load(host.as_ref(), &paths)?;
+    let config = &loaded.config;
+    match action {
+        Some(BootCommand::Remove { dir }) => {
+            let db = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref()).ok();
+            crate::boot::take_off(&host, config, &paths, db.as_ref(), dir, "you asked for it with `moi boot remove`")
+                .map_err(Error::Usage)?;
+            if cli.json {
+                print_json(out, &json!({"ok": true, "removed": dir}));
+            }
+            Ok(())
+        }
+        Some(BootCommand::Add { dir }) => {
+            let db = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref()).ok();
+            let added = crate::boot::put_on(&host, config, &paths, db.as_ref(), dir).map_err(Error::Usage)?;
+            if cli.json {
+                print_json(out, &json!({"ok": true, "added": added}));
+            } else if !added {
+                let _ =
+                    writeln!(out, "{dir} is brought up at boot already: nothing to change, and nothing was changed");
+            }
+            Ok(())
+        }
+        None => {
+            let stacks = crate::boot::stacks(host.as_ref(), config);
+            let running = crate::boot::running(&host);
+            let db = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref()).ok();
+            let stopped = db.as_ref().and_then(crate::boot::stopped_before).map(|(s, _)| s).unwrap_or_default();
+            let state = |dir: &String| match &running {
+                None => "Docker does not answer",
+                Some(up) if up.contains(dir) => "runs: brought up after a boot",
+                Some(_) if stopped.contains(dir) => "stopped by you: left stopped after a boot",
+                Some(_) => "not running: brought up after the next boot",
+            };
+            if cli.json {
+                let list: Vec<serde_json::Value> =
+                    stacks.iter().map(|d| json!({"dir": d, "state": state(d)})).collect();
+                print_json(out, &json!({"ok": true, "stacks": list}));
+                return Ok(());
+            }
+            if stacks.is_empty() {
+                let _ = writeln!(out, "moi brings up no stack after a boot (boot.compose_up is empty)");
+                return Ok(());
+            }
+            let width = stacks.iter().map(String::len).max().unwrap_or(0);
+            for dir in &stacks {
+                let _ = writeln!(out, "{dir:width$}  {}", state(dir));
+            }
+            let _ = writeln!(out, "`moi boot remove <dir>` takes one off; a stack you stop stays stopped after a boot");
+            Ok(())
+        }
+    }
+}
+
 fn secret(cli: &Cli, cmd: &SecretCommand, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::secret;
     let paths = cli.paths();
@@ -1634,25 +1858,39 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         };
         return Ok(());
     }
-    // newest first, the two kinds by their time
-    let mut lines: Vec<(String, String)> = commits
-        .iter()
-        .map(|c| (c.time.clone(), format!("{}  snapshot: {}\n", history::display_time(&c.time), c.subject)))
-        .collect();
+    // newest first, the two kinds by their time, as the server's clock shows it, with its zone
+    let zone = crate::daemon::zone::Zone::load(host.as_ref());
+    let shown = |time: &str| history::display_time_in(&zone, time);
+    let mut lines: Vec<(String, String)> =
+        commits.iter().map(|c| (c.time.clone(), format!("{}  snapshot: {}\n", shown(&c.time), c.subject))).collect();
     let devbox_file = crate::devbox::kept_file(host.as_ref());
     let theirs = devbox_changes.iter().map(|kept| (kept, true));
     for (kept, devbox_s) in changes.iter().map(|kept| (kept, false)).chain(theirs) {
         let c = &kept.change;
-        let pad = " ".repeat(18);
-        let mut text = format!(
+        let when = shown(&kept.time);
+        let pad = " ".repeat(when.chars().count() + 2);
+        // an update reads as one (G of QA pass 3): what was updated, from which release to which
+        let updated = match (c.what.as_str(), &c.before, &c.after) {
+            (devbox_core::kept::RELEASE, Some(from), Some(to)) if !from.is_empty() => {
+                Some(format!("{when}  devbox updated from {from} to {to} ({})\n", devbox_core::kept::notes(to)))
+            }
+            ("moi", Some(from), Some(to)) => Some(format!(
+                "{when}  moi updated from {} to {}\n",
+                from.trim_start_matches("moi "),
+                to.trim_start_matches("moi ")
+            )),
+            _ => None,
+        };
+        let mut text = updated.unwrap_or_default();
+        text.push_str(&format!(
             "{}  {} changed {} ({})\n{pad}{}\n{pad}because {}\n",
-            history::display_time(&kept.time),
+            when,
             c.by,
             c.what,
             c.place.title(),
             c.transition(),
             c.why
-        );
+        ));
         if let Some(copy) = &c.copy {
             text.push_str(&format!("{pad}the old one is in {copy}\n"));
         }
@@ -2054,7 +2292,29 @@ fn context_share(
     if !host.exists(&state.snapshot()) {
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
-    let shared = share::share(&host, &config, &state, &db, &loaded.masker, ttl)?;
+    let shared = match share::share(&host, &config, &state, &db, &loaded.masker, ttl) {
+        Ok(shared) => shared,
+        // the bucket refuses its keys: at a terminal, the owner is asked whether to set it up again
+        Err(e) if share::Bucket::refused(&e) && !cli.json && host.at_terminal() => {
+            let _ = writeln!(out, "{e}");
+            let question = crate::talk::Question::yes_no(
+                "The links bucket of `moi context share`",
+                "Set it up again?",
+                "nothing changes: [context.share] stays as it is, and sharing fails the same way until it is set up again.",
+            )
+            .now(format!("the bucket {} refuses what [context.share] holds, so no link can be made", config.context.share.bucket))
+            .yes("moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]; then it shares")
+            .undo("`moi log` shows each setting it writes with how it was before, and `moi undo` lists each with the code that puts it back");
+            if crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(true) {
+                return Err(e);
+            }
+            let again = crate::config::load(host.as_ref(), &cli.paths())?;
+            let again = share::setup::run(&host, &cli.paths(), &again, out)?;
+            let config = Arc::new(again.config);
+            share::share(&host, &config, &state, &db, &again.masker, ttl)?
+        }
+        Err(e) => return Err(e),
+    };
     // an unexpected share should be noticed: it is always in the journal
     log.log(
         Level::Notice,
@@ -2477,30 +2737,9 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                 return Ok(());
             }
             let it = monitors::what(&owner);
+            // one change, Uptime Kuma's, with the rename's undo (Q of QA pass 3: a rename was two changes,
+            // and the second's undo was an edit by hand)
             monitors::names::set(&db, &owner, (!*default).then_some(new.as_str()));
-            crate::talk::changed(
-                host.as_ref(),
-                crate::talk::Change::new(
-                    crate::talk::Place::Server,
-                    format!("the name moi keeps for the monitor of {it}"),
-                    if *default {
-                        "you gave it moi's own name again"
-                    } else {
-                        "you named it with `moi monitors rename`"
-                    },
-                )
-                .before(format!("\"{}\"", m.name))
-                .after(if *default {
-                    format!("\"{new}\", moi's")
-                } else {
-                    format!("\"{new}\", yours (moi's own: \"{moi_s}\")")
-                })
-                .undo(if *default {
-                    format!("`moi monitors rename \"{new}\" \"{}\"`", m.name)
-                } else {
-                    format!("`moi monitors rename \"{new}\" --default`")
-                }),
-            );
             // renamed in place by a sync of this one monitor: its history stays
             let synced =
                 monitors::sync(&host, config, &state, &db, &mut kuma, &|o| o == owner, &mut |_| None, &mut |_| false)?;
@@ -2617,14 +2856,20 @@ fn screen(cli: &Cli, host: &dyn Host, out: &mut dyn Write) -> Result<(), Error> 
 
 /// What the owner has still to do that is no fault: the recovery card's secrets, until the owner
 /// says their values are kept off this server.
-fn reminders(host: &dyn Host, cli: &Cli, config: Option<&crate::config::Config>) -> Vec<String> {
+fn reminders(host: &Arc<dyn Host>, cli: &Cli, config: Option<&crate::config::Config>) -> Vec<String> {
+    let shared = Arc::clone(host);
+    let host = host.as_ref();
     let Some(config) = config else { return Vec::new() };
     let state = StateDir::new(PathBuf::from(&config.state.dir));
     if !host.exists(&state.db()) {
         return Vec::new();
     }
     let Ok(db) = state.open_db(host) else { return Vec::new() };
-    crate::bundle::reminder(host, config, &cli.paths().config, &db).into_iter().collect()
+    crate::bundle::reminder(host, config, &cli.paths().config, &db)
+        .into_iter()
+        .chain(crate::boot::reminders(host, config, &db))
+        .chain(crate::cloudflare::rivals::in_the_way_lines(&crate::docker::Docker::new(shared), &db))
+        .collect()
 }
 
 /// How devbox's VM is now, in devbox's line, as the screen shows it ([`crate::devbox::now_kept`]).
@@ -2635,6 +2880,16 @@ fn devbox_now(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> O
         return None;
     }
     crate::devbox::now_kept(host, config, &state.open_db(host.as_ref()).ok()?)
+}
+
+/// The problem of a daemon that runs another release than the `moi` installed (H of QA pass 3: the
+/// installer replaced the binary, and the old daemon went on, with none of the new release's fixes).
+fn daemon_outdated(status: &serde_json::Value) -> Option<String> {
+    let runs = status["version"].as_str()?;
+    let installed = env!("CARGO_PKG_VERSION");
+    (runs != installed).then(|| {
+        format!("daemon: runs moi {runs}, and moi {installed} is installed: `moi doctor --fix` starts it again with {installed}")
+    })
 }
 
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
@@ -2670,7 +2925,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 "paused_monitors": paused_monitors(&host, Some(&loaded.config)),
                 "repaired": repaired(&host, Some(&loaded.config)),
                 "fights": fought(&host, Some(&loaded.config)),
-                "reminders": reminders(host.as_ref(), cli, Some(&loaded.config)),
+                "reminders": reminders(&host, cli, Some(&loaded.config)),
             });
             if let Some(problems) = &devbox {
                 status["devbox_problems"] = json!(problems);
@@ -2697,6 +2952,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             if let Some(now) = &devbox_now {
                 let _ = writeln!(out, "devbox: {now}");
             }
+            if let Some(disk) = crate::devbox::vm_disk(&host, &loaded.config) {
+                let _ = writeln!(out, "devbox: the VM's disk {disk}");
+            }
             for problem in devbox.iter().flatten() {
                 let _ = writeln!(out, "devbox: {problem}");
             }
@@ -2704,7 +2962,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 .into_iter()
                 .chain(paused_monitors(&host, Some(&loaded.config)))
                 .chain(fought(&host, Some(&loaded.config)))
-                .chain(reminders(host.as_ref(), cli, Some(&loaded.config)))
+                .chain(reminders(&host, cli, Some(&loaded.config)))
             {
                 let _ = writeln!(out, "{line}");
             }
@@ -2740,7 +2998,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         status["paused_monitors"] = json!(paused_monitors(&host, config.as_ref()));
         status["repaired"] = json!(repaired(&host, config.as_ref()));
         status["fights"] = json!(fought(&host, config.as_ref()));
-        status["reminders"] = json!(reminders(host.as_ref(), cli, config.as_ref()));
+        status["reminders"] = json!(reminders(&host, cli, config.as_ref()));
         if let Some(problems) = &devbox {
             status["devbox_problems"] = json!(problems);
         }
@@ -2757,6 +3015,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         when(&status["started"]),
         status["version"].as_str().unwrap_or_default()
     );
+    if let Some(line) = daemon_outdated(&status) {
+        let _ = writeln!(out, "{line}");
+    }
     let mut down = 0;
     for job in status["jobs"].as_array().into_iter().flatten() {
         let name = job["name"].as_str().unwrap_or_default();
@@ -2783,6 +3044,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     if let Some(now) = &devbox_now {
         let _ = writeln!(out, "devbox: {now}");
     }
+    if let Some(disk) = config.as_ref().and_then(|config| crate::devbox::vm_disk(&host, config)) {
+        let _ = writeln!(out, "devbox: the VM's disk {disk}");
+    }
     for problem in devbox.iter().flatten() {
         let _ = writeln!(out, "devbox: {problem}");
     }
@@ -2791,7 +3055,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         .into_iter()
         .chain(paused_monitors(&host, config.as_ref()))
         .chain(fights.iter().cloned())
-        .chain(reminders(host.as_ref(), cli, config.as_ref()))
+        .chain(reminders(&host, cli, config.as_ref()))
     {
         let _ = writeln!(out, "{line}");
     }
@@ -2994,6 +3258,50 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         // the names moi keeps, asked as they are served: one saved before its checks existed is found here
         if let Some(config) = &config {
             fixed |= recheck_names(&host, config, fix, out);
+            doubled_names(&host, &paths, out);
+        }
+        // a daemon of another release than the one installed: started again with `--fix` (H)
+        if let Some(status) = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }))
+            && let Some(line) = daemon_outdated(&status)
+        {
+            if fix {
+                let runs = status["version"].as_str().unwrap_or_default().to_string();
+                match host.run(&crate::host::Cmd::new("systemctl").args(["restart", "moi.service"])) {
+                    Ok(done) if done.status == 0 => {
+                        crate::talk::changed(
+                            host.as_ref(),
+                            crate::talk::Change::new(
+                                crate::talk::Place::Server,
+                                "moi's daemon (moi.service)",
+                                "`moi doctor --fix`: it ran another release than the one installed",
+                            )
+                            .before(format!("runs moi {runs}"))
+                            .after(format!("runs moi {}", env!("CARGO_PKG_VERSION")))
+                            .undo("none needed: it is the release installed"),
+                        );
+                        fixed = true;
+                    }
+                    _ => {
+                        let _ = writeln!(out, "{line}; it could not be started again");
+                    }
+                }
+            } else {
+                let _ = writeln!(out, "{line}");
+            }
+        }
+        // each use of the R2 keys is tried, not only claimed (BB of QA pass 3): the links bucket here
+        if let Some(config) = config.as_ref().filter(|c| c.context.share.enabled)
+            && let Ok(bucket) = crate::context::share::Bucket::new(&host, &config.context.share)
+        {
+            let _ = match bucket.list() {
+                Ok(_) => {
+                    writeln!(out, "context share: works (the bucket {} takes its keys)", config.context.share.bucket)
+                }
+                Err(e) => match bucket.explained(e) {
+                    Error::Share(why) => writeln!(out, "context share: does not work: {why}"),
+                    other => writeln!(out, "context share: does not work: {other}"),
+                },
+            };
         }
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
@@ -3008,8 +3316,68 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             let _ = writeln!(out);
             crate::init::groups::ask_tell(&host, &paths, &config.heal, false, crate::init::groups::AskedIn::Doctor)?;
         }
+        // a stack of the boot list the owner stopped: whether to take it off, asked once (PP)
+        if let Some(config) = &config
+            && let Ok(db) = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref())
+        {
+            crate::cloudflare::rivals::ask_in_the_way(&host, config, &paths, &db, out);
+            crate::boot::ask_about_stopped(&host, config, &paths, &db, out);
+            // the monitors moi paused: whether to delete each now, asked of somebody at a terminal (P)
+            if config.monitors.kuma.enabled
+                && host.at_terminal()
+                && !crate::monitors::paused(host.as_ref(), &db).is_empty()
+            {
+                ask_about_paused_monitors(&host, config, &paths, &db, out);
+            }
+        }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi doctor` at a terminal: each monitor moi paused, and whether to delete it now. Only those are
+/// synced; the rest stays for `moi monitors sync` and the daemon.
+fn ask_about_paused_monitors(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    paths: &Paths,
+    db: &crate::state::db::Db,
+    out: &mut dyn Write,
+) {
+    use crate::monitors;
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    let paused: Vec<String> =
+        monitors::bindings(db).unwrap_or_default().into_iter().filter(|b| b.paused_by_moi).map(|b| b.owner).collect();
+    let keep = |owner: &str| paused.iter().any(|p| p == owner);
+    let synced = crate::secret::kuma_login(host, config, paths, true).and_then(|mut kuma| {
+        monitors::sync(host, config, &state, db, &mut kuma, &keep, &mut |_| None, &mut |gone| {
+            monitors::put_gone(host.as_ref(), gone)
+        })
+    });
+    if let Err(e) = synced {
+        let _ = writeln!(out, "monitors: the paused ones were not asked about ({e}): `moi monitors sync` asks");
+    }
+}
+
+/// `moi doctor`'s look for a name moi routes that another route answers too (V): at a terminal, which
+/// one stays; otherwise each is said, with what it leads to.
+fn doubled_names(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) {
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    if !host.exists(&state.db()) {
+        return;
+    }
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let cx = crate::routes::Cx { host, loaded: &loaded, state: &state, db: &db };
+    let Ok(opened) = crate::routes::open(&cx, &docker, false) else { return };
+    let said = if host.at_terminal() {
+        crate::routes::doubles::ask(&cx, &opened)
+    } else {
+        crate::routes::doubles::look(&cx, &opened).iter().map(crate::routes::doubles::Double::line).collect()
+    };
+    for line in said {
+        let _ = writeln!(out, "\nNames: {line}.");
+    }
 }
 
 /// `moi doctor`'s look at the names moi keeps (`routes::recheck`): each that does not work as it is
@@ -3088,7 +3456,8 @@ fn fix_what_loses_nothing(
 ) -> bool {
     let secrets = paths.secrets.as_path();
     let configured = config.is_some();
-    let mut changed = false;
+    // the failure of a service whose timer moi switched off, left by an older moi (J of QA pass 3)
+    let mut changed = crate::screen::login::forget_news_failure(host);
     // moi's own rules are not applied where another firewall is in charge: the setting that says
     // otherwise only misleads, and turning it off loses nothing
     if let Some(config) = config.filter(|c| c.firewall.manage)
@@ -3135,7 +3504,10 @@ fn fix_what_loses_nothing(
                     )
                     .before(format!("mode {:04o}: other users too", meta.mode))
                     .after(format!("mode {:04o}: only root", meta.mode & 0o700))
-                    .undo(format!("`chmod {:o} {}`", meta.mode & 0o7777, secrets.display())),
+                    .undo(crate::undo::command(crate::undo::Action::Mode {
+                        path: secrets.display().to_string(),
+                        mode: meta.mode & 0o7777,
+                    })),
                 );
                 changed = true;
             }
@@ -3322,8 +3694,48 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
             }
             if all.is_empty() { Ok(()) } else { Err(Error::ProblemsFound) }
         }
+        FirewallCommand::Restore { saving } => {
+            let files = firewall::restore_saving(host.as_ref(), &state, saving)?;
+            if cli.json {
+                print_json(out, &json!({ "ok": true, "restored": files.iter().map(|(_, f)| f).collect::<Vec<_>>() }));
+            }
+            crate::talk::changed(
+                host.as_ref(),
+                crate::talk::Change::new(
+                    crate::talk::Place::Server,
+                    format!("the firewall's chains {}", config.firewall.chains.join(", ")),
+                    format!("you ran `moi firewall restore {saving}`"),
+                )
+                .before(format!("the rules of {} and {}", config.firewall.rules_v4, config.firewall.rules_v6))
+                .after(format!("the rules there were before the apply, saved in {}", firewall::saved_in(&files)))
+                .undo("`moi firewall apply`"),
+            );
+            Ok(())
+        }
         FirewallCommand::Apply => {
+            // a rules file with a mistake stops it before anything is read or changed
+            for family in Family::ALL {
+                firewall::rules(host.as_ref(), config, family)?;
+            }
+            // nothing to change: nothing is applied, and nothing is recorded (CC of QA pass 3)
+            let mut differs = String::new();
+            for family in Family::ALL {
+                differs.push_str(&firewall::diff(host.as_ref(), config, &db, family)?);
+            }
+            if differs.is_empty() {
+                if cli.json {
+                    print_json(out, &json!({ "ok": true, "changed": false }));
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "nothing to change, and nothing was changed: the managed chains are what the rules files say"
+                    );
+                }
+                return Ok(());
+            }
             let log = Logger::new(Arc::clone(&host), "moi").with_masker(loaded.masker.clone());
+            let live_before: Vec<String> =
+                Family::ALL.iter().map(|f| firewall::live(host.as_ref(), config, *f).unwrap_or_default()).collect();
             let firewall::Guarded { applied, saved } = match firewall::apply_guarded(&host, config, &state, &db) {
                 Ok(done) => done,
                 Err(e) => {
@@ -3356,7 +3768,22 @@ fn firewall(cli: &Cli, command: &FirewallCommand, host: Arc<dyn Host>, out: &mut
                     ),
                 )
                 .before("the rules that were in force (saved)")
-                .after(summary.join(", "))
+                .after({
+                    // the rules in force before and after, each family: what was added and taken away
+                    let mut lines = Vec::new();
+                    for (family, before) in Family::ALL.iter().zip(&live_before) {
+                        let after = firewall::live(host.as_ref(), config, *family).unwrap_or_default();
+                        let changed = firewall::changed_lines(&crate::state::diff::unified(before, &after, 0));
+                        if !changed.is_empty() {
+                            lines.push(format!("{}:\n{changed}", family.name()));
+                        }
+                    }
+                    if lines.is_empty() {
+                        format!("{}; the rules in force are the same as before", summary.join(", "))
+                    } else {
+                        format!("{}; the rules that differ:\n{}", summary.join(", "), lines.join("\n"))
+                    }
+                })
                 .copy(firewall::saved_in(&saved))
                 .undo(firewall::put_back(&saved)),
             );
@@ -3383,7 +3810,11 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         let config = crate::config::load(host.as_ref(), &paths).ok().filter(|_| exists).map(|loaded| loaded.config);
         let findings = parts::survey(host.as_ref(), &system, config.as_ref());
         let server = crate::host::short_hostname(host.as_ref());
-        let _ = writeln!(out, "{}", parts::overview(&server, &system, &findings));
+        // `moi init <group>` is about that group: the whole table is plain `moi init`'s (R of QA pass 3,
+        // where four named runs printed about 80 lines each before their own question)
+        if args.groups.is_empty() || config.is_none() {
+            let _ = writeln!(out, "{}", parts::overview(&server, &system, &findings));
+        }
         // the same installation `moi doctor` offers; a dry run and `--yes` ask nothing
         if !args.dry_run && !args.yes && parts::offer(host.as_ref(), &system, &findings, config.is_some(), false, out) {
             let _ = writeln!(out);
@@ -3415,7 +3846,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             })
             .map(|(group, standing)| (*group, standing.missing.clone()))
             .collect();
-        let overview = groups::overview(&session, args.verbose);
+        let overview = groups::overview(&session, args.verbose, &[]);
         if cli.json {
             let groups_json: serde_json::Map<String, serde_json::Value> =
                 standings.iter().map(|(group, standing)| (group.key.to_string(), json!(standing))).collect();
@@ -3461,18 +3892,21 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             if first {
                 would.push(
                     Change::new(Place::Server, paths.config.display().to_string(), why)
-                        .after("the configuration above"),
+                        .after("the configuration above")
+                        .undo("`moi uninstall` asks whether it goes"),
                 );
                 for path in &files {
                     would.push(
                         Change::new(Place::Server, path.display().to_string(), why)
-                            .after("the firewall's rules as they are now, so that moi's first apply changes nothing"),
+                            .after("the firewall's rules as they are now, so that moi's first apply changes nothing")
+                            .undo("`moi uninstall` asks whether it goes"),
                     );
                 }
                 if !host.exists(&paths.secrets) {
                     would.push(
                         Change::new(Place::Server, paths.secrets.display().to_string(), why)
-                            .after("a file only root can read, for the passwords and keys moi is given"),
+                            .after("a file only root can read, for the passwords and keys moi is given")
+                            .undo("`moi uninstall` asks whether it goes"),
                     );
                 }
                 would.push(
@@ -3521,7 +3955,7 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
         host.write(&paths.config, text.as_bytes(), 0o644)
             .map_err(|e| Error::host(format!("cannot write {}", paths.config.display()), e))?;
         let why = "the first `moi init` on this server writes what it found";
-        let delete = |path: &Path| format!("delete {}: the next `moi init` writes it again", path.display());
+        let delete = |path: &Path| crate::undo::file(path, None);
         crate::talk::changed(
             host.as_ref(),
             Change::new(Place::Server, paths.config.display().to_string(), why)
@@ -3578,11 +4012,20 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
     }
     let mut chosen: Vec<String> = args.groups.clone();
     if !first && !cli.json {
-        session.tell(&format!(
-            "{} is there. Each group of it (the word in brackets is its name; ✓ set, • to do):",
-            paths.config.display()
-        ));
-        for line in groups::overview(&session, args.verbose) {
+        let named_only = !args.groups.is_empty();
+        session.tell(&if named_only {
+            format!(
+                "{} is there. The group{} you named:",
+                paths.config.display(),
+                if args.groups.len() == 1 { "" } else { "s" }
+            )
+        } else {
+            format!(
+                "{} is there. Each group of it (the word in brackets is its name; ✓ set, • to do):",
+                paths.config.display()
+            )
+        });
+        for line in groups::overview(&session, args.verbose, &args.groups) {
             // a short line is cut to the width; every line of `--verbose` is wrapped
             if args.verbose {
                 session.tell(&format!("  {line}"));
@@ -3864,7 +4307,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
             done.push(line);
             // the record of this run has nowhere left to be kept, and must not make the directory again:
             // it is shown here, and only here
-            let changes = host.changes().take_by(&cli.command.label());
+            let changes = crate::undo::taken(host.as_ref(), &cli.command.label());
             if !cli.json && !changes.is_empty() {
                 let _ = writeln!(out, "{}", crate::talk::summary(&changes, crate::talk::width()));
             }
@@ -4018,7 +4461,10 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                             format!("the backup {}", Path::new(dir).join(&name).display()),
                             format!("it is older than {}, how long backups are kept on this server", backup.keep_local),
                         )
-                        .before("kept"),
+                        .before("kept")
+                        .undo(
+                            "none: a backup older than `backup.keep_local` is gone; the off-site copies keep it longer",
+                        ),
                     );
                 }
             }
@@ -4031,7 +4477,8 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                     format!("the backups in {there}"),
                     "a run copies what changed off this server",
                 )
-                .after("one more snapshot"),
+                .after("one more snapshot")
+                .undo("none needed: it goes by itself once it is older than how long backups are kept off this server"),
             );
         }
         if !would.is_empty() {
@@ -4229,6 +4676,27 @@ fn pull_with(
     let root = loaded.map_or_else(|| PathBuf::from("/var/lib/moi"), |l| PathBuf::from(&l.config.state.dir));
     host.create_dir_all(&root, 0o700).map_err(|e| Error::host(format!("cannot create {}", root.display()), e))?;
     let pulled = crate::bundle::pull(host, &restic, &root)?;
+    // the copy is a change like any: what it is, how big, and when moi takes it away (DD of QA pass 3)
+    let size = crate::backup::run::tree_size(host.as_ref(), Path::new(&pulled.dir));
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            pulled.dir.clone(),
+            format!(
+                "`moi pull`: the moi state of {} from {}, for `moi restore`",
+                pulled.host,
+                history::display_time(&pulled.time)
+            ),
+        )
+        .before("none")
+        .after(format!(
+            "a copy of the bundle, {}; moi's daily job removes it {} days after it was pulled, the newest copy aside",
+            crate::audit::human(size),
+            crate::bundle::PULLED_DAYS
+        ))
+        .undo("none needed: `moi restore` reads it, and the daily job takes it away; `moi pull` brings it again"),
+    );
     if cli.json {
         print_json(out, &json!({ "ok": true, "dir": pulled.dir, "host": pulled.host, "time": pulled.time }));
     } else {
@@ -4263,6 +4731,15 @@ fn newest_bundle(host: &dyn Host, cli: &Cli) -> Option<PathBuf> {
 
 fn restore(cli: &Cli, args: &RestoreArgs, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::restore::{self, Options, PHASES};
+    if let Some(phase) = &args.undo {
+        let undone = restore::undo_phase(&host, phase, args.yes).map_err(Error::Usage)?;
+        if cli.json {
+            print_json(out, &json!({ "ok": true, "undone": phase, "files": undone }));
+        } else {
+            let _ = writeln!(out, "the phase {phase} is undone: {undone} file(s) as they were before it");
+        }
+        return Ok(());
+    }
     if args.list {
         if cli.json {
             let phases: Vec<_> = PHASES.iter().map(|(name, what)| json!({ "name": name, "what": what })).collect();
@@ -4653,9 +5130,11 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
             };
             devbox::run(host.as_ref(), |front| commands::update(front, &options, (*yes, json), out))?
         }
-        DevboxCommand::Status { why: false } => devbox::run(host.as_ref(), |front| commands::status(front, json, out))?,
-        DevboxCommand::Status { why: true } => {
-            devbox::run(host.as_ref(), |front| commands::status_why(front, json, out))?
+        DevboxCommand::Status { why: false, .. } => {
+            devbox::run(host.as_ref(), |front| commands::status(front, json, out))?
+        }
+        DevboxCommand::Status { why: true, all } => {
+            devbox::run(host.as_ref(), |front| commands::status_why(front, json, *all, out))?
         }
         DevboxCommand::Sleep { yes, if_idle } => devbox::run(host.as_ref(), |front| {
             commands::sleep(front, commands::SleepAsked { yes: *yes, if_idle: *if_idle }, out)
@@ -4937,7 +5416,7 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                 .filter(|u| !u.is_empty())
                 .unwrap_or_else(|| "root".to_string());
             let done = ssh::authorize(host.as_ref(), &user, key, name.as_deref())?;
-            if let ssh::Authorized::Added(label) = &done {
+            if let ssh::Authorized::Added(label, undo) = &done {
                 crate::talk::changed(
                     host.as_ref(),
                     crate::talk::Change::new(
@@ -4947,11 +5426,11 @@ fn ssh(cli: &Cli, command: &SshCommand, host: Arc<dyn Host>, out: &mut dyn Write
                     )
                     .before("the keys already there")
                     .after(format!("the key {label} may log in too"))
-                    .undo(format!("delete its line (ending in {label}) from that file")),
+                    .undo(undo.clone()),
                 );
             }
             let (added, label) = match &done {
-                ssh::Authorized::Added(label) => (true, label),
+                ssh::Authorized::Added(label, _) => (true, label),
                 ssh::Authorized::AlreadyThere(label) => (false, label),
             };
             if cli.json {
@@ -5155,7 +5634,12 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
             if cli.json {
                 print_json(
                     out,
-                    &json!({ "ok": listing.stopped.is_none(), "names": listing.rows, "stopped": listing.stopped }),
+                    &json!({
+                        "ok": listing.stopped.is_none(),
+                        "names": listing.rows,
+                        "stopped": listing.stopped,
+                        "doubles": listing.doubles,
+                    }),
                 );
             } else {
                 let _ = write!(out, "{}", loaded.masker.mask(&listing.render()));

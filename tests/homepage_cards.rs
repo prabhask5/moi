@@ -28,7 +28,14 @@ fn flat(text: &str) -> String {
 const OWNERS: &str = "# my page\n- Media:\n    - Films:\n        icon: jellyfin.png\n        href: https://films.example.com/\n        server: my-docker\n        container: jellyfin\n        widget:\n          type: jellyfin\n          key: FAKE-key-of-a-widget\n\n- Links:\n    - Wiki:\n        href: http://wiki.example.com/\n";
 
 fn container(name: &str, at: &str) -> Want {
-    Want { container: name.into(), name: at.into(), title: name.into(), icon: None, monitor: None }
+    Want {
+        container: name.into(),
+        name: at.into(),
+        title: name.into(),
+        icon: None,
+        monitor: None,
+        siblings: Vec::new(),
+    }
 }
 
 fn kept(name: &str, at: &str, added: bool) -> Kept {
@@ -49,6 +56,7 @@ fn a_container_with_a_name_gets_a_card_under_services_and_the_group_is_made_only
         title: "Sonarr".into(),
         icon: Some("sonarr.png".into()),
         monitor: None,
+        siblings: Vec::new(),
     };
     let plan = cards::plan(OWNERS, std::slice::from_ref(&want), &[], Some("my-docker")).unwrap();
     assert_eq!(
@@ -140,6 +148,7 @@ fn what_is_not_a_container_is_known_by_its_address() {
         title: "devbox".into(),
         icon: Some("vscode.png".into()),
         monitor: Some("http://172.20.0.1:8080/__devbox/health".into()),
+        siblings: Vec::new(),
     };
     let plan = cards::plan(OWNERS, std::slice::from_ref(&editor), &[], Some("my-docker")).unwrap();
     // a site to ask in place of a container, and no Docker server
@@ -160,10 +169,11 @@ fn what_is_not_a_container_is_known_by_its_address() {
     let gone = cards::plan(&theirs, &[], &plan.kept, None).unwrap();
     assert_eq!(gone.text, OWNERS);
 
-    // a container's card with the same address is not the editor's
+    // a card of the owner's that opens the address is the editor's card too, whatever container it
+    // names: moi adds none beside it (N of QA pass 3)
     let other = format!("{OWNERS}    - Mine:\n        href: http://code.home\n        container: something\n");
     let plan = cards::plan(&other, &[editor], &[], None).unwrap();
-    assert_eq!(plan.added, ["code.home"]);
+    assert!(plan.added.is_empty(), "{:?}", plan.added);
 }
 
 #[test]
@@ -863,4 +873,43 @@ fn moi_keeps_the_names_its_own_homepage_answers_to_and_never_touches_another_s()
     assert_eq!(homepage::install::allow(theirs.host.as_ref(), &["homepage.home".to_string()]).unwrap(), None);
     assert_eq!(theirs.host.read_to_string(Path::new("/opt/services/homepage/compose.yaml")).unwrap(), own);
     assert!(theirs.fixture.commands_run().iter().all(|c| !c.starts_with("docker compose")));
+}
+
+/// N of QA pass 3: the owner's card "Supabase" names the database container and opens
+/// `http://supabase.home`; moi added a second "Supabase" for the gateway. A card of the owner's that
+/// opens the same name, or names another container of the same app, is the app's card: moi adds none,
+/// takes out the one it added, and changes nothing of the owner's.
+#[test]
+fn a_card_of_the_owners_that_opens_the_name_or_names_the_same_app_is_the_apps_card() {
+    let owners =
+        "- Infrastructure:\n    - Supabase:\n        href: http://supabase.home\n        container: supabase-db\n";
+    let mut gateway = container("supabase-envoy", "supabase.home");
+    gateway.siblings = vec!["supabase-db".into(), "supabase-studio".into()];
+    // nothing is added beside it
+    let plan = cards::plan(owners, std::slice::from_ref(&gateway), &[], Some("my-docker")).unwrap();
+    assert_eq!((plan.text.as_str(), plan.added.len()), (owners, 0));
+    // the one moi added before goes, and the owner's stays as it was
+    let doubled = format!(
+        "{owners}\n- Services: # {MARK}\n    - Supabase:\n        href: http://supabase.home\n        server: my-docker\n        container: supabase-envoy\n"
+    );
+    let plan =
+        cards::plan(&doubled, std::slice::from_ref(&gateway), &[kept("supabase-envoy", "supabase.home", true)], None)
+            .unwrap();
+    assert!(plan.text.starts_with(owners) && !plan.text.contains("supabase-envoy"), "{}", plan.text);
+    assert_eq!(plan.doubled, ["supabase.home"]);
+    // by the name alone too: a card of the owner's that opens it, naming no container
+    let links = "- Links:\n    - Database:\n        href: http://supabase.home/project/default\n";
+    let plan = cards::plan(links, &[container("supabase-envoy", "supabase.home")], &[], None).unwrap();
+    assert_eq!(plan.text, links);
+    // the cards moi adds for apps of one Compose project are not the owner's: each gets its own, at
+    // once and on every later look
+    let mut sonarr = container("sonarr", "sonarr.home");
+    sonarr.siblings = vec!["prowlarr".into()];
+    let mut prowlarr = container("prowlarr", "prowlarr.home");
+    prowlarr.siblings = vec!["sonarr".into()];
+    let both = [sonarr, prowlarr];
+    let first = cards::plan(links, &both, &[], None).unwrap();
+    assert_eq!(first.added, ["sonarr.home", "prowlarr.home"]);
+    let again = cards::plan(&first.text, &both, &first.kept, None).unwrap();
+    assert_eq!((again.text.as_str(), again.added.len(), again.doubled.len()), (first.text.as_str(), 0, 0));
 }

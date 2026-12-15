@@ -1113,3 +1113,32 @@ fn a_public_name_beszel_has_is_said_on_a_named_run_and_enter_never_takes_it_away
     );
     assert_eq!(db(&server).setting("init.beszel_outside").as_deref(), Some("metrics.example.com"));
 }
+
+/// H of QA pass 3: a release of moi that brings another release of Beszel's agent starts it even while
+/// the hub does not answer, says it as a new release, and leaves the rest of the unit as it was.
+#[test]
+fn a_new_release_of_the_agent_runs_at_the_next_look_even_while_the_hub_does_not_answer() {
+    let (server, hub) = set_up("beszel-new-release", &|_| {});
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    let current = agent::PROGRAM.path().display().to_string();
+    let unit = read(&server, agent::UNIT);
+    assert!(unit.contains(&format!("ExecStart={current}\n")), "{unit}");
+    // the unit an older moi wrote: the release before
+    let old = current.replace(agent::PROGRAM.version, "0.0.1");
+    let before = unit.replace(&format!("ExecStart={current}\n"), &format!("ExecStart={old}\n"));
+    server.host.write(Path::new(agent::UNIT), before.as_bytes(), 0o644).unwrap();
+    server.host.changes().take();
+    let restarts = ran(&server, "systemctl restart moi-metrics-agent.service");
+    hub.state().broken = true;
+    let kept = beszel::keep(&server.host, &config(&server), &db(&server));
+    assert!(kept.standing.problem().unwrap().starts_with("the hub: "), "{kept:?}");
+    assert_eq!(read(&server, agent::UNIT), unit, "only the program changed");
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), restarts + 1);
+    let changes = server.host.changes().take();
+    let change = changes.iter().find(|c| c.what.contains(agent::SERVICE)).expect("the restart is a change");
+    assert!(change.why.starts_with("this release of moi brings Beszel's agent "), "{change:?}");
+    assert_eq!(change.before.as_deref(), Some(format!("running {old}").as_str()));
+    // the next look has nothing to do
+    beszel::keep(&server.host, &config(&server), &db(&server));
+    assert_eq!(ran(&server, "systemctl restart moi-metrics-agent.service"), restarts + 1);
+}

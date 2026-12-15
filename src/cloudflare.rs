@@ -571,7 +571,9 @@ fn tunnel_pieces(
                 (false, false) => Ok(Was::Wrong(todo.join("; "))),
             }
         });
-    note(report, "connector", format!("{} (cloudflared {})", tunnel::SERVICE, tunnel::PROGRAM.version), connector);
+    let runs =
+        tunnel::PROGRAM.started_by(host.as_ref(), tunnel::UNIT).unwrap_or_else(|| tunnel::PROGRAM.version.to_string());
+    note(report, "connector", format!("{} (cloudflared {runs})", tunnel::SERVICE), connector);
 
     let with_access = pieces.routes.iter().any(|r| !r.app_kind.is_empty());
     let mut pin = String::new();

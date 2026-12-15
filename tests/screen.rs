@@ -683,6 +683,15 @@ fn moi_s_screen_at_login_switches_ubuntus_login_news_off_and_uninstall_switches_
     assert!(s.fixture.commands_run().iter().any(|c| c == "systemctl reset-failed motd-news.service"));
     let changes = s.host.changes().take();
     assert!(changes.iter().any(|c| c.what == "service motd-news.service"), "{changes:?}");
+    // and so does `moi doctor --fix`, where nobody runs `moi init` again (J of QA pass 3); the daemon's
+    // daily job calls the same function
+    let resets = |s: &Server| {
+        s.fixture.commands_run().iter().filter(|c| *c == "systemctl reset-failed motd-news.service").count()
+    };
+    let before = resets(&s);
+    let (_, out) = s.moi(&["doctor", "--fix"]);
+    assert_eq!(resets(&s), before + 1, "{out}");
+    assert!(out.contains("service motd-news.service"), "{out}");
     // uninstall puts it back
     let (code, out) = s.moi(&["uninstall"]);
     assert_eq!(code, 0, "{out}");

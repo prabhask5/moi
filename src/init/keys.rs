@@ -101,6 +101,7 @@ pub const KEYS: &[Key] = &[
     key("beszel.enabled", Asked("beszel"), "would you like Beszel"),
     key("beszel.password", Asked("beszel"), "made by moi for a new hub, else asked for; tried and kept as a secret"),
     key("boot.compose_up", Found("server"), "the compose projects that run"),
+    key("boot.leave", Extra, "the stacks you took off what moi brings up (`moi boot remove`)"),
     key("boot.reach[].host", Extra, REACH),
     key("boot.reach[].image", Extra, REACH),
     key("boot.reach[].name", Extra, REACH),

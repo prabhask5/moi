@@ -285,9 +285,13 @@ pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
     let Ok(containers) = docker.containers_inspect() else { return Vec::new() };
     let mut out: Vec<(String, String)> = containers
         .iter()
+        // Dokploy's apps are Dokploy's: nothing is said of them (L and S of QA pass 3)
+        .filter(|c| !crate::dokploy::deployed(c))
         .filter_map(|c| {
             let name = c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
             let service = c["Config"]["Labels"]["com.docker.swarm.service.name"].as_str().unwrap_or_default();
+            // a swarm service is said once, by its own name, not once for each of its tasks
+            let name = if service.is_empty() { name } else { format!("service {service}") };
             let restart = c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default();
             let why = if !config.monitors.kuma.containers {
                 "containers get no monitors: [monitors.kuma] containers is off".to_string()
@@ -295,7 +299,7 @@ pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
                 if SERVICES.contains(&service) {
                     return None;
                 }
-                format!("a task of the swarm service {service}: a task is replaced on every update, so moi watches none (the public name of its app has a monitor where it has one)")
+                "a swarm service: its tasks are replaced on every update, so moi watches none (the public name of its app has a monitor where it has one)".to_string()
             } else if matches!(restart, "" | "no") {
                 "it is not set to restart when it stops, so it is not meant to run all the time (a one-off task, or one started by hand): `restart: unless-stopped` in its compose file gives it a monitor".to_string()
             } else {
@@ -305,6 +309,7 @@ pub fn left_out(config: &Config, docker: &Docker) -> Vec<(String, String)> {
         })
         .collect();
     out.sort();
+    out.dedup();
     out
 }
 
@@ -316,6 +321,9 @@ pub struct Wanted {
     /// Prefixes of owner keys that could not be judged, because Docker or the machine did not answer.
     /// Monitors of such keys are left exactly as they are in this run: an error is not "gone".
     pub unjudged: Vec<&'static str>,
+    /// The owner keys of the containers and services that are on this server, running or not: one that
+    /// is not wanted but there is stopped, not removed.
+    pub there: BTreeSet<String>,
 }
 
 impl Wanted {
@@ -385,6 +393,10 @@ fn wanted_for(want: &Desired) -> String {
         _ if owner == "devbox" => "the devbox runs on this server: this monitor asks its health address".to_string(),
         _ => match &want.url {
             Some(url) => format!("{} is a public name of moi's: this monitor asks {url} from outside, as a visitor would", want.name),
+            None if owner.starts_with("route:") => format!(
+                "{} is a public name of moi's behind the sign-in, with no health path: the daemon asks it through the proxy every few minutes and reports here",
+                what(owner)
+            ),
             None => format!("moi watches {}", what(owner)),
         },
     }
@@ -453,8 +465,12 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     // (not the address devbox's own monitor above asks already)
     let asked: Vec<String> = out.iter().filter_map(|d| d.url.clone()).collect();
     for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
-        // behind the sign-in without a health path, a monitor would see only the sign-in page: none
+        // behind the sign-in without a health path, a visitor's look would see only the sign-in page:
+        // the daemon's routes job, which asks the name through the proxy, reports here instead (M)
         if entry.health.is_empty() && entry.who == crate::routes::Who::Me {
+            let title = public_title(&entry.name, out);
+            let every = crate::routes::EVERY.as_secs() * 2;
+            out.push(Desired::push(&entry.monitor(), &title, every));
             continue;
         }
         let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
@@ -485,6 +501,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     };
     let name_of = |c: &serde_json::Value| c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
     let label = |c: &serde_json::Value, key: &str| c["Config"]["Labels"][key].as_str().unwrap_or_default().to_string();
+    wanted.there.extend(containers.iter().map(|c| format!("container:{}", name_of(c))));
     if containers.iter().any(|c| c["Config"]["Image"].as_str().is_some_and(|image| image.contains("adguardhome"))) {
         match crate::lan::look(host).map(|lan| lan.address.to_string()) {
             Some(address) => out.push(Desired {
@@ -500,6 +517,9 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     }
     match docker.swarm_active().and_then(|active| if active { docker.services() } else { Ok(Vec::new()) }) {
         Ok(services) => {
+            wanted.there.extend(
+                services.iter().filter_map(|s| s["Spec"]["Name"].as_str()).map(|name| format!("service:{name}")),
+            );
             for name in SERVICES {
                 let Some(service) = services.iter().find(|s| s["Spec"]["Name"] == name) else { continue };
                 let updating = service["UpdateStatus"]["State"].as_str().is_some_and(|state| state != "completed");
@@ -520,6 +540,7 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     }
     let watched = |c: &serde_json::Value| {
         label(c, "com.docker.swarm.task.id").is_empty()
+            && !crate::dokploy::deployed(c)
             && !matches!(c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default(), "" | "no")
             && !name_of(c).is_empty()
     };
@@ -659,6 +680,8 @@ impl Step {
     /// The step as a change in Uptime Kuma (ARCHITECTURE.md § How moi talks): what it was made or done
     /// to, before → after, and why.
     pub fn change(&self) -> crate::talk::Change {
+        // every step says how to undo it (ARCHITECTURE.md § How moi talks)
+        debug_assert!(self.undo.is_some(), "the step {:?} of \"{}\" has no undo", self.action, self.monitor);
         let mut change = crate::talk::Change::new(
             crate::talk::Place::Kuma,
             format!("monitor \"{}\"", self.monitor),
@@ -797,7 +820,7 @@ impl Question {
             self.monitor
         ))
         .undo(format!(
-            "after a no: `moi monitors managed {}` takes the tag `{MANUAL_TAG}` off, and the next `moi monitors sync` asks again. After a yes: the copy in the archive has every setting to make it again in Uptime Kuma",
+            "`moi monitors managed {}` after a no: it takes the tag `{MANUAL_TAG}` off, and the next `moi monitors sync` asks again. After a yes, the history is gone with it; the copy in the archive keeps every setting it had",
             self.kuma_id
         ))
     }
@@ -820,7 +843,8 @@ pub struct Plan {
     pub gone: Vec<Gone>,
 }
 
-/// A paused monitor whose container has been gone for more than ten minutes, and not yet seven days.
+/// A monitor moi paused and does not delete by itself, or not yet: only a yes at a terminal deletes it
+/// before its day, or at all where it has none (M of QA pass 3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gone {
     pub owner: String,
@@ -829,6 +853,31 @@ pub struct Gone {
     pub kuma_id: i64,
     /// Seconds moi has seen it missing.
     pub missing: i64,
+    pub why: Held,
+}
+
+/// Why a monitor of moi's is paused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Held {
+    /// Its container is no longer on the server: deleted after seven days of moi looking, as one the
+    /// owner removed.
+    Gone,
+    /// Its container is there, stopped and not set to start again: a stop of the owner's, which moi
+    /// never takes for a removal.
+    Stopped,
+    /// What it watched is switched off (the words say how); only the owner's yes deletes it.
+    Off(String),
+}
+
+impl Held {
+    /// Paused while …, for `moi status` (none for [`Held::Gone`], which says its day instead).
+    fn while_(&self, it: &str) -> String {
+        match self {
+            Held::Gone => format!("{it} is gone"),
+            Held::Stopped => format!("{it} is stopped and not set to start again"),
+            Held::Off(why) => why.clone(),
+        }
+    }
 }
 
 impl Gone {
@@ -837,12 +886,25 @@ impl Gone {
         (now - self.missing, now + (absent::DELETE_AFTER - self.missing).max(0))
     }
 
-    /// The question at a terminal: the default is to wait for the seven days.
+    /// The question at a terminal: the default is to wait for the seven days, or to keep it paused.
     pub fn question(&self, host: &dyn Host) -> crate::talk::Question {
         let zone = crate::daemon::zone::Zone::load(host);
         let now = host::unix_seconds(host.now());
         let (since, until) = self.since_and_until(now);
         let it = what(&self.owner);
+        let undo =
+            format!("none: the history goes with it; moi makes a new monitor (without the history) when {it} is back");
+        if self.why != Held::Gone {
+            let back = if self.why == Held::Stopped { "runs again" } else { "is switched on again" };
+            return crate::talk::Question::yes_no(
+                format!("The monitor \"{}\" in Uptime Kuma", self.monitor),
+                format!("{}. Delete its monitor now (its history goes)?", capitalised(&self.why.while_(&it))),
+                format!("the monitor stays paused and keeps its history; it watches again when {it} {back}. moi never deletes it by itself"),
+            )
+            .now(format!("moi paused this monitor because {}, so that it does not alert", self.why.while_(&it)))
+            .yes("the monitor is deleted now, with its history")
+            .undo(undo);
+        }
         crate::talk::Question::yes_no(
             format!("The monitor \"{}\" in Uptime Kuma", self.monitor),
             format!(
@@ -860,7 +922,7 @@ impl Gone {
             "moi paused this monitor because {it} is gone. A container that goes may come back (an update, a `docker compose down`), so moi waits 7 days before it deletes the monitor"
         ))
         .yes(format!("{it} is gone for good: the monitor is deleted now, with its history"))
-        .undo(format!("moi makes a new monitor (without the history) when {it} is back"))
+        .undo(undo)
     }
 }
 
@@ -978,6 +1040,12 @@ fn blank(headers: &Option<String>) -> Option<&str> {
     headers.as_deref().map(str::trim).filter(|h| !h.is_empty() && *h != "{}" && *h != "null")
 }
 
+/// The address a monitor without one has, as Kuma itself fills its empty field: Uptime Kuma 1.23 puts
+/// a monitor's address into every alert it sends to ntfy (as the alert's "Open" button), and ntfy
+/// refuses an alert whose button has none, so a docker, push or DNS monitor without it never reached
+/// the phone. Kuma 2 leaves the button out for this one.
+pub const NO_ADDRESS: &str = "https://";
+
 fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inventory) -> Vec<Differs> {
     let mut differs = Vec::new();
     let yours = format!(
@@ -1067,6 +1135,14 @@ fn differences(config: &Config, m: &KumaMonitor, want: &Desired, inventory: &Inv
     } else {
         let asked = format!("{} is asked at {}", want.name, want.url.as_deref().unwrap_or_default());
         text("url", &m.url, &want.url, asked);
+    }
+    if !matches!(want.kind, Kind::Http | Kind::Keyword) && m.url.as_deref().is_none_or(str::is_empty) {
+        text(
+            "url",
+            &None,
+            &Some(NO_ADDRESS.to_string()),
+            "ntfy refuses Uptime Kuma 1.23's alerts of a monitor without an address, so they never reach your phone; Kuma's own empty address is enough".to_string(),
+        );
     }
     text("asks for", &m.hostname, &want.hostname, adguard.clone());
     text("dns server", &m.dns_server, &want.dns_server, adguard.clone());
@@ -1200,18 +1276,32 @@ pub fn plan(
                     Some(join(&|d| format!("{} {}", d.what, d.have))),
                     Some(join(&|d| format!("{} {}", d.what, d.want))),
                 );
-                plan.steps.push(made.undone(
-                    "in Uptime Kuma, Edit on the monitor; first `moi monitors manual` with its id, or moi puts it back",
-                ));
+                // the undo is a command of moi's, never an edit by hand in Uptime Kuma (Q of QA pass 3)
+                let undo = match differs.iter().find(|d| d.what == "name") {
+                    Some(_) if want.default.is_some() => format!("`moi monitors rename \"{}\" --default`", want.name),
+                    Some(d) if differs.len() == 1 => format!("`moi monitors rename \"{}\" \"{}\"`", want.name, d.have),
+                    _ if differs.iter().all(|d| d.what == "notifications") => {
+                        "`moi init monitors` chooses again where alerts go".to_string()
+                    }
+                    _ => format!(
+                        "`moi monitors manual \"{}\"` hands it to you: moi then keeps it as you set it",
+                        want.name
+                    ),
+                };
+                plan.steps.push(made.undone(&undo));
             }
             // paused by the owner stays paused: moi resumes only what it paused itself
             if !m.active && bindings.iter().any(|b| b.owner == want.owner && b.paused_by_moi) {
                 let it = what(&want.owner);
-                plan.steps.push(step(Action::Resume, m, &want.owner, format!("{it} is back"), None).said(
-                    format!("{it} is back; moi had paused this monitor while it was gone"),
-                    Some("paused by moi".to_string()),
-                    Some("watching".to_string()),
-                ));
+                plan.steps.push(
+                    step(Action::Resume, m, &want.owner, format!("{it} is back"), None)
+                        .said(
+                            format!("{it} is back; moi had paused this monitor while it was gone"),
+                            Some("paused by moi".to_string()),
+                            Some("watching".to_string()),
+                        )
+                        .undone(format!("none needed: moi pauses it again by itself if {it} goes")),
+                );
             }
             continue;
         }
@@ -1230,7 +1320,10 @@ pub fn plan(
             why: wanted_for(want),
             before: Some("no monitor".to_string()),
             after: Some(format!("{} monitor: {}", want.kind.as_str(), creation(config, want))),
-            undo: None,
+            undo: Some(format!(
+                "`moi monitors manual \"{}\"` hands it to you, and moi makes no other in its place",
+                want.name
+            )),
         };
         // made before, and Kuma's answer was lost before it got its tag: finished, not made twice
         let half_made = inventory.monitors.iter().find(|m| {
@@ -1273,52 +1366,75 @@ pub fn plan(
             });
         }
     }
-    // moi's monitors for what moi no longer wants
+    // moi's monitors for what moi no longer wants. Deleted (with their history) only where the owner
+    // removed what they watched; anything else is paused, and `moi monitors sync` or `moi doctor` at a
+    // terminal asks (M of QA pass 3).
     for (owner, m) in chosen.iter().filter(|(owner, _)| !wanted.has(owner) && wanted.judged(owner)) {
-        let switched_off = !ends_by_itself(owner) || (!config.monitors.kuma.containers && *owner != ADGUARD);
+        let off = !ends_by_itself(owner) || (!config.monitors.kuma.containers && *owner != ADGUARD);
         let it = what(owner);
         let state = Some(if m.active { "watching" } else { "paused" }.to_string());
-        let again = format!("moi makes it again (without its history) when {it} is back or switched on");
-        if switched_off {
-            let why = if owner.starts_with("container:") || owner.starts_with("service:") {
-                format!("{it} is no longer watched: container monitors are switched off (monitors.kuma.containers)")
-            } else {
-                format!("{it} is switched off, so nothing reports to this monitor any more")
-            };
-            plan.steps.push(
-                step(Action::Delete, m, owner, format!("{it} is switched off"), None)
-                    .said(why, state, None)
-                    .undone(again),
-            );
-            continue;
-        }
-        let absence = absences.get(*owner).copied().unwrap_or_default();
-        if absence.delete() {
-            let days = absent::DELETE_AFTER / 86_400;
-            let detail = format!("{it} has been gone for {days} days");
-            let why =
-                format!("{it} has been gone for {days} days of moi looking: it was removed, not stopped for a while");
-            plan.steps.push(step(Action::Delete, m, owner, detail, None).said(why, state.clone(), None).undone(again));
-        } else if absence.pause() && (owner.starts_with("container:") || owner.starts_with("service:")) {
+        let again =
+            format!("none: the history goes with it; moi makes a new monitor (without the history) when {it} is back");
+        let mut hold = |held: Held, missing: i64, why: String| {
+            let detail = held.while_(&it);
             plan.gone.push(Gone {
                 owner: (*owner).to_string(),
                 monitor: m.name.clone(),
                 kind: m.kind.clone(),
                 kuma_id: m.id,
-                missing: absence.total,
+                missing,
+                why: held,
             });
+            if m.active {
+                plan.steps.push(
+                    step(Action::Pause, m, owner, detail, None)
+                        .said(why, state.clone(), Some("paused".to_string()))
+                        .undone(format!("none needed: it watches again by itself when {it} is back")),
+                );
+            }
+        };
+        if owner.starts_with("route:") {
+            // a public name has its monitor while it is there: only `moi route remove` takes it away
+            let why = format!("you removed {it} with `moi route remove`, so its monitor goes with it");
+            plan.steps.push(
+                step(Action::Delete, m, owner, format!("you removed {it}"), None).said(why, state, None).undone(again),
+            );
+            continue;
         }
-        if !absence.delete() && absence.pause() && m.active {
+        if off {
+            let why = if owner.starts_with("container:") || owner.starts_with("service:") {
+                "container monitors are switched off (monitors.kuma.containers)".to_string()
+            } else {
+                format!("{it} is switched off")
+            };
+            let said = format!(
+                "{why}: the monitor is paused, not deleted, so it keeps its history and does not alert; `moi monitors sync` or `moi doctor` at a terminal asks whether to delete it"
+            );
+            hold(Held::Off(why.clone()), 0, said);
+            continue;
+        }
+        let absence = absences.get(*owner).copied().unwrap_or_default();
+        let there = wanted.there.contains(*owner);
+        if absence.delete() && !there {
+            let days = absent::DELETE_AFTER / 86_400;
             let why = format!(
-                "{it} has been gone for {} minutes: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} is back, and is deleted after {} days",
-                absent::PAUSE_AFTER / 60,
-                absent::DELETE_AFTER / 86_400
+                "you removed {it}: it has not been on this server for {days} days of moi looking, so it is not coming back"
             );
             plan.steps.push(
-                step(Action::Pause, m, owner, format!("{it} is gone"), None)
-                    .said(why, state, Some("paused".to_string()))
-                    .undone(format!("nothing to do: it watches again by itself when {it} is back")),
+                step(Action::Delete, m, owner, format!("you removed {it}"), None).said(why, state, None).undone(again),
             );
+        } else if absence.pause() {
+            let why = if there {
+                format!(
+                    "{it} is stopped and not set to start again: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} runs, and moi deletes it only after your yes"
+                )
+            } else {
+                format!(
+                    "{it} is gone: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when {it} is back, and is deleted after {} days",
+                    absent::DELETE_AFTER / 86_400
+                )
+            };
+            hold(if there { Held::Stopped } else { Held::Gone }, absence.total, why);
         }
     }
     for (copy, original) in copies {
@@ -1435,13 +1551,14 @@ impl Plan {
                     kuma_id: Some(question.kuma_id),
                     // moi's own is made once, with the first one replaced
                     desired: (!made).then(|| want.clone()),
-                    why: format!("you said replace it: moi's \"{}\" takes its place, and {}", want.name, wanted_for(&want)),
+                    why: format!(
+                        "you said replace it: moi's \"{}\" takes its place, and {}",
+                        want.name,
+                        wanted_for(&want)
+                    ),
                     before: Some(format!("a {} monitor somebody made", question.kind)),
                     after: Some(format!("deleted; moi's \"{}\" in its place", want.name)),
-                    undo: Some(
-                        "the copy has all its settings: make it again in Uptime Kuma from them (its history is not restored)"
-                            .to_string(),
-                    ),
+                    undo: Some(crate::undo::LISTED.to_string()),
                 });
                 made = true;
             }
@@ -1459,7 +1576,10 @@ impl Plan {
                     ),
                     before: Some("no monitor".to_string()),
                     after: Some(format!("{} monitor: {}", want.kind.as_str(), "beside the one of that name you keep")),
-                    undo: None,
+                    undo: Some(format!(
+                        "`moi monitors manual \"{}\"` hands it to you, and moi makes no other in its place",
+                        want.name
+                    )),
                     desired: Some(want),
                 });
             }
@@ -1477,18 +1597,30 @@ impl Plan {
             }
             self.steps.retain(|s| s.owner != gone.owner);
             let it = what(&gone.owner);
+            let (detail, why) = match &gone.why {
+                Held::Gone => (
+                    format!("{it} is gone for good"),
+                    format!("you said {it} is gone for good, so there is nothing to wait for"),
+                ),
+                held => (
+                    format!("you said to delete it ({})", held.while_(&it)),
+                    format!("you said yes to deleting it at a terminal: {}", held.while_(&it)),
+                ),
+            };
             self.steps.push(Step {
                 action: Action::Delete,
                 monitor: gone.monitor.clone(),
                 kind: gone.kind.clone(),
-                detail: format!("{it} is gone for good"),
+                detail,
                 owner: gone.owner.clone(),
                 kuma_id: Some(gone.kuma_id),
                 desired: None,
-                why: format!("you said {it} is gone for good, so there is nothing to wait for"),
+                why,
                 before: Some("paused".to_string()),
                 after: None,
-                undo: Some(format!("moi makes it again (without its history) when {it} is back")),
+                undo: Some(format!(
+                    "none: the history goes with it; moi makes a new monitor (without the history) when {it} is back"
+                )),
             });
         }
     }
@@ -1747,20 +1879,58 @@ pub fn container_removed(
     })
 }
 
+/// The monitors moi paused and that wait for the owner (stopped or switched off), as the last look
+/// found them: owner key → why, in words.
+const HELD: &str = "monitors.held";
+
+/// Write down which paused monitors wait for the owner's yes and why, for `moi status` and the screen.
+fn note_held(db: &Db, plan: &Plan) {
+    let held: BTreeMap<&str, String> = plan
+        .gone
+        .iter()
+        .filter(|g| g.why != Held::Gone)
+        .map(|g| (g.owner.as_str(), g.why.while_(&what(&g.owner))))
+        .collect();
+    if held.is_empty() {
+        db.unset_setting(HELD);
+    } else {
+        db.set_setting(HELD, &serde_json::to_string(&held).unwrap_or_default());
+    }
+}
+
+/// A monitor moi paused: what it watched, and the day moi deletes it, or why it waits for a yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paused {
+    pub it: String,
+    /// The local day moi deletes it, for one whose container is gone.
+    pub on: Option<String>,
+    /// Paused while …, for one that waits for the owner.
+    pub while_: String,
+}
+
 /// The monitors moi paused because their target is gone, with when each is deleted, for `moi status`:
 /// one line each.
 pub fn paused_lines(host: &dyn Host, db: &Db) -> Vec<String> {
     paused(host, db)
         .into_iter()
-        .map(|(it, day)| format!(
-            "monitors: the monitor of {it} is paused while {it} is gone; it is deleted on {day} unless {it} is back (`moi monitors sync` deletes it now)"
-        ))
+        .map(|p| match &p.on {
+            Some(day) => format!(
+                "monitors: the monitor of {it} is paused while {it} is gone; moi deletes it on {day} unless {it} is back (`moi monitors sync` or `moi doctor` at a terminal asks whether to delete it now)",
+                it = p.it
+            ),
+            None => format!(
+                "monitors: the monitor of {} is paused while {}; moi deletes it only after your yes (`moi monitors sync` or `moi doctor` at a terminal asks)",
+                p.it, p.while_
+            ),
+        })
         .collect()
 }
 
-/// The monitors moi paused because their target is gone: what each watched, and the day it is deleted.
-pub fn paused(host: &dyn Host, db: &Db) -> Vec<(String, String)> {
-    let Ok(absences) = absent::read(db, &boot(host)) else { return Vec::new() };
+/// The monitors moi paused: what each watched, and the day it is deleted or why it waits.
+pub fn paused(host: &dyn Host, db: &Db) -> Vec<Paused> {
+    let absences = absent::read(db, &boot(host)).unwrap_or_default();
+    let held: BTreeMap<String, String> =
+        db.setting(HELD).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     let zone = crate::daemon::zone::Zone::load(host);
     let now = host::unix_seconds(host.now());
     bindings(db)
@@ -1768,10 +1938,13 @@ pub fn paused(host: &dyn Host, db: &Db) -> Vec<(String, String)> {
         .iter()
         .filter(|b| b.paused_by_moi)
         .filter_map(|b| {
-            let absence = absences.get(&b.owner)?;
             let it = what(&b.owner);
+            if let Some(why) = held.get(&b.owner) {
+                return Some(Paused { it, on: None, while_: why.clone() });
+            }
+            let absence = absences.get(&b.owner)?;
             let until = now + (absent::DELETE_AFTER - absence.total).max(0);
-            Some((it, day(&zone, until)))
+            Some(Paused { while_: format!("{it} is gone"), it, on: Some(day(&zone, until)) })
         })
         .collect()
 }
@@ -1899,8 +2072,16 @@ pub fn look(
     let (chosen, _) = mine(inventory, &bindings(db)?);
     names::apply(host, db, &mut wanted, &chosen, record);
     let boot = boot(host);
+    // Docker's list is whole once the machine has been up ten minutes: what it lacks then is gone
+    let settled = crate::clean::files::uptime(host).is_some_and(|up| up >= absent::PAUSE_AFTER);
+    let settle = |mut all: BTreeMap<String, Absence>| {
+        for absence in all.values_mut() {
+            absence.settled = settled;
+        }
+        all
+    };
     if !record {
-        return Ok(Look { wanted, absences: absent::read(db, &boot)? });
+        return Ok(Look { wanted, absences: settle(absent::read(db, &boot)?) });
     }
     let missing: Vec<String> = chosen
         .keys()
@@ -1916,7 +2097,7 @@ pub fn look(
         (&|owner| wanted.judged(owner), &|owner| wanted.has(owner)),
         credit(!inventory.db.is_empty()),
     )?;
-    Ok(Look { wanted, absences })
+    Ok(Look { wanted, absences: settle(absences) })
 }
 
 /// The plan for what a look found and what Kuma has.
@@ -1996,10 +2177,12 @@ pub fn sync(
             format!("the monitor of {it} (id {})", gone.kuma_id.unwrap_or_default()),
             "it is no longer in Uptime Kuma, and moi did not delete it: it was deleted there, so moi forgets it",
         )
-        .before(if gone.paused_by_moi { "paused by moi while it is gone" } else { "moi's" });
+        .before(if gone.paused_by_moi { "paused by moi while it is gone" } else { "moi's" })
+        .undo("none needed: moi makes a new monitor at its next sync if what it watched is still there");
         crate::talk::changed(host.as_ref(), change);
     }
     let mut plan = plan_for(config, db, &look, &inventory)?;
+    note_held(db, &plan);
     plan.steps.retain(|s| keep(&s.owner));
     // a sync of a part leaves the questions about the rest as open as they were
     let mut undecided: Vec<String> = plan.questions.iter().filter(|q| !keep(&q.owner)).map(asks).collect();
@@ -2146,6 +2329,7 @@ pub fn keep_in_sync(
             let look = look(host.as_ref(), config, &docker, db, &local, true)?;
             remember(db, &local, &look.wanted, now, false)?;
             let plan = plan_for(config, db, &look, &local)?;
+            note_held(db, &plan);
             if plan.changes() == 0 {
                 let undecided = plan.questions.iter().map(asks).chain(plan.left.iter().cloned()).collect();
                 stands(db, &reached(config, db, &local, now, 0, undecided)?);

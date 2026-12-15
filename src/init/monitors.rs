@@ -333,7 +333,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         .yes(format!(
             "moi signs in to it and makes {MONITORS_MADE}. Monitors that are there stay as they are; where one of yours watches the same thing, moi asks before it touches it"
         ))
-        .undo("every monitor moi makes carries the tag `moi`: `moi uninstall` offers to delete them, and `moi monitors manual <name>` makes one yours");
+        .undo("`moi uninstall` offers to delete every monitor moi makes (each carries the tag `moi`), and `moi monitors manual <name>` makes one yours");
         match s.confirm(&question, true) {
             Some(true) => {
                 // an address Docker does not keep is looked up each time, by the container
@@ -489,7 +489,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
             s.paths.config.display(),
             s.paths.secrets.display()
         ))
-        .undo("change the password in Uptime Kuma (Settings, Security), then `moi secret set kuma_password` so moi has the new one");
+        .undo("none needed: the user is Uptime Kuma's first and yours; when you change its password there, `moi secret set kuma_password` gives moi the new one");
         let Some(user) = value(s, s.flags.alerts_flags.kuma_user.as_ref(), &question, Some("admin")) else {
             s.leave_open("Uptime Kuma has no user yet, and anyone who opens its page could make one: `moi init monitors` at a terminal makes it");
             return Ok(false);
@@ -509,6 +509,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                 format!("the user {user}"),
                 "Uptime Kuma was new and had no user: moi made the first",
             )
+            .undo("none: Uptime Kuma cannot be without a user; `moi uninstall` removes Uptime Kuma with it where moi installed it")
             .after(format!(
                 "signs in with the password shown below, kept in {} as kuma_password",
                 s.paths.secrets.display()
@@ -762,7 +763,7 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
                 "Uptime Kuma's \"Default enabled\" is turned on for {}: every monitor made from now on, by you or another tool, has them ticked. Monitors that are there keep what they have",
                 names.iter().filter(|n| !choice.existing.contains(n)).cloned().collect::<Vec<_>>().join(" and ")
             ))
-            .undo("in Uptime Kuma, Settings, Notifications: Edit on the notification, untick \"Default enabled\", Save");
+            .undo(crate::undo::LISTED);
             s.remove(&question, false)
         };
         if default == Some(true) {
@@ -777,7 +778,10 @@ fn where_alerts_go(s: &mut Session<'_>) -> Result<bool, Error> {
                             )
                             .before("Default enabled: off")
                             .after("Default enabled: on")
-                            .undo("in Uptime Kuma, Settings, Notifications: Edit, untick \"Default enabled\", Save"),
+                            .undo(crate::undo::command(crate::undo::Action::KumaDefault {
+                                notification: name.clone(),
+                                on: false,
+                            })),
                         );
                     }
                 }
@@ -907,7 +911,7 @@ fn sender_domain(
                 provider.password
             ))
             .yes("moi uses it in this run only and keeps it nowhere")
-            .undo(format!("delete the key at {name}: it stops working at once"));
+            .undo(format!("none from moi: the key is yours, made at {name}; deleted there, it stops working at once, and `moi secret unset` forgets it here"));
             match crate::talk::ask_line(s.host.as_ref(), &question).filter(|k| !k.is_empty()) {
                 Some(key_typed) => Access::Key(key, key_typed),
                 None => return Ok(()),
@@ -1061,7 +1065,7 @@ fn at_cloudflare(
     .yes(format!(
         "moi adds them in {domain} at Cloudflare, each marked as moi's, and asks {name} to check them. An SPF record that is there keeps what it says and gains {name}'s part."
     ))
-    .undo(format!("in Cloudflare's DNS page of {domain}, delete each (`moi log` names them), or put the SPF record back as it was"));
+    .undo(crate::undo::LISTED);
     if s.confirm(&question, true) != Some(true) {
         return Ok(false);
     }
@@ -1080,12 +1084,21 @@ fn at_cloudflare(
         if let Some(priority) = record.priority {
             body["priority"] = serde_json::json!(priority);
         }
-        api.create_record(&zone.id, &body)
+        let made = api
+            .create_record(&zone.id, &body)
             .map_err(|e| Error::Usage(format!("Cloudflare refused {}: {e}", record.line())))?;
+        let undo = match made["id"].as_str() {
+            Some(id) => crate::undo::command(crate::undo::Action::CloudflareRecord {
+                zone: zone.id.clone(),
+                made: Some(id.to_string()),
+                before: None,
+            }),
+            None => format!("none from moi: Cloudflare did not say the record's id; `moi log` names it, at {domain}"),
+        };
         s.changed(
             Change::new(Place::Cloudflare, format!("DNS record {} {}", record.kind, record.name), why.clone())
                 .after(record.value.clone())
-                .undo(format!("delete it in Cloudflare's DNS page of {domain}")),
+                .undo(undo),
         );
     }
     for (id, old, new) in &spf {
@@ -1095,7 +1108,11 @@ fn at_cloudflare(
             Change::new(Place::Cloudflare, format!("DNS record TXT {domain} (SPF)"), why.clone())
                 .before(old.clone())
                 .after(new.clone())
-                .undo(format!("in Cloudflare's DNS page of {domain}, set it back to \"{old}\"")),
+                .undo(crate::undo::command(crate::undo::Action::CloudflarePatch {
+                    zone: zone.id.clone(),
+                    id: id.clone(),
+                    fields: serde_json::json!({ "content": old }),
+                })),
         );
     }
     Ok(true)
@@ -1171,7 +1188,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
                 "it is kept in Uptime Kuma's notification, where Uptime Kuma signs in to {} with it",
                 provider.host
             ))
-            .undo(format!("delete the key at {}: it stops working at once", provider.name));
+            .undo(format!("none from moi: the key is yours, made at {}; deleted there, it stops working at once, and `moi secret unset` forgets it here", provider.name));
             let Some(password) = secret(s, flags.email_key_file.as_ref(), &question)? else {
                 return Ok(Branch::NotNow);
             };
@@ -1229,13 +1246,14 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
     let had = alerts::made(&db).email.is_some();
     let name =
         connect(s).and_then(|mut kuma| alerts::save(&mut kuma, &db, Own::Email, settings)).map_err(Error::Monitors)?;
-    let mut change = Change::new(
-        Place::Kuma,
-        format!("the notification \"{name}\""),
-        "you chose email, and the test arrived",
-    )
-    .after(format!("email from {} to {} through {}:{}", mail.from, mail.to, mail.host, mail.port))
-    .undo("in Uptime Kuma, Settings → Notifications: Edit on it, then Delete; or `moi init monitors` to set it again");
+    let mut change =
+        Change::new(Place::Kuma, format!("the notification \"{name}\""), "you chose email, and the test arrived")
+            .after(format!("email from {} to {} through {}:{}", mail.from, mail.to, mail.host, mail.port))
+            .undo(if had {
+                "`moi init monitors` sets it again as you want it".to_string()
+            } else {
+                crate::undo::command(crate::undo::Action::KumaNotificationGone { notification: name.clone() })
+            });
     if had {
         change = change.before("moi's email notification, as it was");
     }
@@ -1342,7 +1360,11 @@ fn phone(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
         "you chose the phone, and the test push arrived",
     )
     .after(format!("a push through {server} to the topic this server has (not shown)"))
-    .undo("in Uptime Kuma, Settings → Notifications: Edit on it, then Delete; or `moi init monitors` to set it again");
+    .undo(if had {
+        "`moi init monitors` sets it again as you want it".to_string()
+    } else {
+        crate::undo::command(crate::undo::Action::KumaNotificationGone { notification: name.clone() })
+    });
     if had {
         change = change.before("moi's phone notification, as it was");
     }
@@ -1737,7 +1759,7 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
             "moi makes one page, {url}/status/{}, that shows whether each of this server's monitors is up, grouped as moi's are, to anyone who has the address and without signing in. It is yours from then on: moi never changes it",
             page::SLUG
         ))
-        .undo("in Uptime Kuma, Status Pages: open it, Edit Status Page, Delete; `moi uninstall` also offers to remove it");
+        .undo(format!("{}; `moi uninstall` also offers to remove it", crate::undo::LISTED));
         s.confirm(&question, true)
     };
     match wanted {
@@ -1784,7 +1806,9 @@ fn status_page(s: &mut Session<'_>) -> Result<(), Error> {
                         "you said yes to a status page",
                     )
                     .after(format!("\"{}\", open to anyone with the address; yours from now on", made.title))
-                    .undo("in Uptime Kuma, Status Pages: open it, Edit Status Page, Delete"),
+                    .undo(crate::undo::command(crate::undo::Action::KumaStatusPageGone {
+                        slug: page::SLUG.to_string(),
+                    })),
                 );
             }
             if let Some(name) = &made.domain {

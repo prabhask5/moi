@@ -1,14 +1,6 @@
 family: rhel
 chosen by the owner:
-bash
-dnf
-gzip
-less
 python3-dnf-plugin-versionlock
-rocky-release
 tree
-usermode
-vim-minimal
-yum
 held:
 bash

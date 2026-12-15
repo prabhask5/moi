@@ -433,11 +433,32 @@ fn errors_say_what_is_wrong() {
     s.fixture.set_http(Arc::new(|_, _| {
         respond("403 Forbidden", "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>")
     }));
-    assert_eq!(
-        s.moi(&["context", "share"]).unwrap_err(),
-        "context share: upload failed: HTTP 403 AccessDenied Access Denied"
+    let err = s.moi(&["context", "share"]).unwrap_err();
+    assert!(
+        err.starts_with("context share: upload failed: HTTP 403 AccessDenied: Access Denied (the access key FAKEshar… of [context.share] may not use the bucket moi-share"),
+        "{err}"
     );
-    assert_eq!(s.moi(&["context", "share", "--list"]).unwrap(), "no active shares\n", "a failed upload is not a share");
+    assert!(err.ends_with("asks whether to set the links bucket up again: it asks for the bucket and its keys, tries them, and writes [context.share]"), "{err}");
+    // the list reads the bucket too: it never says "no active shares" when it could not (BB)
+    let err = s.moi(&["context", "share", "--list"]).unwrap_err();
+    assert!(err.starts_with("context share: listing failed: HTTP 403"), "{err}");
+
+    // R2's 401 says its word once, and what it means
+    let s = server("share-unauthorized");
+    s.fixture.set_http(Arc::new(|_, _| {
+        respond("401 Unauthorized", "<Error><Code>Unauthorized</Code><Message>Unauthorized</Message></Error>")
+    }));
+    let err = s.moi(&["context", "share"]).unwrap_err();
+    assert!(err.starts_with("context share: upload failed: HTTP 401 Unauthorized (the bucket "), "{err}");
+    assert!(err.contains("does not take the access key"), "{err}");
+    // and `moi doctor` tries the bucket and says so
+    let mut out = Vec::new();
+    let _ = cli::execute(&cli::parse(&["doctor"]).unwrap(), s.host.clone(), &mut out);
+    let doctor = String::from_utf8(out).unwrap();
+    assert!(
+        doctor.contains("context share: does not work: listing failed: HTTP 401 Unauthorized (the bucket "),
+        "{doctor}"
+    );
 
     // the bucket is unreachable
     let (unreachable, _) = fixture("share-unreachable", "http://s3.test:9000", "FAKEid", "FAKEsecret", "auto");
@@ -528,7 +549,7 @@ fn setting_up_tries_the_keys_and_the_bucket_before_anything_is_stored() {
     let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         flat(&asked[5]).starts_with(
-            "The keys of the bucket typo Now: These do not work for the bucket typo: upload failed: HTTP 403 AccessDenied Access Denied. Typed:"
+            "The keys of the bucket typo Now: These do not work for the bucket typo: upload failed: HTTP 403 AccessDenied: Access Denied. Typed:"
         ) && asked[5].ends_with("\nAccess Key ID: "),
         "{asked:#?}"
     );
@@ -578,7 +599,7 @@ fn nothing_is_stored_when_setting_up_does_not_finish_and_nothing_is_asked_when_i
     s.answers(&["FAKEwrong", "FAKEwrong"].repeat(3));
     assert_eq!(
         s.moi(&["context", "share"]).unwrap_err(),
-        "context share: the keys do not work for the bucket moi-share (upload failed: HTTP 403 AccessDenied Access Denied), so nothing was stored: make them again, then `moi context share`"
+        "context share: the keys do not work for the bucket moi-share (upload failed: HTTP 403 AccessDenied: Access Denied), so nothing was stored: make them again, then `moi context share`"
     );
     assert_eq!((s.text(MOI_TOML), s.text(SECRETS_TOML)), (String::new(), String::new()));
 

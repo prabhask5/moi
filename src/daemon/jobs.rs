@@ -24,7 +24,7 @@ pub(crate) fn run(core: &Arc<Core>, work: &Work) -> Outcome {
 
 /// Write what the run `by` changed to the journal, and keep it for `moi log`.
 pub(crate) fn keep_changes(core: &Core, by: &str) {
-    let changes = core.host.changes().take_by(by);
+    let changes = crate::undo::taken(core.host.as_ref(), by);
     if changes.is_empty() {
         return;
     }
@@ -148,6 +148,16 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             // the names saved, asked as they are served: a wrong one is said once, and stays on the screen
             let before = crate::routes::recheck::kept(&db);
             let book = crate::routes::Book::load(&db);
+            // a public name behind the sign-in with no health path: its monitor hears from this job (M)
+            for entry in
+                book.names.iter().filter(|e| e.public && e.health.is_empty() && e.who == crate::routes::Who::Me)
+            {
+                let (status, said) = match &entry.problem {
+                    None => ("up", "the proxy answers for it".to_string()),
+                    Some(why) => ("down", why.clone()),
+                };
+                let _ = crate::monitors::push(&core.host, &loaded.config, &db, &entry.monitor(), status, &said);
+            }
             for wrong in
                 crate::routes::recheck::look(&core.host, &docker, loaded.config.network.shared.as_deref(), &book, &db)
             {
@@ -326,6 +336,10 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
     if !devbox_updates.is_empty() {
         crate::devbox::records::extend_backup_paths(host.as_ref(), &core.config, &core.paths);
     }
+    // the copies `moi pull` brought, past their days (DD)
+    crate::bundle::prune_pulled(host.as_ref(), std::path::Path::new(&core.config.state.dir));
+    // a failure of Ubuntu's news service, left by a moi before this one that switched its timer off (J)
+    crate::screen::login::forget_news_failure(host.as_ref());
     // what the VM's sleeps wrote in the last day, which devbox warns about past what a disk should take
     if crate::devbox::enabled(host.as_ref(), &core.config) {
         crate::devbox::look_at_sleeps(host.as_ref(), &db);
@@ -376,6 +390,8 @@ fn daily(core: &Arc<Core>) -> Result<String, Error> {
         if audit.gaps() > 0 {
             log.warn(&format!("audit: {} gaps (moi audit)", audit.gaps()), &[("job", "daily")]);
         }
+        // which stacks of the boot list run, for the next boot
+        crate::boot::record(host, &core.config, &db);
         Ok(message)
     })();
     // links that have expired are deleted even if their bucket rule did not
@@ -423,6 +439,9 @@ fn snapshot(core: &Arc<Core>) -> Result<String, Error> {
     let host = &core.host;
     let db = core.state.open_db(host.as_ref())?;
     let (report, commit) = crate::snapshot::capture(host, &core.config, &core.state, &db, &core.masker)?;
+    // the snapshot follows a change once things are quiet: a stack the owner stopped is recorded here,
+    // so that the next boot leaves it stopped
+    crate::boot::record(host, &core.config, &db);
     let mut message = match &commit {
         Some(entry) => format!("{} files changed: {}", report.changed.len(), entry.subject),
         None => "nothing changed".to_string(),
@@ -576,7 +595,8 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     Err(e) => problems.push(format!("firewall not applied: {e}")),
                 }
             }
-            // 4. stacks, in the configured order — unless what they keep their data on is missing
+            // 4. stacks, in the configured order — unless what they keep their data on is missing. Only
+            // those that ran before the boot: a stack the owner stopped stays stopped (PP of QA pass 3)
             if missing.is_empty() {
                 let running: Vec<String> = docker
                     .containers(false)
@@ -584,6 +604,10 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     .iter()
                     .filter_map(|c| c["Labels"]["com.docker.compose.project.working_dir"].as_str().map(str::to_string))
                     .collect();
+                let db = core.state.open_db(host.as_ref())?;
+                crate::boot::keep_before(&db);
+                let stopped = crate::boot::stopped_before(&db).map(|(stopped, _)| stopped).unwrap_or_default();
+                let mut left = Vec::new();
                 let healer = crate::heal::Healer {
                     host: Arc::clone(host),
                     docker: docker.clone(),
@@ -591,19 +615,28 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     act: true,
                 };
                 let mut started = 0;
-                for dir in stacks.iter().flat_map(|entry| compose_dirs(host.as_ref(), entry)) {
+                for dir in crate::boot::stacks(host.as_ref(), config) {
                     if running.contains(&dir) {
                         continue;
                     }
+                    if stopped.contains(&dir) {
+                        left.push(dir);
+                        continue;
+                    }
+                    let undo = format!("`moi boot remove {dir}`");
                     match healer.compose_up(
                         &dir,
-                        "after a boot, the stacks of `boot.compose_up` are brought up once Docker runs",
+                        "after a boot, the stacks of `boot.compose_up` that ran before it are brought up once Docker runs",
+                        &undo,
                     ) {
                         Ok(()) => started += 1,
                         Err(e) => problems.push(e),
                     }
                 }
                 done.push(format!("{started} stacks started"));
+                if !left.is_empty() {
+                    done.push(format!("left stopped, as they were before the boot: {}", left.join(", ")));
+                }
             } else if !stacks.is_empty() {
                 problems.push("stacks not started: their data is not mounted".to_string());
             }
@@ -627,7 +660,7 @@ fn boot(core: &Arc<Core>) -> Result<(String, String), Error> {
                     )
                     .before("exited, with a start error")
                     .after("started")
-                    .undo(format!("`docker stop {name}`")),
+                    .undo(crate::undo::command(crate::undo::Action::Container { name: name.clone(), running: false })),
                 );
             }
             done.push(format!("started what Docker gave up on at boot: {}", started.join(", ")));

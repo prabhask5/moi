@@ -127,6 +127,21 @@ _arguments "${_arguments_options[@]}" : \
 '::what -- Only the entries that mention this (a name, a container, a monitor), from all that are kept:_default' \
 && ret=0
 ;;
+(undo)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--yes[Do it without asking (without a terminal, nothing is undone unless this is given)]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+'::code -- The code `moi log` and the change'\''s undo name:_default' \
+&& ret=0
+;;
 (diff)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -466,6 +481,7 @@ _arguments "${_arguments_options[@]}" : \
 '--from=[Start at this phase]:FROM:_default' \
 '*--skip=[Skip these phases (comma separated)]:SKIP:_default' \
 '--snapshot=[Restore the data from this restic snapshot instead of the latest one]:ID:_default' \
+'(--only --from --skip --list --snapshot --dry-run)--undo=[Put back what this phase replaced, from its .pre-moi copies, and undo what else it did]:PHASE:_default' \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--dry-run[Print every action without changing anything]' \
@@ -492,6 +508,87 @@ _arguments "${_arguments_options[@]}" : \
 '-V[Print version]' \
 '--version[Print version]' \
 && ret=0
+;;
+(boot)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__boot_commands" \
+"*::: :->boot" \
+&& ret=0
+
+    case $state in
+    (boot)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-boot-command-$line[1]:"
+        case $line[1] in
+            (remove)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':dir -- The stack'\''s directory, as `moi boot` lists it:_default' \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':dir -- The directory of the stack'\''s compose file:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__boot__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-boot-help-command-$line[1]:"
+        case $line[1] in
+            (remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
 ;;
 (recovery-card)
 _arguments "${_arguments_options[@]}" : \
@@ -551,6 +648,20 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 '-V[Print version]' \
 '--version[Print version]' \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':saving -- The saving, as `moi log` names it\: 2026-11-26T170000Z:_default' \
 && ret=0
 ;;
 (status)
@@ -613,6 +724,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (diff)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1485,6 +1600,7 @@ _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
 '--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
 '--why[Show instead what the gateway decided about sleep and waking in the last 24 hours, with the reason for each]' \
+'--all[With --why\: every decision of the last 24 hours, not only the latest]' \
 '--json[Machine-readable JSON output where supported]' \
 '-q[Only print warnings and errors]' \
 '--quiet[Only print warnings and errors]' \
@@ -2086,6 +2202,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(undo)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (diff)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2186,6 +2306,30 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(boot)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__boot_commands" \
+"*::: :->boot" \
+&& ret=0
+
+    case $state in
+    (boot)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-boot-command-$line[1]:"
+        case $line[1] in
+            (remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (recovery-card)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2207,6 +2351,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (diff)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2585,6 +2733,7 @@ _moi_commands() {
 'init:Discover the server, write config, install the service, take the first snapshot' \
 'snapshot:Capture the full server state into the versioned state dir' \
 'log:Every change moi made (what, before → after, why, the copy and the undo) and the snapshots' \
+'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
 'diff:Show what changed in a snapshot (default\: the latest)' \
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
 'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
@@ -2597,6 +2746,7 @@ _moi_commands() {
 'pull:Download the latest state bundle (on a new machine)' \
 'restore:Rebuild this machine from a state bundle and the data backup' \
 'verify:Check that everything that should run, runs (also after every boot)' \
+'boot:The stacks moi brings up after a boot\: list them, take one off or put one back' \
 'recovery-card:Print what you must keep outside the server to rebuild it' \
 'firewall:Host firewall rules managed by moi' \
 'config:Configuration' \
@@ -2626,6 +2776,49 @@ _moi__subcmd__audit_commands() {
 _moi__subcmd__backup_commands() {
     local commands; commands=()
     _describe -t commands 'moi backup commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot_commands] )) ||
+_moi__subcmd__boot_commands() {
+    local commands; commands=(
+'remove:Take a stack off what moi brings up after a boot' \
+'add:Put a stack back on what moi brings up after a boot' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi boot commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__add_commands] )) ||
+_moi__subcmd__boot__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__help_commands] )) ||
+_moi__subcmd__boot__subcmd__help_commands() {
+    local commands; commands=(
+'remove:Take a stack off what moi brings up after a boot' \
+'add:Put a stack back on what moi brings up after a boot' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi boot help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__add_commands] )) ||
+_moi__subcmd__boot__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot help add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__boot__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot help help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__help__subcmd__remove_commands] )) ||
+_moi__subcmd__boot__subcmd__help__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot help remove commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__boot__subcmd__remove_commands] )) ||
+_moi__subcmd__boot__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi boot remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__certificate_commands] )) ||
 _moi__subcmd__certificate_commands() {
@@ -2826,7 +3019,7 @@ _moi__subcmd__devbox_commands() {
 'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; the editor or Rex wakes it' \
+'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
@@ -2853,7 +3046,7 @@ _moi__subcmd__devbox__subcmd__help_commands() {
 'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; the editor or Rex wakes it' \
+'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
@@ -3217,6 +3410,7 @@ _moi__subcmd__firewall_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
+'restore:Put back the rules a \`moi firewall apply\` replaced (the saving its change in \`moi log\` names)' \
 'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
 'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
 'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
@@ -3244,6 +3438,7 @@ _moi__subcmd__firewall__subcmd__help_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
+'restore:Put back the rules a \`moi firewall apply\` replaced (the saving its change in \`moi log\` names)' \
 'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
 'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
 'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
@@ -3276,6 +3471,11 @@ _moi__subcmd__firewall__subcmd__help__subcmd__open_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall help open commands' commands "$@"
 }
+(( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__restore_commands] )) ||
+_moi__subcmd__firewall__subcmd__help__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi firewall help restore commands' commands "$@"
+}
 (( $+functions[_moi__subcmd__firewall__subcmd__help__subcmd__status_commands] )) ||
 _moi__subcmd__firewall__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
@@ -3285,6 +3485,11 @@ _moi__subcmd__firewall__subcmd__help__subcmd__status_commands() {
 _moi__subcmd__firewall__subcmd__open_commands() {
     local commands; commands=()
     _describe -t commands 'moi firewall open commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__firewall__subcmd__restore_commands] )) ||
+_moi__subcmd__firewall__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi firewall restore commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__firewall__subcmd__status_commands] )) ||
 _moi__subcmd__firewall__subcmd__status_commands() {
@@ -3297,6 +3502,7 @@ _moi__subcmd__help_commands() {
 'init:Discover the server, write config, install the service, take the first snapshot' \
 'snapshot:Capture the full server state into the versioned state dir' \
 'log:Every change moi made (what, before → after, why, the copy and the undo) and the snapshots' \
+'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
 'diff:Show what changed in a snapshot (default\: the latest)' \
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
 'notes:Edit the owner'\''s notes merged into CONTEXT.md' \
@@ -3309,6 +3515,7 @@ _moi__subcmd__help_commands() {
 'pull:Download the latest state bundle (on a new machine)' \
 'restore:Rebuild this machine from a state bundle and the data backup' \
 'verify:Check that everything that should run, runs (also after every boot)' \
+'boot:The stacks moi brings up after a boot\: list them, take one off or put one back' \
 'recovery-card:Print what you must keep outside the server to rebuild it' \
 'firewall:Host firewall rules managed by moi' \
 'config:Configuration' \
@@ -3338,6 +3545,24 @@ _moi__subcmd__help__subcmd__audit_commands() {
 _moi__subcmd__help__subcmd__backup_commands() {
     local commands; commands=()
     _describe -t commands 'moi help backup commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__boot_commands] )) ||
+_moi__subcmd__help__subcmd__boot_commands() {
+    local commands; commands=(
+'remove:Take a stack off what moi brings up after a boot' \
+'add:Put a stack back on what moi brings up after a boot' \
+    )
+    _describe -t commands 'moi help boot commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__boot__subcmd__add_commands] )) ||
+_moi__subcmd__help__subcmd__boot__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help boot add commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__boot__subcmd__remove_commands] )) ||
+_moi__subcmd__help__subcmd__boot__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help boot remove commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__certificate_commands] )) ||
 _moi__subcmd__help__subcmd__certificate_commands() {
@@ -3438,7 +3663,7 @@ _moi__subcmd__help__subcmd__devbox_commands() {
 'down:Remove what \`devbox up\` set up on this host; the VM stays unless you ask for it to go' \
 'update:Install the newest release of devbox, set it up, and go back if that fails' \
 'status:Show the VM, gateway, routing and health on one screen' \
-'sleep:Put the VM to sleep now, its memory saved; the editor or Rex wakes it' \
+'sleep:Put the VM to sleep now, its memory saved; it wakes when you open the editor or a terminal' \
 'doctor:Run every check and print the fix for each failure' \
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
@@ -3575,6 +3800,7 @@ _moi__subcmd__help__subcmd__firewall_commands() {
     local commands; commands=(
 'apply:Apply the managed chains (auto-rollback when run over SSH)' \
 'diff:Show the difference between live and configured rules' \
+'restore:Put back the rules a \`moi firewall apply\` replaced (the saving its change in \`moi log\` names)' \
 'status:Show which firewall is in charge, what moi opened in it, and the state of moi'\''s own chains' \
 'open:Let a port in, in the firewall that is in charge (firewalld, ufw or moi'\''s rules file)' \
 'close:Stop letting in a port that \`moi firewall open\` opened; no other port is ever closed' \
@@ -3600,6 +3826,11 @@ _moi__subcmd__help__subcmd__firewall__subcmd__diff_commands() {
 _moi__subcmd__help__subcmd__firewall__subcmd__open_commands() {
     local commands; commands=()
     _describe -t commands 'moi help firewall open commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__restore_commands] )) ||
+_moi__subcmd__help__subcmd__firewall__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help firewall restore commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__firewall__subcmd__status_commands] )) ||
 _moi__subcmd__help__subcmd__firewall__subcmd__status_commands() {
@@ -3809,6 +4040,11 @@ _moi__subcmd__help__subcmd__ssh__subcmd__up_commands() {
 _moi__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi help status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__undo_commands] )) ||
+_moi__subcmd__help__subcmd__undo_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help undo commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__uninstall_commands] )) ||
 _moi__subcmd__help__subcmd__uninstall_commands() {
@@ -4190,6 +4426,11 @@ _moi__subcmd__ssh__subcmd__up_commands() {
 _moi__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'moi status commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__undo_commands] )) ||
+_moi__subcmd__undo_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi undo commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__uninstall_commands] )) ||
 _moi__subcmd__uninstall_commands() {

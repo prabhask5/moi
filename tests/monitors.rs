@@ -12,7 +12,7 @@ use cestmoi::docker::Docker;
 use cestmoi::host::{FixtureHost, Host};
 use cestmoi::monitors::inventory::{self, DockerHost};
 use cestmoi::monitors::{
-    self, Absence, Action, Answer, Binding, Desired, Inventory, Kind, KumaMonitor, Plan, Wanted, Whose,
+    self, Absence, Action, Answer, Binding, Desired, Held, Inventory, Kind, KumaMonitor, Plan, Wanted, Whose,
 };
 use cestmoi::proxy::To;
 use cestmoi::routes::{Book, Entry, Who};
@@ -30,6 +30,9 @@ struct Server {
 fn server(test: &str) -> Server {
     let overlay = common::scratch(test);
     let fixture = Arc::new(FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&overlay).unwrap());
+    // a server that has just booted: what is missing waits ten minutes before its monitor is paused (a
+    // server up for longer pauses it at the first look: P of QA pass 3, whose test says so)
+    fixture.write(std::path::Path::new("/proc/uptime"), b"120.00 100.00\n", 0o444).unwrap();
     Server { host: fixture.clone(), fixture, overlay }
 }
 
@@ -446,6 +449,46 @@ fn a_public_names_monitor_is_called_after_its_first_part_and_the_next_part_on_a_
     assert_eq!(monitors::public_title("notes.example.com", &[]), "Notes");
 }
 
+/// M of QA pass 3: a public name behind the sign-in with no health path (`--health none`) had its
+/// monitor deleted, history and all, "because the name is switched off". It keeps a monitor, which the
+/// daemon's routes job reports to, and only the owner's removal of the name takes it away.
+#[test]
+fn a_public_name_without_a_health_path_keeps_a_monitor() {
+    let s = server("monitors-no-health");
+    Book {
+        names: vec![Entry {
+            name: "database.example.com".into(),
+            public: true,
+            container: "supabase-studio".into(),
+            to: To::Container { name: "supabase-studio".into(), port: 3000 },
+            app: "Supabase".into(),
+            who: Who::Me,
+            health: String::new(),
+            open: Vec::new(),
+            blocked: Vec::new(),
+            only: Vec::new(),
+            keyword: None,
+            over: false,
+            problem: None,
+            task: false,
+            home: None,
+            key: false,
+        }],
+        ..Book::default()
+    }
+    .save(&s.db());
+    let wanted = s.wanted();
+    let row = wanted.rows.iter().find(|d| d.owner == "route:database.example.com").expect("a monitor is wanted");
+    assert_eq!((row.name.as_str(), row.kind), ("Database", Kind::Push));
+
+    // once the owner removed it, its monitor goes, and the reason says it was the owner's removal
+    let case = Case::new(Vec::new());
+    let plan = case.plan(vec![mine(9, "Database", "push", "route:database.example.com")]);
+    let step = plan.steps.iter().find(|s| s.kuma_id == Some(9)).expect("a step for it");
+    assert_eq!(step.action, Action::Delete);
+    assert!(step.why.starts_with("you removed the public name database.example.com"), "{}", step.why);
+}
+
 #[test]
 fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
     let case = Case::new(vec![
@@ -579,6 +622,8 @@ fn mine(id: i64, name: &str, kind: &str, owner: &str) -> KumaMonitor {
         tags: vec!["moi".to_string()],
         description: Some(format!("Managed by moi ({owner})")),
         docker_container: owner.strip_prefix("container:").map(str::to_string),
+        // as moi makes one: a monitor that asks no address has Kuma's empty one (T of QA pass 3)
+        url: (!matches!(kind, "http" | "keyword")).then(|| monitors::NO_ADDRESS.to_string()),
         ..kuma(id, name, kind)
     }
 }
@@ -597,17 +642,29 @@ struct Case {
     bindings: Vec<Binding>,
     absences: std::collections::BTreeMap<String, Absence>,
     unjudged: Vec<&'static str>,
+    /// The containers that are on the server, stopped or not.
+    there: std::collections::BTreeSet<String>,
 }
 
 impl Case {
     fn new(rows: Vec<Desired>) -> Self {
-        let mut config = server("monitors-planner").config();
+        // a directory of its own: tests run at once, and one's scratch must not remove another's
+        static CASES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = CASES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut config = server(&format!("monitors-planner-{n}")).config();
         config.monitors.healthchecks.expect_watchdog = false;
-        Self { config, rows, bindings: Vec::new(), absences: Default::default(), unjudged: Vec::new() }
+        Self {
+            config,
+            rows,
+            bindings: Vec::new(),
+            absences: Default::default(),
+            unjudged: Vec::new(),
+            there: Default::default(),
+        }
     }
 
     fn plan(&self, monitors: Vec<KumaMonitor>) -> Plan {
-        let wanted = Wanted { rows: self.rows.clone(), unjudged: self.unjudged.clone() };
+        let wanted = Wanted { rows: self.rows.clone(), unjudged: self.unjudged.clone(), there: self.there.clone() };
         monitors::plan(&self.config, &wanted, &inventory_of(monitors), &self.bindings, &self.absences, &[])
     }
 }
@@ -772,7 +829,7 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
         "{first}"
     );
     assert!(first.contains("If no:    \"Media server\" stays as it is and gets the tag `manual`"), "{first}");
-    assert!(first.contains("Undo:     after a no: `moi monitors managed "), "{first}");
+    assert!(first.contains("Undo:     `moi monitors managed 1` after a no: it takes the tag `manual` off"), "{first}");
     assert!(first.ends_with("Keep it, or replace it with moi's? [y/N] "), "{first}");
     let push = plan.questions[2].question().render("[y/N]", 1000);
     assert!(push.contains("is made beside it all the same, because only moi sends it reports"), "{push}");
@@ -826,8 +883,11 @@ fn a_manual_monitor_for_something_that_is_gone_blocks_nothing_and_is_never_touch
     assert_eq!(brief(&plan), [(Action::Create, "Jellyfin", "container jellyfin on docker host local")]);
 }
 
+/// M of QA pass 3: a monitor is deleted, history and all, only where the owner removed what it watched
+/// (here: a container gone for seven days); what the configuration switches off and a container that is
+/// stopped are paused, and wait for the owner's yes at a terminal.
 #[test]
-fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
+fn what_the_configuration_turns_off_is_paused_and_only_what_the_owner_removed_is_deleted() {
     let mut case = Case::new(vec![row("check:resources", "Server Resources", Kind::Push, 360)]);
     let monitors = || {
         vec![
@@ -836,6 +896,7 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
             mine(3, "Devbox", "http", "devbox"),
             mine(4, "Portainer", "docker", "container:portainer"),
             mine(5, "AdGuard DNS", "dns", "adguard:dns"),
+            mine(6, "Dozzle", "docker", "container:dozzle"),
         ]
     };
     let mut all = monitors();
@@ -844,33 +905,57 @@ fn what_the_configuration_turns_off_is_deleted_and_what_goes_by_itself_waits() {
     assert_eq!(
         brief(&plan),
         [
-            (Action::Delete, "Server Storage", "the check storage is switched off"),
-            (Action::Delete, "Devbox", "the devbox is switched off"),
+            (Action::Pause, "Server Storage", "the check storage is switched off"),
+            (Action::Pause, "Devbox", "the devbox is switched off"),
         ],
         "a container that was just seen missing is left as it is"
     );
-    // ten minutes seen missing since the boot: paused; seven days in all: deleted
-    case.absences.insert("container:portainer".to_string(), Absence { total: 600, this_boot: 600 });
-    case.absences.insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600 });
+    assert!(plan.gone.iter().all(|g| matches!(g.why, Held::Off(_))), "{:?}", plan.gone);
+    // ten minutes seen missing since the boot: paused; seven days gone from the server: deleted, as the
+    // owner removed it; seven days stopped (the container is there): paused, never deleted by itself
+    case.absences
+        .insert("container:portainer".to_string(), Absence { total: 600, this_boot: 600, seen: true, settled: false });
+    case.absences
+        .insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600, seen: true, settled: false });
+    case.absences.insert(
+        "container:dozzle".to_string(),
+        Absence { total: 30 * 86_400, this_boot: 600, seen: true, settled: false },
+    );
+    case.there.insert("container:dozzle".to_string());
     let plan = case.plan(all.clone());
     assert_eq!(
         brief(&plan),
         [
-            (Action::Delete, "AdGuard DNS", "AdGuard Home has been gone for 7 days"),
-            (Action::Delete, "Server Storage", "the check storage is switched off"),
+            (Action::Delete, "AdGuard DNS", "you removed AdGuard Home"),
+            (Action::Pause, "Server Storage", "the check storage is switched off"),
+            (Action::Pause, "Dozzle", "the container dozzle is stopped and not set to start again"),
             (Action::Pause, "Portainer", "the container portainer is gone"),
-            (Action::Delete, "Devbox", "the devbox is switched off"),
+            (Action::Pause, "Devbox", "the devbox is switched off"),
         ]
     );
-    // paused already: nothing more to do until the seven days are over
-    all[3].active = false;
-    assert_eq!(brief(&case.plan(all.clone())).len(), 3);
+    let deleted = plan.steps.iter().find(|s| s.action == Action::Delete).unwrap();
+    assert!(
+        deleted.why.starts_with("you removed AdGuard Home: it has not been on this server for 7 days"),
+        "{}",
+        deleted.why
+    );
+    // paused already: nothing more to do until the seven days are over, and the stopped one waits for a yes
+    for m in &mut all[1..] {
+        m.active = false;
+    }
+    assert_eq!(brief(&case.plan(all.clone())), [(Action::Delete, "AdGuard DNS", "you removed AdGuard Home")]);
     // whatever was written down before: nothing is deleted before ten minutes of this boot
-    case.absences.insert("adguard:dns".to_string(), Absence { total: 30 * 86_400, this_boot: 300 });
-    assert_eq!(brief(&case.plan(all.clone())).len(), 2);
+    case.absences
+        .insert("adguard:dns".to_string(), Absence { total: 30 * 86_400, this_boot: 300, seen: true, settled: false });
+    assert_eq!(brief(&case.plan(all.clone())), []);
     // with `containers = false` the container monitors are switched off, not gone
     case.config.monitors.kuma.containers = false;
-    assert!(brief(&case.plan(all)).contains(&(Action::Delete, "Portainer", "the container portainer is switched off")));
+    all[3].active = true;
+    assert!(brief(&case.plan(all)).contains(&(
+        Action::Pause,
+        "Portainer",
+        "container monitors are switched off (monitors.kuma.containers)"
+    )));
 }
 
 #[test]
@@ -879,7 +964,8 @@ fn what_could_not_be_judged_is_left_exactly_as_it_is() {
     case.unjudged = vec!["container:", "service:", "adguard:dns"];
     // even with every timer run out
     for owner in ["container:jellyfin", "service:dokploy", "adguard:dns"] {
-        case.absences.insert(owner.to_string(), Absence { total: 30 * 86_400, this_boot: 86_400 });
+        case.absences
+            .insert(owner.to_string(), Absence { total: 30 * 86_400, this_boot: 86_400, seen: true, settled: false });
     }
     let mut resources = mine(1, "Server Resources", "push", "check:resources");
     resources.interval = Some(360);
@@ -927,7 +1013,7 @@ fn a_devbox_toml_that_cannot_be_read_is_no_reason_to_delete_the_devbox_monitor()
 }
 
 #[test]
-fn the_plan_leaves_the_devbox_monitor_alone_while_its_file_cannot_be_read_and_deletes_it_once_it_is_gone() {
+fn the_plan_leaves_the_devbox_monitor_alone_while_its_file_cannot_be_read_and_pauses_it_once_it_is_gone() {
     let mut case = Case::new(vec![row("check:resources", "Server Resources", Kind::Push, 360)]);
     let mut resources = mine(1, "Server Resources", "push", "check:resources");
     resources.interval = Some(360);
@@ -939,8 +1025,8 @@ fn the_plan_leaves_the_devbox_monitor_alone_while_its_file_cannot_be_read_and_de
     assert_eq!(
         brief(&case.plan(monitors)),
         [
-            (Action::Delete, "Devbox", "the devbox is switched off"),
-            (Action::Delete, "Devbox DNS Record", "the devbox's DNS record is switched off")
+            (Action::Pause, "Devbox", "the devbox is switched off"),
+            (Action::Pause, "Devbox DNS Record", "the devbox's DNS record is switched off")
         ]
     );
 }
@@ -1080,6 +1166,27 @@ fn a_container_that_is_gone_is_paused_after_ten_minutes_and_deleted_after_seven_
     assert_eq!(look(&s), [(Action::Delete, "Nextcloud".to_string())], "seven days");
 }
 
+/// P of QA pass 3: a container the owner removed, or stopped for good (restart policy `no`), had its
+/// monitor go down and alert for ten minutes before moi paused it. On a machine up for longer than ten
+/// minutes, Docker's list is whole, so the first look that finds it missing pauses its monitor, and
+/// `moi monitors sync` then asks whether to delete it now.
+#[test]
+fn a_container_removed_or_stopped_for_good_is_paused_at_the_first_look() {
+    let s = server("monitors-gone-at-once");
+    s.host.write(std::path::Path::new("/proc/uptime"), b"86400.12 170000.50\n", 0o444).unwrap();
+    kuma_with(&s, &["jellyfin", "nextcloud"]);
+    assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())], "nextcloud does not exist");
+    // the owner stops jellyfin and sets it not to restart
+    let (id, mut jellyfin) = inspect_of("jellyfin");
+    jellyfin["State"]["Running"] = false.into();
+    jellyfin["State"]["Status"] = "exited".into();
+    jellyfin["HostConfig"]["RestartPolicy"]["Name"] = "no".into();
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &jellyfin.to_string());
+    let mut paused = look(&s);
+    paused.sort_by(|a, b| a.1.cmp(&b.1));
+    assert_eq!(paused, [(Action::Pause, "Jellyfin".to_string()), (Action::Pause, "Nextcloud".to_string())]);
+}
+
 #[test]
 fn a_server_that_was_off_for_two_weeks_deletes_nothing_when_it_comes_back() {
     let s = server("monitors-gone-off");
@@ -1209,12 +1316,9 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
         lines.contains(&"Notes                     http     up       dokploy-bridge's (its tag `dokploy-bridge`)"),
         "{out}"
     );
-    // the containers that get no monitor, and why
-    let left = out.split("containers without a monitor of their own:\n").nth(1).unwrap_or_else(|| panic!("{out}"));
-    assert!(
-        left.contains("compass-ui-a5b6.1.92a3925352edf88002c619712: a task of the swarm service compass-ui-a5b6"),
-        "{left}"
-    );
+    // the containers that get no monitor are said with why; on atlas they are all Dokploy's apps, of
+    // which nothing is said (L and S of QA pass 3)
+    assert!(!out.contains("compass-ui"), "{out}");
     assert!(lines.contains(&"Media                     http     up       yours (tag `manual`)"), "{out}");
     assert!(lines.contains(&"devbox                    ping     paused   somebody else's"), "{out}");
     assert!(lines.contains(&"healthchecks.io watchdog  http     up       somebody else's (watchdog)"), "{out}");
@@ -1228,13 +1332,7 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     );
     assert_eq!(v["monitors"][21]["whose"], "moi");
     assert_eq!(v["monitors"][21]["owner"], "container:jellyfin");
-    assert!(
-        v["containers_left_out"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["container"] == "compass-ui-a5b6.1.92a3925352edf88002c619712")
-    );
+    assert_eq!(v["containers_left_out"], serde_json::json!([]));
 }
 
 #[test]

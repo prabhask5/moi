@@ -10,6 +10,7 @@ pub mod apps;
 pub mod audit;
 pub mod backup;
 pub mod beszel;
+pub mod boot;
 pub mod bundle;
 pub mod certificate;
 pub mod checks;
@@ -52,6 +53,7 @@ pub mod state;
 pub mod system;
 pub mod talk;
 pub mod traefik;
+pub mod undo;
 pub mod uninstall;
 pub mod upnp;
 /// The terminal (ARCHITECTURE.md § The terminal): devbox's own module, so `moi` and `devbox` look

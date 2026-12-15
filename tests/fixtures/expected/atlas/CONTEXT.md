@@ -567,7 +567,7 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 | /usr/local/sbin/host-firewall | Applies ONLY our own rules (INPUT + DOCKER-USER). Docker manages every other chain. To change rules: edit /etc/host-firewall/rules4.txt (and rules6.txt), then: sudo systemctl restart host-firewall | host-firewall.service |  | 19 |
 
 ## Installed software
-**apt (manually installed, 8):** bash, chrony, docker-compose-v2, docker.io, incus, linux-image-generic, restic, smartmontools
+**apt (manually installed, 7):** chrony, docker-compose-v2, docker.io, incus, linux-image-generic, restic, smartmontools
 **apt (held back):** linux-image-generic
 **snaps:** core22
 **pipx:** yt-dlp
@@ -709,7 +709,6 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 - review **portainer** `/data` ← `/opt/yams/config/portainer`: bulk data on SSD
 - ✗ **supabase-db** `/etc/postgresql-custom` ← `/mnt/storage/database/db-config`: database/config on HDD
 - ✗ **supabase-db** `/var/lib/postgresql/data` ← `/mnt/storage/database/db-data`: database/config on HDD
-- review **shelfmark-redis-m3n4** `/data` ← `/var/lib/docker/volumes/shelfmark-redis-m3n4-data/_data`: bulk data on SSD
 | Container | Disk | Type | Mounted at | Source | Flag |
 |---|---|---|---|---|---|
 | adguard | SSD | bind | /opt/adguardhome/conf | /opt/services/adguard/conf |  |
@@ -745,8 +744,6 @@ _Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide,
 | dokploy | SSD | bind | /etc/dokploy | /etc/dokploy |  |
 | dokploy | SSD | volume | /root/.docker | /var/lib/docker/volumes/dokploy-docker-config/_data |  |
 | dokploy-postgres | SSD | volume | /var/lib/postgresql/data | /var/lib/docker/volumes/dokploy-postgres-database/_data |  |
-| shelfmark-redis-m3n4 | SSD | volume | /data | /var/lib/docker/volumes/shelfmark-redis-m3n4-data/_data | bulk data on SSD |
-| stencil-planner-x7k2 | SSD | volume | /app/data | /var/lib/docker/volumes/stencil-data/_data |  |
 _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 
 ### Secrets written into scripts

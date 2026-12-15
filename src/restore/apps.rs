@@ -186,7 +186,7 @@ pub(super) fn data(run: &mut Run<'_>) {
     )
     .now(format!("the backup holds the old server's data: {}.", config.backup.paths.join(", ")))
     .yes("moi downloads it and writes each file where it was on the old server; a file that is there already is overwritten by the backup's. Then the databases are loaded from their dumps.")
-    .undo("none for overwritten files: say no if this machine already holds data you want to keep, and copy it away first.");
+    .undo("none for overwritten files: say no if this machine already holds data you want to keep, and copy it away first");
     if !run.confirm(&question, true) {
         return;
     }
@@ -895,10 +895,12 @@ pub(super) fn docker(run: &mut Run<'_>) {
         .yes(format!(
             "moi runs the command above: {name} is made and started as it was, with its data from the backup."
         ))
-        .undo(format!("`docker rm -f {name}` removes it again."));
+        .undo(crate::restore::undo_text("docker"));
         if run.confirm(&question, true) {
             let script = standalone.join(&file).to_string_lossy().into_owned();
-            if !run.act(&["sh", &script]) {
+            if run.act(&["sh", &script]) {
+                run.way_back(crate::undo::Action::ContainerGone { name: name.to_string() });
+            } else {
                 run.warn(&format!("container {name} could not be created"));
             }
         }
@@ -1108,7 +1110,11 @@ pub(super) fn moi(run: &mut Run<'_>) {
     }
     files.sort();
     if run.dry() {
-        run.say(&format!("    [dry-run] restore /etc/moi ({} files)", files.len()));
+        run.say(&format!(
+            "    [dry-run] restore /etc/moi ({} {})",
+            files.len(),
+            if files.len() == 1 { "file" } else { "files" }
+        ));
     }
     for from in &files {
         let Ok(relative) = from.strip_prefix(&etc) else { continue };
@@ -1407,7 +1413,7 @@ pub(super) fn firewall(run: &mut Run<'_>) {
     )
     .now("this machine runs with the firewall rules it has now; the old server's are in /etc/moi.")
     .yes("moi saves the rules in place, then applies the old server's. Over SSH it asks you to confirm afterwards, and puts the saved rules back by itself when you don't, so a wrong rule cannot lock you out.")
-    .undo("the saved rules are in /var/lib/moi/archive/firewall; `moi firewall apply` after editing the rules, or a reboot before they are confirmed, brings them back.");
+    .undo("`moi firewall restore <saving>` puts back the rules in place now: the apply names its saving, and over SSH they come back by themselves unless you confirm");
     if run.prompt(&question) != "yes" {
         run.info("the firewall was not changed: on this server, `moi firewall apply` when you are ready");
         return;

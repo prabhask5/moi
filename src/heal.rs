@@ -242,12 +242,16 @@ impl Healer {
                 Change::new(Place::Server, format!("the container {}", target.container), why)
                     .before(format!("not on the network {}", target.network))
                     .after(format!("connected to {}", target.network))
-                    .undo(format!("`docker network disconnect {} {}`", target.network, target.container))
+                    .undo(crate::undo::command(crate::undo::Action::Joined {
+                        network: target.network.clone(),
+                        container: target.container.clone(),
+                        joined: false,
+                    }))
             }
             Action::Restart { .. } => return,
             Action::Run { run } => Change::new(Place::Server, format!("`{run}`"), why)
                 .after("ran, and finished without an error")
-                .undo("what the command did is the heal rule's own: undo it by hand if needed"),
+                .undo("none from moi: what the command did is the heal rule's own (heal in moi.toml), and moi knows no way back from it"),
             Action::ComposeUp { .. } => return,
             Action::ResetNetwork { reset_network: interface } => {
                 Change::new(Place::Server, format!("the network card {interface}"), why)
@@ -306,14 +310,17 @@ impl Healer {
                 }
                 Ok(out.stdout_str().into_owned())
             }
-            Action::ComposeUp { compose_up: dir } => self.compose_up(dir, why).map(|()| String::new()),
+            Action::ComposeUp { compose_up: dir } => {
+                let undo = crate::undo::command(crate::undo::Action::ComposeStopped { dir: dir.clone() });
+                self.compose_up(dir, why, &undo).map(|()| String::new())
+            }
             Action::ResetNetwork { reset_network: interface } => self.reset_network(interface).map(|()| String::new()),
         }
     }
 
     /// `docker compose up -d` in a project directory. Compose has no API of its own: the `docker compose`
     /// plugin is the interface.
-    pub fn compose_up(&self, dir: &str, why: &str) -> Result<(), String> {
+    pub fn compose_up(&self, dir: &str, why: &str, undo: &str) -> Result<(), String> {
         let cmd = Cmd::new("docker").args(["compose", "--project-directory", dir, "up", "-d"]).timeout(RUN_TIMEOUT);
         let out = self.host.run(&cmd).map_err(|e| format!("cannot run docker compose: {e}"))?;
         if out.timed_out || out.status != 0 {
@@ -328,7 +335,7 @@ impl Healer {
             Change::new(Place::Server, format!("the Compose project in {dir}"), why)
                 .before("not all of its containers running")
                 .after("brought up (`docker compose up -d`)")
-                .undo(format!("`docker compose --project-directory {dir} stop`")),
+                .undo(undo),
         );
         Ok(())
     }

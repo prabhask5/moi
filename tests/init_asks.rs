@@ -158,7 +158,7 @@ fn init_asks_for_the_network_connects_what_is_off_it_and_prints_the_compose_line
     assert!(connect.contains("wiki (image requarks/wiki): a web page on port 3000; on wiki_default"), "{connect}");
     assert!(connect.contains("it gets a name at home, like wiki.home"), "{connect}");
     assert!(connect.contains("Say no for a container that serves only other programs"), "{connect}");
-    assert!(connect.contains("docker network disconnect web <container>"), "{connect}");
+    assert!(connect.contains("Undo: `moi undo` lists it once it is done, with the code that undoes it"), "{connect}");
     assert!(connect.ends_with("Connect it to web? [Y/n]"), "{connect}");
     let text = toml(&server);
     assert!(text.ends_with("\n[network]\nshared = \"web\"\nconnect = [\"wiki\"]\n"), "{text}");
@@ -253,6 +253,15 @@ fn running_init_again_shows_what_is_set_and_changes_only_the_group_the_owner_nam
         "{keep}"
     );
     assert_eq!(toml(&server), first, "the owner said no, and nothing else was asked");
+    // R of QA pass 3: a run that names its group shows that group and the keys it uses, not the whole
+    // table of parts, every group and every password first
+    server.fixture.answer("n");
+    let (code, out) = moi(&server, &["init", "network"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("/etc/moi/moi.toml is there. The group you named:"), "{out}");
+    assert!(out.contains("  ✓ The shared network [network]: web: "), "{out}");
+    assert!(!out.contains("[server]") && !out.contains("[cleanup]"), "{out}");
+    assert!(!out.contains("The Cloudflare API token"), "{out}");
 }
 
 /// Fix 5: a no to connecting a container is remembered: shown under what is set, not missing, not

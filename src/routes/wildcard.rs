@@ -110,7 +110,7 @@ fn question(
         "the same names go to {proxy} through this server's Cloudflare tunnel {tunnel} instead: same {proxy}, same sites; visitors notice nothing, and nothing on your router needs to be open for them. First moi starts the tunnel and points it at {proxy}; only then is the record changed in place, so there is no moment without an answer."
     ))
     .undo(format!(
-        "the old record is saved in {} first. `moi init domain`, answered with `none`, takes moi's record away and puts that one back.",
+        "`moi init domain`, answered with `none`, takes moi's record away and puts the old one back: it is saved in {} first",
         undo_file.display()
     ))
 }
@@ -350,7 +350,10 @@ pub fn remove(cx: &Cx<'_>, domain: &str) -> Result<Vec<String>, String> {
                 change = change.copy(kept.clone());
             }
         }
-        crate::talk::changed(host.as_ref(), change);
+        crate::talk::changed(
+            host.as_ref(),
+            change.undo(format!("`moi init domain --domain {domain}` makes moi's record again, after asking")),
+        );
     }
     pieces.wildcards.retain(|w| w.domain != domain);
     pieces.save(cx.db);

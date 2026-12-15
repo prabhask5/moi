@@ -1,0 +1,377 @@
+//! What moi brings up after a boot, and what it leaves as the owner left it (ARCHITECTURE.md § Daemon,
+//! "Boot").
+//!
+//! `boot.compose_up` lists the Compose projects the daemon's boot job brings up once Docker runs. A
+//! stack on that list that the owner stopped stays stopped across a reboot: the daemon records which
+//! stacks of the list run (`record`, after every snapshot and in the daily job), and the boot job
+//! brings up only those that ran before the boot. Seen on a real server: a DDNS container the owner had
+//! stopped more than once came back at every boot, because the boot job brought up every stack of the
+//! list, and `docker update --restart=no` cannot stop that (`compose up` makes the container again).
+//!
+//! A stack the owner stopped is said by `moi status` and asked about once by `moi doctor` at a
+//! terminal: whether to take it off the list. `moi boot` lists the stacks and takes one off or puts one
+//! back, each as a change.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use crate::config::{Config, Paths};
+use crate::host::Host;
+use crate::state::db::Db;
+
+/// Where the daemon keeps which stacks of the list ran when it last looked.
+const RECORD: &str = "boot.stacks";
+/// Where a no to taking a stopped stack off the list is kept, by its directory.
+const KEPT: &str = "boot.kept_on_list";
+/// The record as it was when the machine booted, for `moi verify` after it.
+const BEFORE: &str = "boot.before";
+/// The restart policies moi set to `no` when it stopped a stack (`moi boot remove`), by container, to be
+/// put back by `moi boot add`.
+const POLICIES: &str = "boot.policies";
+
+/// The Compose project directories `boot.compose_up` names, in its order, but those of `boot.leave`.
+#[must_use]
+pub fn stacks(host: &dyn Host, config: &Config) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    config
+        .boot
+        .compose_up
+        .iter()
+        .flat_map(|entry| crate::daemon::compose_dirs(host, entry))
+        .filter(|dir| !config.boot.leave.contains(dir) && seen.insert(dir.clone()))
+        .collect()
+}
+
+/// The Compose project directories with a container running now; `None` when Docker does not answer.
+#[must_use]
+pub fn running(host: &Arc<dyn Host>) -> Option<BTreeSet<String>> {
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let containers = docker.containers(false).ok()?;
+    Some(
+        containers
+            .iter()
+            .filter_map(|c| c["Labels"]["com.docker.compose.project.working_dir"].as_str().map(str::to_string))
+            .collect(),
+    )
+}
+
+/// Which stacks of the list run now, kept for the next boot. Nothing is kept when Docker does not answer
+/// (a Docker that is stopping says nothing about what the owner wants).
+pub fn record(host: &Arc<dyn Host>, config: &Config, db: &Db) {
+    let list = stacks(host.as_ref(), config);
+    if list.is_empty() {
+        db.unset_setting(RECORD);
+        return;
+    }
+    let Some(up) = running(host) else { return };
+    let (running, stopped): (Vec<String>, Vec<String>) = list.into_iter().partition(|dir| up.contains(dir));
+    let at = crate::host::unix_seconds(host.now());
+    db.set_setting(RECORD, &json!({"at": at, "running": running, "stopped": stopped}).to_string());
+}
+
+/// The stacks of the list that were stopped when the daemon last looked, and when it looked; `None`
+/// when it never did (a server from before this record: then every stack of the list is brought up).
+#[must_use]
+pub fn stopped_before(db: &Db) -> Option<(Vec<String>, i64)> {
+    let value: Value = serde_json::from_str(&db.setting(RECORD)?).ok()?;
+    let stopped = value["stopped"].as_array()?.iter().filter_map(|d| d.as_str().map(str::to_string)).collect();
+    Some((stopped, value["at"].as_i64().unwrap_or(0)))
+}
+
+/// At a boot, before anything is brought up: keep the record as it was before the boot, for `moi verify`.
+pub fn keep_before(db: &Db) {
+    match db.setting(RECORD) {
+        Some(record) => db.set_setting(BEFORE, &record),
+        None => db.unset_setting(BEFORE),
+    }
+}
+
+/// The stacks that were stopped before the boot and run now: their restart policy, or something else
+/// than moi, brought them back (`moi verify` names them).
+#[must_use]
+pub fn came_back(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
+    let Some(value) = db.setting(BEFORE).and_then(|v| serde_json::from_str::<Value>(&v).ok()) else {
+        return Vec::new();
+    };
+    let Some(up) = running(host) else { return Vec::new() };
+    value["stopped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|dir| up.contains(*dir))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The stacks of the list that are stopped now and were when the daemon last looked: stopped by the
+/// owner, and still brought up at boot unless taken off the list.
+#[must_use]
+pub fn stopped_by_owner(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Vec<String> {
+    let Some((stopped, _)) = stopped_before(db) else { return Vec::new() };
+    let Some(up) = running(host) else { return Vec::new() };
+    stacks(host.as_ref(), config).into_iter().filter(|dir| stopped.contains(dir) && !up.contains(dir)).collect()
+}
+
+/// Whether the owner said no to taking `dir` off the list (asked once).
+#[must_use]
+pub fn kept_on_list(db: &Db, dir: &str) -> bool {
+    db.setting(KEPT)
+        .and_then(|v| serde_json::from_str::<Vec<String>>(&v).ok())
+        .is_some_and(|kept| kept.iter().any(|k| k == dir))
+}
+
+/// Remember the owner's no to taking `dir` off the list.
+pub fn keep_on_list(db: &Db, dir: &str) {
+    let mut kept: Vec<String> = db.setting(KEPT).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    if !kept.iter().any(|k| k == dir) {
+        kept.push(dir.to_string());
+    }
+    db.set_setting(KEPT, &json!(kept).to_string());
+}
+
+/// The containers of the Compose project in `dir`, with their restart policy, whether they run or not.
+fn containers_of(host: &Arc<dyn Host>, dir: &str) -> Vec<(String, String, bool)> {
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    docker
+        .containers_inspect()
+        .unwrap_or_default()
+        .iter()
+        .filter(|c| c["Config"]["Labels"]["com.docker.compose.project.working_dir"].as_str() == Some(dir))
+        .map(|c| {
+            (
+                c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string(),
+                c["HostConfig"]["RestartPolicy"]["Name"].as_str().unwrap_or_default().to_string(),
+                c["State"]["Running"] == true,
+            )
+        })
+        .collect()
+}
+
+fn policies(db: &Db) -> std::collections::BTreeMap<String, String> {
+    db.setting(POLICIES).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+/// Stop the stack in `dir` and keep it stopped across a reboot: each container's restart policy is set
+/// to `no` (Docker starts a container whose policy is `always` again when it starts, stopped or not),
+/// and the policy it had is kept for [`start`]. What was done, in words; empty when nothing ran.
+fn stop(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>, String> {
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let mut kept = db.map(policies).unwrap_or_default();
+    let mut done = Vec::new();
+    for (name, policy, running) in containers_of(host, dir) {
+        if !policy.is_empty() && policy != "no" {
+            docker
+                .set_restart_policy(&name, "no")
+                .map_err(|e| format!("{name}'s restart policy could not be changed: {e}"))?;
+            kept.insert(name.clone(), policy.clone());
+            done.push(format!("{name}: restart policy {policy} → no"));
+        }
+        if running {
+            docker.stop(&name).map_err(|e| format!("{name} could not be stopped: {e}"))?;
+            done.push(format!("{name}: stopped"));
+        }
+    }
+    if let Some(db) = db {
+        db.set_setting(POLICIES, &json!(kept).to_string());
+    }
+    Ok(done)
+}
+
+/// Put back the restart policies [`stop`] changed, and bring the stack in `dir` up.
+fn start(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>, String> {
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let mut kept = db.map(policies).unwrap_or_default();
+    let mut done = Vec::new();
+    let containers = containers_of(host, dir);
+    for (name, ..) in &containers {
+        if let Some(policy) = kept.remove(name) {
+            docker
+                .set_restart_policy(name, &policy)
+                .map_err(|e| format!("{name}'s restart policy could not be changed: {e}"))?;
+            done.push(format!("{name}: restart policy no → {policy}"));
+        }
+    }
+    if let Some(db) = db {
+        db.set_setting(POLICIES, &json!(kept).to_string());
+    }
+    if containers.is_empty() || containers.iter().any(|(_, _, running)| !running) {
+        let cmd = crate::host::Cmd::new("docker")
+            .args(["compose", "--project-directory", dir, "up", "-d"])
+            .timeout(std::time::Duration::from_secs(120));
+        let out = host.run(&cmd).map_err(|e| format!("cannot run docker compose: {e}"))?;
+        if out.timed_out || out.status != 0 {
+            let said = out.stderr_str();
+            return Err(format!(
+                "docker compose up in {dir} failed: {}",
+                said.lines().last().unwrap_or("no output").trim()
+            ));
+        }
+        done.push("brought up (`docker compose up -d`)".to_string());
+    }
+    Ok(done)
+}
+
+/// Take `dir` off what moi brings up at boot, and stop it if it runs, as a change: out of
+/// `boot.compose_up` where it is listed itself, else into `boot.leave` (it is under a `/**` entry). Its
+/// containers' restart policies are set to `no` and kept, so that Docker does not bring it back at a
+/// boot either; `moi boot add` puts them back.
+///
+/// # Errors
+///
+/// When it is not among the stacks, or `moi.toml` cannot be written, or Docker refuses.
+pub fn take_off(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    paths: &Paths,
+    db: Option<&Db>,
+    dir: &str,
+    why: &str,
+) -> Result<(), String> {
+    let dir = dir.trim_end_matches('/');
+    let on_list = stacks(host.as_ref(), config).iter().any(|d| d == dir);
+    // off the list already, but running (a restart policy brought it back): it is only stopped
+    if !on_list && containers_of(host, dir).is_empty() {
+        return Err(format!("{dir} is not among the stacks moi brings up at boot (`moi boot` lists them)"));
+    }
+    if on_list {
+        let item = toml::Value::String(dir.to_string()).to_string();
+        let listed = config.boot.compose_up.iter().any(|entry| entry == dir);
+        crate::init::edit::apply(host.as_ref(), paths, |text| {
+            if listed {
+                crate::init::edit::remove(text, "boot", "compose_up", &item)
+            } else {
+                crate::init::edit::append(text, "boot", "leave", &item)
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    }
+    let stopped = stop(host, db, dir)?;
+    if !on_list && stopped.is_empty() {
+        return Ok(());
+    }
+    let after = if stopped.is_empty() {
+        "left as it is after a boot".to_string()
+    } else {
+        format!("left as it is after a boot; {}", stopped.join("; "))
+    };
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(crate::talk::Place::Server, format!("what moi brings up at boot: {dir}"), why)
+            .before(if on_list { "brought up after a boot" } else { "running, off the list" })
+            .after(after)
+            .undo(format!("`moi boot add {dir}`")),
+    );
+    Ok(())
+}
+
+/// Put `dir` back on what moi brings up at boot, put back the restart policies `moi boot remove` changed,
+/// and bring it up, as a change: out of `boot.leave` where it is there, else into `boot.compose_up`.
+/// Whether it was off the list.
+///
+/// # Errors
+///
+/// When it has no compose file, `moi.toml` cannot be written, or Compose fails.
+pub fn put_on(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    paths: &Paths,
+    db: Option<&Db>,
+    dir: &str,
+) -> Result<bool, String> {
+    let dir = dir.trim_end_matches('/');
+    if stacks(host.as_ref(), config).iter().any(|d| d == dir) {
+        return Ok(false);
+    }
+    if crate::daemon::compose_dirs(host.as_ref(), dir).is_empty() {
+        return Err(format!("{dir} has no compose file (compose.yaml, docker-compose.yml): nothing to bring up there"));
+    }
+    let item = toml::Value::String(dir.to_string()).to_string();
+    let left = config.boot.leave.iter().any(|d| d == dir);
+    crate::init::edit::apply(host.as_ref(), paths, |text| {
+        if left {
+            crate::init::edit::remove(text, "boot", "leave", &item)
+        } else {
+            crate::init::edit::append(text, "boot", "compose_up", &item)
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    let started = start(host, db, dir)?;
+    let after = if started.is_empty() {
+        "brought up after a boot it ran before".to_string()
+    } else {
+        format!("brought up after a boot it ran before; {}", started.join("; "))
+    };
+    crate::talk::changed(
+        host.as_ref(),
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("what moi brings up at boot: {dir}"),
+            "you asked for it with `moi boot add`",
+        )
+        .before("left as it is after a boot")
+        .after(after)
+        .undo(format!("`moi boot remove {dir}`")),
+    );
+    Ok(true)
+}
+
+/// The question about a stack of the list the owner stopped.
+#[must_use]
+pub fn question(dir: &str) -> crate::talk::Question {
+    crate::talk::Question::yes_no(
+        format!("The stack in {dir}"),
+        "Take it out of what moi brings up at boot?",
+        "it stays on the list: it stays stopped across a reboot while it is stopped when moi last looked, and is brought up when it ran before the boot.",
+    )
+    .now("it is stopped, and was when moi last looked: you stopped it. moi brings up the stacks of boot.compose_up after a boot, but only those that ran before it.")
+    .yes("it is taken off the list in moi.toml: moi never brings it up, whatever ran before a boot.")
+    .undo(format!("`moi boot add {dir}`"))
+}
+
+/// At a terminal (`moi doctor`): for each stack of the list the owner stopped and was not asked about,
+/// whether to take it off the list. A no is kept: it is asked once.
+pub fn ask_about_stopped(host: &Arc<dyn Host>, config: &Config, paths: &Paths, db: &Db, out: &mut dyn std::io::Write) {
+    if !host.at_terminal() {
+        return;
+    }
+    for dir in stopped_by_owner(host, config, db) {
+        if kept_on_list(db, &dir) {
+            continue;
+        }
+        match crate::talk::ask_yes_no(host.as_ref(), &question(&dir), false) {
+            Some(true) => {
+                if let Err(why) = take_off(
+                    host,
+                    config,
+                    paths,
+                    Some(db),
+                    &dir,
+                    "you stopped it, and said yes to taking it off the list in `moi doctor`",
+                ) {
+                    let _ = writeln!(out, "{why}");
+                }
+            }
+            Some(false) => keep_on_list(db, &dir),
+            None => {}
+        }
+    }
+}
+
+/// `moi status`'s line for each stack of the list that was stopped when the daemon last looked and the
+/// owner was not asked about yet: it stays stopped after a boot, and `moi doctor` asks whether to take
+/// it off the list.
+#[must_use]
+pub fn reminders(host: &dyn Host, config: &Config, db: &Db) -> Vec<String> {
+    let Some((stopped, _)) = stopped_before(db) else { return Vec::new() };
+    let listed = stacks(host, config);
+    stopped
+        .into_iter()
+        .filter(|dir| listed.contains(dir) && !kept_on_list(db, dir))
+        .map(|dir| {
+            format!("boot: the stack in {dir} is stopped, so moi leaves it stopped after a boot; `moi doctor` asks whether to take it off what moi brings up")
+        })
+        .collect()
+}

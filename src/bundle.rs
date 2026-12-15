@@ -154,6 +154,52 @@ pub fn push_if_due(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: 
     push(host, config, state, db, false).ok()
 }
 
+/// How long a copy `moi pull` brought stays, the newest aside.
+pub const PULLED_DAYS: i64 = 14;
+
+/// Take away the copies `moi pull` brought that are older than [`PULLED_DAYS`], the newest aside,
+/// each as a change. They are moi's own copies of what is still in the backups (DD of QA pass 3: a
+/// pulled copy stayed in `/var/lib/moi/restore` with nothing that said so or when it went). Returns
+/// how many went.
+pub fn prune_pulled(host: &dyn Host, root: &Path) -> usize {
+    let dir = root.join("restore");
+    let Ok(mut names) = host.read_dir(&dir) else { return 0 };
+    names.sort();
+    let now = host::unix_seconds(host.now());
+    let when = |name: &str| -> Option<i64> {
+        // `2026-12-14T221315Z`, as `pull` names it
+        let (day, time) = name.split_once('T')?;
+        let time = time.strip_suffix('Z')?;
+        let with = format!("{day}T{}:{}:{}Z", time.get(..2)?, time.get(2..4)?, time.get(4..6)?);
+        host::parse_rfc3339(&with).map(host::unix_seconds)
+    };
+    let mut gone = 0;
+    // the newest is what `moi restore` takes without `--bundle`: never taken away here
+    for name in names.iter().rev().skip(1) {
+        let path = dir.join(name);
+        let Some(at) = when(name) else { continue };
+        if now - at < PULLED_DAYS * 86_400 || !host.metadata(&path).is_ok_and(|m| m.kind == FileKind::Dir) {
+            continue;
+        }
+        let size = crate::backup::run::tree_size(host, &path);
+        if crate::init::remove_tree(host, &path).is_ok() {
+            crate::talk::changed(
+                host,
+                crate::talk::Change::new(
+                    crate::talk::Place::Server,
+                    path.display().to_string(),
+                    format!("a copy `moi pull` brought is kept {PULLED_DAYS} days, and a newer one is there"),
+                )
+                .before(format!("a copy of moi's state, {}", crate::audit::human(size)))
+                .after("removed: the backups still hold it")
+                .undo("`moi pull` brings the newest again"),
+            );
+            gone += 1;
+        }
+    }
+    gone
+}
+
 /// What a pull brought back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulled {

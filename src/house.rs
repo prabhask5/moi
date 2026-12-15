@@ -360,10 +360,11 @@ pub fn sync_with(cx: &Cx<'_>, docker: &Docker, open: Option<&Client>, mut ask: O
                                 .before(format!("devices at home that ask for {name} get {}", to.join(", ")))
                                 .after(format!("they get {address}, this server"))
                                 .copy(copy.display().to_string())
-                                .undo(format!(
-                                    "in AdGuard Home, Filters → DNS rewrites: delete {name} → {address} and add {name} → {} again",
-                                    to.join(", ")
-                                )),
+                                .undo(crate::undo::command(crate::undo::Action::AdGuardRewrite {
+                                    name: name.clone(),
+                                    made: Some(address.to_string()),
+                                    before: to.first().cloned(),
+                                })),
                             );
                         }
                         Err(why) => done.problems.push(why),

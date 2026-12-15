@@ -715,7 +715,7 @@ fn ntfy_prints_what_devbox_prints_and_a_new_topic_is_recorded() {
         out.starts_with("made a new topic in /etc/devbox/ntfy.toml")
             && out.contains("moi: snapshot and CONTEXT.md updated\n")
             // devbox's change is moi's run's, summed up at its end, and the topic is not in it
-            && out.contains("- the ntfy topic in /etc/devbox/ntfy.toml: the old topic → a new")
+            && out.contains("- the ntfy topic in /etc/devbox/ntfy.toml: the old topic (not shown) → a")
             && out.ends_with("Every change is kept: `moi log` shows them again, with what made each.\n"),
         "{out}"
     );
@@ -1034,6 +1034,18 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     assert!(status.contains(&format!("\ndevbox: {said}\n")), "{status}");
     let (_, json) = s.moi(&["status", "--json"]);
     assert_eq!(serde_json::from_str::<serde_json::Value>(&json).unwrap()["devbox_now"], said.as_str());
+    // KK of QA pass 3: the VM's own disk, in devbox's words, with what to do once it is nearly full
+    let mut full = awake.clone();
+    full["vmDisk"] = serde_json::json!({ "total": 62_277_025_792_u64, "free": 514_850_816_u64 });
+    gateway_answers(&s, "running", &[], Some(full));
+    let (_, status) = s.moi(&["status"]);
+    assert!(
+        status.contains("\ndevbox: the VM's disk ")
+            && status.contains("(100%)")
+            && status.contains("`devbox clean` in the VM"),
+        "{status}"
+    );
+    gateway_answers(&s, "running", &[], Some(awake.clone()));
 
     // something runs in the VM: that is why
     let mut busy = awake.clone();
@@ -1065,7 +1077,10 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
         &[],
         Some(serde_json::json!({ "v": 1, "state": "asleep", "lastStop": { "at": stopped, "by": "idle" } })),
     );
-    let since = cestmoi::monitors::clock(&cestmoi::daemon::zone::Zone::utc(), stopped / 1000);
+    // devbox says the time in the server's own zone (devbox-core 0.9.14): the hour as the server's clock has it
+    let zone = cestmoi::daemon::zone::Zone::load(s.host.as_ref());
+    let local = zone.to_local(stopped / 1000).rem_euclid(86_400);
+    let since = format!("{:02}:{:02}", local / 3600, local % 3600 / 60);
     let facts = look();
     assert_eq!(line(&facts), (State::Resting, format!("{} · {devices}", now())));
     assert!(line(&facts).1.starts_with(&format!("asleep since {since}")), "{:?}", line(&facts));
@@ -1122,6 +1137,8 @@ fn devboxs_own_update_is_recorded_by_the_daily_job_and_its_sleeps_warning_is_a_p
     // one log, read from both files: devbox's change is shown as devbox's, and not copied into moi's
     let (code, log) = s.moi(&["log", "release"]);
     assert_eq!(code, 0, "{log}");
+    // an update reads as one, with its release notes (G of QA pass 3)
+    assert!(log.contains("  devbox updated from v2.0.0 to v2.1.0 (https://github.com/"), "{log}");
     assert!(log.contains("devbox update changed devbox's release (This server)"), "{log}");
     assert!(log.contains("v2.0.0 → v2.1.0"), "{log}");
     assert!(log.contains("kept by devbox, in /var/lib/devbox/changes.jsonl"), "{log}");
@@ -1654,6 +1671,19 @@ fn moi_devbox_is_devbox() {
             command.name
         );
     }
+    // every flag devbox lists for a command (`HostCommand::flags`), but those moi does itself, is
+    // one of moi's for it; `--json` is moi's global flag
+    for command in devbox_core::commands::HOST_COMMANDS {
+        let ours = devbox.find_subcommand(command.name).unwrap();
+        let flags: BTreeSet<String> =
+            ours.get_arguments().filter_map(clap::Arg::get_long).map(|f| format!("--{f}")).collect();
+        for flag in command.flags {
+            if *flag == "--json" || NOT_UNDER_MOI.iter().any(|own| flag.trim_start_matches("--") == *own) {
+                continue;
+            }
+            assert!(flags.contains(*flag), "moi devbox {} has no {flag}, which devbox's has", command.name);
+        }
+    }
     let architecture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ARCHITECTURE.md")).unwrap();
     for command in devbox_core::commands::HOST_COMMANDS {
         let name = command.name;
@@ -1667,9 +1697,10 @@ fn moi_devbox_is_devbox() {
     assert_eq!(code, 0, "{out}");
     use devbox_core::commands;
     type Run = fn(&devbox_core::commands::Front<'_>, bool, &mut dyn Write) -> Result<commands::Done, commands::Failed>;
-    let runs: [(&[&str], Run); 6] = [
+    let runs: [(&[&str], Run); 7] = [
         (&["status"], |f, json, out| commands::status(f, json, out)),
-        (&["status", "--why"], |f, json, out| commands::status_why(f, json, out)),
+        (&["status", "--why"], |f, json, out| commands::status_why(f, json, false, out)),
+        (&["status", "--why", "--all"], |f, json, out| commands::status_why(f, json, true, out)),
         (&["ssh", "status"], |f, json, out| commands::ssh_status(f, json, out)),
         (&["ssh", "connect"], |f, json, out| commands::ssh_connect(f, ("devbox", 22), json, out)),
         (&["ssh", "keys"], |f, json, out| commands::ssh_keys(f, commands::Keys::List, json, out)),
@@ -1763,7 +1794,7 @@ fn the_health_monitor_is_created_when_missing_and_put_right_when_it_points_elsew
         (row.name.as_str(), row.kind, row.interval, row.retries, row.url.as_deref()),
         ("Devbox", Kind::Http, 60, 2, Some("https://code.example.com/__devbox/health"))
     );
-    let wanted = Wanted { rows: vec![row.clone()], unjudged: Vec::new() };
+    let wanted = Wanted { rows: vec![row.clone()], unjudged: Vec::new(), there: Default::default() };
     let plan = |monitors: Vec<KumaMonitor>| {
         let inventory = Inventory { monitors, notifications: vec![(1, "Email".to_string())], ..Inventory::default() };
         monitors::plan(&config, &wanted, &inventory, &[], &Default::default(), &[])
@@ -2991,7 +3022,7 @@ fn the_screen_through_moi_shows_every_line_it_promises() {
     assert_eq!(code, 0, "{screen}");
     common::assert_golden(&mine("screen-every-line.txt"), &screen);
     for promised in [
-        "it sleeps at 14:26 UTC, in 13 min",
+        "it sleeps at 10:26 EDT (in 13 min)",
         "devbox's SSH has banned 198.51.100.7",
         "moi devbox ssh unban 198.51.100.7",
         "moi's service is stopped",

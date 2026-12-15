@@ -351,6 +351,11 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             seen.push(no(one, true, "it is the reverse proxy".to_string()));
             continue;
         }
+        // an app Dokploy deployed is Dokploy's to route: moi gives it no name, no card, no rewrite (L)
+        if crate::dokploy::deployed(c) {
+            seen.push(no(one, false, crate::dokploy::LEFT_TO_DOKPLOY.to_string()));
+            continue;
+        }
         let (front, app) = found(c);
         // a store of data (a database, a pooler, a cache) has no page, even where a port of it answers
         if (front, app) == (None, None)
@@ -616,7 +621,14 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         let key = format!("lan:{container}");
         // (moi's own route that answers in its place, after the owner's yes, settles it)
         let ours = taken.iter().any(|n| n.host == name && n.owner == Owner::Moi(key.clone()));
-        if !ours && let Some(other) = taken.iter().find(|n| n.host == name && n.owner != Owner::Moi(key.clone())) {
+        // a route of somebody else's that moi's took the place of after a yes is replaced, and never in
+        // the way again, whichever task answers the name now (K of QA pass 3)
+        let replaced = book.names.iter().any(|e| !e.public && e.over && e.name.eq_ignore_ascii_case(&name));
+        if !ours
+            && let Some(other) = taken.iter().find(|n| {
+                n.host == name && n.owner != Owner::Moi(key.clone()) && !(replaced && n.owner == Owner::Other)
+            })
+        {
             one.stands = true;
             let by = whose(&other.owner, &other.source);
             // a label is the container's own say about its name: not offered
@@ -715,6 +727,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         let keep = cx.state.archive().join("routes").join(format!("{now}-traefik"));
         for broken in proxy::traefik::broken(host.as_ref(), docker) {
             let file = broken.file.display().to_string();
+            let text = host.read_to_string(&broken.file).unwrap_or_default();
             match proxy::traefik::repair(host.as_ref(), &broken.file, &keep) {
                 Ok(true) => {
                     crate::talk::changed(
@@ -729,7 +742,13 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                         )
                         .before("an empty section Traefik refuses")
                         .after("the same file without it, meaning the same")
-                        .copy(keep.display().to_string()),
+                        .copy(keep.display().to_string())
+                        .undo(crate::undo::keep_text(
+                            host.as_ref(),
+                            &cx.state.archive(),
+                            &broken.file,
+                            &text,
+                        )),
                     );
                     kept.repaired.push(format!("{file} ({}; as it was: {})", broken.error, keep.display()));
                 }
@@ -741,6 +760,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             }
         }
     }
+    // a name of moi's that another route answers too: said at every look, asked in `moi doctor` (V)
+    kept.problems.extend(super::doubles::look(cx, &opened).iter().map(super::doubles::Double::line));
     // an app that refuses the name it would get waits for the owner's line in its settings
     for one in looked.seen.iter().filter(|s| s.steps.is_some()) {
         kept.problems.extend(one.why_not.clone());
@@ -788,7 +809,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             blocked: Vec::new(),
             only: Vec::new(),
             keyword: None,
-            over: false,
+            // what took somebody else's place after a yes keeps that yes
+            over: book.names.iter().any(|e| !e.public && e.over && e.name.eq_ignore_ascii_case(name)),
             problem: None,
             task: one.task,
             home: None,
@@ -798,7 +820,15 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         let booked = book.entry(name).cloned();
         let new = booked.is_none();
         let mut written = false;
-        let problem = match opened.proxy.put(&entry.route()) {
+        // a route that took another's place after a yes is put over it again (the copy was kept then).
+        // Traefik's precedence removes nothing; Nginx Proxy Manager's would delete a host the owner
+        // made since, which only a question may do
+        let put = if entry.over && opened.found.kind == crate::proxy::Kind::Traefik {
+            opened.proxy.put_over(&entry.route(), &cx.state.archive().join("routes"))
+        } else {
+            opened.proxy.put(&entry.route())
+        };
+        let problem = match put {
             Ok(applied) => {
                 written = true;
                 if new {
@@ -901,13 +931,28 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     talk::Change::new(
                         talk::Place::Proxy,
                         format!("route {name} in {}", opened.found.container),
-                        if there.is_some() {
+                        if let Some(why) = looked
+                            .seen
+                            .iter()
+                            .find(|s| {
+                                s.container == *container
+                                    && s.why_not.as_deref() == Some(crate::dokploy::LEFT_TO_DOKPLOY)
+                            })
+                            .and(Some("Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy"))
+                        {
+                            format!("{container}: {why}")
+                        } else if there.is_some() {
                             format!("{container} is to have no name at home (switched off, renamed or no page)")
                         } else {
                             format!("the container {container} has been gone for ten minutes")
                         },
                     )
-                    .before(format!("{name} → {container}")),
+                    .before(format!("{name} → {container}"))
+                    .undo(if there.is_some() {
+                        format!("`moi route edit {name} --on` gives {container} its name at home again")
+                    } else {
+                        "none needed: the daemon gives the container its name again when it is back".to_string()
+                    }),
                 );
             }
             Err(e) => kept.problems.push(format!("{name}: its route cannot be taken away: {e}")),
@@ -937,7 +982,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     format!("route {} in {}", entry.name, opened.found.container),
                     "the public name's route was gone or not as moi wrote it",
                 )
-                .after(format!("{} → {}, over HTTPS only", entry.name, to_words(&entry.to))),
+                .after(format!("{} → {}, over HTTPS only", entry.name, to_words(&entry.to)))
+                .undo(format!("`moi route remove {}` takes the public name away", entry.name)),
             );
         }
         entry.problem = match put {
@@ -962,7 +1008,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
 }
 
 /// Where a route leads, in words.
-fn to_words(to: &To) -> String {
+pub(crate) fn to_words(to: &To) -> String {
     match to {
         To::Container { name, port } => format!("the container {name}, port {port}"),
         To::Host { port } => format!("port {port} of this server"),

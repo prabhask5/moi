@@ -25,6 +25,10 @@ impl PackageManager for Zypper {
         "zypper"
     }
 
+    fn remove(&self, packages: &[&str]) -> Cmd {
+        zypper().arg("remove").args(packages.iter().copied())
+    }
+
     fn install(&self, packages: &[&str]) -> Cmd {
         zypper().arg("install").args(packages.iter().copied())
     }
@@ -37,9 +41,15 @@ impl PackageManager for Zypper {
         let all = rpm::packages(cx)?;
         let auto = cx.host.read_to_string(Path::new("/var/lib/zypp/AutoInstalled")).unwrap_or_default();
         let auto: BTreeSet<&str> = auto.lines().map(str::trim).filter(|l| !l.starts_with('#')).collect();
+        // the owner's: neither a dependency, as zypper has it, nor installed with the system
+        let system = rpm::with_the_system(&all);
         Some(
             all.into_iter()
-                .map(|p| Package { chosen: !auto.contains(p.name.as_str()), name: p.name, version: p.version })
+                .map(|p| Package {
+                    chosen: !auto.contains(p.name.as_str()) && !system.contains(&p.name),
+                    name: p.name,
+                    version: p.version,
+                })
                 .collect(),
         )
     }

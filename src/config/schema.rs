@@ -983,6 +983,8 @@ pub struct Boot {
     pub wait_for_mounts: Vec<String>,
     /// Stacks to `up -d` at boot, in this order (globs sorted).
     pub compose_up: Vec<String>,
+    /// Stacks under a `compose_up` entry that moi never brings up (`moi boot remove`).
+    pub leave: Vec<String>,
     /// Run `moi verify` this long after boot.
     pub verify_after: Dur,
     pub verify_monitor: Option<String>,
@@ -1006,6 +1008,7 @@ impl Boot {
         let mut this = Self {
             wait_for_mounts: t.paths_or(cx, "wait_for_mounts", &[]),
             compose_up: t.paths_or(cx, "compose_up", &[]),
+            leave: t.paths_or(cx, "leave", &[]),
             verify_after: t.dur_or(cx, "verify_after", Dur::from_secs(240)),
             verify_monitor: used.read(&mut t, cx, "verify_monitor"),
             reach: Vec::new(),

@@ -278,6 +278,25 @@ pub fn make_default(kuma: &mut Kuma, db: &Db) -> Result<Vec<String>, String> {
     Ok(done)
 }
 
+/// Turn Kuma's "Default enabled" on or off for one notification, by its name (`moi undo`).
+///
+/// # Errors
+/// Kuma has no notification of that name, or refused the change.
+pub fn set_default(kuma: &mut Kuma, name: &str, on: bool) -> Result<(), String> {
+    let notification = kuma
+        .notifications()?
+        .into_iter()
+        .find(|n| n.name == name)
+        .ok_or_else(|| format!("Uptime Kuma has no notification \"{name}\""))?;
+    if notification.is_default != on {
+        let mut settings = notification.config.clone();
+        settings["isDefault"] = json!(on);
+        settings["applyExisting"] = json!(false);
+        kuma.save_notification(&settings, Some(notification.id))?;
+    }
+    Ok(())
+}
+
 /// What kind of place a notification of this Kuma type is: mail, a phone, or something else.
 pub fn place(kind: &str, name: &str) -> String {
     match kind {

@@ -51,6 +51,17 @@ impl Pinned {
         Path::new(DIR).join(format!("{}-{}", self.name, self.version))
     }
 
+    /// The release of this program a systemd unit starts: the version in the directory of its
+    /// `ExecStart` program (`<name>-<version>`), whatever this moi would install. moi starts the service
+    /// again whenever it changes the unit (and puts the unit back when that fails), so this is the
+    /// release that runs, not the file that was downloaded last.
+    pub fn started_by(&self, host: &dyn Host, unit: &str) -> Option<String> {
+        let text = host.read_to_string(Path::new(unit)).ok()?;
+        let program = text.lines().find_map(|l| l.strip_prefix("ExecStart="))?.split_whitespace().next()?;
+        let dir = Path::new(program).parent()?.file_name()?.to_str()?;
+        dir.strip_prefix(&format!("{}-", self.name)).map(str::to_string)
+    }
+
     pub fn path(&self) -> PathBuf {
         self.dir().join(self.name)
     }

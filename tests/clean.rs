@@ -162,7 +162,7 @@ fn the_archive_is_written_before_anything_is_removed() {
     let changes = server.host.changes().since(0);
     let job = changes.iter().find(|c| c.what.contains("sync-photos")).expect("the job's removal is recorded");
     assert_eq!(job.copy.as_deref(), Some(archive.display().to_string().as_str()), "{changes:#?}");
-    assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`sudo tar -xzf ")), "{changes:#?}");
+    assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{changes:#?}");
 }
 
 #[test]
@@ -233,7 +233,8 @@ fn the_weekly_cleanup_leaves_the_images_an_app_could_go_back_to() {
     let tidied = clean::tidy(&server.host, &engine, &config, &db);
     let requests = server.fixture.docker_requests();
     let deleted: Vec<&String> = requests.iter().filter(|r| r.starts_with("DELETE")).collect();
-    assert!(deleted.iter().any(|r| r.contains(&server::id("shop-x1.1.old"))), "{deleted:?}");
+    // a stopped task of an app Dokploy deploys is Dokploy's: moi never removes it (L of QA pass 3)
+    assert!(!deleted.iter().any(|r| r.contains(&server::id("shop-x1.1.old"))), "{deleted:?}");
     assert!(deleted.iter().any(|r| r.contains(&server::id("<none>:<none>"))), "{deleted:?}");
     for kept in ["shop-x1:v41", "shop-x1:v40", "shop-x1:latest", "traefik:v3.3"] {
         assert!(!deleted.iter().any(|r| r.contains(&server::id(kept))), "{kept} was deleted: {deleted:?}");

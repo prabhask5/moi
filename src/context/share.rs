@@ -244,11 +244,41 @@ impl<'a> Bucket<'a> {
                 .and_then(|rest| rest.split(&format!("</{name}>")).next())
                 .unwrap_or_default()
         };
-        Err(fail(
-            format!("{what} failed: HTTP {} {} {}", response.status, tag("Code"), tag("Message"))
-                .trim_end()
-                .to_string(),
+        let (code, message) = (tag("Code"), tag("Message"));
+        // R2 says `Unauthorized` twice: once is enough
+        let said = if message.is_empty() || message == code { code.to_string() } else { format!("{code}: {message}") };
+        Err(fail(format!("{what} failed: HTTP {} {said}", response.status).trim_end().to_string()))
+    }
+
+    /// An error of this bucket with what it means and what helps, where its keys or its name are not
+    /// right (BB of QA pass 3: "HTTP 401 Unauthorized Unauthorized", and nothing else).
+    #[must_use]
+    pub fn explained(&self, error: Error) -> Error {
+        let Error::Share(why) = &error else { return error };
+        let status = [401, 403, 404].into_iter().find(|s| why.contains(&format!("failed: HTTP {s}")));
+        let key = self.credentials().0;
+        let key = key.get(..8).map_or_else(|| key.to_string(), |start| format!("{start}…"));
+        let (bucket, endpoint) = (&self.share.bucket, &self.endpoint);
+        let means = match status {
+            Some(401) => format!(
+                "the bucket {bucket} at {endpoint} does not take the access key {key} of [context.share]: R2 does not know that key, or its secret is not the one kept with it"
+            ),
+            Some(403) => format!(
+                "the access key {key} of [context.share] may not use the bucket {bucket}: the R2 token it belongs to is for other buckets, or read only"
+            ),
+            Some(_) => format!("there is no bucket {bucket} at {endpoint}"),
+            None => return error,
+        };
+        fail(format!(
+            "{why} ({means}). `moi context share`, run at a terminal, asks whether to set the links bucket up again: it asks for the bucket and its keys, tries them, and writes [context.share]"
         ))
+    }
+
+    /// Whether an error of this bucket means its keys or its name are not right, so that setting it up
+    /// again is what helps.
+    #[must_use]
+    pub fn refused(error: &Error) -> bool {
+        matches!(error, Error::Share(why) if why.contains("failed: HTTP 401") || why.contains("failed: HTTP 403") || why.contains("failed: HTTP 404"))
     }
 
     pub fn put(&self, key: &str, content: &[u8]) -> Result<(), Error> {
@@ -433,7 +463,7 @@ pub fn share(
 
     let random = host.random_bytes(16).map_err(|e| Error::host("cannot get random bytes for the link", e))?;
     let key = format!("{PREFIX}{}.md", hex(&random));
-    bucket.put(&key, &content)?;
+    bucket.put(&key, &content).map_err(|e| bucket.explained(e))?;
     let now = host::unix_seconds(host.now());
     let expires_at = now + i64::try_from(ttl.as_secs()).unwrap_or(i64::MAX);
     db.conn()
@@ -453,8 +483,10 @@ pub fn share(
 
 /// Shares that are still valid (expired ones are deleted first).
 pub fn list(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<Vec<Active>, Error> {
-    Bucket::new(host, &config.context.share)?;
+    let bucket = Bucket::new(host, &config.context.share)?;
     expire(host, config, db)?;
+    // the bucket is read too: "no active shares" is said only when it could be (BB of QA pass 3)
+    bucket.list().map_err(|e| bucket.explained(e))?;
     let mut stmt = db
         .conn()
         .prepare("SELECT key, created_at, expires_at FROM context_shares ORDER BY expires_at")

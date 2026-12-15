@@ -6,6 +6,7 @@
 //!
 //! Spec: ARCHITECTURE.md § Routes.
 
+pub mod doubles;
 pub mod lan;
 pub mod public;
 pub mod recheck;
@@ -692,7 +693,8 @@ fn npm_login(cx: &Cx<'_>, docker: &Docker, api: &str, why: &str) -> Result<Optio
                         format!("secret {name} in {}", cx.loaded.paths.secrets.display()),
                         format!("Nginx Proxy Manager let moi in as {email}"),
                     )
-                    .after("the password typed (not shown)"),
+                    .after("the password typed (not shown)")
+                    .undo(format!("`moi secret unset {name}`")),
                 );
                 write_section(
                     host.as_ref(),
@@ -796,6 +798,7 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
         }
     };
     host.write(path, text.as_bytes(), mode).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let back = crate::undo::keep_text(host, &crate::undo::archive(host, paths), path, &before);
     let set: Vec<String> = keys.iter().map(|(k, v)| format!("{k} = {}", quote(v))).collect();
     crate::talk::changed(
         host,
@@ -804,7 +807,8 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
             format!("[routes] in {}", path.display()),
             "where moi keeps how it reaches the reverse proxy",
         )
-        .after(set.join(", ")),
+        .after(set.join(", "))
+        .undo(back),
     );
     Ok(())
 }
@@ -847,6 +851,9 @@ pub struct Listing {
     pub steps: Vec<Steps>,
     /// When the daemon last looked at the names (unix seconds), 0 for never.
     pub looked: i64,
+    /// Names moi routes that another route answers too (V).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doubles: Vec<doubles::Double>,
     /// The same, as the owner reads it: `Dec 12 21:38`.
     #[serde(skip)]
     pub looked_at: String,
@@ -925,6 +932,9 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
             why: one.why_not.clone().or(problem),
         });
     }
+    if let Ok(opened) = &opened {
+        listing.doubles = doubles::look(cx, opened);
+    }
     listing
 }
 
@@ -981,6 +991,12 @@ impl Listing {
                     row.why.as_deref().unwrap_or_default(),
                     row.name
                 );
+            }
+        }
+        if !self.doubles.is_empty() {
+            out.push_str("\nanswered twice:\n");
+            for double in &self.doubles {
+                let _ = writeln!(out, "  {}", double.line());
             }
         }
         let open: Vec<&Row> = self.rows.iter().filter(|r| !r.open.is_empty()).collect();

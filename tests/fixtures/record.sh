@@ -60,7 +60,7 @@ if command -v rpm >/dev/null; then
     # not an SQLite database: what `rpm` answers moi's two questions, for the kept packages
     mkdir -p "/out/root$db" && : > "/out/root$db/Packages.db"
     for p in $(cat /out/packages); do
-      rpm -q --qf '%{NAME}\t%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\n' "$p" >> /out/rpm-packages
+      rpm -q --qf '%{NAME}\t%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\t%{INSTALLTID}\n' "$p" >> /out/rpm-packages
       rpm -q --qf '[%{FILENAMES}\t%{FILEFLAGS}\t%{FILEDIGESTS}\t%{=FILEDIGESTALGO}\n]' "$p" >> /out/rpm-files
     done
   fi
@@ -136,7 +136,7 @@ if os.path.exists(history):
     os.makedirs(os.path.dirname(target), exist_ok=True)
     sqlite3.connect(history).execute("VACUUM INTO ?", (target,))
 # rpm's answers where the database is not an SQLite file
-for file, fmt in (("rpm-packages", r"%{NAME}\t%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\n"),
+for file, fmt in (("rpm-packages", r"%{NAME}\t%|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\t%{INSTALLTID}\n"),
                   ("rpm-files", r"[%{FILENAMES}\t%{FILEFLAGS}\t%{FILEDIGESTS}\t%{=FILEDIGESTALGO}\n]")):
     path = os.path.join(out, file)
     if os.path.exists(path):

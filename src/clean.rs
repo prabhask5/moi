@@ -7,7 +7,7 @@
 //! data, which is removed only after the name of its group was typed.
 
 mod docker;
-mod files;
+pub mod files;
 mod works;
 
 use std::collections::BTreeSet;
@@ -519,7 +519,7 @@ pub fn run(
         .now("each is left over: nothing on this server uses or starts it. Its line above says what it is, its size, what starts it and when it last ran.")
         .yes("y: moi puts them all into one archive first, then removes them; what was proposed and you unmarked is not proposed again. Numbers change the marks, and the list is shown again.")
         .undo(format!(
-            "the archive (in {}) puts back what was removed: its path is said at the end, with the command.",
+            "`moi undo` lists each removal with the code that puts it back from the archive moi makes first (in {})",
             state.archive().display()
         ));
         let Some(answer) = talk::ask_line(host.as_ref(), &question) else { break false };
@@ -582,9 +582,9 @@ pub fn run(
                 )
                 .before(size.map_or_else(|| "left over".to_string(), |b| format!("left over, {}", human(b))));
                 change = match copy {
-                    Some(archive) => change
-                        .copy(archive.display().to_string())
-                        .undo(format!("`sudo tar -xzf {} -C /` puts it back", archive.display())),
+                    Some(archive) => change.copy(archive.display().to_string()).undo(crate::undo::command(
+                        crate::undo::Action::Unpack { archive: archive.display().to_string() },
+                    )),
                     None => change.undo("none: data is not put into the archive"),
                 };
                 talk::changed(host.as_ref(), change);

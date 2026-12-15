@@ -564,10 +564,12 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
     .yes(format!(
         "moi adds them to {config}, and checks them from its next round on (every few minutes): a problem shows on `moi`'s screen, and in Uptime Kuma once its monitors are made."
     ))
-    .undo(format!("take the lines out of {config} again; `moi config check` says whether it still loads."));
+    .undo(crate::undo::LISTED);
     match s.confirm(&question, true) {
         Some(true) => {
             let host = Arc::clone(s.host);
+            let undo =
+                crate::undo::keep_copy(host.as_ref(), &crate::undo::archive(host.as_ref(), s.paths), &s.paths.config);
             edit::apply(host.as_ref(), s.paths, |text| {
                 additions.iter().fold(text.to_string(), |text, (_, change)| change.apply(&text))
             })?;
@@ -576,7 +578,7 @@ fn server_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 crate::talk::Change::new(crate::talk::Place::Server, format!("the checks in {config}"), why)
                     .before(format!("not checked: {}", listed.join("; ")))
                     .after("checked")
-                    .undo(format!("take the lines out of {config}")),
+                    .undo(undo),
             );
         }
         Some(false) => {}
@@ -1120,10 +1122,7 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
         "moi connects each to {shared} as well; the networks it is on stay, and nothing in it restarts. The reverse proxy then reaches it, and it gets a name at home, like {example}.{ending}. moi connects it again whenever it is made again (an update of its compose project, a new image): its name goes into network.connect in {}.",
         s.paths.config.display()
     ))
-    .undo(format!(
-        "`docker network disconnect {shared} <container>`, and take its name out of network.connect in {}, or moi connects it again.",
-        s.paths.config.display()
-    ));
+    .undo(crate::undo::LISTED);
     match s.confirm(&question, true) {
         Some(true) => {
             let why = format!("{}: it has a web page, and the proxy reaches apps through {shared}", because(s, None));
@@ -1151,7 +1150,15 @@ fn network_connect(s: &mut Session<'_>, shared: &str) -> Result<(), Error> {
                     "so that they are connected again when they are made again",
                 )
                 .after(names(&all))
-                .undo("`moi init network` asks again which containers moi keeps on the shared network");
+                .undo(crate::undo::command(crate::undo::Action::All(
+                    done.iter()
+                        .map(|name| crate::undo::Action::ConfigRemove {
+                            section: "network".into(),
+                            key: "connect".into(),
+                            item: quoted(name),
+                        })
+                        .collect(),
+                )));
                 if !connect.is_empty() {
                     change = change.before(names(connect));
                 }
@@ -1222,7 +1229,7 @@ fn create_question(s: &mut Session<'_>, survey: &network::Survey) -> Option<(Str
         .yes(format!(
             "moi makes a Docker bridge network called {own}; the reverse proxy joins it, and the apps with a web page are offered next. No container restarts, and the networks they are on stay."
         ))
-        .undo(format!("`docker network rm {own}` once nothing is on it, then `moi init network`."));
+        .undo(crate::undo::LISTED);
     s.confirm(&question, true)?.then(|| (own.to_string(), true))
 }
 
@@ -1772,8 +1779,8 @@ fn fresh(session: &mut Session<'_>, key: &str) {
 
 /// The overview at the start of a later run: one line for each group, `✓` where it is set and `•`
 /// where something is to do, with a few words, cut to the width. With `verbose`, every line each
-/// group holds.
-pub fn overview(session: &Session<'_>, verbose: bool) -> Vec<String> {
+/// group holds. `only`: the groups named on the command line, the only ones shown; none, every one.
+pub fn overview(session: &Session<'_>, verbose: bool, only: &[String]) -> Vec<String> {
     let width = crate::talk::width();
     let cut = |text: String| -> String {
         // two columns of indent and two of the mark go before it
@@ -1787,7 +1794,9 @@ pub fn overview(session: &Session<'_>, verbose: bool) -> Vec<String> {
     };
     let mut lines = Vec::new();
     for (group, standing) in standings(session) {
-        if standing.set.is_empty() && standing.missing.is_empty() {
+        if (standing.set.is_empty() && standing.missing.is_empty())
+            || (!only.is_empty() && !only.iter().any(|g| g == group.key))
+        {
             continue;
         }
         let title = heading(group);

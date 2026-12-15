@@ -305,7 +305,60 @@ impl Daemon {
             sent: Default::default(),
         };
         daemon.plan()?;
+        daemon.remember_last_runs();
+        daemon.note_update();
         Ok(daemon)
+    }
+
+    /// What each job did last, from `moi.db`: a restart does not make the backup "not run yet" (OO of
+    /// QA pass 3, seen after a reboot while the backup had run that afternoon).
+    fn remember_last_runs(&mut self) {
+        let Ok(db) = self.core.state.open_db(self.core.host.as_ref()) else { return };
+        for job in self.jobs.iter_mut().filter(|job| job.last.is_none()) {
+            let found: Option<(i64, Option<String>)> = db
+                .conn()
+                .query_row("SELECT last_run, last_status FROM schedule_runs WHERE job = ?1", [&job.name], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .ok();
+            if let Some((at, Some(status))) = found {
+                job.last = Some((
+                    at,
+                    Outcome { status, message: "before the daemon last started".to_string(), duration_ms: 0 },
+                ));
+            }
+        }
+    }
+
+    /// A new release of moi, found as the daemon starts: one change in `moi log`, with both versions
+    /// (G and H of QA pass 3: an update did not show in `moi log`, and an old daemon went on running).
+    fn note_update(&self) {
+        const KEY: &str = "moi.version";
+        let host = self.core.host.as_ref();
+        let Ok(db) = self.core.state.open_db(host) else { return };
+        let now = env!("CARGO_PKG_VERSION");
+        match db.setting(KEY) {
+            Some(before) if before != now => {
+                const BY: &str = "the daemon, as it started";
+                let by = crate::talk::by(BY.to_string());
+                crate::talk::changed(
+                    host,
+                    crate::talk::Change::new(
+                        crate::talk::Place::Server,
+                        "moi",
+                        format!("a new release was installed, and the daemon started with it (release notes: https://github.com/prabhask5/moi/releases/tag/v{now})"),
+                    )
+                    .before(format!("moi {before}"))
+                    .after(format!("moi {now}"))
+                    .undo(format!("none from moi itself: a release is installed by moi's installer or your package manager, and the installer takes the release before (install.sh --version {before})")),
+                );
+                drop(by);
+                jobs::keep_changes(&self.core, BY);
+                db.set_setting(KEY, now);
+            }
+            Some(_) => {}
+            None => db.set_setting(KEY, now),
+        }
     }
 
     /// Read the configuration again (it changed on disk). A configuration that does not load is not

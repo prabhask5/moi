@@ -240,33 +240,37 @@ What changed in this run (7 changes):
       runs here; the questions that
       follow change it; because the
       first `moi init` on this server
-      writes what it found; undo: delete
-      /etc/moi/moi.toml: the next `moi
-      init` writes it again
+      writes what it found; undo: `moi
+      undo 258810ac` takes
+      /etc/moi/moi.toml away again (into
+      moi's archive)
     - /etc/moi/firewall/rules4.txt: none
       → the firewall's rules as they are
       now, so that moi's first apply
       changes nothing; because the first
       `moi init` on this server writes
-      what it found; undo: delete
-      /etc/moi/firewall/rules4.txt: the
-      next `moi init` writes it again
+      what it found; undo: `moi undo
+      ec6410fb` takes
+      /etc/moi/firewall/rules4.txt away
+      again (into moi's archive)
     - /etc/moi/firewall/rules6.txt: none
       → the firewall's rules as they are
       now, so that moi's first apply
       changes nothing; because the first
       `moi init` on this server writes
-      what it found; undo: delete
-      /etc/moi/firewall/rules6.txt: the
-      next `moi init` writes it again
+      what it found; undo: `moi undo
+      a71285ad` takes
+      /etc/moi/firewall/rules6.txt away
+      again (into moi's archive)
     - /etc/moi/secrets.toml: none → a
       file only root can read, for the
       passwords and keys moi is given;
       empty for now; because the first
       `moi init` on this server writes
-      what it found; undo: delete
-      /etc/moi/secrets.toml: the next
-      `moi init` writes it again
+      what it found; undo: `moi undo
+      e8b8446c` takes
+      /etc/moi/secrets.toml away again
+      (into moi's archive)
     - the shared network (network.shared
       in /etc/moi/moi.toml): none →
       homelab; because `--yes` takes

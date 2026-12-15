@@ -39,6 +39,8 @@ pub struct Domain {
     pub port: Option<u64>,
     pub path: String,
     pub https: bool,
+    /// The id of the application (or compose service) it belongs to: where `moi undo` makes it again.
+    pub parent: String,
 }
 
 impl Dokploy {
@@ -99,6 +101,7 @@ impl Dokploy {
                                 port: domain["port"].as_u64(),
                                 path: text(domain, "path"),
                                 https: domain["https"].as_bool().unwrap_or(false),
+                                parent: text(one, id_key),
                             });
                         }
                     }
@@ -114,6 +117,30 @@ impl Dokploy {
     /// What Dokploy answered.
     pub fn delete(&self, domain: &Domain) -> Result<(), String> {
         self.call("POST", "domain.delete", Some(&json!({ "domainId": domain.id }))).map(|_| ())
+    }
+
+    /// Make a domain of an application again, as [`Dokploy::delete`] took it away (`moi undo`).
+    ///
+    /// # Errors
+    /// What Dokploy answered.
+    pub fn create(
+        &self,
+        name: &str,
+        application: &str,
+        port: Option<u64>,
+        path: &str,
+        https: bool,
+    ) -> Result<(), String> {
+        let body = json!({
+            "host": name,
+            "path": if path.is_empty() { "/" } else { path },
+            "port": port,
+            "https": https,
+            "certificateType": if https { "letsencrypt" } else { "none" },
+            "domainType": "application",
+            "applicationId": application,
+        });
+        self.call("POST", "domain.create", Some(&body)).map(|_| ())
     }
 }
 
@@ -141,3 +168,43 @@ pub fn steps(name: &str, application: &str) -> crate::talk::Steps {
     .step(format!("At {name}, click the bin icon, then Delete Domain to confirm."))
     .step("For a compose service only: click Deploy, so that the change reaches the reverse proxy.")
 }
+
+/// Dokploy's own Swarm services and container: Dokploy itself, which moi manages (its page, its
+/// database's monitor). Everything else Dokploy runs is an app it deployed.
+pub const OWN: [&str; 4] = ["dokploy", "dokploy-postgres", "dokploy-redis", "dokploy-traefik"];
+
+/// Whether a container (as Docker lists it, as it inspects it, or as the snapshot keeps it) or a Swarm
+/// service of the snapshot is an app Dokploy deployed: a Compose project under `/etc/dokploy/`, or a
+/// Swarm service (or its task) on `dokploy-network` that is not Dokploy's own. moi leaves those to
+/// Dokploy: no name at home, no card, no monitor, no question (the owner's decision, 2026-12-14:
+/// Dokploy routes them, and dokploy-bridge keeps their monitors). The one test of it, used by every
+/// place that acts on every container (ARCHITECTURE.md § Routes, "Apps Dokploy deploys").
+#[must_use]
+pub fn deployed(c: &Value) -> bool {
+    let labels = ["/Config/Labels", "/Labels", "/labels"]
+        .iter()
+        .find_map(|at| c.pointer(at).filter(|l| l.is_object()))
+        .unwrap_or(&Value::Null);
+    let label = |key: &str| labels[key].as_str().unwrap_or_default();
+    if label("com.docker.compose.project.working_dir").starts_with("/etc/dokploy/") {
+        return true;
+    }
+    // a service of the snapshot has its name and replicas; a task, its service's name in a label
+    let service = if c["replicas"].is_null() {
+        label("com.docker.swarm.service.name")
+    } else {
+        c["name"].as_str().unwrap_or_default()
+    };
+    if service.is_empty() || OWN.contains(&service) {
+        return false;
+    }
+    let on = |networks: &Value| match networks {
+        Value::Object(map) => map.contains_key("dokploy-network"),
+        Value::Array(list) => list.iter().any(|n| n["name"] == "dokploy-network" || n == "dokploy-network"),
+        _ => false,
+    };
+    on(&c["NetworkSettings"]["Networks"]) || on(&c["networks"])
+}
+
+/// What moi says of an app Dokploy deployed, where it says why it does nothing for it.
+pub const LEFT_TO_DOKPLOY: &str = "Dokploy's: left to Dokploy (it deploys and routes it)";

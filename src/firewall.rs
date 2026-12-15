@@ -195,6 +195,11 @@ fn digest(rules: &[String]) -> String {
 }
 
 /// Save a family's whole rule set (every table) before it is changed; returns where.
+/// Where a saving of a family's rules is kept.
+fn save_path(state: &StateDir, saving: &str, family: Family) -> std::path::PathBuf {
+    state.archive().join("firewall").join(format!("{saving}.{}.rules", family.name()))
+}
+
 pub fn save(host: &dyn Host, state: &StateDir, family: Family) -> Result<String, Error> {
     let saved = host
         .run(&Cmd::new(format!("{}-save", family.tool())).timeout(TOOL_TIMEOUT))
@@ -205,7 +210,7 @@ pub fn save(host: &dyn Host, state: &StateDir, family: Family) -> Result<String,
     let dir = state.archive().join("firewall");
     host.create_dir_all(&dir, 0o700).map_err(|e| Error::host(format!("cannot create {}", dir.display()), e))?;
     let stamp = host::format_rfc3339(host.now()).replace(':', "");
-    let path = dir.join(format!("{stamp}.{}.rules", family.name()));
+    let path = save_path(state, &stamp, family);
     host.write(&path, &saved.stdout, 0o600).map_err(|e| Error::host(format!("cannot write {}", path.display()), e))?;
     // older saves go; the newest few stay
     let suffix = format!(".{}.rules", family.name());
@@ -282,13 +287,91 @@ pub fn saved_in(saved: &[(Family, String)]) -> String {
     saved.iter().map(|(_, file)| file.as_str()).collect::<Vec<_>>().join(" and ")
 }
 
-/// The command that puts the saved rules back, for every family.
-pub fn put_back(saved: &[(Family, String)]) -> String {
+/// The name of a saving of the rules (`2026-11-26T170000Z`): what `moi firewall restore` takes.
+#[must_use]
+pub fn saving(saved: &[(Family, String)]) -> String {
     saved
+        .first()
+        .and_then(|(_, file)| Path::new(file).file_name()?.to_str()?.split('.').next().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// The command that puts the saved rules back, for every family: one moi command (CC of QA pass 3:
+/// it was `sudo iptables-restore …` and `sudo ip6tables-restore …`).
+pub fn put_back(saved: &[(Family, String)]) -> String {
+    format!("`moi firewall restore {}`", saving(saved))
+}
+
+/// The files of a saving, for each family, as [`save`] named them.
+pub fn saved_files(state: &StateDir, saving: &str) -> Vec<(Family, String)> {
+    Family::ALL
         .iter()
-        .map(|(family, file)| format!("`sudo {}-restore {file}`", family.tool()))
+        .map(|family| {
+            let file = save_path(state, saving, *family);
+            (*family, file.display().to_string())
+        })
+        .collect()
+}
+
+/// Put back a saving of both families (`moi firewall restore`).
+///
+/// # Errors
+///
+/// When a file of it is not there, or the restore tool refuses it.
+pub fn restore_saving(host: &dyn Host, state: &StateDir, saving: &str) -> Result<Vec<(Family, String)>, Error> {
+    let files = saved_files(state, saving);
+    for (_, file) in &files {
+        if !host.exists(Path::new(file)) {
+            return Err(usage(format!(
+                "there is no saving {saving} of the firewall rules ({file} is not there): the change of each `moi firewall apply` in `moi log` names its saving"
+            )));
+        }
+    }
+    for (family, file) in &files {
+        restore(host, *family, file)?;
+    }
+    Ok(files)
+}
+
+/// The rules a diff ([`diff`]) adds or takes away, one a line (`+ rule`, `- rule`), without its headers
+/// and the rules that stay: what a change of an apply says.
+#[must_use]
+pub fn changed_lines(diff: &str) -> String {
+    diff.lines()
+        .filter(|l| !l.starts_with("+++") && !l.starts_with("---"))
+        .filter_map(|l| {
+            l.strip_prefix('+').map(|r| format!("+ {r}")).or_else(|| l.strip_prefix('-').map(|r| format!("- {r}")))
+        })
         .collect::<Vec<_>>()
-        .join(" and ")
+        .join("\n")
+}
+
+/// Whether this command runs for someone connected over SSH: its environment says so (`SSH_CONNECTION`,
+/// kept through moi's own sudo), or one of the processes it was started from is sshd's, which also
+/// holds under a sudo that dropped the environment and through Cloudflare's tunnel, where the
+/// connection comes from 127.0.0.1 (CC of QA pass 3: an apply over the tunnel arranged no way back).
+pub fn over_ssh(host: &dyn Host) -> bool {
+    if ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].iter().any(|name| host.env(name).is_some()) {
+        return true;
+    }
+    let Some(mut pid) = host.read_link(Path::new("/proc/self")).ok().and_then(|p| p.to_str()?.parse::<u32>().ok())
+    else {
+        return false;
+    };
+    for _ in 0..64 {
+        let Ok(stat) = host.read_to_string(Path::new(&format!("/proc/{pid}/stat"))) else { return false };
+        // `pid (comm) state ppid …`: comm may hold spaces and parentheses, so it ends at the last `)`
+        let Some((head, rest)) = stat.rsplit_once(')') else { return false };
+        let comm = head.split_once('(').map_or("", |(_, c)| c);
+        if matches!(comm, "sshd" | "sshd-session" | "sshd-auth") || comm.starts_with("sshd:") {
+            return true;
+        }
+        match rest.split_whitespace().nth(1).and_then(|p| p.parse::<u32>().ok()) {
+            Some(parent) if parent > 1 => pid = parent,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// The question over SSH, once the rules are in force: can the owner still reach the server?
@@ -308,7 +391,7 @@ fn confirmation(config: &Config, saved: &[(Family, String)]) -> crate::talk::Que
         config.firewall.chains.join(", ")
     ))
     .yes(format!("the rules stay, and the timer {ROLLBACK_UNIT} that would put the old ones back is stopped. Answer within {} seconds.", CONFIRM.as_secs()))
-    .undo(format!("the rules there were are saved: {} puts them back.", put_back(saved)))
+    .undo(format!("{} puts back the rules there were, saved before the apply", put_back(saved)))
 }
 
 /// Apply both families with the way back arranged first: the rules in place are saved, and over SSH —
@@ -334,7 +417,7 @@ pub fn apply_guarded(
         saved.push((family, save(host.as_ref(), state, family)?));
     }
     let stop_timer = || host.run(&Cmd::new("systemctl").args(["stop", &format!("{ROLLBACK_UNIT}.timer")]));
-    let remote = host.env("SSH_CONNECTION").is_some() || host.env("SSH_TTY").is_some();
+    let remote = over_ssh(host.as_ref());
     if remote {
         let back: Vec<String> = saved
             .iter()

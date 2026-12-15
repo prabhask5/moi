@@ -169,7 +169,9 @@ fn predefined(name: &str) -> bool {
 pub fn survey(host: &Arc<dyn Host>, docker: &Docker) -> Survey {
     let proxies: Vec<String> = crate::proxy::find(host, docker).into_iter().map(|p| p.container).collect();
     let containers = docker.containers_inspect().unwrap_or_default();
-    let members: Vec<Member> = containers.iter().map(|c| member(c, &proxies)).collect();
+    // Dokploy's apps are Dokploy's: moi puts none of them on a network (L of QA pass 3)
+    let members: Vec<Member> =
+        containers.iter().filter(|c| !crate::dokploy::deployed(c)).map(|c| member(c, &proxies)).collect();
     let mut survey = Survey { proxies, members, ..Survey::default() };
     for network in docker.networks().unwrap_or_default() {
         let name = text(&network["Name"]).to_string();
@@ -282,7 +284,7 @@ pub fn create(docker: &Docker, db: &Db, name: &str, why: &str) -> Result<(), Str
         docker.host().as_ref(),
         Change::new(Place::Server, format!("Docker network {name}"), why)
             .after("a bridge network, marked as moi's, that the proxy and the apps share")
-            .undo(format!("docker network rm {name} (once nothing is on it)")),
+            .undo(crate::undo::command(crate::undo::Action::NetworkGone { name: name.to_string() })),
     );
     Ok(())
 }
@@ -296,7 +298,11 @@ pub fn connect(docker: &Docker, network: &str, container: &str, why: &str) -> Re
         Change::new(Place::Server, format!("container {container}"), why)
             .before(format!("not on {network}"))
             .after(format!("on {network} as well"))
-            .undo(format!("docker network disconnect {network} {container}")),
+            .undo(crate::undo::command(crate::undo::Action::Joined {
+                network: network.to_string(),
+                container: container.to_string(),
+                joined: false,
+            })),
     );
     Ok(())
 }

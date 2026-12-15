@@ -134,6 +134,16 @@ pub fn problems(host: &Arc<dyn Host>, config: &Config) -> Option<Vec<String>> {
     Some(health["problems"].as_array()?.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
 }
 
+/// The VM's own disk in devbox's words (`devbox_core::sessions::disk_line`): used of its size and what
+/// is free, from 85% with what to do; from the gateway's status, which the VM keeps it in. `None`
+/// where the gateway does not answer or the VM has not said yet (KK of QA pass 3: the VM's disk was
+/// full and nothing of moi's said so).
+pub fn vm_disk(host: &Arc<dyn Host>, config: &Config) -> Option<String> {
+    let status = gateway_json(host, config, "/__devbox/status")?;
+    let disk = &status["vmDisk"];
+    Some(devbox_core::sessions::disk_line(disk["total"].as_u64()?, disk["free"].as_u64()?))
+}
+
 /// The setting in `moi.db` that holds the gateway's last answer and when it was asked.
 const HEALTH_KEPT: &str = "devbox.health";
 /// How long the gateway's answer stands for the daemon's jobs and the screen: the job `metrics` and every
@@ -1096,7 +1106,7 @@ pub fn dns_token_question(server: &str, name: &str, why: &str, steps: Option<Ste
         crate::cloudflare::token::SECRET
     ))
     .undo(format!(
-        "`moi devbox down` deletes the record; `moi secret unset {}` forgets the token.",
+        "`moi devbox down` deletes the record, and `moi secret unset {}` forgets the token",
         crate::cloudflare::token::SECRET
     ))
 }
@@ -1607,7 +1617,7 @@ pub fn hand_made(
             "the file goes to {}, and the proxy stops answering what it named; moi's routes answer the editor.",
             copy.display()
         ))
-        .undo(format!("copy {} back to {source}.", copy.display()));
+        .undo(crate::undo::LISTED);
         match crate::talk::ask_yes_no(host, &question, false) {
             Some(true) => {
                 let moved = host
@@ -1629,7 +1639,7 @@ pub fn hand_made(
                             .before(what.clone())
                             .after("gone from the proxy's folder")
                             .copy(copy.display().to_string())
-                            .undo(format!("copy {} back to {source}", copy.display())),
+                            .undo(crate::undo::file(file, Some(&copy))),
                         );
                         said.push(format!("{source} is in moi's archive now: {}", copy.display()));
                     }
@@ -1637,6 +1647,7 @@ pub fn hand_made(
                 }
             }
             Some(false) => {
+                let was = cx.db.setting(HAND_MADE_KEPT);
                 let mut all = kept.clone();
                 all.push(source.to_string());
                 cx.db.set_setting(HAND_MADE_KEPT, &all.join("\n"));
@@ -1649,7 +1660,11 @@ pub fn hand_made(
                     )
                     .before("asked")
                     .after("kept as yours, not asked again")
-                    .undo("move or delete the file yourself; moi does not ask about it again"),
+                    .undo(crate::undo::command(crate::undo::Action::Setting {
+                        key: HAND_MADE_KEPT.to_string(),
+                        value: was,
+                        means: format!("has `moi devbox up` ask about {source} again"),
+                    })),
                 );
             }
             None => {}

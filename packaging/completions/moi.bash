@@ -22,6 +22,9 @@ _moi() {
             moi,backup)
                 cmd="moi__subcmd__backup"
                 ;;
+            moi,boot)
+                cmd="moi__subcmd__boot"
+                ;;
             moi,certificate)
                 cmd="moi__subcmd__certificate"
                 ;;
@@ -106,11 +109,32 @@ _moi() {
             moi,status)
                 cmd="moi__subcmd__status"
                 ;;
+            moi,undo)
+                cmd="moi__subcmd__undo"
+                ;;
             moi,uninstall)
                 cmd="moi__subcmd__uninstall"
                 ;;
             moi,verify)
                 cmd="moi__subcmd__verify"
+                ;;
+            moi__subcmd__boot,add)
+                cmd="moi__subcmd__boot__subcmd__add"
+                ;;
+            moi__subcmd__boot,help)
+                cmd="moi__subcmd__boot__subcmd__help"
+                ;;
+            moi__subcmd__boot,remove)
+                cmd="moi__subcmd__boot__subcmd__remove"
+                ;;
+            moi__subcmd__boot__subcmd__help,add)
+                cmd="moi__subcmd__boot__subcmd__help__subcmd__add"
+                ;;
+            moi__subcmd__boot__subcmd__help,help)
+                cmd="moi__subcmd__boot__subcmd__help__subcmd__help"
+                ;;
+            moi__subcmd__boot__subcmd__help,remove)
+                cmd="moi__subcmd__boot__subcmd__help__subcmd__remove"
                 ;;
             moi__subcmd__certificate,dns)
                 cmd="moi__subcmd__certificate__subcmd__dns"
@@ -382,6 +406,9 @@ _moi() {
             moi__subcmd__firewall,open)
                 cmd="moi__subcmd__firewall__subcmd__open"
                 ;;
+            moi__subcmd__firewall,restore)
+                cmd="moi__subcmd__firewall__subcmd__restore"
+                ;;
             moi__subcmd__firewall,status)
                 cmd="moi__subcmd__firewall__subcmd__status"
                 ;;
@@ -400,6 +427,9 @@ _moi() {
             moi__subcmd__firewall__subcmd__help,open)
                 cmd="moi__subcmd__firewall__subcmd__help__subcmd__open"
                 ;;
+            moi__subcmd__firewall__subcmd__help,restore)
+                cmd="moi__subcmd__firewall__subcmd__help__subcmd__restore"
+                ;;
             moi__subcmd__firewall__subcmd__help,status)
                 cmd="moi__subcmd__firewall__subcmd__help__subcmd__status"
                 ;;
@@ -408,6 +438,9 @@ _moi() {
                 ;;
             moi__subcmd__help,backup)
                 cmd="moi__subcmd__help__subcmd__backup"
+                ;;
+            moi__subcmd__help,boot)
+                cmd="moi__subcmd__help__subcmd__boot"
                 ;;
             moi__subcmd__help,certificate)
                 cmd="moi__subcmd__help__subcmd__certificate"
@@ -493,11 +526,20 @@ _moi() {
             moi__subcmd__help,status)
                 cmd="moi__subcmd__help__subcmd__status"
                 ;;
+            moi__subcmd__help,undo)
+                cmd="moi__subcmd__help__subcmd__undo"
+                ;;
             moi__subcmd__help,uninstall)
                 cmd="moi__subcmd__help__subcmd__uninstall"
                 ;;
             moi__subcmd__help,verify)
                 cmd="moi__subcmd__help__subcmd__verify"
+                ;;
+            moi__subcmd__help__subcmd__boot,add)
+                cmd="moi__subcmd__help__subcmd__boot__subcmd__add"
+                ;;
+            moi__subcmd__help__subcmd__boot,remove)
+                cmd="moi__subcmd__help__subcmd__boot__subcmd__remove"
                 ;;
             moi__subcmd__help__subcmd__certificate,dns)
                 cmd="moi__subcmd__help__subcmd__certificate__subcmd__dns"
@@ -594,6 +636,9 @@ _moi() {
                 ;;
             moi__subcmd__help__subcmd__firewall,open)
                 cmd="moi__subcmd__help__subcmd__firewall__subcmd__open"
+                ;;
+            moi__subcmd__help__subcmd__firewall,restore)
+                cmd="moi__subcmd__help__subcmd__firewall__subcmd__restore"
                 ;;
             moi__subcmd__help__subcmd__firewall,status)
                 cmd="moi__subcmd__help__subcmd__firewall__subcmd__status"
@@ -809,7 +854,7 @@ _moi() {
 
     case "${cmd}" in
         moi)
-            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version init snapshot log undo diff context notes audit clean check monitors backup push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -859,6 +904,128 @@ _moi() {
         moi__subcmd__backup)
             opts="-q -h -V --dry-run --drill --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__boot)
+            opts="-q -h -V --config --secrets --json --quiet --help --version remove add help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__boot__subcmd__add)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__boot__subcmd__help)
+            opts="remove add help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__boot__subcmd__help__subcmd__add)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__boot__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__boot__subcmd__help__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__boot__subcmd__remove)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -2481,7 +2648,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__devbox__subcmd__status)
-            opts="-q -h -V --why --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --why --all --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2707,7 +2874,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__firewall)
-            opts="-q -h -V --config --secrets --json --quiet --help --version apply diff status open close help"
+            opts="-q -h -V --config --secrets --json --quiet --help --version apply diff restore status open close help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2799,7 +2966,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__firewall__subcmd__help)
-            opts="apply diff status open close help"
+            opts="apply diff restore status open close help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2882,6 +3049,20 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__firewall__subcmd__help__subcmd__restore)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__firewall__subcmd__help__subcmd__status)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
@@ -2922,6 +3103,28 @@ _moi() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        moi__subcmd__firewall__subcmd__restore)
+            opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         moi__subcmd__firewall__subcmd__status)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -2945,7 +3148,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help)
-            opts="init snapshot log diff context notes audit clean check monitors backup push pull restore verify recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help"
+            opts="init snapshot log undo diff context notes audit clean check monitors backup push pull restore verify boot recovery-card firewall config secret status doctor daemon uninstall ssh cloudflare route certificate devbox completions screen man help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2975,6 +3178,48 @@ _moi() {
         moi__subcmd__help__subcmd__backup)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__boot)
+            opts="remove add"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__boot__subcmd__add)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__boot__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -3533,7 +3778,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__firewall)
-            opts="apply diff status open close"
+            opts="apply diff restore status open close"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3589,6 +3834,20 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__firewall__subcmd__open)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__firewall__subcmd__restore)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -4107,6 +4366,20 @@ _moi() {
             return 0
             ;;
         moi__subcmd__help__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__help__subcmd__undo)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -4701,7 +4974,7 @@ _moi() {
             return 0
             ;;
         moi__subcmd__restore)
-            opts="-q -h -V --bundle --dry-run --only --from --skip --yes --list --snapshot --config --secrets --json --quiet --help --version"
+            opts="-q -h -V --bundle --dry-run --only --from --skip --yes --list --snapshot --undo --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4724,6 +4997,10 @@ _moi() {
                     return 0
                     ;;
                 --snapshot)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --undo)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -5566,6 +5843,28 @@ _moi() {
             ;;
         moi__subcmd__status)
             opts="-q -h -V --config --secrets --json --quiet --help --version"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --secrets)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        moi__subcmd__undo)
+            opts="-q -h -V --yes --config --secrets --json --quiet --help --version"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

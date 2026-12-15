@@ -555,7 +555,7 @@ fn make(
         certificate.names.join(", "),
         date(certificate.not_after)
     ))
-    .undo("the daemon renews it; it goes by itself with the last name that needs it");
+    .undo("none needed: the daemon renews it, and it goes by itself with the last name that needs it");
     if !record.names.is_empty() {
         change = change.before(format!("for {}, until {}", record.names.join(", "), date(record.not_after)));
     }
@@ -579,7 +579,8 @@ pub fn remove(cx: &Cx<'_>, docker: &Docker) -> Vec<String> {
                     "certificate from Let's Encrypt",
                     "no name is answered at home with this server any more",
                 )
-                .before(format!("for {}, until {}", record.names.join(", "), date(record.not_after))),
+                .before(format!("for {}, until {}", record.names.join(", "), date(record.not_after)))
+                .undo("none needed: the daemon asks Let's Encrypt for a new one as soon as a name at home needs it"),
             ),
             Err(why) => {
                 lines.push(format!("NOT removed from the proxy: {why}"));

@@ -134,13 +134,24 @@ fn apply_saves_what_was_there_and_touches_nothing_but_the_owned_chains() {
     assert_eq!(code, 0, "{out}");
     // the change is shown by its record: what, before → after, why, where the rules there were are kept
     let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.starts_with("What changed in this run (1 change): This server - the firewall's chains INPUT, DOCKER-USER: the rules that were in force (saved) → 6 rules (v4), 2 rules (v6); because you ran `moi firewall apply`"), "{out}");
+    assert!(flat.starts_with("What changed in this run (1 change): This server - the firewall's chains INPUT, DOCKER-USER: the rules that were in force (saved) → 6 rules (v4), 2 rules (v6);"), "{out}");
+    assert!(flat.contains("because you ran `moi firewall apply`"), "{out}");
     assert!(flat.contains("the old one is in /var/lib/moi/archive/firewall/"), "{out}");
-    assert!(flat.contains("undo: `sudo iptables-restore /var/lib/moi/archive/firewall/"), "{out}");
-    // saved first, then one transaction per family; no flush of anything else, no rollback machinery at the console
+    assert!(flat.contains("undo: `moi firewall restore 2026-11-26T170000Z`"), "{out}");
+    // read, saved, then one transaction per family; no flush of anything else, no rollback machinery at the console
     assert_eq!(
         s.firewall_commands()[looked..],
         [
+            // what differs is read first: with nothing to change nothing is applied; then the rules in
+            // force, for the change to say what it added and took away
+            "iptables -S INPUT",
+            "iptables -S DOCKER-USER",
+            "ip6tables -S INPUT",
+            "ip6tables -S DOCKER-USER",
+            "iptables -S INPUT",
+            "iptables -S DOCKER-USER",
+            "ip6tables -S INPUT",
+            "ip6tables -S DOCKER-USER",
             "iptables-save",
             "ip6tables-save",
             // the live chains first: another tool's jumps in them are kept
@@ -152,6 +163,11 @@ fn apply_saves_what_was_there_and_touches_nothing_but_the_owned_chains() {
             "ip6tables -S INPUT",
             "ip6tables -S DOCKER-USER",
             "ip6tables-restore --noflush",
+            "ip6tables -S INPUT",
+            "ip6tables -S DOCKER-USER",
+            // the rules in force after
+            "iptables -S INPUT",
+            "iptables -S DOCKER-USER",
             "ip6tables -S INPUT",
             "ip6tables -S DOCKER-USER"
         ]
@@ -267,8 +283,9 @@ fn over_ssh_the_way_back_is_arranged_before_anything_changes() {
         position("systemd-run") < position("iptables-restore --noflush"),
         "the rollback is scheduled before any rule changes"
     );
+    // (what follows only reads the chains, for the change's list of the rules that differ)
     assert_eq!(
-        commands.last().unwrap(),
+        commands.iter().rfind(|c| !c.contains(" -S ")).unwrap(),
         "systemctl stop moi-firewall-rollback.timer",
         "confirmed: the timer is disarmed"
     );
@@ -282,6 +299,63 @@ fn over_ssh_the_way_back_is_arranged_before_anything_changes() {
         "{asked:?}"
     );
     assert_eq!(s.moi(&["firewall", "status"]).0, 0);
+}
+
+/// CC of QA pass 3: an apply with nothing to change applied and recorded a change; one over SSH
+/// through Cloudflare's tunnel, under sudo, arranged no way back (the environment said nothing of
+/// SSH); and the undo was raw `sudo iptables-restore`.
+#[test]
+fn an_apply_changes_only_what_differs_finds_ssh_by_its_processes_and_is_undone_by_moi() {
+    let s = server("firewall-cc");
+    let (code, out) = s.moi(&["firewall", "apply"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = s.moi(&["firewall", "apply"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "nothing to change, and nothing was changed: the managed chains are what the rules files say\n")
+    );
+
+    // the undo the change names is one moi command
+    s.fixture.add_command(&format!("iptables-restore {SAVED_V4}"), 0, "");
+    s.fixture.add_command(&format!("ip6tables-restore {SAVED_V6}"), 0, "");
+    let (code, out) = s.moi(&["firewall", "restore", "2026-11-26T170000Z"]);
+    assert_eq!(code, 0, "{out}");
+    let commands = s.firewall_commands();
+    assert!(
+        commands.contains(&format!("iptables-restore {SAVED_V4}"))
+            && commands.contains(&format!("ip6tables-restore {SAVED_V6}")),
+        "{commands:?}"
+    );
+    assert!(out.split_whitespace().collect::<Vec<_>>().join(" ").contains("undo: `moi firewall apply`"), "{out}");
+    let (code, err) = s.moi(&["firewall", "restore", "2020-01-01T000000Z"]);
+    assert_eq!(code, 2);
+    assert!(err.starts_with("there is no saving 2020-01-01T000000Z of the firewall rules"), "{err}");
+
+    // over the tunnel and under sudo: no SSH variable, but sshd started the shell sudo started moi from
+    let t = server("firewall-cc-tunnel");
+    t.host.symlink(Path::new("4242"), Path::new("/proc/self")).unwrap();
+    t.host.create_dir_all(Path::new("/proc/4242"), 0o755).unwrap();
+    t.host.write(Path::new("/proc/4242/stat"), b"4242 (moi) S 4241 4242 4100 34816 0\n", 0o444).unwrap();
+    t.host.create_dir_all(Path::new("/proc/4241"), 0o755).unwrap();
+    t.host.write(Path::new("/proc/4241/stat"), b"4241 (sudo) S 4100 4241 4100 34816 0\n", 0o444).unwrap();
+    t.host.create_dir_all(Path::new("/proc/4100"), 0o755).unwrap();
+    t.host.write(Path::new("/proc/4100/stat"), b"4100 (bash) S 4099 4100 4100 34816 0\n", 0o444).unwrap();
+    t.host.create_dir_all(Path::new("/proc/4099"), 0o755).unwrap();
+    t.host.write(Path::new("/proc/4099/stat"), b"4099 (sshd-session) S 900 4099 4099 0 0\n", 0o444).unwrap();
+    assert!(firewall::over_ssh(t.host.as_ref()));
+    rollback_timer(&t, 0);
+    t.fixture.answer("yes");
+    let (code, out) = t.moi(&["firewall", "apply"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(t.firewall_commands().iter().any(|c| c.starts_with("systemd-run")), "the way back was arranged");
+    // and at the console, nothing says SSH
+    let c = server("firewall-cc-console");
+    c.host.symlink(Path::new("77"), Path::new("/proc/self")).unwrap();
+    c.host.create_dir_all(Path::new("/proc/77"), 0o755).unwrap();
+    c.host.write(Path::new("/proc/77/stat"), b"77 (moi) S 70 77 70 0 0\n", 0o444).unwrap();
+    c.host.create_dir_all(Path::new("/proc/70"), 0o755).unwrap();
+    c.host.write(Path::new("/proc/70/stat"), b"70 (login) S 1 70 70 0 0\n", 0o444).unwrap();
+    assert!(!firewall::over_ssh(c.host.as_ref()));
 }
 
 #[test]
@@ -414,6 +488,112 @@ fn the_first_start_after_a_boot_applies_the_firewall_and_starts_missing_stacks()
         .write(Path::new("/proc/sys/kernel/random/boot_id"), b"11111111-2222-3333-4444-555555555555\n", 0o644)
         .unwrap();
     assert!(boot_outcome(&mut s.daemon()).is_some());
+}
+
+/// PP of QA pass 3: a stack on the boot list that the owner stopped came back at every boot, because
+/// the boot job brought up every stack of the list. The daemon records which stacks run (after a
+/// snapshot, and daily), and a boot brings up only those that ran before it.
+#[test]
+fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
+    let s = server("boot-owner-stopped");
+    let config = s.config();
+    let mut daemon = s.daemon();
+    let db =
+        cestmoi::state::StateDir::new(std::path::PathBuf::from(&config.state.dir)).open_db(s.host.as_ref()).unwrap();
+    // old-wiki is not running when the daemon looks: the owner stopped it
+    cestmoi::boot::record(&s.host, &config, &db);
+    assert_eq!(cestmoi::boot::stopped_before(&db).unwrap().0, ["/opt/services/old-wiki"]);
+    let (status, message) = boot_outcome(&mut daemon).expect("the first start since the machine booted");
+    assert_eq!(status, "ok");
+    assert!(
+        message.ends_with("0 stacks started; left stopped, as they were before the boot: /opt/services/old-wiki"),
+        "{message}"
+    );
+    assert!(!s.fixture.commands_run().iter().any(|c| c.starts_with("docker compose")), "nothing is brought up");
+
+    // `moi status` says so; `moi boot` lists it; taking it off is a change, with its undo
+    let (_, listed) = s.moi(&["boot"]);
+    assert!(
+        listed
+            .lines()
+            .any(|l| l.starts_with("/opt/services/old-wiki ")
+                && l.ends_with(" stopped by you: left stopped after a boot")),
+        "{listed}"
+    );
+    let (code, out) = s.moi(&["boot", "remove", "/opt/services/old-wiki"]);
+    assert_eq!(code, 0, "{out}");
+    // it is under `/opt/services/**`: moi leaves it, by `boot.leave`
+    assert_eq!(s.config().boot.leave, ["/opt/services/old-wiki"]);
+    let (code, out) = s.moi(&["log", "-n", "1"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("what moi brings up at boot: /opt/services/old-wiki"), "{out}");
+    assert!(out.contains("`moi boot add /opt/services/old-wiki`"), "{out}");
+    let (code, out) = s.moi(&["boot", "add", "/opt/services/old-wiki"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.config().boot.leave.is_empty());
+}
+
+/// NN of QA pass 3: a DDNS stack the owner had retired came back and fought moi over the records it
+/// keeps. moi says so in `moi status`, and asks once whether to stop it and take it off the boot list;
+/// the restart policy is set to `no` so that Docker does not bring it back either, and `moi boot add`
+/// puts everything back.
+#[test]
+fn a_ddns_stack_that_keeps_moi_s_records_is_asked_about_and_stopped_for_good() {
+    use cestmoi::cloudflare::pieces::{Pieces, Route};
+    let s = server("boot-ddns-in-the-way");
+    let config = s.config();
+    let state = cestmoi::state::StateDir::new(std::path::PathBuf::from(&config.state.dir));
+    state.ensure(s.host.as_ref()).unwrap();
+    let db = state.open_db(s.host.as_ref()).unwrap();
+    // moi keeps home.example.com, which the container ddns keeps too (DOMAINS=home.example.com)
+    Pieces {
+        routes: vec![Route {
+            hostname: "home.example.com".into(),
+            record: Some("FAKErecord".into()),
+            ..Route::default()
+        }],
+        ..Pieces::default()
+    }
+    .save(&db);
+    // it was stopped before the boot and runs after it: `moi verify` names it
+    db.set_setting("boot.stacks", r#"{"at":1,"running":[],"stopped":["/opt/services/ddns"]}"#);
+    cestmoi::boot::keep_before(&db);
+    assert_eq!(cestmoi::boot::came_back(&s.host, &db), ["/opt/services/ddns"]);
+    let (_, status) = s.moi(&["status"]);
+    assert!(
+        status.contains("dns: ddns keeps home.example.com too, which moi keeps; `moi doctor` asks whether to stop it"),
+        "{status}"
+    );
+
+    s.fixture.answer("y");
+    let mut out = Vec::new();
+    let paths = Paths::new("/etc/moi/moi.toml".into(), None);
+    cestmoi::cloudflare::rivals::ask_in_the_way(&s.host, &config, &paths, &db, &mut out);
+    let asked = s.fixture.asked().join("\n");
+    assert!(
+        asked.contains("It updates the records moi keeps: stop it and take it out of what moi brings up at boot?"),
+        "{asked}"
+    );
+    assert!(asked.contains("`moi boot add /opt/services/ddns`"), "{asked}");
+    assert_eq!(s.config().boot.leave, ["/opt/services/ddns"]);
+    let requests = s.fixture.docker_requests();
+    assert!(requests.iter().any(|r| r == "POST /containers/ddns/update"), "{requests:?}");
+    assert!(requests.iter().any(|r| r == "POST /containers/ddns/stop"), "{requests:?}");
+    let sent = s.fixture.docker_sent();
+    let update = sent.iter().find(|(r, _)| r.contains("/containers/ddns/update")).expect("the policy was changed");
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&update.1).unwrap()["RestartPolicy"]["Name"], "no");
+
+    // the undo puts the policy back and brings it up
+    s.fixture.add_command("docker compose --project-directory /opt/services/ddns up -d", 0, "");
+    let (code, out) = s.moi(&["boot", "add", "/opt/services/ddns"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.config().boot.leave.is_empty());
+    let sent = s.fixture.docker_sent();
+    let back = sent.iter().rfind(|(r, _)| r.contains("/containers/ddns/update")).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&back.1).unwrap()["RestartPolicy"]["Name"],
+        "unless-stopped"
+    );
 }
 
 #[test]

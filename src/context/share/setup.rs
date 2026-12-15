@@ -301,7 +301,8 @@ fn write(host: &dyn Host, paths: &Paths, share: &ContextShare) -> Result<Loaded,
                 format!("[context.share] in {}", paths.config.display()),
                 "the bucket and its keys work",
             )
-            .after(format!("bucket {}, region {}", share.bucket, share.region)),
+            .after(format!("bucket {}, region {}", share.bucket, share.region))
+            .undo(crate::undo::keep_text(host, &crate::undo::archive(host, paths), &paths.config, &before)),
         );
     }
     loaded.or_else(|_| {

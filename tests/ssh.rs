@@ -331,6 +331,14 @@ fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
         "{out}"
     );
     assert!(out.ends_with("  everything moi has at Cloudflare: `moi cloudflare status`\n"), "{out}");
+    assert!(out.contains(&format!("  program    cloudflared {}\n", tunnel::PROGRAM.version)), "{out}");
+    // H of QA pass 3: the release shown is the one the unit starts, not the file downloaded last
+    let current = tunnel::PROGRAM.path().display().to_string();
+    let older = current.replace(tunnel::PROGRAM.version, "2025.1.0");
+    s.host.write(Path::new(tunnel::UNIT), unit.replace(&current, &older).as_bytes(), 0o644).unwrap();
+    let (_, out) = s.moi(&["ssh", "status"]);
+    assert!(out.contains("  program    cloudflared 2025.1.0\n"), "{out}");
+    s.host.write(Path::new(tunnel::UNIT), unit.as_bytes(), 0o644).unwrap();
 
     // down: what would go, then gone, in the reverse order
     let (code, out) = s.moi(&["ssh", "down", "--dry-run"]);
@@ -1051,6 +1059,18 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     );
     assert_eq!(s.ran("useradd").len(), 1);
     assert_eq!(s.api.app("ssh.example.com (moi)").unwrap()["type"], "ssh");
+    // EE of QA pass 3: `moi ssh status` names the second name and why it is there
+    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
+    s.write(
+        "/etc/passwd",
+        &format!("{passwd}me:x:1000:1000:owner, signing in through Cloudflare Access (moi):/home/owner:/bin/bash\n"),
+        0o644,
+    );
+    let (_, status) = s.moi(&["ssh", "status"]);
+    assert!(
+        status.contains("  account    me: moi's second name for your account, for the terminal in a browser"),
+        "{status}"
+    );
     // sshd trusts another certificate authority already: the sign-in stands, without a terminal
     let s = fresh("ssh-browser-owner-ca");
     s.world();

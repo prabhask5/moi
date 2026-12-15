@@ -31,6 +31,29 @@ const OF_THE_MACHINE: [&str; 14] = [
     "cloud-",
 ];
 
+/// The packages Debian's and Ubuntu's installers put on the machine, as they recorded them (Ubuntu's
+/// and the Debian installer's; a cloud image has none).
+const INITIAL: &str = "/var/log/installer/initial-status.gz";
+
+/// A package of the system's base install: Essential, or of priority required or important (the set
+/// debootstrap installs), or one the installer recorded.
+fn of_the_base(stanza: &str, initial: &BTreeSet<String>) -> bool {
+    field(stanza, "Essential") == "yes"
+        || matches!(field(stanza, "Priority"), "required" | "important")
+        || initial.contains(field(stanza, "Package"))
+}
+
+/// The names in the installer's record of what it installed.
+fn initial(host: &dyn Host) -> BTreeSet<String> {
+    use std::io::Read as _;
+    let Ok(bytes) = host.read(Path::new(INITIAL)) else { return BTreeSet::new() };
+    let mut text = String::new();
+    if flate2::read::GzDecoder::new(bytes.as_slice()).read_to_string(&mut text).is_err() {
+        return BTreeSet::new();
+    }
+    text.split("\n\n").map(|stanza| field(stanza, "Package").to_string()).filter(|n| !n.is_empty()).collect()
+}
+
 /// The "want flag status" words of an installed stanza: `install ok installed`, `hold ok installed`.
 fn state(stanza: &str) -> Vec<&str> {
     field(stanza, "Status").split_whitespace().collect()
@@ -43,6 +66,13 @@ impl PackageManager for Apt {
 
     fn program(&self) -> &'static str {
         "apt-get"
+    }
+
+    fn remove(&self, packages: &[&str]) -> Cmd {
+        Cmd::new("apt-get")
+            .args(["remove", "-y", "-q"])
+            .env("DEBIAN_FRONTEND", "noninteractive")
+            .args(packages.iter().copied())
     }
 
     fn install(&self, packages: &[&str]) -> Cmd {
@@ -83,6 +113,7 @@ impl PackageManager for Apt {
             .filter(|stanza| field(stanza, "Auto-Installed") == "1")
             .map(|stanza| (field(stanza, "Package"), field(stanza, "Architecture")))
             .collect();
+        let initial = initial(cx.host);
         let mut out: Vec<Package> = status
             .split("\n\n")
             .filter(|stanza| !field(stanza, "Package").is_empty() && state(stanza).get(2) == Some(&"installed"))
@@ -93,11 +124,13 @@ impl PackageManager for Apt {
                     version: field(stanza, "Version").to_string(),
                     // apt keys them by name and architecture: a package of another architecture is
                     // `name:arch` to apt-mark, one of this architecture its bare name
-                    chosen: match field(stanza, "Architecture") {
-                        // one without an architecture of its own is on apt's record under the machine's
-                        "all" => !auto.iter().any(|(auto_name, _)| *auto_name == name),
-                        arch => !auto.contains(&(name, arch)),
-                    },
+                    // the owner's: neither a dependency, as apt has it, nor of the system's base install
+                    chosen: !of_the_base(stanza, &initial)
+                        && match field(stanza, "Architecture") {
+                            // one without an architecture of its own is on apt's record under the machine's
+                            "all" => !auto.iter().any(|(auto_name, _)| *auto_name == name),
+                            arch => !auto.contains(&(name, arch)),
+                        },
                 }
             })
             .collect();

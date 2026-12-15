@@ -349,3 +349,161 @@ fn talk_is_devboxs_with_only_where_moi_keeps_the_changes() {
         talk::store;
     let _: fn(&cestmoi::state::db::Db, Option<&str>, usize) -> Result<Vec<devbox_core::talk::Kept>, _> = talk::stored;
 }
+
+/// The undo texts in the source: every literal given to `.undo(` (directly, or as the first text of a
+/// `format!`) starts with a moi command in backticks, with "none" where there is nothing to undo or no
+/// way back, or with what fills it in (`{}`: a command made by `undo::command` and its kin). What is
+/// not a literal is checked where it is kept (`talk::store`, in every test that runs a command).
+#[test]
+fn every_undo_in_the_source_is_one_moi_command() {
+    let faults: Vec<String> = source_files()
+        .iter()
+        .flat_map(|(path, text)| {
+            let mut faults = Vec::new();
+            // `.undo(…)` on a change or question, and `undo: Some(…)` where a step keeps its own
+            let calls = text.match_indices(".undo(").map(|(at, call)| (at, call.len()));
+            let fields = text.match_indices("undo: Some(").map(|(at, field)| (at, field.len()));
+            for (at, len) in calls.chain(fields) {
+                let rest = text[at + len..].trim_start();
+                let rest = rest.strip_prefix("format!(").map_or(rest, str::trim_start);
+                let Some(literal) = rest.strip_prefix('"') else { continue };
+                // up to the closing quote, an escaped one being part of the text
+                let mut end = 0;
+                let bytes = literal.as_bytes();
+                while end < bytes.len() && !(bytes[end] == b'"' && (end == 0 || bytes[end - 1] != b'\\')) {
+                    end += 1;
+                }
+                let literal = literal[..end].replace("\\\"", "\"");
+                let literal = literal.as_str();
+                let filled = literal.starts_with("{}");
+                if !filled
+                    && let Err(why) = cestmoi::undo::is_a_moi_command(&literal.replace("{name}", "atlas"))
+                    && !literal.contains('{')
+                {
+                    faults.push(format!("{path}:{}: {why}", text[..at].lines().count()));
+                } else if !filled && !literal.starts_with("`moi ") && !literal.starts_with("none") {
+                    faults.push(format!(
+                        "{path}:{}: an undo starts with `moi …` or \"none\": {literal}",
+                        text[..at].lines().count()
+                    ));
+                }
+            }
+            faults
+        })
+        .collect();
+    assert!(faults.is_empty(), "undo texts that are not one moi command:\n{}", faults.join("\n"));
+}
+
+/// Every change moi makes says how to undo it (the owner's rule: before → after, why, and an undo).
+/// Each `Change::new(…)` in `src/` gets its `.undo(…)` in the same statement, or, where it is kept in
+/// a variable first, before the variable is used (within the next forty lines); a change that is
+/// built from another's fields (`Step::change`) copies its undo, which the step's own check holds.
+#[test]
+fn every_change_in_the_source_says_how_to_undo_it() {
+    let faults: Vec<String> = source_files()
+        .iter()
+        .flat_map(|(path, text)| {
+            let mut faults = Vec::new();
+            for (at, _) in text.match_indices("Change::new(") {
+                // the statement: up to the `;` or the bracket that closes what it is inside
+                let (mut depth, mut end) = (0_i32, at);
+                for (i, c) in text[at..].char_indices() {
+                    match c {
+                        '(' | '[' | '{' => depth += 1,
+                        ')' | ']' | '}' => {
+                            depth -= 1;
+                            if depth < 0 {
+                                end = at + i;
+                                break;
+                            }
+                        }
+                        ';' if depth == 0 => {
+                            end = at + i;
+                            break;
+                        }
+                        _ => {}
+                    }
+                    end = at + i;
+                }
+                let statement = &text[at..end];
+                if statement.contains(".undo(") || statement.contains(".undone(") {
+                    continue;
+                }
+                // kept in a variable: its undo comes before it is used
+                let line = text[..at].lines().count();
+                let before: Vec<&str> = text[..at].lines().rev().take(2).collect();
+                let in_variable = before.iter().any(|l| l.trim_start().starts_with("let ") && l.contains('='));
+                let after: String = text[end..].lines().take(40).collect::<Vec<_>>().join("\n");
+                if in_variable
+                    && (after.contains(".undo(") || after.contains(".undo =") || after.contains(".undo.clone_from("))
+                {
+                    continue;
+                }
+                faults.push(format!("{path}:{line}: a change without an undo"));
+            }
+            faults
+        })
+        .collect();
+    assert!(faults.is_empty(), "changes that do not say how to undo them:\n{}", faults.join("\n"));
+}
+
+#[test]
+fn an_undo_is_a_command_moi_help_knows_or_says_none() {
+    use cestmoi::undo::is_a_moi_command;
+    assert!(is_a_moi_command("`moi firewall restore 2026-12-15T10-00-00` puts back the rules").is_ok());
+    assert!(is_a_moi_command("`moi undo 0a1b2c3d` moves it back").is_ok());
+    assert!(is_a_moi_command("`moi route edit atlas.example.com --off`").is_ok());
+    assert!(is_a_moi_command("none needed: it is the same connector, started again").is_ok());
+    for wrong in [
+        "`systemctl stop moi` stops it",
+        "in Uptime Kuma, Edit the monitor",
+        "`moi frobnicate` does it",
+        "`moi route edit atlas.example.com --colour red`",
+        "`moi undo with no end",
+    ] {
+        assert!(is_a_moi_command(wrong).is_err(), "{wrong}");
+    }
+}
+
+/// A change made with a way back of `moi undo`'s is listed, undone once after `--yes`, and a second
+/// try is refused, naming when it was done.
+#[test]
+fn moi_undo_lists_a_change_and_puts_it_back_once() {
+    use std::sync::Arc;
+
+    use cestmoi::cli;
+    use cestmoi::host::{FixtureHost, Host};
+    use cestmoi::undo::{self, Action};
+    let fixture =
+        FixtureHost::open(&common::fixture_dir("atlas")).unwrap().with_overlay(&common::scratch("talk-undo")).unwrap();
+    let host: Arc<dyn Host> = Arc::new(fixture);
+    let file = Path::new("/etc/moi-undo-example");
+    host.write(file, b"kept line\nmoi's line\n", 0o644).unwrap();
+    let action = Action::LineGone { path: file.display().to_string(), line: "moi's line".to_string() };
+    let code = undo::code(&action);
+    talk::changed(
+        host.as_ref(),
+        Change::new(Place::Server, file.display().to_string(), "an example")
+            .after("moi's line added")
+            .undo(undo::command(action)),
+    );
+    let run = |args: &[&str]| {
+        let mut out = Vec::new();
+        let done = cli::execute(&cli::parse(args).unwrap(), Arc::clone(&host), &mut out);
+        (done, String::from_utf8(out).unwrap())
+    };
+    let (done, _) = run(&["config", "check"]);
+    done.unwrap();
+    let (done, list) = run(&["undo"]);
+    done.unwrap();
+    assert!(
+        list.contains(&format!("`moi undo {code}` takes the line moi added out of /etc/moi-undo-example again")),
+        "{list}"
+    );
+    let (done, out) = run(&["undo", &code, "--yes"]);
+    done.unwrap();
+    assert_eq!(host.read_to_string(file).unwrap(), "kept line\n");
+    assert!(out.contains(&format!("the change {code}: in force → undone")), "{out}");
+    let (again, _) = run(&["undo", &code, "--yes"]);
+    assert!(again.unwrap_err().to_string().contains(&format!("{code} was undone")));
+}

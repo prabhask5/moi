@@ -681,7 +681,8 @@ fn another_release_of_the_same_distribution_is_another_system_and_the_same_one_i
     let (_, out) = run(&host, &Options { dry_run: true, only: vec!["packages".into()], ..Options::default() });
     assert!(!out.contains("the old server ran"), "{out}");
     assert!(
-        out.contains("apt-get install -y -q bash chrony docker-compose-v2 docker.io incus restic smartmontools"),
+        // bash is Essential: the system's own, never the owner's choice (EE of QA pass 3)
+        out.contains("apt-get install -y -q chrony docker-compose-v2 docker.io incus restic smartmontools"),
         "{out}"
     );
 }
@@ -842,4 +843,63 @@ fn sqlite_databases_come_back_to_their_place_from_their_consistent_copies() {
     let ran = host.commands_run();
     assert!(ran.iter().any(|c| c == "systemctl stop moi.service"), "{ran:?}");
     assert!(!h.exists(Path::new(staged)));
+}
+
+/// EE of QA pass 3: the home phase listed one home twice, once for moi's own second name for the
+/// owner's account (Cloudflare Access's sign-in), which restore took for a user of its own.
+#[test]
+fn moi_s_access_name_is_not_restored_and_a_shared_home_is_put_back_once() {
+    let host = new_machine("restore-access-alias");
+    let passwd = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/users/users.passwd");
+    let mut text = host.read_to_string(&passwd).unwrap();
+    text.push_str("alex.example:x:1000:1000:alex, signing in through Cloudflare Access (moi):/home/alex:/bin/bash\n");
+    text.push_str("alexbuild:x:1002:1002:Builds:/home/alex:/bin/bash\n");
+    host.write(&passwd, text.as_bytes(), 0o600).unwrap();
+    let home = Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/home/alex");
+    host.create_dir_all(&home, 0o755).unwrap();
+    host.write(&home.join(".profile"), b"# alex\n", 0o644).unwrap();
+    let (_, out) =
+        run(&host, &Options { dry_run: true, only: vec!["users".into(), "home".into()], ..Options::default() });
+    assert!(out.contains("alex.example: moi's second name for the account whose home is /home/alex"), "{out}");
+    assert!(!out.contains("useradd -u 1000 -g 1000 -d /home/alex -m -s /bin/bash -c alex, signing"), "{out}");
+    assert!(out.contains("alex and alexbuild: /home/alex, which they share, put back once"), "{out}");
+    assert!(!out.contains("alex.example: /home/alex"), "{out}");
+}
+
+/// `moi restore --undo config`: each file the phase replaced comes back from its `.pre-moi` copy, one
+/// it added goes into moi's archive, the hostname is set back, and the way back is used once.
+#[test]
+fn a_phase_is_undone_in_one_command_from_its_pre_moi_copies() {
+    let host = new_machine("restore-undo-phase");
+    host.create_dir_all(Path::new("/etc/ssh/sshd_config.d"), 0o755).unwrap();
+    let existing =
+        host.read_dir(&Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc/ssh/sshd_config.d")).unwrap();
+    let target = Path::new("/etc/ssh/sshd_config.d").join(existing.first().unwrap());
+    host.write(&target, b"PasswordAuthentication yes\n", 0o600).unwrap();
+    let (_, out) = run(&host, &only(&["config"]));
+    assert!(host.exists(Path::new("/var/lib/moi/restore/undo/config.json")), "the phase keeps its way back: {out}");
+    assert_ne!(host.read_to_string(&target).unwrap(), "PasswordAuthentication yes\n");
+    let added: Vec<String> = host
+        .read_dir(&Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc/ssh/sshd_config.d"))
+        .unwrap()
+        .into_iter()
+        .filter(|name| !host.exists(Path::new(&format!("/etc/ssh/sshd_config.d/{name}.pre-moi"))))
+        .collect();
+    // the hostname this machine had before the phase is set again
+    host.add_command("hostnamectl set-hostname myserver", 0, "");
+    let dynamic: Arc<dyn Host> = host.clone();
+    let mut out = Vec::new();
+    cli::execute(&cli::parse(&["restore", "--undo", "config", "--yes"]).unwrap(), Arc::clone(&dynamic), &mut out)
+        .unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(host.read_to_string(&target).unwrap(), "PasswordAuthentication yes\n", "{out}");
+    assert!(!host.exists(Path::new(&format!("{}.pre-moi", target.display()))));
+    for name in added {
+        assert!(!host.exists(&Path::new("/etc/ssh/sshd_config.d").join(&name)), "{name} was added by the phase");
+    }
+    assert!(out.contains("the phase config is undone: 16 file(s) as they were before it"), "{out}");
+    assert!(host.commands_run().iter().any(|c| c == "hostnamectl set-hostname myserver"));
+    let mut again = Vec::new();
+    let refused = cli::execute(&cli::parse(&["restore", "--undo", "config", "--yes"]).unwrap(), dynamic, &mut again);
+    assert!(refused.unwrap_err().to_string().contains("nothing to undo"));
 }
