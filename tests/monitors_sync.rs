@@ -1189,8 +1189,10 @@ fn against_a_real_kuma(test: &str, url: &str) {
     assert_eq!(strip(human_made(&mut watch)), strip(before.clone()));
     nothing(&s);
 
-    // ---- a container goes away: after ten minutes its monitor is paused
+    // ---- a container goes away just after a boot: after ten minutes its monitor is paused (on a
+    // server up for longer, at the first look: P of QA pass 3)
     let watchtower = of(&live, "container:watchtower");
+    s.host.write(Path::new("/proc/uptime"), b"120.00 100.00\n", 0o444).unwrap();
     s.remove_container("watchtower");
     nothing(&s);
     s.fixture.advance(FIVE_MINUTES);
