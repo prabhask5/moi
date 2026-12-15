@@ -21,18 +21,37 @@ its undo.
 - **`moi context share` errors** say S3's code and message once, then what a 401, 403 or 404 means
   for which key and bucket; `--list` fails where the bucket cannot be read.
 - **A monitor rename is one change**, Uptime Kuma's.
+- **moi deletes a monitor only where you removed what it watched** (`moi route remove`, a container
+  gone for 7 days) **or after your yes** at a terminal. What the configuration switches off, and a
+  container stopped and set not to start again, is paused and asked about in `moi monitors sync`
+  and `moi doctor`; `moi status` says which day a gone container's monitor goes.
+- **Every undo is one moi command.** Raw commands and "in Uptime Kuma, …" are gone from what moi
+  prints and logs; `--json` changes carry the new text.
+- **The packages the system's installer put there are no longer "chosen"** in the snapshot, so a
+  restore does not try to install them by name.
+- **moi's docker, push and DNS monitors get `https://` as their address**, which their ntfy alerts need.
+- `moi route list --json` has `doubles`.
 
 ### New
 
 - `moi boot [remove <dir> | add <dir>]`, and `boot.leave` in `moi.toml`: after a boot only the
   stacks that ran before it are brought up; a stack can be taken off the list and stopped for good.
 - `moi firewall restore <saving>`.
+- `moi undo [code] [--yes]`: puts back a change whose undo names its code; alone, lists them.
+- `moi restore --undo PHASE`: puts a phase of a rebuild back from its `.pre-moi` copies.
+- A name moi routes that another file or label in the proxy answers too is said by the daemon and
+  `moi route list`, with who made it, and `moi doctor` asks which one stays.
 - `moi doctor` asks whether to stop a DNS updater that keeps moi's records too, tries the links
   bucket of `moi context share`, and restarts a daemon that runs another release than the one installed.
 - `moi status` says the daemon's release when it is not the one installed, and the devbox VM's own disk.
 
 ### Fixed
 
+- Alerts of a container, push or DNS monitor reached email but not ntfy: Uptime Kuma 1.23's ntfy
+  alert needs the monitor's address, and these had none. `moi monitors test` sends without one,
+  which is why it reached both.
+- An update of Beszel's agent runs at the next look even while the hub does not answer; cloudflared's
+  release shown is the one its service starts.
 - A removed container's monitor, or one the owner stopped for good, is paused at the first look,
   across a restart of the daemon.
 - A public name without a health path keeps a monitor.
