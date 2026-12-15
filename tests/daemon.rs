@@ -479,7 +479,13 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
         std::thread::sleep(Duration::from_millis(25));
         daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" }))
             // jobs run on threads of their own: wait for all three checks, in whatever order they finish
-            .filter(|status| (0..3).all(|job| status["jobs"][job]["last"].is_object()))
+            // (what a job did before the daemon started is remembered: wait for this daemon's own runs)
+            .filter(|status| {
+                (0..3).all(|job| {
+                    status["jobs"][job]["last"].is_object()
+                        && status["jobs"][job]["last"]["message"] != "before the daemon last started"
+                })
+            })
     });
     let status = asked.expect("the daemon answers on its socket and has run its checks");
     assert_eq!(status["jobs"][0]["last"]["message"], "OK: RAM 38%, swap 2%, CPU 48C");
@@ -1122,13 +1128,14 @@ fn a_container_that_goes_is_paused_by_the_daemon_and_resumed_when_it_is_back() {
             [],
         )
         .unwrap();
-    // it goes away: paused once it was seen missing for ten minutes, and not before
+    // it goes away on a server that has been up for a while: paused at the first look that misses it
+    // (P of QA pass 3), and it stays paused
     s.fixture.set_docker("/containers/json", &containers_without(&["watchtower"]));
     let mut said = Vec::new();
     for _ in 0..3 {
         said.push(monitors_job(&s, &mut daemon));
         let paused = kuma.state().monitors[&210]["active"] == false;
-        assert_eq!(paused, said.len() == 3, "after {} looks: {:?}", said.len(), said.last());
+        assert!(paused, "after {} looks: {:?}", said.len(), said.last());
     }
     assert!(said.iter().all(|outcome| outcome.status == "ok"), "{said:?}");
     assert!(kuma.changes().contains(&"pauseMonitor 210".to_string()));
