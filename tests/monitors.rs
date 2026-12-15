@@ -446,6 +446,46 @@ fn a_public_names_monitor_is_called_after_its_first_part_and_the_next_part_on_a_
     assert_eq!(monitors::public_title("notes.example.com", &[]), "Notes");
 }
 
+/// M of QA pass 3: a public name behind the sign-in with no health path (`--health none`) had its
+/// monitor deleted, history and all, "because the name is switched off". It keeps a monitor, which the
+/// daemon's routes job reports to, and only the owner's removal of the name takes it away.
+#[test]
+fn a_public_name_without_a_health_path_keeps_a_monitor() {
+    let s = server("monitors-no-health");
+    Book {
+        names: vec![Entry {
+            name: "database.example.com".into(),
+            public: true,
+            container: "supabase-studio".into(),
+            to: To::Container { name: "supabase-studio".into(), port: 3000 },
+            app: "Supabase".into(),
+            who: Who::Me,
+            health: String::new(),
+            open: Vec::new(),
+            blocked: Vec::new(),
+            only: Vec::new(),
+            keyword: None,
+            over: false,
+            problem: None,
+            task: false,
+            home: None,
+            key: false,
+        }],
+        ..Book::default()
+    }
+    .save(&s.db());
+    let wanted = s.wanted();
+    let row = wanted.rows.iter().find(|d| d.owner == "route:database.example.com").expect("a monitor is wanted");
+    assert_eq!((row.name.as_str(), row.kind.clone()), ("Database", Kind::Push));
+
+    // once the owner removed it, its monitor goes, and the reason says it was the owner's removal
+    let case = Case::new(Vec::new());
+    let plan = case.plan(vec![mine(9, "Database", "push", "route:database.example.com")]);
+    let step = plan.steps.iter().find(|s| s.kuma_id == Some(9)).expect("a step for it");
+    assert_eq!(step.action, Action::Delete);
+    assert!(step.why.starts_with("you removed the public name database.example.com"), "{}", step.why);
+}
+
 #[test]
 fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
     let case = Case::new(vec![

@@ -390,6 +390,10 @@ fn wanted_for(want: &Desired) -> String {
         _ if owner == "devbox" => "the devbox runs on this server: this monitor asks its health address".to_string(),
         _ => match &want.url {
             Some(url) => format!("{} is a public name of moi's: this monitor asks {url} from outside, as a visitor would", want.name),
+            None if owner.starts_with("route:") => format!(
+                "{} is a public name of moi's behind the sign-in, with no health path: the daemon asks it through the proxy every few minutes and reports here",
+                what(owner)
+            ),
             None => format!("moi watches {}", what(owner)),
         },
     }
@@ -458,8 +462,12 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     // (not the address devbox's own monitor above asks already)
     let asked: Vec<String> = out.iter().filter_map(|d| d.url.clone()).collect();
     for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
-        // behind the sign-in without a health path, a monitor would see only the sign-in page: none
+        // behind the sign-in without a health path, a visitor's look would see only the sign-in page:
+        // the daemon's routes job, which asks the name through the proxy, reports here instead (M)
         if entry.health.is_empty() && entry.who == crate::routes::Who::Me {
+            let title = public_title(&entry.name, out);
+            let every = crate::routes::EVERY.as_secs() * 2;
+            out.push(Desired::push(&entry.monitor(), &title, every));
             continue;
         }
         let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };
@@ -1288,6 +1296,9 @@ pub fn plan(
         if switched_off {
             let why = if owner.starts_with("container:") || owner.starts_with("service:") {
                 format!("{it} is no longer watched: container monitors are switched off (monitors.kuma.containers)")
+            } else if owner.starts_with("route:") {
+                // a public name always has a monitor while it is there: only the owner's removal ends it
+                format!("you removed {it} (`moi route remove`), so its monitor goes with it")
             } else {
                 format!("{it} is switched off, so nothing reports to this monitor any more")
             };
