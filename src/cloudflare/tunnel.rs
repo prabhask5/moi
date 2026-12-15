@@ -520,7 +520,9 @@ pub fn down(host: &dyn Host) -> Result<(), String> {
         let _ = systemctl(host, &["reset-failed", SERVICE]);
         crate::talk::changed(
             host,
-            Change::new(Place::Server, format!("service {SERVICE} ({UNIT})"), why).before("running, enabled at boot"),
+            Change::new(Place::Server, format!("service {SERVICE} ({UNIT})"), why)
+                .before("running, enabled at boot")
+                .undo("`moi ssh up` (or `moi route add`) runs the connector again when something of moi's goes through the tunnel"),
         );
     }
     match host.remove_file(Path::new(TOKEN_FILE)) {
@@ -533,7 +535,8 @@ pub fn down(host: &dyn Host) -> Result<(), String> {
             crate::talk::changed(
                 host,
                 Change::new(Place::Server, format!("directory {}", dir.display()), why)
-                    .before("the program cloudflared"),
+                    .before("the program cloudflared")
+                    .undo("`moi ssh up` (or `moi route add`) downloads it again when the tunnel is needed"),
             );
         }
     }

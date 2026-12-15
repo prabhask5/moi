@@ -693,7 +693,8 @@ fn npm_login(cx: &Cx<'_>, docker: &Docker, api: &str, why: &str) -> Result<Optio
                         format!("secret {name} in {}", cx.loaded.paths.secrets.display()),
                         format!("Nginx Proxy Manager let moi in as {email}"),
                     )
-                    .after("the password typed (not shown)"),
+                    .after("the password typed (not shown)")
+                    .undo(format!("`moi secret unset {name}`")),
                 );
                 write_section(
                     host.as_ref(),
@@ -797,6 +798,7 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
         }
     };
     host.write(path, text.as_bytes(), mode).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let back = crate::undo::keep_text(host, &crate::undo::archive(host, paths), path, &before);
     let set: Vec<String> = keys.iter().map(|(k, v)| format!("{k} = {}", quote(v))).collect();
     crate::talk::changed(
         host,
@@ -805,7 +807,8 @@ pub fn write_section(host: &dyn Host, paths: &Paths, keys: &[(&str, String)]) ->
             format!("[routes] in {}", path.display()),
             "where moi keeps how it reaches the reverse proxy",
         )
-        .after(set.join(", ")),
+        .after(set.join(", "))
+        .undo(back),
     );
     Ok(())
 }

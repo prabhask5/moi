@@ -720,6 +720,12 @@ impl Setup<'_> {
                     .read_to_string(&self.paths.config)
                     .map_err(|e| Error::host(format!("read {}", self.paths.config.display()), e))?;
                 let loaded = write_config(self.host.as_ref(), self.paths, &text, &without_previous(&text))?;
+                let back = crate::undo::keep_text(
+                    self.host.as_ref(),
+                    &crate::undo::archive(self.host.as_ref(), self.paths),
+                    &self.paths.config,
+                    &text,
+                );
                 buckets.old = None;
                 buckets.save(self.db);
                 self.changed(
@@ -728,7 +734,8 @@ impl Setup<'_> {
                         format!("R2 bucket {}", old.bucket),
                         "you typed its name to delete it",
                     )
-                    .before(format!("{size} in {deleted} objects: the backups from before moi's bucket")),
+                    .before(format!("{size} in {deleted} objects: the backups from before moi's bucket"))
+                    .undo("none: a deleted bucket cannot be brought back; you typed its name for it"),
                 );
                 self.changed(
                     Change::new(
@@ -736,7 +743,8 @@ impl Setup<'_> {
                         format!("[backup.offsite.previous] in {}", self.paths.config.display()),
                         format!("it described {}, which is gone", old.bucket),
                     )
-                    .before(format!("the repository in {}", old.bucket)),
+                    .before(format!("the repository in {}", old.bucket))
+                    .undo(back),
                 );
                 self.say(&format!(
                     "Its keys are still among the secrets in {}: `moi secret list` shows them as unused, `moi secret unset <name>` removes one.",

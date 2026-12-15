@@ -727,6 +727,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         let keep = cx.state.archive().join("routes").join(format!("{now}-traefik"));
         for broken in proxy::traefik::broken(host.as_ref(), docker) {
             let file = broken.file.display().to_string();
+            let text = host.read_to_string(&broken.file).unwrap_or_default();
             match proxy::traefik::repair(host.as_ref(), &broken.file, &keep) {
                 Ok(true) => {
                     crate::talk::changed(
@@ -741,7 +742,13 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                         )
                         .before("an empty section Traefik refuses")
                         .after("the same file without it, meaning the same")
-                        .copy(keep.display().to_string()),
+                        .copy(keep.display().to_string())
+                        .undo(crate::undo::keep_text(
+                            host.as_ref(),
+                            &cx.state.archive(),
+                            &broken.file,
+                            &text,
+                        )),
                     );
                     kept.repaired.push(format!("{file} ({}; as it was: {})", broken.error, keep.display()));
                 }
@@ -940,7 +947,12 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                             format!("the container {container} has been gone for ten minutes")
                         },
                     )
-                    .before(format!("{name} → {container}")),
+                    .before(format!("{name} → {container}"))
+                    .undo(if there.is_some() {
+                        format!("`moi route edit {name} --on` gives {container} its name at home again")
+                    } else {
+                        "none needed: the daemon gives the container its name again when it is back".to_string()
+                    }),
                 );
             }
             Err(e) => kept.problems.push(format!("{name}: its route cannot be taken away: {e}")),
@@ -970,7 +982,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     format!("route {} in {}", entry.name, opened.found.container),
                     "the public name's route was gone or not as moi wrote it",
                 )
-                .after(format!("{} → {}, over HTTPS only", entry.name, to_words(&entry.to))),
+                .after(format!("{} → {}, over HTTPS only", entry.name, to_words(&entry.to)))
+                .undo(format!("`moi route remove {}` takes the public name away", entry.name)),
             );
         }
         entry.problem = match put {
@@ -995,7 +1008,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
 }
 
 /// Where a route leads, in words.
-fn to_words(to: &To) -> String {
+pub(crate) fn to_words(to: &To) -> String {
     match to {
         To::Container { name, port } => format!("the container {name}, port {port}"),
         To::Host { port } => format!("port {port} of this server"),

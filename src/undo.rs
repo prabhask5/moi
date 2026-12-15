@@ -166,6 +166,21 @@ pub fn keep_copy(host: &dyn Host, archive: &Path, path: &Path) -> String {
     }
 }
 
+/// [`keep_copy`] for a file moi has already written: `before` is its text before the write, kept in
+/// the archive, and the undo puts it back.
+pub fn keep_text(host: &dyn Host, archive: &Path, path: &Path, before: &str) -> String {
+    let stamp = crate::host::format_rfc3339(host.now()).replace(':', "");
+    let copy = archive.join("undo").join(stamp).join(path.strip_prefix("/").unwrap_or(path));
+    let kept = copy.parent().map_or(Ok(()), |dir| host.create_dir_all(dir, 0o700)).and_then(|()| {
+        let mode = host.metadata(path).map(|m| m.mode & 0o7777).unwrap_or(0o600);
+        host.write(&copy, before.as_bytes(), mode)
+    });
+    match kept {
+        Ok(()) => file(path, Some(&copy)),
+        Err(_) => file(path, None),
+    }
+}
+
 /// The codes an undo text names.
 fn codes(text: &str) -> Vec<String> {
     text.match_indices("`moi undo ")

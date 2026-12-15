@@ -350,7 +350,10 @@ pub fn remove(cx: &Cx<'_>, domain: &str) -> Result<Vec<String>, String> {
                 change = change.copy(kept.clone());
             }
         }
-        crate::talk::changed(host.as_ref(), change);
+        crate::talk::changed(
+            host.as_ref(),
+            change.undo(format!("`moi init domain --domain {domain}` makes moi's record again, after asking")),
+        );
     }
     pieces.wildcards.retain(|w| w.domain != domain);
     pieces.save(cx.db);

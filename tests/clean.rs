@@ -162,7 +162,7 @@ fn the_archive_is_written_before_anything_is_removed() {
     let changes = server.host.changes().since(0);
     let job = changes.iter().find(|c| c.what.contains("sync-photos")).expect("the job's removal is recorded");
     assert_eq!(job.copy.as_deref(), Some(archive.display().to_string().as_str()), "{changes:#?}");
-    assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`sudo tar -xzf ")), "{changes:#?}");
+    assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{changes:#?}");
 }
 
 #[test]

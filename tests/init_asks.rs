@@ -158,7 +158,7 @@ fn init_asks_for_the_network_connects_what_is_off_it_and_prints_the_compose_line
     assert!(connect.contains("wiki (image requarks/wiki): a web page on port 3000; on wiki_default"), "{connect}");
     assert!(connect.contains("it gets a name at home, like wiki.home"), "{connect}");
     assert!(connect.contains("Say no for a container that serves only other programs"), "{connect}");
-    assert!(connect.contains("docker network disconnect web <container>"), "{connect}");
+    assert!(connect.contains("Undo: `moi undo` lists it once it is done, with the code that undoes it"), "{connect}");
     assert!(connect.ends_with("Connect it to web? [Y/n]"), "{connect}");
     let text = toml(&server);
     assert!(text.ends_with("\n[network]\nshared = \"web\"\nconnect = [\"wiki\"]\n"), "{text}");

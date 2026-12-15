@@ -201,7 +201,8 @@ pub fn remove(api: &Api, db: &Db) -> Result<Option<String>, ApiError> {
         api.host(),
         Change::new(Place::Cloudflare, format!("the Worker {}", worker.script), "moi is removed")
             .before(format!("answered at {}", worker.url))
-            .after("gone"),
+            .after("gone")
+            .undo("none needed: moi makes it again when it needs to see this server from outside"),
     );
     Ok(Some(worker.script))
 }

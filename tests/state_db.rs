@@ -71,7 +71,8 @@ fn a_new_database_gets_the_current_schema() {
             "schema_history",
             "settings",
             "snapshot_files",
-            "sustained"
+            "sustained",
+            "undos"
         ]
     );
     // the file is private

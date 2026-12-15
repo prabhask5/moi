@@ -509,6 +509,7 @@ fn login(s: &mut Session<'_>) -> Result<bool, Error> {
                 format!("the user {user}"),
                 "Uptime Kuma was new and had no user: moi made the first",
             )
+            .undo("none: Uptime Kuma cannot be without a user; `moi uninstall` removes Uptime Kuma with it where moi installed it")
             .after(format!(
                 "signs in with the password shown below, kept in {} as kuma_password",
                 s.paths.secrets.display()

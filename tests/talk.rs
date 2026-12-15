@@ -394,6 +394,59 @@ fn every_undo_in_the_source_is_one_moi_command() {
     assert!(faults.is_empty(), "undo texts that are not one moi command:\n{}", faults.join("\n"));
 }
 
+/// Every change moi makes says how to undo it (the owner's rule: before → after, why, and an undo).
+/// Each `Change::new(…)` in `src/` gets its `.undo(…)` in the same statement, or, where it is kept in
+/// a variable first, before the variable is used (within the next forty lines); a change that is
+/// built from another's fields (`Step::change`) copies its undo, which the step's own check holds.
+#[test]
+fn every_change_in_the_source_says_how_to_undo_it() {
+    let faults: Vec<String> = source_files()
+        .iter()
+        .flat_map(|(path, text)| {
+            let mut faults = Vec::new();
+            for (at, _) in text.match_indices("Change::new(") {
+                // the statement: up to the `;` or the bracket that closes what it is inside
+                let (mut depth, mut end) = (0_i32, at);
+                for (i, c) in text[at..].char_indices() {
+                    match c {
+                        '(' | '[' | '{' => depth += 1,
+                        ')' | ']' | '}' => {
+                            depth -= 1;
+                            if depth < 0 {
+                                end = at + i;
+                                break;
+                            }
+                        }
+                        ';' if depth == 0 => {
+                            end = at + i;
+                            break;
+                        }
+                        _ => {}
+                    }
+                    end = at + i;
+                }
+                let statement = &text[at..end];
+                if statement.contains(".undo(") || statement.contains(".undone(") {
+                    continue;
+                }
+                // kept in a variable: its undo comes before it is used
+                let line = text[..at].lines().count();
+                let before: Vec<&str> = text[..at].lines().rev().take(2).collect();
+                let in_variable = before.iter().any(|l| l.trim_start().starts_with("let ") && l.contains('='));
+                let after: String = text[end..].lines().take(40).collect::<Vec<_>>().join("\n");
+                if in_variable
+                    && (after.contains(".undo(") || after.contains(".undo =") || after.contains(".undo.clone_from("))
+                {
+                    continue;
+                }
+                faults.push(format!("{path}:{line}: a change without an undo"));
+            }
+            faults
+        })
+        .collect();
+    assert!(faults.is_empty(), "changes that do not say how to undo them:\n{}", faults.join("\n"));
+}
+
 #[test]
 fn an_undo_is_a_command_moi_help_knows_or_says_none() {
     use cestmoi::undo::is_a_moi_command;

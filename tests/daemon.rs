@@ -1106,8 +1106,9 @@ fn server_with_monitors(test: &str, rows: &[(i64, &str, &str, &str, i64)]) -> (S
     for (id, owner, name, kind, interval) in rows {
         let token = (*kind == "push").then(|| format!("FAKEmoisOwnToken{id}"));
         conn.execute(
-            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, docker_container, docker_host, description) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7, ?8)",
-            (id, name, kind, interval, token, owner.strip_prefix("container:"), owner.strip_prefix("container:").map(|_| 1), format!("Managed by moi ({owner})")),
+            // a docker or push monitor of moi's has the address ntfy's alerts need (T of QA pass 3)
+            "INSERT INTO monitor (id, name, type, active, interval, maxretries, push_token, docker_container, docker_host, description, url) VALUES (?1, ?2, ?3, 1, ?4, 1, ?5, ?6, ?7, ?8, ?9)",
+            (id, name, kind, interval, token, owner.strip_prefix("container:"), owner.strip_prefix("container:").map(|_| 1), format!("Managed by moi ({owner})"), cestmoi::monitors::NO_ADDRESS),
         )
         .unwrap();
         conn.execute("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (?1, 50, '')", [id]).unwrap();

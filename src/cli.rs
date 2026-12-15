@@ -1332,7 +1332,7 @@ pub fn execute(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<()
 /// whose document stands alone), and stored for `moi log` where there is a state directory
 /// (ARCHITECTURE.md § How moi talks).
 fn keep_changes(cli: &Cli, host: &dyn Host, by: &str, out: &mut dyn Write) {
-    let changes = host.changes().take_by(by);
+    let changes = crate::talk::taken(host, by);
     if changes.is_empty() {
         return;
     }
@@ -3892,18 +3892,21 @@ fn init(cli: &Cli, args: &InitArgs, host: Arc<dyn Host>, out: &mut dyn Write) ->
             if first {
                 would.push(
                     Change::new(Place::Server, paths.config.display().to_string(), why)
-                        .after("the configuration above"),
+                        .after("the configuration above")
+                        .undo("`moi uninstall` asks whether it goes"),
                 );
                 for path in &files {
                     would.push(
                         Change::new(Place::Server, path.display().to_string(), why)
-                            .after("the firewall's rules as they are now, so that moi's first apply changes nothing"),
+                            .after("the firewall's rules as they are now, so that moi's first apply changes nothing")
+                            .undo("`moi uninstall` asks whether it goes"),
                     );
                 }
                 if !host.exists(&paths.secrets) {
                     would.push(
                         Change::new(Place::Server, paths.secrets.display().to_string(), why)
-                            .after("a file only root can read, for the passwords and keys moi is given"),
+                            .after("a file only root can read, for the passwords and keys moi is given")
+                            .undo("`moi uninstall` asks whether it goes"),
                     );
                 }
                 would.push(
@@ -4304,7 +4307,7 @@ fn uninstall(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), 
             done.push(line);
             // the record of this run has nowhere left to be kept, and must not make the directory again:
             // it is shown here, and only here
-            let changes = host.changes().take_by(&cli.command.label());
+            let changes = crate::talk::taken(host.as_ref(), &cli.command.label());
             if !cli.json && !changes.is_empty() {
                 let _ = writeln!(out, "{}", crate::talk::summary(&changes, crate::talk::width()));
             }
@@ -4458,7 +4461,10 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                             format!("the backup {}", Path::new(dir).join(&name).display()),
                             format!("it is older than {}, how long backups are kept on this server", backup.keep_local),
                         )
-                        .before("kept"),
+                        .before("kept")
+                        .undo(
+                            "none: a backup older than `backup.keep_local` is gone; the off-site copies keep it longer",
+                        ),
                     );
                 }
             }
@@ -4471,7 +4477,8 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                     format!("the backups in {there}"),
                     "a run copies what changed off this server",
                 )
-                .after("one more snapshot"),
+                .after("one more snapshot")
+                .undo("none needed: it goes by itself once it is older than how long backups are kept off this server"),
             );
         }
         if !would.is_empty() {

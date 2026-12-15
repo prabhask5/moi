@@ -26,7 +26,9 @@ What changed in this run (11 changes):
       tunnel
     - [cloudflare] in /etc/moi/moi.toml: none → domain = example.com, the
       token as the secret cloudflare_api_token; because the API token works
-      for example.com
+      for example.com; undo: `moi undo 70f90c34` puts /etc/moi/moi.toml back
+      from the copy moi kept
+      (/var/lib/moi/archive/undo/2026-03-01T120000Z/etc/moi/moi.toml)
     - [ssh] in /etc/moi/moi.toml: none → hostname ssh.example.com, alias
       myserver, user owner; because moi's daemon, check and monitor follow
       what is set up for SSH; undo: `moi ssh down` takes it out with the
@@ -44,18 +46,22 @@ What changed in this run (11 changes):
       nothing of moi's uses it
     - Access policy "Only me (moi)" (who may pass the sign-in in front of
       moi's names): none → only owner@example.com, signed in for 720h;
-      because you ran `moi ssh up` for ssh.example.com
+      because you ran `moi ssh up` for ssh.example.com; undo: `moi
+      uninstall` takes it away once nothing of moi's uses it
     - Access application "ssh.example.com (moi)" (the sign-in in front of
       ssh.example.com): none → a visitor of ssh.example.com signs in first,
       with a code e-mailed to the allowed address; because you ran `moi ssh
-      up` for ssh.example.com
+      up` for ssh.example.com; undo: `moi ssh down` takes it away, with the
+      SSH name
     - rule for ssh.example.com in the tunnel moi-myserver (where the tunnel
       sends a visitor of that name): none → ssh.example.com →
-      ssh://localhost:22; because you ran `moi ssh up` for ssh.example.com
+      ssh://localhost:22; because you ran `moi ssh up` for ssh.example.com;
+      undo: `moi ssh down` takes it away, with the SSH name
     - rule for every other name in the tunnel moi-myserver (where the tunnel
       sends a visitor of that name): none → every other name →
-      http_status:404; because you ran `moi ssh up` for ssh.example.com
+      http_status:404; because you ran `moi ssh up` for ssh.example.com;
+      undo: `moi uninstall` takes it away once nothing of moi's uses it
     - DNS record ssh.example.com: none → CNAME → the tunnel moi-myserver
       (proxied through Cloudflare); because you ran `moi ssh up` for
-      ssh.example.com
+      ssh.example.com; undo: `moi ssh down` takes it away, with the SSH name
 Every change is kept: `moi log` shows them again, with what made each.

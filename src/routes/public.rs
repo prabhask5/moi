@@ -1356,7 +1356,8 @@ pub fn apply(cx: &Cx<'_>, opened: &Opened, plan: &Plan) -> Result<Vec<String>, S
                         format!("a later step of making {name} failed ({why}), so it is taken back"),
                     )
                     .before("made in this run")
-                    .after("as before the run"),
+                    .after("as before the run")
+                    .undo(format!("none needed: it is as before; `moi route add --name {name}` tries again")),
                 );
                 undone.push(what);
             }
@@ -1699,7 +1700,12 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
         let usage = Error::Usage;
         let _because = pieces::because(why.clone());
         let deleted = |what: String, before: String| {
-            crate::talk::changed(host.as_ref(), Change::new(Place::Cloudflare, what, why.clone()).before(before));
+            crate::talk::changed(
+                host.as_ref(),
+                Change::new(Place::Cloudflare, what, why.clone())
+                    .before(before)
+                    .undo(format!("`moi route add --name {name}` makes the name again, with its sign-in and record")),
+            );
         };
         if let Some(id) = &route.record {
             gone(api.delete_record(&route.zone, id)).map_err(usage)?;

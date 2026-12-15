@@ -63,6 +63,21 @@ fn reason(seen: &str) -> String {
     BECAUSE.with(|b| b.borrow().last().cloned()).unwrap_or_else(|| seen.to_string())
 }
 
+/// The undo of a piece moi made for one name: the command that takes the name away.
+fn away(name: &str, ssh: bool) -> String {
+    if ssh {
+        "`moi ssh down` takes it away, with the SSH name".to_string()
+    } else {
+        format!("`moi route remove {name}` takes it away, with the name")
+    }
+}
+
+/// The undo of a piece every name of moi's shares.
+const SHARED: &str = "`moi uninstall` takes it away once nothing of moi's uses it";
+
+/// The undo of a piece of moi's put back as moi made it.
+const PUT_RIGHT: &str = "none needed: moi keeps its own pieces at Cloudflare as it made them, and would put it right again at its next look";
+
 /// What a `want` that was found `Wrong` makes the reason say.
 fn wrong_reason(how: &str) -> String {
     reason(&format!("it was not as moi made it ({how}), and moi puts its own pieces right"))
@@ -375,6 +390,12 @@ impl Account<'_> {
             if let Some(after) = &after {
                 change = change.after(describe_rule(after));
             }
+            let ssh = before.iter().chain(after.iter()).any(|r| text(&r["service"]).starts_with("ssh://"));
+            change = change.undo(match (&before, name.is_empty()) {
+                (_, true) => SHARED.to_string(),
+                (Some(_), false) => PUT_RIGHT.to_string(),
+                (None, false) => away(&name, ssh),
+            });
             self.changed(change);
         }
     }
@@ -462,7 +483,8 @@ impl Account<'_> {
                         format!("DNS record {}", route.hostname),
                         reason(&format!("{} had no record, and moi serves it", route.hostname)),
                     )
-                    .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server))),
+                    .after(format!("CNAME → the tunnel {} (proxied through Cloudflare)", tunnel_name(self.server)))
+                    .undo(away(&route.hostname, route.app_kind == "ssh")),
                 );
             }
             return Ok(Was::Missing);
@@ -532,7 +554,8 @@ impl Account<'_> {
                         format!("Access policy \"{ONLY_ME}\" (who may pass the sign-in in front of moi's names)"),
                         reason("moi's names need a sign-in that lets only you in"),
                     )
-                    .after(format!("only {email}, signed in for {SESSION}")),
+                    .after(format!("only {email}, signed in for {SESSION}"))
+                    .undo(SHARED),
                 );
             }
             return Ok(Was::Missing);
@@ -554,7 +577,8 @@ impl Account<'_> {
                     wrong_reason("it let in someone else, or for another time"),
                 )
                 .before(format!("{was}, for {}", text(&mine["session_duration"])))
-                .after(format!("only {email}, signed in for {SESSION}")),
+                .after(format!("only {email}, signed in for {SESSION}"))
+                .undo(PUT_RIGHT),
             );
         }
         Ok(Was::Wrong("it lets in someone else, or for another time".to_string()))
@@ -582,7 +606,8 @@ impl Account<'_> {
                         format!("Access policy \"{PUBLIC_API}\" (lets everybody through, without a sign-in)"),
                         reason("paths that other programs call must be open to everybody"),
                     )
-                    .after("everybody, no sign-in; used only for the paths you opened"),
+                    .after("everybody, no sign-in; used only for the paths you opened")
+                    .undo(SHARED),
                 );
             }
             return Ok(Was::Missing);
@@ -603,7 +628,8 @@ impl Account<'_> {
                     wrong_reason("it was no bypass for everybody"),
                 )
                 .before(format!("{} for {}", text(&mine["decision"]), mine["include"]))
-                .after("everybody, no sign-in"),
+                .after("everybody, no sign-in")
+                .undo(PUT_RIGHT),
             );
         }
         Ok(Was::Wrong("it is no bypass for everybody".to_string()))
@@ -642,7 +668,11 @@ impl Account<'_> {
                         format!("Access application \"{name}\" (paths open to everybody)"),
                         reason("you opened these paths to everybody"),
                     )
-                    .after(format!("no sign-in for {}", open.addresses.join(", "))),
+                    .after(format!("no sign-in for {}", open.addresses.join(", ")))
+                    .undo(format!(
+                        "`moi route edit {} --public none` puts the sign-in back in front of these paths",
+                        first.split('/').next().unwrap_or_default()
+                    )),
                 );
             }
             return Ok(Was::Missing);
@@ -685,7 +715,8 @@ impl Account<'_> {
                     wrong_reason(&wrong.join(", ")),
                 )
                 .before(format!("no sign-in for {}", was.join(", ")))
-                .after(format!("no sign-in for {}", open.addresses.join(", "))),
+                .after(format!("no sign-in for {}", open.addresses.join(", ")))
+                .undo(PUT_RIGHT),
             );
         }
         Ok(Was::Wrong(wrong.join(", ")))
@@ -714,7 +745,8 @@ impl Account<'_> {
                 "Zero Trust sign-in method One-time PIN",
                 reason("the account had no way to sign in by e-mail, which moi's sign-in uses"),
             )
-            .after("switched on: Cloudflare e-mails a code to the address that signs in"),
+            .after("switched on: Cloudflare e-mails a code to the address that signs in")
+            .undo("none needed: it changes nothing until an application asks for it, and other applications of yours may use it"),
         );
         pieces.otp = Some(id.clone());
         Ok((id, Was::Missing))
@@ -761,9 +793,8 @@ impl Account<'_> {
                         format!("Access application \"{name}\" (the sign-in in front of {domain})"),
                         reason(&format!("{domain} is to be reached only after a sign-in")),
                     )
-                    .after(format!(
-                        "a visitor of {domain} signs in first, with a code e-mailed to the allowed address"
-                    )),
+                    .after(format!("a visitor of {domain} signs in first, with a code e-mailed to the allowed address"))
+                    .undo(away(domain.split('/').next().unwrap_or(domain), kind == "ssh")),
                 );
             }
             return Ok(Was::Missing);
@@ -802,7 +833,8 @@ impl Account<'_> {
                     wrong_reason(&wrong.join(", ")),
                 )
                 .before(format!("differed in: {}", wrong.join(", ")))
-                .after(format!("a visitor of {domain} signs in first, as moi made it")),
+                .after(format!("a visitor of {domain} signs in first, as moi made it"))
+                .undo(PUT_RIGHT),
             );
         }
         Ok(Was::Wrong(wrong.join(", ")))

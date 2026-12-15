@@ -412,7 +412,8 @@ pub fn export_once(host: &dyn Host, state: &StateDir, db: &Db, kuma: &mut Kuma) 
         .after(format!(
             "{} monitors, as Uptime Kuma describes them",
             list.as_array().map(Vec::len).or_else(|| list.as_object().map(serde_json::Map::len)).unwrap_or(0)
-        )),
+        ))
+        .undo("none needed: a copy changes nothing; it stays in the archive to put a monitor back from"),
     );
     Ok(())
 }

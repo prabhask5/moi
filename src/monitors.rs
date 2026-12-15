@@ -680,6 +680,8 @@ impl Step {
     /// The step as a change in Uptime Kuma (ARCHITECTURE.md § How moi talks): what it was made or done
     /// to, before → after, and why.
     pub fn change(&self) -> crate::talk::Change {
+        // every step says how to undo it (ARCHITECTURE.md § How moi talks)
+        debug_assert!(self.undo.is_some(), "the step {:?} of \"{}\" has no undo", self.action, self.monitor);
         let mut change = crate::talk::Change::new(
             crate::talk::Place::Kuma,
             format!("monitor \"{}\"", self.monitor),
@@ -1291,11 +1293,15 @@ pub fn plan(
             // paused by the owner stays paused: moi resumes only what it paused itself
             if !m.active && bindings.iter().any(|b| b.owner == want.owner && b.paused_by_moi) {
                 let it = what(&want.owner);
-                plan.steps.push(step(Action::Resume, m, &want.owner, format!("{it} is back"), None).said(
-                    format!("{it} is back; moi had paused this monitor while it was gone"),
-                    Some("paused by moi".to_string()),
-                    Some("watching".to_string()),
-                ));
+                plan.steps.push(
+                    step(Action::Resume, m, &want.owner, format!("{it} is back"), None)
+                        .said(
+                            format!("{it} is back; moi had paused this monitor while it was gone"),
+                            Some("paused by moi".to_string()),
+                            Some("watching".to_string()),
+                        )
+                        .undone(format!("none needed: moi pauses it again by itself if {it} goes")),
+                );
             }
             continue;
         }
@@ -1314,7 +1320,10 @@ pub fn plan(
             why: wanted_for(want),
             before: Some("no monitor".to_string()),
             after: Some(format!("{} monitor: {}", want.kind.as_str(), creation(config, want))),
-            undo: None,
+            undo: Some(format!(
+                "`moi monitors manual \"{}\"` hands it to you, and moi makes no other in its place",
+                want.name
+            )),
         };
         // made before, and Kuma's answer was lost before it got its tag: finished, not made twice
         let half_made = inventory.monitors.iter().find(|m| {
@@ -1567,7 +1576,10 @@ impl Plan {
                     ),
                     before: Some("no monitor".to_string()),
                     after: Some(format!("{} monitor: {}", want.kind.as_str(), "beside the one of that name you keep")),
-                    undo: None,
+                    undo: Some(format!(
+                        "`moi monitors manual \"{}\"` hands it to you, and moi makes no other in its place",
+                        want.name
+                    )),
                     desired: Some(want),
                 });
             }
@@ -2165,7 +2177,8 @@ pub fn sync(
             format!("the monitor of {it} (id {})", gone.kuma_id.unwrap_or_default()),
             "it is no longer in Uptime Kuma, and moi did not delete it: it was deleted there, so moi forgets it",
         )
-        .before(if gone.paused_by_moi { "paused by moi while it is gone" } else { "moi's" });
+        .before(if gone.paused_by_moi { "paused by moi while it is gone" } else { "moi's" })
+        .undo("none needed: moi makes a new monitor at its next sync if what it watched is still there");
         crate::talk::changed(host.as_ref(), change);
     }
     let mut plan = plan_for(config, db, &look, &inventory)?;

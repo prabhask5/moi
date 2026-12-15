@@ -1372,7 +1372,8 @@ pub(crate) fn leave_tunnel(
     }
     if let Some(id) = pieces.tunnel.clone() {
         let change = Change::new(Place::Cloudflare, format!("tunnel {}", pieces::tunnel_name(cx.server())), why)
-            .before(format!("there (id {id}), with this server connected to it"));
+            .before(format!("there (id {id}), with this server connected to it"))
+            .undo("`moi ssh up` makes it again");
         say.change(host, change, || gone(api.delete_tunnel(account.id, &id)))?;
     }
     for (id, name, what) in [
@@ -1380,7 +1381,9 @@ pub(crate) fn leave_tunnel(
         (pieces.public_api.clone(), pieces::PUBLIC_API, "lets everybody through to the paths other programs need"),
     ] {
         if let Some(id) = id {
-            let change = Change::new(Place::Cloudflare, format!("Access policy \"{name}\""), why).before(what);
+            let change = Change::new(Place::Cloudflare, format!("Access policy \"{name}\""), why)
+                .before(what)
+                .undo("`moi ssh up` makes it again");
             say.change(host, change, || gone(api.delete_access(account.id, "policies", &id)))?;
         }
     }
@@ -1559,7 +1562,8 @@ pub fn rollback(cx: &Cx<'_>, archive: &Path, dry_run: bool) -> Result<Vec<String
         let change = Change::new(Place::Cloudflare, foreign.describe(), why)
             .before(format!("moi's, for {hostname}"))
             .after("put back as it was")
-            .copy(archive.join("record.json").display().to_string());
+            .copy(archive.join("record.json").display().to_string())
+            .undo(format!("`moi ssh up` asks again before it takes {hostname}"));
         say.change(host, change, || match foreign {
             Foreign::Record(old) => {
                 let mut as_it_was = serde_json::json!({ "comment": "" });
@@ -1600,7 +1604,8 @@ pub fn rollback(cx: &Cx<'_>, archive: &Path, dry_run: bool) -> Result<Vec<String
     if record.passwords_closed {
         let change = Change::new(Place::Server, format!("sshd: password logins ({SSHD_DROP_IN})"), why)
             .before("keys only")
-            .after("passwords accepted, as before (sshd reloaded)");
+            .after("passwords accepted, as before (sshd reloaded)")
+            .undo("`moi ssh up` turns password logins off again");
         say.change(host, change, || match host.remove_file(Path::new(SSHD_DROP_IN)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("cannot remove {SSHD_DROP_IN}: {e}")),
             _ => reload_sshd(cx),
