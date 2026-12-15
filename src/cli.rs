@@ -3321,9 +3321,40 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         {
             crate::cloudflare::rivals::ask_in_the_way(&host, config, &paths, &db, out);
             crate::boot::ask_about_stopped(&host, config, &paths, &db, out);
+            // the monitors moi paused: whether to delete each now, asked of somebody at a terminal (P)
+            if config.monitors.kuma.enabled
+                && host.at_terminal()
+                && !crate::monitors::paused(host.as_ref(), &db).is_empty()
+            {
+                ask_about_paused_monitors(&host, config, &paths, &db, out);
+            }
         }
     }
     if findings.iter().any(parts::Finding::broken) { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi doctor` at a terminal: each monitor moi paused, and whether to delete it now. Only those are
+/// synced; the rest stays for `moi monitors sync` and the daemon.
+fn ask_about_paused_monitors(
+    host: &Arc<dyn Host>,
+    config: &crate::config::Config,
+    paths: &Paths,
+    db: &crate::state::db::Db,
+    out: &mut dyn Write,
+) {
+    use crate::monitors;
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    let paused: Vec<String> =
+        monitors::bindings(db).unwrap_or_default().into_iter().filter(|b| b.paused_by_moi).map(|b| b.owner).collect();
+    let keep = |owner: &str| paused.iter().any(|p| p == owner);
+    let synced = crate::secret::kuma_login(host, config, paths, true).and_then(|mut kuma| {
+        monitors::sync(host, config, &state, db, &mut kuma, &keep, &mut |_| None, &mut |gone| {
+            monitors::put_gone(host.as_ref(), gone)
+        })
+    });
+    if let Err(e) = synced {
+        let _ = writeln!(out, "monitors: the paused ones were not asked about ({e}): `moi monitors sync` asks");
+    }
 }
 
 /// `moi doctor`'s look at the names moi keeps (`routes::recheck`): each that does not work as it is

@@ -360,8 +360,11 @@ fn every_undo_in_the_source_is_one_moi_command() {
         .iter()
         .flat_map(|(path, text)| {
             let mut faults = Vec::new();
-            for (at, _) in text.match_indices(".undo(") {
-                let rest = text[at + ".undo(".len()..].trim_start();
+            // `.undo(…)` on a change or question, and `undo: Some(…)` where a step keeps its own
+            let calls = text.match_indices(".undo(").map(|(at, call)| (at, call.len()));
+            let fields = text.match_indices("undo: Some(").map(|(at, field)| (at, field.len()));
+            for (at, len) in calls.chain(fields) {
+                let rest = text[at + len..].trim_start();
                 let rest = rest.strip_prefix("format!(").map_or(rest, str::trim_start);
                 let Some(literal) = rest.strip_prefix('"') else { continue };
                 // up to the closing quote, an escaped one being part of the text

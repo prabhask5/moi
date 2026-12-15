@@ -531,7 +531,10 @@ pub fn apply(
             // shown as it happens, at the end of the run and in `moi log`, also when the daemon did it
             let mut change = step.change();
             if let Some(copy) = &copy {
-                change = change.copy(copy.clone());
+                // the monitor somebody made comes back from its copy (without its history)
+                change = change
+                    .copy(copy.clone())
+                    .undo(crate::undo::command(crate::undo::Action::KumaMonitorBack { copy: copy.clone() }));
             }
             crate::talk::changed(host.as_ref(), change);
             Ok(())

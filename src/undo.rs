@@ -70,6 +70,9 @@ pub enum Action {
     KumaNotificationGone { notification: String },
     /// Uptime Kuma: the status page moi made, deleted.
     KumaStatusPageGone { slug: String },
+    /// Uptime Kuma: a monitor moi deleted after a yes, made again from the copy in the archive (without
+    /// its history).
+    KumaMonitorBack { copy: String },
     /// Cloudflare: a DNS record moi made, deleted (by its id), and the record that was there before
     /// made again (its fields, as Cloudflare had them).
     CloudflareRecord { zone: String, made: Option<String>, before: Option<serde_json::Value> },
@@ -309,6 +312,9 @@ impl Action {
                 format!("deletes Uptime Kuma's notification \"{notification}\" again")
             }
             Action::KumaStatusPageGone { slug } => format!("deletes the status page /status/{slug} again"),
+            Action::KumaMonitorBack { copy } => {
+                format!("makes the monitor again in Uptime Kuma from its copy {copy} (its history does not come back)")
+            }
             Action::CloudflareRecord { made, before, .. } => match (made, before) {
                 (Some(_), Some(_)) => "puts the record at Cloudflare back as it was".to_string(),
                 (Some(_), None) => "deletes the record at Cloudflare again".to_string(),
@@ -395,6 +401,19 @@ pub fn run(cx: &Cx<'_>, action: &Action) -> Result<Option<String>, String> {
             kuma.delete_notification(id)?;
         }
         Action::KumaStatusPageGone { slug } => kuma(cx)?.delete_status_page(slug)?,
+        Action::KumaMonitorBack { copy } => {
+            let text = cx.host.read_to_string(Path::new(copy)).map_err(|e| format!("cannot read {copy}: {e}"))?;
+            let kept: serde_json::Value =
+                serde_json::from_str(&text).map_err(|e| format!("{copy} does not read: {e}"))?;
+            let mut monitor = kept["monitor"].clone();
+            if let Some(fields) = monitor.as_object_mut() {
+                // Kuma gives it a new id; its tags are put on by the one who made it
+                for key in ["id", "tags", "path", "pathName", "childrenIDs"] {
+                    fields.remove(key);
+                }
+            }
+            kuma(cx)?.add_monitor(monitor)?;
+        }
         Action::CloudflareRecord { zone, made, before } => {
             let api = cloudflare(cx)?;
             if let Some(id) = made {

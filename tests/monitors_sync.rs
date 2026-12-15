@@ -504,7 +504,7 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
     assert_eq!(code, 0, "{out}");
     assert!(
         unwrapped(&out).contains(
-            "- monitor \"Docker: Watchtower\": watching → paused; because the container watchtower is gone, or stopped and not set to restart"
+            "- monitor \"Docker: Watchtower\": watching → paused; because the container watchtower is gone: the monitor is paused, not deleted"
         ),
         "{out}"
     );
@@ -547,7 +547,7 @@ fn a_container_that_is_gone_is_paused_resumed_when_it_is_back_and_deleted_after_
     assert_eq!(code, 0, "{out}");
     assert!(
         unwrapped(&out).contains(
-            "- monitor \"Docker: Watchtower\": paused → gone; because the container watchtower has been gone for 7 days"
+            "- monitor \"Docker: Watchtower\": paused → gone; because you removed the container watchtower: it has not been on this server for 7 days of moi looking"
         ),
         "{out}"
     );
@@ -583,8 +583,11 @@ fn a_paused_monitor_of_a_container_that_is_gone_is_asked_about_at_a_terminal_and
         .lines()
         .find(|l| l.contains("the monitor of the container watchtower"))
         .unwrap_or_else(|| panic!("{status}"));
-    assert!(line.contains("is paused while the container watchtower is gone; it is deleted on Dec 18 "), "{line}");
-    assert!(line.ends_with("unless the container watchtower is back (`moi monitors sync` deletes it now)"), "{line}");
+    assert!(line.contains("is paused while the container watchtower is gone; moi deletes it on Dec 18 "), "{line}");
+    assert!(
+        line.ends_with("unless the container watchtower is back (`moi monitors sync` or `moi doctor` at a terminal asks whether to delete it now)"),
+        "{line}"
+    );
     // without a terminal nothing is asked, and nothing changes
     s.nothing_to_do();
     assert_eq!(s.fixture.asked().len(), IN_THE_WAY.len());
@@ -680,19 +683,41 @@ fn what_the_daemon_changes_in_kuma_is_recorded_under_its_job() {
     );
 }
 
+/// M of QA pass 3: what the configuration switches off is paused, not deleted with its history; `moi
+/// status` says it waits for a yes, and only a yes at a terminal deletes it.
 #[test]
-fn what_the_configuration_turns_off_is_deleted_at_the_next_sync() {
+fn what_the_configuration_turns_off_is_paused_and_deleted_only_after_a_yes() {
     let s = Server::synced("sync-off", "1.23.17");
     let drill = s.id_of("backup:drill");
     s.edit_config(|t| t.replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        unwrapped(&out)
-            .contains("- monitor \"Server Backup Drill\": watching → gone; because the backup drill is switched off"),
+        unwrapped(&out).contains(
+            "- monitor \"Server Backup Drill\": watching → paused; because the backup drill is switched off: the monitor is paused, not deleted, so it keeps its history"
+        ),
         "{out}"
     );
-    assert_eq!(report(&out), "1 deleted");
+    assert_eq!(report(&out), "1 paused");
+    assert_eq!(s.mine("backup:drill")["active"], false);
+    s.nothing_to_do();
+    let (_, status) = s.moi(&["status"]);
+    assert!(
+        status.contains("the monitor of the backup drill is paused while the backup drill is switched off; moi deletes it only after your yes"),
+        "{status}"
+    );
+    // Enter keeps it; a yes deletes it
+    s.fixture.answer("");
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.kuma.state().monitors.contains_key(&drill), "Enter keeps it");
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!((code, report(&out)), (0, "1 deleted"), "{out}");
+    assert!(
+        unwrapped(&out).contains("because you said yes to deleting it at a terminal: the backup drill is switched off"),
+        "{out}"
+    );
     assert!(!s.kuma.state().monitors.contains_key(&drill));
     assert!(!s.bindings().iter().any(|b| b.owner == "backup:drill"));
     s.nothing_to_do();
@@ -1269,7 +1294,7 @@ fn the_daemon_pauses_a_gone_containers_monitor_keeps_it_paused_across_a_restart_
         status.lines().find(|l| l.contains("the monitor of the container watchtower")).map(str::to_string)
     };
     let line = status_line(&s).expect("moi status says it");
-    assert!(line.contains("it is deleted on Dec 18 "), "{line}");
+    assert!(line.contains("moi deletes it on Dec 18 "), "{line}");
     // `moi log` has the pause, under the monitors job
     let (_, log) = s.moi(&["log"]);
     assert!(log.contains("the daemon's job monitors changed monitor \"Docker: Watchtower\""), "{log}");
@@ -1327,4 +1352,85 @@ fn every_monitor_the_daemon_makes_or_keeps_alerts_through_every_notification_of_
     assert!(log.contains("the daemon's job monitors changed monitor \"Docker: Jellyfin\""), "{log}");
     assert!(log.contains("Email, Phone"), "{log}");
     assert!(log.contains("ntfy refuses Uptime Kuma 1.23's alerts of a monitor without an address"), "{log}");
+}
+
+/// M of QA pass 3: the daemon deletes a monitor, history and all, only where the owner removed what it
+/// watched (a container no longer on the server for seven days of looking). A container stopped for a
+/// month and a check switched off in the configuration are paused and wait for a yes at a terminal.
+#[test]
+fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watched() {
+    let s = Server::synced("sync-daemon-never-deletes", "1.23.17");
+    let (watchtower, drill, dozzle) =
+        (s.id_of("container:watchtower"), s.id_of("backup:drill"), s.id_of("container:dozzle"));
+    // watchtower: on the server, stopped and not set to start again (a stop of the owner's)
+    let id = "9b98f9495261845bf8f216f570ec9247289bccf9607a471c2dc66f1f3dfb77f3";
+    let mut inspect: Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("atlas").join(format!("docker/containers/{id}/json.json"))).unwrap(),
+    )
+    .unwrap();
+    inspect["State"]["Running"] = json!(false);
+    inspect["HostConfig"]["RestartPolicy"]["Name"] = json!("no");
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
+    // dozzle: gone from the server
+    s.remove_container("dozzle");
+    // the backup drill: switched off in the configuration
+    s.edit_config(|t| t.replace("[backup]\n", "[backup]\ndrill = \"off\"\n"));
+    // a month seen missing, as far as moi's records go, for both containers
+    let boot = "3f2c1a9e-7b4d-4c1e-9a55-0d6f2b8e4c11";
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    for owner in ["container:watchtower", "container:dozzle"] {
+        s.db()
+            .conn()
+            .execute(
+                "INSERT INTO monitor_absences (owner, seen, total, boot, boot_total) VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![owner, now, 30 * 86_400, boot, 86_400],
+            )
+            .unwrap();
+    }
+    let loaded =
+        cestmoi::config::load(s.host.as_ref(), &cestmoi::config::Paths::new("/etc/moi/moi.toml".into(), None)).unwrap();
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), loaded).unwrap();
+    for _ in 0..3 {
+        daemon_looks(&s, &mut daemon);
+    }
+    let deleted: Vec<String> = s.kuma.changes().into_iter().filter(|c| c.starts_with("deleteMonitor")).collect();
+    assert_eq!(deleted, [format!("deleteMonitor {dozzle}")], "only the container that is no longer there");
+    for (owner, id) in [("container:watchtower", watchtower), ("backup:drill", drill)] {
+        assert!(s.kuma.state().monitors.contains_key(&id), "{owner}");
+        assert_eq!(s.mine(owner)["active"], false, "{owner} is paused");
+    }
+    let (_, log) = s.moi(&["log"]);
+    assert!(
+        log.contains("because you removed the container dozzle: it has not been on this server for 7 days"),
+        "{log}"
+    );
+    let (_, status) = s.moi(&["status"]);
+    for waiting in [
+        "the monitor of the container watchtower is paused while the container watchtower is stopped and not set to start again; moi deletes it only after your yes",
+        "the monitor of the backup drill is paused while the backup drill is switched off; moi deletes it only after your yes",
+    ] {
+        assert!(unwrapped(&status).contains(waiting), "{status}");
+    }
+    // `moi doctor` at a terminal asks about each: a yes deletes the drill's, Enter keeps watchtower's
+    let before = s.fixture.asked().len();
+    // atlas's three heal rules are asked first (Enter: as they are)
+    for answer in ["", "", "", "y", ""] {
+        s.fixture.answer(answer);
+    }
+    s.moi(&["doctor"]);
+    let asked: Vec<String> = s.fixture.asked().into_iter().skip(before).collect();
+    assert!(
+        asked
+            .iter()
+            .any(|q| q.contains("The backup drill is switched off. Delete its monitor now (its history goes)?")),
+        "{asked:#?}"
+    );
+    assert!(
+        asked.iter().any(|q| q.contains(
+            "The container watchtower is stopped and not set to start again. Delete its monitor now (its history goes)?"
+        )),
+        "{asked:#?}"
+    );
+    assert!(!s.kuma.state().monitors.contains_key(&drill), "deleted after the yes");
+    assert!(s.kuma.state().monitors.contains_key(&watchtower), "Enter keeps it");
 }
