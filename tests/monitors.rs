@@ -648,7 +648,10 @@ struct Case {
 
 impl Case {
     fn new(rows: Vec<Desired>) -> Self {
-        let mut config = server("monitors-planner").config();
+        // a directory of its own: tests run at once, and one's scratch must not remove another's
+        static CASES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = CASES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut config = server(&format!("monitors-planner-{n}")).config();
         config.monitors.healthchecks.expect_watchdog = false;
         Self {
             config,
@@ -826,7 +829,7 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
         "{first}"
     );
     assert!(first.contains("If no:    \"Media server\" stays as it is and gets the tag `manual`"), "{first}");
-    assert!(first.contains("Undo:     after a no: `moi monitors managed "), "{first}");
+    assert!(first.contains("Undo:     `moi monitors managed 1` after a no: it takes the tag `manual` off"), "{first}");
     assert!(first.ends_with("Keep it, or replace it with moi's? [y/N] "), "{first}");
     let push = plan.questions[2].question().render("[y/N]", 1000);
     assert!(push.contains("is made beside it all the same, because only moi sends it reports"), "{push}");

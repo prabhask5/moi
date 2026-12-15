@@ -681,7 +681,8 @@ fn another_release_of_the_same_distribution_is_another_system_and_the_same_one_i
     let (_, out) = run(&host, &Options { dry_run: true, only: vec!["packages".into()], ..Options::default() });
     assert!(!out.contains("the old server ran"), "{out}");
     assert!(
-        out.contains("apt-get install -y -q bash chrony docker-compose-v2 docker.io incus restic smartmontools"),
+        // bash is Essential: the system's own, never the owner's choice (EE of QA pass 3)
+        out.contains("apt-get install -y -q chrony docker-compose-v2 docker.io incus restic smartmontools"),
         "{out}"
     );
 }

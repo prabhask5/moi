@@ -567,7 +567,7 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 | /usr/local/sbin/host-firewall | Applies ONLY our own rules (INPUT + DOCKER-USER). Docker manages every other chain. To change rules: edit /etc/host-firewall/rules4.txt (and rules6.txt), then: sudo systemctl restart host-firewall | host-firewall.service |  | 19 |
 
 ## Installed software
-**apt (manually installed, 8):** bash, chrony, docker-compose-v2, docker.io, incus, linux-image-generic, restic, smartmontools
+**apt (manually installed, 7):** chrony, docker-compose-v2, docker.io, incus, linux-image-generic, restic, smartmontools
 **apt (held back):** linux-image-generic
 **snaps:** core22
 **pipx:** yt-dlp

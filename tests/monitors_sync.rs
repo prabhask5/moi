@@ -408,8 +408,12 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     let (code, out) = s.moi(&["monitors", "rename", "snapshot", &other.to_uppercase().replace(' ', "  ")]);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("is the name of moi's monitor of") && out.contains("nothing was changed"), "{out}");
+    let notified = s.mine("freshness:snapshot")["notificationIDList"].clone();
+    assert!(notified.as_object().is_some_and(|n| !n.is_empty()), "{notified}");
     let (code, out) = s.moi(&["monitors", "rename", "snapshot", "Nightly snapshot"]);
     assert_eq!(code, 0, "{out}");
+    // T of QA pass 3: the rename's edit keeps where its alerts go
+    assert_eq!(s.mine("freshness:snapshot")["notificationIDList"], notified);
     assert!(out.contains("The monitor of the snapshot is called \"Nightly snapshot\" now."), "{out}");
     assert_eq!(
         (&s.mine("freshness:snapshot")["name"], &s.mine("freshness:snapshot")["id"]),
