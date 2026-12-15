@@ -1072,6 +1072,7 @@ Every question now has an "If no" and an "Undo"; the default is always to keep. 
 | install.sh | `moi's daemon restarted: it runs {version} now` | QA pass 3, H | |
 | src/routes/test.rs | health stage: `… answers HTTP {s} without a sign-in, with {app}'s publishable key as its monitor sends it`; `… answers HTTP {s}{sends}: {why}, so its monitor is down: `moi route edit {name} {flag} {value}` ({says})`; `…, but its answer does not hold "{word}", so its monitor is down…` | QA pass 3, O | asked without the key; "a monitor holds no key" was wrong once keys were sent; suggested a path that leads nowhere |
 | src/cli.rs (init) | `{moi.toml} is there. The group(s) you named:` | QA pass 3, R | a named run printed every group, every key and the parts table first |
+| src/homepage/cards.rs | change `card {name}`: a card of yours is {app}'s already…, so moi's second one goes | QA pass 3, N | |
 | src/dokploy.rs | `Dokploy's: left to Dokploy (it deploys and routes it)` | QA pass 3, L | `moi route list` and `moi clean` for an app Dokploy deployed |
 | src/routes/lan.rs | change "route {name}", why `{container}: Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy` | QA pass 3, L | the names moi made for Dokploy's apps are taken away |
 | src/monitors.rs | `service {service}: a swarm service: its tasks are replaced on every update, so moi watches none …` | QA pass 3, S | was one line a task, every time |

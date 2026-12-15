@@ -234,6 +234,7 @@ fn in_a_homepage_that_was_there_before_moi_nothing_changes_but_moi_s_cards() {
             title: "Homepage".into(),
             icon: Some("homepage.png".into()),
             monitor: None,
+            siblings: Vec::new(),
         },
         Want {
             container: String::new(),
@@ -242,6 +243,7 @@ fn in_a_homepage_that_was_there_before_moi_nothing_changes_but_moi_s_cards() {
             icon: Some("vscode.png".into()),
             // what answers on this network without waking anything: Homepage's own health address
             monitor: Some("http://localhost:3000/api/healthcheck".into()),
+            siblings: Vec::new(),
         },
     ];
     let plan = cards::plan(&first, &wants, &[], homepage.docker_server(&host).as_deref()).unwrap();

@@ -80,6 +80,9 @@ pub struct Want {
     pub icon: Option<String>,
     /// What Homepage asks instead of Docker, for what is not a container.
     pub monitor: Option<String>,
+    /// The other containers of the same app (its Compose project): a card of the owner's that names
+    /// one of them is the app's card already.
+    pub siblings: Vec<String>,
 }
 
 impl Want {
@@ -111,6 +114,8 @@ pub struct Plan {
     pub added: Vec<String>,
     pub removed: Vec<String>,
     pub addressed: Vec<String>,
+    /// moi's own cards taken out because a card of the owner's is the app's already (N of QA pass 3).
+    pub doubled: Vec<String>,
     pub kept: Vec<Kept>,
 }
 
@@ -150,6 +155,23 @@ pub fn plan(text: &str, wants: &[Want], before: &[Kept], server: Option<&str>) -
         let was = before.iter().find(|kept| want.is(kept));
         let read = services::parse(&plan.text)?;
         let there: Vec<usize> = cards_of(&read, &want.container, &want.name).iter().map(|card| card.line).collect();
+        // a card of the owner's that opens the same name, or names another container of the same app,
+        // is the app's card: moi adds none, takes its own out where it added one, and changes nothing of
+        // the owner's (N of QA pass 3: Supabase twice, the owner's naming its database, moi's its gateway)
+        let theirs = read.cards().into_iter().any(|card| {
+            !there.contains(&card.line)
+                && (card.address.as_deref().is_some_and(|a| opens(a, &want.name))
+                    || card.container.as_ref().is_some_and(|c| want.siblings.contains(c)))
+        });
+        if theirs {
+            if was.is_some_and(|kept| kept.added) {
+                for line in there.into_iter().rev() {
+                    plan.text = services::parse(&plan.text)?.remove(line)?;
+                }
+                plan.doubled.push(want.name.clone());
+            }
+            continue;
+        }
         if there.is_empty() {
             let card = Card {
                 name: want.title.clone(),
@@ -211,6 +233,15 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
     let mut wants = Vec::new();
     let before = Record::load(cx.db).cards;
     let ending = &cx.loaded.config.routes.ending;
+    // the containers of each Compose project: a card of the owner's for one of them is the app's
+    let listed = docker.containers(true).unwrap_or_default();
+    let project = |c: &serde_json::Value| c["Labels"]["com.docker.compose.project"].as_str().map(str::to_string);
+    let name_of =
+        |c: &serde_json::Value| c["Names"][0].as_str().unwrap_or_default().trim_start_matches('/').to_string();
+    let siblings = |container: &str| -> Vec<String> {
+        let Some(mine) = listed.iter().find(|c| name_of(c) == container).and_then(project) else { return Vec::new() };
+        listed.iter().filter(|c| project(c).as_deref() == Some(&mine)).map(name_of).filter(|n| n != container).collect()
+    };
     for entry in book.names.iter().filter(|e| !e.public) {
         if book.no_card.contains(&entry.container) || entry.container == homepage {
             continue;
@@ -238,6 +269,7 @@ pub fn wants(cx: &Cx<'_>, docker: &Docker, book: &Book, homepage: &str) -> Vec<W
             title: entry.app.clone(),
             icon: app.map(|app| format!("{}.png", app.icon)),
             // the task is reached on the server's port, and asked there
+            siblings: if entry.task { Vec::new() } else { siblings(&entry.container) },
             monitor: match &entry.to {
                 proxy::To::Host { port } if entry.task => {
                     let health = if entry.health.is_empty() { "/" } else { &entry.health };
@@ -271,7 +303,14 @@ fn editor(cx: &Cx<'_>, book: &Book, at_server: impl FnOnce() -> Option<String>) 
             .or_else(|| text("routing", "service_url").as_deref().and_then(port_of))
     });
     let monitor = port.and_then(|port| at_server().map(|address| format!("http://{address}:{port}/__devbox/health")));
-    Some(Want { container: String::new(), name, title: app.to_string(), icon: Some("vscode.png".to_string()), monitor })
+    Some(Want {
+        container: String::new(),
+        name,
+        title: app.to_string(),
+        icon: Some("vscode.png".to_string()),
+        monitor,
+        siblings: Vec::new(),
+    })
 }
 
 /// The server's address on the network where the proxy reaches it.
@@ -289,6 +328,7 @@ pub struct Synced {
     pub added: Vec<String>,
     pub removed: Vec<String>,
     pub addressed: Vec<String>,
+    pub doubled: Vec<String>,
     /// How many cards moi looks after.
     pub cards: usize,
     /// Why the cards could not be written.
@@ -355,6 +395,19 @@ fn record_changes(host: &dyn Host, homepage: &Homepage, wants: &[Want], before: 
         }
         changed(host, change);
     }
+    for name in &synced.doubled {
+        changed(
+            host,
+            Change::new(
+                Place::Homepage,
+                format!("card {name}"),
+                format!("a card of yours is {}'s already (it opens http://{name}, or names a container of the same app), so moi's second one goes", of(name)),
+            )
+            .before(format!("two cards opening http://{name}: yours, and moi's in the group {GROUP} of {file}"))
+            .after("yours only, as it was")
+            .undo("none needed: your card stays as it was, and if it goes, moi's next look adds its own again"),
+        );
+    }
     for name in &synced.addressed {
         changed(
             host,
@@ -386,11 +439,12 @@ fn write(cx: &Cx<'_>, homepage: &Homepage, wants: &[Want], before: &[Kept], now:
         added: plan.added,
         removed: plan.removed,
         addressed: plan.addressed,
+        doubled: plan.doubled,
         ..Synced::default()
     };
     if plan.text != text {
         // a card that goes may hold what the owner wrote into it: the file as it was is kept
-        if !synced.removed.is_empty() {
+        if !synced.removed.is_empty() || !synced.doubled.is_empty() {
             synced.archived = Some(archive(cx, now, &text)?);
         }
         homepage.replace(host, &text, &plan.text).map_err(|e| e.to_string())?;
