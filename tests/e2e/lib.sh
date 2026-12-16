@@ -44,6 +44,28 @@ PY
   done
 }
 
+# docker_through_mirror: the VM's Docker pulls Docker Hub's images through Google's copy of it
+# first (mirror.gcr.io), falling back to Docker Hub by itself, as the runner's Docker does
+# (prabhask5/standards, `setup = ["docker"]`). The VM's Docker is its own and did not have it: its
+# pulls failed at Docker Hub's CDN (`failed to copy: httpReadSeeker … production.cloudfront.docker.com`)
+# four times in whole-e2e between 2026-12-13 and 12-16, each failing a run of half an hour. It is
+# /etc/docker/daemon.json, so `moi restore` brings it to the rebuilt server with the rest of /etc/docker.
+docker_through_mirror() {
+  python3 - <<'PY'
+import json, os
+path = "/etc/docker/daemon.json"
+conf = json.load(open(path)) if os.path.exists(path) and os.path.getsize(path) else {}
+mirrors = conf.get("registry-mirrors", [])
+if "https://mirror.gcr.io" not in mirrors:
+    conf["registry-mirrors"] = ["https://mirror.gcr.io"] + mirrors
+    os.makedirs("/etc/docker", exist_ok=True)
+    json.dump(conf, open(path, "w"), indent=2)
+PY
+  systemctl restart docker
+  for _ in $(seq 30); do docker info > /dev/null 2>&1 && return 0; sleep 1; done
+  echo "Docker did not come back after its mirror was set"; return 1
+}
+
 # The firewall that is in charge here, as this system ships it: firewalld on Fedora, Rocky and
 # openSUSE; none on the others, where moi's own rules file is the firewall.
 firewall_here() {
