@@ -651,7 +651,7 @@ fn adguard(cx: &Cx<'_>) -> Result<crate::adguard::Client, String> {
 /// Whether an undo text is one of the two kinds a change may have: `none…` (nothing to undo, or it
 /// cannot be undone, and why), or a moi command in backticks first, which moi's own command line
 /// accepts. Every stored change is held to it in a debug build ([`crate::talk::store`]), and
-/// `tests/talk.rs` holds every undo text in the source to it.
+/// `tests/suite/talk.rs` holds every undo text in the source to it.
 ///
 /// # Errors
 /// What is wrong with it.

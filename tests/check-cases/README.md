@@ -15,6 +15,6 @@ check-cases/<check>/<case>/
   README.md    # the condition this case covers
 ```
 
-Rule: every condition that changes the message has at least one case; `tests/check_cases.rs` lists the
+Rule: every condition that changes the message has at least one case; `tests/suite/check_cases.rs` lists the
 cases each check must have. Never edit an `expected` file to make a test pass: it changes only together
 with a change of the message, which is a breaking change and is named as one in the pull request.

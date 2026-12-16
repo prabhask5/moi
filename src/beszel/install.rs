@@ -13,7 +13,7 @@ use crate::host::{Cmd, Host};
 
 pub const IMAGE: &str = "henrygd/beszel";
 /// The release moi installs: the one the integration stage runs this module against
-/// (`scripts/it-services.sh`; `tests/beszel.rs` holds the two equal). The agent on the server is the
+/// (`scripts/it-services.sh`; `tests/suite/beszel.rs` holds the two equal). The agent on the server is the
 /// same release ([`super::agent::PROGRAM`]).
 pub const VERSION: &str = "0.21.2";
 /// The compose project's directory: the hub's data in `beszel_data/`, the folder it shares with the

@@ -98,7 +98,7 @@ One small server of each other family, **recorded from a real container** of its
 - the package manager's own records, cut down to a handful of packages (the script's `KEEP` list) so the fixture stays small: `rpmdb.sqlite` with those rows only (Fedora, Rocky), `libdnf5/packages.toml` (Fedora), dnf 4's `history.sqlite` (Rocky), `pacman/local/<package>/` (Arch), `zypp/AutoInstalled` and the output of `rpm -qa --qf …` as a canned command, since Leap's RPM database is not SQLite (openSUSE);
 - the files in `/etc` of those packages, so that the audit has something to compare (none over 16 KB: `/etc/services` and its like are left out).
 
-No file of a container's own making is kept (`resolv.conf`, `hosts`, `hostname`, shadow files). Their goldens are `expected/<name>/{doctor.txt,packages.txt,audit.md,restore-dry-run.txt,screen.txt}` (`tests/systems.rs`).
+No file of a container's own making is kept (`resolv.conf`, `hosts`, `hostname`, shadow files). Their goldens are `expected/<name>/{doctor.txt,packages.txt,audit.md,restore-dry-run.txt,screen.txt}` (`tests/suite/systems.rs`).
 
 ## `atlas`
 
@@ -139,7 +139,7 @@ is made at run time and starts with `FAKE`. `fixtures/expected/ssh/` and `expect
 
 ## `expected/proxy/`
 
-What moi writes into a reverse proxy (`tests/proxy.rs`): `moi.yml`, its whole file in Traefik's watched directory for
+What moi writes into a reverse proxy (`tests/suite/proxy.rs`): `moi.yml`, its whole file in Traefik's watched directory for
 four routes of every kind, and `npm-refuse.conf` and `npm-only.conf`, the custom nginx configuration of an entry in
 Nginx Proxy Manager. A real Traefik 3 and a real Nginx Proxy Manager take these shapes in `tests/proxy_it.rs`.
 
@@ -153,7 +153,7 @@ devbox's own fakes (`devbox_core::fake`: programs and an Incus in memory) behind
 
 ## `homepage/`
 
-`services.yaml` files of Homepage, for `tests/homepage.rs` and `tests/homepage_it.rs`: each is read, gets a card,
+`services.yaml` files of Homepage, for `tests/suite/homepage.rs` and `tests/homepage_it.rs`: each is read, gets a card,
 another address and a card less, and is compared byte for byte.
 
 - `docs-*`: from Homepage's documentation (`docs/configs/services.md`) and its skeleton file, v2.9.1.

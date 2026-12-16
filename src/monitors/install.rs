@@ -14,7 +14,7 @@ use crate::host::{Cmd, Host};
 
 pub const IMAGE: &str = "louislam/uptime-kuma";
 /// The release moi installs: the one the integration stage runs every test of this module against
-/// (`scripts/it-services.sh`; `tests/alerts.rs` holds the two equal). A new one comes with a new moi.
+/// (`scripts/it-services.sh`; `tests/suite/alerts.rs` holds the two equal). A new one comes with a new moi.
 pub const VERSION: &str = "2.5.13";
 /// The compose project's directory; Kuma's data lies in `data/` below it.
 pub const DIR: &str = "/opt/services/uptime-kuma";
