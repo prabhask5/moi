@@ -1273,6 +1273,16 @@ pub fn parses(words: &[String]) -> Result<(), String> {
 fn archive(cli: &Cli, action: Option<&ArchiveCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    // before moi kept anything there is no state directory, and so nothing in the archive: said, never
+    // an error about a database
+    if !host.exists(&state.db()) {
+        if cli.json {
+            print_json(out, &crate::archive::json(&[]));
+        } else {
+            let _ = writeln!(out, "moi's archive is empty: moi has kept nothing on this server yet.");
+        }
+        return Ok(());
+    }
     let db = state.open_db(host.as_ref())?;
     let entries = crate::archive::entries(host.as_ref(), &state, Some(&db));
     match action {

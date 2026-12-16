@@ -103,3 +103,22 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     assert!(why.contains(&format!("{code} cannot be undone: its copy (/var/lib/moi/archive/undo/2026-11-20T101500Z) was removed for good by `moi archive clean`")), "{why}");
     assert!(why.contains("there is nothing to put back"), "{why}");
 }
+
+/// Before moi kept anything there is no state directory: the archive is empty, said so, and never an
+/// error about a database (seen running `moi archive` against the atlas fixture).
+#[test]
+fn a_server_without_moi_s_state_has_an_empty_archive() {
+    let fixture = Arc::new(
+        FixtureHost::open(&common::fixture_dir("atlas"))
+            .unwrap()
+            .with_overlay(&common::scratch("archive-no-state"))
+            .unwrap(),
+    );
+    let host: Arc<dyn Host> = fixture.clone();
+    assert!(!host.exists(Path::new("/var/lib/moi/moi.db")));
+    let (done, out) = run(&host, &["archive"]);
+    assert!(done.is_ok(), "{done:?}");
+    assert_eq!(out, "moi's archive is empty: moi has kept nothing on this server yet.\n");
+    let (done, out) = run(&host, &["archive", "--json"]);
+    assert!(done.is_ok() && out.contains("\"entries\""), "{done:?} {out}");
+}

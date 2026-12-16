@@ -1488,3 +1488,4 @@ are devbox-core 0.9.15's.
 | src/uninstall.rs:229 | ``moi route add` gives the app a public name again (once moi is installed again).` | ``moi route add --name {name}` gives the app its public name again (once moi is installed again).` |
 | src/ssh.rs:78 | new | `{name} is the second name of {user}'s account that Cloudflare's sign-in logs in as, made by an older moi without its mark: marked, `moi ssh down` knows it as moi's` |
 | src/ssh.rs:83 | new | `none needed: the mark is only the account's comment, and `moi ssh down` removes the name with it` |
+| src/cli.rs:1282 | `moi: cannot open state database /var/lib/moi/moi.db: …` | `moi's archive is empty: moi has kept nothing on this server yet.` |
