@@ -31,7 +31,7 @@ run = [
 [[stage]]
 name = "unit"
 run = "cargo test --all-features"
-covers = ["tests/*.rs"]
+covers = ["tests/*.rs", "tests/suite/*.rs"]
 
 # The #[ignore]d tests, against real Uptime Kuma 1.23 and 2.x, Postgres, an S3 server, restic,
 # Traefik 3 and Nginx Proxy Manager with a web server behind them, three Homepages, two of Beszel's

@@ -3,7 +3,7 @@
 //!
 //! Only what moi shows is here: bytes, error correction level L, versions 1 to 9 (up to 230 bytes,
 //! which holds any address moi prints). Written out instead of taken from a crate or from `qrencode`,
-//! because it is small, pure and the same on every server; `tests/qr.rs` pins its output, which a
+//! because it is small, pure and the same on every server; `tests/suite/qr.rs` pins its output, which a
 //! real decoder read.
 
 /// For each version 1 to 9 at level L: all codewords, the error correction codewords of one block, and

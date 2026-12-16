@@ -169,7 +169,7 @@ pub enum Command {
 }
 
 /// `devbox`'s host commands, with its flags, defaults and help (`--json` is moi's global flag):
-/// `tests/devbox.rs` (`moi_devbox_is_devbox`) holds the two together.
+/// `tests/suite/devbox.rs` (`moi_devbox_is_devbox`) holds the two together.
 #[derive(Debug, Subcommand)]
 pub enum DevboxCommand {
     /// Set up or rebuild everything on this host

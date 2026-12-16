@@ -830,7 +830,7 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 | src/devbox.rs `under_moi` (new) | devbox's plan: `routing left to you` | 1 | `routing: moi's` |
 | src/devbox.rs `commands_here` (new) | devbox's plan names `devbox <command>`, `sudo devbox <command>` | 2 | `moi devbox <command>`: the program the owner typed, without sudo |
 | src/devbox.rs `run_as` (new) | devbox's errors: `devbox pair: the pairing link expired before a key came: run `devbox pair` again` | 2 | the same through `commands_here`: `moi devbox pair: … run `moi devbox pair` again` |
-| everywhere (`sudo moi …`, 450 strings) | `sudo moi init`, `sudo moi doctor --fix`, … | 2 | `moi init`, `moi doctor --fix`: moi starts itself again through sudo (src/elevate.rs), so the command is typed as it is; `tests/talk.rs` `no_command_moi_names_starts_with_sudo` |
+| everywhere (`sudo moi …`, 450 strings) | `sudo moi init`, `sudo moi doctor --fix`, … | 2 | `moi init`, `moi doctor --fix`: moi starts itself again through sudo (src/elevate.rs), so the command is typed as it is; `tests/suite/talk.rs` `no_command_moi_names_starts_with_sudo` |
 | src/screen.rs, the devbox line (new) | `awake` / `asleep` | 1 | `awake: 13 min until it sleeps (last: <devbox's words>)`, `awake: running <what>`, `asleep since 22:14`, then ` · 2 devices: iPhone (devbox, server), Mac (server)` |
 | src/screen.rs, a problem (new) | — | 2 | `devbox's SSH has banned <devbox's sentence of the ban>`, command `moi devbox ssh unban <address>` |
 
@@ -1106,7 +1106,7 @@ Every question now has an "If no" and an "Undo"; the default is always to keep. 
 
 ### Not changed, read
 
-The screen's lines (src/screen.rs) were read for requirement 1: they meet it, except `the R2 guard refused the upload: {why}` (jargon), whose test is in tests/r2.rs (cloudflare's area): left for the coordinator. `moi status`, `moi verify`, `moi recovery-card`, `moi context`, `moi notes`, `moi config check` and `moi completions` print reports and data, not questions or changes; their text was not changed.
+The screen's lines (src/screen.rs) were read for requirement 1: they meet it, except `the R2 guard refused the upload: {why}` (jargon), whose test is in tests/suite/r2.rs (cloudflare's area): left for the coordinator. `moi status`, `moi verify`, `moi recovery-card`, `moi context`, `moi notes`, `moi config check` and `moi completions` print reports and data, not questions or changes; their text was not changed.
 
 ## From the later QA pass
 

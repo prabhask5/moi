@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The real services the integration tests (`MOI_IT=1 cargo test -- --ignored`) talk to, in Docker:
 # Uptime Kuma 1.23.17 and 2.5.13 (the release moi installs: `monitors::install::VERSION`, which
-# tests/alerts.rs holds equal to this file), and for the alerts a second pair of them on one network with
+# tests/suite/alerts.rs holds equal to this file), and for the alerts a second pair of them on one network with
 # a mail server that keeps what it gets (Mailpit) and an ntfy (moi's own Kuma is started by its
 # test, from moi's compose file, in MOI_IT_KUMA_DIR), Postgres 16, an S3-compatible server (CloudServer, which checks
 # SigV4, so presigned links are really tested), AdGuard Home v0.107.43, the oldest release moi
@@ -13,7 +13,7 @@
 # beside; Pebble, Let's Encrypt's test server, with its DNS server (pebble-challtestsrv) that the tests'
 # fake Cloudflare API fills, and lego in the release moi pins, checked against the same checksum; a
 # small UPnP gateway (tests/it/igd.py). And two of Beszel's hubs, each sharing a folder with
-# this machine: the release moi installs (BESZEL_VERSION, which tests/beszel.rs holds equal to
+# this machine: the release moi installs (BESZEL_VERSION, which tests/suite/beszel.rs holds equal to
 # `beszel::install::VERSION`) and an older one, for an agent that is newer than its hub, and a third of
 # the pinned release for an agent of the older one: moi moves its hub on, and the agents of the devbox
 # follow only at their next `moi devbox up` (the agents are started by their tests, with the key the
@@ -153,7 +153,7 @@ up() {
   docker run -d --name moi-it-s3 -p 8000:8000 -e S3BACKEND=mem -e REMOTE_MANAGEMENT_DISABLE=1 \
     -e SCALITY_ACCESS_KEY_ID=fakeaccesskey -e SCALITY_SECRET_ACCESS_KEY=fakesecretkey123 \
     zenko/cloudserver:latest >/dev/null
-  # The first configuration as the module writes it: tests/homepage.rs holds these files equal to it.
+  # The first configuration as the module writes it: tests/suite/homepage.rs holds these files equal to it.
   rm -rf "$homepage" 2>/dev/null || true
   mkdir -p "$homepage"
   cp -r "$root/tests/fixtures/expected/homepage-first" "$homepage/first"
