@@ -1538,6 +1538,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
                 keys_from: keys_from.clone(),
                 yes: *yes,
                 from_init: false,
+                repair_context: false,
             };
             setup::group(&host, &cli.paths(), out, &answers).map(|_| ())
         }
@@ -2328,7 +2329,7 @@ fn context_share(
         }
         // the first share sets its bucket up; there is nothing to list or revoke before it
         if !cli.json && !revoke && !list {
-            loaded = share::setup::run(&host, &cli.paths(), &loaded, out)?;
+            loaded = share::setup::run(&host, &cli.paths(), &loaded, false, out)?;
         }
     }
     let log = cli.logger(Arc::clone(&host)).with_masker(loaded.masker.clone());
@@ -2385,7 +2386,7 @@ fn context_share(
                 return Err(e);
             }
             let again = crate::config::load(host.as_ref(), &cli.paths())?;
-            let again = share::setup::run(&host, &cli.paths(), &again, out)?;
+            let again = share::setup::run(&host, &cli.paths(), &again, true, out)?;
             let config = Arc::new(again.config);
             share::share(&host, &config, &state, &db, &again.masker, ttl)?
         }

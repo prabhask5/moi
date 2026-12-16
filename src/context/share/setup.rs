@@ -44,16 +44,25 @@ pub fn has_section(host: &dyn Host, paths: &Paths) -> bool {
 /// Ask for the bucket and its keys, try them, and write them down. Returns the configuration with them.
 /// A server with moi's Cloudflare token gets a bucket of moi's own made for it
 /// ([`crate::cloudflare::r2::setup`]); without the token the owner names a bucket that is there.
+///
+/// `repair`: the bucket refused what `[context.share]` holds and the owner said yes to setting it up
+/// again, so the section there now is replaced.
 pub fn run(
     host: &Arc<dyn Host>,
     paths: &Paths,
     loaded: &Loaded,
+    repair: bool,
     out: &mut dyn std::io::Write,
 ) -> Result<Loaded, Error> {
     let config = &loaded.config;
     if crate::cloudflare::token::stored(host.as_ref(), loaded).is_some() {
         use crate::cloudflare::r2::setup;
-        let answers = setup::Answers { backup: Some(false), context: Some(true), ..setup::Answers::default() };
+        let answers = setup::Answers {
+            backup: Some(false),
+            context: Some(true),
+            repair_context: repair,
+            ..setup::Answers::default()
+        };
         let loaded = setup::group(host, paths, out, &answers)?;
         return if loaded.config.context.share.enabled { Ok(loaded) } else { Err(unanswered()) };
     }
@@ -284,12 +293,15 @@ fn write(host: &dyn Host, paths: &Paths, share: &ContextShare) -> Result<Loaded,
     let before =
         host.read_to_string(&paths.config).map_err(|e| Error::host(format!("read {}", paths.config.display()), e))?;
     let mode = host.metadata(&paths.config).map_or(0o644, |m| m.mode & 0o777);
-    let gap = match before.as_str() {
+    // a section there already (its bucket refused its keys) is replaced, never written twice
+    let base = without_section(&before);
+    let gap = match base.as_str() {
         "" => "",
+        s if s.ends_with("\n\n") => "",
         s if s.ends_with('\n') => "\n",
         _ => "\n\n",
     };
-    let after = format!("{before}{gap}# Written by `moi context share`.\n{section}");
+    let after = format!("{base}{gap}# Written by `moi context share`.\n{section}");
     host.write(&paths.config, after.as_bytes(), mode).map_err(failed)?;
     // what is written must still be a configuration moi accepts
     let loaded = crate::config::load(host, paths);
@@ -301,6 +313,11 @@ fn write(host: &dyn Host, paths: &Paths, share: &ContextShare) -> Result<Loaded,
                 format!("[context.share] in {}", paths.config.display()),
                 "the bucket and its keys work",
             )
+            .before(if base == before {
+                "not there".to_string()
+            } else {
+                format!("bucket {}, which refused its keys", loaded_bucket(&before).unwrap_or_default())
+            })
             .after(format!("bucket {}, region {}", share.bucket, share.region))
             .undo(crate::undo::keep_text(host, &crate::undo::archive(host, paths), &paths.config, &before)),
         );
@@ -308,9 +325,45 @@ fn write(host: &dyn Host, paths: &Paths, share: &ContextShare) -> Result<Loaded,
     loaded.or_else(|_| {
         host.write(&paths.config, before.as_bytes(), mode).map_err(failed)?;
         Err(fail(format!(
-            "the bucket works and its keys are in {}, but moi cannot add the section to {}: add it by hand\n{section}",
+            "the bucket works and its keys are in {}, but {} would not load with [context.share] in it, so it was put back as it was: `moi config check` says why, and `moi context share` asks again",
             paths.secrets.display(),
             paths.config.display()
         )))
     })
+}
+
+/// `moi.toml` without its `[context.share]` table, and the note moi wrote above it: what takes its
+/// place is written after.
+pub fn without_section(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(start) = lines.iter().position(|l| l.trim() == "[context.share]") else { return text.to_string() };
+    let end =
+        lines[start + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| start + 1 + i);
+    let first = if start > 0 && lines[start - 1].trim_start().starts_with("# Written by") { start - 1 } else { start };
+    let mut out: Vec<&str> = lines[..first].to_vec();
+    // the comments and blank lines just before the next table are that table's
+    let mut tail = end;
+    while tail > start + 1 && (lines[tail - 1].trim().is_empty() || lines[tail - 1].trim_start().starts_with('#')) {
+        tail -= 1;
+    }
+    // one blank line where the table was, not two
+    if out.last().is_some_and(|l| l.trim().is_empty()) && lines.get(tail).is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    out.extend_from_slice(&lines[tail..end]);
+    out.extend_from_slice(&lines[end..]);
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    let mut joined = out.join("\n");
+    if !joined.is_empty() {
+        joined.push('\n');
+    }
+    joined
+}
+
+/// The bucket a `[context.share]` table names, for what moi says it was.
+fn loaded_bucket(text: &str) -> Option<String> {
+    let table: toml::Table = text.parse().ok()?;
+    Some(table.get("context")?.get("share")?.get("bucket")?.as_str()?.to_string())
 }

@@ -501,9 +501,10 @@ pub fn list(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<Vec<Active
 /// stops working at once. Returns how many objects were deleted.
 pub fn revoke(host: &Arc<dyn Host>, config: &Config, db: &Db) -> Result<usize, Error> {
     let bucket = Bucket::new(host, &config.context.share)?;
-    let keys = bucket.list()?;
+    // a refusal says once what it means, as the list's and the share's do
+    let keys = bucket.list().map_err(|e| bucket.explained(e))?;
     for key in &keys {
-        bucket.delete(key)?;
+        bucket.delete(key).map_err(|e| bucket.explained(e))?;
     }
     db.conn().execute("DELETE FROM context_shares", []).map_err(db_err)?;
     Ok(keys.len())

@@ -51,6 +51,9 @@ pub struct Answers {
     pub yes: bool,
     /// Asked by `moi init`, which says one sentence where a command would ask for the token.
     pub from_init: bool,
+    /// `moi context share`'s bucket refused its keys and the owner said yes to setting it up again:
+    /// the links bucket is set up whatever `[context.share]` says now (4R of QA pass 4).
+    pub repair_context: bool,
 }
 
 /// Where the off-site copy goes now.
@@ -161,7 +164,8 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
     let mut buckets = Buckets::load(&db);
     let offsite = offsite_now(&loaded.config, &buckets);
     let share = &loaded.config.context.share;
-    let shares = share.enabled || crate::context::share::setup::has_section(host.as_ref(), paths);
+    let shares =
+        !answers.repair_context && (share.enabled || crate::context::share::setup::has_section(host.as_ref(), paths));
     let old_waits = buckets.old.as_ref().is_some_and(|old| !old.kept);
     let may_back_up = matches!(offsite, Offsite::None | Offsite::OldBucket(_));
     if !may_back_up && shares && !old_waits {
@@ -253,8 +257,8 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         }
         _ => false,
     };
-    let want_context = !shares
-        && setup.agreed(
+    let want_context = answers.repair_context
+        || !shares && setup.agreed(
             answers.context,
             &Question::yes_no(
                 "Links to this server's description for AI chats (`moi context share`)",
@@ -315,8 +319,9 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
         secret::set(host.as_ref(), paths, KEY_SECRET, key_secret.expose())?;
         if let (true, Some(made)) = (want_context, &buckets.context) {
             secret::set(host.as_ref(), paths, ENDPOINT, &endpoint(host.as_ref(), &account))?;
+            // the section whose bucket refused its keys is replaced, never written twice
             after = append(
-                &after,
+                &crate::context::share::setup::without_section(&after),
                 &format!(
                     "# Written by moi: `moi context share` uses moi's own R2 bucket (`moi cloudflare status`).\n[context.share]\nbucket = {:?}\nregion = \"auto\"\nendpoint = \"secret:{ENDPOINT}\"\naccess_key_id = \"secret:{KEY_ID}\"\nsecret_access_key = \"secret:{KEY_SECRET}\"\n",
                     made.name
@@ -376,9 +381,14 @@ pub fn group(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write, answers: 
                 "you said yes to moi's R2 buckets",
             )
             .before(if matches!(offsite, Offsite::OldBucket(_)) && want_backup {
-                "the backups went to the bucket moi did not make (kept under [backup.offsite.previous])"
+                "the backups went to the bucket moi did not make (kept under [backup.offsite.previous])".to_string()
+            } else if answers.repair_context {
+                format!(
+                    "[context.share] with the bucket {}, which refused its keys",
+                    loaded.config.context.share.bucket
+                )
             } else {
-                "not there"
+                "not there".to_string()
             })
             .after("moi's buckets, with the keys above")
             .undo(config_back),

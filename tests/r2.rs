@@ -584,3 +584,44 @@ fn a_token_kept_only_as_a_secret_is_the_one_the_guard_verify_and_uninstall_use()
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+/// 4R of QA pass 4: the links bucket refuses its keys, and the owner says yes to setting it up again.
+/// moi did nothing ("nothing is left to set up") and failed the same way; now it asks for keys that
+/// work, puts them in place of [context.share]'s (one section, never two), and shares.
+#[test]
+fn a_yes_to_setting_the_links_bucket_up_again_asks_for_keys_that_work_and_shares() {
+    let s = Server::small("r2-context-repair");
+    let name = r2::bucket_name(&cestmoi::host::short_hostname(s.host.as_ref()), "context");
+    s.answers(&["y", KEY, SECRET]);
+    s.moi(&["cloudflare", "r2"]).unwrap();
+    // the key is revoked at Cloudflare: R2 takes only a new one now
+    s.s3.lock().unwrap().keys = vec!["FAKEmoinewkeyid".to_string()];
+    s.answers(&["y", "FAKEmoinewkeyid", "FAKEmoinewkeysecret"]);
+    let out = s.moi(&["context", "share"]).unwrap();
+    let asked: Vec<String> = s.fixture.asked().iter().map(|a| flat(a)).collect();
+    assert!(asked.iter().any(|a| a.ends_with("Set it up again? [Y/n]")), "{asked:?}");
+    assert!(out.contains(&format!("https://{}/{name}/ctx/", S3.trim_end_matches(":443"))), "{out}");
+    assert!(!out.contains("nothing is left to set up"), "{out}");
+    // the same bucket, moi's own, with the new keys; one [context.share]
+    assert_eq!(s.api.buckets(), std::slice::from_ref(&name));
+    let config = s.text(CONFIG);
+    assert_eq!(config.matches("[context.share]").count(), 1, "{config}");
+    assert!(s.text("/etc/moi/secrets.toml").contains("moi_r2_access_key_id = \"FAKEmoinewkeyid\""));
+    let log = flat(&s.moi(&["log", "context.share"]).unwrap());
+    assert!(log.contains(&format!("[context.share] with the bucket {name}, which refused its keys →")), "{log}");
+    // the error, where nobody says yes, explains the refusal once
+    s.s3.lock().unwrap().keys.clear();
+    let err = s.moi(&["context", "share", "--revoke"]).unwrap_err();
+    assert_eq!(err.matches("(the ").count(), 1, "{err}");
+    assert!(err.contains("asks whether to set the links bucket up again"), "{err}");
+}
+
+#[test]
+fn a_section_is_replaced_whole_with_its_note() {
+    let text = "[server]\nname = \"atlas\"\n\n# Written by moi: share.\n[context.share]\nbucket = \"old\"\n\n# the alerts\n[alerts]\nx = 1\n";
+    assert_eq!(
+        cestmoi::context::share::setup::without_section(text),
+        "[server]\nname = \"atlas\"\n\n# the alerts\n[alerts]\nx = 1\n"
+    );
+    assert_eq!(cestmoi::context::share::setup::without_section("[a]\n"), "[a]\n");
+}
