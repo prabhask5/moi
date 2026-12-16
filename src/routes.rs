@@ -298,12 +298,13 @@ impl Book {
 /// cannot reach (Docker's overlay networks live between swarm nodes). For a swarm service (a route
 /// by its name) the container is its running task. `Err` says why there is no address to ask.
 pub fn address_of(docker: &Docker, name: &str, shared: Option<&str>) -> Result<String, String> {
-    let container =
-        docker.container(name).ok().filter(|c| !c.is_null()).or_else(|| {
-            docker.containers_inspect().ok()?.into_iter().find(|c| {
-                c["Config"]["Labels"]["com.docker.swarm.service.name"] == name && c["State"]["Running"] == true
-            })
-        });
+    let container = docker.container(name).ok().filter(|c| !c.is_null()).or_else(|| {
+        docker
+            .containers_inspect()
+            .ok()?
+            .into_iter()
+            .find(|c| lan::is_container(name, c) && c["State"]["Running"] == true)
+    });
     let Some(container) = container else { return Err(format!("{name} has no address: is it running?")) };
     let overlay: Vec<String> = docker
         .networks()
@@ -436,9 +437,7 @@ impl Behind {
     pub fn of(docker: &Docker, container: &str) -> Self {
         let Ok(all) = docker.containers_inspect() else { return Self::default() };
         let running = |c: &&serde_json::Value| c["State"]["Running"] == true;
-        let named = |c: &&serde_json::Value| {
-            lan::name_of(c) == container || c["Config"]["Labels"]["com.docker.swarm.service.name"] == container
-        };
+        let named = |c: &&serde_json::Value| lan::is_container(container, c);
         let Some(c) = all.iter().filter(running).find(named).or_else(|| all.iter().find(named)) else {
             return Self::default();
         };

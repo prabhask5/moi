@@ -42,6 +42,8 @@ pub struct Seen {
     pub health: Option<&'static str>,
     /// A swarm service's task: its name changes with every update.
     pub task: bool,
+    /// The swarm service it is a task of; empty when it is none.
+    pub service: String,
     /// What the owner does first, where only they can make the name work (an app that answers only
     /// to the names it lists).
     pub steps: Option<crate::talk::Steps>,
@@ -56,6 +58,25 @@ pub struct Seen {
 
 pub(crate) fn name_of(container: &Value) -> String {
     container["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string()
+}
+
+/// The swarm service a task belongs to (`com.docker.swarm.service.name`); empty for a container that
+/// is no task.
+pub(crate) fn service_of(container: &Value) -> String {
+    container["Config"]["Labels"]["com.docker.swarm.service.name"].as_str().unwrap_or_default().to_string()
+}
+
+/// Whether a route's container is this one: its own name, or for a swarm task its service's, which a
+/// route of a service is keyed by (4A of QA pass 4: a route keyed `lan:<service>` was looked for among
+/// the tasks' names, taken for gone, and removed ten minutes later). The one test of it, wherever a
+/// route's container is compared with Docker's.
+pub fn container_matches(route: &str, name: &str, service: &str) -> bool {
+    !route.is_empty() && (route == name || route == service)
+}
+
+/// [`container_matches`] for a container as Docker describes it.
+pub fn is_container(route: &str, container: &Value) -> bool {
+    container_matches(route, &name_of(container), &service_of(container))
 }
 
 fn text<'a>(container: &'a Value, path: &[&str]) -> &'a str {
@@ -253,8 +274,8 @@ fn home_of<'a>(containers: &'a [Value], c: &'a Value) -> Option<&'a Value> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Looked {
     pub seen: Vec<Seen>,
-    /// Every container Docker has, and whether it runs.
-    pub containers: Vec<(String, bool)>,
+    /// Every container Docker has: its name, its swarm service's (empty for none), and whether it runs.
+    pub containers: Vec<(String, String, bool)>,
 }
 
 /// Which container gets which name on the LAN, and why another gets none. `Err`: Docker did not
@@ -334,6 +355,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             connect: None,
             health: None,
             task: !text(c, &["Config", "Labels", "com.docker.swarm.task.id"]).is_empty(),
+            service: service_of(c),
             steps: None,
             stands: false,
             over: None,
@@ -656,7 +678,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
     }
     // what was asked stays asked while the container is the same one
     book.pages = asked;
-    Ok(Looked { seen, containers: containers.iter().map(|c| (name_of(c), running(c))).collect() })
+    Ok(Looked { seen, containers: containers.iter().map(|c| (name_of(c), service_of(c), running(c))).collect() })
 }
 
 /// What a [`keep`] did and found.
@@ -889,11 +911,19 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         .collect();
     let mut still_missing: BTreeMap<String, Missing> = BTreeMap::new();
     for (name, container) in mine.iter().filter(|(name, _)| !wanted.contains(name)) {
-        let there = looked.containers.iter().find(|(c, _)| c == container);
+        // the container, or a service's tasks (running when one of them runs)
+        let tasks: Vec<bool> = looked
+            .containers
+            .iter()
+            .filter(|(name, service, _)| container_matches(container, name, service))
+            .map(|(_, _, running)| *running)
+            .collect();
+        let there = (!tasks.is_empty()).then(|| ((), tasks.contains(&true)));
+        let is = |s: &&Seen| container_matches(container, &s.container, &s.service);
         // a name that works is never given up for one moi cannot make: it stays, and why is said
-        let stands = looked.seen.iter().find(|s| s.container == *container && s.stands);
+        let stands = looked.seen.iter().filter(is).find(|s| s.stands);
         if let (Some(one), Some((_, true))) = (stands, there)
-            && !looked.seen.iter().any(|s| s.container == *container && s.why_not.is_none())
+            && !looked.seen.iter().filter(is).any(|s| s.why_not.is_none())
         {
             kept.names += 1;
             kept.problems.push(format!(
@@ -934,10 +964,8 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                         if let Some(why) = looked
                             .seen
                             .iter()
-                            .find(|s| {
-                                s.container == *container
-                                    && s.why_not.as_deref() == Some(crate::dokploy::LEFT_TO_DOKPLOY)
-                            })
+                            .filter(is)
+                            .find(|s| s.why_not.as_deref() == Some(crate::dokploy::LEFT_TO_DOKPLOY))
                             .and(Some("Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy"))
                         {
                             format!("{container}: {why}")

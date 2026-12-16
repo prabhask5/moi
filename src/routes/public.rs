@@ -382,8 +382,11 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         // a port the owner names is where the page is, also where no page was found by asking: it
         // is written down, and the name on the LAN follows it
         // a swarm task's name stands for its service, whose tasks the owner may name instead
-        let task_of =
-            |s: &super::lan::Seen, wanted: &str| s.task && s.container.split('.').next() == wanted.split('.').next();
+        let task_of = |s: &super::lan::Seen, wanted: &str| {
+            s.task
+                && (super::lan::container_matches(wanted, &s.container, &s.service)
+                    || s.service == wanted.split('.').next().unwrap_or_default())
+        };
         if let (Some(wanted), Some(port)) = (&asked.container, asked.port)
             && let Some(one) = seen.iter().find(|s| (s.container == *wanted || task_of(s, wanted)) && s.to.is_none())
         {

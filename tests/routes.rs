@@ -1972,6 +1972,29 @@ fn a_swarm_service_without_a_published_port_is_reached_by_its_services_name() {
     assert!(!file.contains(DOKPLOY_TASK), "a task's name changes with every update: {file}");
 }
 
+/// 4A of QA pass 4: a route keyed by a swarm service's name is its tasks' route. moi looked for a
+/// container of that name, found none, and took the route away ten minutes later, every time.
+#[test]
+fn a_route_to_a_swarm_service_stays_while_a_task_of_it_runs() {
+    let s = Server::open("routes-swarm-service-stays");
+    dokploy_unpublished(&s);
+    s.keep();
+    assert!(s.file().contains(r#""host":"dokploy.home""#), "{}", s.file());
+    for _ in 0..3 {
+        s.fixture.advance(std::time::Duration::from_secs(11 * 60));
+        let kept = s.keep();
+        assert!(kept.removed.is_empty(), "{kept:?}");
+    }
+    assert!(s.file().contains(r#""host":"dokploy.home""#), "{}", s.file());
+    let changes = s.host.changes().take();
+    assert!(!changes.iter().any(|c| c.what.starts_with("route dokploy.home") && c.after.is_none()), "{changes:?}");
+    // the one test of whether a route's container is this one
+    assert!(lan::container_matches("dokploy", DOKPLOY_TASK, "dokploy"));
+    assert!(lan::container_matches(DOKPLOY_TASK, DOKPLOY_TASK, "dokploy"));
+    assert!(!lan::container_matches("dokploy", "dokploy-postgres", ""));
+    assert!(!lan::container_matches("", "", ""));
+}
+
 #[test]
 fn route_add_takes_a_swarm_services_name_or_one_of_its_tasks() {
     for (test, wanted, name) in

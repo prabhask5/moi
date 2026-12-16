@@ -58,7 +58,11 @@ pub fn kept(db: &Db) -> Vec<Wrong> {
 /// Ask every name in `book` as it is served, and store what does not work for [`kept`].
 pub fn look(host: &Arc<dyn Host>, docker: &Docker, shared: Option<&str>, book: &Book, db: &Db) -> Vec<Wrong> {
     let containers = docker.containers_inspect().unwrap_or_default();
-    let named = |container: &str| containers.iter().find(|c| super::lan::name_of(c) == container);
+    // the container, or the running task of the service a route is keyed by
+    let named = |container: &str| {
+        let all = || containers.iter().filter(|c| super::lan::is_container(container, c));
+        all().find(|c| c["State"]["Running"] == true).or_else(|| all().next())
+    };
     let mut out = Vec::new();
     for entry in &book.names {
         let (container, port) = match &entry.to {
