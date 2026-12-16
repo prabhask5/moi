@@ -521,6 +521,33 @@ fn a_dependency_without_an_architecture_of_its_own_was_not_chosen_by_the_owner()
     assert_eq!(chosen, ["git", "tree"]);
 }
 
+/// 4T of QA pass 4: Ubuntu's server installer keeps no record of what it installed, and its own sets
+/// (`ubuntu-server`, `ubuntu-standard`, …) were listed as packages the owner chose.
+#[test]
+fn the_distributions_own_package_sets_are_the_systems_not_the_owners() {
+    let host = machine("system-apt-metapackages", DEBIAN);
+    let stanza = |name: &str, section: &str| {
+        format!(
+            "Package: {name}\nStatus: install ok installed\nSection: {section}\nArchitecture: amd64\nVersion: 1.0\n\n"
+        )
+    };
+    let status = [
+        stanza("ubuntu-server", "metapackages"),
+        stanza("ubuntu-server-minimal", "metapackages"),
+        stanza("ubuntu-standard", "metapackages"),
+        stanza("task-ssh-server", "metapackages"),
+        stanza("htop", "utils"),
+        // a set of somebody else's the owner chose stays the owner's
+        stanza("texlive-full", "metapackages"),
+    ];
+    write(&host, "/var/lib/dpkg/status", &status.concat());
+    let h: &dyn Host = host.as_ref();
+    let manager = system::detect(h).manager().expect("apt");
+    let installed = manager.installed(&Read { host: h, scratch: None }).expect("dpkg's status is there");
+    let chosen: Vec<&str> = installed.iter().filter(|p| p.chosen).map(|p| p.name.as_str()).collect();
+    assert_eq!(chosen, ["htop", "texlive-full"]);
+}
+
 #[test]
 fn names_that_differ_between_systems_are_asked_here() {
     use cestmoi::system::{Crossing, Service, release_of};
