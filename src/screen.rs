@@ -850,9 +850,10 @@ pub fn gather(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: &Db, 
             }
             // an address the gateway's SSH server has banned: devices behind it cannot get in
             if crate::devbox::enabled(host.as_ref(), config) {
+                let zone = crate::devbox::zone(host.as_ref());
                 for ban in crate::devbox::seen(host, config, db).bans {
                     all.push(Problem {
-                        what: format!("devbox's SSH has banned {}", ban.sentence()),
+                        what: format!("devbox's SSH has banned {}", ban.sentence(&zone)),
                         since: None,
                         command: format!("moi devbox ssh unban {}", ban.address),
                     });
@@ -961,7 +962,7 @@ pub fn show(host: &dyn Host, style: crate::ui::Style) -> String {
     let facts = read(host);
     let live = live(host, facts.as_ref());
     let facts = facts.unwrap_or_else(|| Facts { server: host::short_hostname(host), ..Facts::default() });
-    draw::screen(&facts, &live, &Zone::load(host), style)
+    draw::screen(&facts, &live, &crate::daemon::zone::load(host), style)
 }
 
 /// `19:40`, `yesterday 19:40`, `Dec 5 19:40`.

@@ -37,6 +37,12 @@ pub const APP: &str = "devbox";
 /// Where devbox keeps its host configuration.
 pub const CONFIG: &str = "/etc/devbox/devbox.toml";
 
+/// The server's time zone ([`crate::daemon::zone::load`]: devbox's reader), for what devbox's types
+/// say with a time (a ban, a rate limit).
+pub fn zone(host: &dyn crate::host::Host) -> devbox_core::zone::Zone {
+    crate::daemon::zone::load(host)
+}
+
 /// Whether the devbox integration is on: `[devbox] enabled`, or by itself where devbox is set up.
 pub fn enabled(host: &dyn Host, config: &Config) -> bool {
     config.devbox.enabled.unwrap_or_else(|| host.exists(Path::new(CONFIG)))

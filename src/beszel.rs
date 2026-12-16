@@ -436,7 +436,7 @@ fn sleep_or_wake(host: &Arc<dyn Host>, config: &Config, db: &Db, hub: &Hub, syst
                 db.set_setting(ASLEEP, &now.to_string());
                 now
             });
-            let clock = crate::monitors::clock(&crate::daemon::zone::Zone::load(h), since);
+            let clock = crate::monitors::clock(&crate::daemon::zone::load(h), since);
             kept.standing.since = Some(since);
             if system.status == "paused" {
                 kept.standing.asleep = true;

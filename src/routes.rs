@@ -865,7 +865,7 @@ pub fn list(cx: &Cx<'_>, docker: &Docker, all: bool) -> Listing {
     let opened = open(cx, docker, true);
     let seen = lan::look(cx, docker, &mut book, opened.as_ref().ok());
     book.save(cx.db);
-    let zone = crate::daemon::zone::Zone::load(cx.host.as_ref());
+    let zone = crate::daemon::zone::load(cx.host.as_ref());
     let looked_at = if book.looked > 0 {
         format!("{} {}", crate::monitors::day(&zone, book.looked), crate::monitors::clock(&zone, book.looked))
     } else {

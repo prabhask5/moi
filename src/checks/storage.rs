@@ -411,7 +411,7 @@ pub fn acknowledge(
     // a target that is not a device is a serial number: every disk is read to find it
     let by_device = all.iter().any(named);
     let mut memory = Memory::load(db, "storage")?;
-    let (now, zone) = (host::unix_seconds(host.now()), Zone::load(host));
+    let (now, zone) = (host::unix_seconds(host.now()), crate::daemon::zone::load(host));
     let mut done = Vec::new();
     for disk in all.iter().filter(|d| !by_device || named(d)) {
         let skipped = |why: &str| Acknowledged {
@@ -643,7 +643,7 @@ impl Check for Storage {
             // what moved since the disk's baseline, and a failed self-test (deviation 6)
             let smart = Smart(&report);
             let identity = identity_of(&smart, disk);
-            let zone = zone.get_or_init(|| Zone::load(host));
+            let zone = zone.get_or_init(|| crate::daemon::zone::load(host));
             bad.push_str(&changes(memory, name, &identity, &smart, now, zone));
         }
 

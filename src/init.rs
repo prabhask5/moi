@@ -585,7 +585,7 @@ pub fn daemon(host: &dyn Host) -> Daemon {
             let since = match stamp.as_slice() {
                 [_, day, time, ..] => {
                     let clock: String = time.chars().take(5).collect();
-                    let today = crate::daemon::zone::Zone::load(host);
+                    let today = crate::daemon::zone::load(host);
                     let now = crate::host::unix_seconds(host.now());
                     let (y, m, d) = crate::host::civil_from_days(today.to_local(now).div_euclid(86_400));
                     Some(if *day == format!("{y:04}-{m:02}-{d:02}") { clock } else { format!("{day} {clock}") })

@@ -720,7 +720,7 @@ fn a_repair_that_works_is_checked_again_and_sends_nothing_but_is_kept_with_why()
     let unseen = cestmoi::heal::unseen(&db);
     assert_eq!(unseen.len(), 1);
     assert_eq!(
-        unseen[0].repaired(&cestmoi::daemon::zone::Zone::load(s.host.as_ref())),
+        unseen[0].repaired(&cestmoi::daemon::zone::load(s.host.as_ref())),
         "gluetun at 12:00 (17:00 UTC): moi restarted gluetun with qbittorrent and sabnzbd"
     );
 }

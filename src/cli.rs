@@ -59,6 +59,11 @@ pub enum Command {
         #[arg(short = 'n', default_value_t = 40)]
         count: usize,
     },
+    /// What moi kept before it removed or replaced something, and emptying it for good
+    Archive {
+        #[command(subcommand)]
+        action: Option<ArchiveCommand>,
+    },
     /// Undo a change moi made, by the code its undo names (without one: what can be undone)
     Undo {
         /// The code `moi log` and the change's undo name
@@ -239,6 +244,11 @@ pub enum DevboxCommand {
     /// Where pushes to your phone go: how to subscribe, a test push, a new topic
     #[command(subcommand)]
     Ntfy(DevboxNtfyCommand),
+    /// What devbox kept before it removed or replaced something, and emptying it
+    Archive {
+        #[command(subcommand)]
+        action: Option<ArchiveCommand>,
+    },
     /// Rotate the password that wakes the VM
     Password {
         /// Which password to rotate
@@ -262,7 +272,43 @@ impl DevboxCommand {
             DevboxCommand::Pair { .. } => "pair",
             DevboxCommand::Ssh(_) => "ssh",
             DevboxCommand::Ntfy(_) => "ntfy",
+            DevboxCommand::Archive { .. } => "archive",
             DevboxCommand::Password { .. } => "password",
+        }
+    }
+}
+
+/// `archive clean`, for `moi archive` and `moi devbox archive` alike: the same flags as devbox's.
+#[derive(Subcommand, Debug, Clone)]
+pub enum ArchiveCommand {
+    /// Remove what it holds for good, once you type delete
+    Clean {
+        /// Only what was kept longer ago than this: 30d, 12h, 2w
+        #[arg(long, value_name = "AGE", value_parser = archive_age)]
+        older_than: Option<u64>,
+        /// Show what would go, and remove nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+/// `--older-than`'s value, in seconds: devbox's reading of an age.
+fn archive_age(text: &str) -> Result<u64, String> {
+    devbox_core::archive::age(text)
+        .ok_or_else(|| format!("{text} is not an age: a number of hours, days or weeks, as 12h, 30d or 2w"))
+}
+
+impl ArchiveCommand {
+    /// What devbox's `archive` command is asked to do.
+    fn devbox(action: Option<&Self>) -> devbox_core::commands::Archive {
+        match action {
+            None => devbox_core::commands::Archive::List,
+            Some(Self::Clean { older_than, dry_run }) => {
+                devbox_core::commands::Archive::Clean(devbox_core::archive::Clean {
+                    older_than: *older_than,
+                    dry_run: *dry_run,
+                })
+            }
         }
     }
 }
@@ -1126,6 +1172,7 @@ impl Command {
             // the rest are instant, interactive or data
             Command::Log { .. }
             | Command::Undo { .. }
+            | Command::Archive { .. }
             | Command::Diff { .. }
             | Command::Notes
             | Command::RecoveryCard
@@ -1148,6 +1195,7 @@ impl Command {
         !matches!(
             self,
             Command::Log { .. }
+                | Command::Archive { action: None }
                 | Command::Diff { .. }
                 | Command::RecoveryCard
                 | Command::Config(_)
@@ -1221,12 +1269,33 @@ pub fn parses(words: &[String]) -> Result<(), String> {
 }
 
 /// `moi undo`: what can be undone, or one change undone (ARCHITECTURE.md § How moi talks).
+/// `moi archive` and `moi archive clean`.
+fn archive(cli: &Cli, action: Option<&ArchiveCommand>, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
+    let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    let db = state.open_db(host.as_ref())?;
+    let entries = crate::archive::entries(host.as_ref(), &state, Some(&db));
+    match action {
+        None if cli.json => print_json(out, &crate::archive::json(&entries)),
+        None => {
+            let _ = out.write_all(crate::archive::list(host.as_ref(), &entries).as_bytes());
+        }
+        Some(ArchiveCommand::Clean { older_than, dry_run }) => {
+            let asked = crate::archive::Clean { older_than: *older_than, dry_run: *dry_run };
+            crate::archive::clean(host.as_ref(), &db, &entries, asked, out);
+            drop(db);
+            keep_changes(cli, host.as_ref(), "moi archive clean", out);
+        }
+    }
+    Ok(())
+}
+
 fn undo(cli: &Cli, code: Option<&str>, yes: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     use crate::undo;
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
     let db = state.open_db(host.as_ref())?;
-    let zone = crate::daemon::zone::Zone::load(host.as_ref());
+    let zone = crate::daemon::zone::load(host.as_ref());
     let when = |time: i64| {
         crate::state::history::display_time_in(
             &zone,
@@ -1268,6 +1337,12 @@ fn undo(cli: &Cli, code: Option<&str>, yes: bool, host: Arc<dyn Host>, out: &mut
             "{code} was undone {}: what that did is in `moi log`, with its own way back",
             when(done)
         )));
+    }
+    // a copy it needs that `moi archive clean` removed: said, rather than failing on a missing file
+    if let Some(why) =
+        crate::archive::removed_for(host.as_ref(), &db, &serde_json::to_string(&action).unwrap_or_default())
+    {
+        return Err(Error::Usage(format!("{code} cannot be undone: {why}")));
     }
     let question = crate::talk::Question::yes_no("Undo a change of moi's", "Undo it?", "nothing changes")
         .now(format!("the change {code} is in force"))
@@ -1388,6 +1463,7 @@ fn dispatch(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), E
         Command::Snapshot(args) => snapshot(cli, args, host, out),
         Command::Log { what, count } => log(cli, what.as_deref(), *count, host, out),
         Command::Undo { code, yes } => undo(cli, code.as_deref(), *yes, host, out),
+        Command::Archive { action } => archive(cli, action.as_ref(), host, out),
         Command::Diff { rev, show_secrets } => diff(cli, rev, *show_secrets, host, out),
         Command::Notes => notes(cli, host, out),
         Command::Audit { forget: Some(path) } => audit_forget(cli, path, host, out),
@@ -1859,7 +1935,7 @@ fn log(cli: &Cli, what: Option<&str>, count: usize, host: Arc<dyn Host>, out: &m
         return Ok(());
     }
     // newest first, the two kinds by their time, as the server's clock shows it, with its zone
-    let zone = crate::daemon::zone::Zone::load(host.as_ref());
+    let zone = crate::daemon::zone::load(host.as_ref());
     let shown = |time: &str| history::display_time_in(&zone, time);
     let mut lines: Vec<(String, String)> =
         commits.iter().map(|c| (c.time.clone(), format!("{}  snapshot: {}\n", shown(&c.time), c.subject))).collect();
@@ -1937,8 +2013,8 @@ fn diff(cli: &Cli, rev: &str, show_secrets: bool, host: Arc<dyn Host>, out: &mut
         print_json(out, &json!({ "ok": true, "commit": commit, "files": files, "secrets_shown": show_secrets }));
         return Ok(());
     }
-    let when = history::display_time(&commit.time);
-    let _ = writeln!(out, "commit {}\nDate:   {when} UTC\n\n    {}\n", commit.id, commit.subject);
+    let when = history::local(host.as_ref(), &commit.time);
+    let _ = writeln!(out, "commit {}\nDate:   {when}\n\n    {}\n", commit.id, commit.subject);
     for (status, path, _) in &files {
         let _ = writeln!(out, "{}\t{path}", status.letter());
     }
@@ -2089,7 +2165,7 @@ fn recovery_values(
     let missing = crate::bundle::not_kept_off(host, &loaded.config, &paths.config, &db);
     if missing.is_empty() {
         if let Some((at, _)) = crate::bundle::kept_off(&db) {
-            let zone = crate::daemon::zone::Zone::load(host);
+            let zone = crate::daemon::zone::load(host);
             let _ = writeln!(
                 out,
                 "\nYou said on {} that their values are kept somewhere that is not this server.",
@@ -2284,7 +2360,7 @@ fn context_share(
             let _ = writeln!(out, "no active shares");
         } else {
             for a in &active {
-                let _ = writeln!(out, "{}  expires {} UTC", a.key, history::display_time(&a.expires));
+                let _ = writeln!(out, "{}  expires {}", a.key, history::near(host.as_ref(), &a.expires));
             }
         }
         return Ok(());
@@ -2318,12 +2394,12 @@ fn context_share(
     // an unexpected share should be noticed: it is always in the journal
     log.log(
         Level::Notice,
-        &format!("context shared, expires {} UTC", history::display_time(&shared.expires)),
+        &format!("context shared, expires {}", history::near(host.as_ref(), &shared.expires)),
         &[("key", &shared.key)],
     );
     // and, with `notify`, on the server's freshness monitor (when there is one)
     if config.context.share.notify {
-        let message = format!("context shared, expires {} UTC", history::display_time(&shared.expires));
+        let message = format!("context shared, expires {}", history::near(host.as_ref(), &shared.expires));
         let _ = crate::monitors::push(&host, &config, &db, "freshness:snapshot", "up", &message);
     }
     if let Some(lifecycle) =
@@ -2339,9 +2415,9 @@ fn context_share(
     } else {
         let _ = writeln!(
             out,
-            "{}\nexpires {} UTC (in {}); `moi context share --revoke` ends it now",
+            "{}\nexpires {} (in {}); `moi context share --revoke` ends it now",
             shared.url,
-            history::display_time(&shared.expires),
+            history::near(host.as_ref(), &shared.expires),
             shared.ttl
         );
     }
@@ -2892,6 +2968,53 @@ fn daemon_outdated(status: &serde_json::Value) -> Option<String> {
     })
 }
 
+/// How long a run took, as people say it: `4s`, `1m 38s`, `2h 5m`.
+fn took(ms: u64) -> String {
+    let secs = ms.div_ceil(1000);
+    match secs {
+        s if s < 60 => format!("{s}s"),
+        s if s < 3600 => format!("{}m {}s", s / 60, s % 60),
+        s => format!("{}h {}m", s / 3600, s % 3600 / 60),
+    }
+}
+
+/// When a job that has no time of its own runs: what starts it.
+fn started_by(job: &str) -> &'static str {
+    match job {
+        "snapshot" => "after the next change on the server",
+        "boot" | "verify" => "after the next boot",
+        "firewall" => "when the firewall's rules change",
+        name if name.starts_with("heal:") => "when its rule fires",
+        _ => "when something asks for it",
+    }
+}
+
+/// A job's lines on `moi status` (4D of QA pass 4): its last run, local with the zone (`ok at 03:32 EST,
+/// took 1m 38s: …`), kept across the daemon's restarts, and when it runs next.
+fn job_lines(host: &dyn Host, job: &serde_json::Value) -> String {
+    let name = job["name"].as_str().unwrap_or_default();
+    let last = &job["last"];
+    let state = if job["running"].as_bool() == Some(true) {
+        "running now".to_string()
+    } else if let Some(status) = last["status"].as_str() {
+        let at = last["at"].as_str().map(|at| format!(" at {}", history::near(host, at))).unwrap_or_default();
+        let took = last["duration_ms"]
+            .as_u64()
+            .filter(|ms| *ms > 0)
+            .map(|ms| format!(", took {}", took(ms)))
+            .unwrap_or_default();
+        let said = last["message"].as_str().filter(|m| !m.is_empty()).map(|m| format!(": {m}")).unwrap_or_default();
+        format!("{status}{at}{took}{said}")
+    } else {
+        "not run yet".to_string()
+    };
+    let next = match job["next"].as_str() {
+        Some(next) => format!("next {}", history::near(host, next)),
+        None => format!("runs {}", started_by(name)),
+    };
+    format!("  {name:<18} {state}\n  {:<18} {next}\n", "")
+}
+
 fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let asked = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }));
     let Some(status) = asked else {
@@ -2903,16 +3026,29 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             let db = state.open_db(host.as_ref())?;
             let mut stmt = db
                 .conn()
-                .prepare("SELECT job, last_run, last_status FROM schedule_runs ORDER BY job")
+                .prepare(
+                    "SELECT job, last_run, last_status, last_message, last_duration_ms FROM schedule_runs ORDER BY job",
+                )
                 .map_err(|e| Error::Db(e.to_string()))?;
             let rows = stmt
-                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?)))
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                    ))
+                })
                 .map_err(|e| Error::Db(e.to_string()))?;
-            for (job, at, status) in rows.flatten() {
+            for (job, at, status, message, duration) in rows.flatten() {
                 let at = crate::host::format_rfc3339(
                     std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(at).unwrap_or(0)),
                 );
-                last.push(json!({ "name": job, "last": { "at": at, "status": status } }));
+                last.push(json!({
+                    "name": job,
+                    "last": { "at": at, "status": status, "message": message, "duration_ms": duration },
+                }));
             }
         }
         let devbox = crate::devbox::problems(&host, &loaded.config);
@@ -2938,11 +3074,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             }
             print_json(out, &status);
         } else {
-            let _ = writeln!(
-                out,
-                "daemon: not running: {}. `sudo systemctl start moi` starts it",
-                crate::init::STOPPED_MEANS
-            );
+            let _ = writeln!(out, "daemon: not running: {}. `moi doctor --fix` starts it", crate::init::STOPPED_MEANS);
             if let Some(told) = &told {
                 let _ = writeln!(out, "{}", alerts_line(told));
             }
@@ -2970,13 +3102,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
                 let _ = writeln!(out, "{line}");
             }
             for job in &last {
-                let _ = writeln!(
-                    out,
-                    "  {:<18} last {} at {} UTC",
-                    job["name"].as_str().unwrap_or_default(),
-                    job["last"]["status"].as_str().unwrap_or("?"),
-                    history::display_time(job["last"]["at"].as_str().unwrap_or_default())
-                );
+                // nothing runs while the daemon is stopped: only the last run is said
+                let lines = job_lines(host.as_ref(), job);
+                let _ = write!(out, "{}", lines.lines().next().map(|l| format!("{l}\n")).unwrap_or_default());
             }
         }
         return Err(Error::ProblemsFound);
@@ -3008,10 +3136,10 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         print_json(out, &status);
         return Ok(());
     }
-    let when = |v: &serde_json::Value| v.as_str().map(history::display_time).unwrap_or_default();
+    let when = |v: &serde_json::Value| v.as_str().map(|t| history::near(host.as_ref(), t)).unwrap_or_default();
     let _ = writeln!(
         out,
-        "daemon: running since {} UTC (moi {})",
+        "daemon: running since {} (moi {})",
         when(&status["started"]),
         status["version"].as_str().unwrap_or_default()
     );
@@ -3020,20 +3148,10 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     }
     let mut down = 0;
     for job in status["jobs"].as_array().into_iter().flatten() {
-        let name = job["name"].as_str().unwrap_or_default();
-        let last = &job["last"];
-        let state = match (job["running"].as_bool(), last["status"].as_str()) {
-            (Some(true), _) => "running".to_string(),
-            (_, Some(status)) => format!("{status}: {}", last["message"].as_str().unwrap_or_default()),
-            _ => "not run yet".to_string(),
-        };
-        if matches!(last["status"].as_str(), Some("down" | "failed")) {
+        if matches!(job["last"]["status"].as_str(), Some("down" | "failed")) {
             down += 1;
         }
-        let _ = writeln!(out, "  {name:<18} {state}");
-        if job["next"].is_string() {
-            let _ = writeln!(out, "  {:<18} next {} UTC", "", when(&job["next"]));
-        }
+        let _ = write!(out, "{}", job_lines(host.as_ref(), job));
     }
     if let Some(told) = &told {
         let _ = writeln!(out, "{}", alerts_line(told));
@@ -3069,7 +3187,7 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
 /// showed them (ARCHITECTURE.md § Daemon (Heal rules)).
 fn repaired(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Vec<String> {
     with_db(host, config, |db| {
-        let zone = crate::daemon::zone::Zone::load(host.as_ref());
+        let zone = crate::daemon::zone::load(host.as_ref());
         crate::heal::unseen(db)
             .iter()
             .map(|r| format!("repaired by itself: {}. `moi log {}` says why", r.repaired(&zone), r.failed))
@@ -3220,7 +3338,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             {
                 let now = crate::routes::unix(host.as_ref());
                 let kept = crate::devbox::router::kept(&db);
-                let zone = crate::daemon::zone::Zone::load(host.as_ref());
+                let zone = crate::daemon::zone::load(host.as_ref());
                 let said = crate::devbox::router::prove_daily(&host, config, &paths, &db, now)
                     .map(|proved| proved.line())
                     .or_else(|| kept.problem.clone().map(|(why, _)| why))
@@ -4450,7 +4568,7 @@ fn backup(cli: &Cli, args: &BackupArgs, host: Arc<dyn Host>, out: &mut dyn Write
                 .after(format!("{} database dumps and about {files} files", plan.dumps.len()))
                 .undo("none needed: it goes by itself once it is older than how long backups are kept here"),
             );
-            let zone = crate::daemon::zone::Zone::load(host.as_ref());
+            let zone = crate::daemon::zone::load(host.as_ref());
             let limit =
                 crate::host::unix_seconds(host.now()) - i64::try_from(backup.keep_local.as_secs()).unwrap_or(i64::MAX);
             for name in host.read_dir(Path::new(dir)).unwrap_or_default() {
@@ -4686,7 +4804,7 @@ fn pull_with(
             format!(
                 "`moi pull`: the moi state of {} from {}, for `moi restore`",
                 pulled.host,
-                history::display_time(&pulled.time)
+                history::local(host.as_ref(), &pulled.time)
             ),
         )
         .before("none")
@@ -4704,7 +4822,7 @@ fn pull_with(
             out,
             "the moi state of {} from {} (its configuration, history and records, for `moi restore`) is downloaded to {}",
             pulled.host,
-            history::display_time(&pulled.time),
+            history::local(host.as_ref(), &pulled.time),
             pulled.dir
         );
         let _ = writeln!(
@@ -5138,6 +5256,9 @@ fn devbox(cli: &Cli, command: &DevboxCommand, host: Arc<dyn Host>, out: &mut dyn
         }
         DevboxCommand::Sleep { yes, if_idle } => devbox::run(host.as_ref(), |front| {
             commands::sleep(front, commands::SleepAsked { yes: *yes, if_idle: *if_idle }, out)
+        })?,
+        DevboxCommand::Archive { action } => devbox::run(host.as_ref(), |front| {
+            commands::archive(front, ArchiveCommand::devbox(action.as_ref()), json, out)
         })?,
         DevboxCommand::Doctor { fix: false } => devbox::run(host.as_ref(), |front| commands::doctor(front, json, out))?,
         DevboxCommand::Doctor { fix: true } => {

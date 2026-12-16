@@ -286,7 +286,7 @@ impl Daemon {
         state.ensure(host.as_ref())?;
         let config = Arc::new(loaded.config);
         let core = Arc::new(Core {
-            zone: Zone::load(host.as_ref()),
+            zone: crate::daemon::zone::load(host.as_ref()),
             host,
             config,
             paths: loaded.paths.clone(),
@@ -315,16 +315,24 @@ impl Daemon {
     fn remember_last_runs(&mut self) {
         let Ok(db) = self.core.state.open_db(self.core.host.as_ref()) else { return };
         for job in self.jobs.iter_mut().filter(|job| job.last.is_none()) {
-            let found: Option<(i64, Option<String>)> = db
+            // what it said and how long it took, as the run before the daemon's start left them (4D of QA
+            // pass 4); a row from before they were kept says only its status
+            let found: Option<(i64, Option<String>, Option<String>, Option<i64>)> = db
                 .conn()
-                .query_row("SELECT last_run, last_status FROM schedule_runs WHERE job = ?1", [&job.name], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
+                .query_row(
+                    "SELECT last_run, last_status, last_message, last_duration_ms FROM schedule_runs WHERE job = ?1",
+                    [&job.name],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
                 .ok();
-            if let Some((at, Some(status))) = found {
+            if let Some((at, Some(status), message, duration)) = found {
                 job.last = Some((
                     at,
-                    Outcome { status, message: "before the daemon last started".to_string(), duration_ms: 0 },
+                    Outcome {
+                        status,
+                        message: message.unwrap_or_default(),
+                        duration_ms: duration.and_then(|d| u64::try_from(d).ok()).unwrap_or(0),
+                    },
                 ));
             }
         }
@@ -370,7 +378,7 @@ impl Daemon {
         state.ensure(host.as_ref())?;
         let previous = std::mem::take(&mut self.jobs);
         self.core = Arc::new(Core {
-            zone: Zone::load(host.as_ref()),
+            zone: crate::daemon::zone::load(host.as_ref()),
             host,
             config: Arc::new(loaded.config),
             paths: loaded.paths,
@@ -721,9 +729,17 @@ impl Daemon {
         let db = core.state.open_db(core.host.as_ref())?;
         db.conn()
             .execute(
-                "INSERT INTO schedule_runs (job, last_run, last_status) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(job) DO UPDATE SET last_run = excluded.last_run, last_status = excluded.last_status",
-                (&job.name, now, &outcome.status),
+                "INSERT INTO schedule_runs (job, last_run, last_status, last_message, last_duration_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(job) DO UPDATE SET last_run = excluded.last_run, last_status = excluded.last_status,
+                 last_message = excluded.last_message, last_duration_ms = excluded.last_duration_ms",
+                (
+                    &job.name,
+                    now,
+                    &outcome.status,
+                    &outcome.message,
+                    i64::try_from(outcome.duration_ms).unwrap_or(i64::MAX),
+                ),
             )
             .map_err(db_err)?;
         job.last = Some((now, outcome));
@@ -855,12 +871,8 @@ impl Daemon {
             .iter()
             .take(3)
             .map(|(at, name)| {
-                format!(
-                    "{name} {}",
-                    crate::state::history::display_time(&host::format_rfc3339(
-                        std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(**at).unwrap_or(0))
-                    ))
-                )
+                // `systemctl status moi` is read by a person: local, with the zone's name
+                format!("{name} {}", self.core.zone.near(**at, self.now()))
             })
             .collect();
         format!("{} jobs, {running} running; next: {}", self.jobs.len(), upcoming.join(", "))

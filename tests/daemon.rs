@@ -460,15 +460,15 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     let (code, out) = s.moi(&["status"]);
     assert_eq!(
         (code, out.as_str()),
-        (
-            1,
-            "daemon: not running: nothing reports to Uptime Kuma, and no backups run. `sudo systemctl start moi` starts it\n"
-        )
+        (1, "daemon: not running: nothing reports to Uptime Kuma, and no backups run. `moi doctor --fix` starts it\n")
     );
     s.daemon().tick().unwrap();
     let (code, out) = s.moi(&["status"]);
     assert_eq!(code, 1);
-    assert!(out.contains("  check:resources    last up at 2026-11-26 17:00 UTC\n"), "{out}");
+    // the last run, local with the zone's name, with what it said: kept for the next daemon too (4D)
+    assert!(out.contains("  check:resources    up at 12:00 EST"), "{out}");
+    assert!(out.contains(": OK: RAM 38%, swap 2%, CPU 48C\n"), "{out}");
+    assert!(!out.contains("UTC"), "{out}");
 
     // the service, as systemd would start it
     s.fixture.set_env("NOTIFY_SOCKET", "/run/systemd/notify");
@@ -478,13 +478,11 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     let asked = (0..200).find_map(|_| {
         std::thread::sleep(Duration::from_millis(25));
         daemon::ask(s.host.as_ref(), &serde_json::json!({ "cmd": "status" }))
-            // jobs run on threads of their own: wait for all three checks, in whatever order they finish
-            // (what a job did before the daemon started is remembered: wait for this daemon's own runs)
+            // jobs run on threads of their own: wait for all three checks and systemd's two notices
+            // (what a job did before the daemon started is remembered, message and all)
             .filter(|status| {
-                (0..3).all(|job| {
-                    status["jobs"][job]["last"].is_object()
-                        && status["jobs"][job]["last"]["message"] != "before the daemon last started"
-                })
+                (0..3).all(|job| status["jobs"][job]["last"].is_object() && status["jobs"][job]["running"] == false)
+                    && s.fixture.notifications().len() >= 2
             })
     });
     let status = asked.expect("the daemon answers on its socket and has run its checks");
@@ -500,10 +498,20 @@ fn moi_status_asks_the_running_daemon_and_says_when_there_is_none() {
     let (code, out) = s.moi(&["status"]);
     assert_eq!(code, 0, "{out}");
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines[0], format!("daemon: running since 2026-11-26 17:00 UTC (moi {})", env!("CARGO_PKG_VERSION")));
-    assert_eq!(lines[1], "  check:resources    up: OK: RAM 38%, swap 2%, CPU 48C");
-    assert_eq!(lines[2], "                     next 2026-11-26 17:05 UTC");
+    assert_eq!(lines[0], format!("daemon: running since 12:00 EST (moi {})", env!("CARGO_PKG_VERSION")));
+    assert!(lines[1].starts_with("  check:resources    up at 12:00 EST"), "{out}");
+    assert!(lines[1].ends_with(": OK: RAM 38%, swap 2%, CPU 48C"), "{out}");
+    assert_eq!(lines[2], "                     next 12:05 EST");
     assert_eq!(lines[7], "  daily              not run yet");
+    assert_eq!(lines[8], "                     next tomorrow 05:00 EST");
+    // every job says when it runs: a job with no time of its own, what starts it
+    assert!(
+        out.contains(
+            "  snapshot           not run yet\n                     runs after the next change on the server\n"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("UTC"), "{out}");
     let (_, json) = s.moi(&["status", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(

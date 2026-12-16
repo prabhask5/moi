@@ -103,7 +103,7 @@ fn found(cx: &Cx, check: &str, said: &str) -> String {
             stmt.query_map([check], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()
         })
         .unwrap_or_default();
-    let zone = crate::daemon::zone::Zone::load(host);
+    let zone = crate::daemon::zone::load(host);
     match runs.first() {
         None => found,
         Some((at, status)) if status == "up" => {

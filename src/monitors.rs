@@ -888,7 +888,7 @@ impl Gone {
 
     /// The question at a terminal: the default is to wait for the seven days, or to keep it paused.
     pub fn question(&self, host: &dyn Host) -> crate::talk::Question {
-        let zone = crate::daemon::zone::Zone::load(host);
+        let zone = crate::daemon::zone::load(host);
         let now = host::unix_seconds(host.now());
         let (since, until) = self.since_and_until(now);
         let it = what(&self.owner);
@@ -931,18 +931,9 @@ fn capitalised(text: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-/// A moment as the time of day: `08:31 UTC`, or `09:31 (08:31 UTC)` where the server keeps another zone.
+/// A moment as the local time of day, with the zone's name: `09:31 EST`.
 pub fn clock(zone: &crate::daemon::zone::Zone, at: i64) -> String {
-    let hm = |t: i64| {
-        let seconds = t.rem_euclid(86_400);
-        format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
-    };
-    // devbox says its times in UTC: a local time says the UTC one beside it, so the two read alike
-    if zone.offset_at(at) == 0 {
-        format!("{} UTC", hm(at))
-    } else {
-        format!("{} ({} UTC)", hm(zone.to_local(at)), hm(at))
-    }
+    zone.clock(at)
 }
 
 /// A moment as the local day: `Dec 18`.
@@ -1931,7 +1922,7 @@ pub fn paused(host: &dyn Host, db: &Db) -> Vec<Paused> {
     let absences = absent::read(db, &boot(host)).unwrap_or_default();
     let held: BTreeMap<String, String> =
         db.setting(HELD).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    let zone = crate::daemon::zone::Zone::load(host);
+    let zone = crate::daemon::zone::load(host);
     let now = host::unix_seconds(host.now());
     bindings(db)
         .unwrap_or_default()

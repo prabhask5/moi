@@ -639,7 +639,7 @@ fn domain_look(s: &Session<'_>) -> Standing {
     }
     match pieces.wildcards.iter().find(|w| w.domain == *domain) {
         Some(crate::cloudflare::pieces::Wildcard { theirs: true, said: Some(said), .. }) => {
-            let zone = crate::daemon::zone::Zone::load(s.host.as_ref());
+            let zone = crate::daemon::zone::load(s.host.as_ref());
             standing.set.push(format!(
                 "{wildcard} is yours, as you said on {}; moi leaves it. `moi init domain --ask-catch-all` asks again",
                 crate::monitors::day(&zone, *said)

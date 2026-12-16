@@ -194,6 +194,15 @@ pub const MIGRATIONS: &[Migration] = &[
         ) WITHOUT ROWID;
     ",
     },
+    Migration {
+        version: 9,
+        name: "a job's last run keeps what it said and how long it took",
+        sql: "
+        -- `moi status` shows each job's last run across restarts: its message and duration (4D of QA pass 4)
+        ALTER TABLE schedule_runs ADD COLUMN last_message TEXT;
+        ALTER TABLE schedule_runs ADD COLUMN last_duration_ms INTEGER;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

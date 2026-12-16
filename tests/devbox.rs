@@ -1078,7 +1078,7 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
         Some(serde_json::json!({ "v": 1, "state": "asleep", "lastStop": { "at": stopped, "by": "idle" } })),
     );
     // devbox says the time in the server's own zone (devbox-core 0.9.14): the hour as the server's clock has it
-    let zone = cestmoi::daemon::zone::Zone::load(s.host.as_ref());
+    let zone = cestmoi::daemon::zone::load(s.host.as_ref());
     let local = zone.to_local(stopped / 1000).rem_euclid(86_400);
     let since = format!("{:02}:{:02}", local / 3600, local % 3600 / 60);
     let facts = look();
