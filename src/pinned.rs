@@ -181,8 +181,7 @@ impl Pinned {
         let mut tries = 0;
         let sink = loop {
             tries += 1;
-            let file =
-                host.create(&path, 0o600).map_err(|e| fail(format!("cannot write {}: {e}", path.display())))?;
+            let file = host.create(&path, 0o600).map_err(|e| fail(format!("cannot write {}: {e}", path.display())))?;
             let mut sink = Hashing(file, Sha256::new());
             let got = Client::new(Arc::clone(host))
                 .with_timeout(Duration::from_secs(60))
