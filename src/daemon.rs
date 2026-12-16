@@ -328,7 +328,7 @@ impl Daemon {
         let Ok(db) = self.core.state.open_db(self.core.host.as_ref()) else { return };
         for job in self.jobs.iter_mut().filter(|job| job.last.is_none()) {
             // what it said and how long it took, as the run before the daemon's start left them (4D of QA
-            // pass 4); a row from before they were kept says only its status
+            // pass 4); a row from before they were kept says when it ran, never nothing
             let found: Option<LastRun> = db
                 .conn()
                 .query_row(
@@ -342,7 +342,9 @@ impl Daemon {
                     at,
                     Outcome {
                         status,
-                        message: message.unwrap_or_default(),
+                        message: message
+                            .filter(|m| !m.is_empty())
+                            .unwrap_or_else(|| "before the daemon last started".to_string()),
                         duration_ms: duration.and_then(|d| u64::try_from(d).ok()).unwrap_or(0),
                     },
                 ));

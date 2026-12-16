@@ -171,11 +171,16 @@ fn checks_run_at_start_and_then_on_their_interval_without_drift() {
     assert_eq!(names(&daemon.tick().unwrap()), ["check:resources", "check:storage", "check:services", "monitors"]);
     // a run that starts late does not push the schedule back: still on the five-minute grid
     s.fixture.advance(Duration::from_secs(317));
-    assert_eq!(daemon.tick().unwrap().len(), 4);
+    // (and the boot's verification, which found the fixture's daemon not running: while the boot
+    // settles it looks again each minute, up to ten minutes after it — 4AH of QA pass 4)
+    let ran = daemon.tick().unwrap();
+    assert_eq!(names(&ran), ["check:resources", "check:storage", "check:services", "monitors", "verify"]);
     assert_eq!(daemon.jobs()[0].next, start + 900);
     // ticks that passed while nothing could run are skipped, not made up for
     s.fixture.advance(Duration::from_secs(3 * 3600));
-    assert_eq!(daemon.tick().unwrap().len(), 4);
+    // (the verification looks again at what is still not back since the boot, once, as 4B wants)
+    let ran = daemon.tick().unwrap();
+    assert_eq!(names(&ran), ["check:resources", "check:storage", "check:services", "monitors", "verify"]);
     assert_eq!(daemon.tick().unwrap(), []);
     let next = daemon.jobs()[0].next;
     assert_eq!(((next - start) % 300, next > start + 3 * 3600 + 617), (0, true));
@@ -801,7 +806,8 @@ fn a_changed_file_runs_its_rule_and_what_the_rule_says_joins_the_services_messag
     daemon.file_changed(Path::new("/etc/dokploy/traefik/traefik.yml"));
     assert_ne!(next(&daemon, "snapshot"), i64::MAX, "a change under /etc also means a snapshot");
     daemon.tick().unwrap();
-    s.fixture.advance(Duration::from_secs(300));
+    // past the ten minutes a boot settles in, when a message is no longer "starting after a reboot"
+    s.fixture.advance(Duration::from_secs(900));
     let ran = daemon.tick().unwrap();
     // exactly what service-check.sh section 4f printed for the same guard output
     assert_eq!(
@@ -1057,8 +1063,10 @@ fn container_monitors_follow_the_containers_once_the_owner_has_synced() {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    // the owner has never synced: the daemon does not start creating monitors on its own
-    assert!(!change(&mut daemon).contains("monitors"));
+    // the owner has never synced: the daemon does not start creating monitors on its own. (A container
+    // removed brings the look forward, 4Q of QA pass 4: it looks, and makes nothing)
+    let said = change(&mut daemon);
+    assert!(!said.contains("created"), "{said}");
     assert_eq!(monitors_job(&s, &mut daemon).message, "waiting for the first `moi monitors sync`");
     assert_eq!((kuma.changes(), logins(&kuma)), (Vec::<String>::new(), 0));
     // the screen says what the daemon last found, and asks nothing itself
