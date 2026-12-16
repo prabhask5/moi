@@ -731,7 +731,12 @@ fn ntfy_prints_what_devbox_prints_and_a_new_topic_is_recorded() {
     assert!(!s.read("/var/lib/moi/state/CONTEXT.md").contains(&topic));
     // a test push goes through devbox's own sender
     let (code, out) = s.moi(&["devbox", "ntfy", "test"]);
-    assert!(code == 0 && out.starts_with("sent a test push to https://ntfy.sh\n"), "{out}");
+    // devbox 0.9.15 (4U of QA pass 4): it says it sent, and never prints the topic, whose address is a secret
+    assert!(
+        code == 0 && out.starts_with("Sent a test push to https://ntfy.sh: your phone shows it in a moment."),
+        "{out}"
+    );
+    assert!(!out.contains(&topic), "{out}");
     // a new topic: devbox's words, then moi's records
     let (code, out) = s.moi(&["devbox", "ntfy", "rotate"]);
     assert_eq!(code, 0, "{out}");
@@ -1023,10 +1028,11 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
         .iter()
         .map(|key| {
             let reaches: Vec<&str> = key["reaches"].as_array().unwrap().iter().map(|r| r.as_str().unwrap()).collect();
-            format!("{} ({})", key["name"].as_str().unwrap(), reaches.join(", "))
+            // quoted: a device named "devbox up" must not read as a command (4AI of QA pass 4)
+            format!("\"{}\" ({})", key["name"].as_str().unwrap(), reaches.join(", "))
         })
         .collect();
-    assert!(devices.iter().any(|d| d.starts_with("iPhone (")), "{devices:?}");
+    assert!(devices.iter().any(|d| d.starts_with("\"iPhone\" (")), "{devices:?}");
     let devices =
         format!("{} device{}: {}", devices.len(), if devices.len() == 1 { "" } else { "s" }, devices.join(", "));
 
@@ -1087,7 +1093,9 @@ fn the_screen_says_why_the_devbox_is_awake_who_may_reach_it_and_whom_its_ssh_ban
     ]);
     gateway_answers(&s, "running", &[], Some(banned));
     let facts = look();
-    assert_eq!(line(&facts).0, State::Bad);
+    // the line says how the devbox is, and counts the problem, which is a line of its own (4AI of QA pass 4)
+    let (state, says) = line(&facts);
+    assert!(state == State::Good && says.ends_with("; 1 problem below"), "{says}");
     let ban = facts.problems.iter().find(|p| p.command.starts_with("moi devbox ssh unban")).unwrap();
     assert_eq!(ban.command, "moi devbox ssh unban 198.51.100.7");
     assert!(ban.what.starts_with("devbox's SSH has banned 198.51.100.7 until "), "{}", ban.what);
@@ -1458,7 +1466,10 @@ fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
         r#"{"v": 1, "keys": [{"fingerprint": "SHA256:laptopFAKEFAKEFAKE", "at": 1790003600000}]}"#,
         0o600,
     );
-    assert_eq!(s.moi(&["devbox", "ssh", "keys"]), (0, golden("ssh-keys.txt")));
+    // devbox's golden host is in UTC, atlas in New York: the same moment, in the host's zone (devbox 0.9.15)
+    let theirs = golden("ssh-keys.txt");
+    assert!(theirs.contains("2026-09-21 15:13 UTC"), "{theirs}");
+    assert_eq!(s.moi(&["devbox", "ssh", "keys"]), (0, theirs.replace("2026-09-21 15:13 UTC", "2026-09-21 11:13 EDT")));
     assert_eq!(s.moi(&["devbox", "ssh", "keys", "--json"]), (0, golden("ssh-keys.json")));
     // looking records nothing
     assert!(!s.moi(&["devbox", "ssh", "status"]).1.contains("moi:"));
@@ -1501,8 +1512,17 @@ fn ssh_keys_and_status_print_what_devbox_prints_and_a_change_is_recorded() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         out,
-        "Removed Ada's MacBook Pro (ED25519 SHA256:laptopFAKEFAKEFAKE). Connections that came in with it are closed within two seconds.\nmoi: snapshot and CONTEXT.md updated\n\nWhat changed in this run (1 change):\n  This server\n    - SSH key Ada's MacBook Pro (SHA256:laptopFAKEFAKEFAKE): let in → gone;\n      because you removed it with `moi devbox ssh keys remove`; undo: `moi\n      devbox pair` lets that device in again\nEvery change is kept: `moi log` shows them again, with what made each.\n"
+        "Removed Ada's MacBook Pro (ED25519 SHA256:laptopFAKEFAKEFAKE). Connections that came in with it are closed within two seconds.\nmoi: snapshot and CONTEXT.md updated\n\nWhat changed in this run (1 change):\n  This server\n    - SSH key Ada's MacBook Pro (SHA256:laptopFAKEFAKEFAKE): let in,\n      reaching devbox → taken away; because you removed it with `moi devbox\n      ssh keys remove`; undo: `moi devbox ssh keys add 'ssh-ed25519\n      AAAAlaptopFAKEFAKEFAKE' --name 'Ada'\\''s MacBook Pro'`\nEvery change is kept: `moi log` shows them again, with what made each.\n"
     );
+    // its undo (4U of QA pass 4) is the very key, put back under its name, as the shell takes the words
+    let undo = cestmoi::cli::split_words(
+        "devbox ssh keys add 'ssh-ed25519 AAAAlaptopFAKEFAKEFAKE' --name 'Ada'\\''s MacBook Pro'",
+    );
+    assert_eq!(undo[4..], ["ssh-ed25519 AAAAlaptopFAKEFAKEFAKE", "--name", "Ada's MacBook Pro"]);
+    let words: Vec<&str> = undo.iter().map(String::as_str).collect();
+    assert_eq!(s.moi(&words).0, 0);
+    assert!(s.read(KEYS).contains("AAAAlaptopFAKEFAKEFAKE Ada's MacBook Pro"), "{}", s.read(KEYS));
+    assert_eq!(s.moi(&["devbox", "ssh", "keys", "remove", "Ada's MacBook Pro"]).0, 0);
     assert_eq!(s.moi(&["devbox", "ssh", "keys", "remove", "SHA256:serverFAKEFAKE"]).0, 0);
     let (code, out) = s.moi(&["devbox", "ssh", "keys", "remove", "nobody"]);
     assert_eq!(code, 2);

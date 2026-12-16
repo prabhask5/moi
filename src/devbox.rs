@@ -299,7 +299,7 @@ pub struct Seen {
 }
 
 impl Seen {
-    /// `2 devices: iPhone (devbox, server), Mac (server)`; empty without one.
+    /// `2 devices: "iPhone" (devbox, server), "Mac" (server)`; empty without one.
     pub fn devices_line(&self) -> String {
         match self.devices.len() {
             0 => String::new(),

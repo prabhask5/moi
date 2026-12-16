@@ -17,6 +17,7 @@
     ~ eth0 ipv4.address: (unset) → 10.77.0.10 (so the address the gateway reaches it at never changes)
  6. Provision the VM
     + install as dev in devbox: base packages, Docker, code-server on :8080, claude, codex, opencode, devbox (v2.0.0, as on this host) and its timer, agent instructions
+    ~ the VM's time zone: UTC, as its image came → America/New_York, the host's
     + let the gateway's SSH key into the VM, from 10.77.0.1 only, and record the VM's SSH host key
     no GitHub token on this host: your repositories are not cloned or kept current. Run moi devbox up on a terminal to be asked for one, or sign in with `gh auth login`
  7. Dotfiles
@@ -81,4 +82,4 @@
 14. Verify
     ask https://code.example.com/__devbox/health through the public path, as a browser would
 
-20 changes.
+21 changes.

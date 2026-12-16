@@ -1237,15 +1237,21 @@ fn select_host() -> Result<Arc<dyn Host>, Error> {
     Ok(Arc::new(host))
 }
 
-/// The words of a command as an undo text writes it: split at spaces, a "quoted" part one word.
+/// The words of a command as an undo text writes it: split at spaces, a "quoted" or 'quoted' part
+/// one word, as a shell takes it (devbox quotes a key line with single quotes); a quote of the other
+/// kind inside one is a letter, and so is a character after a backslash outside them.
 pub fn split_words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
-    let mut quoted = false;
-    for c in text.chars() {
+    let mut quoted: Option<char> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
         match c {
-            '"' => quoted = !quoted,
-            ' ' if !quoted => {
+            // outside quotes a backslash makes the next character a letter (`'Ada'\''s'` is Ada's)
+            '\\' if quoted.is_none() => word.extend(chars.next()),
+            '"' | '\'' if quoted.is_none() => quoted = Some(c),
+            c if quoted == Some(c) => quoted = None,
+            ' ' if quoted.is_none() => {
                 if !word.is_empty() {
                     words.push(std::mem::take(&mut word));
                 }
