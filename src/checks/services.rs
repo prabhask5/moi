@@ -209,7 +209,11 @@ fn failing(container: &serde_json::Value) -> bool {
     let crashed = status == "exited"
         && (state["OOMKilled"].as_bool() == Some(true)
             || !matches!(state["ExitCode"].as_i64().unwrap_or(0), 0 | 130 | 137 | 143));
-    state["Health"]["Status"] == "unhealthy" || matches!(status, "restarting" | "dead") || crashed
+    // a health result is about a container that runs: one stopped cleanly keeps its last one, which
+    // says nothing now (4AJ of QA pass 4: Dozzle, stopped by its owner, was "exited, unhealthy")
+    (status == "running" && state["Health"]["Status"] == "unhealthy")
+        || matches!(status, "restarting" | "dead")
+        || crashed
 }
 
 impl Services {

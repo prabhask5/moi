@@ -489,6 +489,50 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
     assert!(step.why.starts_with("you removed the public name database.example.com"), "{}", step.why);
 }
 
+/// 4AL of QA pass 4: the owner stopped a container with a public name, and the name's monitor
+/// alerted. Its monitor is paused with the container's, never deleted, and watches again when it runs.
+#[test]
+fn a_public_names_monitor_is_paused_while_its_container_is_stopped() {
+    let s = server("monitors-public-stopped");
+    Book {
+        names: vec![Entry {
+            name: "media.example.com".into(),
+            public: true,
+            container: "jellyfin".into(),
+            to: To::Container { name: "jellyfin".into(), port: 8096 },
+            app: "Jellyfin".into(),
+            who: Who::Me,
+            health: "/health".into(),
+            open: Vec::new(),
+            blocked: Vec::new(),
+            only: Vec::new(),
+            keyword: None,
+            over: false,
+            problem: None,
+            task: false,
+            home: None,
+            key: false,
+        }],
+        ..Book::default()
+    }
+    .save(&s.db());
+    assert!(s.wanted().rows.iter().any(|d| d.owner == "route:media.example.com"), "wanted while jellyfin runs");
+    let (id, mut jellyfin) = inspect_of("jellyfin");
+    jellyfin["State"]["Running"] = false.into();
+    jellyfin["State"]["Status"] = "exited".into();
+    s.fixture.set_docker(&format!("/containers/{id}/json"), &jellyfin.to_string());
+    let wanted = s.wanted();
+    assert!(!wanted.rows.iter().any(|d| d.owner == "route:media.example.com"));
+    assert!(wanted.stopped.contains("route:media.example.com"), "{:?}", wanted.stopped);
+    // the plan pauses it: never a deletion, which would lose its history
+    let mut case = Case::new(Vec::new());
+    case.stopped.insert("route:media.example.com".to_string());
+    let plan = case.plan(vec![mine(9, "Media", "http", "route:media.example.com")]);
+    let step = plan.steps.iter().find(|s| s.kuma_id == Some(9)).expect("a step for it");
+    assert_eq!(step.action, Action::Pause);
+    assert!(step.why.starts_with("the container behind the public name media.example.com is stopped"), "{}", step.why);
+}
+
 #[test]
 fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
     let case = Case::new(vec![
@@ -651,6 +695,8 @@ struct Case {
     unjudged: Vec<&'static str>,
     /// The containers that are on the server, stopped or not.
     there: std::collections::BTreeSet<String>,
+    /// The public names whose container is stopped.
+    stopped: std::collections::BTreeSet<String>,
 }
 
 impl Case {
@@ -667,11 +713,17 @@ impl Case {
             absences: Default::default(),
             unjudged: Vec::new(),
             there: Default::default(),
+            stopped: Default::default(),
         }
     }
 
     fn plan(&self, monitors: Vec<KumaMonitor>) -> Plan {
-        let wanted = Wanted { rows: self.rows.clone(), unjudged: self.unjudged.clone(), there: self.there.clone() };
+        let wanted = Wanted {
+            rows: self.rows.clone(),
+            unjudged: self.unjudged.clone(),
+            there: self.there.clone(),
+            stopped: self.stopped.clone(),
+        };
         monitors::plan(&self.config, &wanted, &inventory_of(monitors), &self.bindings, &self.absences, &[])
     }
 }

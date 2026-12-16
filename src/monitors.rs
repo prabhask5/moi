@@ -341,6 +341,10 @@ pub struct Wanted {
     /// The owner keys of the containers and services that are on this server, running or not: one that
     /// is not wanted but there is stopped, not removed.
     pub there: BTreeSet<String>,
+    /// The public names whose container is there and stopped: their monitors are paused with it, never
+    /// deleted, and watch again when it runs (4AL of QA pass 4: a stop of the owner's alerted for its
+    /// public name).
+    pub stopped: BTreeSet<String>,
 }
 
 impl Wanted {
@@ -519,6 +523,16 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
     let name_of = |c: &serde_json::Value| c["Name"].as_str().unwrap_or_default().trim_start_matches('/').to_string();
     let label = |c: &serde_json::Value, key: &str| c["Config"]["Labels"][key].as_str().unwrap_or_default().to_string();
     wanted.there.extend(containers.iter().map(|c| format!("container:{}", name_of(c))));
+    // a public name whose container the owner stopped: its monitor is paused with the container's
+    for entry in crate::routes::Book::load(db).names.iter().filter(|e| e.public) {
+        let behind: Vec<&serde_json::Value> =
+            containers.iter().filter(|c| crate::routes::lan::is_container(&entry.container, c)).collect();
+        if !behind.is_empty() && !behind.iter().any(|c| c["State"]["Running"].as_bool() == Some(true)) {
+            let owner = entry.monitor();
+            out.retain(|d| d.owner != owner);
+            wanted.stopped.insert(owner);
+        }
+    }
     if containers.iter().any(|c| c["Config"]["Image"].as_str().is_some_and(|image| image.contains("adguardhome"))) {
         match crate::lan::look(host).map(|lan| lan.address.to_string()) {
             Some(address) => out.push(Desired {
@@ -1415,6 +1429,13 @@ pub fn plan(
                 );
             }
         };
+        if wanted.stopped.contains(*owner) {
+            let why = format!(
+                "the container behind {it} is stopped and not set to start again: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when the container runs"
+            );
+            hold(Held::Stopped, 0, why);
+            continue;
+        }
         if owner.starts_with("route:") {
             // a public name has its monitor while it is there: only `moi route remove` takes it away
             let why = format!("you removed {it} with `moi route remove`, so its monitor goes with it");

@@ -797,7 +797,12 @@ fn a_container_stopped_on_purpose_is_not_failing() {
     // `docker stop` ends with 0, 130, 137 or 143: someone stopped it, so it is not news by itself
     for code in [0, 130, 137, 143] {
         let s = server(&format!("checks-services-stopped-{code}"));
-        gluetun_stopped(&s, |state| state["ExitCode"] = code.into());
+        // the last health result it had while it ran stays on a stopped container and says nothing now
+        // (4AJ of QA pass 4: Dozzle, stopped by its owner, was "exited, unhealthy")
+        gluetun_stopped(&s, |state| {
+            state["ExitCode"] = code.into();
+            state["Health"] = serde_json::json!({ "Status": "unhealthy" });
+        });
         let result = checks::run(&s.host, &s.config(), &s.db(), &s.check("services"), Mode::Dry).unwrap();
         // what depends on it still cannot be reached and says so (and the owner's rule for those still applies)
         assert_eq!(

@@ -1425,3 +1425,22 @@ fn a_restarted_daemon_knows_what_ran_and_writes_down_an_update_of_moi() {
         1
     );
 }
+
+/// 4AL of QA pass 4: a container that stops (the owner's `docker stop`) or starts again has its
+/// monitors looked at within seconds, so a stop pauses them before Uptime Kuma's retries alert.
+#[test]
+fn a_container_that_stops_or_starts_has_its_monitors_looked_at_soon() {
+    let s = server("daemon-monitors-soon");
+    let mut daemon = s.daemon();
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    let first = next(&daemon, "monitors");
+    assert!(first > now + 15, "the first look is later: {first}");
+    daemon.docker_event(&docker_event("container", "die", "dozzle"));
+    assert_eq!(next(&daemon, "monitors"), now + 15);
+    // an event that changes nothing about running does not move it
+    let mut other = s.daemon();
+    other.docker_event(&docker_event("container", "exec_start: true", "dozzle"));
+    assert_eq!(next(&other, "monitors"), first);
+    other.docker_event(&docker_event("container", "start", "dozzle"));
+    assert_eq!(next(&other, "monitors"), now + 15);
+}
