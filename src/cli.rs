@@ -3471,7 +3471,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             let state = StateDir::new(PathBuf::from(&config.state.dir));
             if let Ok(db) = state.open_db(host.as_ref()) {
                 crate::secret::offer_unused(host.as_ref(), &paths, &state.archive(), &db);
-                crate::clean::offer_each(&host, config, &state, &db, out);
+                crate::clean::offer_each(&host, config, &state, &db, "moi doctor", out);
             }
         }
         // moi's archive past what is worth a look: said once, with the command that empties it (4N)

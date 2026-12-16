@@ -283,7 +283,21 @@ fn restored_files_keep_what_they_replace() {
     let name = existing.first().expect("the atlas snapshot keeps an sshd drop-in");
     let target = Path::new("/etc/ssh/sshd_config.d").join(name);
     host.write(&target, b"PasswordAuthentication yes\n", 0o600).unwrap();
+    // sweep 5 of QA pass 4: the way back is on disk while the phase runs, so a restore killed halfway
+    // is undone up to where it stopped. Read when the phase sets the hostname, after its files
+    let midway = Arc::new(std::sync::Mutex::new(None::<String>));
+    {
+        let (host, midway) = (host.clone(), Arc::clone(&midway));
+        host.clone().on_command(
+            "hostnamectl set-hostname atlas",
+            Arc::new(move || {
+                *midway.lock().unwrap() = host.read_to_string(Path::new("/var/lib/moi/restore/undo/config.json")).ok();
+            }),
+        );
+    }
     let (_, out) = run(&host, &only(&["config"]));
+    let seen = midway.lock().unwrap().clone().expect("the way back was there while the phase ran");
+    assert!(seen.contains(&target.display().to_string()), "{seen}");
     assert!(out.contains("files under /etc put back"), "{out}");
     let kept = host.read_to_string(Path::new(&format!("{}.pre-moi", target.display()))).unwrap();
     assert_eq!(kept, "PasswordAuthentication yes\n");
@@ -878,7 +892,21 @@ fn a_phase_is_undone_in_one_command_from_its_pre_moi_copies() {
         host.read_dir(&Path::new(BUNDLE).join("var/lib/moi/state/snapshot/files/etc/ssh/sshd_config.d")).unwrap();
     let target = Path::new("/etc/ssh/sshd_config.d").join(existing.first().unwrap());
     host.write(&target, b"PasswordAuthentication yes\n", 0o600).unwrap();
+    // sweep 5 of QA pass 4: the way back is on disk while the phase runs, so a restore killed halfway
+    // is undone up to where it stopped. Read when the phase sets the hostname, after its files
+    let midway = Arc::new(std::sync::Mutex::new(None::<String>));
+    {
+        let (host, midway) = (host.clone(), Arc::clone(&midway));
+        host.clone().on_command(
+            "hostnamectl set-hostname atlas",
+            Arc::new(move || {
+                *midway.lock().unwrap() = host.read_to_string(Path::new("/var/lib/moi/restore/undo/config.json")).ok();
+            }),
+        );
+    }
     let (_, out) = run(&host, &only(&["config"]));
+    let seen = midway.lock().unwrap().clone().expect("the way back was there while the phase ran");
+    assert!(seen.contains(&target.display().to_string()), "{seen}");
     assert!(host.exists(Path::new("/var/lib/moi/restore/undo/config.json")), "the phase keeps its way back: {out}");
     assert_ne!(host.read_to_string(&target).unwrap(), "PasswordAuthentication yes\n");
     let added: Vec<String> = host

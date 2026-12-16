@@ -92,6 +92,9 @@ pub struct Run<'a> {
     written: usize,
     /// The command lines the running phase ran (or would run), for its change's before.
     commands: Vec<String>,
+    /// The running phase: its way back is written as it goes, so a restore killed halfway can still
+    /// be undone up to where it stopped (sweep 5 of QA pass 4).
+    phase: String,
     /// The way back from the running phase, for `moi restore --undo <phase>`: each file it wrote, with
     /// the `.pre-moi` copy of what was there (none: it was not there), and what else it did.
     way_back: WayBack,
@@ -292,6 +295,7 @@ impl<'a> Run<'a> {
             acted: 0,
             written: 0,
             commands: Vec::new(),
+            phase: String::new(),
             way_back: WayBack::default(),
         })
     }
@@ -304,13 +308,26 @@ impl<'a> Run<'a> {
     pub fn way_back(&mut self, action: crate::undo::Action) {
         if !self.dry() {
             self.way_back.actions.push(action);
+            self.keep_way_back();
         }
+    }
+
+    /// Write the running phase's way back down as it stands now.
+    fn keep_way_back(&self) {
+        if self.phase.is_empty() {
+            return;
+        }
+        let file = Path::new(WAY_BACK).join(format!("{}.json", self.phase));
+        let _ = self.host.create_dir_all(Path::new(WAY_BACK), 0o700);
+        let _ =
+            self.host.write(&file, serde_json::to_string_pretty(&self.way_back).unwrap_or_default().as_bytes(), 0o600);
     }
 
     /// A file the running phase wrote outside [`Run::restore_path`], with the copy of what was there.
     pub fn wrote(&mut self, path: &Path, copy: Option<&Path>) {
         if !self.dry() {
             self.way_back.files.push((path.display().to_string(), copy.map(|c| c.display().to_string())));
+            self.keep_way_back();
         }
     }
 
@@ -511,6 +528,7 @@ impl<'a> Run<'a> {
                     target.display().to_string(),
                     (exists && self.host.exists(&kept)).then(|| kept.display().to_string()),
                 ));
+                self.keep_way_back();
                 self.host.write(&target, &content, mode)
             };
             match done {
@@ -719,6 +737,7 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         }
         let task = crate::ui::current().task(&format!("restore: {phase}"));
         let before = run.warnings;
+        run.phase = phase.to_string();
         match phase {
             "preflight" => system::preflight(&mut run),
             "packages" => system::packages(&mut run),

@@ -623,6 +623,7 @@ pub fn offer_each(
     config: &Config,
     state: &StateDir,
     db: &Db,
+    asked_in: &str,
     out: &mut dyn std::io::Write,
 ) -> Done {
     let mut done = Done::default();
@@ -667,7 +668,8 @@ pub fn offer_each(
         return done;
     }
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
-    let by = Removal { host, config, db, engine: &engine, said: "you said yes to removing it in `moi doctor`" };
+    let said = format!("you said yes to removing it in `{asked_in}`");
+    let by = Removal { host, config, db, engine: &engine, said: &said };
     by.archive_and_take(state, &yes, &mut done, out);
     if !done.removed.is_empty() {
         let _ = writeln!(

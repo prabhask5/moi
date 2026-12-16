@@ -176,7 +176,7 @@ fn each_leftover_is_asked_about_once_with_its_size_and_a_no_is_kept() {
     server.fixture.answer("y");
     server.fixture.answer("n");
     let mut out = Vec::new();
-    let done = clean::offer_each(&server.host, &config, &state, &db, &mut out);
+    let done = clean::offer_each(&server.host, &config, &state, &db, "moi doctor", &mut out);
     let text = String::from_utf8(out).unwrap();
     let asked = server.fixture.asked();
     assert_eq!(asked.len(), 2, "{asked:#?}");
@@ -195,12 +195,41 @@ fn each_leftover_is_asked_about_once_with_its_size_and_a_no_is_kept() {
     assert!(change.why.contains("`moi doctor`"), "{change:#?}");
     assert!(change.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{change:#?}");
     // asked again: the cache was kept, and the image is gone
-    let again = clean::offer_each(&server.host, &config, &state, &db, &mut Vec::new());
+    let again = clean::offer_each(&server.host, &config, &state, &db, "moi doctor", &mut Vec::new());
     assert!(again.removed.is_empty());
     assert_eq!(server.fixture.asked().len(), 2, "nothing more was asked");
     // `moi clean` shows the cache as the owner's own now
     let found = clean::survey(&server.host, &config, &state, Some(&db));
     assert!(found.kept.iter().any(|k| k.contains("build cache")), "{:?}", found.kept);
+}
+
+/// 4M of QA pass 4: `moi init` ends with the same questions as `moi doctor`, one for each leftover,
+/// and a yes there is said to be init's.
+#[test]
+fn init_asks_about_each_leftover_as_doctor_does() {
+    let server = server::named("zero").open("clean-init-each");
+    let _ = config(&server, "[server]\nname = \"box\"\n");
+    let _ = state(&server);
+    server.fixture.answer("y");
+    server.fixture.answer("n");
+    let mut out = Vec::new();
+    let _ = cestmoi::cli::execute(&cestmoi::cli::parse(&["init", "cleanup"]).unwrap(), server.host.clone(), &mut out);
+    let text = String::from_utf8(out).unwrap();
+    let asked: Vec<String> =
+        server.fixture.asked().iter().map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    assert!(
+        asked.iter().any(|a| a.starts_with("registry.example/old-tool:1 (250 MB)") && a.ends_with("Remove it? [y/N]")),
+        "{asked:#?}\n{text}"
+    );
+    assert!(!asked.iter().any(|a| a.contains("marked [x]")), "never the list of `moi clean`: {asked:#?}");
+    // a change of init's run, with init's reason and an undo
+    let said = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains(
+            "registry.example/old-tool:1: left over, 250 MB → gone; because you said yes to removing it in `moi init`"
+        ),
+        "{text}"
+    );
 }
 
 /// 4S of QA pass 4: one image already gone (removed between the list and the yes) made the whole

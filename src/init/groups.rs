@@ -1505,7 +1505,25 @@ fn cleanup_ask(s: &mut Session<'_>) -> Result<(), Error> {
                     "backups are off, so nothing left over that holds data was offered for removal: `moi clean` shows it all".to_string()
                 });
             }
-            let (_, done) = crate::clean::run(&host, &config, &state, &db, backed_up, s.out);
+            // one question for each thing nobody uses, as `moi doctor` asks (4M, 4H of QA pass 4): each
+            // unused secret, then each leftover that is not data
+            crate::secret::offer_unused(host.as_ref(), &loaded.paths, &state.archive(), &db);
+            let done = crate::clean::offer_each(&host, &config, &state, &db, "moi init", s.out);
+            // data goes only after a whole backup and its group's name typed, which is `moi clean`'s
+            let data: Vec<u64> = crate::clean::survey(&host, &config, &state, Some(&db))
+                .items
+                .iter()
+                .filter(|i| i.class == crate::clean::Class::Data)
+                .map(crate::clean::Item::bytes)
+                .collect();
+            if !data.is_empty() {
+                s.leave_open(format!(
+                    "{} of data left over ({}): `moi clean` at a terminal asks, {}with the name of its group typed",
+                    super::count(data.len(), "directory", "directories"),
+                    crate::audit::human(data.iter().sum()),
+                    if backed_up { "" } else { "after a whole backup, " }
+                ));
+            }
             if !done.failed.is_empty() {
                 s.leave_open(format!(
                     "{} could not be removed: `moi clean` says why and asks again",
