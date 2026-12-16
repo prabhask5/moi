@@ -171,12 +171,8 @@ fn with_value(src: &str, layout: &Layout, name: &str, value: &str) -> Result<Str
         return Ok(format!("{}{entry}{}", &src[..span.start], &src[span.end..]));
     }
     let last_entry = layout.entries.values().map(|s| line_end(src, s.end)).max();
+    // no entry and no header: the file is new or holds only comments
     let Some(at) = last_entry.max(layout.header_end) else {
-        if !layout.entries.is_empty() {
-            return Err(Error::Usage(
-                "secrets.toml keeps its secrets without a [secrets] header: add this one by hand".to_string(),
-            ));
-        }
         let gap = match src {
             "" => "",
             s if s.ends_with("\n\n") => "",

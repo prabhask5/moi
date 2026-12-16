@@ -1458,10 +1458,7 @@ fn route_test_follows_a_name_from_outside_to_its_container_and_says_where_it_sto
     s.fixture.add_command("systemctl is-active --quiet moi-tunnel.service", 3, "");
     let (code, out) = s.moi(&["route", "test", "notes.example.com"]);
     assert_eq!(code, 1, "{out}");
-    assert!(
-        out.contains("moi-tunnel.service does not run. On this server, sudo systemctl start moi-tunnel starts it"),
-        "{out}"
-    );
+    assert!(out.contains("moi-tunnel.service does not run. `moi ssh up` starts it again"), "{out}");
     // a name on the LAN has two stages
     let (code, out) = s.moi(&["route", "test", "bazarr.home"]);
     assert_eq!(code, 0, "{out}");

@@ -310,7 +310,7 @@ fn old_facts_never_look_current() {
                 .collect::<Vec<_>>()
                 .join(" ")
                 .contains("moi's service is stopped: nothing reports to Uptime Kuma")
-            && stopped.contains("sudo systemctl start moi"),
+            && stopped.contains("moi doctor --fix"),
         "{stopped}"
     );
     let stuck = say(&facts, &Live { now: NOW + 3600, ..live.clone() });

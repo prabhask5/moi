@@ -1166,9 +1166,7 @@ pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
             "armed: in {} minutes it puts back what was there, unless `moi ssh confirm` is run from a new connection",
             CONFIRM.as_secs() / 60
         ))
-        .undo(format!(
-            "`moi ssh confirm` stops it (keeping the change); `sudo systemctl stop {ROLLBACK_UNIT}.timer` too"
-        )),
+        .undo("`moi ssh confirm` stops it, keeping the change"),
     );
     // the change in a unit of its own: a session that drops does not stop it halfway
     let inner = Cmd::new("systemd-run")
@@ -1223,7 +1221,7 @@ pub fn confirm(cx: &Cx<'_>) -> Result<String, Error> {
     };
     if !(stop() || stop()) {
         return Err(Error::Usage(format!(
-            "the timer that undoes the change could not be stopped: on this server, now, sudo systemctl stop {ROLLBACK_UNIT}.timer, or the change is undone when it fires"
+            "the timer that undoes the change could not be stopped ({ROLLBACK_UNIT}.timer): `moi ssh confirm` tries again; if it cannot, the change is undone when the timer fires, and `moi ssh up` makes it again"
         )));
     }
     cx.db.unset_setting(PENDING);
@@ -1486,7 +1484,7 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
         let question = Question::yes_no(
             "Password logins to this server",
             "Turn password logins on again?",
-            format!("sshd stays on keys only. `sudo rm {SSHD_DROP_IN}`, then `sudo systemctl reload ssh` (sshd on some systems), turn them on later."),
+            "sshd stays on keys only; `moi ssh down` asks again while moi's setting is there.",
         )
         .now(format!("sshd lets in only computers whose key is let in: `moi ssh up` turned passwords off ({SSHD_DROP_IN})."))
         .yes(format!(
@@ -1507,10 +1505,15 @@ pub fn down(cx: &Cx<'_>, secret: Option<Secret>, dry_run: bool) -> Result<Vec<St
                     .map_err(|e| format!("cannot remove {SSHD_DROP_IN}: {e}"))
                     .and_then(|()| reload_sshd(cx))
             })?;
+        } else if dry_run {
+            // 4P of QA pass 4: the dry run told the owner to delete the file and reload sshd themselves
+            say.said.push(
+                "sshd is on keys only: `moi ssh down` at a terminal asks whether to turn password logins on again"
+                    .to_string(),
+            );
         } else {
-            say.said.push(format!(
-                "sshd stays on keys only: `sudo rm {SSHD_DROP_IN}`, then `sudo systemctl reload ssh` (sshd on some systems), turn passwords on again"
-            ));
+            say.said
+                .push("sshd stays on keys only: `moi ssh down` asks again whether to turn passwords on".to_string());
         }
     }
     let path = cx.loaded.paths.config.clone();

@@ -157,7 +157,7 @@ fn a_server_in_order_passes_every_check() {
         assert!(out.lines().any(|l| l == line), "missing {line:?} in:\n{out}");
     }
     assert!(
-        out.ends_with("    → on this server: sudo systemctl start moi, then moi verify again\n1 of 23 checks FAILED\n")
+        out.ends_with("    → `moi doctor --fix` starts it, then `moi verify` again\n1 of 23 checks FAILED\n")
             || out.contains("1 of "),
         "{out}"
     );

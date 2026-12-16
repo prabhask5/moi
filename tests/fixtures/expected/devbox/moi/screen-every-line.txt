@@ -4,7 +4,7 @@
 
   ✗ moi's service is stopped: nothing reports to Uptime Kuma, no backups
     run, and what is below may be old
-    sudo systemctl start moi
+    moi doctor --fix
   ✗ notes.example.com: its health path /_health answers 502
     moi route test notes.example.com
   ✗ the router at 192.0.2.1 does not keep port 2222 for this server

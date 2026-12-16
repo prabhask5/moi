@@ -124,9 +124,9 @@ pub fn follow(cx: &Cx<'_>, docker: &Docker, opened: Result<&Opened, &String>, en
                         .run(&crate::host::Cmd::new("systemctl").args(["is-active", "--quiet", "moi-tunnel.service"]))
                         .is_ok_and(|done| done.success());
                     Err(if runs {
-                        "Cloudflare has no connection to the tunnel (error 1033), though moi-tunnel.service runs: on this server, moi cloudflare status says what is wrong at Cloudflare".to_string()
+                        "Cloudflare has no connection to the tunnel (error 1033), though moi-tunnel.service runs: `moi cloudflare status` says what is wrong at Cloudflare".to_string()
                     } else {
-                        "Cloudflare has no connection to the tunnel (error 1033): moi-tunnel.service does not run. On this server, sudo systemctl start moi-tunnel starts it; sudo journalctl -u moi-tunnel -b says why it stopped".to_string()
+                        "Cloudflare has no connection to the tunnel (error 1033): moi-tunnel.service does not run. `moi ssh up` starts it again, and says why when it cannot".to_string()
                     })
                 }
                 502..=504

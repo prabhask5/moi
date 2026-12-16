@@ -253,7 +253,7 @@ fn problems(facts: &Facts, live: &Live, zone: &Zone, style: Style, width: usize)
         tell(
             "moi's service is stopped: nothing reports to Uptime Kuma, no backups run, and what is below may be old",
             None,
-            "sudo systemctl start moi",
+            "moi doctor --fix",
         );
     } else if facts.at == 0 || live.now > facts.stale_at {
         tell("moi's service is not doing its work: what is below may be old", None, "systemctl status moi");

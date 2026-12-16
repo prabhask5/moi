@@ -976,7 +976,8 @@ fn up_turns_password_logins_off_once_a_key_may_log_in_and_down_keeps_them_off_un
     let (code, out) = s.moi(&["ssh", "down"]);
     assert_eq!(code, 0, "{out}");
     assert!(s.fixture.asked().last().unwrap().ends_with("Turn password logins on again? [y/N] "));
-    assert!(out.contains("sshd stays on keys only: `sudo rm /etc/ssh/sshd_config.d/00-moi-keys-only.conf`, then `sudo systemctl reload ssh` (sshd on some systems), turn passwords on again"), "{out}");
+    assert!(out.contains("sshd stays on keys only: `moi ssh down` asks again whether to turn passwords on"), "{out}");
+    assert!(!out.contains("sudo"), "{out}");
     assert!(s.host.exists(Path::new(KEYS_ONLY)));
     // … and with a yes they are on again (cloudflared went with the tunnel: in place again)
     s.write(&tunnel::PROGRAM.path().to_string_lossy(), "", 0o755);

@@ -554,10 +554,9 @@ pub fn verify(
     match crate::daemon::ask(h, &serde_json::json!({ "cmd": "status" })) {
         Some(status) => items
             .push(good(format!("the moi daemon is running ({} jobs)", status["jobs"].as_array().map_or(0, Vec::len)))),
-        None => items.push(bad(
-            "the moi daemon is not running",
-            "on this server: sudo systemctl start moi, then moi verify again",
-        )),
+        None => {
+            items.push(bad("the moi daemon is not running", "`moi doctor --fix` starts it, then `moi verify` again"))
+        }
     }
     // ---- firewall
     let charge = crate::firewall::ports::in_charge(h, Some(config));

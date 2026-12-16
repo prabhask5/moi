@@ -3723,8 +3723,7 @@ fn fix_what_loses_nothing(
             Err(why) => {
                 let _ = writeln!(
                     out,
-                    "\n{} holds your secrets and other users may still read it: {why}. `sudo chmod 600 {}` closes it",
-                    secrets.display(),
+                    "\n{} holds your secrets and other users may still read it: {why}. `moi doctor --fix` tries again",
                     secrets.display()
                 );
             }
@@ -3769,8 +3768,8 @@ fn fix_what_loses_nothing(
             Err(why) => {
                 let _ = writeln!(
                     out,
-                    "\n{}: SELinux refused moi access to it, and its label could not be put right: {why}. `sudo restorecon -v {}` tries again",
-                    denial.on, denial.on
+                    "\n{}: SELinux refused moi access to it, and its label could not be put right: {why}. `moi doctor --fix` tries again",
+                    denial.on
                 );
             }
         }

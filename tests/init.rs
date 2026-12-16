@@ -527,7 +527,7 @@ fn init_ends_with_the_daemon_running_unless_it_is_masked_or_told_not_to_start_it
     assert_eq!(code, 0, "{out}");
     assert!(!s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
     assert!(
-        flat(&out).contains("moi's daemon stays stopped, as --no-start said: nothing reports to Uptime Kuma, and no backups run. `sudo systemctl start moi` starts it"),
+        flat(&out).contains("moi's daemon stays stopped, as --no-start said: nothing reports to Uptime Kuma, and no backups run. `moi init` without --no-start starts it"),
         "{out}"
     );
 
@@ -537,7 +537,12 @@ fn init_ends_with_the_daemon_running_unless_it_is_masked_or_told_not_to_start_it
     let (code, out) = s.moi(&["init"]);
     assert_eq!(code, 0, "{out}");
     assert!(!s.systemctl().contains(&"systemctl start moi.service".to_string()), "{:?}", s.systemctl());
-    assert!(flat(&out).contains("moi's daemon is masked, so init leaves it stopped"), "{out}");
+    // nobody at a terminal to ask: it stays masked, and the way to the question is named
+    assert!(
+        flat(&out).contains("moi's daemon is masked, so it stays stopped: nothing reports to Uptime Kuma, and no backups run. `moi init` at a terminal asks whether to start it"),
+        "{out}"
+    );
+    assert!(!out.contains("sudo"), "{out}");
 
     // running: nothing to say
     let s = installed("init-daemon-runs");
