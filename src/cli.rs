@@ -1691,8 +1691,16 @@ fn boot(cli: &Cli, action: Option<&BootCommand>, host: Arc<dyn Host>, out: &mut 
     match action {
         Some(BootCommand::Remove { dir }) => {
             let db = StateDir::new(PathBuf::from(&config.state.dir)).open_db(host.as_ref()).ok();
-            crate::boot::take_off(&host, config, &paths, db.as_ref(), dir, "you asked for it with `moi boot remove`")
-                .map_err(Error::Usage)?;
+            crate::boot::take_off(
+                &host,
+                config,
+                &paths,
+                db.as_ref(),
+                dir,
+                "you asked for it with `moi boot remove`",
+                crate::boot::Also::default(),
+            )
+            .map_err(Error::Usage)?;
             if cli.json {
                 print_json(out, &json!({"ok": true, "removed": dir}));
             }

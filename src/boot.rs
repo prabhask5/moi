@@ -195,24 +195,20 @@ fn policies(db: &Db) -> std::collections::BTreeMap<String, String> {
     db.setting(POLICIES).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
-/// Stop the stack in `dir` and keep it stopped across a reboot: each container's restart policy is set
-/// to `no` (Docker starts a container whose policy is `always` again when it starts, stopped or not),
-/// and the policy it had is kept for [`start`]. What was done, in words; empty when nothing ran.
-fn stop(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>, String> {
+/// Set each container's restart policy in `dir` to `no` (Docker starts a container whose policy is
+/// `always` again when it starts, stopped or not), keeping the policy it had for [`start`]. What was
+/// done, in words.
+fn policies_off(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>, String> {
     let docker = crate::docker::Docker::new(Arc::clone(host));
     let mut kept = db.map(policies).unwrap_or_default();
     let mut done = Vec::new();
-    for (name, policy, running) in containers_of(host, dir) {
+    for (name, policy, _) in containers_of(host, dir) {
         if !policy.is_empty() && policy != "no" {
             docker
                 .set_restart_policy(&name, "no")
                 .map_err(|e| format!("{name}'s restart policy could not be changed: {e}"))?;
             kept.insert(name.clone(), policy.clone());
             done.push(format!("{name}: restart policy {policy} → no"));
-        }
-        if running {
-            docker.stop(&name).map_err(|e| format!("{name} could not be stopped: {e}"))?;
-            done.push(format!("{name}: stopped"));
         }
     }
     if let Some(db) = db {
@@ -221,7 +217,54 @@ fn stop(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>,
     Ok(done)
 }
 
-/// Put back the restart policies [`stop`] changed, and bring the stack in `dir` up.
+/// Stop what runs of the stack in `dir`. What was done, in words.
+fn stop_running(host: &Arc<dyn Host>, dir: &str) -> Result<Vec<String>, String> {
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let mut done = Vec::new();
+    for (name, _, running) in containers_of(host, dir) {
+        if running {
+            docker.stop(&name).map_err(|e| format!("{name} could not be stopped: {e}"))?;
+            done.push(format!("{name}: stopped"));
+        }
+    }
+    Ok(done)
+}
+
+/// What else happens to a stack taken off the boot list: `Some` when the caller decided it, `None` to
+/// ask at a terminal (no terminal: nothing more). 4O of QA pass 4: `moi boot remove` also stopped the
+/// stack and changed its restart policy, without saying it would.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Also {
+    /// Set its containers' restart policy to `no`, so that Docker does not start them at boot either.
+    pub policy: Option<bool>,
+    /// Stop what of it runs now.
+    pub stop: Option<bool>,
+}
+
+fn policy_question(dir: &str, set: &[(String, String, bool)]) -> crate::talk::Question {
+    let names: Vec<String> = set.iter().map(|(name, policy, _)| format!("{name} ({policy})")).collect();
+    crate::talk::Question::yes_no(
+        format!("The stack in {dir}"),
+        "Set its restart policy to no, so that Docker does not start it at boot either?",
+        "Docker still starts it when it starts, at every boot, whatever moi's list says; `moi boot remove` asks again.",
+    )
+    .now(format!("{}: Docker starts these when it starts.", names.join(", ")))
+    .yes("their restart policy becomes no; moi keeps the one each had.")
+    .undo(format!("`moi boot add {dir}` puts their policies back"))
+}
+
+fn stop_question(dir: &str, running: &[String]) -> crate::talk::Question {
+    crate::talk::Question::yes_no(
+        format!("The stack in {dir}"),
+        "Stop it now too?",
+        "it keeps running now; only the next boot is changed.",
+    )
+    .now(format!("{} run now.", running.join(", ")))
+    .yes("moi stops them now.")
+    .undo(format!("`moi boot add {dir}` brings it up again"))
+}
+
+/// Put back the restart policies [`policies_off`] changed, and bring the stack in `dir` up.
 fn start(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>, String> {
     let docker = crate::docker::Docker::new(Arc::clone(host));
     let mut kept = db.map(policies).unwrap_or_default();
@@ -255,10 +298,10 @@ fn start(host: &Arc<dyn Host>, db: Option<&Db>, dir: &str) -> Result<Vec<String>
     Ok(done)
 }
 
-/// Take `dir` off what moi brings up at boot, and stop it if it runs, as a change: out of
-/// `boot.compose_up` where it is listed itself, else into `boot.leave` (it is under a `/**` entry). Its
-/// containers' restart policies are set to `no` and kept, so that Docker does not bring it back at a
-/// boot either; `moi boot add` puts them back.
+/// Take `dir` off what moi brings up at boot, as a change: out of `boot.compose_up` where it is listed
+/// itself, else into `boot.leave` (it is under a `/**` entry). Whether its containers' restart policies
+/// are set to `no` (kept, so that `moi boot add` puts them back) and whether it is stopped now is
+/// `also`'s: decided by the caller, or asked.
 ///
 /// # Errors
 ///
@@ -270,6 +313,7 @@ pub fn take_off(
     db: Option<&Db>,
     dir: &str,
     why: &str,
+    also: Also,
 ) -> Result<(), String> {
     let dir = dir.trim_end_matches('/');
     let on_list = stacks(host.as_ref(), config).iter().any(|d| d == dir);
@@ -289,7 +333,23 @@ pub fn take_off(
         })
         .map_err(|e| e.to_string())?;
     }
-    let stopped = stop(host, db, dir)?;
+    let containers = containers_of(host, dir);
+    let set: Vec<(String, String, bool)> =
+        containers.iter().filter(|(_, policy, _)| !policy.is_empty() && policy != "no").cloned().collect();
+    let running: Vec<String> = containers.iter().filter(|(_, _, running)| *running).map(|(n, ..)| n.clone()).collect();
+    let ask = |question: crate::talk::Question| crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true);
+    let policy = !set.is_empty() && also.policy.unwrap_or_else(|| ask(policy_question(dir, &set)));
+    let stop = !running.is_empty() && also.stop.unwrap_or_else(|| ask(stop_question(dir, &running)));
+    let mut stopped = if policy { policies_off(host, db, dir)? } else { Vec::new() };
+    if stop {
+        stopped.extend(stop_running(host, dir)?);
+    }
+    if !set.is_empty() && !policy {
+        stopped.push(format!(
+            "Docker still starts {} at boot (its restart policy)",
+            set.iter().map(|(name, ..)| name.as_str()).collect::<Vec<_>>().join(", ")
+        ));
+    }
     if !on_list && stopped.is_empty() {
         return Ok(());
     }
@@ -391,6 +451,7 @@ pub fn ask_about_stopped(host: &Arc<dyn Host>, config: &Config, paths: &Paths, d
                     Some(db),
                     &dir,
                     "you stopped it, and said yes to taking it off the list in `moi doctor`",
+                    Also { policy: None, stop: Some(false) },
                 ) {
                     let _ = writeln!(out, "{why}");
                 }

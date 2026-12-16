@@ -533,6 +533,43 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
     assert!(s.config().boot.leave.is_empty());
 }
 
+/// 4O of QA pass 4: `moi boot remove` also stopped the stack and set its restart policy to `no`,
+/// without saying it would. It changes only what moi brings up at boot, then asks about each of the
+/// two, and says what Docker still does after a no.
+#[test]
+fn boot_remove_changes_the_boot_list_and_asks_before_stopping_or_changing_the_policy() {
+    let s = server("boot-remove-asks");
+    let posts = |s: &Server| -> Vec<String> {
+        s.fixture.docker_requests().into_iter().filter(|r| r.starts_with("POST")).collect()
+    };
+    // no to both: the list only
+    s.fixture.answer("n");
+    s.fixture.answer("n");
+    let (code, out) = s.moi(&["boot", "remove", "/opt/services/dozzle"]);
+    assert_eq!(code, 0, "{out}");
+    let asked = s.fixture.asked();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    assert!(
+        asked[0].contains("dozzle (unless-stopped)")
+            && asked[0].ends_with("so that Docker does not start it at boot either? [y/N] "),
+        "{}",
+        asked[0]
+    );
+    assert!(asked[1].ends_with("Stop it now too? [y/N] "), "{}", asked[1]);
+    assert!(posts(&s).is_empty(), "nothing was stopped or changed in Docker: {:?}", posts(&s));
+    let (_, log) = s.moi(&["log", "-n", "1"]);
+    assert!(log.contains("Docker still starts dozzle at boot (its restart policy)"), "{log}");
+    s.moi(&["boot", "add", "/opt/services/dozzle"]);
+    // yes to both
+    s.fixture.answer("y");
+    s.fixture.answer("y");
+    let (code, out) = s.moi(&["boot", "remove", "/opt/services/dozzle"]);
+    assert_eq!(code, 0, "{out}");
+    let posts = posts(&s);
+    assert!(posts.iter().any(|p| p.starts_with("POST /containers/dozzle/update")), "{posts:?}");
+    assert!(posts.iter().any(|p| p.starts_with("POST /containers/dozzle/stop")), "{posts:?}");
+}
+
 /// 4AM of QA pass 4: a stack the owner starts after the boot is the owner's start, not one that came
 /// back with the boot: `moi verify` does not name it, and `moi log` has the start as a change.
 #[test]

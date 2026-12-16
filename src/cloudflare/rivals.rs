@@ -474,7 +474,15 @@ pub fn ask_in_the_way(
         match crate::talk::ask_yes_no(host.as_ref(), &stop_question(&way, &dir), false) {
             Some(true) => {
                 let why = format!("{} updates the records moi keeps, and you said stop it", way.container);
-                if let Err(why) = crate::boot::take_off(host, config, paths, Some(db), &dir, &why) {
+                if let Err(why) = crate::boot::take_off(
+                    host,
+                    config,
+                    paths,
+                    Some(db),
+                    &dir,
+                    &why,
+                    crate::boot::Also { policy: Some(true), stop: Some(true) },
+                ) {
                     let _ = writeln!(out, "{why}");
                 }
             }
