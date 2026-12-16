@@ -3101,6 +3101,9 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
             if let Some(line) = host_shell_line(host.as_ref(), Some(&loaded.config)) {
                 let _ = writeln!(out, "{line}");
             }
+            if let Some(line) = archive_line(&host, Some(&loaded.config)) {
+                let _ = writeln!(out, "{line}");
+            }
             for job in &last {
                 // nothing runs while the daemon is stopped: only the last run is said
                 let lines = job_lines(host.as_ref(), job);
@@ -3180,7 +3183,18 @@ fn status(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
     if let Some(line) = host_shell_line(host.as_ref(), config.as_ref()) {
         let _ = writeln!(out, "{line}");
     }
+    if let Some(line) = archive_line(&host, config.as_ref()) {
+        let _ = writeln!(out, "{line}");
+    }
     if down > 0 || !fights.is_empty() { Err(Error::ProblemsFound) } else { Ok(()) }
+}
+
+/// `moi status`'s line for moi's archive: its size, and the commands that list and empty it (4N).
+fn archive_line(host: &Arc<dyn Host>, config: Option<&crate::config::Config>) -> Option<String> {
+    let config = config?;
+    let state = StateDir::new(PathBuf::from(&config.state.dir));
+    let entries = crate::archive::entries(host.as_ref(), &state, None);
+    crate::archive::status_line(&entries).map(|line| format!("archive: {line}"))
 }
 
 /// `moi status`'s lines for the repairs a heal rule made by itself that fixed it, until `moi log`
@@ -3377,6 +3391,20 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         if let Some(config) = &config {
             fixed |= recheck_names(&host, config, fix, out);
             doubled_names(&host, &paths, out);
+        }
+        // moi's archive past what is worth a look: said once, with the command that empties it (4N)
+        if let Some(config) = &config {
+            let state = StateDir::new(PathBuf::from(&config.state.dir));
+            let entries = crate::archive::entries(host.as_ref(), &state, None);
+            let bytes = crate::archive::total(&entries);
+            if crate::archive::too_big(host.as_ref(), &state, bytes) {
+                let _ = writeln!(
+                    out,
+                    "\nmoi's archive holds {} in {} things, past 1 GiB or 5% of its disk: `moi archive` lists them with the undos that need each, and `moi archive clean` removes them for good once you type delete",
+                    crate::archive::size_words(bytes),
+                    entries.len()
+                );
+            }
         }
         // a daemon of another release than the one installed: started again with `--fix` (H)
         if let Some(status) = crate::daemon::ask(host.as_ref(), &json!({ "cmd": "status" }))

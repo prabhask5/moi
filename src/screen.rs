@@ -723,6 +723,11 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         let what = draw::count(updates, "update", "updates");
         add(if upgrade.is_empty() { what } else { format!("{what}, with") }, upgrade);
     }
+    // moi's archive, once it has grown past what is worth a look (4N of QA pass 4)
+    let archive = crate::archive::total(&crate::archive::entries(host, state, None));
+    if crate::archive::too_big(host, state, archive) {
+        add(format!("{} in moi's archive, emptied with", crate::archive::size_words(archive)), "moi archive clean");
+    }
     let gaps = read(&state.audit()).lines().filter(|l| l.starts_with("- ✗")).count();
     if gaps > 0 {
         add(format!("{} in", draw::count(gaps, "gap", "gaps")), "moi audit");

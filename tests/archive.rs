@@ -49,6 +49,12 @@ fn the_archive_is_listed_and_emptied_once_delete_is_typed() {
     assert!(list.contains("\nRoute files and proxy rules moi replaced:\n  /var/lib/moi/archive/routes/1793528100-dokploy (3 KiB, 2026-11-01 05:15 EST)\n    needed by no undo of moi's\n"), "{list}");
     assert!(list.contains(&format!("\nFiles a change of moi's rewrote, kept for `moi undo`:\n  /var/lib/moi/archive/undo/2026-11-20T101500Z (1 KiB, 2026-11-20 05:15 EST)\n    needed by `moi undo {code}`\n")), "{list}");
     assert!(!list.contains("UTC"), "{list}");
+    // moi status shows its size, with the commands that list and empty it
+    let (_, status) = run(&host, &["status"]);
+    assert!(
+        status.contains("archive: 3 KiB in 2 things (`moi archive` lists them, `moi archive clean` empties it)\n"),
+        "{status}"
+    );
     let (_, json) = run(&host, &["--json", "archive"]);
     let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(doc["entries"].as_array().unwrap().len(), 2, "{json}");
