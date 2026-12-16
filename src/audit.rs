@@ -8,6 +8,7 @@
 mod config;
 mod coverage;
 pub mod etc;
+pub mod large;
 mod misc;
 mod placement;
 mod reboot;
@@ -189,7 +190,7 @@ impl Audit {
         let h = "#".repeat(heading);
         let mut out = format!(
             "{h} Coverage & reboot audit — {}\n_Generated {}. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. \
-             Close gaps in `/etc/moi/moi.toml` (`[backup]`, `[data] fungible`, `[restore]`) or explain them with `moi notes`._\n",
+             At a terminal, `moi audit` asks about the large directories and the custom files in /etc it can keep; each other gap says what closes it, and `moi notes` explains one you keep on purpose._\n",
             self.hostname, self.generated_local
         );
         for section in &self.sections {

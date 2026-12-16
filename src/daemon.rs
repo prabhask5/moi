@@ -130,6 +130,9 @@ impl std::fmt::Debug for Work {
     }
 }
 
+/// A job's last run as `schedule_runs` keeps it: when, its status, what it said, how long it took.
+type LastRun = (i64, Option<String>, Option<String>, Option<i64>);
+
 /// How soon a boot that is still settling is verified again.
 const VERIFY_AGAIN: i64 = 60;
 
@@ -323,7 +326,7 @@ impl Daemon {
         for job in self.jobs.iter_mut().filter(|job| job.last.is_none()) {
             // what it said and how long it took, as the run before the daemon's start left them (4D of QA
             // pass 4); a row from before they were kept says only its status
-            let found: Option<(i64, Option<String>, Option<String>, Option<i64>)> = db
+            let found: Option<LastRun> = db
                 .conn()
                 .query_row(
                     "SELECT last_run, last_status, last_message, last_duration_ms FROM schedule_runs WHERE job = ?1",

@@ -2141,6 +2141,18 @@ fn audit(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Erro
                 );
             }
         }
+        // the large directories outside the backup: kept, or declared replaceable, after a yes
+        let large = crate::audit::large::uncovered(&audit);
+        if host.at_terminal() && !cli.quiet && !large.is_empty() {
+            let db = state.open_db(host.as_ref())?;
+            let settled = crate::audit::large::offer(host.as_ref(), &loaded.paths, &db, &large)?;
+            if settled > 0 {
+                let _ = writeln!(
+                    out,
+                    "{settled} large director(ies) settled: `moi audit` counts them from the next run on."
+                );
+            }
+        }
     }
     if gaps > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
 }
@@ -2216,13 +2228,22 @@ fn recovery_values(
 /// `moi audit --forget PATH`: the undo of a yes to keeping files in /etc.
 fn audit_forget(cli: &Cli, path: &str, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Error> {
     let loaded = crate::config::load(host.as_ref(), &cli.paths())?;
-    let gone = crate::audit::etc::forget(host.as_ref(), &loaded.paths, &loaded.config.restore.etc_paths, path)?;
+    let mut gone = crate::audit::etc::forget(host.as_ref(), &loaded.paths, &loaded.config.restore.etc_paths, path)?;
     // a no said before is forgotten too: `moi audit` asks about those files again
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
-    let unasked = match state.open_db(host.as_ref()) {
-        Ok(db) => crate::audit::etc::forget_no(host.as_ref(), &db, path),
-        Err(_) => Vec::new(),
+    let db = state.open_db(host.as_ref()).ok();
+    let mut unasked = match &db {
+        Some(db) => crate::audit::etc::forget_no(host.as_ref(), db, path),
+        None => Vec::new(),
     };
+    // a large directory: out of backup.paths and data.fungible, and asked about again
+    for what in crate::audit::large::forget(host.as_ref(), &loaded.paths, &loaded.config, db.as_ref(), path)? {
+        if what == "the no to asking" {
+            unasked.push(path.to_string());
+        } else {
+            gone.push(format!("{path} ({what})"));
+        }
+    }
     if cli.json {
         print_json(out, &json!({ "ok": true, "forgotten": gone, "asked_again": unasked }));
     } else if gone.is_empty() && !unasked.is_empty() {
