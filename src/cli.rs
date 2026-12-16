@@ -2403,14 +2403,8 @@ fn context_share(
         // the bucket refuses its keys: at a terminal, the owner is asked whether to set it up again
         Err(e) if share::Bucket::refused(&e) && !cli.json && host.at_terminal() => {
             let _ = writeln!(out, "{e}");
-            let question = crate::talk::Question::yes_no(
-                "The links bucket of `moi context share`",
-                "Set it up again?",
-                "nothing changes: [context.share] stays as it is, and sharing fails the same way until it is set up again.",
-            )
-            .now(format!("the bucket {} refuses what [context.share] holds, so no link can be made", config.context.share.bucket))
-            .yes("moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]; then it shares")
-            .undo("`moi log` shows each setting it writes with how it was before, and `moi undo` lists each with the code that puts it back");
+            let question = share_again(&config.context.share.bucket)
+                .yes("moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]; then it shares");
             if crate::talk::ask_yes_no(host.as_ref(), &question, true) != Some(true) {
                 return Err(e);
             }
@@ -3348,6 +3342,26 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         print_json(out, &doc);
     } else {
         let server = crate::host::short_hostname(host.as_ref());
+        // the links bucket, asked once: its answer is the part's, and below what doctor --fix offers
+        let share_tried = config.as_ref().filter(|c| c.context.share.enabled).and_then(|config| {
+            let bucket = crate::context::share::Bucket::new(&host, &config.context.share).ok()?;
+            Some(match bucket.list() {
+                Ok(_) => Ok(()),
+                Err(e) => {
+                    let refused = crate::context::share::Bucket::refused(&e);
+                    Err((refused, bucket.explained(e)))
+                }
+            })
+        });
+        let mut extra: Vec<(&str, String)> = Vec::new();
+        if let Some(Err((_, why))) = &share_tried {
+            let why = match why {
+                Error::Share(why) => why.clone(),
+                other => other.to_string(),
+            };
+            extra.push(("record", format!("context share does not work: {why}")));
+        }
+        parts::with_problems(&mut findings, crate::screen::read(host.as_ref()).as_ref(), &extra);
         let _ = write!(out, "{}", parts::overview(&server, &system, &findings));
         if exists && config.is_none() {
             let _ = writeln!(
@@ -3472,18 +3486,42 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             }
         }
         // each use of the R2 keys is tried, not only claimed (BB of QA pass 3): the links bucket here
-        if let Some(config) = config.as_ref().filter(|c| c.context.share.enabled)
-            && let Ok(bucket) = crate::context::share::Bucket::new(&host, &config.context.share)
-        {
-            let _ = match bucket.list() {
-                Ok(_) => {
-                    writeln!(out, "context share: works (the bucket {} takes its keys)", config.context.share.bucket)
+        if let (Some(config), Some(tried)) = (config.as_ref(), &share_tried) {
+            match tried {
+                Ok(()) => {
+                    let _ = writeln!(
+                        out,
+                        "context share: works (the bucket {} takes its keys)",
+                        config.context.share.bucket
+                    );
                 }
-                Err(e) => match bucket.explained(e) {
-                    Error::Share(why) => writeln!(out, "context share: does not work: {why}"),
-                    other => writeln!(out, "context share: does not work: {other}"),
-                },
-            };
+                Err((refused, why)) => {
+                    let _ = match why {
+                        Error::Share(why) => writeln!(out, "context share: does not work: {why}"),
+                        other => writeln!(out, "context share: does not work: {other}"),
+                    };
+                    // 4I of QA pass 4: doctor --fix asks the question itself, as `moi context share` does,
+                    // instead of sending the owner there
+                    if fix && *refused && host.at_terminal() && !cli.json {
+                        let question = share_again(&config.context.share.bucket).yes(
+                            "moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]",
+                        );
+                        if crate::talk::ask_yes_no(host.as_ref(), &question, true) == Some(true) {
+                            let loaded = crate::config::load(host.as_ref(), &paths)?;
+                            match crate::context::share::setup::run(&host, &paths, &loaded, true, out) {
+                                Ok(_) => {
+                                    let _ =
+                                        writeln!(out, "context share: set up again; `moi context share` makes a link");
+                                    fixed = true;
+                                }
+                                Err(why) => {
+                                    let _ = writeln!(out, "context share: not set up again: {why}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         if parts::offer(host.as_ref(), &system, &findings, config.is_some(), fix, out) || fixed {
             findings = parts::survey(host.as_ref(), &system, config.as_ref());
@@ -3543,6 +3581,18 @@ fn ask_about_paused_monitors(
 /// `moi doctor`'s look for a name moi would give that a route moi did not make answers (4C of QA pass
 /// 4: dokploy.home, taken over once and lost again): at a terminal, asked once for each name, the
 /// answer kept; otherwise said, with where it is asked.
+/// The question `moi context share` and `moi doctor --fix` ask when the links bucket refuses its keys;
+/// each says its own yes.
+fn share_again(bucket: &str) -> crate::talk::Question {
+    crate::talk::Question::yes_no(
+        "The links bucket of `moi context share`",
+        "Set it up again?",
+        "nothing changes: [context.share] stays as it is, and sharing fails the same way until it is set up again.",
+    )
+    .now(format!("the bucket {bucket} refuses what [context.share] holds, so no link can be made"))
+    .undo("`moi log` shows each setting it writes with how it was before, and `moi undo` lists each with the code that puts it back")
+}
+
 fn names_to_take_over(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) {
     let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
     let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));

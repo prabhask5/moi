@@ -43,6 +43,7 @@
     "code": "code.example.com",
     "ssh": "devbox.example.com"
   },
+  "now": 1790000012,
   "pool": {
     "cap": null,
     "driver": "zfs",

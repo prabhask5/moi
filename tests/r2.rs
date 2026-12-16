@@ -616,6 +616,27 @@ fn a_yes_to_setting_the_links_bucket_up_again_asks_for_keys_that_work_and_shares
     assert!(err.contains("asks whether to set the links bucket up again"), "{err}");
 }
 
+/// 4I of QA pass 4: `moi doctor --fix` said the links bucket refuses its keys and sent the owner to
+/// `moi context share`. At a terminal it asks the same question itself, and sets it up again.
+#[test]
+fn doctor_fix_asks_to_set_the_links_bucket_up_again_itself() {
+    let s = Server::small("r2-context-doctor");
+    s.answers(&["y", KEY, SECRET]);
+    s.moi(&["cloudflare", "r2"]).unwrap();
+    s.s3.lock().unwrap().keys = vec!["FAKEmoinewkeyid".to_string()];
+    // 4J: the parts table says the part works with a problem, and which, never "works" alone
+    let plain = flat(&s.moi(&["doctor"]).unwrap_or_else(|e| e));
+    assert!(plain.contains("Record, checks, context works, 1 problem: context share does not work:"), "{plain}");
+    let before = s.fixture.asked().len();
+    s.answers(&["y", "FAKEmoinewkeyid", "FAKEmoinewkeysecret"]);
+    let out = s.moi(&["doctor", "--fix"]).unwrap_or_else(|e| e);
+    let asked: Vec<String> = s.fixture.asked()[before..].iter().map(|a| flat(a)).collect();
+    assert!(asked.first().is_some_and(|a| a.ends_with("Set it up again? [Y/n]")), "{asked:#?}\n{out}");
+    assert!(out.contains("context share: set up again"), "{out}");
+    assert!(s.text("/etc/moi/secrets.toml").contains("moi_r2_access_key_id = \"FAKEmoinewkeyid\""));
+    assert_eq!(s.text(CONFIG).matches("[context.share]").count(), 1);
+}
+
 #[test]
 fn a_section_is_replaced_whole_with_its_note() {
     let text = "[server]\nname = \"atlas\"\n\n# Written by moi: share.\n[context.share]\nbucket = \"old\"\n\n# the alerts\n[alerts]\nx = 1\n";

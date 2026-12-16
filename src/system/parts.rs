@@ -334,6 +334,45 @@ pub fn survey_knowing(
 }
 
 /// The overview `moi doctor` and `moi init` print: what the system is, then every part.
+/// The screen's lines that belong to each part: what fails there is the part's problem.
+const LINES: [(&str, &[&str]); 7] = [
+    ("names", &["sites", "dns"]),
+    ("kuma", &["monitors", "alerts"]),
+    ("backup", &["backup"]),
+    ("firewall", &["firewall"]),
+    ("devbox", &["devbox"]),
+    ("beszel", &["metrics"]),
+    ("docker", &["containers"]),
+];
+
+/// A part that works but whose checks fail says so (4J of QA pass 4: "works  Names of the apps" while
+/// five names failed): from the daemon's last look, the screen's lines, which `moi verify` reads too,
+/// and `extra` (the part's key and what fails, such as the links bucket).
+pub fn with_problems(findings: &mut [Finding], facts: Option<&crate::screen::Facts>, extra: &[(&str, String)]) {
+    for finding in findings.iter_mut().filter(|f| f.state == State::Works) {
+        let mut problems: Vec<String> = LINES
+            .iter()
+            .filter(|(key, _)| *key == finding.key)
+            .flat_map(|(_, names)| names.iter())
+            .filter_map(|name| {
+                facts?
+                    .services
+                    .iter()
+                    .find(|s| s.name == *name && s.state == crate::screen::State::Bad)
+                    .map(|s| format!("{name}: {}", s.says))
+            })
+            .collect();
+        problems.extend(extra.iter().filter(|(key, _)| *key == finding.key).map(|(_, why)| why.clone()));
+        if !problems.is_empty() {
+            finding.why = Some(format!(
+                "works, {}: {}",
+                if problems.len() == 1 { "1 problem".to_string() } else { format!("{} problems", problems.len()) },
+                problems.join("; ")
+            ));
+        }
+    }
+}
+
 pub fn overview(server: &str, system: &System, findings: &[Finding]) -> String {
     let mut text = format!("{server}: {}\n", system.headline());
     for sentence in [system.untested(), system.advice()].into_iter().flatten() {

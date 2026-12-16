@@ -469,6 +469,9 @@ fn up_status_and_doctor_print_what_devbox_prints() {
                 !l.starts_with("    + moi: allow ") && !l.contains("left to you: allow") && !l.contains("changes.")
             })
             .filter(|l| !l.starts_with("      moi does this for you with a Cloudflare API token"))
+            // atlas runs in New York and devbox's own test host in UTC: only here does the VM take the
+            // host's zone (devbox 0.9.15), a line devbox's golden plan has no cause for
+            .filter(|l| !l.contains("the VM's time zone:"))
             .map(|l| l.replace("firewall: none", "firewall: moi"))
             // the commands it names are the one the owner ran: the same but for the program
             .map(|l| l.replace("moi devbox ", "devbox "))
@@ -536,9 +539,30 @@ fn up_status_and_doctor_print_what_devbox_prints() {
                 || c["id"] == "routing"
                 || c["id"].as_str().is_some_and(|id| id.starts_with("ssh-key-"))
         };
-        v["checks"].as_array().unwrap().iter().filter(|c| !moi_s(c)).cloned().collect()
+        // a time is said in the host's zone (devbox 0.9.15): devbox's host is in UTC, atlas in New
+        // York, so the same moment reads apart; each is held below
+        v["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| !moi_s(c))
+            .cloned()
+            .map(|mut c| {
+                if c["id"] == "sync" || c["id"] == "context" {
+                    c["detail"] = "a time".into();
+                }
+                c
+            })
+            .collect()
     };
     assert_eq!(checks(&doctor), checks(&golden("doctor-healthy.json")));
+    let detail = |text: &str, id: &str| -> String {
+        let v: serde_json::Value = serde_json::from_str(text).unwrap();
+        v["checks"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap()["detail"].as_str().unwrap().to_string()
+    };
+    // 14:00 and 12:00 UTC on a day of September, in New York
+    assert_eq!((detail(&doctor, "sync").as_str(), detail(&doctor, "context").as_str()), ("10:00 EDT", "08:00 EDT"));
+    assert_eq!(detail(&golden("doctor-healthy.json"), "sync"), "14:00 UTC");
     let ours: serde_json::Value = serde_json::from_str(&doctor).unwrap();
     let firewall = ours["checks"].as_array().unwrap().iter().find(|c| c["id"] == "firewall").unwrap();
     assert_eq!(firewall["result"], "ok", "{firewall}");
