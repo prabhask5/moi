@@ -1742,7 +1742,12 @@ fn boot(cli: &Cli, action: Option<&BootCommand>, host: Arc<dyn Host>, out: &mut 
             for dir in &stacks {
                 let _ = writeln!(out, "{dir:width$}  {}", state(dir));
             }
-            let _ = writeln!(out, "`moi boot remove <dir>` takes one off; a stack you stop stays stopped after a boot");
+            // a directory of this server's, written out: never one to fill in (sweep 8 of QA pass 4)
+            let _ = writeln!(
+                out,
+                "`moi boot remove {}` takes that one off, and so on for each; a stack you stop stays stopped after a boot",
+                stacks[0]
+            );
             Ok(())
         }
     }
@@ -3713,7 +3718,26 @@ fn recheck_names(host: &Arc<dyn Host>, config: &crate::config::Config, fix: bool
         }
         let undo = match (flag.as_str(), value.as_str()) {
             ("--health-key", "publishable") => format!("`moi route edit {} --health-key none`", one.name),
-            _ => format!("`moi route edit {} {flag} <the old value>`", one.name),
+            // the value it has now, written out (sweep 8 of QA pass 4: "<the old value>")
+            (flag, _) => {
+                let entry = book.entry(&one.name);
+                let old = match flag {
+                    "--port" => {
+                        entry.map(|e| book.ports.get(&e.container).copied().unwrap_or_else(|| e.port()).to_string())
+                    }
+                    "--health" => {
+                        entry.map(|e| if e.health.is_empty() { "none".to_string() } else { e.health.clone() })
+                    }
+                    _ => None,
+                };
+                match old {
+                    Some(old) => format!("`moi route edit {} {flag} {old}`", one.name),
+                    None => format!(
+                        "none needed now: the change it makes says the whole command that puts {} back",
+                        one.name
+                    ),
+                }
+            }
         };
         let does =
             if one.says.is_empty() { "the name leads where its app answers".to_string() } else { one.says.clone() };
@@ -4893,7 +4917,7 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
         let question = crate::talk::Question::text(
             "Where this server's backups are (the restic repository)",
             "Repository:",
-            "nothing is downloaded; `moi pull --repository <address>` names it on the command line instead.",
+            "nothing is downloaded; `moi pull` asks again.",
         )
         .now("this machine has no moi configuration yet, so moi does not know where the old server's backups are.")
         .yes("moi downloads the newest copy of the old server's moi state from there (its configuration, history and records), for `moi restore`. Your recovery card has it on the line \"restic repository URL\"; for Cloudflare R2 it starts with s3:https://.");
@@ -4963,7 +4987,7 @@ fn pull(cli: &Cli, repository: Option<&str>, host: Arc<dyn Host>, out: &mut dyn 
         }
         (None, None) => {
             return Err(Error::Usage(
-                "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `moi pull --repository <address>`".to_string(),
+                "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys)".to_string(),
             ));
         }
     };

@@ -2313,7 +2313,7 @@ fn the_tables_port_of_an_app_on_the_hosts_network_is_tried_before_it_is_used() {
     assert_eq!(s.to_of("adguard.home"), None, "{kept:?}");
     let (_, list) = s.moi(&["route", "list"]);
     assert!(
-        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: moi route edit adguard.home --port <port>"),
+        list.contains("AdGuard Home's page answers on none of the ports moi tried (80, 3000, 8080): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit adguard.home --port` with that port, on this server, leads the name there"),
         "{list}"
     );
 }
@@ -2392,6 +2392,11 @@ fn names_saved_before_their_checks_are_found_and_put_right_by_doctor_after_a_que
     s.fixture.answer("y");
     let (_, fixed) = s.moi(&["doctor", "--fix"]);
     assert!(s.fixture.asked().iter().any(|q| q.contains("Put it right?")), "{fixed}");
+    // each undo is the whole command with the value it has now (sweep 8 of QA pass 4)
+    let asked = s.fixture.asked().join("\n");
+    assert!(asked.contains("`moi route edit adguard.home --port 80`"), "{asked}");
+    assert!(asked.contains(&format!("`moi route edit {NAME} --health /status`")), "{asked}");
+    assert!(!asked.contains("<the old value>"), "{asked}");
     let book = s.book();
     assert_eq!(book.ports.get("adguard"), Some(&80), "the no kept it: {fixed}");
     assert_eq!(book.entry(NAME).unwrap().health, "/api/v1/status", "{fixed}");
@@ -3030,4 +3035,16 @@ fn homepage_on_a_public_name_names_the_apps_name_at_home() {
         "{out}"
     );
     assert!(!out.contains('<'), "{out}");
+}
+
+/// Sweep 8 of QA pass 4: without a terminal, `route add` with no container said "`moi route add
+/// <container>`". It names each command whole, for the containers with a page.
+#[test]
+fn route_add_without_a_container_names_each_command_whole() {
+    let s = Server::open("routes-add-which");
+    s.keep();
+    let (code, out) = s.moi(&["route", "add", "--name", "books.example.com", "--yes"]);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("which container gets the name? `moi route add "), "{out}");
+    assert!(!out.contains("<container>"), "{out}");
 }

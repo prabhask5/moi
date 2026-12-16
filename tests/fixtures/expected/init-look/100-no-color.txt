@@ -121,8 +121,7 @@ answer):
 left open:
   whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
     `--domain example.com` (`--domain none` for none)
-  nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup`
-    at a terminal
+  nothing on this server is backed up: `moi init backup` at a terminal asks where the backups go
   moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for
     it
   AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `moi
@@ -273,8 +272,7 @@ The mail service's key
 left open:
   whether you have a domain for names reached from outside: `moi init domain` at a terminal, or
     `--domain example.com` (`--domain none` for none)
-  nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup`
-    at a terminal
+  nothing on this server is backed up: `moi init backup` at a terminal asks where the backups go
   moi has no Uptime Kuma login, so it made no monitors: `moi monitors sync` at a terminal asks for
     it
   AdGuard Home (the container adguard) does not answer (http://127.0.0.1:3000 answered 404): `moi

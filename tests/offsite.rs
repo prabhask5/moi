@@ -495,7 +495,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     // no repository named
     assert_eq!(
         s.moi(&["pull"]),
-        (2, "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys), or `moi pull --repository <address>`".to_string())
+        (2, "moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys)".to_string())
     );
     s.fixture.set_env("RESTIC_PASSWORD", "FAKE-typed-password");
     s.fixture.set_env("AWS_ACCESS_KEY_ID", "FAKE-id");

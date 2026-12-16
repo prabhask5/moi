@@ -662,7 +662,7 @@ fn devbox(doc: &mut Doc<'_>) {
     }
     match status["dotfiles"].as_str() {
         Some(repo) => doc.line(format!("- **The owner's developer context** (shell, editor and agent setup, and what agents should know about how they work) lives in the dotfiles repository `{repo}`, cloned into the VM.")),
-        None => doc.line("- **The owner's developer context:** no dotfiles repository is configured (`moi devbox up --dotfiles <git url>`)."),
+        None => doc.line("- **The owner's developer context:** no dotfiles repository is configured (`moi devbox up` at a terminal asks for one)."),
     }
     doc.line(format!(
         "- **Rebuild:** the VM's disk is not backed up; `/etc/devbox` is. `moi devbox up` recreates and provisions the VM from it. Firewall: the gateway's SSH port and its HTTP port (from Traefik's network only) are let in by rules marked `devbox: gateway` in moi's rules file, managed by `{}`.",

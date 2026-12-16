@@ -333,7 +333,7 @@ fn place(s: &mut Session<'_>) -> Result<bool, Error> {
         .yes(format!(
             "moi signs in to it and makes {MONITORS_MADE}. Monitors that are there stay as they are; where one of yours watches the same thing, moi asks before it touches it"
         ))
-        .undo("`moi uninstall` offers to delete every monitor moi makes (each carries the tag `moi`), and `moi monitors manual <name>` makes one yours");
+        .undo("`moi uninstall` offers to delete every monitor moi makes (each carries the tag `moi`); `moi monitors list` names each, and `moi monitors manual` with its name makes one yours");
         match s.confirm(&question, true) {
             Some(true) => {
                 // an address Docker does not keep is looked up each time, by the container

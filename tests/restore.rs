@@ -486,6 +486,8 @@ fn a_firewall_that_is_not_confirmed_over_ssh_is_rolled_back() {
         out.contains("WARN: the firewall was not applied: not confirmed within 60 seconds: the firewall rules there were before are back in place"),
         "{out}"
     );
+    // the ending names the phase that warned, as the command that runs it again (sweep 8 of QA pass 4)
+    assert!(out.contains("`moi restore --only firewall` runs that phase again"), "{out}");
     let commands = firewall_commands(&host);
     let position = |needle: &str| {
         commands.iter().position(|c| c.starts_with(needle)).unwrap_or_else(|| panic!("{needle} not run: {commands:?}"))

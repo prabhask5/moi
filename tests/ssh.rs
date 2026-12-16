@@ -239,6 +239,22 @@ fn a_dry_run_on_a_fresh_account_says_everything_and_changes_nothing() {
     assert!(out.starts_with("moi ssh up — the name is not known yet (Cloudflare Tunnel, behind Cloudflare Access)\n  STOP    token        `moi ssh up` needs a Cloudflare API token"), "{out}");
 }
 
+/// Sweep 8 of QA pass 4: with two domains in the account, `ssh up` said "`moi ssh up --hostname
+/// ssh.<one of them>`". It names each choice as a whole command.
+#[test]
+fn with_two_domains_ssh_up_names_each_choice_whole() {
+    let s = fresh("ssh-plan-two-zones");
+    s.world();
+    s.api.state().zones.push("example.org".to_string());
+    let (code, out) = s.moi(&["ssh", "up", "--dry-run"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("choose with `moi ssh up --hostname ssh.example.com` or `moi ssh up --hostname ssh.example.org`"),
+        "{out}"
+    );
+    assert!(!out.contains('<'), "{out}");
+}
+
 #[test]
 fn up_on_a_fresh_account_makes_everything_in_order_and_down_removes_it_all() {
     let s = fresh("ssh-up-fresh");

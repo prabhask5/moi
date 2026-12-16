@@ -551,7 +551,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             one.stands = book.names.iter().any(|e| !e.public && e.container == container && e.problem.is_none());
             let why = match (guessed, one.app) {
                 (true, Some(app)) => format!(
-                    "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, on this server: moi route edit {name} --port <port>",
+                    "{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit {name} --port` with that port, on this server, leads the name there",
                     app.name,
                     free.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
                 ),

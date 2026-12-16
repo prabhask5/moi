@@ -959,7 +959,7 @@ impl Listing {
             ]);
         }
         if table.is_empty() {
-            out.push_str("no names yet: the daemon gives every container with a web page a name at home within five minutes, and `moi route add <container>` gives one a public name\n");
+            out.push_str("no names yet: the daemon gives every container with a web page a name at home within five minutes, and `moi route add` at a terminal asks which of them gets a public name\n");
         } else {
             let widths: Vec<usize> = (0..9)
                 .map(|i| table.iter().map(|r| r[i].chars().count()).chain([header[i].len()]).max().unwrap_or(0))

@@ -699,6 +699,8 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
             return Ok(run.warnings);
         }
     }
+    // the phases that warned, for the command that runs them again
+    let mut warned_in: Vec<&str> = Vec::new();
     for phase in phases {
         let what = PHASES.iter().find(|(name, _)| *name == phase).map_or("", |(_, what)| what);
         run.say("");
@@ -742,6 +744,9 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
             _ => {}
         }
         let warned = run.warnings - before;
+        if warned > 0 {
+            warned_in.push(phase);
+        }
         task.end(warned == 0, &format!("{warned} warnings, said above"));
         run.phase_done(phase);
     }
@@ -755,7 +760,9 @@ pub fn restore(host: &Arc<dyn Host>, bundle: &Path, options: &Options, out: &mut
         )
     } else {
         format!(
-            "restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them, `moi restore --from <phase>` runs a phase again"
+            "restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them, `moi restore --only {}` runs {} again",
+            warned_in.join(","),
+            if warned_in.len() == 1 { "that phase" } else { "those phases" }
         )
     };
     run.say(&ending);

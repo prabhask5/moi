@@ -1443,4 +1443,9 @@ fn a_container_that_stops_or_starts_has_its_monitors_looked_at_soon() {
     assert_eq!(next(&other, "monitors"), first);
     other.docker_event(&docker_event("container", "start", "dozzle"));
     assert_eq!(next(&other, "monitors"), now + 15);
+    // 4Q of QA pass 4: a stopped container removed sends no "die": `moi status` still said it was
+    // stopped until the next look. Its removal brings the look forward too
+    let mut removed = s.daemon();
+    removed.docker_event(&docker_event("container", "destroy", "dozzle"));
+    assert_eq!(next(&removed, "monitors"), now + 15);
 }

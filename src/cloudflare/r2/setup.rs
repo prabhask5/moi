@@ -757,7 +757,7 @@ impl Setup<'_> {
                     .undo(back),
                 );
                 self.say(&format!(
-                    "Its keys are still among the secrets in {}: `moi secret list` shows them as unused, `moi secret unset <name>` removes one.",
+                    "Its keys are still among the secrets in {}: `moi secret list` shows them as unused, and `moi doctor` at a terminal asks about each.",
                     self.paths.secrets.display()
                 ));
                 Ok(loaded)

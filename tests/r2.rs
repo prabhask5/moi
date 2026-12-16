@@ -501,6 +501,11 @@ fn a_bucket_moi_did_not_make_is_kept_with_yes_and_deleted_only_by_its_name() {
     s.answers(&["old-backups"]);
     let out = s.moi(&["cloudflare", "r2"]).unwrap();
     assert!(flat(&out).contains("R2 bucket old-backups: 3.0 GB in 3 objects"), "{out}");
+    // its keys are left to the question about unused secrets, never a command to fill in (sweep 8)
+    assert!(
+        flat(&out).contains("`moi secret list` shows them as unused, and `moi doctor` at a terminal asks about each."),
+        "{out}"
+    );
     assert_eq!(s.api.buckets(), ["moi-atlas-backup"]);
     assert_eq!(s.record().old, None);
     let config = s.text(CONFIG);

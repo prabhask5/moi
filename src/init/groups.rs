@@ -725,7 +725,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 ),
             })
             .yes(format!(
-                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `moi route add <container>`, which asks who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
+                "a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `moi route add`, which asks which app and who may open it. moi then offers the catch-all record of the domain, in a question of its own. `{NO_DOMAIN}` for no public domain."
             ))
             .undo("`moi init domain` and type another domain, or `none`.");
             match s.answer(&question) {
@@ -802,7 +802,7 @@ fn domain_ask(s: &mut Session<'_>) -> Result<(), Error> {
                 }
                 s.changed(change);
                 s.tell(&format!(
-                    "Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was made for one. `moi route add <container>` gives one app a public name, after asking who may open it."
+                    "Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was made for one. `moi route add` gives one app a public name, after asking which app and who may open it."
                 ));
             }
             None => {
@@ -1258,8 +1258,7 @@ fn backup_ask(s: &mut Session<'_>) -> Result<(), Error> {
     if (on && !s.change) || s.found.backup_paths.is_empty() {
         return Ok(());
     }
-    let open =
-        "nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup` at a terminal";
+    let open = "nothing on this server is backed up: `moi init backup` at a terminal asks where the backups go";
     if s.flags.backup_dir.is_none() && (s.flags.yes || !s.answered()) {
         // where archives go has no default that is right on any server
         if !on {

@@ -87,7 +87,8 @@ On Windows
        ssh.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEhostkeyFAKEhostkeyFAKEhostkeyFAKEhostkey0
   7. Show this computer's key:
      type $env:USERPROFILE\.ssh\id_ed25519.pub
-  8. On the server, run `moi ssh authorize '<that whole line>'`.
+  8. On the server, type moi ssh authorize, a space and a single quote ('),
+     paste that whole line, type another single quote and press Enter.
   9. Then type `ssh atlas`. Or use WSL (Windows Subsystem for Linux) and the
      command above, as on Linux.
   Then:       `ssh atlas` opens a browser at Cloudflare's sign-in for

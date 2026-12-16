@@ -1262,7 +1262,7 @@ fn a_firewall_that_already_runs_is_left_in_charge_and_no_rules_files_are_written
     s.fixture.add_command("firewall-cmd --state", 0, "running\n");
     let (text, files) = dry_run(&s);
     assert!(
-        text.contains("[firewall]\n# firewalld runs here and is in charge of the firewall: moi leaves its rules alone\n# and opens what it needs in it (`moi firewall status`, `moi firewall open <port>`).\nmanage = false\n"),
+        text.contains("[firewall]\n# firewalld runs here and is in charge of the firewall: moi leaves its rules alone\n# and opens what it needs in it (`moi firewall status`; `moi firewall open` with the port).\nmanage = false\n"),
         "{text}"
     );
     assert!(!text.contains("rules_v4") && !text.contains("chains ="), "{text}");

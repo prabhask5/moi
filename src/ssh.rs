@@ -316,8 +316,9 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                 return Ok(plan.stop(
                     "name",
                     format!(
-                        "which name should SSH to this server go through? Your Cloudflare account has the domains {}: choose with `moi ssh up --hostname ssh.<one of them>`",
-                        names.join(", ")
+                        "which name should SSH to this server go through? Your Cloudflare account has the domains {}: choose with {}",
+                        names.join(", "),
+                        names.iter().map(|n| format!("`moi ssh up --hostname ssh.{n}`")).collect::<Vec<_>>().join(" or ")
                     ),
                 ));
             }
@@ -1861,7 +1862,7 @@ fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str, host_key:
             format!("notepad $env:USERPROFILE\\.ssh\\{file}\n       {hostname} {host_key}"),
         )
         .at("Show this computer's key:", "type $env:USERPROFILE\\.ssh\\id_ed25519.pub")
-        .step("On the server, run `moi ssh authorize '<that whole line>'`.")
+        .step("On the server, type moi ssh authorize, a space and a single quote ('), paste that whole line, type another single quote and press Enter.")
         .step(format!("Then type `ssh {alias}`. Or use WSL (Windows Subsystem for Linux) and the command above, as on Linux."));
     unix.instead(windows)
 }

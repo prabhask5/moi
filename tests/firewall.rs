@@ -520,6 +520,9 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
                 && l.ends_with(" stopped by you: left stopped after a boot")),
         "{listed}"
     );
+    // the command under the list names a directory of the list, never "<dir>" (sweep 8 of QA pass 4)
+    let first = listed.lines().next().unwrap().split_whitespace().next().unwrap().to_string();
+    assert!(listed.contains(&format!("`moi boot remove {first}` takes that one off")), "{listed}");
     let (code, out) = s.moi(&["boot", "remove", "/opt/services/old-wiki"]);
     assert_eq!(code, 0, "{out}");
     // it is under `/opt/services/**`: moi leaves it, by `boot.leave`

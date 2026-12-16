@@ -740,3 +740,40 @@ fn the_server_keeps_public_dns_servers_and_uninstall_puts_systemd_resolved_back(
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+/// Sweep 8 of QA pass 4: `moi certificate status` without one said "`moi route edit <name> --at-home
+/// direct`". It names a public name of this server's, or says there is none yet.
+#[test]
+fn without_a_certificate_status_names_a_public_name_of_this_servers() {
+    let s = Server::open("house-cert-status");
+    let db = s.db();
+    let mut book = cestmoi::routes::Book::load(&db);
+    book.names.retain(|e| !e.public);
+    book.save(&db);
+    let lines = certificate::status(&db, 0);
+    assert!(lines[0].contains("there is no public name yet (`moi route add` makes one)"), "{lines:?}");
+    book.names.push(cestmoi::routes::Entry {
+        name: "books.example.com".into(),
+        public: true,
+        container: "audiobookshelf".into(),
+        to: cestmoi::proxy::To::Container { name: "audiobookshelf".into(), port: 80 },
+        app: "Audiobookshelf".into(),
+        who: cestmoi::routes::Who::Me,
+        health: String::new(),
+        open: Vec::new(),
+        blocked: Vec::new(),
+        only: Vec::new(),
+        keyword: None,
+        over: false,
+        problem: None,
+        task: false,
+        home: None,
+        key: false,
+    });
+    book.save(&db);
+    let lines = certificate::status(&db, 0);
+    assert!(
+        lines[0].contains("`moi route edit books.example.com --at-home direct` makes books.example.com one that is"),
+        "{lines:?}"
+    );
+}

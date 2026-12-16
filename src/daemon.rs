@@ -44,7 +44,7 @@ const CATCH_UP: i64 = 300;
 const MAX_SLEEP: Duration = Duration::from_secs(60);
 /// How long after a container started the shared network is looked at.
 const NETWORK_SETTLE: i64 = 5;
-/// How soon after a container stops or starts its monitors are looked at: a stop of the owner's pauses
+/// How soon after a container stops, starts or is removed its monitors are looked at: a stop of the owner's pauses
 /// them before Uptime Kuma's retries alert, and a start watches again (4AL of QA pass 4).
 const MONITORS_SOON: i64 = 15;
 /// Seconds before a look at Cloudflare that could not reach it is tried again.
@@ -633,7 +633,7 @@ impl Daemon {
             job.next = job.next.min(now + NETWORK_SETTLE);
         }
         if event.kind == "container"
-            && matches!(event.action.as_str(), "die" | "start")
+            && matches!(event.action.as_str(), "die" | "start" | "destroy")
             && let Some(job) = self.jobs.iter_mut().find(|j| j.name == "monitors" && !j.running)
         {
             job.next = job.next.min(now + MONITORS_SOON);

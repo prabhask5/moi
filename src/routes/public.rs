@@ -400,9 +400,14 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
         let wanted = match &asked.container {
             Some(container) => container.clone(),
             None if asked.yes || !host.at_terminal() => {
-                return stop(
-                    "which container gets the name? `moi route add <container>` (`moi route list` shows them)",
-                );
+                // each command whole, for the containers with a page (sweep 8 of QA pass 4: "<container>")
+                let commands: Vec<String> =
+                    with_page.iter().map(|s| format!("`moi route add {}`", s.container)).collect();
+                return stop(if commands.is_empty() {
+                    "which container gets the name? None here has a web page moi found: `moi route list` says why for each".to_string()
+                } else {
+                    format!("which container gets the name? {}", commands.join(", "))
+                });
             }
             None => {
                 let list: Vec<&str> = with_page.iter().map(|s| s.container.as_str()).collect();
@@ -437,7 +442,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                     format!("{} cannot get a name, though you said its page is on port {port}: {why}", one.container)
                 }
                 None => format!(
-                    "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it",
+                    "{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {}` with `--port` and that port names it",
                     one.container, one.container
                 ),
             });
@@ -808,7 +813,11 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                     format!("`moi route edit {name} --health {}`", e.health)
                 }
                 _ if offer.key => format!("`moi route edit {name} --health-key none`"),
-                _ => format!("`moi route edit {name} --health <path>`"),
+                Some(_) => format!("`moi route edit {name} --health none`"),
+                // a new name: nothing is saved before the yes
+                None => format!(
+                    "none needed: nothing is saved before your yes, and `moi route remove {name}` takes the name away"
+                ),
             });
             let agreed = !asked.yes
                 && host.at_terminal()
