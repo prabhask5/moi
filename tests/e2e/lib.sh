@@ -92,9 +92,14 @@ versions() {
 }
 
 # Containers still reach each other and the internet (after anything was done to the firewall).
+# A container reaches another by name (Docker's own DNS), and the outside through the VM's firewall
+# and NAT: the page vm.sh serves on the runner, the VM's gateway (not a site on the internet, which
+# made this fail when the internet did).
 containers_reach() {
+  local gw
   docker exec app-web nc -z -w 5 db 5432
-  docker exec app-web wget -q -T 20 -O /dev/null https://download.docker.com/linux/
+  gw=$(ip route show default | awk '/^default/ {print $3; exit}')
+  docker exec app-web wget -q -T 20 -O /dev/null "http://$gw:8099/"
 }
 
 # SELinux is on and denied nothing that concerns moi (as `moi doctor` reads the audit log).
