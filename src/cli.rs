@@ -5971,7 +5971,6 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
                 use crate::talk::Question;
                 let (full, container, port) =
                     lan_name.clone().unwrap_or_else(|| (format!("{}.{ending}", args.route), args.route.clone(), 0));
-                let first = full.split('.').next().unwrap_or_default().to_string();
                 change.label = typed(
                     &Question::text(
                         format!("The name of {container} at home"),
@@ -5980,7 +5979,8 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
                     )
                     .now(format!("devices on your home network reach {container} as {full}."))
                     .yes(format!("the name becomes <typed>.{ending}; {full} stops answering."))
-                    .undo(format!("`moi route edit <new name> --name {first}`")),
+                    // the new name is not known yet: the change that follows names the whole command
+                    .undo("none needed now: the change that renames it says the whole command, with the new name, that gives the old one back"),
                 );
                 change.port = typed(
                     &Question::text(format!("The port of {container}'s page"), "Port:", format!("it stays {port}."))

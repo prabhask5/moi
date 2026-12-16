@@ -275,7 +275,7 @@ pub fn offer_unused(host: &dyn Host, paths: &Paths, archive: &Path, db: &crate::
             "moi keeps its value in a file in {} that only root reads, then removes it from secrets.toml.",
             archive.join("secrets").display()
         ))
-        .undo("the change names the `moi secret set` command that puts it back from that file.");
+        .undo("the change names the whole command that puts it back from that file.");
         match crate::talk::ask_yes_no(host, &question, false) {
             Some(true) => match retire(host, paths, archive, name) {
                 Ok(file) => {

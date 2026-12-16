@@ -728,7 +728,7 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
             .yes(format!(
                 "moi gives it a public name in {domain} (asked next, like metrics.{domain}): first Cloudflare's sign-in, which lets in your email address alone, then the record at Cloudflare and the route in your proxy to the container {container}. Nobody else can open it."
             ))
-            .undo("`moi route remove <name>` takes it away at once.");
+            .undo("none needed now: the change that makes the name says the whole command that takes it away");
             match s.confirm(&question, false) {
                 None => {
                     s.leave_open("whether Beszel is reached from outside your home: `moi init beszel` at a terminal asks (or `--beszel-name`)");
@@ -743,7 +743,9 @@ fn outside(s: &mut Session<'_>) -> Result<(), Error> {
                         format!("it is {proposed}"),
                     )
                     .yes(format!("a name in {domain}, for Beszel alone"))
-                    .undo("`moi route remove <name>` takes it away at once.");
+                    .undo(format!(
+                        "`moi route remove {proposed}` takes it away at once (with the name you type, if another)"
+                    ));
                     match s.answer(&question) {
                         Reply::Said(answer) if !answer.is_empty() => Some(answer),
                         Reply::Said(_) | Reply::Default => Some(proposed),

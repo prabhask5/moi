@@ -911,7 +911,7 @@ fn sender_domain(
                 provider.password
             ))
             .yes("moi uses it in this run only and keeps it nowhere")
-            .undo(format!("none from moi: the key is yours, made at {name}; deleted there, it stops working at once, and `moi secret unset` forgets it here"));
+            .undo(format!("none from moi: the key is yours, made at {name}; deleted there, it stops working at once, and moi keeps it nowhere"));
             match crate::talk::ask_line(s.host.as_ref(), &question).filter(|k| !k.is_empty()) {
                 Some(key_typed) => Access::Key(key, key_typed),
                 None => return Ok(()),
@@ -1188,7 +1188,7 @@ fn email(s: &mut Session<'_>, first_round: bool) -> Result<Branch, Error> {
                 "it is kept in Uptime Kuma's notification, where Uptime Kuma signs in to {} with it",
                 provider.host
             ))
-            .undo(format!("none from moi: the key is yours, made at {}; deleted there, it stops working at once, and `moi secret unset` forgets it here", provider.name));
+            .undo(format!("none from moi: the key is yours, made at {}; deleted there, it stops working at once, and moi keeps it nowhere", provider.name));
             let Some(password) = secret(s, flags.email_key_file.as_ref(), &question)? else {
                 return Ok(Branch::NotNow);
             };

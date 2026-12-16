@@ -226,7 +226,7 @@ fn names(cx: &Cx<'_>, docker: &Docker, out: &mut Outside) {
         .yes(format!(
             "{name} stops answering: moi takes its route out of {proxy}, and deletes its DNS record and its sign-in page (Access application) at Cloudflare. The app itself keeps running."
         ))
-        .undo("`moi route add` gives the app a public name again (once moi is installed again).");
+        .undo(format!("`moi route add --name {name}` gives the app its public name again (once moi is installed again)."));
         if ask(h, &question, None) {
             match crate::routes::public::remove(cx, &opened, name, false) {
                 Ok(lines) => out.did(lines),
@@ -745,7 +745,17 @@ fn firewall(cx: &Cx<'_>, out: &mut Outside) {
     )
     .now(format!("{list} answer from outside this server."))
     .yes("moi closes them: what uses them stops answering from outside. Ports you opened yourself are not touched.")
-    .undo("`moi firewall open <port>` lets one in again (once moi is installed again).");
+    .undo(format!(
+        "{} (once moi is installed again)",
+        opened
+            .iter()
+            .map(|o| {
+                let from = o.port.from.as_ref().map(|from| format!(" --from {from}")).unwrap_or_default();
+                format!("`moi firewall open {}{from}`", o.port.short())
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
     if !ask(h, &question, None) {
         out.kept.push(format!("the ports moi let in ({list})"));
         return;

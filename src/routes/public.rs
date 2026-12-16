@@ -1618,7 +1618,16 @@ fn make(
                     format!("its paths of {name} are no longer to be open to everybody"),
                 )
                 .before(format!("no sign-in for {}", old.addresses.join(", ")))
-                .undo(format!("`moi route edit {name} --public …` opens them again")),
+                .undo(format!(
+                    "`moi route edit {name} --public {}` opens them again",
+                    route
+                        .open
+                        .iter()
+                        .flat_map(|open| open.addresses.iter())
+                        .map(|address| address.split_once('/').map_or("/".to_string(), |(_, path)| format!("/{path}")))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )),
             );
         }
     }
@@ -1675,7 +1684,8 @@ pub fn remove(cx: &Cx<'_>, opened: &Opened, name: &str, may_ask: bool) -> Result
                 why.clone(),
             )
             .before(format!("{name} → the app, over HTTPS"))
-            .undo("`moi route add` makes it again".to_string()),
+            // one whole command, as the record's line has it (4Q of QA pass 4)
+            .undo(format!("`moi route add --name {name}` makes it again, with its sign-in and record")),
         );
     }
     if let Some(route) = pieces.route(name).cloned() {

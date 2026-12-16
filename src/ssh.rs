@@ -407,7 +407,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                     "moi makes this server's tunnel and the sign-in for {hostname} first; only when they stand does it delete or change what is listed, at Cloudflare, so that {hostname} leads to this server's SSH. What it led to before is no longer reached through {hostname}."
                 ))
                 .undo(format!(
-                    "`moi ssh down --rollback <directory>` puts back each thing replaced, as Cloudflare had it (kept in {}/<time>/record.json, which the change names); made over an SSH connection and not confirmed, it comes back by itself. `moi ssh down` alone removes moi's and puts nothing back",
+                    "none needed now: the change that replaces them names the whole command that puts each back, as Cloudflare had it (kept in {}); made over an SSH connection and not confirmed, it comes back by itself. `moi ssh down` alone removes moi's and puts nothing back",
                     archive_root(cx.state).display()
                 ));
                 crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true)

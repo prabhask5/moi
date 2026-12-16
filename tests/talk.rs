@@ -507,3 +507,68 @@ fn moi_undo_lists_a_change_and_puts_it_back_once() {
     let (again, _) = run(&["undo", &code, "--yes"]);
     assert!(again.unwrap_err().to_string().contains(&format!("{code} was undone")));
 }
+
+/// A sample of the right kind for a `{…}` in an undo's text, by the words just before it.
+fn sample(before: &str, inside: &str) -> &'static str {
+    let flag = before.split_whitespace().last().unwrap_or_default();
+    match (flag, inside) {
+        ("--homepage", _) => "yes",
+        ("--rollback", _) => "2026-11-26T170000Z",
+        ("--from", _) => "192.168.1.0/24",
+        ("open" | "close", _) => "443/tcp",
+        (_, "undo") => "--on",
+        (_, "phase") => "system",
+        (_, "dir" | "group") => "/opt/services/wiki",
+        (_, "key" | "name" | "PING_SECRET") if before.contains("secret") => "kuma_password",
+        _ => "wiki.example.com",
+    }
+}
+
+/// Every whole `moi …` command an undo names in the source, with each `{…}` filled with a sample.
+fn undo_commands(files: &[(String, String)]) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for (path, text) in files {
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(".undo(") {
+            rest = &rest[at + ".undo(".len()..];
+            let head = rest.trim_start().trim_start_matches("format!(").trim_start();
+            let Some(literal) = head.strip_prefix('"') else { continue };
+            let literal = &literal[..literal.find("\")").or_else(|| literal.find('"')).unwrap_or(literal.len())];
+            let Some(start) = literal.find("`moi ") else { continue };
+            let Some(len) = literal[start + 1..].find('`') else { continue };
+            let command = &literal[start + 1..start + 1 + len];
+            let mut filled = String::new();
+            let mut tail = command;
+            while let Some(open) = tail.find('{') {
+                let close = tail[open..].find('}').map_or(tail.len(), |c| open + c);
+                filled.push_str(&tail[..open]);
+                filled.push_str(sample(&filled, &tail[open + 1..close]));
+                tail = &tail[(close + 1).min(tail.len())..];
+            }
+            filled.push_str(tail);
+            found.push((path.clone(), filled.replace("\\\"", "")));
+        }
+    }
+    found
+}
+
+/// Sweep 8 of QA pass 4: every undo that names a `moi` command names a whole one, which moi's own
+/// parser takes: no `<placeholder>`, no `…`, no flag it does not have.
+#[test]
+fn every_undo_that_names_a_moi_command_is_one_moi_parses() {
+    let mut paths = Vec::new();
+    sources(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").as_path(), &mut paths);
+    let files: Vec<(String, String)> =
+        paths.iter().map(|p| (p.display().to_string(), std::fs::read_to_string(p).unwrap())).collect();
+    let commands = undo_commands(&files);
+    assert!(commands.len() > 50, "the source's undos were found: {}", commands.len());
+    let refused: Vec<String> = commands
+        .iter()
+        .filter_map(|(path, command)| {
+            let words: Vec<&str> = command.split_whitespace().skip(1).collect();
+            let wrong = command.contains('<') || command.contains('…') || cestmoi::cli::parse(&words).is_err();
+            wrong.then(|| format!("{path}: `{command}`"))
+        })
+        .collect();
+    assert!(refused.is_empty(), "undos moi would not run:\n{}", refused.join("\n"));
+}
