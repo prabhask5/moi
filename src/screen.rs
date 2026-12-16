@@ -439,15 +439,18 @@ fn services(
         } else {
             format!("{state} · {devices}")
         };
+        // each problem is a line of its own among the problems, in its own words: this line says how
+        // the devbox is, asleep being as fine as awake (4AI of QA pass 4: verify called an asleep
+        // devbox a failure for "1 problem" it did not name)
         let wrong = wrong + seen.bans.len();
-        let how = how.as_str();
+        let how = match wrong {
+            0 => how,
+            n => format!("{how}; {} below", draw::count(n, "problem", "problems")),
+        };
         match running {
-            _ if wrong > 0 => {
-                add("devbox", State::Bad, format!("{how}, {}", draw::count(wrong, "problem", "problems")), None)
-            }
-            Some(true) => add("devbox", State::Good, how.to_string(), None),
-            Some(false) => add("devbox", State::Resting, how.to_string(), None),
-            None => add("devbox", State::Unknown, how.to_string(), None),
+            Some(true) => add("devbox", State::Good, how, None),
+            Some(false) => add("devbox", State::Resting, how, None),
+            None => add("devbox", State::Unknown, how, None),
         }
     }
     // Beszel, as the daemon's last look found it: the hub, the agent and the relay in one line; a

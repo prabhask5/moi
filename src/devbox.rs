@@ -308,7 +308,8 @@ impl Seen {
                 if n == 1 { "device" } else { "devices" },
                 self.devices
                     .iter()
-                    .map(|(name, reaches)| format!("{name} ({})", reaches.join(", ")))
+                    // quoted: a device's name ("devbox up") must not read as a command (4AI)
+                    .map(|(name, reaches)| format!("\"{name}\" ({})", reaches.join(", ")))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),

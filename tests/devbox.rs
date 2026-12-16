@@ -1177,7 +1177,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     };
 
     // the key `up` let in is the one device
-    const DEVICES: &str = " · 1 device: devbox up (devbox)";
+    const DEVICES: &str = " · 1 device: \"devbox up\" (devbox)";
     // a healthy gateway, and one that does not answer: the line is what Incus says, and nothing is a problem
     for healthy in [false, true] {
         if healthy {
@@ -1202,7 +1202,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     // the pool is nearly full: devbox's sentence, word for word, with the command that says what helps
     gateway_says(&s, &[POOL]);
     let facts = look();
-    assert_eq!(line(&facts), (State::Bad, format!("awake{DEVICES}, 1 problem")));
+    assert_eq!(line(&facts), (State::Good, format!("awake{DEVICES}; 1 problem below")));
     let problem = facts.problems.iter().find(|p| p.command == "moi devbox doctor").unwrap();
     assert_eq!((problem.what.as_str(), problem.command.as_str()), (&*format!("devbox: {POOL}"), "moi devbox doctor"));
     let (_, status) = s.moi(&["status"]);
@@ -1215,7 +1215,7 @@ fn a_storage_pool_that_is_nearly_full_is_on_the_screen_and_in_moi_status() {
     s.machine.incus(|incus| incus.instances.values_mut().for_each(|instance| instance.status = "Stopped".to_string()));
     gateway_says_of(&s, "stopped", &["the VM's sshd does not answer", POOL]);
     let facts = look();
-    assert_eq!(line(&facts), (State::Bad, format!("asleep{DEVICES}, 2 problems")));
+    assert_eq!(line(&facts), (State::Resting, format!("asleep{DEVICES}; 2 problems below")));
     assert!(facts.problems.iter().any(|p| p.what == format!("devbox: {POOL}")), "{:?}", facts.problems);
 }
 
