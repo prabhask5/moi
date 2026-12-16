@@ -681,6 +681,10 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
     Ok(Looked { seen, containers: containers.iter().map(|c| (name_of(c), service_of(c), running(c))).collect() })
 }
 
+/// The setting with what the routes job last found waiting for the owner ([`Kept::waiting`]): each
+/// is logged once, and the screen counts them.
+pub const WAITING: &str = "routes-waiting";
+
 /// What a [`keep`] did and found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Kept {
@@ -689,6 +693,9 @@ pub struct Kept {
     /// Files of Traefik's that stopped every reload and were put right.
     pub repaired: Vec<String>,
     pub problems: Vec<String>,
+    /// What waits for the owner's word, not for a repair: a question `moi doctor` or `moi route edit`
+    /// asks at a terminal, or a line in an app's settings (4AO of QA pass 4: never a failure).
+    pub waiting: Vec<String>,
     /// Containers the owner's word put on a network of the proxy's in this look, and the network.
     pub connected: Vec<(String, String)>,
     /// Names in force, at home and public.
@@ -710,6 +717,9 @@ impl Kept {
         if let Some(first) = self.problems.first() {
             parts
                 .push(format!("{first}{}", if self.problems.len() > 1 { " (and more: `moi route list`)" } else { "" }));
+        }
+        if !self.waiting.is_empty() {
+            parts.push(format!("{} waiting for you (`moi doctor` asks)", self.waiting.len()));
         }
         parts.join("; ")
     }
@@ -783,14 +793,14 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
         }
     }
     // a name of moi's that another route answers too: said at every look, asked in `moi doctor` (V)
-    kept.problems.extend(super::doubles::look(cx, &opened).iter().map(super::doubles::Double::line));
+    kept.waiting.extend(super::doubles::look(cx, &opened).iter().map(super::doubles::Double::line));
     // an app that refuses the name it would get waits for the owner's line in its settings
     for one in looked.seen.iter().filter(|s| s.steps.is_some()) {
-        kept.problems.extend(one.why_not.clone());
+        kept.waiting.extend(one.why_not.clone());
     }
     // a route moi did not make in the way: the daemon never asks, the command that asks is said
     for one in looked.seen.iter().filter(|s| s.over.is_some()) {
-        kept.problems.extend(one.why_not.clone());
+        kept.waiting.extend(one.why_not.clone());
     }
     let mut wanted: Vec<String> = Vec::new();
     // containers whose new name could not be made to work: the name they had stays

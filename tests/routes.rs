@@ -2055,7 +2055,7 @@ fn an_app_that_lists_no_name_of_the_house_gets_none_and_the_owner_is_shown_the_l
     let kept = s.keep();
     assert!(!s.file().contains("Host(`homepage.home`)"), "{}", s.file());
     assert!(
-        kept.problems.iter().any(|p| p.contains(
+        kept.waiting.iter().any(|p| p.contains(
             "Homepage answers only to the names in HOMEPAGE_ALLOWED_HOSTS (dashboard.lan, 192.168.1.20:3000), and homepage.home is not among them"
         )),
         "{kept:?}"
@@ -2422,6 +2422,47 @@ fn a_name_the_daemons_look_takes_away_is_in_moi_log_under_its_job() {
     assert!(log.contains("outline is to have no name at home"), "{log}");
 }
 
+/// 4AO of QA pass 4: a question that waits for the owner is no failure of the routes job, is said in
+/// the journal once, and is on the screen as a question.
+#[test]
+fn a_question_waiting_for_the_owner_is_no_failure_and_is_said_once() {
+    let s = Server::open("routes-daemon-waiting");
+    hand_made(&s, &["seerr.home"]);
+    s.write(cestmoi::docker::DEFAULT_SOCKET, "", 0o660);
+    // the service, whose lines go to the journal
+    s.fixture.set_env("JOURNAL_STREAM", "8:12345");
+    let mut daemon = cestmoi::daemon::Daemon::new(s.host.clone(), s.loaded()).unwrap();
+    let said = |s: &Server| {
+        s.fixture
+            .journal_entries()
+            .iter()
+            .flatten()
+            .filter(|(k, v)| k == "MESSAGE" && v.contains("waiting for you: seerr.home is answered already"))
+            .count()
+    };
+    for _ in 0..2 {
+        assert!(daemon.trigger("routes"));
+        let ran = daemon.tick().unwrap();
+        let (_, outcome) = ran.iter().find(|(name, _)| name == "routes").unwrap();
+        assert_eq!(outcome.status, "ok", "{outcome:?}");
+        assert!(outcome.message.contains("1 waiting for you (`moi doctor` asks)"), "{outcome:?}");
+    }
+    assert_eq!(
+        said(&s),
+        1,
+        "{:?}",
+        s.fixture.journal_entries().iter().flatten().filter(|(_, v)| v.contains("routes")).collect::<Vec<_>>()
+    );
+    let loaded = s.loaded();
+    let state = cestmoi::state::StateDir::new(loaded.config.state.dir.clone());
+    let facts = cestmoi::screen::gather(&s.host, &loaded.config, &state, &s.db(), &loaded.masker);
+    assert!(
+        facts.waiting.iter().any(|w| w.what == "1 question about names, asked by" && w.command == "moi doctor"),
+        "{:?}",
+        facts.waiting
+    );
+}
+
 /// Supabase's gateway as seen on a real server without its storage service: every path the gateway
 /// keeps for storage answers 503, the auth service's health answers only with the key the app publishes.
 fn supabase_without_storage(s: &Server, publishable: &'static str) {
@@ -2741,11 +2782,14 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     hand_made(&s, &["seerr.home"]);
     let kept = s.keep();
     assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
-    // the daemon never asks: it keeps a problem that names the command that does
+    // the daemon never asks: what waits for the owner names the command that does, and is no
+    // problem: the routes job does not fail on it (4AO of QA pass 4)
     assert!(
-        kept.problems.iter().any(|p| p.contains("seerr.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml): `moi route edit seerr.home` at a terminal asks")),
+        kept.waiting.iter().any(|p| p.contains("seerr.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/homelab.yml): `moi route edit seerr.home` at a terminal asks")),
         "{kept:?}"
     );
+    assert!(!kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
+    assert!(kept.summary().ends_with("; 1 waiting for you (`moi doctor` asks)"), "{}", kept.summary());
     // without a terminal nothing is taken
     let (_, out) = s.moi(&["route", "edit", "seerr.home", "--on", "--yes"]);
     assert!(!s.file().contains("Host(`seerr.home`)"), "{out}");
@@ -2765,7 +2809,7 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     // the daemon's next look keeps it, and has nothing more to say
     let kept = s.keep();
     assert!(
-        s.file().contains("Host(`seerr.home`)") && !kept.problems.iter().any(|p| p.contains("seerr.home")),
+        s.file().contains("Host(`seerr.home`)") && !kept.waiting.iter().any(|p| p.contains("seerr.home")),
         "{kept:?}"
     );
     let archive = s.host.read_dir(std::path::Path::new("/var/lib/moi/archive/routes")).unwrap();
@@ -2775,7 +2819,7 @@ fn a_home_name_answered_by_a_hand_made_route_is_taken_over_only_after_a_yes() {
     // old rule is never in the way again, and moi's route is put back over it
     s.host.remove_file(&Path::new(DYNAMIC).join(FILE)).unwrap();
     let kept = s.keep();
-    assert!(!kept.problems.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
+    assert!(!kept.waiting.iter().any(|p| p.contains("seerr.home")), "{kept:?}");
     assert!(s.file().contains("Host(`seerr.home`)"), "{}", s.file());
 }
 

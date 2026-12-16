@@ -723,6 +723,12 @@ fn waiting(host: &dyn Host, config: &Config, state: &StateDir, db: &Db) -> Vec<W
         let what = draw::count(updates, "update", "updates");
         add(if upgrade.is_empty() { what } else { format!("{what}, with") }, upgrade);
     }
+    // what the routes job found waiting for the owner's word (4AO of QA pass 4)
+    let names: Vec<String> =
+        db.setting(crate::routes::lan::WAITING).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    if !names.is_empty() {
+        add(format!("{} about names, asked by", draw::count(names.len(), "question", "questions")), "moi doctor");
+    }
     // moi's archive, once it has grown past what is worth a look (4N of QA pass 4)
     let archive = crate::archive::total(&crate::archive::entries(host, state, None));
     if crate::archive::too_big(host, state, archive) {

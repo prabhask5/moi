@@ -177,6 +177,15 @@ fn run_job(core: &Arc<Core>, work: &Work) -> Outcome {
             for line in &kept.problems {
                 log.error(&format!("routes: {line}"), &job);
             }
+            // what waits for the owner is said once, when it is new, and is no failure (4AO)
+            let said_before: Vec<String> = db
+                .setting(crate::routes::lan::WAITING)
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default();
+            for line in kept.waiting.iter().filter(|line| !said_before.contains(line)) {
+                log.info(&format!("routes: waiting for you: {line}"), &job);
+            }
+            db.set_setting(crate::routes::lan::WAITING, &serde_json::to_string(&kept.waiting).unwrap_or_default());
             if let Some(line) = &kept.homepage {
                 log.info(&format!("routes: {line}"), &job);
             }
