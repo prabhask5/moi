@@ -1671,6 +1671,15 @@ Everything else of that kind is shown, not marked. The firewall's tools stay mar
 
 **Every week.** After the cleanup `init` asks once whether the daemon may clear Docker's build cache, untagged images and finished task containers every week (`clean.weekly`, at `clean.schedule`). It is a question about removing what moi did not make, so `--yes` leaves it open (`--weekly-clean` answers it). The job never touches a tagged image, so not the images of services at zero and not what Dokploy rolls back to. What it freed is stored (`clean.tidied`) and is a line under "lately" on the screen.
 
+### The archive
+
+What moi kept before it removed or replaced something lives under the state directory's `archive/` (and, where a restore kept it, `/var/lib/moi/archive/restore`): Traefik files a route took the place of, Homepage and Kuma copies, firewall savings, `.pre-moi` copies, what `moi clean` archived, the copies `moi undo` puts back. It only grows, so it has a command of its own (`src/archive.rs`, QA pass 4, 4N):
+
+- **`moi archive`** lists it grouped by what kept it (routes, Homepage, Uptime Kuma, the firewall, SSH, the house, the cleanup, undo, restore), each with its size, its date (from its name where moi wrote one, else the file's time) in local time with the zone's name, and the undos it would break: an undo not yet done whose way back names the path, or a change whose undo names it. `--json` gives the same.
+- **`moi archive clean [--older-than 14d] [--dry-run]`** removes for good, only after `delete` is typed at a terminal (three tries; `--yes` does not answer it, and without a terminal nothing goes). Before the question it says what stops working. Each removal is a change in `moi log` whose undo is `none: removed for good`, and moi remembers the day (`archive-removed:<path>`), so that `moi undo <code>` then says which clean removed its copy instead of failing on a missing file.
+- **Said, not asked.** `moi status` has one line with its size; the screen and `moi doctor` mention it once it passes 1 GiB or 5% of its disk, whichever is less.
+- devbox keeps its own archive in the VM and on the host (`moi devbox archive`, devbox's command). moi's module is its own because devbox's `archive::Entry` has no public constructor; it uses devbox's `archive::age` and `archive::size_words`, so the two read and say sizes and ages alike.
+
 ### Alerts
 
 Uptime Kuma where none runs, where its alerts go, the watchdog that watches Kuma itself, and one status page: the group `monitors` of `moi init` (`src/init/monitors.rs`) over `monitors/install.rs`, `monitors/alerts.rs`, `monitors/page.rs` and the client in `monitors/kuma.rs`; `moi monitors test` afterwards. What a first run asks, in order, each with its flag and its default:
