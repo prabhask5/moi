@@ -165,6 +165,44 @@ fn the_archive_is_written_before_anything_is_removed() {
     assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{changes:#?}");
 }
 
+/// 4M of QA pass 4: `moi doctor` asks about each thing left over, one at a time, with its size; a yes
+/// archives and removes it as a change with its undo, a no is kept and never asked again.
+#[test]
+fn each_leftover_is_asked_about_once_with_its_size_and_a_no_is_kept() {
+    let server = server::named("zero").open("clean-offer-each");
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    // the old image: yes; the build cache: no
+    server.fixture.answer("y");
+    server.fixture.answer("n");
+    let mut out = Vec::new();
+    let done = clean::offer_each(&server.host, &config, &state, &db, &mut out);
+    let text = String::from_utf8(out).unwrap();
+    let asked = server.fixture.asked();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    let first = asked[0].split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        first.starts_with("registry.example/old-tool:1 (250 MB)") && first.ends_with("Remove it? [y/N]"),
+        "{first}"
+    );
+    // its date is local, with the zone's name
+    assert!(first.contains("made 2025-06-15 15:06 UTC"), "{first}");
+    assert_eq!(done.removed, ["registry.example/old-tool:1"], "{text}");
+    assert!(done.failed.is_empty(), "{:?}", done.failed);
+    assert!(text.contains("Removed 1 left over"), "{text}");
+    let changes = server.host.changes().since(0);
+    let change = changes.iter().find(|c| c.what == "registry.example/old-tool:1").expect("the removal is a change");
+    assert!(change.why.contains("`moi doctor`"), "{change:#?}");
+    assert!(change.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{change:#?}");
+    // asked again: the cache was kept, and the image is gone
+    let again = clean::offer_each(&server.host, &config, &state, &db, &mut Vec::new());
+    assert!(again.removed.is_empty());
+    assert_eq!(server.fixture.asked().len(), 2, "nothing more was asked");
+    // `moi clean` shows the cache as the owner's own now
+    let found = clean::survey(&server.host, &config, &state, Some(&db));
+    assert!(found.kept.iter().any(|k| k.contains("build cache")), "{:?}", found.kept);
+}
+
 /// 4S of QA pass 4: one image already gone (removed between the list and the yes) made the whole
 /// cleanup remove nothing. Now it is said to be gone already, and the rest goes.
 #[test]

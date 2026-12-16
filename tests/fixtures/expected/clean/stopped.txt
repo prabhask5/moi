@@ -3,10 +3,10 @@ Left over on box: what is not moi's, not the system's and not a running app's.
 Data: not marked, not archived, removed only after you type its group's name (79.0 MB)
   stopped containers
     1 [ ] old-blog  4.0 MB
-          Docker would start it again (unless-stopped), and it is stopped; last ran 2025-11-02 10:00; image ghost:5; its volumes stay unless they have no name: blog-content
+          Docker would start it again (unless-stopped), and it is stopped; last ran 2025-11-02 10:00 UTC; image ghost:5; its volumes stay unless they have no name: blog-content
   unused volumes
     2 [ ] scratch-data  75.0 MB
-          no container or swarm service mounts it; made 2026-01-10 08:00
+          no container or swarm service mounts it; made 2026-01-10 08:00 UTC
 
 never offered:
   /etc/cron.daily/logrotate: the system's: a package owns it

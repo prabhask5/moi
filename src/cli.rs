@@ -3409,6 +3409,17 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             doubled_names(&host, &paths, out);
             names_to_take_over(&host, &paths, out);
         }
+        // what nobody uses: each leftover and each unused secret asked about once, at a terminal (4M, 4H)
+        if let Some(config) = &config
+            && host.at_terminal()
+            && !cli.json
+        {
+            let state = StateDir::new(PathBuf::from(&config.state.dir));
+            if let Ok(db) = state.open_db(host.as_ref()) {
+                crate::secret::offer_unused(host.as_ref(), &paths, &state.archive(), &db);
+                crate::clean::offer_each(&host, config, &state, &db, out);
+            }
+        }
         // moi's archive past what is worth a look: said once, with the command that empties it (4N)
         if let Some(config) = &config {
             let state = StateDir::new(PathBuf::from(&config.state.dir));

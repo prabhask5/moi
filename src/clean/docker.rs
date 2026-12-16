@@ -268,7 +268,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
         item.note = note.to_string();
         // "last ran" of an image is when it was made
         if let Some(made) = item.last_ran.take() {
-            item.note = format!("{}; made {}", item.note, super::when(made));
+            item.note = format!("{}; made {}", item.note, super::when(survey.zone.as_ref(), made));
         }
         survey.items.push(item);
     }
@@ -347,7 +347,7 @@ pub(super) fn survey(engine: &Docker, config: &Config, db: Option<&Db>, containe
         item.starts = "no container or swarm service mounts it".to_string();
         item.last_ran = unix(text(&volume["CreatedAt"]));
         if let Some(made) = item.last_ran.take() {
-            item.note = format!("made {}", super::when(made));
+            item.note = format!("made {}", super::when(survey.zone.as_ref(), made));
         }
         survey.items.push(item);
     }

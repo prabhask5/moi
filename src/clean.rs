@@ -145,6 +145,9 @@ pub struct Survey {
     pub kept: Vec<String>,
     /// Nothing says which files packages own: every file counts as the system's.
     pub ownership_unknown: bool,
+    /// The server's zone, for the times a person reads (sweep 1 of QA pass 4).
+    #[serde(skip)]
+    pub(crate) zone: Option<crate::daemon::zone::Zone>,
 }
 
 /// The groups, in the order they are listed.
@@ -168,14 +171,25 @@ const GROUPS: &[(&str, Class)] = &[
     ("directories nothing owns", Class::Data),
 ];
 
-fn when(at: i64) -> String {
-    let text = host::format_rfc3339(std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(at).unwrap_or(0)));
-    text.get(..16).unwrap_or(&text).replace('T', " ")
+/// A time as a person on the server reads it: local, with the zone's name (`2026-11-26 12:00 EST`).
+fn when(zone: Option<&crate::daemon::zone::Zone>, at: i64) -> String {
+    match zone {
+        Some(zone) => zone.stamp(at),
+        None => {
+            let text =
+                host::format_rfc3339(std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(at).unwrap_or(0)));
+            format!("{} UTC", text.get(..16).unwrap_or(&text).replace('T', " "))
+        }
+    }
 }
 
 /// Look at the machine. Nothing is changed.
 pub fn survey(host: &Arc<dyn Host>, config: &Config, state: &StateDir, db: Option<&Db>) -> Survey {
-    let mut survey = Survey { server: config.server.name.clone(), ..Survey::default() };
+    let mut survey = Survey {
+        server: config.server.name.clone(),
+        zone: Some(crate::daemon::zone::load(host.as_ref())),
+        ..Survey::default()
+    };
     let kept: BTreeSet<String> =
         db.and_then(|db| db.setting(KEPT)).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(120));
@@ -244,12 +258,12 @@ impl Survey {
                     facts.push(item.starts.clone());
                 }
                 if let Some(at) = item.last_ran {
-                    facts.push(format!("last ran {}", when(at)));
+                    facts.push(format!("last ran {}", when(self.zone.as_ref(), at)));
                 }
                 if let Some(used) = &item.running {
                     facts.push(format!(
                         "running since {}, {} of memory, {}.{} % of a processor",
-                        when(used.since),
+                        when(self.zone.as_ref(), used.since),
                         human(used.memory),
                         used.processor / 10,
                         used.processor % 10
@@ -505,6 +519,167 @@ fn gone_is_done(e: crate::docker::DockerError) -> Result<(), crate::docker::Dock
     if e.is_not_found() { Ok(()) } else { Err(e) }
 }
 
+/// What removes the items the owner said yes to, and the reason its changes give.
+struct Removal<'a> {
+    host: &'a Arc<dyn Host>,
+    config: &'a Config,
+    db: &'a Db,
+    engine: &'a Docker,
+    /// Why, for what is not data: the yes the owner gave, and where.
+    said: &'a str,
+}
+
+impl Removal<'_> {
+    /// Everything into one archive first, then each removed: one that fails, or is gone already, never
+    /// stops the others (sweep 4 of QA pass 4). False when the archive could not be written, and then
+    /// nothing was removed.
+    fn archive_and_take(
+        &self,
+        state: &StateDir,
+        items: &[&Item],
+        done: &mut Done,
+        out: &mut dyn std::io::Write,
+    ) -> bool {
+        match archive(self.host, state, self.engine, items) {
+            Ok((path, gone_already)) => {
+                for item in items {
+                    if gone_already.contains(&item.id) {
+                        let _ = writeln!(out, "{} is gone already: nothing to do", item.what);
+                        continue;
+                    }
+                    self.take(item, done, out, Some(&path));
+                }
+                done.archive = Some(path);
+                true
+            }
+            Err(why) => {
+                let _ = writeln!(
+                    out,
+                    "Nothing was removed: moi keeps a copy of everything before it removes it, and the archive could not be written ({why})."
+                );
+                false
+            }
+        }
+    }
+
+    /// Remove one item, with the scripts only it started, each a change; `copy` is the archive that
+    /// holds it, none for data.
+    fn take(&self, item: &Item, done: &mut Done, out: &mut dyn std::io::Write, copy: Option<&Path>) {
+        let host = self.host;
+        match remove(host, self.engine, item) {
+            Ok(()) => {
+                done.freed += item.size.unwrap_or(0);
+                done.removed.push(item.what.clone());
+                // a container moi removed is gone for good: its monitor goes in the same step
+                if let Action::Container(_) = &item.action
+                    && let Some(change) = crate::monitors::container_removed(host, self.config, self.db, &item.what)
+                {
+                    talk::changed(host.as_ref(), change);
+                }
+                let gone = |what: &str, size: Option<u64>| {
+                    let mut change = Change::new(
+                        Place::Server,
+                        what.to_string(),
+                        match copy {
+                            Some(_) => self.said.to_string(),
+                            None => format!("you typed {} in `moi clean`", item.group),
+                        },
+                    )
+                    .before(size.map_or_else(|| "left over".to_string(), |b| format!("left over, {}", human(b))));
+                    change = match copy {
+                        Some(archive) => change.copy(archive.display().to_string()).undo(crate::undo::command(
+                            crate::undo::Action::Unpack { archive: archive.display().to_string() },
+                        )),
+                        None => change.undo("none: data is not put into the archive"),
+                    };
+                    talk::changed(host.as_ref(), change);
+                };
+                gone(&item.what, item.size);
+                // the scripts only it started
+                for (path, size) in &item.with {
+                    match host.remove_file(Path::new(path)) {
+                        Ok(()) => {
+                            done.freed += size;
+                            gone(path, Some(*size));
+                        }
+                        Err(e) => done.failed.push((path.clone(), e.to_string())),
+                    }
+                }
+            }
+            Err(why) => {
+                let _ = writeln!(out, "not removed, and left as it was: {} ({why})", item.what);
+                done.failed.push((item.what.clone(), why));
+            }
+        }
+    }
+}
+
+/// `moi doctor` at a terminal (4M of QA pass 4): one question for each thing left over that nobody
+/// uses, with its size and what it is, never data (that needs `moi clean`'s backup first). A yes puts
+/// it into the archive and removes it, as a change with its undo; a no is kept, and it is not asked
+/// about again. Returns what was done; nothing without a terminal.
+pub fn offer_each(
+    host: &Arc<dyn Host>,
+    config: &Config,
+    state: &StateDir,
+    db: &Db,
+    out: &mut dyn std::io::Write,
+) -> Done {
+    let mut done = Done::default();
+    if !host.at_terminal() {
+        return done;
+    }
+    let found = survey(host, config, state, Some(db));
+    let mut kept: BTreeSet<String> = db.setting(KEPT).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut yes: Vec<&Item> = Vec::new();
+    for item in found.items.iter().filter(|i| i.class != Class::Data) {
+        let size = item.size.map(|b| format!(" ({})", human(b))).unwrap_or_default();
+        let ran = item.last_ran.map(|at| format!(", last ran {}", when(found.zone.as_ref(), at))).unwrap_or_default();
+        let question = Question::yes_no(
+            format!("{}{size}", item.what),
+            "Remove it?",
+            "it stays as it is, and moi does not ask about it again (`moi clean` still lists it as kept).",
+        )
+        .now(format!("{}: {}{ran}. Nothing on this server uses it.", item.what, item.note))
+        .yes(format!(
+            "moi puts it into an archive in {} first, then removes it{}.",
+            state.archive().display(),
+            if item.with.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ", with {} only it started",
+                    item.with.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(", ")
+                )
+            }
+        ))
+        .undo("the change names `moi undo` with its code, which puts it back from the archive.");
+        match talk::ask_yes_no(host.as_ref(), &question, false) {
+            Some(true) => yes.push(item),
+            Some(false) => {
+                kept.insert(item.id.clone());
+            }
+            None => break,
+        }
+    }
+    db.set_setting(KEPT, &serde_json::to_string(&kept).unwrap_or_default());
+    if yes.is_empty() {
+        return done;
+    }
+    let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
+    let by = Removal { host, config, db, engine: &engine, said: "you said yes to removing it in `moi doctor`" };
+    by.archive_and_take(state, &yes, &mut done, out);
+    if !done.removed.is_empty() {
+        let _ = writeln!(
+            out,
+            "Removed {} left over, freeing {}: `moi undo` lists how to put each back.",
+            done.removed.len(),
+            human(done.freed)
+        );
+    }
+    done
+}
+
 /// Show what is left over and, at a terminal, remove what the owner says. `backed_up` says whether a
 /// full backup succeeded in this run: without one nothing that holds data is offered. Without a
 /// terminal the list is all there is.
@@ -581,74 +756,9 @@ pub fn run(
     let engine = Docker::new(Arc::clone(host)).with_timeout(Duration::from_secs(600));
     let selected: Vec<&Item> = marks.iter().filter_map(|n| found.items.get(*n)).collect();
     let (data, rest): (Vec<&Item>, Vec<&Item>) = selected.into_iter().partition(|i| i.class == Class::Data);
-    let take = |item: &Item, done: &mut Done, out: &mut dyn std::io::Write, copy: Option<&Path>| match remove(
-        host, &engine, item,
-    ) {
-        Ok(()) => {
-            done.freed += item.size.unwrap_or(0);
-            done.removed.push(item.what.clone());
-            // a container moi removed is gone for good: its monitor goes in the same step
-            if let Action::Container(_) = &item.action
-                && let Some(change) = crate::monitors::container_removed(host, config, db, &item.what)
-            {
-                talk::changed(host.as_ref(), change);
-            }
-            let gone = |what: &str, size: Option<u64>| {
-                let mut change = Change::new(
-                    Place::Server,
-                    what.to_string(),
-                    match copy {
-                        Some(_) => "it was marked in `moi clean` and you said yes".to_string(),
-                        None => format!("you typed {} in `moi clean`", item.group),
-                    },
-                )
-                .before(size.map_or_else(|| "left over".to_string(), |b| format!("left over, {}", human(b))));
-                change = match copy {
-                    Some(archive) => change.copy(archive.display().to_string()).undo(crate::undo::command(
-                        crate::undo::Action::Unpack { archive: archive.display().to_string() },
-                    )),
-                    None => change.undo("none: data is not put into the archive"),
-                };
-                talk::changed(host.as_ref(), change);
-            };
-            gone(&item.what, item.size);
-            // the scripts only it started
-            for (path, size) in &item.with {
-                match host.remove_file(Path::new(path)) {
-                    Ok(()) => {
-                        done.freed += size;
-                        gone(path, Some(*size));
-                    }
-                    Err(e) => done.failed.push((path.clone(), e.to_string())),
-                }
-            }
-        }
-        Err(why) => {
-            let _ = writeln!(out, "not removed, and left as it was: {} ({why})", item.what);
-            done.failed.push((item.what.clone(), why));
-        }
-    };
-    if !rest.is_empty() {
-        // everything into the archive first; without the archive nothing goes
-        match archive(host, state, &engine, &rest) {
-            Ok((path, gone_already)) => {
-                for item in &rest {
-                    if gone_already.contains(&item.id) {
-                        let _ = writeln!(out, "{} is gone already: nothing to do", item.what);
-                        continue;
-                    }
-                    take(item, &mut done, out, Some(&path));
-                }
-                done.archive = Some(path);
-            }
-            Err(why) => {
-                let _ = writeln!(
-                    out,
-                    "Nothing was removed: moi keeps a copy of everything before it removes it, and the archive could not be written ({why})."
-                );
-                return (found, done);
-            }
-        }
+    let by = Removal { host, config, db, engine: &engine, said: "it was marked in `moi clean` and you said yes" };
+    if !rest.is_empty() && !by.archive_and_take(state, &rest, &mut done, out) {
+        return (found, done);
     }
     // data: group by group, each after its name was typed
     let groups: Vec<&'static str> =
@@ -667,7 +777,7 @@ pub fn run(
         .undo("none from this server: the full backup this run just made holds what of them was backed up.");
         if talk::ask_line(host.as_ref(), &question).is_some_and(|a| a == group) {
             for item in of_group {
-                take(item, &mut done, out, None);
+                by.take(item, &mut done, out, None);
             }
         } else {
             let _ = writeln!(out, "kept: {group} (nothing of it was removed)");

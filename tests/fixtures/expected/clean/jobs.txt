@@ -8,14 +8,14 @@ Marked for removal (887 B)
     2 [x] cron job /etc/cron.d/export-db  43 B
           cron runs it: 0 4 * * *; its command /usr/local/bin/export-db.sh is missing
     3 [x] cron job /etc/cron.d/mirror  61 B
-          cron runs it: 0 5 * * *; last ran 2026-03-01 05:00; it names /mnt/old-disk/mirror, which is gone
+          cron runs it: 0 5 * * *; last ran 2026-03-01 05:00 UTC; it names /mnt/old-disk/mirror, which is gone
           with /usr/local/bin/mirror.sh  15 B
     4 [x] cron job /etc/cron.d/nextcloud  65 B
-          cron runs it: */10 * * * *; last ran 2026-03-01 11:53; it names the container nextcloud, which is gone
+          cron runs it: */10 * * * *; last ran 2026-03-01 11:53 UTC; it names the container nextcloud, which is gone
     6 [x] cron job /etc/cron.d/proxy  52 B
-          cron runs it: 0 2 * * *; last ran 2026-03-01 02:00; it names the unit tiny-proxy.service, which is gone
+          cron runs it: 0 2 * * *; last ran 2026-03-01 02:00 UTC; it names the unit tiny-proxy.service, which is gone
     7 [x] cron job /etc/cron.d/pull  40 B
-          cron runs it: 0 1 * * *; last ran 2026-03-01 01:00; it runs as the user deploy, who is gone
+          cron runs it: 0 1 * * *; last ran 2026-03-01 01:00 UTC; it runs as the user deploy, who is gone
           with /usr/local/bin/pull.sh  15 B
     8 [x] cron job /etc/cron.d/weekly-report  51 B
           cron runs it: 30 4 * * 1; its script /usr/local/bin/weekly-report.sh is missing
@@ -31,14 +31,14 @@ Marked for removal (887 B)
 Shown, not marked (445 B)
   cron jobs
     5 [ ] cron job /etc/cron.d/nightly  42 B
-          cron runs it: 15 3 * * *; last ran 2026-03-01 03:15
+          cron runs it: 15 3 * * *; last ran 2026-03-01 03:15 UTC
           with /usr/local/bin/nightly.sh  15 B
   timers and units
    11 [ ] timer tidy-cache.timer  226 B
-          systemd starts tidy-cache.service: OnCalendar=daily; last ran 2026-03-01 00:00
+          systemd starts tidy-cache.service: OnCalendar=daily; last ran 2026-03-01 00:00 UTC
           with /usr/local/bin/tidy-cache  15 B
    12 [ ] unit set-leds.service  132 B
-          systemd starts it at boot; last ran 2026-02-19 12:00
+          systemd starts it at boot; last ran 2026-02-19 12:00 UTC
           with /usr/local/bin/set-leds  15 B
 
 never offered:

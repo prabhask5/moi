@@ -10,7 +10,7 @@ Marked for removal (94 B)
 Shown, not marked (142 B)
   cron jobs
     3 [ ] cron job /etc/cron.d/sync-photos  93 B
-          cron runs it: 15 3 * * *; last ran 2026-03-01 03:15
+          cron runs it: 15 3 * * *; last ran 2026-03-01 03:15 UTC
           with /usr/local/bin/sync-photos.sh  49 B
 
 never offered:
