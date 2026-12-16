@@ -1165,6 +1165,9 @@ fn devboxs_own_update_is_recorded_by_the_daily_job_and_its_sleeps_warning_is_a_p
     assert!(log.contains("  devbox updated from v2.0.0 to v2.1.0 (https://github.com/"), "{log}");
     assert!(log.contains("devbox update changed devbox's release (This server)"), "{log}");
     assert!(log.contains("v2.0.0 → v2.1.0"), "{log}");
+    // its undo is the command typed here (4K of QA pass 4), never a bare `devbox`
+    assert!(log.contains("`moi devbox update --release v2.0.0`"), "{log}");
+    assert!(!log.contains("`devbox update"), "{log}");
     assert!(log.contains("kept by devbox, in /var/lib/devbox/changes.jsonl"), "{log}");
     assert!(cestmoi::talk::stored(&db, Some("v2.1.0"), 10).unwrap().is_empty(), "never copied into moi's");
     let (_, json) = s.moi(&["log", "release", "--json"]);

@@ -584,10 +584,21 @@ impl Manager for MoiFirewall {
 /// The changes devbox itself made on this server and kept in its own file (`devbox_core::kept`, the
 /// daily update among them; what `moi devbox` changes is moi's run's and kept with moi's): `moi log`
 /// shows them beside moi's own, read from there, never copied into moi's.
+/// devbox's own record of its changes, with each command in it as it is typed here: devbox's daily update
+/// runs as `devbox` and says `` `devbox update --release v2.0.0` ``, which is `moi devbox …` on a server
+/// of moi's (4K of QA pass 4).
 pub fn kept_changes(host: &dyn Host) -> Vec<crate::talk::Kept> {
     let system = DevboxHost(host);
     let file = devbox_core::kept::file(&Paths::from_env(&system));
-    devbox_core::kept::read(&system, &file)
+    let mut kept = devbox_core::kept::read(&system, &file);
+    for entry in &mut kept {
+        let change = &mut entry.change;
+        for text in [&mut change.undo, &mut change.before, &mut change.after].into_iter().flatten() {
+            *text = render::retyped(text, "moi devbox");
+        }
+        change.why = render::retyped(&change.why, "moi devbox");
+    }
+    kept
 }
 
 /// The updates of devbox, from its own record of them (`devbox_core::kept::updates`), oldest first.
