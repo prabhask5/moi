@@ -1065,6 +1065,21 @@ fn alias_users(host: &dyn Host) -> Vec<String> {
         .collect()
 }
 
+/// The other names of `owner`'s account, for `moi ssh status`: moi's (marked), and any other name with
+/// the same id and home, which is how Cloudflare's sign-in may reach the account (4G of QA pass 4: an
+/// alias made before moi marked them was not named). Whether each is moi's.
+fn account_aliases(host: &dyn Host, owner: &str) -> Vec<(String, bool)> {
+    let Some((uid, _, home, _)) = passwd_entry(host, owner) else { return Vec::new() };
+    let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap_or_default();
+    passwd
+        .lines()
+        .map(|l| l.split(':').collect::<Vec<_>>())
+        .filter(|f| f.len() >= 7 && f[0] != owner && uid != "0")
+        .filter(|f| f[4].ends_with(ALIAS_MARK) || (f[2] == uid && f[5] == home))
+        .map(|f| (f[0].to_string(), f[4].ends_with(ALIAS_MARK)))
+        .collect()
+}
+
 /// `[cloudflare]` and `[ssh]` in `moi.toml`: the first once, the second as a marked block that
 /// `down` removes. A `[ssh]` the owner wrote by hand is never rewritten.
 pub fn write_records(cx: &Cx<'_>, plan: &Plan) -> Result<Vec<String>, String> {
@@ -2052,6 +2067,8 @@ pub struct Status {
     pub awaiting_confirmation: bool,
     /// The second names moi gave the owner's account, for Cloudflare Access's sign-in (EE).
     pub aliases: Vec<String>,
+    /// Other names of the owner's account (the same id and home) that moi did not make (4G).
+    pub other_names: Vec<String>,
 }
 
 pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
@@ -2070,7 +2087,16 @@ pub fn status(cx: &Cx<'_>, settings: &Settings) -> Status {
         sshd: sshd_findings(host.as_ref()).unwrap_or_default(),
         keys: authorized_keys(host.as_ref(), &settings.user),
         awaiting_confirmation: pending(cx.db).is_some(),
-        aliases: alias_users(host.as_ref()),
+        aliases: account_aliases(host.as_ref(), &settings.user)
+            .into_iter()
+            .filter(|(_, mois)| *mois)
+            .map(|(name, _)| name)
+            .collect(),
+        other_names: account_aliases(host.as_ref(), &settings.user)
+            .into_iter()
+            .filter(|(_, mois)| !*mois)
+            .map(|(name, _)| name)
+            .collect(),
     };
     let pieces = Pieces::load(cx.db);
     if let (Some(secret), Some(tunnel), Some(mut route)) =
@@ -2111,7 +2137,12 @@ pub fn render_status(status: &Status) -> String {
     }
     for alias in &status.aliases {
         out.push_str(&format!(
-            "  account    {alias}: moi's second name for your account, for the terminal in a browser (Cloudflare Access signs in by the name in your e-mail address); `moi ssh down` removes it\n"
+            "  account    Cloudflare's sign-in logs in as {alias}, an alias moi made for your account (the same user); `moi ssh down` removes it\n"
+        ));
+    }
+    for name in &status.other_names {
+        out.push_str(&format!(
+            "  account    {name}: another name of your account (the same id and home), not made by moi; `moi ssh down` leaves it\n"
         ));
     }
     for finding in &status.sshd {

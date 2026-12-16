@@ -1069,7 +1069,16 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
     );
     let (_, status) = s.moi(&["ssh", "status"]);
     assert!(
-        status.contains("  account    me: moi's second name for your account, for the terminal in a browser"),
+        status.contains("  account    Cloudflare's sign-in logs in as me, an alias moi made for your account (the same user); `moi ssh down` removes it"),
+        "{status}"
+    );
+    // 4G of QA pass 4: a name of the same account made before moi marked its own is named too, as not
+    // moi's, which `moi ssh down` leaves
+    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
+    s.write("/etc/passwd", &format!("{passwd}owner.alex:x:1000:1000:owner:/home/owner:/bin/bash\n"), 0o644);
+    let (_, status) = s.moi(&["ssh", "status"]);
+    assert!(
+        status.contains("  account    owner.alex: another name of your account (the same id and home), not made by moi; `moi ssh down` leaves it"),
         "{status}"
     );
     // sshd trusts another certificate authority already: the sign-in stands, without a terminal
