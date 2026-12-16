@@ -3391,6 +3391,7 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
         if let Some(config) = &config {
             fixed |= recheck_names(&host, config, fix, out);
             doubled_names(&host, &paths, out);
+            names_to_take_over(&host, &paths, out);
         }
         // moi's archive past what is worth a look: said once, with the command that empties it (4N)
         if let Some(config) = &config {
@@ -3503,6 +3504,52 @@ fn ask_about_paused_monitors(
         let _ = writeln!(out, "monitors: the paused ones were not asked about ({e}): `moi monitors sync` asks");
     }
 }
+
+/// `moi doctor`'s look for a name moi would give that a route moi did not make answers (4C of QA pass
+/// 4: dokploy.home, taken over once and lost again): at a terminal, asked once for each name, the
+/// answer kept; otherwise said, with where it is asked.
+fn names_to_take_over(host: &Arc<dyn Host>, paths: &Paths, out: &mut dyn Write) {
+    let Ok(loaded) = crate::config::load(host.as_ref(), paths) else { return };
+    let state = StateDir::new(PathBuf::from(&loaded.config.state.dir));
+    if !host.exists(&state.db()) {
+        return;
+    }
+    let Ok(db) = state.open_db(host.as_ref()) else { return };
+    let docker = crate::docker::Docker::new(Arc::clone(host));
+    let cx = crate::routes::Cx { host, loaded: &loaded, state: &state, db: &db };
+    let opened = crate::routes::open(&cx, &docker, false).ok();
+    let mut book = crate::routes::Book::load(&db);
+    let Ok(seen) = crate::routes::lan::look(&cx, &docker, &mut book, opened.as_ref()) else { return };
+    for one in seen.iter().filter(|s| s.over.is_some()) {
+        let (Some(name), Some(source)) = (&one.name, &one.over) else { continue };
+        let key = format!("{TAKE_OVER_ASKED}{name}");
+        if db.setting(&key).is_some() {
+            continue;
+        }
+        if !host.at_terminal() {
+            let _ = writeln!(
+                out,
+                "\nNames: {name} is answered by a route moi did not make ({source}): `moi doctor` at a terminal asks once whether moi's route takes its place."
+            );
+            continue;
+        }
+        let change = crate::routes::lan::Change { ask: true, ..Default::default() };
+        match crate::routes::lan::change(&cx, &docker, name, &change) {
+            Ok((_, said)) => {
+                db.set_setting(&key, if said.is_empty() { "no" } else { "yes" });
+                for line in said {
+                    let _ = writeln!(out, "\nNames: {line}.");
+                }
+            }
+            Err(why) => {
+                let _ = writeln!(out, "\nNames: {name}: {why}");
+            }
+        }
+    }
+}
+
+/// The setting that keeps the answer to `moi doctor`'s question about a name, so it is asked once.
+const TAKE_OVER_ASKED: &str = "route-take-over-asked:";
 
 /// `moi doctor`'s look for a name moi routes that another route answers too (V): at a terminal, which
 /// one stays; otherwise each is said, with what it leads to.

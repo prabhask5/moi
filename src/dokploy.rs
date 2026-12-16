@@ -181,6 +181,13 @@ pub const OWN: [&str; 4] = ["dokploy", "dokploy-postgres", "dokploy-redis", "dok
 /// place that acts on every container (ARCHITECTURE.md § Routes, "Apps Dokploy deploys").
 #[must_use]
 pub fn deployed(c: &Value) -> bool {
+    deployed_on(c, &[])
+}
+
+/// [`deployed`], for a swarm service that names its networks by id (Docker's own description, and a
+/// snapshot's where the network list did not name it): `networks` is Docker's list of networks, or
+/// the snapshot's, which turns the ids into names (4C of QA pass 4: a service was never Dokploy's).
+pub fn deployed_on(c: &Value, networks: &[Value]) -> bool {
     let labels = ["/Config/Labels", "/Labels", "/labels"]
         .iter()
         .find_map(|at| c.pointer(at).filter(|l| l.is_object()))
@@ -189,8 +196,10 @@ pub fn deployed(c: &Value) -> bool {
     if label("com.docker.compose.project.working_dir").starts_with("/etc/dokploy/") {
         return true;
     }
-    // a service of the snapshot has its name and replicas; a task, its service's name in a label
-    let service = if c["replicas"].is_null() {
+    // a service as Docker describes it, as the snapshot keeps it, and a task with its service's name
+    let service = if c["Spec"].is_object() {
+        c["Spec"]["Name"].as_str().unwrap_or_default()
+    } else if c["replicas"].is_null() {
         label("com.docker.swarm.service.name")
     } else {
         c["name"].as_str().unwrap_or_default()
@@ -198,13 +207,29 @@ pub fn deployed(c: &Value) -> bool {
     if service.is_empty() || OWN.contains(&service) {
         return false;
     }
+    // a network by its name, or by its id (whole or shortened) in the list of networks
+    let named = |id: &str| {
+        id == NETWORK
+            || (id.len() >= 12
+                && networks.iter().any(|n| {
+                    let full = n["Id"].as_str().or(n["id"].as_str()).unwrap_or_default();
+                    let name = n["Name"].as_str().or(n["name"].as_str()).unwrap_or_default();
+                    name == NETWORK && (full.starts_with(id) || (full.len() >= 12 && id.starts_with(full)))
+                }))
+    };
     let on = |networks: &Value| match networks {
-        Value::Object(map) => map.contains_key("dokploy-network"),
-        Value::Array(list) => list.iter().any(|n| n["name"] == "dokploy-network" || n == "dokploy-network"),
+        Value::Object(map) => map.keys().any(|k| named(k)),
+        Value::Array(list) => {
+            list.iter().any(|n| [&n["name"], &n["Target"], n].iter().any(|v| v.as_str().is_some_and(named)))
+        }
         _ => false,
     };
-    on(&c["NetworkSettings"]["Networks"]) || on(&c["networks"])
+    let task = &c["Spec"]["TaskTemplate"]["Networks"];
+    on(&c["NetworkSettings"]["Networks"]) || on(&c["networks"]) || on(task) || on(&c["Spec"]["Networks"])
 }
+
+/// The network Dokploy deploys its apps on.
+const NETWORK: &str = "dokploy-network";
 
 /// What moi says of an app Dokploy deployed, where it says why it does nothing for it.
 pub const LEFT_TO_DOKPLOY: &str = "Dokploy's: left to Dokploy (it deploys and routes it)";
