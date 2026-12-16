@@ -45,6 +45,9 @@ launch() {
     local vm=$1 image
     # MOI_E2E_IMAGE: another image of the same system, for trying a release before the table names it
     image=${MOI_E2E_IMAGE:-$(image_of "$2")}
+    # a VM of this name left by an attempt before (the stage's retry resets the checkout, not Incus):
+    # it is this script's own, and gone before the new one is made
+    sudo incus delete --force "$vm" 2>/dev/null || true
     # Secure Boot off: not every image is signed for it, and nothing here is about the boot loader
     sudo incus init "$image" "$vm" --vm -c limits.cpu=2 -c limits.memory=3GiB -c security.secureboot=false -d root,size=14GiB
     # the agent's files on a disk of their own: a kernel without 9p (Rocky's) finds them nowhere else
