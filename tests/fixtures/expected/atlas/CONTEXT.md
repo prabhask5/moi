@@ -646,7 +646,7 @@ _Not captured here: router/NAT port forwards, Cloudflare (DNS, WAF, Access), pro
 **Not captured by moi:** container images (pulled again), anything declared fungible, DNS/Cloudflare settings, router configuration, BIOS settings, files over 1MB outside the backup paths.
 
 ## Coverage & reboot audit — atlas
-_Generated 2026-11-26 17:00 UTC. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. Close gaps in `/etc/moi/moi.toml` (`[backup]`, `[data] fungible`, `[restore]`) or explain them with `moi notes`._
+_Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. At a terminal, `moi audit` asks about the large directories and the custom files in /etc it can keep; each other gap says what closes it, and `moi notes` explains one you keep on purpose._
 
 ### Would it survive a reboot?
 - ✓ service **ssh.service** is disabled but started on demand by ssh.socket
