@@ -67,6 +67,43 @@ fn a_stand_in_for_a_pinned_program_is_checked_as_the_real_one_is() {
     assert!(TOOL.installed(host.as_ref()));
 }
 
+/// A moment of trouble on the way (a name that did not resolve, a connection reset, a busy server:
+/// seen in the end-to-end runs' VMs for github.com) is tried again; an answer that is final (a 404,
+/// another file) is not.
+#[test]
+fn a_pinned_program_is_downloaded_again_after_a_moment_of_trouble() {
+    let fixture = Arc::new(common::minimal().with_overlay(&common::scratch("pinned-trouble")).unwrap());
+    let host: Arc<dyn Host> = fixture.clone();
+    fixture.add_command("uname -m", 0, "x86_64\n");
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    let handler: HttpHandler = Arc::new(move |_, _| match count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+        // the connection ends before an answer, then the server is busy, then the file
+        0 => Vec::new(),
+        1 => b"HTTP/1.1 503 X\r\nContent-Length: 0\r\n\r\n".to_vec(),
+        _ => b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nFAKE program\n".to_vec(),
+    });
+    fixture.set_http_at("downloads.example.com:443", handler);
+    TOOL.install(&host).unwrap();
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 3);
+    assert_eq!(host.read(&TOOL.path()).unwrap(), b"FAKE program\n");
+    // trouble that does not pass: said once, after the last try, and nothing kept
+    host.remove_file(&TOOL.path()).unwrap();
+    serve(&fixture, "downloads.example.com:443", 503, "", b"");
+    assert!(TOOL.install(&host).unwrap_err().ends_with("answered HTTP 503"));
+    assert!(!host.exists(&TOOL.path()));
+    // a final answer is not asked again
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    let handler: HttpHandler = Arc::new(move |_, _| {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        b"HTTP/1.1 404 X\r\nContent-Length: 0\r\n\r\n".to_vec()
+    });
+    fixture.set_http_at("downloads.example.com:443", handler);
+    assert!(TOOL.install(&host).unwrap_err().ends_with("answered HTTP 404"));
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
 #[test]
 fn a_pinned_program_is_kept_only_when_its_checksum_is_the_one_moi_knows() {
     let fixture = Arc::new(common::minimal().with_overlay(&common::scratch("pinned-program")).unwrap());

@@ -48,6 +48,8 @@ its undo.
 
 ### Fixed
 
+- A pinned program (cloudflared, lego, the Beszel agent) is downloaded again after a moment of
+  network trouble or a busy server, instead of stopping the command at the first.
 - Every change moi makes or plans names its undo, Cloudflare's pieces, monitors made and the
   dry runs' lines included; under `moi devbox`, devbox's undos name `moi devbox down`.
 - Alerts of a container, push or DNS monitor reached email but not ntfy: Uptime Kuma 1.23's ntfy

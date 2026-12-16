@@ -16,6 +16,8 @@ use crate::net::Client;
 
 /// Where pinned programs live: readable by a service's own user, which the state directory is not.
 pub const DIR: &str = "/usr/local/lib/moi";
+/// How often a download is tried while the trouble looks passing (an error on the way, a 5xx).
+const DOWNLOAD_TRIES: u64 = 4;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Pinned {
@@ -174,16 +176,34 @@ impl Pinned {
         };
         host.create_dir_all(&self.dir(), 0o755)
             .map_err(|e| fail(format!("cannot create {}: {e}", self.dir().display())))?;
-        let file = host.create(&path, 0o600).map_err(|e| fail(format!("cannot write {}: {e}", path.display())))?;
-        let mut sink = Hashing(file, Sha256::new());
-        let status = Client::new(Arc::clone(host))
-            .with_timeout(Duration::from_secs(60))
-            .download(&url, &mut sink)
-            .and_then(|status| sink.flush().map(|()| status))
-            .map_err(|e| fail(format!("{url} cannot be downloaded: {e}")))?;
-        if !(200..300).contains(&status) {
-            return Err(fail(format!("{url} answered HTTP {status}")));
-        }
+        // A moment of trouble on the way (a name that does not resolve, a connection reset, a busy
+        // server) is tried again, from an empty file; a final answer (4xx, another file) is not.
+        let mut tries = 0;
+        let sink = loop {
+            tries += 1;
+            let file =
+                host.create(&path, 0o600).map_err(|e| fail(format!("cannot write {}: {e}", path.display())))?;
+            let mut sink = Hashing(file, Sha256::new());
+            let got = Client::new(Arc::clone(host))
+                .with_timeout(Duration::from_secs(60))
+                .download(&url, &mut sink)
+                .and_then(|status| sink.flush().map(|()| status));
+            let passing = match &got {
+                Ok(status) => (500..600).contains(status),
+                Err(_) => true,
+            };
+            if passing && tries < DOWNLOAD_TRIES {
+                host.sleep(Duration::from_secs(2 * tries));
+                continue;
+            }
+            match got {
+                Err(e) => return Err(fail(format!("{url} cannot be downloaded: {e}"))),
+                Ok(status) if !(200..300).contains(&status) => {
+                    return Err(fail(format!("{url} answered HTTP {status}")));
+                }
+                Ok(_) => break sink,
+            }
+        };
         let have: String = sink.1.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if have != *sum {
             return Err(fail(format!(
