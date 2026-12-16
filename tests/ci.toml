@@ -12,6 +12,8 @@ run = ["scripts/check-tests-location.sh", "scripts/check-hygiene.sh", "cargo fmt
 [[stage]]
 name = "static"
 retry = 0
+# every check runs and reports, so one push fixes them all
+keep-going = true
 tools = ["cargo-deny@0.22.1"]
 # Names and addresses that must not be in the repository (scripts/check-hygiene.sh). A run without
 # the secret (a pull request from a fork) is checked for everything else.
@@ -25,7 +27,9 @@ run = [
   # the declared minimum Rust version builds
   'msrv=$(sed -n "s/^rust-version = \"\(.*\)\"/\1/p" Cargo.toml) && rustup toolchain install "$msrv" --profile minimal --no-self-update && RUSTFLAGS="" cargo "+$msrv" check --locked',
   "python3 scripts/check-links.py",
-  "cargo deny check",
+  # Licenses, bans and sources only: the advisory database changes by itself (a crate yanked or
+  # an advisory published turned pull requests red that changed nothing), so it is nightly's.
+  "cargo deny check bans licenses sources",
 ]
 
 [[stage]]
@@ -46,8 +50,11 @@ run = 'eval "$(scripts/it-services.sh env)" && cargo test --all-features -- --ig
 on-failure = ["docker ps -a --filter name=moi-it- --filter name=homepage", "for c in $(docker ps -aq --filter name=moi-it- --filter name=homepage); do docker logs --tail 40 \"$c\" 2>&1; done"]
 covers = ["tests/*_it.rs", "tests/monitors_sync.rs", "tests/share.rs", "tests/firewall.rs"]
 
+# The release binaries. The x86_64 one is also what every end-to-end stage below runs: built once,
+# so a compile error shows here once and those stages are not run, instead of each building it again.
 [[stage]]
 name = "build"
+on = ["pr", "main", "nightly"]
 timeout = 30
 setup = ["rust", "zig"]
 tools = ["cargo-zigbuild"]
@@ -58,6 +65,7 @@ run = [
   # the binary for this machine's architecture is static and runs
   'if [[ {matrix.target} == x86_64-* ]]; then file target/{matrix.target}/release/moi && target/{matrix.target}/release/moi --version; fi',
 ]
+upload = { name = "moi-{matrix.target}", path = "target/{matrix.target}/release/moi", retention = 3 }
 
 [[stage]]
 name = "budgets"
@@ -79,38 +87,40 @@ paths = [
 ]
 retry = 0
 timeout = 75
-setup = ["rust", "zig"]
-tools = ["cargo-zigbuild"]
+setup = []
+needs = ["build"]
+download = ["moi-x86_64-unknown-linux-musl"]
 before = [
-  "rustup target add x86_64-unknown-linux-musl",
+  # an artifact keeps no mode
+  "chmod +x moi",
   # let the runner use KVM
   "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm",
 ]
-run = [
-  "cargo zigbuild --release --target x86_64-unknown-linux-musl",
-  "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi",
-]
+run = "tests/e2e/run.sh ./moi"
 
 # The same on every other system moi is tested on, each as its distribution ships it (firewalld and
 # SELinux on where they are on), and once from one family to another: a server that ran Ubuntu is
 # rebuilt on Fedora. ARCHITECTURE.md § Rebuilding on another system.
 [[stage]]
 name = "restore-e2e-systems"
+# Nightly, and on a pull request that changes the test itself: six VMs of 20 to 35 minutes each
+# made every pull request that touched src/ wait on the slowest of them (`restore-e2e` above still
+# runs a rebuild on every such pull request).
 on = ["nightly"]
-paths = ["tests/e2e/**", "Cargo.toml", "Cargo.lock", "src/**"]
+paths = ["tests/e2e/run.sh", "tests/e2e/lib.sh", "tests/e2e/vm.sh", "tests/e2e/prepare.sh", "tests/e2e/old-*.sh",
+         "tests/e2e/new-server.sh", "tests/e2e/verify-rebuilt.sh", "tests/e2e/firewall-test.sh", "tests/e2e/login-test.sh",
+         "tests/e2e/ssh-up-test.sh", "tests/e2e/fake-cloudflare.py"]
 retry = 0
 timeout = 90
-setup = ["rust", "zig"]
-tools = ["cargo-zigbuild"]
+setup = []
+needs = ["build"]
+download = ["moi-x86_64-unknown-linux-musl"]
 matrix = { systems = ["debian", "fedora", "rocky", "arch", "opensuse", "ubuntu-to-fedora"] }
 before = [
-  "rustup target add x86_64-unknown-linux-musl",
+  "chmod +x moi",
   "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm",
 ]
-run = [
-  "cargo zigbuild --release --target x86_64-unknown-linux-musl",
-  "tests/e2e/run.sh target/x86_64-unknown-linux-musl/release/moi {matrix.systems}",
-]
+run = "tests/e2e/run.sh ./moi {matrix.systems}"
 
 # The whole of moi on a fresh server: `moi init` with every group yes against fakes of the services
 # outside, every piece looked at, a backup, the rebuild on a second machine, the reboot, `moi verify`,
@@ -118,20 +128,19 @@ run = [
 [[stage]]
 name = "whole-e2e"
 on = ["nightly"]
-paths = ["tests/e2e/**", "Cargo.toml", "Cargo.lock", "src/**"]
+paths = ["tests/e2e/whole*", "tests/e2e/lib.sh", "tests/e2e/vm.sh", "tests/e2e/fake-cloudflare.py",
+         "tests/e2e/stand-in-cloudflared.py"]
 retry = 0
 timeout = 90
-setup = ["rust", "zig"]
-tools = ["cargo-zigbuild"]
+setup = []
+needs = ["build"]
+download = ["moi-x86_64-unknown-linux-musl"]
 matrix = { system = ["ubuntu", "fedora"] }
 before = [
-  "rustup target add x86_64-unknown-linux-musl",
+  "chmod +x moi",
   "echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm",
 ]
-run = [
-  "cargo zigbuild --release --target x86_64-unknown-linux-musl",
-  "tests/e2e/whole.sh target/x86_64-unknown-linux-musl/release/moi {matrix.system}",
-]
+run = "tests/e2e/whole.sh ./moi {matrix.system}"
 covers = ["tests/e2e/whole.sh", "tests/e2e/whole-server.sh", "tests/e2e/whole-rebuild.sh", "tests/e2e/whole-after.sh"]
 
 # moi on the real systems it is tested on, each in a container of its image: the names table
@@ -142,27 +151,29 @@ on = ["nightly"]
 paths = ["tests/e2e/systems-test.sh", "Cargo.toml", "src/system.rs", "src/system/**", "src/snapshot/packages.rs", "src/audit/config.rs"]
 retry = 0
 timeout = 45
-setup = ["rust", "zig", "docker"]
-tools = ["cargo-zigbuild"]
+setup = ["docker"]
+needs = ["build"]
+download = ["moi-x86_64-unknown-linux-musl"]
 matrix = { system = ["debian-13", "ubuntu-24.04", "ubuntu-26.04", "fedora", "rocky-10", "arch", "opensuse-leap"] }
-before = ["rustup target add x86_64-unknown-linux-musl"]
-run = [
-  "cargo zigbuild --target x86_64-unknown-linux-musl",
-  "tests/e2e/systems-test.sh target/x86_64-unknown-linux-musl/debug/moi {matrix.system}",
-]
+before = ["chmod +x moi"]
+run = "tests/e2e/systems-test.sh ./moi {matrix.system}"
 covers = ["tests/e2e/systems-test.sh"]
 
 # Release readiness: no secret anywhere in the history, no dependency that nothing uses.
 [[stage]]
 name = "readiness"
 on = ["nightly"]
-paths = [".gitleaks.toml", "Cargo.toml"]
+# and on a pull request that changes the dependencies: a new crate with an advisory is its fault
+paths = [".gitleaks.toml", "Cargo.toml", "Cargo.lock", "deny.toml"]
 retry = 0
 fetch-depth = 0
-tools = ["cargo-machete"]
+keep-going = true
+tools = ["cargo-machete", "cargo-deny@0.22.1"]
 run = [
   'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest detect --source /repo --config /repo/.gitleaks.toml --redact --no-banner --verbose',
   "cargo machete",
+  # the advisory database (and yanked crates): it changes without a commit, so it is checked here
+  "cargo deny check advisories",
 ]
 
 # The command `moi ssh connect` prints, run for real with OpenSSH, cloudflared and a WebSocket origin.
