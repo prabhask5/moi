@@ -849,8 +849,10 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
     let (code, out) = s.moi(&["monitors", "sync"]);
     assert_eq!(code, 1);
     assert!(out.contains("failed: Docker: AdGuard Home: Uptime Kuma has no docker host \"local\" and its container does not mount /var/run/docker.sock"), "{out}");
-    // every container moi watches, Dokploy's among them (`Docker: <App>`)
-    assert_eq!(report(&out), "2 created, 37 failed", "{out}");
+    // every container moi watches, Dokploy's among them (`Docker: <App>`); Dokploy's own two are swarm
+    // services, push monitors that need no docker host, and are made (4AK of QA pass 4)
+    assert_eq!(report(&out), "4 created, 35 failed", "{out}");
+    assert!(out.contains("monitor \"Docker: Dokploy\": no monitor → push monitor"), "{out}");
     assert!(s.kuma.state().docker_hosts.is_empty());
     // a docker host of that name that already exists is used as it is
     s.kuma
@@ -858,7 +860,7 @@ fn container_monitors_need_a_docker_host_kuma_can_reach() {
         .docker_hosts
         .push(json!({ "id": 7, "name": "local", "dockerDaemon": "tcp://10.0.0.1:2375", "dockerType": "tcp" }));
     let (code, out) = s.moi(&["monitors", "sync"]);
-    assert_eq!((code, report(&out)), (0, "37 created"));
+    assert_eq!((code, report(&out)), (0, "35 created"));
     assert_eq!(s.mine("container:adguard")["docker_host"], 7);
 }
 
@@ -1440,7 +1442,14 @@ fn the_daemon_never_deletes_a_monitor_but_where_the_owner_removed_what_it_watche
     }
     // `moi doctor` at a terminal asks about each: a yes deletes the drill's, Enter keeps watchtower's
     let before = s.fixture.asked().len();
-    // atlas's three heal rules are asked first (Enter: as they are)
+    // atlas's leftovers are asked first (4M of QA pass 4; Enter keeps each), then its three heal rules
+    // (Enter: as they are)
+    let (_, clean) = s.moi(&["clean", "--json"]);
+    let clean: Value = serde_json::from_str(&clean).unwrap();
+    let leftovers = clean["leftovers"]["items"].as_array().unwrap().iter().filter(|i| i["class"] != "data").count();
+    for _ in 0..leftovers {
+        s.fixture.answer("");
+    }
     for answer in ["", "", "", "y", ""] {
         s.fixture.answer(answer);
     }

@@ -505,7 +505,7 @@ fn pull_restores_the_latest_bundle_and_says_what_comes_next() {
     assert_eq!(code, 0, "{out}");
     assert!(
         out.starts_with(&format!(
-            "the moi state of atlas from 2026-11-26 08:41 (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
+            "the moi state of atlas from 2026-11-26 03:41 EST (its configuration, history and records, for `moi restore`) is downloaded to {dir}\nnext, on this machine: `moi restore --dry-run` shows what a rebuild from it would do, and changes nothing\n"
         )),
         "{out}"
     );

@@ -186,6 +186,8 @@ pub struct Plan {
     close_passwords: bool,
     /// The name answers already (somebody's record, or moi's) and this run changes the way to it.
     touches_the_path: bool,
+    /// Where `up` keeps what it replaces, chosen with the plan so the question can name its way back.
+    archive: PathBuf,
 }
 
 impl Plan {
@@ -201,6 +203,7 @@ impl Plan {
             alias_user: None,
             close_passwords: false,
             touches_the_path: false,
+            archive: PathBuf::new(),
         }
     }
 
@@ -304,6 +307,7 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
     }
     let domain = name.clone().or_else(|| config.cloudflare.domain.clone());
     let mut plan = Plan::new(settings_for(host.as_ref(), config, name.clone().unwrap_or_default()));
+    plan.archive = new_archive(host.as_ref(), cx.state);
 
     // 1. the token, tried at once
     let mut found = match token::stored(host.as_ref(), cx.loaded) {
@@ -449,8 +453,8 @@ pub fn plan(cx: &Cx<'_>, hostname: Option<&str>, asking: Asking) -> Result<Plan,
                     "moi makes this server's tunnel and the sign-in for {hostname} first; only when they stand does it delete or change what is listed, at Cloudflare, so that {hostname} leads to this server's SSH. What it led to before is no longer reached through {hostname}."
                 ))
                 .undo(format!(
-                    "none needed now: the change that replaces them names the whole command that puts each back, as Cloudflare had it (kept in {}); made over an SSH connection and not confirmed, it comes back by itself. `moi ssh down` alone removes moi's and puts nothing back",
-                    archive_root(cx.state).display()
+                    "`moi ssh down --rollback {}` puts back each thing replaced, as Cloudflare had it (kept in its record.json); made over an SSH connection and not confirmed, it comes back by itself. `moi ssh down` alone removes moi's and puts nothing back",
+                    plan.archive.display()
                 ));
                 crate::talk::ask_yes_no(host.as_ref(), &question, false) == Some(true)
             }
@@ -1177,7 +1181,7 @@ pub enum Outcome {
 /// come in by changes — behind the rollback timer and in a unit of its own.
 pub fn up(cx: &Cx<'_>, plan: &Plan) -> Result<(Outcome, PathBuf), Error> {
     let host = cx.host.as_ref();
-    let archive = new_archive(host, cx.state);
+    let archive = plan.archive.clone();
     let usage = Error::Usage;
     if !(crate::firewall::over_ssh(host) && plan.touches_the_path) {
         let done = apply_path(cx, plan, &archive).map_err(|why| {

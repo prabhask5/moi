@@ -812,7 +812,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_one_that_is_right_is_not_mentione
 }
 
 #[test]
-fn a_type_is_never_changed_and_a_pause_of_the_owner_stays() {
+fn a_type_is_changed_in_place_and_a_pause_of_the_owner_stays() {
     let mut case = Case::new(vec![
         row("devbox", "Devbox", Kind::Http, 60),
         row("container:jellyfin", "Jellyfin", Kind::Docker, 60),
@@ -820,18 +820,22 @@ fn a_type_is_never_changed_and_a_pause_of_the_owner_stays() {
     let wrong = mine(1, "Devbox", "ping", "devbox");
     let mut paused = mine(2, "Jellyfin", "docker", "container:jellyfin");
     paused.active = false;
+    // a monitor of moi's of another type is put right in place, keeping its name, history and alerts
+    // (4AK of QA pass 4); one the owner paused stays paused
     let plan = case.plan(vec![wrong.clone(), paused.clone()]);
-    assert_eq!(brief(&plan), [], "nothing changes");
-    assert_eq!(plan.warnings.len(), 1);
-    assert!(
-        plan.warnings[0].starts_with("\"Devbox\" is moi's (devbox) and a ping monitor, where moi wants a http monitor"),
-        "{:?}",
-        plan.warnings
-    );
+    assert_eq!(brief(&plan), [(Action::Update, "Devbox", "type ping → http")]);
+    assert_eq!(plan.steps[0].kuma_id, Some(1), "the same monitor");
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
     // moi resumes what it paused itself, and only that
     case.bindings = vec![Binding { paused_by_moi: true, ..bound("container:jellyfin", 2) }];
     let plan = case.plan(vec![wrong, paused]);
-    assert_eq!(brief(&plan), [(Action::Resume, "Jellyfin", "the container jellyfin is back")]);
+    assert_eq!(
+        brief(&plan),
+        [
+            (Action::Update, "Devbox", "type ping → http"),
+            (Action::Resume, "Jellyfin", "the container jellyfin is back")
+        ]
+    );
 }
 
 #[test]

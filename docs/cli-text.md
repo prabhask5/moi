@@ -1382,7 +1382,8 @@ are devbox-core 0.9.15's.
 | src/clean.rs:610 | new | `not removed, and left as it was: {} ({why})` |
 | src/clean.rs:642 | new | `it stays as it is, and moi does not ask about it again (`moi clean` still lists it as kept).` |
 | src/clean.rs:646 | new | `moi puts it into an archive in {} first, then removes it{}.` |
-| src/clean.rs:657 | new | `the change names `moi undo` with its code, which puts it back from the archive.` |
+| src/clean.rs:666 | new | ``moi undo` lists it with its code afterwards, and `moi undo` with that code puts it back from the archive.` |
+| src/clean.rs:651 | new | `{what}: {what starts it}; {why it is here}{, last ran …}. Nothing on this server uses it.` |
 | src/clean.rs:671 | new | `you said yes to removing it in `{asked_in}`` |
 | src/clean.rs:677 | new | `Removed {} left over, freeing {}: `moi undo` lists how to put each back.` |
 | src/clean.rs:761 | `it was marked in `moi clean` and you said yes` | `it was marked in `moi clean` and you said yes` |
@@ -1471,8 +1472,8 @@ are devbox-core 0.9.15's.
 | src/secret.rs:238 | new | `the value of {name} could not be read: it stays as it is` |
 | src/secret.rs:271 | new | `it stays in secrets.toml, and moi does not ask about it again (`moi secret list` still says unused).` |
 | src/secret.rs:273 | new | `{name} is in {}, and nothing in moi's configuration uses it.` |
-| src/secret.rs:275 | new | `moi keeps its value in a file in {} that only root reads, then removes it from secrets.toml.` |
-| src/secret.rs:278 | new | `the change names the whole command that puts it back from that file.` |
+| src/secret.rs:289 | new | `moi keeps its value in {file}, a file only root reads, then removes it from secrets.toml.` |
+| src/secret.rs:292 | new | ``moi secret set {name} --from-file {file}` puts it back from that file.` |
 | src/secret.rs:288 | new | `nothing used it, and you said yes in `moi doctor`` |
 | src/secret.rs:291 | new | `removed; its value kept in {} (root only)` |
 | src/ssh.rs:319 | `which name should SSH to this server go through? Your Cloudflare account has the domains {}: choose with `moi ssh up --h…` | `which name should SSH to this server go through? Your Cloudflare account has the domains {}: choose with {}` |
@@ -1489,3 +1490,4 @@ are devbox-core 0.9.15's.
 | src/ssh.rs:78 | new | `{name} is the second name of {user}'s account that Cloudflare's sign-in logs in as, made by an older moi without its mark: marked, `moi ssh down` knows it as moi's` |
 | src/ssh.rs:83 | new | `none needed: the mark is only the account's comment, and `moi ssh down` removes the name with it` |
 | src/cli.rs:1282 | `moi: cannot open state database /var/lib/moi/moi.db: …` | `moi's archive is empty: moi has kept nothing on this server yet.` |
+| src/ssh.rs:456 | `none needed now: the change that replaces them names the whole command …` | ``moi ssh down --rollback {directory}` puts back each thing replaced, as Cloudflare had it (kept in its record.json); …` |

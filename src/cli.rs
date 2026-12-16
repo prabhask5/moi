@@ -2596,6 +2596,11 @@ fn pick_mine<'a>(
         Ok(m) => return Ok(m),
         Err(e) => e,
     };
+    // a name some monitor has is that monitor's, and a name two have is asked about, or named back with
+    // their ids: moi's own names stand in only for a name no monitor has now
+    if inventory.monitors.iter().any(|m| m.name == name) {
+        return Err(e);
+    }
     let of = |owner: &str| inventory.monitors.iter().find(|m| m.owner_key() == Some(owner));
     if let Some(m) = inventory
         .monitors

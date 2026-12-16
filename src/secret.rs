@@ -225,6 +225,21 @@ pub fn unset(host: &dyn Host, paths: &Paths, name: &str) -> Result<bool, Error> 
 /// reads (`<archive>/secrets/<name>-<time>`), which `moi secret set <name> --from-file` reads back.
 /// Returns that file.
 pub fn retire(host: &dyn Host, paths: &Paths, archive: &Path, name: &str) -> Result<std::path::PathBuf, Error> {
+    retire_to(host, paths, &kept_file(host, archive, name), name)
+}
+
+/// The file in `archive` that [`retire`] keeps the value of `name` in, named now (so the question
+/// before it can say the whole command that puts it back).
+pub fn kept_file(host: &dyn Host, archive: &Path, name: &str) -> std::path::PathBuf {
+    let stamp = crate::host::format_rfc3339(host.now()).replace(':', "");
+    archive.join("secrets").join(format!("{name}-{stamp}"))
+}
+
+/// [`retire`], keeping the value in `file`.
+///
+/// # Errors
+/// As [`retire`].
+pub fn retire_to(host: &dyn Host, paths: &Paths, file: &Path, name: &str) -> Result<std::path::PathBuf, Error> {
     check_name(name)?;
     let src = read(host, paths)?.unwrap_or_default();
     let layout = parse(&src, paths)?;
@@ -236,15 +251,13 @@ pub fn retire(host: &dyn Host, paths: &Paths, archive: &Path, name: &str) -> Res
         .ok()
         .and_then(|table| table.get(name).and_then(|v| v.as_str().map(str::to_string)))
         .ok_or_else(|| Error::Usage(format!("the value of {name} could not be read: it stays as it is")))?;
-    let dir = archive.join("secrets");
-    host.create_dir_all(&dir, 0o700).map_err(|e| Error::host(format!("create {}", dir.display()), e))?;
-    let stamp = crate::host::format_rfc3339(host.now()).replace(':', "");
-    let file = dir.join(format!("{name}-{stamp}"));
-    host.write(&file, format!("{value}\n").as_bytes(), 0o600)
-        .and_then(|()| host.set_mode(&file, 0o600))
+    let dir = file.parent().unwrap_or(file);
+    host.create_dir_all(dir, 0o700).map_err(|e| Error::host(format!("create {}", dir.display()), e))?;
+    host.write(file, format!("{value}\n").as_bytes(), 0o600)
+        .and_then(|()| host.set_mode(file, 0o600))
         .map_err(|e| Error::host(format!("write {}", file.display()), e))?;
     unset(host, paths, name)?;
-    Ok(file)
+    Ok(file.to_path_buf())
 }
 
 /// The secrets the owner kept when asked whether to remove them (`moi doctor`).
@@ -265,6 +278,7 @@ pub fn offer_unused(host: &dyn Host, paths: &Paths, archive: &Path, db: &crate::
         entries.iter().filter(|e| e.state == State::Set && e.used_by.is_empty() && !kept.contains(&e.name)).collect();
     for entry in asked {
         let name = &entry.name;
+        let file = kept_file(host, archive, name);
         let question = Question::yes_no(
             format!("The secret {name}"),
             "Remove it?",
@@ -272,12 +286,12 @@ pub fn offer_unused(host: &dyn Host, paths: &Paths, archive: &Path, db: &crate::
         )
         .now(format!("{name} is in {}, and nothing in moi's configuration uses it.", paths.secrets.display()))
         .yes(format!(
-            "moi keeps its value in a file in {} that only root reads, then removes it from secrets.toml.",
-            archive.join("secrets").display()
+            "moi keeps its value in {}, a file only root reads, then removes it from secrets.toml.",
+            file.display()
         ))
-        .undo("the change names the whole command that puts it back from that file.");
+        .undo(format!("`moi secret set {name} --from-file {}` puts it back from that file.", file.display()));
         match crate::talk::ask_yes_no(host, &question, false) {
-            Some(true) => match retire(host, paths, archive, name) {
+            Some(true) => match retire_to(host, paths, &file, name) {
                 Ok(file) => {
                     removed += 1;
                     crate::talk::changed(

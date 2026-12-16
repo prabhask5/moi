@@ -641,7 +641,16 @@ pub fn offer_each(
             "Remove it?",
             "it stays as it is, and moi does not ask about it again (`moi clean` still lists it as kept).",
         )
-        .now(format!("{}: {}{ran}. Nothing on this server uses it.", item.what, item.note))
+        // what starts it and why it is here, as `moi clean` lists them; never an empty reason
+        .now({
+            let said: Vec<&str> =
+                [item.starts.as_str(), item.note.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+            if said.is_empty() {
+                format!("{}{ran}. Nothing on this server uses it.", item.what)
+            } else {
+                format!("{}: {}{ran}. Nothing on this server uses it.", item.what, said.join("; "))
+            }
+        })
         .yes(format!(
             "moi puts it into an archive in {} first, then removes it{}.",
             state.archive().display(),
@@ -654,7 +663,7 @@ pub fn offer_each(
                 )
             }
         ))
-        .undo("the change names `moi undo` with its code, which puts it back from the archive.");
+        .undo("`moi undo` lists it with its code afterwards, and `moi undo` with that code puts it back from the archive.");
         match talk::ask_yes_no(host.as_ref(), &question, false) {
             Some(true) => yes.push(item),
             Some(false) => {
