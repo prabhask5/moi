@@ -219,8 +219,8 @@ fn desired_monitors_follow_the_config() {
             ("freshness:snapshot", "Server Snapshot", Kind::Push, 93_600, 1),
             ("boot:verify", "Server Boot", Kind::Push, 2_592_000, 1),
             ("adguard:dns", "AdGuard DNS", Kind::Dns, 60, 0),
-            ("service:dokploy", "Docker: Dokploy", Kind::Docker, 60, 1),
-            ("service:dokploy-postgres", "Docker: Dokploy Postgres", Kind::Docker, 60, 1),
+            ("service:dokploy", "Docker: Dokploy", Kind::Push, 60, 1),
+            ("service:dokploy-postgres", "Docker: Dokploy Postgres", Kind::Push, 60, 1),
         ]
     );
     // AdGuard is asked on the server's LAN address for a name out there
@@ -229,8 +229,8 @@ fn desired_monitors_follow_the_config() {
         (adguard.hostname.as_deref(), adguard.dns_server.as_deref()),
         (Some("google.com"), Some("192.168.7.10"))
     );
-    // Dokploy's two services follow the container of their running task; its applications are not moi's
-    assert_eq!(wanted.rows[8].container.as_deref(), Some("dokploy.1.95aca2b6ec54770bef3e7fc04"));
+    // Dokploy's two services are push monitors, named after no task; its applications are not moi's
+    assert_eq!((wanted.rows[8].owner.as_str(), wanted.rows[8].container.as_deref()), ("service:dokploy", None));
     assert!(!wanted.rows.iter().any(|d| d.owner.contains("stencil") || d.owner.contains("dokploy-beacon")));
     // one docker monitor per container that is meant to keep running; swarm tasks belong to their service
     let containers: Vec<&Desired> = wanted.rows.iter().filter(|d| d.owner.starts_with("container:")).collect();
@@ -492,12 +492,12 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
 #[test]
 fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
     let case = Case::new(vec![
-        row("service:dokploy", "Docker: Dokploy", Kind::Docker, 60),
+        row("service:dokploy", "Docker: Dokploy", Kind::Push, 60),
         row("devbox:dns", "Devbox DNS Record", Kind::Push, 600),
     ]);
     let mut record = mine(3, "Cloudflare DDNS", "push", "devbox:dns");
     record.interval = Some(600);
-    let plan = case.plan(vec![mine(2, "Dokploy", "docker", "service:dokploy"), record]);
+    let plan = case.plan(vec![mine(2, "Dokploy", "push", "service:dokploy"), record]);
     assert_eq!(
         brief(&plan),
         [
@@ -561,28 +561,35 @@ fn a_container_without_a_restart_policy_gets_no_monitor_and_two_of_one_name_diff
     assert_eq!(names, ["Docker: Host Logs", "Docker: Host Logs container"]);
 }
 
+/// 4AK of QA pass 4: a swarm service is watched by a push monitor, which the services check feeds
+/// from the service's tasks: a task replaced (a boot, an update) is no 404 and no down. A docker
+/// monitor moi had for it becomes a push monitor in place, with its name and history.
 #[test]
-fn a_service_without_a_running_task_or_in_an_update_points_nowhere_new() {
+fn a_swarm_service_is_a_push_monitor_fed_by_its_tasks_and_changed_in_place() {
     let s = server("monitors-desired-service");
-    let services: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(common::fixture_dir("atlas").join("docker/services.json")).unwrap())
-            .unwrap();
-    let mut updating = services.clone();
-    updating[0]["UpdateStatus"] = serde_json::json!({ "State": "updating" });
-    s.fixture.set_docker("/services", &updating.to_string());
     let wanted = s.wanted();
-    let dokploy = wanted.rows.iter().find(|d| d.owner == "service:dokploy").unwrap();
-    assert_eq!(dokploy.container, None, "being updated: the monitor stays on what it had");
-    assert!(wanted.rows.iter().find(|d| d.owner == "service:dokploy-postgres").unwrap().container.is_some());
-
-    s.fixture.set_docker("/services", &services.to_string());
+    for owner in ["service:dokploy", "service:dokploy-postgres"] {
+        let row = wanted.rows.iter().find(|d| d.owner == owner).unwrap();
+        assert_eq!((row.kind, &row.container), (Kind::Push, &None), "{owner}");
+    }
+    // the task is replaced: nothing of the monitor follows its name
     let (id, mut task) = inspect_of("dokploy.1.95aca2b6ec54770bef3e7fc04");
-    task["State"]["Running"] = false.into();
+    task["Name"] = "/dokploy.1.0123456789abcdef01234567".into();
     s.fixture.set_docker(&format!("/containers/{id}/json"), &task.to_string());
-    let wanted = s.wanted();
-    assert_eq!(wanted.rows.iter().find(|d| d.owner == "service:dokploy").unwrap().container, None, "no running task");
-    // the service itself is still there: its monitor is wanted, and Kuma says what is true
-    assert!(wanted.judged("service:dokploy"));
+    let again = s.wanted();
+    assert_eq!(
+        again.rows.iter().find(|d| d.owner == "service:dokploy"),
+        wanted.rows.iter().find(|d| d.owner == "service:dokploy")
+    );
+    // the docker monitor moi made before is changed in place
+    let case = Case::new(vec![row("service:dokploy", "Docker: Dokploy", Kind::Push, 60)]);
+    let plan = case.plan(vec![mine(3, "Docker: Dokploy", "docker", "service:dokploy")]);
+    assert_eq!(brief(&plan), [(Action::Update, "Docker: Dokploy", "type docker → push")]);
+    let step = &plan.steps[0];
+    assert_eq!(step.kuma_id, Some(3), "the same monitor");
+    assert!(step.why.starts_with("a swarm service's task is renamed at every boot and update"), "{}", step.why);
+    assert_eq!(step.after.as_deref(), Some("a push monitor, with its name and history"));
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
 }
 
 // ------------------------------------------------------------------ the planner

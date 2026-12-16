@@ -258,7 +258,8 @@ fn the_first_sync_and_the_second(test: &str, version: &str) {
     assert_eq!(s.mine("service:dokploy")["name"], "Docker: Dokploy");
     assert_eq!(s.mine("container:homepage")["name"], "Docker: Homepage");
     let postgres = s.mine("service:dokploy-postgres");
-    assert_eq!(postgres["docker_container"], "dokploy-postgres.1.70129bcd5327002b39f022e98");
+    // a swarm service's is a push monitor: no task's name in it (4AK of QA pass 4)
+    assert_eq!(postgres["type"], "push");
     if version.starts_with('2') {
         assert_eq!(jellyfin["conditions"], json!([]));
     }

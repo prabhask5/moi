@@ -42,6 +42,23 @@ pub const WATCHDOG: &str = "watchdog";
 /// The swarm services whose monitor follows the running task (ARCHITECTURE.md § Monitors, "Dokploy").
 const SERVICES: [&str; 2] = ["dokploy", "dokploy-postgres"];
 
+/// The services check's word on the swarm services moi watches ([`SERVICES`]), to their push
+/// monitors: up while every task it wants runs.
+pub fn push_services(cx: &crate::checks::Cx, services: &[(String, Option<(u64, u64)>)]) {
+    let Ok(db) = cx.state.open_db(cx.host.as_ref()) else { return };
+    for name in SERVICES {
+        let Some((_, counts)) = services.iter().find(|(service, _)| service == name) else { continue };
+        let (status, message) = match counts {
+            Some((running, wanted)) if running == wanted && *wanted > 0 => {
+                ("up", format!("swarm {running}/{wanted} running"))
+            }
+            Some((running, wanted)) => ("down", format!("swarm {running}/{wanted} running")),
+            None => ("up", "running (Docker does not count its tasks)".to_string()),
+        };
+        let _ = push(&cx.host, &cx.config, &db, &format!("service:{name}"), status, &message);
+    }
+}
+
 /// The description of a monitor of moi's: the owner key in it is how moi finds the monitor again.
 pub fn description(owner: &str) -> String {
     format!("Managed by moi ({owner})")
@@ -520,20 +537,16 @@ pub fn desired(host: &dyn Host, config: &Config, docker: &Docker, db: &Db) -> Wa
             wanted.there.extend(
                 services.iter().filter_map(|s| s["Spec"]["Name"].as_str()).map(|name| format!("service:{name}")),
             );
+            // a swarm service is never a docker monitor: Kuma would ask Docker for a task, whose name
+            // changes with every boot and update (4AK of QA pass 4). The services check counts its
+            // tasks and reports to a push monitor ([`push_services`])
             for name in SERVICES {
-                let Some(service) = services.iter().find(|s| s["Spec"]["Name"] == name) else { continue };
-                let updating = service["UpdateStatus"]["State"].as_str().is_some_and(|state| state != "completed");
-                let mut running = containers
-                    .iter()
-                    .filter(|c| label(c, "com.docker.swarm.service.name") == name && c["State"]["Running"] == true);
-                // one running task and no update under way: that container is the service
-                let container = match (running.next(), running.next()) {
-                    (Some(task), None) if !updating => Some(name_of(task)),
-                    _ => None,
-                };
+                if !services.iter().any(|s| s["Spec"]["Name"] == name) {
+                    continue;
+                }
                 let owner = format!("service:{name}");
                 let title = fixed_name(&owner).unwrap_or(name);
-                out.push(Desired { container, ..Desired::new(owner, title, Kind::Docker, 60, 1) });
+                out.push(Desired::new(owner, title, Kind::Push, 60, 1));
             }
         }
         Err(_) => wanted.unjudged.push("service:"),
@@ -1242,13 +1255,31 @@ pub fn plan(
     };
     for want in &wanted.rows {
         if let Some(m) = chosen.get(want.owner.as_str()) {
-            // a type cannot be changed in place without losing what the monitor is
+            // another type: changed in place, so that its name, its history and its alerts stay (4AK of
+            // QA pass 4: a swarm service's docker monitor becomes a push monitor)
             if m.kind != want.kind.as_str() {
-                plan.left.push(format!("monitor \"{}\" of another type than moi wants in", m.name));
-                plan.warnings.push(format!(
-                    "\"{}\" is moi's ({}) and a {} monitor, where moi wants a {} monitor: the type of a monitor cannot be changed in place, so nothing is changed. Delete it in Uptime Kuma and moi makes it again",
-                    m.name, want.owner, m.kind, want.kind.as_str()
+                let why = if want.owner.starts_with("service:") {
+                    "a swarm service's task is renamed at every boot and update, so a docker monitor asks Docker for a container that is gone; the services check counts its tasks and reports here instead".to_string()
+                } else {
+                    format!("moi watches {} with a {} monitor now", what(&want.owner), want.kind.as_str())
+                };
+                let made = step(
+                    Action::Update,
+                    m,
+                    &want.owner,
+                    format!("type {} → {}", m.kind, want.kind.as_str()),
+                    Some(want),
+                )
+                .said(
+                    why,
+                    Some(format!("a {} monitor", m.kind)),
+                    Some(format!("a {} monitor, with its name and history", want.kind.as_str())),
+                )
+                .undone(format!(
+                    "`moi monitors manual \"{}\"` hands it to you: moi then keeps it as you set it",
+                    m.name
                 ));
+                plan.steps.push(made);
                 continue;
             }
             let differs = differences(config, m, want, inventory);
