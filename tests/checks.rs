@@ -665,7 +665,7 @@ fn a_recorded_check_restarts_the_vpn_stack_in_order_and_then_waits_out_the_coold
     assert_eq!(
         held[0].1,
         format!(
-            "heal vpn-stack not run: {VPN_FOUND}; it has found something failing since 12:00 (17:00 UTC), but it ran less than 30m ago (its cooldown); needs a look"
+            "heal vpn-stack not run: {VPN_FOUND}; it has found something failing since 12:00 EST, but it ran less than 30m ago (its cooldown); needs a look"
         )
     );
     assert!(held.contains(&("MOI_RULE".to_string(), "vpn-stack".to_string())), "{held:?}");
@@ -721,7 +721,7 @@ fn a_repair_that_works_is_checked_again_and_sends_nothing_but_is_kept_with_why()
     assert_eq!(unseen.len(), 1);
     assert_eq!(
         unseen[0].repaired(&cestmoi::daemon::zone::load(s.host.as_ref())),
-        "gluetun at 12:00 (17:00 UTC): moi restarted gluetun with qbittorrent and sabnzbd"
+        "gluetun at 12:00 EST: moi restarted gluetun with qbittorrent and sabnzbd"
     );
 }
 

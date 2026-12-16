@@ -183,7 +183,7 @@ fn at_most_one_upload_per_interval() {
     // the first upload was at 12:00 by the fixture's clock: twenty hours later is 08:00
     assert_eq!(
         lines[0],
-        "not this time: the last upload was 19 h ago; once a day at most, next after 08:00 (13:00 UTC)"
+        "not this time: the last upload was 19 h ago; once a day at most, next after 08:00 EST"
     );
     assert_eq!(uploads(&s), 1);
     // twenty hours after the first one it uploads again

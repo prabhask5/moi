@@ -1,5 +1,5 @@
 # Coverage & reboot audit — rocky
-_Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. Close gaps in `/etc/moi/moi.toml` (`[backup]`, `[data] fungible`, `[restore]`) or explain them with `moi notes`._
+_Generated 2026-12-09 12:00 UTC. Read-only findings: ✗ = gap, review = decide, ✓ = checked and fine, fungible = declared not worth backing up. At a terminal, `moi audit` asks about the large directories and the custom files in /etc it can keep; each other gap says what closes it, and `moi notes` explains one you keep on purpose._
 
 ## Would it survive a reboot?
 - ✓ nothing found that would be lost on a reboot

@@ -270,7 +270,7 @@ fn a_share_uploads_the_context_file_under_a_random_key_and_prints_a_presigned_li
     let s = server("share-basic");
     let out = s.moi(&["context", "share"]).unwrap();
     let (url, rest) = out.split_once('\n').unwrap();
-    assert_eq!(rest, "expires 2026-11-26 18:00 UTC (in 1h); `moi context share --revoke` ends it now\n");
+    assert_eq!(rest, "expires 13:00 EST (in 1h); `moi context share --revoke` ends it now\n");
     let (location, query) = url.split_once('?').unwrap();
     let key = location.strip_prefix("http://s3.test:9000/moi-share/").unwrap();
     assert!(key.starts_with("ctx/") && key.ends_with(".md") && key.len() == 4 + 32 + 3, "{key}");
@@ -342,7 +342,7 @@ fn the_lifecycle_safety_net_is_added_once_and_never_replaces_the_buckets_own_rul
 fn ttl_is_capped_and_parsed_as_a_duration() {
     let s = server("share-ttl");
     let out = s.moi(&["context", "share", "--ttl", "30m"]).unwrap();
-    assert!(out.contains("X-Amz-Expires=1800&") && out.contains("expires 2026-11-26 17:30 UTC (in 30m)"), "{out}");
+    assert!(out.contains("X-Amz-Expires=1800&") && out.contains("expires 12:30 EST (in 30m)"), "{out}");
     // max_ttl is 24h by default
     assert_eq!(
         s.moi(&["context", "share", "--ttl", "2d"]).unwrap_err(),
@@ -368,8 +368,8 @@ fn list_shows_active_shares_and_expired_ones_are_deleted() {
     let listed = s.moi(&["context", "share", "--list"]).unwrap();
     let lines: Vec<&str> = listed.lines().collect();
     assert_eq!(lines.len(), 2, "{listed}");
-    assert!(lines[0].starts_with("ctx/") && lines[0].ends_with(".md  expires 2026-11-26 17:30 UTC"), "{listed}");
-    assert!(lines[1].ends_with(".md  expires 2026-11-26 19:10 UTC"), "{listed}");
+    assert!(lines[0].starts_with("ctx/") && lines[0].ends_with(".md  expires 12:30 EST"), "{listed}");
+    assert!(lines[1].ends_with(".md  expires 14:10 EST"), "{listed}");
     assert_eq!(s.s3.lock().unwrap().objects.len(), 2);
 
     // half an hour later the first link is dead: its object goes, the other stays
@@ -409,7 +409,7 @@ fn every_share_is_recorded_in_the_journal() {
     s.moi(&["context", "share", "--revoke"]).unwrap();
     let entries = s.fixture.journal_entries();
     let messages: Vec<&str> = entries.iter().map(|e| e[0].1.as_str()).collect();
-    assert_eq!(messages, ["context shared, expires 2026-11-26 18:00 UTC", "context shares revoked"]);
+    assert_eq!(messages, ["context shared, expires 13:00 EST", "context shares revoked"]);
     assert_eq!(entries[0][1], ("PRIORITY".to_string(), "5".to_string()));
     assert!(entries[0][3].0 == "MOI_KEY" && entries[0][3].1.starts_with("ctx/"));
 }

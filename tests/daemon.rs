@@ -1342,7 +1342,7 @@ fn every_repair_the_owner_wants_to_hear_of_is_a_down_with_its_note_then_an_up_th
     assert!(up[0].starts_with("up All "), "{}", up[0]);
     assert!(
         up[0].ends_with(
-            " checks OK; gluetun healthy again, 5 min after moi restarted gluetun with qbittorrent and sabnzbd at 12:00 (17:00 UTC)"
+            " checks OK; gluetun healthy again, 5 min after moi restarted gluetun with qbittorrent and sabnzbd at 12:00 EST"
         ),
         "{}",
         up[0]
@@ -1373,7 +1373,7 @@ fn a_repair_that_works_sends_no_down_and_is_in_moi_status_until_moi_log_shows_it
     let (_, status) = s.moi(&["status"]);
     assert!(
         status.contains(
-            "repaired by itself: gluetun at 12:00 (17:00 UTC): moi restarted gluetun with qbittorrent and sabnzbd. `moi log gluetun` says why\n"
+            "repaired by itself: gluetun at 12:00 EST: moi restarted gluetun with qbittorrent and sabnzbd. `moi log gluetun` says why\n"
         ),
         "{status}"
     );
