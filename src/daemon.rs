@@ -914,6 +914,12 @@ impl Daemon {
     pub fn run(mut self) -> Result<(), Error> {
         let host = Arc::clone(&self.core.host);
         let log = Logger::new(Arc::clone(&host), "moi").with_masker(self.core.masker.clone());
+        // one-time work of QA pass 4 (4G): the sign-in's second name an older moi made without its mark
+        if let Some(settings) = crate::ssh::settings_of(host.as_ref(), &self.core.config)
+            && let Ok(db) = self.core.state.open_db(host.as_ref())
+        {
+            crate::ssh::mark_old_alias(host.as_ref(), &db, &settings.user);
+        }
         let (events, inbox) = mpsc::channel::<Event>();
         let shared = Arc::new(Mutex::new(self.status()));
         // the CLI's side door

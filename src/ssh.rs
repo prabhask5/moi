@@ -44,6 +44,47 @@ const ALIAS_MARK: &str = "signing in through Cloudflare Access (moi)";
 pub fn is_access_alias(comment: &str) -> bool {
     comment.ends_with(ALIAS_MARK)
 }
+/// One-time work of QA pass 4 (4G): an older moi made the second name Cloudflare's sign-in logs in
+/// as without its mark, so `ssh status` took it for another name of the account and `moi ssh down`
+/// left it. An account named as that sign-in's address (`pieces.email`), with the owner's id and home
+/// and no mark, is moi's: it gets the mark, as a change. Whether it marked one.
+pub fn mark_old_alias(host: &dyn Host, db: &Db, user: &str) -> bool {
+    let Some(email) = Pieces::load(db).email else { return false };
+    let name = email.split('@').next().unwrap_or_default();
+    let Some((uid, _, home, _)) = passwd_entry(host, user) else { return false };
+    if name.is_empty() || name == user {
+        return false;
+    }
+    let passwd = host.read_to_string(Path::new("/etc/passwd")).unwrap_or_default();
+    let Some(comment) = passwd.lines().find_map(|line| {
+        let f: Vec<&str> = line.split(':').collect();
+        (f.len() >= 7 && f[0] == name && f[2] == uid && f[5] == home).then(|| f[4].to_string())
+    }) else {
+        return false;
+    };
+    if is_access_alias(&comment) {
+        return false;
+    }
+    let marked = format!("{user}, {ALIAS_MARK}");
+    if !host.run(&Cmd::new("usermod").args(["-c", marked.as_str(), name])).is_ok_and(|out| out.status == 0) {
+        return false;
+    }
+    crate::talk::changed(
+        host,
+        crate::talk::Change::new(
+            crate::talk::Place::Server,
+            format!("the account {name}'s comment"),
+            format!(
+                "{name} is the second name of {user}'s account that Cloudflare's sign-in logs in as, made by an older moi without its mark: marked, `moi ssh down` knows it as moi's"
+            ),
+        )
+        .before(if comment.is_empty() { "none".to_string() } else { format!("\"{comment}\"") })
+        .after(format!("\"{marked}\""))
+        .undo("none needed: the mark is only the account's comment, and `moi ssh down` removes the name with it"),
+    );
+    true
+}
+
 const BLOCK_BEGIN: &str = "# >>> moi ssh up (managed block: `moi ssh down` removes it)";
 const BLOCK_END: &str = "# <<< moi ssh up";
 

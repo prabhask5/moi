@@ -3463,6 +3463,17 @@ fn doctor(cli: &Cli, fix: bool, host: Arc<dyn Host>, out: &mut dyn Write) -> Res
             doubled_names(&host, &paths, out);
             names_to_take_over(&host, &paths, out);
         }
+        // one-time work of QA pass 4 (4G): the sign-in's second name an older moi made without its mark
+        if let Some(config) = &config
+            && let Some(settings) = crate::ssh::settings_of(host.as_ref(), config)
+        {
+            let state = StateDir::new(PathBuf::from(&config.state.dir));
+            if host.exists(&state.db())
+                && let Ok(db) = state.open_db(host.as_ref())
+            {
+                crate::ssh::mark_old_alias(host.as_ref(), &db, &settings.user);
+            }
+        }
         // what nobody uses: each leftover and each unused secret asked about once, at a terminal (4M, 4H)
         if let Some(config) = &config
             && host.at_terminal()

@@ -950,7 +950,7 @@ Protection stands before the name leads anywhere; `down` is the reverse (record,
 
 Code: `src/ssh.rs`, `src/checks/ssh.rs`, `src/snapshot/ssh.rs`, `src/context/sections.rs`, `src/audit/misc.rs`, `src/restore/apps.rs`, `src/net/probe.rs`.
 
-**Two kinds of other name** (4G of QA pass 4): `ssh status` names the alias moi made for Cloudflare's sign-in (marked, removed by `moi ssh down`) apart from another name of the same account (same uid and home, not marked), which `down` leaves; `--json` keeps `aliases` and adds `other_names`. `ssh connect` ends with the undo to paste on the computer: it takes out exactly the block and the known-hosts entry it wrote, never the key.
+**Two kinds of other name** (4G of QA pass 4): `ssh status` names the alias moi made for Cloudflare's sign-in (marked, removed by `moi ssh down`) apart from another name of the same account (same uid and home, not marked), which `down` leaves; `--json` keeps `aliases` and adds `other_names`. `ssh connect` ends with the undo to paste on the computer: it takes out exactly the block and the known-hosts entry it wrote, never the key. An account an older moi made for the sign-in without the mark (named as the sign-in's address, with the owner's id and home) is marked once, as a change, by `moi doctor` and the daemon's start (`ssh::mark_old_alias`).
 
 ### Homepage
 

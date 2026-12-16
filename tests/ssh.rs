@@ -1097,6 +1097,19 @@ fn the_terminal_in_the_browser_needs_a_user_of_that_name_and_leaves_the_owner_s_
         status.contains("  account    owner.alex: another name of your account (the same id and home), not made by moi; `moi ssh down` leaves it"),
         "{status}"
     );
+    // one-time work of QA pass 4 (4G): the sign-in's name, made by an older moi without its mark, is
+    // marked as moi's (on `moi doctor` and the daemon's start); the owner's other name is left alone
+    let passwd = s.host.read_to_string(Path::new("/etc/passwd")).unwrap();
+    let unmarked =
+        passwd.replace("me:x:1000:1000:owner, signing in through Cloudflare Access (moi):", "me:x:1000:1000:owner:");
+    s.write("/etc/passwd", &unmarked, 0o644);
+    s.fixture.add_command("usermod -c owner, signing in through Cloudflare Access (moi) me", 0, "");
+    let db = cestmoi::state::StateDir::new("/var/lib/moi").open_db(s.host.as_ref()).unwrap();
+    assert!(cestmoi::ssh::mark_old_alias(s.host.as_ref(), &db, "owner"));
+    assert_eq!(s.ran("usermod").len(), 1, "only me, never owner.alex");
+    // marked, it is not marked again
+    s.write("/etc/passwd", &passwd, 0o644);
+    assert!(!cestmoi::ssh::mark_old_alias(s.host.as_ref(), &db, "owner"));
     // sshd trusts another certificate authority already: the sign-in stands, without a terminal
     let s = fresh("ssh-browser-owner-ca");
     s.world();
