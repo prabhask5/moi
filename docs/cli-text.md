@@ -33,6 +33,7 @@ and 100 columns, with and without colour), `tests/fixtures/expected/atlas/monito
 - [From devbox-core 0.9.12](#from-devbox-core-0912)
 - [From devbox-core 0.9.13](#from-devbox-core-0913)
 - [A repair moi makes by itself (QA pass 2, section B)](#a-repair-moi-makes-by-itself-qa-pass-2-section-b)
+- [From QA pass 4 (0.9.13)](#from-qa-pass-4-0913)
 
 ## moi init: the start, the overview and the steps
 
@@ -1324,3 +1325,164 @@ A heal rule repairs first, checks again, and tells the owner as they chose (ARCH
 | src/beszel/agent.rs `up` (unit change) | why `the hub's key, or the drives and groups the agent reads, are not what the service had` for a new release too | H | `this release of moi brings another release of Beszel's agent` when only the program differs |
 | src/ssh.rs status, src/cloudflare.rs, the snapshot | `cloudflared {the version moi downloads}` | H | `cloudflared {the version moi-tunnel.service starts}` |
 
+## From QA pass 4 (0.9.13)
+
+Every string the fourth pass added or changed, by where it is now on this branch. **Before** is the
+text it took the place of in the same place, or `new`. What the pass asked of them: times local with
+the zone's name, no command with a value to fill in, no `sudo`, a question where moi can act, and
+every undo one whole moi command (`tests/talk.rs` parses each). devbox's own strings (`moi devbox …`)
+are devbox-core 0.9.15's.
+
+| Where | Before | Now |
+|---|---|---|
+| src/archive.rs:59 | new | `route files and proxy rules moi replaced` |
+| src/archive.rs:64 | new | `the house's DNS and DHCP settings moi replaced` |
+| src/archive.rs:66 | new | `files a change of moi's rewrote, kept for `moi undo`` |
+| src/archive.rs:152 | new | `SELECT code, action FROM undos WHERE done IS NULL ORDER BY time` |
+| src/archive.rs:162 | new | `SELECT what, undo FROM changes WHERE undo LIKE ?1 OR undo LIKE ?2 ORDER BY time` |
+| src/archive.rs:191 | new | `{} in {n} {} (`moi archive` lists {}, `moi archive clean` empties it)` |
+| src/archive.rs:228 | new | ` `moi archive clean` removes it for good, once you type delete; `--older-than 30d` only what is older, `--dry-run` only shows what would go. ` |
+| src/archive.rs:270 | new | `Nothing in moi's archive{older}: nothing to remove.` |
+| src/archive.rs:286 | new | `  ({undated} with no date to tell stays.)` |
+| src/archive.rs:296 | new | `the archive holds this one, {}, listed above.` |
+| src/archive.rs:298 | new | `the archive holds these {n}, {}, listed above.` |
+| src/archive.rs:300 | new | `delete typed: each is removed for good, and the undos above stop working.` |
+| src/archive.rs:326 | new | `you asked `moi archive clean` and typed delete` |
+| src/archive.rs:330 | new | `none: removed for good; this no longer works: {}` |
+| src/archive.rs:336 | new | `✓ removed {removed} of {n} from moi's archive, freeing {}` |
+| src/archive.rs:350 | new | `  you typed {}, not delete: nothing is removed yet` |
+| src/archive.rs:363 | new | `SELECT key, value FROM settings WHERE key LIKE ?1` |
+| src/archive.rs:371 | new | `its copy ({path}) was removed for good by `moi archive clean` {at}: there is nothing to put back` |
+| src/audit/large.rs:44 | new | `moi asks next whether it is data you could get again.` |
+| src/audit/large.rs:46 | new | `{dir} holds {size} and is not in the backup: a broken disk or a lost server loses it.` |
+| src/audit/large.rs:47 | new | `it is added to `backup.paths` in {}: the next backup keeps it.` |
+| src/audit/large.rs:60 | new | `Is it data you could get again (media, downloads, a cache)?` |
+| src/audit/large.rs:61 | new | `it stays out of the backup, the audit keeps listing it as a gap, and moi does not ask about it again.` |
+| src/audit/large.rs:65 | new | `it is added to `data.fungible` in {}: the audit no longer counts it as a gap, and the backup leaves it out.` |
+| src/audit/large.rs:71 | new | `declared replaceable: not a gap, not backed up` |
+| src/audit/large.rs:85 | new | `not asked again; the audit still lists it` |
+| src/audit/large.rs:86 | new | ``moi audit --forget {dir}` and `moi audit` at a terminal asks again` |
+| src/audit/large.rs:140 | new | `not in it: out of the backup, and a gap in the audit again` |
+| src/audit/large.rs:141 | new | ``moi audit` at a terminal asks about it again` |
+| src/boot.rs:126 | new | `started outside moi: by you, or by a program of yours` |
+| src/boot.rs:129 | new | `running; it is brought up after a boot again` |
+| src/boot.rs:130 | new | ``moi boot remove {dir}` keeps it stopped after a boot, and asks whether to stop it now` |
+| src/boot.rs:248 | new | `Set its restart policy to no, so that Docker does not start it at boot either?` |
+| src/boot.rs:249 | new | `Docker still starts it when it starts, at every boot, whatever moi's list says; `moi boot remove` asks again.` |
+| src/boot.rs:252 | new | `their restart policy becomes no; moi keeps the one each had.` |
+| src/boot.rs:253 | new | ``moi boot add {dir}` puts their policies back` |
+| src/boot.rs:260 | new | `it keeps running now; only the next boot is changed.` |
+| src/boot.rs:349 | new | `Docker still starts {} at boot (its restart policy)` |
+| src/certificate.rs:607 | `no certificate: no name is answered at home with this server's own address (`moi route edit <name> --at-home direct` mak…` | `no certificate: no name is answered at home with this server's own address (`moi route edit {} --at-home direct` makes {} one that is)` |
+| src/certificate.rs:610 | new | `no certificate: no name is answered at home with this server's own address, and there is no public name yet (`moi route add` makes one)` |
+| src/checks.rs:316 | new | `INSERT INTO check_results (check_name, at, status, message, duration_ms) VALUES (?1, ?2, ?3, ?4, ?5)` |
+| src/checks.rs:328 | new | `DELETE FROM check_results WHERE check_name = ?1 AND id NOT IN (SELECT id FROM check_results WHERE check_name = ?1 ORDER BY id DESC LIMIT ?2)` |
+| src/clean.rs:181 | new | `, text.get(..16).unwrap_or(&text).replace('T', ` |
+| src/clean.rs:558 | new | `Nothing was removed: moi keeps a copy of everything before it removes it, and the archive could not be written ({why}).` |
+| src/clean.rs:610 | new | `not removed, and left as it was: {} ({why})` |
+| src/clean.rs:642 | new | `it stays as it is, and moi does not ask about it again (`moi clean` still lists it as kept).` |
+| src/clean.rs:646 | new | `moi puts it into an archive in {} first, then removes it{}.` |
+| src/clean.rs:657 | new | `the change names `moi undo` with its code, which puts it back from the archive.` |
+| src/clean.rs:671 | new | `you said yes to removing it in `{asked_in}`` |
+| src/clean.rs:677 | new | `Removed {} left over, freeing {}: `moi undo` lists how to put each back.` |
+| src/clean.rs:761 | `it was marked in `moi clean` and you said yes` | `it was marked in `moi clean` and you said yes` |
+| src/clean.rs:794 | `What was removed is in {} (its README says what and how). On this server, sudo tar -tzf {} lists it; sudo tar -xzf {} -C…` | `What was removed is in {} (its README says what is in it): `moi archive` lists it, and {undo} puts it all back.` |
+| src/cli.rs:298 | new | `{text} is not an age: a number of hours, days or weeks, as 12h, 30d or 2w` |
+| src/cli.rs:1748 | ``moi boot remove <dir>` takes one off; a stack you stop stays stopped after a boot` | ``moi boot remove {}` takes that one off, and so on for each; a stack you stop stays stopped after a boot` |
+| src/cli.rs:2165 | new | `{settled} large director(ies) settled: `moi audit` counts them from the next run on.` |
+| src/cli.rs:2412 | `nothing changes: [context.share] stays as it is, and sharing fails the same way until it is set up again.` | `moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]; then it shares` |
+| src/cli.rs:3056 | new | `].as_str().filter(\|m\| !m.is_empty()).map(\|m\| format!(` |
+| src/cli.rs:3080 | `SELECT job, last_run, last_status FROM schedule_runs ORDER BY job` | `SELECT job, last_run, last_status, last_message, last_duration_ms FROM schedule_runs ORDER BY job` |
+| src/cli.rs:3127 | `daemon: not running: {}. `sudo systemctl start moi` starts it` | `daemon: not running: {}. `moi doctor --fix` starts it` |
+| src/cli.rs:3485 | new | ` moi's archive holds {} in {} things, past 1 GiB or 5% of its disk: `moi archive` lists them with the undos that need each, and `moi archive clean` removes them for good once you type delete` |
+| src/cli.rs:3526 | `context share: works (the bucket {} takes its keys)` | `context share: works (the bucket {} takes its keys)` |
+| src/cli.rs:3539 | new | `moi asks for the bucket and its keys (or makes its own with the Cloudflare token it has), tries them, and writes [context.share]` |
+| src/cli.rs:3546 | new | `context share: set up again; `moi context share` makes a link` |
+| src/cli.rs:3622 | new | `nothing changes: [context.share] stays as it is, and sharing fails the same way until it is set up again.` |
+| src/cli.rs:3624 | new | `the bucket {bucket} refuses what [context.share] holds, so no link can be made` |
+| src/cli.rs:3625 | new | ``moi log` shows each setting it writes with how it was before, and `moi undo` lists each with the code that puts it back` |
+| src/cli.rs:3649 | new | ` Names: {name} is answered by a route moi did not make ({source}): `moi doctor` at a terminal asks once whether moi's route takes its place.` |
+| src/cli.rs:3736 | ``moi route edit {} {flag} <the old value>`` | `none needed now: the change it makes says the whole command that puts {} back` |
+| src/cli.rs:3846 | ` {} holds your secrets and other users may still read it: {why}. `sudo chmod 600 {}` closes it` | ` {} holds your secrets and other users may still read it: {why}. `moi doctor --fix` tries again` |
+| src/cli.rs:3891 | ` {}: SELinux refused moi access to it, and its label could not be put right: {why}. `sudo restorecon -v {}` tries again` | ` {}: SELinux refused moi access to it, and its label could not be put right: {why}. `moi doctor --fix` tries again` |
+| src/cli.rs:4920 | `nothing is downloaded; `moi pull --repository <address>` names it on the command line instead.` | `nothing is downloaded; `moi pull` asks again.` |
+| src/cli.rs:4990 | `moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this mach…` | `moi does not know where this server's backups are, and nothing was downloaded: run `moi pull` at a terminal on this machine (it asks for the address on your recovery card, its password and its keys)` |
+| src/cli.rs:5149 | new | `moi: monitor not looked at now: {}; the daemon's monitors sync puts it right, and `moi monitors sync` does it now` |
+| src/cli.rs:6040 | new | ``moi route edit {} --homepage {}` changes the card of {}` |
+| src/cli.rs:6044 | new | `{} has no name at home, so no card: `moi route list` says why` |
+| src/cli.rs:6048 | `{} is a public name, and a card in Homepage belongs to an app's name at home; nothing was changed: `moi route list` show…` | `{} is a public name, and a card in Homepage belongs to an app's name at home; nothing was changed: {what}` |
+| src/cli.rs:6115 | ``moi route edit <new name> --name {first}`` | `none needed now: the change that renames it says the whole command, with the new name, that gives the old one back` |
+| src/cloudflare/r2/setup.rs:384 | `the backups went to the bucket moi did not make (kept under [backup.offsite.previous])` | `the backups went to the bucket moi did not make (kept under [backup.offsite.previous])` |
+| src/cloudflare/r2/setup.rs:387 | new | `[context.share] with the bucket {}, which refused its keys` |
+| src/cloudflare/r2/setup.rs:760 | `Its keys are still among the secrets in {}: `moi secret list` shows them as unused, `moi secret unset <name>` removes on…` | `Its keys are still among the secrets in {}: `moi secret list` shows them as unused, and `moi doctor` at a terminal asks about each.` |
+| src/context/docker.rs:665 | `- **The owner's developer context:** no dotfiles repository is configured (`moi devbox up --dotfiles <git url>`).` | `- **The owner's developer context:** no dotfiles repository is configured (`moi devbox up` at a terminal asks for one).` |
+| src/context/sections.rs:540 | `**In charge: {}.** moi applies no rules of its own on this server and closes nothing there; what it needs it opens in th…` | `**In charge: {}.** moi applies no rules of its own on this server and closes nothing there; what it needs it opens in that firewall (`moi firewall status`; `moi firewall open` and `moi firewall close` with the port).` |
+| src/context/share/setup.rs:304 | `{before}{gap}# Written by `moi context share`. {section}` | `{base}{gap}# Written by `moi context share`. {section}` |
+| src/context/share/setup.rs:328 | `the bucket works and its keys are in {}, but moi cannot add the section to {}: add it by hand {section}` | `the bucket works and its keys are in {}, but {} would not load with [context.share] in it, so it was put back as it was: `moi config check` says why, and `moi context share` asks again` |
+| src/daemon.rs:335 | `SELECT last_run, last_status FROM schedule_runs WHERE job = ?1` | `SELECT last_run, last_status, last_message, last_duration_ms FROM schedule_runs WHERE job = ?1` |
+| src/daemon/jobs.rs:766 | new | `looked again: {after} of what was not back since the boot is still not, {} back since` |
+| src/daemon/jobs.rs:794 | `verify OK: all {} checks passed after boot` | `back after the reboot in {}: all {} checks passed` |
+| src/daemon/jobs.rs:798 | new | `verify OK: all {} checks passed after boot` |
+| src/firewall.rs:489 | `the rules are applied, but the timer that would put the old ones back could not be stopped: on this server, now, sudo sy…` | `the rules are applied, but the timer that would put the old ones back could not be stopped ({ROLLBACK_UNIT}.timer): the old rules come back when it fires, within a minute, and `moi firewall apply` then applies these agai…` |
+| src/init.rs:612 | `moi's daemon is masked, so init leaves it stopped: {STOPPED_MEANS}. `sudo systemctl unmask moi && sudo systemctl start m…` | `moi's daemon is masked and stays stopped, as --no-start said: {STOPPED_MEANS}. `moi init` without --no-start asks whether to start it` |
+| src/init.rs:618 | new | `it stays masked and stopped: {STOPPED_MEANS}; `moi init` asks again.` |
+| src/init.rs:620 | new | `moi.service is masked: systemd starts it neither now nor at boot, so {STOPPED_MEANS}.` |
+| src/init.rs:621 | new | `moi unmasks it and starts it, and it starts at every boot again.` |
+| src/init.rs:622 | new | ``moi uninstall` removes the service; nothing in moi masks it again.` |
+| src/init.rs:624 | new | `moi's daemon is masked, so it stays stopped: {STOPPED_MEANS}. `moi init` at a terminal asks whether to start it` |
+| src/init.rs:640 | new | `moi's daemon runs: checks report to Uptime Kuma from now on.` |
+| src/init.rs:643 | new | `moi's daemon is masked and could not be started ({why}): {STOPPED_MEANS}. `moi doctor --fix` tries again` |
+| src/init.rs:648 | `moi's daemon stays stopped, as --no-start said: {STOPPED_MEANS}. `sudo systemctl start moi` starts it` | `moi's daemon stays stopped, as --no-start said: {STOPPED_MEANS}. `moi init` without --no-start starts it` |
+| src/init/beszel.rs:731 | ``moi route remove <name>` takes it away at once.` | `none needed now: the change that makes the name says the whole command that takes it away` |
+| src/init/beszel.rs:747 | ``moi route remove <name>` takes it away at once.` | ``moi route remove {proposed}` takes it away at once (with the name you type, if another)` |
+| src/init/groups.rs:728 | `a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (l…` | `a domain of yours whose DNS is at Cloudflare, like example.com. Nothing becomes public now: an app gets a public name (like jellyfin.example.com) only when you give it one with `moi route add`, which asks which app and w…` |
+| src/init/groups.rs:805 | `Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was ma…` | `Nothing of yours is public because of this: no app has a public name in {domain} yet, and no record at Cloudflare was made for one. `moi route add` gives one app a public name, after asking which app and who may open it.` |
+| src/init/groups.rs:1261 | `nothing on this server is backed up: `moi init --backup-dir <directory>`, or `moi init backup` at a terminal` | `nothing on this server is backed up: `moi init backup` at a terminal asks where the backups go` |
+| src/init/groups.rs:1521 | new | `{} of data left over ({}): `moi clean` at a terminal asks, {}with the name of its group typed` |
+| src/init/homepage.rs:114 | `Homepage (the container {container}) shows {}` | `Homepage (the container {container}) shows {} of moi's` |
+| src/init/homepage.rs:419 | new | ` `moi route edit {} --homepage no` takes its card away for good, and so on for each name.` |
+| src/init/homepage.rs:424 | `Homepage (the container {container}) shows {}. A card follows its app's name at home; `moi route edit <name> --homepage …` | `Homepage (the container {container}) shows {} of moi's. A card follows its app's name at home.{away}` |
+| src/init/monitors.rs:914 | `none from moi: the key is yours, made at {name}; deleted there, it stops working at once, and `moi secret unset` forgets…` | `none from moi: the key is yours, made at {name}; deleted there, it stops working at once, and moi keeps it nowhere` |
+| src/init/monitors.rs:1191 | `none from moi: the key is yours, made at {}; deleted there, it stops working at once, and `moi secret unset` forgets it …` | `none from moi: the key is yours, made at {}; deleted there, it stops working at once, and moi keeps it nowhere` |
+| src/init/observed.rs:355 | `# and opens what it needs in it (`moi firewall status`, `moi firewall open <port>`).` | `# and opens what it needs in it (`moi firewall status`; `moi firewall open` with the port).` |
+| src/monitors.rs:56 | new | `running (Docker does not count its tasks)` |
+| src/monitors.rs:1276 | `monitor "{}" of another type than moi wants in` | `a swarm service's task is renamed at every boot and update, so a docker monitor asks Docker for a container that is gone; the services check counts its tasks and reports here instead` |
+| src/monitors.rs:1293 | `"{}" is moi's ({}) and a {} monitor, where moi wants a {} monitor: the type of a monitor cannot be changed in place, so …` | ``moi monitors manual "{}"` hands it to you: moi then keeps it as you set it` |
+| src/monitors.rs:1434 | new | `the container behind {it} is stopped and not set to start again: the monitor is paused, not deleted, so it keeps its history and does not alert; it watches again when the container runs` |
+| src/monitors/names.rs:88 | new | `the monitor you named was deleted in Uptime Kuma: the one moi makes in its place has moi's name` |
+| src/monitors/names.rs:92 | new | ``moi monitors rename "{moi_s}" "{name}"`` |
+| src/restore.rs:126 | new | `this machine's own {} ({}{}), which the old server's {}` |
+| src/restore.rs:782 | `restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them,…` | `restore finished with {warnings} warnings (each said above, with what to do). Every step is in {LOG}; after fixing them, `moi restore --only {}` runs {} again` |
+| src/restore/apps.rs:1416 | ``moi firewall restore <saving>` puts back the rules in place now: the apply names its saving, and over SSH they come bac…` | `none needed now: the apply's change says the whole command, with its saving, that puts back the rules in place now; over SSH they come back by themselves unless you confirm` |
+| src/restore/verify.rs:270 | new | `INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value` |
+| src/restore/verify.rs:558 | `on this server: sudo systemctl start moi, then moi verify again` | ``moi doctor --fix` starts it, then `moi verify` again` |
+| src/routes.rs:514 | `no monitor for {}: behind Cloudflare's sign-in, a monitor without a health path would see only the sign-in page, up whet…` | `a push monitor in Uptime Kuma, which the daemon reports to after asking {} through the proxy here every {} minutes: behind Cloudflare's sign-in, a monitor from outside would see only the sign-in page, up whether {} works…` |
+| src/routes.rs:962 | `no names yet: the daemon gives every container with a web page a name at home within five minutes, and `moi route add <c…` | `no names yet: the daemon gives every container with a web page a name at home within five minutes, and `moi route add` at a terminal asks which of them gets a public name ` |
+| src/routes/lan.rs:554 | `{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where it…` | `{}'s page answers on none of the ports moi tried ({}): it is on the host's network, its own settings do not say where its page is, and none of its processes is seen listening. If it is on another port, `moi route edit {n…` |
+| src/routes/public.rs:407 | `which container gets the name? `moi route add <container>` (`moi route list` shows them)` | `which container gets the name? None here has a web page moi found: `moi route list` says why for each` |
+| src/routes/public.rs:445 | `{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {} --port <port>` names it` | `{} cannot get a name: {why}. If its page is on a port moi did not try, `moi route add {}` with `--port` and that port names it` |
+| src/routes/public.rs:819 | new | `none needed: nothing is saved before your yes, and `moi route remove {name}` takes the name away` |
+| src/routes/public.rs:1631 | ``moi route edit {name} --public …` opens them again` | ``moi route edit {name} --public {}` opens them again` |
+| src/routes/public.rs:1697 | new | ``moi route add --name {name}` makes it again, with its sign-in and record` |
+| src/routes/test.rs:127 | `Cloudflare has no connection to the tunnel (error 1033), though moi-tunnel.service runs: on this server, moi cloudflare …` | `Cloudflare has no connection to the tunnel (error 1033), though moi-tunnel.service runs: `moi cloudflare status` says what is wrong at Cloudflare` |
+| src/routes/test.rs:129 | `Cloudflare has no connection to the tunnel (error 1033): moi-tunnel.service does not run. On this server, sudo systemctl…` | `Cloudflare has no connection to the tunnel (error 1033): moi-tunnel.service does not run. `moi ssh up` starts it again, and says why when it cannot` |
+| src/screen/login.rs:259 | ``moi init login` and answer no, or `moi uninstall`, switches it on again (`sudo systemctl enable --now {NEWS_TIMER}`)` | ``moi init login` and answer no, or `moi uninstall`, switches it on again` |
+| src/screen/login.rs:366 | `the system's own text is back, but {SCRIPT} could not be removed: {e}. `sudo rm {SCRIPT}` removes it` | `the system's own text is back, but {SCRIPT} could not be removed: {e}. `moi init login` and a no tries again` |
+| src/secret.rs:238 | new | `the value of {name} could not be read: it stays as it is` |
+| src/secret.rs:271 | new | `it stays in secrets.toml, and moi does not ask about it again (`moi secret list` still says unused).` |
+| src/secret.rs:273 | new | `{name} is in {}, and nothing in moi's configuration uses it.` |
+| src/secret.rs:275 | new | `moi keeps its value in a file in {} that only root reads, then removes it from secrets.toml.` |
+| src/secret.rs:278 | new | `the change names the whole command that puts it back from that file.` |
+| src/secret.rs:288 | new | `nothing used it, and you said yes in `moi doctor`` |
+| src/secret.rs:291 | new | `removed; its value kept in {} (root only)` |
+| src/ssh.rs:319 | `which name should SSH to this server go through? Your Cloudflare account has the domains {}: choose with `moi ssh up --h…` | `which name should SSH to this server go through? Your Cloudflare account has the domains {}: choose with {}` |
+| src/ssh.rs:1185 | ``moi ssh confirm` stops it (keeping the change); `sudo systemctl stop {ROLLBACK_UNIT}.timer` too` | ``moi ssh confirm` stops it, keeping the change` |
+| src/ssh.rs:1240 | `the timer that undoes the change could not be stopped: on this server, now, sudo systemctl stop {ROLLBACK_UNIT}.timer, o…` | `the timer that undoes the change could not be stopped ({ROLLBACK_UNIT}.timer): `moi ssh confirm` tries again; if it cannot, the change is undone when the timer fires, and `moi ssh up` makes it again` |
+| src/ssh.rs:1503 | `sshd stays on keys only. `sudo rm {SSHD_DROP_IN}`, then `sudo systemctl reload ssh` (sshd on some systems), turn them on…` | `sshd stays on keys only; `moi ssh down` asks again while moi's setting is there.` |
+| src/ssh.rs:1527 | new | `sshd is on keys only: `moi ssh down` at a terminal asks whether to turn password logins on again` |
+| src/ssh.rs:1532 | `sshd stays on keys only: `sudo rm {SSHD_DROP_IN}`, then `sudo systemctl reload ssh` (sshd on some systems), turn passwor…` | `sshd stays on keys only: `moi ssh down` asks again whether to turn passwords on` |
+| src/ssh.rs:1831 | `It writes one block at the top of ~/.ssh/config (between `# >>> moi ssh {alias}` and `# <<< moi ssh {alias}`) and the se…` | `It writes one block at the top of ~/.ssh/config (between `# >>> moi ssh {alias}` and `# <<< moi ssh {alias}`) and the server's key to {known}; a computer without an SSH key gets one (~/.ssh/id_ed25519). The command at th…` |
+| src/ssh.rs:1865 | `On the server, run `moi ssh authorize '<that whole line>'`.` | `On the server, type moi ssh authorize, a space and a single quote ('), paste that whole line, type another single quote and press Enter.` |
+| src/ssh.rs:2154 | new | `  account    {name}: another name of your account (the same id and home), not made by moi; `moi ssh down` leaves it ` |
+| src/state/db.rs:199 | new | `a job's last run keeps what it said and how long it took` |
+| src/uninstall.rs:229 | ``moi route add` gives the app a public name again (once moi is installed again).` | ``moi route add --name {name}` gives the app its public name again (once moi is installed again).` |

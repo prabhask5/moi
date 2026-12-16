@@ -127,6 +127,70 @@ _arguments "${_arguments_options[@]}" : \
 '::what -- Only the entries that mention this (a name, a container, a monitor), from all that are kept:_default' \
 && ret=0
 ;;
+(archive)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__archive_commands" \
+"*::: :->archive" \
+&& ret=0
+
+    case $state in
+    (archive)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-archive-command-$line[1]:"
+        case $line[1] in
+            (clean)
+_arguments "${_arguments_options[@]}" : \
+'--older-than=[Only what was kept longer ago than this\: 30d, 12h, 2w]:AGE:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--dry-run[Show what would go, and remove nothing]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__archive__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-archive-help-command-$line[1]:"
+        case $line[1] in
+            (clean)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (undo)
 _arguments "${_arguments_options[@]}" : \
 '--config=[Config file]:CONFIG:_files' \
@@ -1983,6 +2047,70 @@ esac
     ;;
 esac
 ;;
+(archive)
+_arguments "${_arguments_options[@]}" : \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_moi__subcmd__devbox__subcmd__archive_commands" \
+"*::: :->archive" \
+&& ret=0
+
+    case $state in
+    (archive)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-devbox-archive-command-$line[1]:"
+        case $line[1] in
+            (clean)
+_arguments "${_arguments_options[@]}" : \
+'--older-than=[Only what was kept longer ago than this\: 30d, 12h, 2w]:AGE:_default' \
+'--config=[Config file]:CONFIG:_files' \
+'--secrets=[Secrets file \[default\: secrets.toml next to the config file\]]:SECRETS:_files' \
+'--dry-run[Show what would go, and remove nothing]' \
+'--json[Machine-readable JSON output where supported]' \
+'-q[Only print warnings and errors]' \
+'--quiet[Only print warnings and errors]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__devbox__subcmd__archive__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-devbox-archive-help-command-$line[1]:"
+        case $line[1] in
+            (clean)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (password)
 _arguments "${_arguments_options[@]}" : \
 '--password-file=[A file with the new password, instead of being asked for it]:FILE:_files' \
@@ -2122,6 +2250,26 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(archive)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__devbox__subcmd__help__subcmd__archive_commands" \
+"*::: :->archive" \
+&& ret=0
+
+    case $state in
+    (archive)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-devbox-help-archive-command-$line[1]:"
+        case $line[1] in
+            (clean)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (password)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2201,6 +2349,26 @@ _arguments "${_arguments_options[@]}" : \
 (log)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
+;;
+(archive)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__archive_commands" \
+"*::: :->archive" \
+&& ret=0
+
+    case $state in
+    (archive)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-archive-command-$line[1]:"
+        case $line[1] in
+            (clean)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (undo)
 _arguments "${_arguments_options[@]}" : \
@@ -2694,6 +2862,26 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(archive)
+_arguments "${_arguments_options[@]}" : \
+":: :_moi__subcmd__help__subcmd__devbox__subcmd__archive_commands" \
+"*::: :->archive" \
+&& ret=0
+
+    case $state in
+    (archive)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:moi-help-devbox-archive-command-$line[1]:"
+        case $line[1] in
+            (clean)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (password)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2733,6 +2921,7 @@ _moi_commands() {
 'init:Discover the server, write config, install the service, take the first snapshot' \
 'snapshot:Capture the full server state into the versioned state dir' \
 'log:Every change moi made (what, before → after, why, the copy and the undo) and the snapshots' \
+'archive:What moi kept before it removed or replaced something, and emptying it for good' \
 'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
 'diff:Show what changed in a snapshot (default\: the latest)' \
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
@@ -2766,6 +2955,37 @@ _moi_commands() {
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__archive_commands] )) ||
+_moi__subcmd__archive_commands() {
+    local commands; commands=(
+'clean:Remove what it holds for good, once you type delete' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi archive commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__archive__subcmd__clean_commands] )) ||
+_moi__subcmd__archive__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi archive clean commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__archive__subcmd__help_commands] )) ||
+_moi__subcmd__archive__subcmd__help_commands() {
+    local commands; commands=(
+'clean:Remove what it holds for good, once you type delete' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi archive help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__archive__subcmd__help__subcmd__clean_commands] )) ||
+_moi__subcmd__archive__subcmd__help__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi archive help clean commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__archive__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__archive__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi archive help help commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__audit_commands] )) ||
 _moi__subcmd__audit_commands() {
@@ -3024,10 +3244,42 @@ _moi__subcmd__devbox_commands() {
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
+'archive:What devbox kept before it removed or replaced something, and emptying it' \
 'password:Rotate the password that wakes the VM' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__archive_commands] )) ||
+_moi__subcmd__devbox__subcmd__archive_commands() {
+    local commands; commands=(
+'clean:Remove what it holds for good, once you type delete' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi devbox archive commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__archive__subcmd__clean_commands] )) ||
+_moi__subcmd__devbox__subcmd__archive__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox archive clean commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__archive__subcmd__help_commands] )) ||
+_moi__subcmd__devbox__subcmd__archive__subcmd__help_commands() {
+    local commands; commands=(
+'clean:Remove what it holds for good, once you type delete' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'moi devbox archive help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__clean_commands] )) ||
+_moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox archive help clean commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__help_commands] )) ||
+_moi__subcmd__devbox__subcmd__archive__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox archive help help commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__doctor_commands] )) ||
 _moi__subcmd__devbox__subcmd__doctor_commands() {
@@ -3051,10 +3303,23 @@ _moi__subcmd__devbox__subcmd__help_commands() {
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
+'archive:What devbox kept before it removed or replaced something, and emptying it' \
 'password:Rotate the password that wakes the VM' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi devbox help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__archive_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__archive_commands() {
+    local commands; commands=(
+'clean:Remove what it holds for good, once you type delete' \
+    )
+    _describe -t commands 'moi devbox help archive commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__archive__subcmd__clean_commands] )) ||
+_moi__subcmd__devbox__subcmd__help__subcmd__archive__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi devbox help archive clean commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__devbox__subcmd__help__subcmd__doctor_commands] )) ||
 _moi__subcmd__devbox__subcmd__help__subcmd__doctor_commands() {
@@ -3502,6 +3767,7 @@ _moi__subcmd__help_commands() {
 'init:Discover the server, write config, install the service, take the first snapshot' \
 'snapshot:Capture the full server state into the versioned state dir' \
 'log:Every change moi made (what, before → after, why, the copy and the undo) and the snapshots' \
+'archive:What moi kept before it removed or replaced something, and emptying it for good' \
 'undo:Undo a change moi made, by the code its undo names (without one\: what can be undone)' \
 'diff:Show what changed in a snapshot (default\: the latest)' \
 'context:Regenerate CONTEXT.md for AI assistants, or share it with an expiring link' \
@@ -3535,6 +3801,18 @@ _moi__subcmd__help_commands() {
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'moi help commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__archive_commands] )) ||
+_moi__subcmd__help__subcmd__archive_commands() {
+    local commands; commands=(
+'clean:Remove what it holds for good, once you type delete' \
+    )
+    _describe -t commands 'moi help archive commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__archive__subcmd__clean_commands] )) ||
+_moi__subcmd__help__subcmd__archive__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help archive clean commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__audit_commands] )) ||
 _moi__subcmd__help__subcmd__audit_commands() {
@@ -3668,9 +3946,22 @@ _moi__subcmd__help__subcmd__devbox_commands() {
 'pair:Let a phone or a computer in\: to the devbox, to this server'\''s shell, or both' \
 'ssh:The keys that may log in over SSH, and how SSH stands\: SSH to the devbox VM (this server itself\: \`moi ssh\`)' \
 'ntfy:Where pushes to your phone go\: how to subscribe, a test push, a new topic' \
+'archive:What devbox kept before it removed or replaced something, and emptying it' \
 'password:Rotate the password that wakes the VM' \
     )
     _describe -t commands 'moi help devbox commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__archive_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__archive_commands() {
+    local commands; commands=(
+'clean:Remove what it holds for good, once you type delete' \
+    )
+    _describe -t commands 'moi help devbox archive commands' commands "$@"
+}
+(( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__archive__subcmd__clean_commands] )) ||
+_moi__subcmd__help__subcmd__devbox__subcmd__archive__subcmd__clean_commands() {
+    local commands; commands=()
+    _describe -t commands 'moi help devbox archive clean commands' commands "$@"
 }
 (( $+functions[_moi__subcmd__help__subcmd__devbox__subcmd__doctor_commands] )) ||
 _moi__subcmd__help__subcmd__devbox__subcmd__doctor_commands() {

@@ -329,6 +329,8 @@ Code: `src/audit.rs` (types, live facts, rendering), `src/audit/{reboot,coverage
 
 **What the backup holds is said as the backup reads it** (0.9.11). The question about a group of custom files in `/etc` says whether they are in the backup already, from `identity.paths` through `backup::under` (`Audit.etc_in_backup`), never from `restore.etc_paths` alone: a file can be in the backup and still not be put back by a restore, and the question names which of the two a yes changes. moi's own files in `/etc` (the SSH drop-in and CA, the login script, the proxy's `moi.yml`, the certificate's files) are listed as moi's, made again by the part that needs them, and never offered as the owner's. A no is remembered as a change of its own (shown in `moi log`), and `moi audit --forget <path>` forgets it with the yes, so the question comes again.
 
+**Large directories outside the backup are asked about** (QA pass 4): at a terminal, each is "keep it in the backup?" (`backup.paths`), else "is it data you could get again?" (`data.fungible`); a no to both is remembered, and `moi audit --forget` takes either back. The report sends nobody to edit `moi.toml`.
+
 ### Checks
 
 Checks run inside the daemon on their interval and on demand with `moi check [name]`. Each returns a status (`up`/`down`) and a message, which is pushed to its Uptime Kuma push monitor (§ Monitors), written to the journal and recorded in `moi.db`. Built-ins: `resources`, `storage`, `services` (with `edge` and heal), `backup`, `ssh` (§ SSH), plus `[[checks.custom]]` scripts.
@@ -369,6 +371,8 @@ Checks run inside the daemon on their interval and on demand with `moi check [na
 **`backup` and `custom`.** `backup` has no interval: `moi backup` pushes `up`/`OK` or `down` + the last `ERROR` line (≤ 180 chars) at the end of every run. `custom`: `run` split on whitespace (no shell); exit 0 → up; message = first stdout line, or `OK` / `exit status N`; cannot start → `down` with `cannot run …`; stderr goes to the journal under the check's tag.
 
 Code: `src/checks.rs` (engine), `src/checks/{resources,storage,services,custom,ssh,push}.rs`, `src/traefik.rs`, `src/yaml.rs`, `src/net/probe.rs`, `src/heal.rs`. Tests: `tests/check_cases.rs` + `tests/check-cases/`, `tests/checks.rs` (incl. storage baselines, `--ack`, sleeping disks), `tests/edge_traefik.rs`, `tests/probe.rs`; scheduled runs, "manual check changes nothing" and the self-test jobs in `tests/daemon.rs`; damaged smartctl reports in `tests/fuzz.rs`.
+
+**What the owner stops is not a failure** (4AJ of QA pass 4). A container's last health result counts only while it runs: one stopped cleanly keeps a stale `unhealthy` that is no problem. **After a boot moi settles** (4AH): for up to ten minutes what is not back yet is starting, not down; checks push up with "starting after a reboot", the screen shows ○, and the boot's verification looks again each minute until all is back or the time is up, then alerts once. A manual `moi verify` takes off only the boot's own record.
 
 ### Monitors
 
@@ -466,6 +470,8 @@ Code: `src/monitors.rs` (what moi wants, the planner, questions, sync, push, `ke
 
 **Every monitor has an address, so its alerts reach ntfy** (T of QA pass 3). Uptime Kuma 1.23's ntfy provider (`server/notification-providers/ntfy.js`, read from the 1.23.17 image) adds a "view" action with the monitor's `url` to every alert with a heartbeat; a monitor without one (moi's docker, push and DNS monitors) made ntfy refuse the alert, while email took it. `moi monitors test` sends without a heartbeat, which is why it reached both. moi's monitors of those kinds get `https://` as their address (`monitors::NO_ADDRESS`), set when moi makes one and put right on one that has none (a difference of its own in the plan); every notification of the configuration is attached when the daemon makes a monitor and kept by a rename.
 
+**A swarm service is a push monitor** (4AK of QA pass 4): Kuma's docker monitor asks for a container by name, and a task's name changes at every boot and update. The services check counts each service's running tasks and reports to its push monitor (`push_services`). A monitor of moi's of another type is changed in place (`type push → http`), keeping its name, history and alerts; the same happens when a public name goes from `--who me` to `--who anyone`. **A public name's monitor is paused with its stopped container** (`Wanted.stopped`, 4AL), and a container that dies, starts or is removed has its monitors looked at within 15 seconds (the daemon's Docker events), so `moi status` never says stopped of a container that is gone. **The owner's name goes with its monitor**: deleted in Kuma (a name kept, a monitor moi had made, none there now) or by moi, the one made in its place has moi's name, as a change whose undo is the rename. `rename`, `manual` and `managed` take a monitor's name, its id, what it is for, or moi's own name for it (`pick_mine`). After a route change moi reads Kuma's file, else Kuma with the login it keeps (never a question only to look), and says so when it can do neither.
+
 ### Backup
 
 `moi backup` (the daemon's `backup` job at `backup.schedule`) backs up the server's identity (configs, databases, app state, moi's own state) locally and off-site, and never anything fungible. It replaces a pair of scripts, `backup.sh` + `offsite-backup.sh` (in the fixture's `opt/scripts/`); every guard of those scripts is kept, and its log lines and error texts are theirs.
@@ -559,6 +565,8 @@ Phases, in the order of `PHASES` in `src/restore.rs` (the authority; twenty-one)
 
 Code: `src/restore.rs` (phases, options, the `Run` helpers), `src/restore/{system,storage,apps,verify}.rs`. Tests: `tests/restore.rs` (dry-run golden, moved disk, FORMAT, database-first import, firewall confirmation), `tests/verify.rs`; the real proof is the VM run in `tests/e2e/` (`run.sh` with `old-server.sh`, `new-server.sh`, `verify-rebuilt.sh`: build, back up, restore on a fresh VM, reboot, `moi verify` all ✓), run by the `restore-e2e` CI stage nightly and on PRs touching `tests/e2e/` or the restore code.
 
+**A phase says what it finds and keeps its way back as it goes** (4T, sweep 5 of QA pass 4). Its change's before names this machine's files it replaces (the first three, then a count), the files it adds and its first command; a dry run names the same from what is there. The way back (`restore/undo/<phase>.json`) is written after each file and action, so a restore killed halfway is undone up to where it stopped. The ending names the phases that warned as one `moi restore --only a,b`. The distribution's own package sets (Ubuntu's `ubuntu-*` and Debian's `task-*` metapackages) are the system's, never packages the owner chose.
+
 ### Daemon
 
 `moi daemon` is the only long-running process and `moi.service` the only unit moi writes (`Type=notify`, `Restart=always`, `WatchdogSec=60`, after `network-online.target docker.service local-fs.target`).
@@ -614,6 +622,8 @@ Code: `src/restore.rs` (phases, options, the `Run` helpers), `src/restore/{syste
 - Every message and field value is masked for known secrets before it leaves the process (§ Security). Command results go to stdout; logs never do.
 
 Code: `src/daemon.rs` (loop, jobs, IPC, sd_notify), `src/daemon/{jobs,calendar,zone,watch}.rs`, `src/heal.rs`, `src/firewall.rs`, `src/log.rs`. Tests: `tests/daemon.rs` (scheduling, debounce, watcher, heal on events, reload, status), `tests/schedule.rs` (zones, calendar), `tests/hardening.rs` (overdue and stuck jobs, history folding), `tests/firewall.rs` (rules, apply, rollback, boot; one `#[ignore]`d test applies real iptables in a network namespace with `MOI_IT=1`), `tests/log.rs`; `tests/e2e/` (`old-extras.sh`: the rollback timer firing by itself on a real kernel; `run.sh`: a real boot).
+
+**Times a person reads are local with the zone's name** (sweep 1 of QA pass 4): `crate::daemon::zone` loads the server's zone once, and `Zone::stamp` writes `2026-11-26 12:00 EST`; `--json` and the machine's logs keep UTC. A Docker `die`, `start` or `destroy` brings the monitors job forward (`MONITORS_SOON`).
 
 ### Distribution
 
@@ -796,6 +806,8 @@ Code: `src/devbox.rs`, `src/devbox/{dns,records}.rs`, `src/cloudflare.rs` (the A
 
 **Times in `moi log`** say their zone (`history::display_time_in`): `2026-11-26 17:00 UTC`, or the server's local time with the UTC one beside it, as moi's other times do.
 
+**devbox's own changes are shown as typed here** (4K of QA pass 4): devbox's daily update runs as `devbox` and writes `` `devbox update --release …` `` into its record; `devbox::kept_changes` retypes each with `render::retyped`, so `moi log` says `moi devbox …`. The devbox line on the screen follows asleep or awake (`Resting` when asleep) and counts its problems, each a line of its own.
+
 ### Cloudflare
 
 Everything moi does at Cloudflare goes through one client (`src/cloudflare.rs`), one API token and one tunnel per server. `moi ssh up` is its first user; devbox's DNS record (§ devbox) uses the same client and token. The rules: moi makes its own tunnel, names and protection **beside** whatever the account has and looks for nothing to reuse; what it made it keeps right and removes without asking; what it did not make is replaced only after a question that `--yes` never answers.
@@ -937,6 +949,8 @@ Protection stands before the name leads anywhere; `down` is the reverse (record,
 **Tested against fakes, and for real.** `tests/ssh.rs` on fixtures with Cloudflare faked in-process. Nightly, for real: `tests/e2e/ssh-client-test.sh` runs the printed command as another user with Cloudflare's released `cloudflared`, and the real OpenSSH client logs in through `tests/e2e/ws-bridge.py` (`tests/ssh_it.rs` is moi's own probe against it); the same script then runs `moi ssh up` and `down` on the runner's real sshd and systemd against `fake-cloudflare.py`, with a stand-in connector at the pinned program's place (the unit, its user and its credential are real; a tunnel that connects needs an account); `tests/e2e/ssh-up-test.sh` in the e2e VM (§ Cloudflare).
 
 Code: `src/ssh.rs`, `src/checks/ssh.rs`, `src/snapshot/ssh.rs`, `src/context/sections.rs`, `src/audit/misc.rs`, `src/restore/apps.rs`, `src/net/probe.rs`.
+
+**Two kinds of other name** (4G of QA pass 4): `ssh status` names the alias moi made for Cloudflare's sign-in (marked, removed by `moi ssh down`) apart from another name of the same account (same uid and home, not marked), which `down` leaves; `--json` keeps `aliases` and adds `other_names`. `ssh connect` ends with the undo to paste on the computer: it takes out exactly the block and the known-hosts entry it wrote, never the key.
 
 ### Homepage
 
@@ -1093,6 +1107,8 @@ Code: `src/routes.rs`, `src/routes/{lan,public,test}.rs`, `route` and `devbox_ro
 
 **A name answered twice is found and asked about** (V of QA pass 3; `src/routes/doubles.rs`). Seen on a real server: devbox's old `devbox.yml` in Traefik's dynamic folder still answered the editor's name beside moi's route, and which of the two Traefik used was a matter of order. At every look (the daemon's `routes` job, `moi route list`, `moi doctor`) moi finds each other route for a name moi routes: a file of the proxy's folder or a container's label, Dokploy's own for its apps left out (they are Dokploy's: § Proxy routes), and a label that leads to the same container as moi's route (the app's own label for the name moi gives it) left out too. It names the file and who made it where it can tell: devbox's own route file, the labels of a container, the words of a comment at its top ("managed by …"); otherwise "moi cannot tell who made it: nothing in it says". `moi doctor` at a terminal asks which one stays: a yes keeps moi's route and moves the other file into the archive (`archive/routes/<time>-double`; `moi undo <code>` puts it back); a no keeps the other: a name at home is switched off in moi (`moi route edit <name> --on` gives it back), a public one is kept as it is and not asked about again (`routes.doubles_kept`). A label is never changed (it is the container's, and nobody edits a file): for a label the yes lets moi's route go first in Traefik, the precedence K uses for a route taken over, and the label stays and answers nothing for that name; its undo is `moi route edit <name> --off` (a name at home) or `moi route remove <name>` (a public one). A name already taken over after a yes (K) is settled and not asked about again.
 
+
+**Nothing printed has a value to fill in** (sweep 8 of QA pass 4): a command names this server's own values (the port a name has now, a public name, each domain, each container with a page) or says what asks for it. A public name behind the sign-in without a health path says its push monitor. A question about a name that waits for the owner is no failure of the routes job: it is said in the journal once and counted on the screen as a question `moi doctor` asks.
 
 ### Homepage cards
 
@@ -1448,6 +1464,8 @@ Code: `src/screen.rs` (facts, live numbers), `src/screen/draw.rs`, `src/screen/l
 
 **A line that does not fit its column gets a row of its own** (0.9.11), wrapped up to three lines; devbox's line is never folded away (`NEVER_FOLDED`). The recovery card's secrets are a "waiting for you" item until the owner says they are kept elsewhere (`bundle::reminder`). Items of the waiting line stand apart by semicolons, since one may hold a comma.
 
+**`moi doctor`'s table and the screen agree** (4J of QA pass 4): a part that works but whose lines on the screen are bad (`parts::with_problems`, from the daemon's last look, which verify reads too), or whose links bucket refuses its keys, says "works, N problems: …". The bucket is asked once per run, and `doctor --fix` asks the repair question itself (`share_again`, the same question `moi context share` asks).
+
 ### Init
 
 `moi init` is where everything is asked, the first time and every time after: nobody edits `moi.toml` to set moi up or to change it. `src/init/groups.rs` is the frame; `src/init/edit.rs` writes the answers; `src/init/keys.rs` is the table of where every key comes from.
@@ -1670,6 +1688,8 @@ Everything else of that kind is shown, not marked. The firewall's tools stay mar
 - **The waiting line** on the screen starts at 1 GiB of marked leftovers (`clean::WORTH_SAYING`): below that the cleanup is something to do some day, and a line that is always there is one nobody reads.
 
 **Every week.** After the cleanup `init` asks once whether the daemon may clear Docker's build cache, untagged images and finished task containers every week (`clean.weekly`, at `clean.schedule`). It is a question about removing what moi did not make, so `--yes` leaves it open (`--weekly-clean` answers it). The job never touches a tagged image, so not the images of services at zero and not what Dokploy rolls back to. What it freed is stored (`clean.tidied`) and is a line under "lately" on the screen.
+
+**One question per thing nobody uses** (4M, 4H of QA pass 4). `moi doctor` and `moi init` at a terminal ask about each leftover that is not data (`clean::offer_each`: Now with its size and when it last ran, archived first, a change whose undo is `moi undo`) and each secret nothing uses (`secret::offer_unused`: its value kept root-only in the archive, undone by `moi secret set NAME --from-file FILE`). A no is remembered (`clean.kept`, `secrets.unused.kept`) and not asked again. Data stays with `moi clean`, after a whole backup and the group's name typed. An item gone before the yes is said to be gone and the rest goes (4S). `moi boot remove` changes the boot list, then asks about the restart policy and stopping the stack (`boot::Also`); after a no, the change says Docker still starts it.
 
 ### The archive
 
