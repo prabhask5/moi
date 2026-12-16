@@ -163,6 +163,7 @@ fn storage_messages() {
             "hdd-temp-from-190",
             "hdd-no-temp",
             "kernel-errors",
+            "kernel-errors-not-disks",
             "disk-full",
             "inodes",
             "no-inode-count",

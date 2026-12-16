@@ -48,6 +48,10 @@ its undo.
 
 ### Fixed
 
+- **`check storage` counts disk errors of disks**: a kernel line about an optical drive, a loop device
+  or a RAM disk (a VM's configuration drive probed empty, a snap's loop device) is no longer a
+  `kernel log (N disk/USB errors …)` problem. A line that names a disk counts as before.
+
 - Every change moi makes or plans names its undo, Cloudflare's pieces, monitors made and the
   dry runs' lines included; under `moi devbox`, devbox's undos name `moi devbox down`.
 - Alerts of a container, push or DNS monitor reached email but not ntfy: Uptime Kuma 1.23's ntfy

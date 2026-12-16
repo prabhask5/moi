@@ -86,3 +86,12 @@ no_denials() {
     return 1
   fi
 }
+
+# `moi verify`, and when it fails, the kernel's own lines of disk trouble since boot: a storage
+# check that fails over the kernel log says only how many, and the device is what tells a disk in
+# trouble from a drive that was probed empty.
+verify_or_say_why() {
+  moi verify && return 0
+  journalctl -k -b --no-pager | grep -iE 'i/o error|ext4-fs error|buffer i/o|blk_update_request|medium error|uas_eh|reset superspeed|device offline|xfs ' | tail -n 40 || true
+  return 1
+}

@@ -1,0 +1,1 @@
+Kernel lines whose only device is an optical drive, a loop device or a RAM disk are not disk errors (a VM's configuration drive logs I/O errors when probed); a line naming a disk still counts, as in `kernel-errors`.
