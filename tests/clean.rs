@@ -165,6 +165,35 @@ fn the_archive_is_written_before_anything_is_removed() {
     assert!(job.undo.as_deref().is_some_and(|u| u.starts_with("`moi undo ")), "{changes:#?}");
 }
 
+/// 4S of QA pass 4: one image already gone (removed between the list and the yes) made the whole
+/// cleanup remove nothing. Now it is said to be gone already, and the rest goes.
+#[test]
+fn an_item_gone_before_the_yes_is_said_so_and_the_rest_is_removed() {
+    let server = server::named("zero").open("clean-gone-already");
+    // the engine no longer knows the old image: it answers its inspect and its removal with 404
+    let image = format!("/images/sha256%3A{}", server::id("registry.example/old-tool:1"));
+    std::fs::write(
+        common::scratch_path("clean-gone-already-case").join("docker/fail"),
+        format!("GET {image} 404 No such image\nDELETE {image} 404 No such image\n"),
+    )
+    .unwrap();
+    let config = config(&server, "[server]\nname = \"box\"\n");
+    let (state, db) = state(&server);
+    server.fixture.answer("y");
+    let mut out = Vec::new();
+    let (_, done) = clean::run(&server.host, &config, &state, &db, false, &mut out);
+    let text = String::from_utf8(out).unwrap();
+    assert!(done.failed.is_empty(), "{:?}\n{text}", done.failed);
+    assert!(text.contains("registry.example/old-tool:1 is gone already: nothing to do"), "{text}");
+    // the build cache, the other item, was removed, with its archive
+    assert!(done.removed.iter().any(|r| r.contains("build cache")), "{:?}\n{text}", done.removed);
+    let archive = done.archive.clone().expect(&text);
+    // what puts it back is moi's own command, never one to type after sudo
+    assert!(!text.contains("sudo tar"), "{text}");
+    assert!(text.contains("`moi archive` lists it") && text.contains("`moi undo "), "{text}");
+    assert!(server.host.exists(&archive));
+}
+
 #[test]
 fn nothing_is_removed_when_the_archive_cannot_be_written() {
     let mut build = server::named("cron");

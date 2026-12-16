@@ -353,7 +353,16 @@ impl Pack<'_> {
 
 /// Put what is about to be removed into one archive: the files as they are, and of what Docker holds
 /// its description. Returns the archive's path once it is written and can be read back whole.
-fn archive(host: &Arc<dyn Host>, state: &StateDir, engine: &Docker, items: &[&Item]) -> Result<PathBuf, String> {
+/// Everything of `items` into one archive, first. What Docker no longer has (removed between the
+/// list and the yes) is gone already: it is returned by its id, and never stops the rest (4S of QA
+/// pass 4: one image gone made the whole cleanup remove nothing).
+fn archive(
+    host: &Arc<dyn Host>,
+    state: &StateDir,
+    engine: &Docker,
+    items: &[&Item],
+) -> Result<(PathBuf, Vec<String>), String> {
+    let mut gone_already = Vec::new();
     use flate2::Compression;
     use flate2::write::GzEncoder;
     let dir = state.archive().join("clean");
@@ -392,7 +401,14 @@ fn archive(host: &Arc<dyn Host>, state: &StateDir, engine: &Docker, items: &[&It
                     Action::Image(_) => ("images", engine.image(id)),
                     _ => ("networks", engine.network(id)),
                 };
-                let described = described.map_err(|e| format!("cannot describe {}: {e}", item.what))?;
+                let described = match described {
+                    Ok(described) => described,
+                    Err(e) if e.is_not_found() => {
+                        gone_already.push(item.id.clone());
+                        continue;
+                    }
+                    Err(e) => return Err(format!("cannot describe {}: {e}", item.what)),
+                };
                 let name: String =
                     item.what.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
                 let text = serde_json::to_string_pretty(&described).unwrap_or_default();
@@ -424,7 +440,7 @@ fn archive(host: &Arc<dyn Host>, state: &StateDir, engine: &Docker, items: &[&It
     if found != wanted {
         return Err(format!("{} holds {found} of {wanted} files", target.display()));
     }
-    Ok(target)
+    Ok((target, gone_already))
 }
 
 /// Remove one item. What it freed is what the look measured.
@@ -457,10 +473,11 @@ fn remove(host: &Arc<dyn Host>, engine: &Docker, item: &Item) -> Result<(), Stri
             out.push('\n');
             h.overwrite(Path::new(file), out.as_bytes()).map_err(|e| format!("cannot write {file}: {e}"))
         }
-        Action::Container(id) => engine.remove_container(id).map_err(|e| e.to_string()),
-        Action::Image(id) => engine.remove_image(id).map_err(|e| e.to_string()),
-        Action::Network(id) => engine.remove_network(id).map_err(|e| e.to_string()),
-        Action::Volume(name) => engine.remove_volume(name).map_err(|e| e.to_string()),
+        // what Docker no longer has is gone already: that is what was wanted (4S)
+        Action::Container(id) => engine.remove_container(id).or_else(gone_is_done).map_err(|e| e.to_string()),
+        Action::Image(id) => engine.remove_image(id).or_else(gone_is_done).map_err(|e| e.to_string()),
+        Action::Network(id) => engine.remove_network(id).or_else(gone_is_done).map_err(|e| e.to_string()),
+        Action::Volume(name) => engine.remove_volume(name).or_else(gone_is_done).map_err(|e| e.to_string()),
         Action::BuildCache => engine.build_prune().map(|_| ()).map_err(|e| e.to_string()),
         Action::Packages => files::remove_packages(h),
         Action::Log { path, live } => {
@@ -481,6 +498,11 @@ fn remove(host: &Arc<dyn Host>, engine: &Docker, item: &Item) -> Result<(), Stri
             crate::init::remove_tree(h, Path::new(path)).map_err(|e| format!("cannot remove {path}: {e}"))
         }
     }
+}
+
+/// A removal Docker answers with "no such": gone already, which is done.
+fn gone_is_done(e: crate::docker::DockerError) -> Result<(), crate::docker::DockerError> {
+    if e.is_not_found() { Ok(()) } else { Err(e) }
 }
 
 /// Show what is left over and, at a terminal, remove what the owner says. `backed_up` says whether a
@@ -609,8 +631,12 @@ pub fn run(
     if !rest.is_empty() {
         // everything into the archive first; without the archive nothing goes
         match archive(host, state, &engine, &rest) {
-            Ok(path) => {
+            Ok((path, gone_already)) => {
                 for item in &rest {
+                    if gone_already.contains(&item.id) {
+                        let _ = writeln!(out, "{} is gone already: nothing to do", item.what);
+                        continue;
+                    }
                     take(item, &mut done, out, Some(&path));
                 }
                 done.archive = Some(path);
@@ -649,11 +675,11 @@ pub fn run(
     }
     let _ = writeln!(out, "\nFreed {} on this server.", human(done.freed));
     if let Some(path) = &done.archive {
+        // what puts it back is a command of moi's, never one to type after sudo (sweep 2 of QA pass 4)
+        let undo = crate::undo::command(crate::undo::Action::Unpack { archive: path.display().to_string() });
         let _ = writeln!(
             out,
-            "What was removed is in {} (its README says what and how). On this server, sudo tar -tzf {} lists it; sudo tar -xzf {} -C / puts it all back, and one of the listed files after `-C /` puts that one back alone.",
-            path.display(),
-            path.display(),
+            "What was removed is in {} (its README says what is in it): `moi archive` lists it, and {undo} puts it all back.",
             path.display()
         );
     }
