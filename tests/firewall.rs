@@ -533,6 +533,47 @@ fn a_stack_the_owner_stopped_stays_stopped_after_a_boot() {
     assert!(s.config().boot.leave.is_empty());
 }
 
+/// 4AM of QA pass 4: a stack the owner starts after the boot is the owner's start, not one that came
+/// back with the boot: `moi verify` does not name it, and `moi log` has the start as a change.
+#[test]
+fn a_stack_started_after_the_boot_is_the_owners_start_and_a_change() {
+    let s = server("boot-owner-started");
+    let config = s.config();
+    let mut daemon = s.daemon();
+    let db =
+        cestmoi::state::StateDir::new(std::path::PathBuf::from(&config.state.dir)).open_db(s.host.as_ref()).unwrap();
+    cestmoi::boot::record(&s.host, &config, &db);
+    boot_outcome(&mut daemon).expect("the first start since the machine booted");
+    assert!(cestmoi::boot::came_back(&s.host, &db).is_empty());
+    // minutes later, the owner starts it
+    let mut list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    list.as_array_mut().unwrap().push(serde_json::json!({
+        "Id": "FAKEoldwiki", "Names": ["/old-wiki"], "State": "running",
+        "Labels": { "com.docker.compose.project.working_dir": "/opt/services/old-wiki" },
+    }));
+    s.fixture.set_docker("/containers/json", &list.to_string());
+    assert!(cestmoi::boot::came_back(&s.host, &db).is_empty(), "not the boot's");
+    s.host.changes().take();
+    cestmoi::boot::started_outside(&s.host, &config, &db);
+    let changes = s.host.changes().take();
+    let started = changes.iter().find(|c| c.what == "the stack /opt/services/old-wiki").expect("the change");
+    assert_eq!(
+        (started.before.as_deref(), started.why.as_str()),
+        (Some("stopped"), "started outside moi: by you, or by a program of yours")
+    );
+    assert_eq!(
+        started.undo.as_deref(),
+        Some("`moi boot remove /opt/services/old-wiki` keeps it stopped after a boot, and asks whether to stop it now")
+    );
+    // said once: the record follows what runs
+    cestmoi::boot::record(&s.host, &config, &db);
+    cestmoi::boot::started_outside(&s.host, &config, &db);
+    assert!(s.host.changes().take().is_empty());
+}
+
 /// NN of QA pass 3: a DDNS stack the owner had retired came back and fought moi over the records it
 /// keeps. moi says so in `moi status`, and asks once whether to stop it and take it off the boot list;
 /// the restart policy is set to `no` so that Docker does not bring it back either, and `moi boot add`

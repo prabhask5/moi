@@ -297,6 +297,8 @@ fn services(
         out.push(Service { name: name.to_string(), state, says, at });
     };
     let good = |ok: bool| if ok { State::Good } else { State::Bad };
+    // a run during a boot's settling: neither good nor bad yet (4AH)
+    let starting = |run: &Run| run.message.starts_with("starting after a reboot");
     if config.checks.services.common.enabled {
         let containers = Docker::new(Arc::clone(host)).with_timeout(DISK_TIMEOUT).containers(false);
         let checked = latest.get("services");
@@ -304,8 +306,18 @@ fn services(
             Err(_) => add("containers", State::Bad, "Docker does not answer".to_string(), None),
             Ok(running) => {
                 // the sites have a line of their own below
-                let state = checked.map_or(State::Unknown, |run| good(run.up || !apps_failing(&run.message)));
-                add("containers", state, format!("{} running", running.len()), None);
+                let state = checked.map_or(State::Unknown, |run| {
+                    if starting(run) { State::Unknown } else { good(run.up || !apps_failing(&run.message)) }
+                });
+                // never a ✗ without its reason (4AN): the check's own word comes with the count
+                let says = match (state, checked) {
+                    (State::Bad, Some(run)) => format!("{} running; {}", running.len(), complaint(&run.message)),
+                    (State::Unknown, Some(run)) if starting(run) => {
+                        format!("{} running; {}", running.len(), run.message.split(": ").next().unwrap_or_default())
+                    }
+                    _ => format!("{} running", running.len()),
+                };
+                add("containers", state, says, None);
             }
         }
     }
@@ -389,7 +401,9 @@ fn services(
         let says = if told.places.is_empty() { format!("{} is told", told.sentence()) } else { told.sentence() };
         add("alerts", state, says, None);
     }
-    if let Some(boot) = verify::last(db) {
+    if let Some(elapsed) = verify::settling(host.as_ref(), db) {
+        add("last boot", State::Unknown, verify::starting(elapsed), None);
+    } else if let Some(boot) = verify::last(db) {
         let says = format!("{} of {} checks", boot.total - boot.failed.len().min(boot.total), boot.total);
         add("last boot", good(boot.failed.is_empty()), says, None);
     }
@@ -456,7 +470,12 @@ fn services(
         // one line for the tunnel: SSH comes in through it, and whatever else it carries
         let shown = if name == "ssh" { "tunnel" } else { name.as_str() };
         match latest.get(&name) {
-            Some(run) => add(shown, good(run.up), if run.up { "ok" } else { "failing" }.to_string(), None),
+            Some(run) if starting(run) => {
+                add(shown, State::Unknown, run.message.split(": ").next().unwrap_or_default().to_string(), None);
+            }
+            Some(run) => {
+                add(shown, good(run.up), if run.up { "ok".to_string() } else { complaint(&run.message) }, None);
+            }
             None => add(shown, State::Unknown, "not checked yet".to_string(), None),
         }
     }

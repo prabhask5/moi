@@ -205,6 +205,39 @@ pub fn expect_verification(db: &Db, boot: &str) {
 
 pub fn verified(db: &Db) {
     let _ = db.conn().execute("DELETE FROM settings WHERE key = ?1", [PENDING]);
+    settled(db);
+}
+
+/// When this boot's settling began: from the daemon's first start after the boot until the boot is
+/// verified or [`SETTLE`] has passed (4AH of QA pass 4: checks run a minute after a boot pushed "down"
+/// while everything was still starting).
+const SETTLING: &str = "boot.settling";
+
+/// How long a boot may take to bring back what ran before it, at most.
+pub const SETTLE: i64 = 600;
+
+/// The daemon's first start after a boot: settling begins.
+pub fn start_settling(db: &Db, now: i64) {
+    db.set_setting(SETTLING, &now.to_string());
+}
+
+/// Seconds since the boot began settling, while it still does: a boot not yet verified, within
+/// [`SETTLE`]. `None` once it is verified, or the time is up.
+pub fn settling(host: &dyn Host, db: &Db) -> Option<i64> {
+    pending(db)?;
+    let since: i64 = db.setting(SETTLING)?.parse().ok()?;
+    let elapsed = crate::host::unix_seconds(host.now()) - since;
+    (0..SETTLE).contains(&elapsed).then_some(elapsed)
+}
+
+/// What a check, the screen and `moi status` say while the boot settles.
+pub fn starting(elapsed: i64) -> String {
+    format!("starting after a reboot ({})", crate::screen::draw::took(u64::try_from(elapsed).unwrap_or(0) * 1000))
+}
+
+/// The boot is verified: settling is over.
+fn settled(db: &Db) {
+    db.unset_setting(SETTLING);
 }
 
 const RESULT: &str = "verify.result";
@@ -216,6 +249,27 @@ pub struct Verified {
     pub total: usize,
     /// What was missing.
     pub failed: Vec<String>,
+}
+
+/// A verification the owner ran: the boot's record is not replaced (4B of QA pass 4: `moi verify`
+/// a minute after a boot made "not back since the last boot" with what was still starting), only
+/// what it lists and holds no longer is taken off it. Nothing recorded, nothing is made.
+pub fn clear_what_holds_no_longer(host: &dyn Host, db: &Db, items: &[Item]) {
+    let Some(mut boot) = last(db) else { return };
+    let failing: Vec<&str> = items.iter().filter(|i| !i.ok).map(|i| i.what.as_str()).collect();
+    let before = boot.failed.len();
+    boot.failed.retain(|what| failing.contains(&what.as_str()));
+    if boot.failed.len() == before {
+        return;
+    }
+    let message = Path::new(crate::screen::login::MESSAGE);
+    if boot.failed.is_empty() && host.read_to_string(message).is_ok_and(|text| text.contains("FAILED")) {
+        let _ = host.remove_file(message);
+    }
+    let _ = db.conn().execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (RESULT, serde_json::to_string(&boot).unwrap_or_default()),
+    );
 }
 
 /// Remember how a verification went, for moi's screen. The login message of an earlier one that failed

@@ -279,33 +279,57 @@ pub fn run(
         }
         None => (Outcome::down(format!("check crashed: timed out after {}s", timeout.as_secs())), None),
     };
-    if mode == Mode::Record {
-        let now = host::unix_seconds(host.now());
-        if let Some(memory) = &memory {
-            memory.save(db, &name, now)?;
+    // while a boot settles, what is not back yet is starting, not down: no ✗, no alert (4AH)
+    let outcome = match crate::restore::verify::settling(host.as_ref(), db) {
+        Some(elapsed) if outcome.status == Status::Down => {
+            Outcome::up(format!("{}: {}", crate::restore::verify::starting(elapsed), outcome.message))
         }
-        let err = |e: rusqlite::Error| Error::Db(e.to_string());
-        db.conn()
-            .execute(
-                "INSERT INTO check_results (check_name, at, status, message, duration_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-                (&name, now, outcome.status.as_str(), &outcome.message, i64::try_from(duration_ms).unwrap_or(i64::MAX)),
-            )
-            .map_err(err)?;
-        db.conn()
-            .execute(
-                "DELETE FROM check_results WHERE check_name = ?1 AND id NOT IN (SELECT id FROM check_results WHERE check_name = ?1 ORDER BY id DESC LIMIT ?2)",
-                (&name, HISTORY),
-            )
-            .map_err(err)?;
+        _ => outcome,
+    };
+    if mode == Mode::Record
+        && let Some(memory) = &memory
+    {
+        memory.save(db, &name, host::unix_seconds(host.now()))?;
     }
-    Ok(CheckResult {
+    let result = CheckResult {
         name,
         status: outcome.status,
         message: outcome.message,
         duration_ms,
         monitor: check.monitor(config),
         pushed: None,
-    })
+    };
+    if mode == Mode::Record {
+        remember(host.as_ref(), db, &result)?;
+    }
+    Ok(result)
+}
+
+/// Keep a result for the screen and `moi status`: the daemon's every run, and a run the owner asked
+/// for (`moi check`, 4AN of QA pass 4: the screen kept the daemon's older ✗), whose look disturbs no
+/// counter of the daemon's.
+pub fn remember(host: &dyn Host, db: &Db, result: &CheckResult) -> Result<(), Error> {
+    let now = host::unix_seconds(host.now());
+    let err = |e: rusqlite::Error| Error::Db(e.to_string());
+    db.conn()
+        .execute(
+            "INSERT INTO check_results (check_name, at, status, message, duration_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            (
+                &result.name,
+                now,
+                result.status.as_str(),
+                &result.message,
+                i64::try_from(result.duration_ms).unwrap_or(i64::MAX),
+            ),
+        )
+        .map_err(err)?;
+    db.conn()
+        .execute(
+            "DELETE FROM check_results WHERE check_name = ?1 AND id NOT IN (SELECT id FROM check_results WHERE check_name = ?1 ORDER BY id DESC LIMIT ?2)",
+            (&result.name, HISTORY),
+        )
+        .map_err(err)?;
+    Ok(())
 }
 
 /// Lines of the kernel log within the last `window` that match `matches` (case-insensitively: the

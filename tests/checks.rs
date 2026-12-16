@@ -940,3 +940,37 @@ fn services_works_without_docker_swarm_or_an_edge() {
     let result = checks::run(&host, &config, &db, &services, Mode::Dry).unwrap();
     assert_eq!(result.message, "Failing: web (no response) ");
 }
+
+/// 4AH and 4AN of QA pass 4: while a boot settles, a check that is down says it is starting and is up
+/// for its monitor; and the run the owner asks for is what the screen shows afterwards, though it
+/// keeps no counter of the daemon's.
+#[test]
+fn a_check_during_a_boots_settling_is_starting_and_a_manual_run_is_what_the_screen_shows() {
+    let s = server("checks-settling");
+    s.edit_config(|t| format!("{t}\n[[checks.custom]]\nname = \"certs\"\nrun = \"/usr/local/bin/check-certs\"\n"));
+    let (config, db) = (s.config(), s.db());
+    s.fixture.add_command("/usr/local/bin/check-certs", 2, "notes.example.com does not answer\n");
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    cestmoi::restore::verify::expect_verification(&db, "FAKE-boot");
+    cestmoi::restore::verify::start_settling(&db, now - 130);
+    let run = checks::run(&s.host, &config, &db, &s.check("certs"), Mode::Record).unwrap();
+    assert_eq!(
+        (run.status, run.message.as_str()),
+        (Status::Up, "starting after a reboot (2m 10s): notes.example.com does not answer")
+    );
+    // ten minutes on, it is down as it is
+    cestmoi::restore::verify::start_settling(&db, now - 601);
+    let run = checks::run(&s.host, &config, &db, &s.check("certs"), Mode::Record).unwrap();
+    assert_eq!(run.status, Status::Down);
+    // the owner's `moi check certs`, now that it answers: the screen's last word is that run's
+    s.fixture.add_command("/usr/local/bin/check-certs", 0, "all certificates valid\n");
+    let mut out = Vec::new();
+    cestmoi::cli::execute(&cestmoi::cli::parse(&["check", "certs"]).unwrap(), s.host.clone(), &mut out).unwrap();
+    let last: String = db
+        .conn()
+        .query_row("SELECT status FROM check_results WHERE check_name = 'certs' ORDER BY id DESC LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(last, "up");
+}

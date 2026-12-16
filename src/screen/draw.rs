@@ -479,3 +479,13 @@ pub fn screen(facts: &Facts, live: &Live, zone: &Zone, style: Style) -> String {
     let lesser = facts.services.len();
     (2..=lesser).map(drawn).find(|screen| screen.lines().count() <= LONGEST).unwrap_or_else(|| drawn(lesser))
 }
+
+/// How long something took, as people say it: `4s`, `1m 38s`, `2h 5m`.
+pub fn took(ms: u64) -> String {
+    let secs = ms.div_ceil(1000);
+    match secs {
+        s if s < 60 => format!("{s}s"),
+        s if s < 3600 => format!("{}m {}s", s / 60, s % 60),
+        s => format!("{}h {}m", s / 3600, s % 3600 / 60),
+    }
+}

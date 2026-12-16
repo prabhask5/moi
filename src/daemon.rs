@@ -130,11 +130,17 @@ impl std::fmt::Debug for Work {
     }
 }
 
+/// How soon a boot that is still settling is verified again.
+const VERIFY_AGAIN: i64 = 60;
+
+/// How often what a boot left not back is looked at again.
+const LOOK_AGAIN: i64 = 300;
+
 /// How a run ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Outcome {
     /// `up`/`down` for a check, `ok`/`failed` for other jobs; `skipped` for a self-test that waited for
-    /// a backup.
+    /// a backup; `settling` for a verification of a boot that is still starting.
     pub status: String,
     pub message: String,
     pub duration_ms: u64,
@@ -575,6 +581,7 @@ impl Daemon {
             // from here until it has been verified, this boot is held to what ran before it
             if let Some(id) = &this_boot {
                 crate::restore::verify::expect_verification(&db, id);
+                crate::restore::verify::start_settling(&db, self.started);
             }
         }
         self.jobs.push(boot);
@@ -721,6 +728,19 @@ impl Daemon {
             && outcome.message.contains(crate::cloudflare::UNREACHABLE)
         {
             job.next = job.next.min(now + CLOUDFLARE_AGAIN);
+        }
+        // a boot that is still settling is looked at again in a minute, until all is back or its
+        // time is up: then one verification, and one alert for what did not come back (4AH)
+        if job.name == "verify" && outcome.status == "settling" {
+            job.next = now + VERIFY_AGAIN;
+        }
+        // what the boot's verification found not back is looked at again, until it is (4B)
+        if job.name == "verify"
+            && job.next == i64::MAX
+            && let Ok(db) = core.state.open_db(core.host.as_ref())
+            && crate::restore::verify::last(&db).is_some_and(|boot| !boot.failed.is_empty())
+        {
+            job.next = now + LOOK_AGAIN;
         }
         // changes seen while the snapshot was being taken want another one
         if job.name == "snapshot" {

@@ -2462,6 +2462,8 @@ fn check(cli: &Cli, args: &CheckArgs, host: Arc<dyn Host>, out: &mut dyn Write) 
     for c in &selected {
         // a manual run looks without recording, so the daemon's deltas and counters stay as they are
         let mut result = checks::run(&host, &config, &db, c, checks::Mode::Dry)?;
+        // the screen shows what the owner just saw, not the daemon's older word (4AN)
+        checks::remember(host.as_ref(), &db, &result)?;
         if args.push {
             result.pushed = Some(checks::push(&host, &config, &db, &result));
             let line = format!("{}: {}", result.status.as_str(), result.message);
@@ -2969,15 +2971,7 @@ fn daemon_outdated(status: &serde_json::Value) -> Option<String> {
     })
 }
 
-/// How long a run took, as people say it: `4s`, `1m 38s`, `2h 5m`.
-fn took(ms: u64) -> String {
-    let secs = ms.div_ceil(1000);
-    match secs {
-        s if s < 60 => format!("{s}s"),
-        s if s < 3600 => format!("{}m {}s", s / 60, s % 60),
-        s => format!("{}h {}m", s / 3600, s % 3600 / 60),
-    }
-}
+use crate::screen::draw::took;
 
 /// When a job that has no time of its own runs: what starts it.
 fn started_by(job: &str) -> &'static str {
@@ -5702,7 +5696,8 @@ fn verify(cli: &Cli, host: Arc<dyn Host>, out: &mut dyn Write) -> Result<(), Err
         crate::snapshot::capture(&host, &config, &state, &db, &loaded.masker)?;
     }
     let items = verify::verify(&host, &config, &loaded.paths, &state, &db)?;
-    verify::record(host.as_ref(), &db, &items);
+    // the boot's record is the daemon's: this run only takes off it what holds no longer
+    verify::clear_what_holds_no_longer(host.as_ref(), &db, &items);
     // the screen says so at once, where a daemon keeps one
     if host.exists(Path::new(crate::screen::FACTS)) {
         let _ = crate::screen::write(&host, &config, &loaded.paths.config, &state, &loaded.masker, false);

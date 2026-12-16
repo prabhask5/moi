@@ -299,7 +299,28 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
     assert!(Expect::load(s.host.as_ref(), &state).unwrap().containers.contains(&"jellyfin".to_string()));
     assert!(verify::pending(&s.db()).is_some());
 
+    // 4AH of QA pass 4: four minutes after the boot jellyfin is not back. The boot is still settling:
+    // nothing is recorded, nobody is alerted, and it is looked at again a minute later
     s.fixture.advance(Duration::from_secs(120));
+    let ran = daemon.tick().unwrap();
+    let verified = &ran.iter().find(|(name, _)| name == "verify").expect("the post-boot verification ran").1;
+    assert_eq!(verified.status, "settling", "{}", verified.message);
+    assert!(
+        verified.message.starts_with("starting after a reboot (4m 0s): ")
+            // (the daemon cannot find itself running in a tick-driven test: that item is there too)
+            && verified.message.contains("; still starting: containers running: jellyfin"),
+        "{}",
+        verified.message
+    );
+    assert!(verify::last(&s.db()).is_none() && verify::pending(&s.db()).is_some());
+    assert_eq!(daemon.jobs().iter().find(|j| j.name == "verify").unwrap().next, start + 300);
+    assert!(pushes.lock().unwrap().iter().all(|p| !p.contains("status=down")), "{:?}", pushes.lock().unwrap());
+    // the owner's `moi verify` meanwhile shows what it finds, and makes no boot problem (4B)
+    let (_, out) = s.moi(&["verify"]);
+    assert!(out.contains("jellyfin"), "{out}");
+    assert!(verify::last(&s.db()).is_none());
+    // ten minutes after the boot it is still not back: one verification, and one alert
+    s.fixture.advance(Duration::from_secs(361));
     let ran = daemon.tick().unwrap();
     let verified = &ran.iter().find(|(name, _)| name == "verify").expect("the post-boot verification ran").1;
     assert_eq!(verified.status, "failed");
@@ -326,7 +347,9 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
     // judged: from now on the snapshot's view is the expectation again (the owner may have stopped it on purpose)
     assert!(verify::pending(&s.db()).is_none());
     assert!(!Expect::load(s.host.as_ref(), &state).unwrap().containers.contains(&"jellyfin".to_string()));
-    assert_eq!(daemon.jobs().iter().find(|j| j.name == "verify").unwrap().next, i64::MAX, "once per boot");
+    // what is not back is looked at again, until it is (4B)
+    let now = cestmoi::host::unix_seconds(s.host.now());
+    assert_eq!(daemon.jobs().iter().find(|j| j.name == "verify").unwrap().next, now + 300, "looked at again");
 
     // a restart of the service is not a boot: nothing to verify
     assert_eq!(s.daemon().jobs().iter().find(|j| j.name == "verify").unwrap().next, i64::MAX);
@@ -336,7 +359,7 @@ fn a_boot_is_verified_against_what_ran_before_it_and_the_owner_is_told() {
         .unwrap();
     let mut daemon = s.daemon();
     daemon.tick().unwrap();
-    s.fixture.advance(Duration::from_secs(240));
+    s.fixture.advance(Duration::from_secs(601));
     let ran = daemon.tick().unwrap();
     let verified = &ran.iter().find(|(name, _)| name == "verify").unwrap().1;
     // (the daemon cannot find itself running in a tick-driven test: that one item fails)

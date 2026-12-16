@@ -27,6 +27,8 @@ const RECORD: &str = "boot.stacks";
 const KEPT: &str = "boot.kept_on_list";
 /// The record as it was when the machine booted, for `moi verify` after it.
 const BEFORE: &str = "boot.before";
+/// What came back with the last boot, as it stood when the boot job was done.
+const CAME_BACK: &str = "boot.came_back";
 /// The restart policies moi set to `no` when it stopped a stack (`moi boot remove`), by container, to be
 /// put back by `moi boot add`.
 const POLICIES: &str = "boot.policies";
@@ -82,16 +84,55 @@ pub fn stopped_before(db: &Db) -> Option<(Vec<String>, i64)> {
 
 /// At a boot, before anything is brought up: keep the record as it was before the boot, for `moi verify`.
 pub fn keep_before(db: &Db) {
+    db.unset_setting(CAME_BACK);
     match db.setting(RECORD) {
         Some(record) => db.set_setting(BEFORE, &record),
         None => db.unset_setting(BEFORE),
     }
 }
 
-/// The stacks that were stopped before the boot and run now: their restart policy, or something else
-/// than moi, brought them back (`moi verify` names them).
+/// The stacks that were stopped before the boot and ran when the boot job was done: their restart
+/// policy, or something else than moi, brought them back (`moi verify` names them). What the owner
+/// started after that is the owner's start, not the boot's (4AM of QA pass 4: Dozzle, started by
+/// hand minutes after the boot, "came back with the reboot").
 #[must_use]
 pub fn came_back(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
+    if let Some(frozen) = db.setting(CAME_BACK).and_then(|v| serde_json::from_str::<Vec<String>>(&v).ok()) {
+        return frozen;
+    }
+    came_back_now(host, db)
+}
+
+/// The boot job is done: what came back with the boot is what runs now, and stays so.
+pub fn boot_done(host: &Arc<dyn Host>, db: &Db) {
+    db.set_setting(CAME_BACK, &json!(came_back_now(host, db)).to_string());
+}
+
+/// A stack of the list that was stopped at the daemon's last look and runs now, after the boot was
+/// done: started outside moi, which is said as a change (4AM). Called before the record is renewed.
+pub fn started_outside(host: &Arc<dyn Host>, config: &Config, db: &Db) {
+    let Some((stopped, _)) = stopped_before(db) else { return };
+    let Some(up) = running(host) else { return };
+    let back = came_back(host, db);
+    for dir in stacks(host.as_ref(), config).iter().filter(|dir| stopped.contains(dir) && up.contains(*dir)) {
+        if back.contains(dir) {
+            continue;
+        }
+        crate::talk::changed(
+            host.as_ref(),
+            crate::talk::Change::new(
+                crate::talk::Place::Server,
+                format!("the stack {dir}"),
+                "started outside moi: by you, or by a program of yours",
+            )
+            .before("stopped")
+            .after("running; it is brought up after a boot again")
+            .undo(format!("`moi boot remove {dir}` keeps it stopped after a boot, and asks whether to stop it now")),
+        );
+    }
+}
+
+fn came_back_now(host: &Arc<dyn Host>, db: &Db) -> Vec<String> {
     let Some(value) = db.setting(BEFORE).and_then(|v| serde_json::from_str::<Value>(&v).ok()) else {
         return Vec::new();
     };
