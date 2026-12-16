@@ -525,6 +525,7 @@ pub fn apply(
                     kuma.delete(id)?;
                     unbind(db, owner).map_err(|e| e.to_string())?;
                     super::absent::forget(db, owner);
+                    super::names::forget(db, owner);
                     report.deleted += 1;
                 }
                 (Action::Replace, Some(id), want) => {

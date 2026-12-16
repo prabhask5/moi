@@ -2560,6 +2560,41 @@ fn acknowledge(
     if unread > 0 { Err(Error::ProblemsFound) } else { Ok(()) }
 }
 
+/// The monitor of moi's a word means: its name or id in Uptime Kuma, what it is for (`jellyfin`,
+/// `books.example.com`), or moi's own name for it, which `moi monitors list` shows beside the owner's
+/// (4Q of QA pass 4: "Docker: Qa Web" was "no monitor").
+fn pick_mine<'a>(
+    host: &dyn Host,
+    config: &crate::config::Config,
+    docker: &crate::docker::Docker,
+    db: &crate::state::db::Db,
+    inventory: &'a crate::monitors::Inventory,
+    name: &str,
+) -> Result<&'a crate::monitors::KumaMonitor, Error> {
+    let e = match pick_monitor(host, inventory, name) {
+        Ok(m) => return Ok(m),
+        Err(e) => e,
+    };
+    let of = |owner: &str| inventory.monitors.iter().find(|m| m.owner_key() == Some(owner));
+    if let Some(m) = inventory
+        .monitors
+        .iter()
+        .find(|m| m.owner_key().and_then(|owner| owner.split_once(':')).is_some_and(|(_, what)| what == name))
+    {
+        return Ok(m);
+    }
+    let look = crate::monitors::look(host, config, docker, db, inventory, false)?;
+    look.wanted
+        .rows
+        .iter()
+        .filter(|row| {
+            crate::monitors::names::same(row.default.as_deref().unwrap_or(&row.name), name)
+                || crate::monitors::names::same(&row.name, name)
+        })
+        .find_map(|row| of(&row.owner))
+        .ok_or(e)
+}
+
 /// The monitor a name or an id means. A name two monitors have is asked about.
 fn pick_monitor<'a>(
     host: &dyn Host,
@@ -2798,15 +2833,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
         MonitorsCommand::Rename { monitor, name, default } => {
             let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
             let inventory = kuma.inventory().map_err(Error::Monitors)?;
-            // what it is for works as well as its name: `jellyfin`, `books.example.com`
-            let m = match pick_monitor(host.as_ref(), &inventory, monitor) {
-                Ok(m) => m,
-                Err(e) => inventory
-                    .monitors
-                    .iter()
-                    .find(|m| matches!(m.whose(), Whose::Moi(owner) if owner.split_once(':').is_some_and(|(_, what)| what == monitor)))
-                    .ok_or(e)?,
-            };
+            let m = pick_mine(host.as_ref(), config, &docker, &db, &inventory, monitor)?;
             let Whose::Moi(owner) = m.whose() else {
                 return Err(Error::Usage(format!(
                     "\"{}\" is not a monitor of moi's, so its name is yours to change in Uptime Kuma: `moi monitors list` shows whose each monitor is",
@@ -2857,7 +2884,7 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
         MonitorsCommand::Manual { name } | MonitorsCommand::Managed { name } => {
             let mut kuma = crate::secret::kuma_login(&host, config, &loaded.paths, !cli.json)?;
             let inventory = kuma.inventory().map_err(Error::Monitors)?;
-            let m = pick_monitor(host.as_ref(), &inventory, name)?;
+            let m = pick_mine(host.as_ref(), config, &docker, &db, &inventory, name)?;
             let owners = monitors::owners(&inventory, &monitors::bindings(&db)?);
             let said = if matches!(command, MonitorsCommand::Manual { .. }) {
                 let Whose::Moi(owner) = m.whose() else {

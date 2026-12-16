@@ -450,6 +450,28 @@ fn a_monitor_of_mois_is_put_right_in_place_and_keeps_what_the_owner_gave_it() {
     );
     assert!(asked.ends_with("Keep \"snap\" as its name? [Y/n]"), "{asked}");
     assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
+    // 4Q of QA pass 4: a name goes with its monitor. Deleted in Uptime Kuma, the one moi makes in its
+    // place has moi's name, and the log says why with the rename that gives it back
+    let (code, out) = s.moi(&["monitors", "rename", "snapshot", "Nightly snapshot"]);
+    assert_eq!(code, 0, "{out}");
+    let named = s.mine("freshness:snapshot")["id"].as_i64().unwrap();
+    // moi's own name finds it too, as `monitors list` shows it beside the owner's
+    let (_, out) = s.moi(&["monitors", "manual", "Server Snapshot"]);
+    assert!(out.contains("\"Nightly snapshot\" is a push monitor"), "found by moi's name: {out}");
+    let (code, out) = s.moi(&["monitors", "rename", "Server Snapshot", "Nightly snapshot 2"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = s.moi(&["monitors", "rename", "Server Snapshot", "Nightly snapshot"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.mine("freshness:snapshot")["id"], json!(named));
+    s.kuma.state().monitors.remove(&named);
+    let (code, out) = s.moi(&["monitors", "sync"]);
+    assert_eq!((code, report(&out)), (0, "1 created"), "{out}");
+    assert_eq!(s.mine("freshness:snapshot")["name"], json!("Server Snapshot"));
+    let (_, log) = s.moi(&["log", "Nightly snapshot"]);
+    let log = log.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(log.contains("the monitor you named was deleted in Uptime Kuma"), "{log}");
+    assert!(log.contains("undo: `moi monitors rename \"Server Snapshot\" \"Nightly snapshot\"`"), "{log}");
+    s.nothing_to_do();
 }
 
 #[test]

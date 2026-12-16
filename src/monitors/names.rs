@@ -72,6 +72,26 @@ pub fn apply(
     for i in 0..wanted.rows.len() {
         let owner = wanted.rows[i].owner.clone();
         let moi_s = wanted.rows[i].name.clone();
+        // the monitor that had the owner's name was deleted in Uptime Kuma: the one moi makes in its
+        // place is a new monitor, with moi's name (4Q of QA pass 4: a new one took a name from before)
+        if record
+            && !chosen.contains_key(owner.as_str())
+            && given.contains_key(&owner)
+            && let Some(name) = own.remove(&owner)
+        {
+            given.remove(&owner);
+            crate::talk::changed(
+                host,
+                Change::new(
+                    Place::Kuma,
+                    format!("the name of the monitor of {}", super::what(&owner)),
+                    "the monitor you named was deleted in Uptime Kuma: the one moi makes in its place has moi's name",
+                )
+                .before(format!("\"{name}\", yours"))
+                .after(format!("\"{moi_s}\", moi's"))
+                .undo(format!("`moi monitors rename \"{moi_s}\" \"{name}\"`")),
+            );
+        }
         if let Some(name) = own.get(&owner) {
             wanted.rows[i].default = Some(moi_s.clone());
             wanted.rows[i].name.clone_from(name);
@@ -139,4 +159,15 @@ pub fn given(db: &Db, owner: &str, name: &str) {
     let mut given = read(db, GIVEN);
     given.insert(owner.to_string(), name.to_string());
     write(db, GIVEN, &given);
+}
+
+/// Forget the names of the monitor of `owner`, which moi has just deleted: a monitor made for it later
+/// is a new one, with moi's name.
+pub fn forget(db: &Db, owner: &str) {
+    for key in [OWN, GIVEN] {
+        let mut names = read(db, key);
+        if names.remove(owner).is_some() {
+            write(db, key, &names);
+        }
+    }
 }
