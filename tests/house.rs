@@ -656,9 +656,10 @@ fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about()
     assert_eq!(found[0].by, "devbox's own route file, from before moi routed devbox's editor");
     let line = found[0].line();
     assert!(line.ends_with("`moi doctor` at a terminal asks which one stays"), "{line}");
-    // the routes job and `moi route list` say it
+    // the routes job and `moi route list` say it: as what waits for the owner's answer, never as a failure
+    // of the job (4AO of QA pass 4)
     let kept = s.with(|cx, docker| routes::lan::keep(cx, docker, false));
-    assert!(kept.problems.contains(&line), "{kept:?}");
+    assert!(kept.waiting.contains(&line) && !kept.problems.contains(&line), "{kept:?}");
     let (_, list) = s.moi(&["route", "list"]);
     assert!(flat(&list).contains(&format!("answered twice: {}", flat(&line))), "{list}");
     let (_, json) = s.moi(&["route", "list", "--json"]);
