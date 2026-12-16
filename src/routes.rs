@@ -507,16 +507,14 @@ pub struct Offer {
 /// What the monitor of a public name checks, in words: its address, the header it sends (by name
 /// only) and what counts as up; or why it has none.
 pub fn monitor_words(entry: &Entry, header: Option<&str>) -> String {
+    // the monitor moi makes for it (`monitors::desired`): a push monitor the daemon's look at the name
+    // reports to (4Q of QA pass 4: this said "no monitor", and there was one)
     if entry.health.is_empty() && entry.who == Who::Me {
         return format!(
-            "no monitor for {}: behind Cloudflare's sign-in, a monitor without a health path would see only the sign-in page, up whether {} works or not{}",
+            "a push monitor in Uptime Kuma, which the daemon reports to after asking {} through the proxy here every {} minutes: behind Cloudflare's sign-in, a monitor from outside would see only the sign-in page, up whether {} works or not",
             entry.name,
-            entry.app,
-            if entry.container.is_empty() {
-                String::new()
-            } else {
-                format!("; the monitor of the container {} says whether it runs", entry.container)
-            }
+            EVERY.as_secs() / 60,
+            entry.app
         );
     }
     let path = if entry.health.is_empty() { "/" } else { entry.health.as_str() };

@@ -3011,3 +3011,23 @@ fn a_label_that_answers_a_name_moi_routes_is_asked_about_and_a_yes_puts_mois_rou
     assert!(!s.file().contains("Host(`seerr.home`)"), "{}", s.file());
     assert!(s.book().off.contains(&"seerr".to_string()));
 }
+
+/// Sweep 8 of QA pass 4: `route edit` of a public name with `--homepage` said "`moi route edit <that
+/// name> --homepage yes|no`". It names the app's own name at home, written out.
+#[test]
+fn homepage_on_a_public_name_names_the_apps_name_at_home() {
+    let s = Server::open("routes-public-homepage");
+    s.keep();
+    let db = s.db();
+    let mut book = Book::load(&db);
+    let home = book.names.iter().find(|e| !e.public && !e.container.is_empty()).expect("a name at home").clone();
+    book.names.push(routes::Entry { name: "requests.example.com".into(), public: true, ..home.clone() });
+    book.save(&db);
+    let (code, out) = s.moi(&["route", "edit", "requests.example.com", "--homepage", "no"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains(&format!("`moi route edit {} --homepage no` changes the card of {}", home.name, home.container)),
+        "{out}"
+    );
+    assert!(!out.contains('<'), "{out}");
+}

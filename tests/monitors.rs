@@ -480,6 +480,23 @@ fn a_public_name_without_a_health_path_keeps_a_monitor() {
     let wanted = s.wanted();
     let row = wanted.rows.iter().find(|d| d.owner == "route:database.example.com").expect("a monitor is wanted");
     assert_eq!((row.name.as_str(), row.kind), ("Database", Kind::Push));
+    // what `moi route add` says of it is this push monitor, never "no monitor" (4Q of QA pass 4)
+    let entry = Book::load(&s.db()).names[0].clone();
+    let says = cestmoi::routes::monitor_words(&entry, None);
+    assert!(says.starts_with("a push monitor in Uptime Kuma"), "{says}");
+    assert!(!says.contains("no monitor"), "{says}");
+
+    // 4Q of QA pass 4: `route edit --who anyone` said "a monitor in Uptime Kuma on https://…" and left the
+    // push monitor as it was. Open to everybody, it is asked as a visitor asks it: the same monitor, an
+    // http one now, changed in place with its history
+    let mut book = Book::load(&s.db());
+    book.names[0].who = Who::Anyone;
+    book.save(&s.db());
+    let rows: Vec<Desired> = s.wanted().rows.into_iter().filter(|d| d.owner == "route:database.example.com").collect();
+    assert_eq!(rows[0].kind, Kind::Http, "{rows:?}");
+    let plan = Case::new(rows).plan(vec![mine(9, "Database", "push", "route:database.example.com")]);
+    let step = plan.steps.iter().find(|s| s.kuma_id == Some(9)).expect("a step for it");
+    assert_eq!((step.action, step.detail.as_str()), (Action::Update, "type push → http"));
 
     // once the owner removed it, its monitor goes, and the reason says it was the owner's removal
     let case = Case::new(Vec::new());

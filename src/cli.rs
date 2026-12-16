@@ -5103,11 +5103,31 @@ fn devbox_monitors(
     use crate::monitors;
     let Ok(db) = state.open_db(host.as_ref()) else { return };
     let docker = crate::docker::Docker::new(Arc::clone(host));
-    let planned = monitors::local_inventory(host.as_ref(), config, &docker).and_then(|inventory| {
+    if !config.monitors.kuma.enabled {
+        return;
+    }
+    // Kuma's own file, else Kuma itself (4Q of QA pass 4: where the file could not be read, the monitor
+    // was left as it was and nothing said so)
+    let inventory = monitors::local_inventory(host.as_ref(), config, &docker).or_else(|_| {
+        // with the login moi keeps: never a question only to look
+        crate::secret::kuma_login(host, config, paths, false)
+            .and_then(|mut kuma| kuma.inventory().map_err(Error::Monitors))
+    });
+    let planned = inventory.and_then(|inventory| {
         let look = monitors::look(host.as_ref(), config, &docker, &db, &inventory, false)?;
         monitors::plan_for(config, &db, &look, &inventory)
     });
-    let Ok(mut plan) = planned else { return };
+    let mut plan = match planned {
+        Ok(plan) => plan,
+        Err(e) => {
+            let _ = writeln!(
+                out,
+                "moi: monitor not looked at now: {}; the daemon's monitors sync puts it right, and `moi monitors sync` does it now",
+                e
+            );
+            return;
+        }
+    };
     plan.steps.retain(|s| keep(&s.owner));
     plan.questions.retain(|q| keep(&q.owner));
     for step in &plan.steps {
@@ -5988,9 +6008,20 @@ fn route_do(cli: &Cli, command: &RouteCommand, host: Arc<dyn Host>, out: &mut dy
                         entry.name, entry.name
                     )));
                 }
-                if args.homepage.is_some() {
+                if let Some(card) = &args.homepage {
+                    // the app's own name at home, written out: never a name to fill in
+                    let home = book.names.iter().find(|e| !e.public && e.container == entry.container);
+                    let what = match home {
+                        Some(home) => format!(
+                            "`moi route edit {} --homepage {}` changes the card of {}",
+                            home.name, card, entry.container
+                        ),
+                        None => {
+                            format!("{} has no name at home, so no card: `moi route list` says why", entry.container)
+                        }
+                    };
                     return Err(Error::Usage(format!(
-                        "{} is a public name, and a card in Homepage belongs to an app's name at home; nothing was changed: `moi route list` shows the names at home, and `moi route edit <that name> --homepage yes|no` changes a card",
+                        "{} is a public name, and a card in Homepage belongs to an app's name at home; nothing was changed: {what}",
                         entry.name
                     )));
                 }
