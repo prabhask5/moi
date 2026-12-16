@@ -42,8 +42,8 @@ On each computer that should reach the server with `ssh atlas`
   3. It writes one block at the top of ~/.ssh/config (between `# >>> moi ssh
      atlas` and `# <<< moi ssh atlas`) and the server's key to
      ~/.ssh/known_hosts_atlas; a computer without an SSH key gets one
-     (~/.ssh/id_ed25519). To undo: delete that block and
-     ~/.ssh/known_hosts_atlas.
+     (~/.ssh/id_ed25519). The command at the very end undoes it, pasted the
+     same way.
   4. If this computer is not let in yet, its last line is a `moi ssh
      authorize '…'`: run that on the server.
   5. Then type `ssh atlas`.
@@ -104,3 +104,12 @@ On Windows
               exactly as shown. `That account does not have access.` at the
               sign-in: the address typed is not the one let in (`moi ssh
               status` on the server names it).
+
+To undo it on a computer, paste this there: it takes out exactly what the command above wrote (the key, if it made one, stays).
+(
+touch ~/.ssh/config
+sed '/^# >>> moi ssh atlas$/,/^# <<< moi ssh atlas$/d' ~/.ssh/config > ~/.ssh/config.moi-new
+cat ~/.ssh/config.moi-new > ~/.ssh/config && rm ~/.ssh/config.moi-new
+rm -f ~/.ssh/known_hosts_atlas
+echo 'Removed: ssh atlas no longer goes to this server from here'
+)

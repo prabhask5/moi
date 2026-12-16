@@ -1793,7 +1793,15 @@ pub fn connect(host: &dyn Host, settings: &Settings) -> Result<String, Error> {
          echo 'If this computer is not let in yet, run this on the server, then ssh {alias} here:'\n\
          echo \"  moi ssh authorize '$(cat \"$pub\")'\"\n\
          fi\n\
-         )\n{steps}",
+         )\n{steps}\n\
+         To undo it on a computer, paste this there: it takes out exactly what the command above wrote (the key, if it made one, stays).\n\
+         (\n\
+         touch ~/.ssh/config\n\
+         sed '/^{begin}$/,/^{end}$/d' ~/.ssh/config > ~/.ssh/config.moi-new\n\
+         cat ~/.ssh/config.moi-new > ~/.ssh/config && rm ~/.ssh/config.moi-new\n\
+         rm -f {known}\n\
+         echo 'Removed: ssh {alias} no longer goes to this server from here'\n\
+         )\n",
         steps =
             connect_steps(alias, hostname, &known, &settings.user, &host_key.join(" ")).render(crate::talk::width()),
         pin = quoted(&format!("{hostname} {}", host_key.join(" "))),
@@ -1819,7 +1827,7 @@ fn connect_steps(alias: &str, hostname: &str, known: &str, user: &str, host_key:
         )
         .step("Open a terminal and paste the whole command above, from its first ( to its last ), then Enter.")
         .step(format!(
-            "It writes one block at the top of ~/.ssh/config (between `# >>> moi ssh {alias}` and `# <<< moi ssh {alias}`) and the server's key to {known}; a computer without an SSH key gets one (~/.ssh/id_ed25519). To undo: delete that block and {known}."
+            "It writes one block at the top of ~/.ssh/config (between `# >>> moi ssh {alias}` and `# <<< moi ssh {alias}`) and the server's key to {known}; a computer without an SSH key gets one (~/.ssh/id_ed25519). The command at the very end undoes it, pasted the same way."
         ))
         .step("If this computer is not let in yet, its last line is a `moi ssh authorize '…'`: run that on the server.")
         .step(format!("Then type `ssh {alias}`."));

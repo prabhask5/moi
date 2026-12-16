@@ -1182,6 +1182,19 @@ fn connect_prints_the_one_command_for_a_computer() {
     assert_eq!(run(), said, "the key it made is used again");
     assert_eq!(std::fs::read_to_string(home.join(".ssh/config")).unwrap(), first);
     assert!(!home.join(".ssh/config.moi-new").exists());
+    // 4U of QA pass 4: the undo is a command to paste too, which takes out exactly what this wrote
+    let undo =
+        out.split("(the key, if it made one, stays).\n").nth(1).expect("the undo command").trim_end().to_string();
+    assert!(undo.starts_with('(') && undo.ends_with(')'), "{undo}");
+    let done = std::process::Command::new("sh").arg("-c").arg(&undo).env("HOME", &home).output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "Removed: ssh atlas no longer goes to this server from here\n");
+    assert_eq!(
+        std::fs::read_to_string(home.join(".ssh/config")).unwrap(),
+        "Compression yes\nHost *\n  ServerAliveInterval 30\n"
+    );
+    assert!(std::fs::symlink_metadata(home.join(".ssh/config")).unwrap().file_type().is_symlink());
+    assert!(!home.join(".ssh/known_hosts_atlas").exists() && home.join(".ssh/id_ed25519").exists());
     // without cloudflared: it says what to install and writes nothing (the subshell ends, not the terminal)
     let bare = common::scratch("ssh-connect-bare");
     let done = std::process::Command::new("sh")
