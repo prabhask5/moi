@@ -180,4 +180,4 @@ if grep -q '/pgdata/.\|/mysqldata/.' /root/repo-files.txt; then
 fi
 # the server as it is must pass its own verification, or the comparison later means nothing
 sleep 20
-moi verify
+verify_or_say_why
