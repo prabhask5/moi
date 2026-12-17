@@ -1,6 +1,6 @@
 //! Apps another tool deploys: one general rule, judged by the signs any orchestrator leaves, never by
-//! a tool's name (the owner's decision, 2026-12-17). ARCHITECTURE.md § Routes ("Deployed by another
-//! tool").
+//! a tool's name (the owner's decision, 2026-12-17).
+//! ARCHITECTURE.md § Routes (Deployed by another tool).
 //!
 //! - Every Swarm service and every Swarm task: moi never deploys one, so whatever made it is the
 //!   owner's tool.
