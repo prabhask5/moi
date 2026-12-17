@@ -933,3 +933,42 @@ fn a_phase_is_undone_in_one_command_from_its_pre_moi_copies() {
     let refused = cli::execute(&cli::parse(&["restore", "--undo", "config", "--yes"]).unwrap(), dynamic, &mut again);
     assert!(refused.unwrap_err().to_string().contains("nothing to undo"));
 }
+
+/// moi 0.9.14, B4: the services that ran images built on the old server are to be deployed again from
+/// the deployer that deployed them there, found in the old server's snapshot by the rule (never by a
+/// tool's name): atlas's dokploy, the same Swarm with other names, and, with no deployer in the Swarm,
+/// from where they were built.
+#[test]
+fn images_built_on_the_old_server_name_the_deployer_its_snapshot_shows() {
+    let services = format!("{BUNDLE}/var/lib/moi/state/snapshot/docker/services.json");
+    for (test, edit, said) in [
+        (
+            "restore-built-dokploy",
+            (|t: String| t) as fn(String) -> String,
+            "deploy them again from the container dokploy, which deployed them: compass-ui-a5b6 dokploy-beacon-c7d8 shelfmark-app-p9q1 stencil-planner-x7k2",
+        ),
+        (
+            "restore-built-shipyard",
+            |t: String| t.replace("dokploy", "shipyard"),
+            "deploy them again from the container shipyard, which deployed them: compass-ui-a5b6 shipyard-beacon-c7d8 shelfmark-app-p9q1 stencil-planner-x7k2",
+        ),
+        (
+            "restore-built-nobody",
+            |t: String| t.replace("/var/run/docker.sock", "/run/elsewhere.sock"),
+            "deploy them again from where they were built: compass-ui-a5b6 dokploy-beacon-c7d8 shelfmark-app-p9q1 stencil-planner-x7k2",
+        ),
+    ] {
+        let host = new_machine(test);
+        let text = edit(host.read_to_string(Path::new(&services)).unwrap());
+        host.write(Path::new(&services), text.as_bytes(), 0o644).unwrap();
+        let (_, out) = run(&host, &Options { dry_run: true, ..only(&["docker"]) });
+        let warning = out.lines().find(|l| l.contains("ran images that were built on the old server")).expect(&out);
+        assert_eq!(
+            warning,
+            format!(
+                "WARN: these services ran images that were built on the old server and exist nowhere else — {said}"
+            ),
+            "{test}"
+        );
+    }
+}

@@ -267,11 +267,6 @@ impl Services {
                 bad.entry(name, &format!("swarm {running}/{wanted}"));
             }
         }
-        // the services moi watches with a push monitor of their own (4AK of QA pass 4: a docker
-        // monitor named a task, which every boot and update renames): their replicas, from here
-        if cx.mode == super::Mode::Record {
-            crate::monitors::push_services(cx, &services);
-        }
         // 2. does each app answer, and does it report problems
         for (check, failure) in settings.http.iter().zip(side_by_side(&settings.http, |check| http_check(cx, check))) {
             if let Some(reason) = failure {

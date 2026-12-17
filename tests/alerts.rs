@@ -42,7 +42,7 @@ fn db(server: &Server) -> cestmoi::state::db::Db {
 fn with_kuma(test: &str) -> (Server, FakeKuma) {
     let server = server::named("shared").open(test);
     let text = format!(
-        "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n\n[monitors.kuma]\nurl = \"http://kuma.test:3001\"\ncontainers = false\n{LOGIN}"
+        "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n\n[monitors.kuma]\nurl = \"http://kuma.test:3001\"\n{LOGIN}"
     );
     common::write_config(&server.fixture, &text, Some(SECRETS));
     let kuma = FakeKuma::new("2.5.13", "admin", "FAKE-kuma-pw");
@@ -130,7 +130,6 @@ fn made_container() -> server::Container {
         .exposes(3001)
         .label("moi.made", "uptime-kuma")
         .bind("/opt/services/uptime-kuma/data", "/app/data")
-        .bind("/var/run/docker.sock", "/var/run/docker.sock")
         .on("web")
 }
 
@@ -173,6 +172,8 @@ fn kuma_is_installed_where_none_runs_and_gets_its_first_user() {
         assert!(compose.contains(line), "{line} in {compose}");
     }
     assert!(!compose.contains("ports:"), "{compose}");
+    // no docker monitors since moi 0.9.14: Kuma has no need of Docker's socket
+    assert!(!compose.contains("docker.sock"), "{compose}");
     assert!(server.fixture.commands_run().contains(&UP.to_string()));
     // reached by its container's address on the shared network, looked up each time
     let config = config(&server);
@@ -1030,7 +1031,7 @@ fn the_pages_public_name_is_asked_with_no_as_the_default_and_is_a_route_of_mois(
         build.container(made_container());
         let server = build.open(test);
         let text = format!(
-            "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n\n[cloudflare]\ndomain = \"example.com\"\n\n[monitors.kuma]\ncontainer = \"uptime-kuma\"\ncontainers = false\n{LOGIN}"
+            "[server]\nname = \"myserver\"\n\n[network]\nshared = \"web\"\n\n[checks.resources]\n\n[cloudflare]\ndomain = \"example.com\"\n\n[monitors.kuma]\ncontainer = \"uptime-kuma\"\n{LOGIN}"
         );
         common::write_config(&server.fixture, &text, Some(SECRETS));
         let kuma = FakeKuma::new("2.5.13", "admin", "FAKE-kuma-pw");

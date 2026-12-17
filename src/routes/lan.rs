@@ -241,7 +241,7 @@ pub fn refused(db: &crate::state::db::Db, docker: &Docker, site: &str) -> Option
 }
 
 /// The port a route of the proxy that moi did not make leads to on this container, by its name or
-/// its swarm service's (`url: http://side-projects-app-x1y2z3:80` in Dokploy's routing file).
+/// its swarm service's (`url: http://side-projects-app-x1y2z3:80` in a deploying tool's routing file).
 fn routed_port(taken: &[crate::proxy::Name], c: &Value) -> Option<u16> {
     let names = [name_of(c), text(c, &["Config", "Labels", "com.docker.swarm.service.name"]).to_string()];
     taken.iter().filter(|route| !matches!(route.owner, Owner::Moi(_))).find_map(|route| {
@@ -255,7 +255,7 @@ fn routed_port(taken: &[crate::proxy::Name], c: &Value) -> Option<u16> {
 fn whose(owner: &Owner, source: &str) -> String {
     match owner {
         Owner::Moi(key) => format!("moi's route {key} ({source})"),
-        Owner::Dokploy(app) => format!("Dokploy's application {app} ({source})"),
+        Owner::Tool(by) => format!("a route of {by} ({source})"),
         Owner::Other => format!("a route moi did not make ({source})"),
     }
 }
@@ -292,6 +292,14 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
     let proxies: Vec<String> = proxy::find(host, docker).into_iter().map(|f| f.container).collect();
     let proxy = opened.and_then(|o| containers.iter().find(|c| name_of(c) == o.found.container));
     let taken = opened.and_then(|o| o.proxy.list().ok()).unwrap_or_default();
+    let deployers = crate::deployers::Deployers::of(&containers);
+    // a name the owner asked for himself (`moi route add`, `moi route edit`) is his choice and stays
+    let chosen = |container: &str| {
+        book.on.iter().any(|c| c == container)
+            || book.labels.contains_key(container)
+            || book.ports.contains_key(container)
+            || book.names.iter().any(|e| !e.public && e.container == container && e.over)
+    };
     let project = |c: &Value| text(c, &["Config", "Labels", "com.docker.compose.project"]).to_string();
     let image = |c: &Value| text(c, &["Config", "Image"]).to_string();
     let running = |c: &Value| c["State"]["Running"] == true || text(c, &["State", "Status"]) == "running";
@@ -327,7 +335,7 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
         if let Some(port) = book.ports.get(&name_of(c)) {
             return vec![*port];
         }
-        // what routes to it already says its port (Dokploy's file for a swarm service it serves)
+        // what routes to it already says its port (a deploying tool's file for a swarm service it serves)
         if let Some(port) = routed_port(&taken, c) {
             return vec![port];
         }
@@ -373,9 +381,11 @@ fn looked(cx: &Cx<'_>, docker: &Docker, book: &mut Book, opened: Option<&Opened>
             seen.push(no(one, true, "it is the reverse proxy".to_string()));
             continue;
         }
-        // an app Dokploy deployed is Dokploy's to route: moi gives it no name, no card, no rewrite (L)
-        if crate::dokploy::deployed(c) {
-            seen.push(no(one, false, crate::dokploy::LEFT_TO_DOKPLOY.to_string()));
+        // what another tool deploys is that tool's to route: moi gives it no name, no card, no rewrite
+        // by itself (L)
+        let service = service_of(c);
+        if let Some(by) = deployers.by(c).filter(|_| !chosen(&container) && (service.is_empty() || !chosen(&service))) {
+            seen.push(no(one, false, by.reason()));
             continue;
         }
         let (front, app) = found(c);
@@ -754,7 +764,7 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
             return kept;
         }
     };
-    // Dokploy's empty sections stop every reload of Traefik, and with it every route written below
+    // A deploying tool's empty sections (`routers: {}`) stop every reload of Traefik, and with it every route written below
     if opened.found.kind == Kind::Traefik {
         let keep = cx.state.archive().join("routes").join(format!("{now}-traefik"));
         for broken in proxy::traefik::broken(host.as_ref(), docker) {
@@ -971,13 +981,11 @@ pub fn keep(cx: &Cx<'_>, docker: &Docker, ask: bool) -> Kept {
                     talk::Change::new(
                         talk::Place::Proxy,
                         format!("route {name} in {}", opened.found.container),
-                        if let Some(why) = looked
-                            .seen
-                            .iter()
-                            .filter(is)
-                            .find(|s| s.why_not.as_deref() == Some(crate::dokploy::LEFT_TO_DOKPLOY))
-                            .and(Some("Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy"))
-                        {
+                        if let Some(why) = looked.seen.iter().filter(is).find_map(|s| {
+                            s.why_not.as_deref().filter(|why| {
+                                why.starts_with("deployed by ") || why.starts_with("deployed in the Swarm by ")
+                            })
+                        }) {
                             format!("{container}: {why}")
                         } else if there.is_some() {
                             format!("{container} is to have no name at home (switched off, renamed or no page)")
@@ -1078,13 +1086,23 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
             s.container == name
                 || s.name.as_deref() == Some(name)
                 || s.name.as_deref().and_then(|n| n.split('.').next()) == Some(name)
+                // a swarm task by its service's name, which outlives the task
+                || (s.task && s.service == name)
         })
         .ok_or_else(|| {
             format!("no container has the name {name}, and nothing was changed: `moi route list --all` shows every container and its name")
         })?;
     let container = one.container.clone();
-    let full = one.name.clone().unwrap_or_default();
     let ending = super::ending(&cx.loaded.config).to_string();
+    // one moi gives no name by itself (another tool deploys it) has the one it would have
+    let full = one.name.clone().unwrap_or_else(|| {
+        let first = book
+            .labels
+            .get(&container)
+            .cloned()
+            .unwrap_or_else(|| label(if one.task && !one.service.is_empty() { &one.service } else { &container }));
+        format!("{first}.{ending}")
+    });
     let mut said = Vec::new();
     let mut changes: Vec<talk::Change> = Vec::new();
     // a route moi did not make answers the name: taken over only after a yes, a copy kept
@@ -1212,9 +1230,11 @@ pub fn change(cx: &Cx<'_>, docker: &Docker, name: &str, change: &Change) -> Resu
         }
         Some(true) if was_off || (!book.on.contains(&container) && one.why_not.is_some()) => {
             book.off.retain(|c| *c != container);
-            // a container its author kept to itself: the owner's word connects it
-            if !book.on.contains(&container) {
-                book.on.push(container.clone());
+            // a container its author kept to itself, or another tool deploys: the owner's word connects
+            // it (a swarm task by its service, whose tasks are replaced at every update)
+            let chosen = if one.task && !one.service.is_empty() { one.service.clone() } else { container.clone() };
+            if !book.on.contains(&chosen) {
+                book.on.push(chosen);
             }
             said.push(format!("{container} is to have its name at home again: its route is written now"));
             changes.push(setting(

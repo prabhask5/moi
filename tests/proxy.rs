@@ -119,7 +119,7 @@ fn the_traefik_that_runs_is_found_and_can_be_written_to() {
 #[test]
 fn whose_a_name_is() {
     let s = server("proxy-whose");
-    // a file a person wrote, next to Dokploy's
+    // a file a person wrote, in the directory of the tool that deploys apps
     s.write(
         &format!("{DYNAMIC}/printer.yml"),
         "http:\n  routers:\n    printer:\n      rule: Host(`printer.home`)\n      service: printer\n  services:\n    printer:\n      loadBalancer:\n        servers:\n          - url: http://192.168.7.9:631\n",
@@ -137,24 +137,34 @@ fn whose_a_name_is() {
         of("wiki.home"),
         (Owner::Moi("route:wiki.home".into()), "http://outline:3000".into(), format!("{DYNAMIC}/{FILE}"))
     );
-    // Dokploy's: an application's file, its own panel, a rule with a path in it, a swarm service's labels
-    assert_eq!(of("books.example.com").0, Owner::Dokploy("bookorbit".into()));
-    assert_eq!(of("books.example.com").2, format!("{DYNAMIC}/bookorbit.yml"));
-    assert_eq!(of("dokploy.home").0, Owner::Dokploy("dokploy".into()));
-    assert_eq!(
-        of("studio.home"),
-        (Owner::Dokploy("database-studio".into()), "supabase-studio".into(), format!("{DYNAMIC}/database.yml"))
+    // another tool's (moi 0.9.14, `deployers`): a route that leads to an app the tool deploys, by its
+    // labels or by the container or service its file names, and a file in the tool's directory that
+    // names a bare Docker name with nothing of that name here (the tool's app, stopped) or no server
+    // at all (the tool's own panel, whose service is defined elsewhere)
+    let dokploy = || Owner::Tool("the container dokploy (it mounts /var/run/docker.sock and /etc/dokploy)".into());
+    assert_eq!(of("dokploy.home").0, dokploy());
+    s.write(
+        &format!("{DYNAMIC}/stopped.yml"),
+        "http:\n  routers:\n    gone-router-1:\n      rule: Host(`gone.example.com`)\n      service: gone\n  services:\n    gone:\n      loadBalancer:\n        servers:\n          - url: http://gone-app:8080\n",
     );
+    let again = traefik.list().unwrap();
+    let gone = again.iter().find(|n| n.host == "gone.example.com").unwrap();
+    assert_eq!(gone.owner, dokploy());
+    // somebody else's, though the file lies in the tool's directory: it leads to the owner's own
+    // stack (`/opt/yams`, `/opt/services/database`), or to an address outside Docker (a file a person
+    // wrote: the name answered twice is still asked about, V of QA pass 3)
+    assert_eq!(of("books.example.com"), (Owner::Other, "bookorbit".into(), format!("{DYNAMIC}/bookorbit.yml")));
+    assert_eq!(of("studio.home"), (Owner::Other, "supabase-studio".into(), format!("{DYNAMIC}/database.yml")));
+    assert_eq!(of("printer.home"), (Owner::Other, "192.168.7.9".into(), format!("{DYNAMIC}/printer.yml")));
     assert_eq!(
         of("stencil.example.com"),
         (
-            Owner::Dokploy("stencil-planner-x7k2".into()),
+            Owner::Tool("dokploy, which runs in the Swarm with the Docker socket".into()),
             "service stencil-planner-x7k2".into(),
             "label of service stencil-planner-x7k2".into()
         )
     );
-    // somebody else's: a hand-made file, labels on a compose container
-    assert_eq!(of("printer.home"), (Owner::Other, "192.168.7.9".into(), format!("{DYNAMIC}/printer.yml")));
+    // somebody else's: labels on a compose container of the owner's own stack
     assert_eq!(of("notes.example.com"), (Owner::Other, "container outline".into(), "label of outline".into()));
     assert_eq!(of("tv.example.com").0, Owner::Other);
     let mut sorted = names.clone();

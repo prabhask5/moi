@@ -852,7 +852,24 @@ pub(super) fn docker(run: &mut Run<'_>) {
             }
         }
         if !rebuild.is_empty() {
-            run.warn(&format!("these services ran images that were built on the old server and exist nowhere else — deploy them again from where they were built (Dokploy: open each application and redeploy): {}", rebuild.join(" ")));
+            // who deployed them on the old server, from its snapshot (`deployers`)
+            let items: Vec<Value> =
+                parsed(run, "docker/containers.json").into_iter().chain(services.iter().cloned()).collect();
+            let deployers = crate::deployers::Deployers::of(&items);
+            let mut by: std::collections::BTreeMap<Option<String>, Vec<String>> = std::collections::BTreeMap::new();
+            for name in rebuild {
+                by.entry(deployers.by_service(&name).map(|b| b.name().to_string())).or_default().push(name);
+            }
+            for (deployer, names) in by {
+                let whence = match deployer {
+                    Some(deployer) => format!("deploy them again from the container {deployer}, which deployed them"),
+                    None => "deploy them again from where they were built".to_string(),
+                };
+                run.warn(&format!(
+                    "these services ran images that were built on the old server and exist nowhere else — {whence}: {}",
+                    names.join(" ")
+                ));
+            }
         }
     }
 

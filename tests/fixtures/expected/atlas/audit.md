@@ -10,7 +10,6 @@ _Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = gap, review = decide,
 - docker.service drop-in `storage.conf`: Environment=DOCKER_TMPDIR=/mnt/storage/docker-tmp
 - docker.service drop-in `wait-for-storage.conf`: RequiresMountsFor=/mnt/storage
 - ✓ single-node swarm: the manager comes back by itself and restarts its services
-- Dokploy redeploys its services only once `dokploy-postgres` is up: both are swarm services and start together
 
 ## Large data not covered by the backup
 - ✗ 2 large directories are outside the backup (see the table)
@@ -34,11 +33,11 @@ _Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = gap, review = decide,
 - review `/var/lib/docker/volumes/dokploy-postgres-database/_data` — volume dokploy-postgres-database → swarm service dokploy-postgres: raw database files, covered by the dump of dokploy-postgres
 - fungible `/var/lib/incus`: devbox VM — rebuilt from github.com/example/dotfiles
 - ✗ container **supabase-pooler** has 350 MB written inside the container itself (not in a volume): lost when it is recreated
-- review image **compass-ui-a5b6:latest** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy
-- review image **dokploy-beacon-c7d8:latest** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy
-- review image **shelfmark-app-p9q1:latest** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy
-- review image **stencil-planner-x7k2:latest** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy
-- review 7 swarm services: a rebuild needs their definitions back before they can be redeployed (for Dokploy: Dokploy itself and its Postgres data)
+- review image **compass-ui-a5b6:latest** has no registry digest: built on this server for its swarm service; deploy it again from the container dokploy, which deployed it and builds it again on a redeploy
+- review image **dokploy-beacon-c7d8:latest** has no registry digest: built on this server for its swarm service; deploy it again from the container dokploy, which deployed it and builds it again on a redeploy
+- review image **shelfmark-app-p9q1:latest** has no registry digest: built on this server for its swarm service; deploy it again from the container dokploy, which deployed it and builds it again on a redeploy
+- review image **stencil-planner-x7k2:latest** has no registry digest: built on this server for its swarm service; deploy it again from the container dokploy, which deployed it and builds it again on a redeploy
+- review 7 swarm services: a rebuild needs their definitions back before they can be redeployed (for those dokploy deploys: dokploy itself and its data, its databases dumped)
 
 ## Configuration a restore would not put back
 - ✓ read by your units, cron jobs and scripts, so restored with them: `/etc/docker`, `/etc/dokploy`, `/etc/host-firewall`, `/etc/ssh`
@@ -96,7 +95,6 @@ _Generated 2026-11-26 12:00 EST. Read-only findings: ✗ = gap, review = decide,
 | uptime-kuma | SSD | bind | /app/data | /opt/services/monitoring/uptime-kuma/data |  |
 | dokploy | SSD | bind | /etc/dokploy | /etc/dokploy |  |
 | dokploy | SSD | volume | /root/.docker | /var/lib/docker/volumes/dokploy-docker-config/_data |  |
-| dokploy-postgres | SSD | volume | /var/lib/postgresql/data | /var/lib/docker/volumes/dokploy-postgres-database/_data |  |
 _Flags are keyword-based (`[audit.placement]` hot / bulk): use judgment._
 
 ## Secrets written into scripts

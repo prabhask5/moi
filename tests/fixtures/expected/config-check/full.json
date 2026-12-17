@@ -99,9 +99,6 @@
       ],
       "data_roots": "auto",
       "etc_exclude": [
-        "/etc/dokploy/applications",
-        "/etc/dokploy/logs",
-        "/etc/dokploy/compose",
         "/etc/ssl/certs"
       ],
       "extra": [],
@@ -248,8 +245,6 @@
         "expect_watchdog": false
       },
       "kuma": {
-        "containers": true,
-        "docker_host": "local",
         "enabled": true,
         "freshness": true,
         "group": "",

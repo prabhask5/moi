@@ -203,6 +203,20 @@ pub const MIGRATIONS: &[Migration] = &[
         ALTER TABLE schedule_runs ADD COLUMN last_duration_ms INTEGER;
     ",
     },
+    Migration {
+        version: 10,
+        name: "files a container writes again when it starts",
+        sql: "
+        -- after each boot, a file in /etc below a folder a container mounts, changed just after that
+        -- container started in the boot; two boots make it one the audit names, not a gap (src/remade.rs)
+        CREATE TABLE remade_files (
+            path      TEXT NOT NULL,
+            container TEXT NOT NULL,
+            boot_id   TEXT NOT NULL,
+            PRIMARY KEY (path, boot_id)
+        ) WITHOUT ROWID;
+    ",
+    },
 ];
 
 /// An open `moi.db` at the current schema.

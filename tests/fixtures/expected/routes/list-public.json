@@ -190,7 +190,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "Dokploy's: left to Dokploy (it deploys and routes it)"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -201,7 +201,18 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "Dokploy's: left to Dokploy (it deploys and routes it)"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
+    },
+    {
+      "blocked": [],
+      "container": "dokploy-postgres.1.70129bcd5327002b39f022e98",
+      "health": "",
+      "kind": "none",
+      "name": "",
+      "only": [],
+      "open": [],
+      "who": "lan",
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -213,7 +224,7 @@
       "open": [],
       "port": 3000,
       "who": "lan",
-      "why": "dokploy.home is answered already by Dokploy's application dokploy (/etc/dokploy/traefik/dynamic/dokploy.yml)"
+      "why": "dokploy.home is answered already by a route of the container dokploy (it mounts /var/run/docker.sock and /etc/dokploy) (/etc/dokploy/traefik/dynamic/dokploy.yml)"
     },
     {
       "blocked": [],
@@ -366,7 +377,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "Dokploy's: left to Dokploy (it deploys and routes it)"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -377,7 +388,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "Dokploy's: left to Dokploy (it deploys and routes it)"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -400,7 +411,7 @@
       "only": [],
       "open": [],
       "who": "lan",
-      "why": "Dokploy's: left to Dokploy (it deploys and routes it)"
+      "why": "deployed in the Swarm by dokploy, which runs there with the Docker socket: left to it"
     },
     {
       "blocked": [],
@@ -424,7 +435,7 @@
       "open": [],
       "port": 3001,
       "who": "lan",
-      "why": "uptime.home is answered already by Dokploy's application uptime-kuma (/etc/dokploy/traefik/dynamic/uptime-kuma.yml)"
+      "why": "uptime.home is answered already by a route moi did not make (/etc/dokploy/traefik/dynamic/uptime-kuma.yml): `moi route edit uptime.home` at a terminal asks whether moi's route takes its place"
     }
   ],
   "ok": true,

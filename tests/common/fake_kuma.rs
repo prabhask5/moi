@@ -22,7 +22,6 @@ pub struct State {
     pub tags: Vec<Value>,
     /// (tag id, monitor id)
     pub monitor_tags: Vec<(i64, i64)>,
-    pub docker_hosts: Vec<Value>,
     next_id: i64,
     /// session id → (logged in, packets waiting to be polled)
     sessions: BTreeMap<String, (bool, Vec<String>)>,
@@ -99,11 +98,6 @@ impl FakeKuma {
         }
         for (id, name) in &inventory.tags {
             state.tags.push(json!({ "id": id, "name": name, "color": "#000000" }));
-        }
-        for h in &inventory.docker_hosts {
-            state
-                .docker_hosts
-                .push(json!({ "id": h.id, "name": h.name, "dockerDaemon": h.daemon, "dockerType": "socket" }));
         }
         for m in &inventory.monitors {
             let notifications: serde_json::Map<String, Value> = inventory
@@ -307,7 +301,7 @@ impl State {
                         json!({ "version": self.version, "latestVersion": self.version, "primaryBaseURL": null, "serverTimezone": "UTC" }),
                     ),
                     emit("notificationList", json!(self.notifications)),
-                    emit("dockerHostList", json!(self.docker_hosts)),
+                    emit("dockerHostList", json!([])),
                     emit("heartbeatList", json!([1, [], true])),
                 ];
                 return (json!({ "ok": true, "token": "FAKE.jwt.token" }), after);
@@ -415,11 +409,6 @@ impl State {
                 }
             }
             "getMonitorList" => return (json!({ "ok": true }), vec![emit("monitorList", self.monitor_list())]),
-            "addDockerHost" => {
-                let id = self.next();
-                self.docker_hosts.push(json!({ "id": id, "name": args[0]["name"], "dockerDaemon": args[0]["dockerDaemon"], "dockerType": args[0]["dockerType"] }));
-                json!({ "ok": true, "msg": "Saved.", "id": id })
-            }
             "add" => {
                 let mut monitor = args[0].clone();
                 // what the real server would choke on

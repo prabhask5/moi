@@ -67,6 +67,7 @@ fn a_new_database_gets_the_current_schema() {
             "heal_cooldowns",
             "monitor_absences",
             "monitor_bindings",
+            "remade_files",
             "schedule_runs",
             "schema_history",
             "settings",

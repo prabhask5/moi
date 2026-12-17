@@ -10,7 +10,7 @@ use cestmoi::cli;
 use cestmoi::config::{self, Config, Paths};
 use cestmoi::docker::Docker;
 use cestmoi::host::{FixtureHost, Host};
-use cestmoi::monitors::inventory::{self, DockerHost};
+use cestmoi::monitors::inventory;
 use cestmoi::monitors::{
     self, Absence, Action, Answer, Binding, Desired, Held, Inventory, Kind, KumaMonitor, Plan, Wanted, Whose,
 };
@@ -100,8 +100,6 @@ fn the_inventory_is_read_from_kumas_database_found_through_its_container() {
         (adguard.hostname.as_deref(), adguard.port, adguard.dns_server.as_deref()),
         (Some("example.com"), Some(53), None)
     );
-    // this Kuma has no docker hosts table at all: that is "none", not an error
-    assert_eq!(found.docker_hosts, Vec::<DockerHost>::new());
 }
 
 #[test]
@@ -148,7 +146,7 @@ fn columns_and_tables_another_kuma_version_lacks_are_simply_absent() {
         ("Site", Some("https://example.com/"), None, None, None)
     );
     assert!(!found.monitors[1].active);
-    assert!(found.notifications.is_empty() && found.tags.is_empty() && found.docker_hosts.is_empty());
+    assert!(found.notifications.is_empty() && found.tags.is_empty());
 
     // a 2.x-style database: docker hosts, tags, heartbeats
     let db = kuma_db(
@@ -185,7 +183,6 @@ fn columns_and_tables_another_kuma_version_lacks_are_simply_absent() {
         (Some("google.com"), Some("192.168.7.10"), Some("A"), Some(53))
     );
     assert_eq!(web.last_status.as_deref(), Some("down"), "the latest heartbeat");
-    assert_eq!(found.docker_hosts, [DockerHost { id: 1, name: "local".into(), daemon: "/var/run/docker.sock".into() }]);
     // not a Kuma database
     let other = s.overlay.join("srv/other.db");
     rusqlite::Connection::open(&other).unwrap().execute_batch("CREATE TABLE t (x)").unwrap();
@@ -195,18 +192,35 @@ fn columns_and_tables_another_kuma_version_lacks_are_simply_absent() {
 
 // ------------------------------------------------------------------ what moi wants
 
+/// moi 0.9.14: no container and no swarm service ever gets a monitor of its own. On atlas, with its
+/// 40-odd containers, its swarm services and every switch on, moi wants only the checks', the backup's,
+/// the snapshot's, the boot's and AdGuard Home's: what runs is "Server Internal Services"'s business.
+#[test]
+fn no_container_and_no_swarm_service_gets_a_monitor_of_its_own() {
+    let s = server("monitors-no-docker");
+    s.edit_config(|t| t.replace("[boot]\n", "[boot]\nverify_monitor = \"Server Boot\"\n"));
+    let wanted = s.wanted();
+    assert!(wanted.unjudged.is_empty(), "{wanted:?}");
+    for row in &wanted.rows {
+        assert!(!row.owner.starts_with("container:") && !row.owner.starts_with("service:"), "{row:?}");
+        assert!(
+            matches!(row.kind, Kind::Push | Kind::Http | Kind::Keyword | Kind::Dns),
+            "{} is a {:?} monitor",
+            row.owner,
+            row.kind
+        );
+    }
+    assert!(wanted.rows.iter().any(|d| d.owner == "check:services" && d.name == "Server Internal Services"));
+}
+
 #[test]
 fn desired_monitors_follow_the_config() {
     let s = server("monitors-desired");
     s.edit_config(|t| t.replace("[boot]\n", "[boot]\nverify_monitor = \"Server Boot\"\n"));
     let wanted = s.wanted();
     assert!(wanted.unjudged.is_empty());
-    let brief: Vec<(&str, &str, Kind, u64, u64)> = wanted
-        .rows
-        .iter()
-        .take(10)
-        .map(|d| (d.owner.as_str(), d.name.as_str(), d.kind, d.interval, d.retries))
-        .collect();
+    let brief: Vec<(&str, &str, Kind, u64, u64)> =
+        wanted.rows.iter().map(|d| (d.owner.as_str(), d.name.as_str(), d.kind, d.interval, d.retries)).collect();
     assert_eq!(
         brief,
         [
@@ -219,8 +233,6 @@ fn desired_monitors_follow_the_config() {
             ("freshness:snapshot", "Server Snapshot", Kind::Push, 93_600, 1),
             ("boot:verify", "Server Boot", Kind::Push, 2_592_000, 1),
             ("adguard:dns", "AdGuard DNS", Kind::Dns, 60, 0),
-            ("service:dokploy", "Docker: Dokploy", Kind::Push, 60, 1),
-            ("service:dokploy-postgres", "Docker: Dokploy Postgres", Kind::Push, 60, 1),
         ]
     );
     // AdGuard is asked on the server's LAN address for a name out there
@@ -229,29 +241,10 @@ fn desired_monitors_follow_the_config() {
         (adguard.hostname.as_deref(), adguard.dns_server.as_deref()),
         (Some("google.com"), Some("192.168.7.10"))
     );
-    // Dokploy's two services are push monitors, named after no task; its applications are not moi's
-    assert_eq!((wanted.rows[8].owner.as_str(), wanted.rows[8].container.as_deref()), ("service:dokploy", None));
-    assert!(!wanted.rows.iter().any(|d| d.owner.contains("stencil") || d.owner.contains("dokploy-beacon")));
-    // one docker monitor per container that is meant to keep running; swarm tasks belong to their service
-    let containers: Vec<&Desired> = wanted.rows.iter().filter(|d| d.owner.starts_with("container:")).collect();
-    assert_eq!(containers.len(), 35);
-    assert!(
-        containers
-            .iter()
-            .all(|d| d.interval == 60 && d.owner == format!("container:{}", d.container.as_deref().unwrap()))
-    );
-    let name =
-        |container: &str| containers.iter().find(|d| d.container.as_deref() == Some(container)).unwrap().name.as_str();
-    assert_eq!(
-        (name("uptime-kuma"), name("jellyfin"), name("supabase-db")),
-        ("Docker: Uptime Kuma", "Docker: Jellyfin", "Docker: Supabase Database")
-    );
 
     // switches
     s.edit_config(|t| {
-        t.replace("containers = true", "containers = false")
-            .replace("freshness = true", "freshness = false")
-            .replace("[backup]\n", "[backup]\ndrill = \"off\"\n")
+        t.replace("freshness = true", "freshness = false").replace("[backup]\n", "[backup]\ndrill = \"off\"\n")
     });
     assert_eq!(
         s.wanted().rows.iter().map(|d| d.owner.as_str()).collect::<Vec<_>>(),
@@ -320,65 +313,9 @@ fn inspect_of(name: &str) -> (String, serde_json::Value) {
 }
 
 #[test]
-fn a_container_monitor_is_named_after_the_known_app_or_the_part_and_keeps_known_words_in_capitals() {
-    let s = server("monitors-names-of-apps");
-    // atlas as the owner's server had it: AdGuard Home and the DDNS updater under longer names
-    for (old, new) in [("adguard", "adguardhome"), ("ddns", "cloudflare-ddns")] {
-        let (id, mut inspect) = inspect_of(old);
-        inspect["Name"] = format!("/{new}").into();
-        s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
-    }
-    let wanted = s.wanted();
-    let name = |container: &str| {
-        wanted
-            .rows
-            .iter()
-            .find(|d| d.owner == format!("container:{container}"))
-            .unwrap_or_else(|| panic!("no monitor for {container}"))
-            .name
-            .clone()
-    };
-    let names: Vec<String> =
-        ["adguardhome", "qbittorrent", "sabnzbd", "bookorbit", "supabase-db", "cloudflare-ddns"].map(name).to_vec();
-    assert_eq!(
-        names,
-        [
-            "Docker: AdGuard Home",
-            "Docker: qBittorrent",
-            "Docker: SABnzbd",
-            "Docker: BookOrbit",
-            "Docker: Supabase Database",
-            "Docker: Cloudflare DDNS"
-        ]
-    );
-    // Supabase's containers are named after Supabase's parts, where the image tells which
-    assert_eq!(
-        ["supabase-auth", "supabase-rest", "supabase-storage", "supabase-studio", "supabase-pooler", "supabase-envoy"]
-            .map(name),
-        [
-            "Docker: Supabase Auth",
-            "Docker: Supabase REST",
-            "Docker: Supabase Storage",
-            "Docker: Supabase Studio",
-            "Docker: Supabase Pooler",
-            "Docker: Supabase API Gateway"
-        ]
-    );
-    // a second container of one app keeps its own name; known words stay in capitals
-    assert_eq!(
-        (name("dozzle"), name("host-logs"), name("bookorbit-db")),
-        ("Docker: Dozzle".into(), "Docker: Host Logs".into(), "Docker: BookOrbit DB".into())
-    );
-    assert_eq!(monitors::capital_case("my-vpn-ui"), "My VPN UI");
-}
-
-#[test]
-fn no_two_of_mois_monitors_have_names_that_read_alike_and_a_clash_is_called_after_the_container() {
+fn no_two_of_mois_monitors_have_names_that_read_alike() {
     let s = server("monitors-names-unlike");
-    // the DDNS updater under the name an owner gives it, and devbox's record kept by moi's push monitor
-    let (id, mut inspect) = inspect_of("ddns");
-    inspect["Name"] = "/cloudflare-ddns".into();
-    s.fixture.set_docker(&format!("/containers/{id}/json"), &inspect.to_string());
+    // devbox's record kept by moi's push monitor
     s.host.create_dir_all(Path::new("/etc/devbox"), 0o755).unwrap();
     s.host.write(Path::new("/etc/devbox/devbox.toml"), b"[hosts]\ncode = \"code.example.com\"\n", 0o644).unwrap();
     s.db().set_setting("devbox.dns", r#"{"zone":"FAKEzone","host":"devbox.example.com","records":[]}"#);
@@ -386,28 +323,15 @@ fn no_two_of_mois_monitors_have_names_that_read_alike_and_a_clash_is_called_afte
     let name =
         |owner: &str| wanted.rows.iter().find(|d| d.owner == owner).unwrap_or_else(|| panic!("{owner}")).name.clone();
     assert_eq!(name("devbox:dns"), "Devbox DNS Record");
-    assert_eq!(name("container:cloudflare-ddns"), "Docker: Cloudflare DDNS");
     // capitals and spaces do not tell two names apart
-    assert!(monitors::same_name("Docker: Cloudflare Ddns", "docker:cloudflareDDNS"));
-    assert!(!monitors::same_name("Docker: Cloudflare DDNS", "Devbox DNS Record"));
+    assert!(monitors::same_name("Server Internal Services", "server internalSERVICES"));
+    assert!(!monitors::same_name("Server Internal Services", "Devbox DNS Record"));
     for (i, a) in wanted.rows.iter().enumerate() {
         for b in &wanted.rows[i + 1..] {
             assert!(!monitors::same_name(&a.name, &b.name), "{} ({}) and {} ({})", a.name, a.owner, b.name, b.owner);
         }
     }
-    // a second container that would read alike is called after the container
-    let (id, mut other) = inspect_of("watchtower");
-    other["Name"] = "/cloudflare_ddns".into();
-    other["Config"]["Image"] = inspect["Config"]["Image"].clone();
-    s.fixture.set_docker(&format!("/containers/{id}/json"), &other.to_string());
-    let wanted = s.wanted();
-    let names: Vec<&str> = wanted
-        .rows
-        .iter()
-        .filter(|d| d.owner.starts_with("container:cloudflare") && d.owner.contains("ddns"))
-        .map(|d| d.name.as_str())
-        .collect();
-    assert_eq!(names, ["Docker: Cloudflare DDNS", "Docker: Cloudflare DDNS container"]);
+    assert_eq!(monitors::capital_case("my-vpn-ui"), "My VPN UI");
 }
 
 #[test]
@@ -553,16 +477,16 @@ fn a_public_names_monitor_is_paused_while_its_container_is_stopped() {
 #[test]
 fn a_monitor_moi_renames_is_changed_in_place_and_keeps_its_history() {
     let case = Case::new(vec![
-        row("service:dokploy", "Docker: Dokploy", Kind::Push, 60),
+        row("check:services", "Server Internal Services", Kind::Push, 60),
         row("devbox:dns", "Devbox DNS Record", Kind::Push, 600),
     ]);
     let mut record = mine(3, "Cloudflare DDNS", "push", "devbox:dns");
     record.interval = Some(600);
-    let plan = case.plan(vec![mine(2, "Dokploy", "push", "service:dokploy"), record]);
+    let plan = case.plan(vec![mine(2, "Services", "push", "check:services"), record]);
     assert_eq!(
         brief(&plan),
         [
-            (Action::Update, "Dokploy", "name Dokploy → Docker: Dokploy"),
+            (Action::Update, "Services", "name Services → Server Internal Services"),
             (Action::Update, "Cloudflare DDNS", "name Cloudflare DDNS → Devbox DNS Record")
         ]
     );
@@ -598,61 +522,6 @@ fn a_push_monitor_that_gets_reports_moi_did_not_send_is_named_with_who_probably_
     assert_eq!(monitors::foreign(&db), Vec::<String>::new());
 }
 
-#[test]
-fn a_container_without_a_restart_policy_gets_no_monitor_and_two_of_one_name_differ() {
-    let s = server("monitors-desired-restart");
-    let (id, mut watchtower) = inspect_of("watchtower");
-    watchtower["HostConfig"]["RestartPolicy"]["Name"] = "no".into();
-    s.fixture.set_docker(&format!("/containers/{id}/json"), &watchtower.to_string());
-    let wanted = s.wanted();
-    assert!(!wanted.rows.iter().any(|d| d.owner == "container:watchtower"));
-    assert_eq!(wanted.rows.iter().filter(|d| d.owner.starts_with("container:")).count(), 34);
-
-    // `host-logs` and `host_logs` read the same in capital case: the second is called after its container
-    watchtower["HostConfig"]["RestartPolicy"]["Name"] = "always".into();
-    watchtower["Name"] = "/host_logs".into();
-    s.fixture.set_docker(&format!("/containers/{id}/json"), &watchtower.to_string());
-    let wanted = s.wanted();
-    let names: Vec<&str> = wanted
-        .rows
-        .iter()
-        .filter(|d| d.owner.replace('_', "-") == "container:host-logs")
-        .map(|d| d.name.as_str())
-        .collect();
-    assert_eq!(names, ["Docker: Host Logs", "Docker: Host Logs container"]);
-}
-
-/// 4AK of QA pass 4: a swarm service is watched by a push monitor, which the services check feeds
-/// from the service's tasks: a task replaced (a boot, an update) is no 404 and no down. A docker
-/// monitor moi had for it becomes a push monitor in place, with its name and history.
-#[test]
-fn a_swarm_service_is_a_push_monitor_fed_by_its_tasks_and_changed_in_place() {
-    let s = server("monitors-desired-service");
-    let wanted = s.wanted();
-    for owner in ["service:dokploy", "service:dokploy-postgres"] {
-        let row = wanted.rows.iter().find(|d| d.owner == owner).unwrap();
-        assert_eq!((row.kind, &row.container), (Kind::Push, &None), "{owner}");
-    }
-    // the task is replaced: nothing of the monitor follows its name
-    let (id, mut task) = inspect_of("dokploy.1.95aca2b6ec54770bef3e7fc04");
-    task["Name"] = "/dokploy.1.0123456789abcdef01234567".into();
-    s.fixture.set_docker(&format!("/containers/{id}/json"), &task.to_string());
-    let again = s.wanted();
-    assert_eq!(
-        again.rows.iter().find(|d| d.owner == "service:dokploy"),
-        wanted.rows.iter().find(|d| d.owner == "service:dokploy")
-    );
-    // the docker monitor moi made before is changed in place
-    let case = Case::new(vec![row("service:dokploy", "Docker: Dokploy", Kind::Push, 60)]);
-    let plan = case.plan(vec![mine(3, "Docker: Dokploy", "docker", "service:dokploy")]);
-    assert_eq!(brief(&plan), [(Action::Update, "Docker: Dokploy", "type docker → push")]);
-    let step = &plan.steps[0];
-    assert_eq!(step.kuma_id, Some(3), "the same monitor");
-    assert!(step.why.starts_with("a swarm service's task is renamed at every boot and update"), "{}", step.why);
-    assert_eq!(step.after.as_deref(), Some("a push monitor, with its name and history"));
-    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
-}
-
 // ------------------------------------------------------------------ the planner
 
 fn row(owner: &str, name: &str, kind: Kind, interval: u64) -> Desired {
@@ -663,7 +532,6 @@ fn row(owner: &str, name: &str, kind: Kind, interval: u64) -> Desired {
         kind,
         interval,
         retries: 1,
-        container: owner.strip_prefix("container:").map(str::to_string),
         url: None,
         hostname: None,
         dns_server: None,
@@ -710,8 +578,6 @@ struct Case {
     bindings: Vec<Binding>,
     absences: std::collections::BTreeMap<String, Absence>,
     unjudged: Vec<&'static str>,
-    /// The containers that are on the server, stopped or not.
-    there: std::collections::BTreeSet<String>,
     /// The public names whose container is stopped.
     stopped: std::collections::BTreeSet<String>,
 }
@@ -729,18 +595,12 @@ impl Case {
             bindings: Vec::new(),
             absences: Default::default(),
             unjudged: Vec::new(),
-            there: Default::default(),
             stopped: Default::default(),
         }
     }
 
     fn plan(&self, monitors: Vec<KumaMonitor>) -> Plan {
-        let wanted = Wanted {
-            rows: self.rows.clone(),
-            unjudged: self.unjudged.clone(),
-            there: self.there.clone(),
-            stopped: self.stopped.clone(),
-        };
+        let wanted = Wanted { rows: self.rows.clone(), unjudged: self.unjudged.clone(), stopped: self.stopped.clone() };
         monitors::plan(&self.config, &wanted, &inventory_of(monitors), &self.bindings, &self.absences, &[])
     }
 }
@@ -751,21 +611,21 @@ fn brief(plan: &Plan) -> Vec<(Action, &str, &str)> {
 
 #[test]
 fn only_the_tag_and_the_description_make_a_monitor_mois() {
-    let named = kuma(1, "Jellyfin", "docker");
+    let named = kuma(1, "Server Storage", "push");
     assert_eq!(named.whose(), Whose::Other, "not its name");
-    let mut tagged = kuma(2, "Jellyfin", "docker");
+    let mut tagged = kuma(2, "Server Storage", "push");
     tagged.tags = vec!["moi".to_string()];
     assert_eq!(tagged.whose(), Whose::Other, "not the tag alone");
-    let mut described = kuma(3, "Jellyfin", "docker");
-    described.description = Some("Managed by moi (container:jellyfin)".to_string());
+    let mut described = kuma(3, "Server Storage", "push");
+    described.description = Some("Managed by moi (check:storage)".to_string());
     assert_eq!(described.whose(), Whose::Other, "not the description alone");
-    let both = mine(4, "Anything", "docker", "container:jellyfin");
-    assert_eq!(both.whose(), Whose::Moi("container:jellyfin"));
+    let both = mine(4, "Anything", "push", "check:storage");
+    assert_eq!(both.whose(), Whose::Moi("check:storage"));
     let mut handed_over = both.clone();
     handed_over.tags.push("manual".to_string());
     assert_eq!(handed_over.whose(), Whose::Manual, "`manual` wins");
     let mut reworded = both;
-    reworded.description = Some("Managed by moi (container:jellyfin) and by me".to_string());
+    reworded.description = Some("Managed by moi (check:storage) and by me".to_string());
     assert_eq!(reworded.whose(), Whose::Other);
 }
 
@@ -773,16 +633,16 @@ fn only_the_tag_and_the_description_make_a_monitor_mois() {
 fn a_monitor_of_mois_is_put_right_in_place_and_one_that_is_right_is_not_mentioned() {
     let case = Case::new(vec![
         row("check:resources", "Server Resources", Kind::Push, 360),
-        row("container:jellyfin", "Jellyfin", Kind::Docker, 60),
-        row("container:sonarr", "Sonarr", Kind::Docker, 60),
+        row("route:media.example.com", "Media", Kind::Http, 60),
+        row("route:tv.example.com", "TV", Kind::Http, 60),
     ]);
     let mut resources = mine(1, "atlas: resources", "push", "check:resources");
     resources.interval = Some(300);
     resources.notifications.clear();
-    let mut jellyfin = mine(2, "Jellyfin", "docker", "container:jellyfin");
-    jellyfin.retries = Some(3);
-    let sonarr = mine(3, "Sonarr", "docker", "container:sonarr");
-    let plan = case.plan(vec![resources, jellyfin, sonarr, kuma(9, "Notes", "http")]);
+    let mut media = mine(2, "Media", "http", "route:media.example.com");
+    media.retries = Some(3);
+    let tv = mine(3, "TV", "http", "route:tv.example.com");
+    let plan = case.plan(vec![resources, media, tv, kuma(9, "Notes", "http")]);
     assert_eq!(
         brief(&plan),
         [
@@ -791,7 +651,7 @@ fn a_monitor_of_mois_is_put_right_in_place_and_one_that_is_right_is_not_mentione
                 "atlas: resources",
                 "interval 300 → 360, name atlas: resources → Server Resources, notifications none → Email"
             ),
-            (Action::Update, "Jellyfin", "retries 3 → 1"),
+            (Action::Update, "Media", "retries 3 → 1"),
         ]
     );
     assert_eq!((plan.steps[0].kuma_id, plan.steps[0].owner.as_str()), (Some(1), "check:resources"));
@@ -805,8 +665,8 @@ fn a_monitor_of_mois_is_put_right_in_place_and_one_that_is_right_is_not_mentione
     resources.notifications = vec!["Somebody".to_string()];
     let plan = case.plan(vec![
         resources,
-        mine(2, "Jellyfin", "docker", "container:jellyfin"),
-        mine(3, "Sonarr", "docker", "container:sonarr"),
+        mine(2, "Media", "http", "route:media.example.com"),
+        mine(3, "TV", "http", "route:tv.example.com"),
     ]);
     assert_eq!(brief(&plan), []);
 }
@@ -815,86 +675,85 @@ fn a_monitor_of_mois_is_put_right_in_place_and_one_that_is_right_is_not_mentione
 fn a_type_is_changed_in_place_and_a_pause_of_the_owner_stays() {
     let mut case = Case::new(vec![
         row("devbox", "Devbox", Kind::Http, 60),
-        row("container:jellyfin", "Jellyfin", Kind::Docker, 60),
+        row("route:media.example.com", "Media", Kind::Http, 60),
     ]);
     let wrong = mine(1, "Devbox", "ping", "devbox");
-    let mut paused = mine(2, "Jellyfin", "docker", "container:jellyfin");
+    let mut paused = mine(2, "Media", "http", "route:media.example.com");
     paused.active = false;
     // a monitor of moi's of another type is put right in place, keeping its name, history and alerts
-    // (4AK of QA pass 4); one the owner paused stays paused
+    // (4Q of QA pass 4); one the owner paused stays paused
     let plan = case.plan(vec![wrong.clone(), paused.clone()]);
     assert_eq!(brief(&plan), [(Action::Update, "Devbox", "type ping → http")]);
     assert_eq!(plan.steps[0].kuma_id, Some(1), "the same monitor");
     assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
     // moi resumes what it paused itself, and only that
-    case.bindings = vec![Binding { paused_by_moi: true, ..bound("container:jellyfin", 2) }];
+    case.bindings = vec![Binding { paused_by_moi: true, ..bound("route:media.example.com", 2) }];
     let plan = case.plan(vec![wrong, paused]);
     assert_eq!(
         brief(&plan),
         [
             (Action::Update, "Devbox", "type ping → http"),
-            (Action::Resume, "Jellyfin", "the container jellyfin is back")
+            (Action::Resume, "Media", "the public name media.example.com is back")
         ]
     );
 }
 
 #[test]
 fn of_two_monitors_with_one_key_the_remembered_one_is_mois_else_the_lowest() {
-    let mut case = Case::new(vec![row("container:jellyfin", "Jellyfin", Kind::Docker, 60)]);
-    let mut original = mine(7, "Jellyfin", "docker", "container:jellyfin");
+    let mut case = Case::new(vec![row("route:media.example.com", "Media", Kind::Http, 60)]);
+    let mut original = mine(7, "Media", "http", "route:media.example.com");
     original.interval = Some(120);
     // Kuma's "Clone": tags and description come along
-    let mut clone = mine(12, "Jellyfin (copy)", "docker", "container:jellyfin");
+    let mut clone = mine(12, "Media (copy)", "http", "route:media.example.com");
     clone.interval = Some(30);
     let plan = case.plan(vec![original.clone(), clone.clone()]);
-    assert_eq!(brief(&plan), [(Action::Update, "Jellyfin", "interval 120 → 60")]);
+    assert_eq!(brief(&plan), [(Action::Update, "Media", "interval 120 → 60")]);
     assert_eq!(plan.steps[0].kuma_id, Some(7), "the lowest id");
     assert_eq!(plan.notes.len(), 1);
     assert!(
-        plan.notes[0].starts_with("\"Jellyfin (copy)\" (id 12) carries the same owner key as \"Jellyfin\" (id 7)"),
+        plan.notes[0].starts_with("\"Media (copy)\" (id 12) carries the same owner key as \"Media\" (id 7)"),
         "{:?}",
         plan.notes
     );
-    case.bindings = vec![bound("container:jellyfin", 12)];
+    case.bindings = vec![bound("route:media.example.com", 12)];
     let plan = case.plan(vec![original, clone]);
     assert_eq!(plan.steps[0].kuma_id, Some(12), "the one moi remembers");
     assert_eq!(plan.steps.len(), 1, "the other is left alone");
-    assert!(plan.notes[0].starts_with("\"Jellyfin\" (id 7) carries the same owner key"));
+    assert!(plan.notes[0].starts_with("\"Media\" (id 7) carries the same owner key"));
 }
 
 #[test]
 fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
-    let mut rows = vec![
-        row("container:jellyfin", "Jellyfin", Kind::Docker, 60),
-        row("container:sonarr", "Sonarr", Kind::Docker, 60),
+    let web =
+        |owner: &str, name: &str, url: &str| Desired { url: Some(url.into()), ..row(owner, name, Kind::Http, 60) };
+    let rows = vec![
+        web("route:media.example.com", "Media", "https://media.example.com/health"),
+        web("route:tv.example.com", "TV", "https://tv.example.com/"),
         row("check:backup", "Server Backup", Kind::Push, 90_000),
-        row("container:radarr", "Radarr", Kind::Docker, 60),
+        web("route:books.example.com", "Books", "https://books.example.com/"),
+        web("devbox", "Devbox", "https://code.example.com/__devbox/health"),
     ];
-    rows.push(Desired {
-        url: Some("https://code.example.com/__devbox/health".into()),
-        ..row("devbox", "Devbox", Kind::Http, 60)
-    });
     let case = Case::new(rows);
-    // the same container under another name; the same name on another type; a push monitor's name; the same URL
-    let mut media = kuma(1, "Media server", "docker");
-    media.docker_container = Some("jellyfin".to_string());
-    let sonarr = kuma(2, "Sonarr", "http");
+    // the same address under another name; the same name on another type; a push monitor's name; the same URL
+    let mut media = kuma(1, "Media server", "keyword");
+    media.url = Some("https://media.example.com/health".to_string());
+    let tv = kuma(2, "TV", "ping");
     let backup = kuma(3, "Server Backup", "push");
     let mut health = kuma(4, "Code", "keyword");
     health.url = Some("https://code.example.com/__devbox/health".to_string());
-    // a container that is not on this machine's Docker is another thing
-    let mut elsewhere = kuma(5, "Radarr on the NAS", "docker");
-    (elsewhere.docker_container, elsewhere.docker_host) = (Some("radarr".to_string()), Some(44));
-    let others = vec![media, sonarr, backup, health, elsewhere];
+    // another address is another thing
+    let mut elsewhere = kuma(5, "Books on the NAS", "http");
+    elsewhere.url = Some("https://books.example.org/".to_string());
+    let others = vec![media, tv, backup, health, elsewhere];
     let mut plan = case.plan(others.clone());
-    assert_eq!(brief(&plan), [(Action::Create, "Radarr", "container radarr on docker host local")]);
+    assert_eq!(brief(&plan), [(Action::Create, "Books", "https://books.example.com/ every 60s")]);
     let asked: Vec<(&str, &str, &str)> =
         plan.questions.iter().map(|q| (q.monitor.as_str(), q.owner.as_str(), q.why.as_str())).collect();
     assert_eq!(
         asked,
         [
-            ("Media server", "container:jellyfin", "checks the container jellyfin, as moi's would"),
-            ("Sonarr", "container:sonarr", "has the name moi's would have"),
+            ("Media server", "route:media.example.com", "asks https://media.example.com/health, as moi's would"),
+            ("TV", "route:tv.example.com", "has the name moi's would have"),
             ("Server Backup", "check:backup", "has the name moi's would have"),
             ("Code", "devbox", "asks https://code.example.com/__devbox/health, as moi's would"),
         ]
@@ -904,7 +763,7 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
     assert!(first.starts_with("The monitor \"Media server\" in Uptime Kuma\n"), "{first}");
     assert!(
         first.contains(
-            "it is a docker monitor that moi did not make, and it checks the container jellyfin, as moi's would"
+            "it is a keyword monitor that moi did not make, and it asks https://media.example.com/health, as moi's would"
         ),
         "{first}"
     );
@@ -925,15 +784,15 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
     assert_eq!(
         brief(&plan)[1..],
         [
-            (Action::Replace, "Media server", "moi's \"Jellyfin\" in its place; a copy of it goes to the archive"),
-            (Action::Manual, "Sonarr", "kept as yours: tagged `manual`"),
+            (Action::Replace, "Media server", "moi's \"Media\" in its place; a copy of it goes to the archive"),
+            (Action::Manual, "TV", "kept as yours: tagged `manual`"),
             (Action::Manual, "Server Backup", "kept as yours: tagged `manual`"),
             // only moi can feed a push monitor: it is made beside the one that is kept
             (Action::Create, "Server Backup", "beside the one of that name you keep"),
             (Action::Manual, "Code", "kept as yours: tagged `manual`"),
         ]
     );
-    assert_eq!(plan.steps[1].desired.as_ref().map(|d| d.owner.as_str()), Some("container:jellyfin"));
+    assert_eq!(plan.steps[1].desired.as_ref().map(|d| d.owner.as_str()), Some("route:media.example.com"));
 
     // kept once, a monitor is never asked about again, and moi makes none for what it checks
     let kept: Vec<KumaMonitor> = others
@@ -949,23 +808,26 @@ fn a_monitor_somebody_made_is_only_ever_part_of_a_question() {
         brief(&plan),
         [
             (Action::Create, "Server Backup", "expects word from moi every 25 hours"),
-            (Action::Create, "Radarr", "container radarr on docker host local"),
+            (Action::Create, "Books", "https://books.example.com/ every 60s"),
         ]
     );
 }
 
+/// A monitor of moi's kind the owner made manual (here one moi made for a container before 0.9.14)
+/// is the owner's: it blocks nothing, and moi never touches it, nor deletes it as a kind it no longer
+/// makes.
 #[test]
 fn a_manual_monitor_for_something_that_is_gone_blocks_nothing_and_is_never_touched() {
-    let case = Case::new(vec![row("container:jellyfin", "Jellyfin", Kind::Docker, 60)]);
+    let case = Case::new(vec![row("check:storage", "Server Storage", Kind::Push, 360)]);
     let mut old = mine(5, "Portainer", "docker", "container:portainer");
     old.tags.push("manual".to_string());
     let plan = case.plan(vec![old]);
-    assert_eq!(brief(&plan), [(Action::Create, "Jellyfin", "container jellyfin on docker host local")]);
+    assert_eq!(brief(&plan), [(Action::Create, "Server Storage", "expects word from moi every 6 minutes")]);
 }
 
 /// M of QA pass 3: a monitor is deleted, history and all, only where the owner removed what it watched
-/// (here: a container gone for seven days); what the configuration switches off and a container that is
-/// stopped are paused, and wait for the owner's yes at a terminal.
+/// (here: AdGuard Home gone for seven days); what the configuration switches off is paused, and waits
+/// for the owner's yes at a terminal.
 #[test]
 fn what_the_configuration_turns_off_is_paused_and_only_what_the_owner_removed_is_deleted() {
     let mut case = Case::new(vec![row("check:resources", "Server Resources", Kind::Push, 360)]);
@@ -974,9 +836,7 @@ fn what_the_configuration_turns_off_is_paused_and_only_what_the_owner_removed_is
             mine(1, "Server Resources", "push", "check:resources"),
             mine(2, "Server Storage", "push", "check:storage"),
             mine(3, "Devbox", "http", "devbox"),
-            mine(4, "Portainer", "docker", "container:portainer"),
             mine(5, "AdGuard DNS", "dns", "adguard:dns"),
-            mine(6, "Dozzle", "docker", "container:dozzle"),
         ]
     };
     let mut all = monitors();
@@ -988,28 +848,28 @@ fn what_the_configuration_turns_off_is_paused_and_only_what_the_owner_removed_is
             (Action::Pause, "Server Storage", "the check storage is switched off"),
             (Action::Pause, "Devbox", "the devbox is switched off"),
         ],
-        "a container that was just seen missing is left as it is"
+        "what was just seen missing is left as it is"
     );
     assert!(plan.gone.iter().all(|g| matches!(g.why, Held::Off(_))), "{:?}", plan.gone);
-    // ten minutes seen missing since the boot: paused; seven days gone from the server: deleted, as the
-    // owner removed it; seven days stopped (the container is there): paused, never deleted by itself
-    case.absences
-        .insert("container:portainer".to_string(), Absence { total: 600, this_boot: 600, seen: true, settled: false });
+    // ten minutes seen missing since the boot: paused
+    case.absences.insert("adguard:dns".to_string(), Absence { total: 600, this_boot: 600, seen: true, settled: false });
+    assert_eq!(
+        brief(&case.plan(all.clone())),
+        [
+            (Action::Pause, "AdGuard DNS", "AdGuard Home is gone"),
+            (Action::Pause, "Server Storage", "the check storage is switched off"),
+            (Action::Pause, "Devbox", "the devbox is switched off"),
+        ]
+    );
+    // seven days gone from the server: deleted, as the owner removed it
     case.absences
         .insert("adguard:dns".to_string(), Absence { total: 7 * 86_400, this_boot: 600, seen: true, settled: false });
-    case.absences.insert(
-        "container:dozzle".to_string(),
-        Absence { total: 30 * 86_400, this_boot: 600, seen: true, settled: false },
-    );
-    case.there.insert("container:dozzle".to_string());
     let plan = case.plan(all.clone());
     assert_eq!(
         brief(&plan),
         [
             (Action::Delete, "AdGuard DNS", "you removed AdGuard Home"),
             (Action::Pause, "Server Storage", "the check storage is switched off"),
-            (Action::Pause, "Dozzle", "the container dozzle is stopped and not set to start again"),
-            (Action::Pause, "Portainer", "the container portainer is gone"),
             (Action::Pause, "Devbox", "the devbox is switched off"),
         ]
     );
@@ -1019,7 +879,7 @@ fn what_the_configuration_turns_off_is_paused_and_only_what_the_owner_removed_is
         "{}",
         deleted.why
     );
-    // paused already: nothing more to do until the seven days are over, and the stopped one waits for a yes
+    // paused already: nothing more to do until the seven days are over
     for m in &mut all[1..] {
         m.active = false;
     }
@@ -1027,34 +887,21 @@ fn what_the_configuration_turns_off_is_paused_and_only_what_the_owner_removed_is
     // whatever was written down before: nothing is deleted before ten minutes of this boot
     case.absences
         .insert("adguard:dns".to_string(), Absence { total: 30 * 86_400, this_boot: 300, seen: true, settled: false });
-    assert_eq!(brief(&case.plan(all.clone())), []);
-    // with `containers = false` the container monitors are switched off, not gone
-    case.config.monitors.kuma.containers = false;
-    all[3].active = true;
-    assert!(brief(&case.plan(all)).contains(&(
-        Action::Pause,
-        "Portainer",
-        "container monitors are switched off (monitors.kuma.containers)"
-    )));
+    assert_eq!(brief(&case.plan(all)), []);
 }
 
 #[test]
 fn what_could_not_be_judged_is_left_exactly_as_it_is() {
     let mut case = Case::new(vec![row("check:resources", "Server Resources", Kind::Push, 360)]);
-    case.unjudged = vec!["container:", "service:", "adguard:dns"];
+    case.unjudged = vec!["adguard:dns"];
     // even with every timer run out
-    for owner in ["container:jellyfin", "service:dokploy", "adguard:dns"] {
-        case.absences
-            .insert(owner.to_string(), Absence { total: 30 * 86_400, this_boot: 86_400, seen: true, settled: false });
-    }
+    case.absences.insert(
+        "adguard:dns".to_string(),
+        Absence { total: 30 * 86_400, this_boot: 86_400, seen: true, settled: false },
+    );
     let mut resources = mine(1, "Server Resources", "push", "check:resources");
     resources.interval = Some(360);
-    let plan = case.plan(vec![
-        resources,
-        mine(2, "Jellyfin", "docker", "container:jellyfin"),
-        mine(3, "Docker: Dokploy", "docker", "service:dokploy"),
-        mine(4, "AdGuard DNS", "dns", "adguard:dns"),
-    ]);
+    let plan = case.plan(vec![resources, mine(4, "AdGuard DNS", "dns", "adguard:dns")]);
     assert_eq!(brief(&plan), []);
 }
 
@@ -1143,26 +990,41 @@ fn a_missing_watchdog_or_notification_is_a_warning() {
 
 // ------------------------------------------------------------------ what is gone
 
-/// Give Kuma's database of the fixture a monitor of moi's for each of these containers.
-fn kuma_with(s: &Server, containers: &[&str]) {
+/// Give Kuma's database of the fixture these monitors of moi's: (owner key, name, type).
+fn kuma_with(s: &Server, monitors: &[(&str, &str, &str)]) {
     let real = common::fixture_dir("atlas").join("root").join(KUMA_DB.trim_start_matches('/'));
     let copy = s.overlay.join(KUMA_DB.trim_start_matches('/'));
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::copy(real, &copy).unwrap();
     let conn = rusqlite::Connection::open(&copy).unwrap();
     conn.execute("INSERT INTO tag (id, name, color) VALUES (50, 'moi', '#4B5563')", []).unwrap();
-    for (i, container) in containers.iter().enumerate() {
+    for (i, (owner, name, kind)) in monitors.iter().enumerate() {
         let id = 200 + i64::try_from(i).unwrap();
+        let container = owner.strip_prefix("container:");
         conn.execute(
-            "INSERT INTO monitor (id, name, type, active, interval, maxretries, docker_container, description) VALUES (?1, ?2, 'docker', 1, 60, 1, ?3, ?4)",
-            (id, monitors::capital_case(container), container, format!("Managed by moi (container:{container})")),
+            "INSERT INTO monitor (id, name, type, active, interval, maxretries, docker_container, description) VALUES (?1, ?2, ?3, 1, 60, 1, ?4, ?5)",
+            (id, name, kind, container, monitors::description(owner)),
         )
         .unwrap();
         conn.execute("INSERT INTO monitor_tag (monitor_id, tag_id, value) VALUES (?1, 50, '')", [id]).unwrap();
     }
 }
 
-/// One look of the daemon's kind at the machine, and what it would do to moi's container monitors.
+/// moi's monitor of AdGuard Home: since 0.9.14 the only one that ends when a container is removed.
+const ADGUARD: (&str, &str, &str) = ("adguard:dns", "AdGuard DNS", "dns");
+
+/// Take AdGuard Home's container off the machine.
+fn remove_adguard(s: &Server) {
+    let list: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap(),
+    )
+    .unwrap();
+    let kept: Vec<&serde_json::Value> =
+        list.as_array().unwrap().iter().filter(|c| c["Names"][0] != "/adguard").collect();
+    s.fixture.set_docker("/containers/json", &serde_json::json!(kept).to_string());
+}
+
+/// One look of the daemon's kind at the machine, and what it would pause or delete.
 fn look(s: &Server) -> Vec<(Action, String)> {
     let (config, docker, db) = (s.config(), Docker::new(s.host.clone()), s.db());
     // read where it is: with Docker down the database cannot be found through its container
@@ -1184,15 +1046,19 @@ fn boot(s: &Server, id: &str) {
     s.host.write(Path::new("/proc/sys/kernel/random/boot_id"), id.as_bytes(), 0o444).unwrap();
 }
 
+fn adguard_step(action: Action) -> (Action, String) {
+    (action, "AdGuard DNS".to_string())
+}
+
 #[test]
 fn docker_not_answering_is_not_every_container_gone() {
     let s = server("monitors-gone-docker-down");
-    kuma_with(&s, &["jellyfin", "sonarr", "portainer"]);
+    kuma_with(&s, &[ADGUARD]);
     assert_eq!(look(&s), []);
     // Docker answers with an error, for a week
     s.fixture.set_docker("/containers/json", "{\"message\": \"cannot connect to the Docker daemon\"");
     assert!(Docker::new(s.host.clone()).containers_inspect().is_err());
-    assert_eq!(s.wanted().unjudged, ["container:", "service:", "adguard:dns"]);
+    assert_eq!(s.wanted().unjudged, ["adguard:dns"]);
     for _ in 0..(8 * DAYS / (5 * MINUTES)) {
         s.fixture.advance(std::time::Duration::from_secs(5 * MINUTES));
         assert_eq!(look(&s), [], "an error is not \"no containers\"");
@@ -1204,7 +1070,7 @@ fn docker_not_answering_is_not_every_container_gone() {
 #[test]
 fn an_empty_docker_after_a_boot_pauses_after_ten_minutes_and_deletes_nothing() {
     let s = server("monitors-gone-empty");
-    kuma_with(&s, &["jellyfin", "sonarr", "portainer"]);
+    kuma_with(&s, &[ADGUARD]);
     // the data of Docker is not mounted yet: it answers, with no containers at all
     s.fixture.set_docker("/containers/json", "[]");
     let step = std::time::Duration::from_secs(5 * MINUTES);
@@ -1212,9 +1078,7 @@ fn an_empty_docker_after_a_boot_pauses_after_ten_minutes_and_deletes_nothing() {
     s.fixture.advance(step);
     assert_eq!(look(&s), [], "five minutes");
     s.fixture.advance(step);
-    let paused = look(&s);
-    assert_eq!(paused.len(), 3, "ten minutes: paused, which loses nothing: {paused:?}");
-    assert!(paused.iter().all(|(action, _)| *action == Action::Pause));
+    assert_eq!(look(&s), [adguard_step(Action::Pause)], "ten minutes: paused, which loses nothing");
     // the mount comes: everything is back, and what was written down is forgotten
     let list = std::fs::read_to_string(common::fixture_dir("atlas").join("docker/containers/json.json")).unwrap();
     s.fixture.set_docker("/containers/json", &list);
@@ -1226,58 +1090,48 @@ fn an_empty_docker_after_a_boot_pauses_after_ten_minutes_and_deletes_nothing() {
 #[test]
 fn a_container_that_is_gone_is_paused_after_ten_minutes_and_deleted_after_seven_days_of_looking() {
     let s = server("monitors-gone");
-    kuma_with(&s, &["jellyfin", "nextcloud"]);
+    kuma_with(&s, &[ADGUARD]);
+    remove_adguard(&s);
     let step = std::time::Duration::from_secs(5 * MINUTES);
     assert_eq!(look(&s), []);
     s.fixture.advance(step);
     assert_eq!(look(&s), []);
     s.fixture.advance(step);
-    assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())], "jellyfin runs; nextcloud does not exist");
-    // a stopped container exists: its monitor says so, and moi does nothing
-    let (id, mut jellyfin) = inspect_of("jellyfin");
-    jellyfin["State"]["Running"] = false.into();
-    jellyfin["State"]["Status"] = "exited".into();
-    s.fixture.set_docker(&format!("/containers/{id}/json"), &jellyfin.to_string());
+    assert_eq!(look(&s), [adguard_step(Action::Pause)], "AdGuard Home's container does not exist");
     for _ in 0..(7 * DAYS / (5 * MINUTES) - 3) {
         s.fixture.advance(step);
-        assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())]);
+        assert_eq!(look(&s), [adguard_step(Action::Pause)]);
     }
     s.fixture.advance(step);
-    assert_eq!(look(&s), [(Action::Delete, "Nextcloud".to_string())], "seven days");
+    assert_eq!(look(&s), [adguard_step(Action::Delete)], "seven days");
 }
 
-/// P of QA pass 3: a container the owner removed, or stopped for good (restart policy `no`), had its
-/// monitor go down and alert for ten minutes before moi paused it. On a machine up for longer than ten
-/// minutes, Docker's list is whole, so the first look that finds it missing pauses its monitor, and
-/// `moi monitors sync` then asks whether to delete it now.
+/// P of QA pass 3: a container the owner removed had its monitor go down and alert for ten minutes
+/// before moi paused it. On a machine up for longer than ten minutes, Docker's list is whole, so the
+/// first look that finds it missing pauses its monitor, and `moi monitors sync` then asks whether to
+/// delete it now.
 #[test]
-fn a_container_removed_or_stopped_for_good_is_paused_at_the_first_look() {
+fn a_container_removed_is_paused_at_the_first_look() {
     let s = server("monitors-gone-at-once");
     s.host.write(std::path::Path::new("/proc/uptime"), b"86400.12 170000.50\n", 0o444).unwrap();
-    kuma_with(&s, &["jellyfin", "nextcloud"]);
-    assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())], "nextcloud does not exist");
-    // the owner stops jellyfin and sets it not to restart
-    let (id, mut jellyfin) = inspect_of("jellyfin");
-    jellyfin["State"]["Running"] = false.into();
-    jellyfin["State"]["Status"] = "exited".into();
-    jellyfin["HostConfig"]["RestartPolicy"]["Name"] = "no".into();
-    s.fixture.set_docker(&format!("/containers/{id}/json"), &jellyfin.to_string());
-    let mut paused = look(&s);
-    paused.sort_by(|a, b| a.1.cmp(&b.1));
-    assert_eq!(paused, [(Action::Pause, "Jellyfin".to_string()), (Action::Pause, "Nextcloud".to_string())]);
+    kuma_with(&s, &[ADGUARD]);
+    assert_eq!(look(&s), [], "AdGuard Home runs");
+    remove_adguard(&s);
+    assert_eq!(look(&s), [adguard_step(Action::Pause)], "AdGuard Home's container is gone");
 }
 
 #[test]
 fn a_server_that_was_off_for_two_weeks_deletes_nothing_when_it_comes_back() {
     let s = server("monitors-gone-off");
-    kuma_with(&s, &["nextcloud"]);
+    kuma_with(&s, &[ADGUARD]);
+    remove_adguard(&s);
     let step = std::time::Duration::from_secs(5 * MINUTES);
     // seen missing for six days
     for _ in 0..(6 * DAYS / (5 * MINUTES)) {
         look(&s);
         s.fixture.advance(step);
     }
-    assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())]);
+    assert_eq!(look(&s), [adguard_step(Action::Pause)]);
     // off for two weeks, then a new boot
     s.fixture.advance(std::time::Duration::from_secs(14 * DAYS));
     boot(&s, "0b0b0b0b-1111-2222-3333-444444444444");
@@ -1285,20 +1139,21 @@ fn a_server_that_was_off_for_two_weeks_deletes_nothing_when_it_comes_back() {
     s.fixture.advance(step);
     assert_eq!(look(&s), []);
     s.fixture.advance(step);
-    assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())], "twenty days on the clock, six of them seen");
+    assert_eq!(look(&s), [adguard_step(Action::Pause)], "twenty days on the clock, six of them seen");
     // the seventh day has to be seen as well
     for _ in 0..(DAYS / (5 * MINUTES) - 3) {
         s.fixture.advance(step);
-        assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())]);
+        assert_eq!(look(&s), [adguard_step(Action::Pause)]);
     }
     s.fixture.advance(step);
-    assert_eq!(look(&s), [(Action::Delete, "Nextcloud".to_string())]);
+    assert_eq!(look(&s), [adguard_step(Action::Delete)]);
 }
 
 #[test]
 fn a_clock_that_jumps_adds_one_look_at_most() {
     let s = server("monitors-gone-clock");
-    kuma_with(&s, &["nextcloud"]);
+    kuma_with(&s, &[ADGUARD]);
+    remove_adguard(&s);
     assert_eq!(look(&s), []);
     // forward by a month: one look's worth is counted, which is not yet ten minutes
     s.fixture.advance(std::time::Duration::from_secs(30 * DAYS));
@@ -1306,7 +1161,7 @@ fn a_clock_that_jumps_adds_one_look_at_most() {
     let total = |s: &Server| -> i64 {
         s.db()
             .conn()
-            .query_row("SELECT total FROM monitor_absences WHERE owner = 'container:nextcloud'", [], |r| r.get(0))
+            .query_row("SELECT total FROM monitor_absences WHERE owner = 'adguard:dns'", [], |r| r.get(0))
             .unwrap()
     };
     assert_eq!(total(&s), 360);
@@ -1316,7 +1171,7 @@ fn a_clock_that_jumps_adds_one_look_at_most() {
     assert_eq!(look(&s), []);
     assert_eq!(total(&s), 360);
     s.fixture.advance(std::time::Duration::from_secs(5 * MINUTES));
-    assert_eq!(look(&s), [(Action::Pause, "Nextcloud".to_string())]);
+    assert_eq!(look(&s), [adguard_step(Action::Pause)]);
     assert_eq!(total(&s), 660);
     // a dry run reads what is written down and writes nothing
     s.fixture.advance(std::time::Duration::from_secs(5 * MINUTES));
@@ -1348,7 +1203,7 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
 
     let (_, json) = s.moi(&["monitors", "sync", "--dry-run", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(39)));
+    assert_eq!((v["ok"].as_bool(), v["dry_run"].as_bool(), v["changes"].as_u64()), (Some(true), Some(true), Some(2)));
     assert_eq!(
         v["plan"][0],
         serde_json::json!({ "action": "create", "monitor": "Server Backup Drill", "kind": "push", "detail": "expects word from moi every 8 days", "owner": "backup:drill", "kuma_id": null, "why": "the weekly backup drill (a test restore) reports here" })
@@ -1373,7 +1228,8 @@ fn dry_run_prints_the_plan_for_atlas_without_credentials_or_network() {
 #[test]
 fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     let s = server("monitors-list");
-    kuma_with(&s, &["jellyfin"]);
+    // a docker monitor moi made before 0.9.14: listed as moi's until the next sync deletes it
+    kuma_with(&s, &[("container:jellyfin", "Jellyfin", "docker")]);
     let conn = rusqlite::Connection::open(s.overlay.join(KUMA_DB.trim_start_matches('/'))).unwrap();
     conn.execute_batch(
         "INSERT INTO tag (id, name, color) VALUES (51, 'manual', '#9CA3AF');
@@ -1396,9 +1252,8 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
         lines.contains(&"Notes                     http     up       dokploy-bridge's (its tag `dokploy-bridge`)"),
         "{out}"
     );
-    // the containers that get no monitor are said with why; on atlas they are all Dokploy's apps, of
-    // which nothing is said (L and S of QA pass 3)
-    assert!(!out.contains("compass-ui"), "{out}");
+    // no list of containers without a monitor of their own: Server Internal Services covers them all
+    assert!(!out.contains("compass-ui") && !out.contains("without a monitor"), "{out}");
     assert!(lines.contains(&"Media                     http     up       yours (tag `manual`)"), "{out}");
     assert!(lines.contains(&"devbox                    ping     paused   somebody else's"), "{out}");
     assert!(lines.contains(&"healthchecks.io watchdog  http     up       somebody else's (watchdog)"), "{out}");
@@ -1412,7 +1267,7 @@ fn list_shows_every_monitor_with_its_state_and_whose_it_is() {
     );
     assert_eq!(v["monitors"][21]["whose"], "moi");
     assert_eq!(v["monitors"][21]["owner"], "container:jellyfin");
-    assert_eq!(v["containers_left_out"], serde_json::json!([]));
+    assert!(v.get("containers_left_out").is_none(), "{v}");
 }
 
 #[test]

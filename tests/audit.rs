@@ -172,7 +172,7 @@ fn real_problems_are_found() {
         &audit,
         "docker",
         Level::Review,
-        "image **stencil-planner-x7k2:latest** has no registry digest: built by Dokploy from git"
+        "image **stencil-planner-x7k2:latest** has no registry digest: built on this server for its swarm service; deploy it again from the container dokploy, which deployed it and builds it again on a redeploy"
     ));
     assert!(
         has(&audit, "docker", Level::Review, "`/opt/services/outline/pgdata`")
@@ -217,8 +217,24 @@ fn storage_placement_follows_the_disk_audit_script() {
         !report.contains("envoy.yaml") && !report.contains("| host-logs |"),
         "single-file mounts are configuration"
     );
-    // an app Dokploy deploys is Dokploy's: its placement is not moi's to judge (L of QA pass 3)
+    // what another tool deploys (here a swarm service) is left to it: its placement is not moi's to judge
+    // (L of QA pass 3)
     assert!(!report.contains("| stencil-planner-x7k2 |"), "{report}");
+}
+
+/// moi 0.9.14, B3: the reboot section has no note of a tool's own: the boot settle (4AH) brings every
+/// app up in order, whatever deploys it. On atlas, where dokploy and its database are swarm services,
+/// nothing is said of either.
+#[test]
+fn the_reboot_section_names_no_tool() {
+    let s = server("audit-reboot-no-tool");
+    let audit = s.audit();
+    let all: Vec<String> = [Level::Gap, Level::Review, Level::Ok, Level::Info]
+        .into_iter()
+        .flat_map(|level| texts(&audit, "reboot", level))
+        .collect();
+    assert!(all.iter().any(|t| t.contains("single-node swarm")), "{all:#?}");
+    assert!(!all.iter().any(|t| t.to_lowercase().contains("dokploy")), "{all:#?}");
 }
 
 #[test]
@@ -613,9 +629,6 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
     // a file of the owner's that nothing reads that moi can see (the fixture's scripts read /etc/docker)
     s.host.create_dir_all(Path::new("/etc/homelab"), 0o755).unwrap();
     s.host.write(Path::new("/etc/homelab/tuning.conf"), b"fans = quiet\n", 0o644).unwrap();
-    // Dokploy writes these again when it starts: named, never offered
-    s.host.create_dir_all(Path::new("/etc/dokploy/monitoring"), 0o755).unwrap();
-    s.host.write(Path::new("/etc/dokploy/monitoring/monitoring.json"), b"{}\n", 0o644).unwrap();
     // moi's own files: made again by moi, never offered as the owner's
     for file in ["/etc/profile.d/moi.sh", "/etc/ssh/moi-access-ca.pub", "/etc/ssh/sshd_config.d/00-moi-access.conf"] {
         s.host.create_dir_all(Path::new(file).parent().unwrap(), 0o755).unwrap();
@@ -635,7 +648,6 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
         asked[0]
     );
     assert!(asked[1].contains("Custom files in /etc/sysctl.d"), "{}", asked[1]);
-    assert!(!asked.iter().any(|q| q.contains("monitoring")), "{asked:#?}");
     assert!(out.contains("1 file(s) in /etc are kept in the backup from the next one on"), "{out}");
     let toml = s.host.read_to_string(Path::new("/etc/moi/moi.toml")).unwrap();
     assert!(toml.contains("\"/etc/homelab/tuning.conf\""), "{toml}");
@@ -651,10 +663,6 @@ fn custom_files_in_etc_are_offered_by_group_and_forget_takes_them_out_again() {
         file.contains(
             "moi's own, made again on a new server by the part of moi that needs them: `/etc/profile.d/moi.sh`"
         ),
-        "{file}"
-    );
-    assert!(
-        file.contains("`/etc/dokploy/monitoring/` (1 file(s)) is made again by itself, so a restore needs none of it: Dokploy writes them again when it starts"),
         "{file}"
     );
     // asked again: neither the kept group nor the one said no to

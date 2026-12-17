@@ -19,7 +19,7 @@ use crate::error::Error;
 use crate::host::Host;
 use crate::proxy::{Owner, To};
 use crate::ssh::{Saying, gone};
-use crate::talk::{Change, Place, Question};
+use crate::talk::{Change, Place, Question, Steps};
 
 /// What a person answers about an app that serves video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -169,151 +169,53 @@ fn left_alone() -> Result<Planned, Error> {
     ))
 }
 
-/// A name one of Dokploy's applications serves: taken off it through Dokploy's API after a question
-/// (`--yes` does not answer it), or by hand with the steps; then the proxy is read again. `Some`: why
+/// A name another tool's route answers (rule B: the tool that deploys the app behind it): moi takes
+/// nothing off another tool. It says which route it found and whose, shows the two ways on (take the
+/// domain off in that tool, or choose another name), and goes on once the name is free. `Some`: why
 /// nothing is made.
-fn take_from_dokploy(
-    cx: &Cx<'_>,
+fn left_to_tool(
     opened: &Opened,
+    host: &dyn Host,
     name: &str,
-    application: &str,
+    who: &str,
     source: &str,
 ) -> Result<Option<String>, Error> {
-    let host = cx.host;
     let refused = format!(
-        "{name} is served by Dokploy's application {application} ({source}): the name is Dokploy's. Take the domain off the application there, or give this app another name"
+        "{name} is answered by a route of {who} ({source}), and moi takes nothing off another tool: nothing was changed. Take the domain off the app in that tool, or give this app another name with `moi route add --name`"
     );
     if !host.at_terminal() {
-        return Ok(Some(format!("{refused}; `moi route add` at a terminal on this server offers to take it off")));
+        return Ok(Some(refused));
     }
-    let question = Question::yes_no(
-        format!("{name} in Dokploy"),
-        format!("Take {name} off the application {application}?"),
-        "moi shows the steps that take it off in Dokploy's page, and goes on once it is gone.",
+    let steps = Steps::new(
+        format!("{name}, answered by another tool"),
+        format!("moi reads the reverse proxy again and goes on once {name} is free"),
+        format!("{name} stays the other tool's, and moi makes nothing"),
     )
-    .now(format!("Dokploy's application {application} answers {name}: Dokploy wrote its route ({source})."))
-    .yes(format!(
-        "moi asks Dokploy, through its API (with a key you make in its page, asked for next), to delete the domain {name} of {application}. The application keeps running, with its other domains; then moi's route answers {name}."
+    .why(format!(
+        "{who} deploys the app behind {name} and wrote its route ({source}); while it is there, a route of moi's for the same name would never be answered"
     ))
-    .undo(format!("`moi route remove {name}` takes moi's route away, and `moi undo` lists the change with the code that gives the domain back to {application}"));
-    // what keeps the name Dokploy's after an answer: the steps by hand, or a deploy
-    let mut left = String::new();
-    let taken = match agreed(host.as_ref(), &question) {
-        Some(true) => match dokploy_key(cx)? {
-            Some(dokploy) => match dokploy.find(application, name).and_then(|domain| {
-                dokploy.delete(&domain)?;
-                Ok(domain)
-            }) {
-                Ok(domain) => {
-                    let was = crate::dokploy::as_it_was(name, &domain);
-                    crate::talk::changed(
-                        host.as_ref(),
-                        Change::new(
-                            Place::Dokploy,
-                            format!(
-                                "domain {name} of the application {} (project {})",
-                                domain.application, domain.project
-                            ),
-                            "you said yes in `moi route add`, so that moi's route can answer it",
-                        )
-                        .before(was.clone())
-                        .undo(if domain.compose {
-                            format!(
-                                "none from moi: {name} was a domain of the compose service {}, which Dokploy makes again only from its page ({was})",
-                                domain.application
-                            )
-                        } else {
-                            crate::undo::command(crate::undo::Action::DokployDomain {
-                                name: name.to_string(),
-                                application: domain.parent.clone(),
-                                port: domain.port,
-                                path: domain.path.clone(),
-                                https: domain.https,
-                            })
-                        }),
-                    );
-                    if domain.compose {
-                        let deploy = Question::text(
-                            "Once it is deployed",
-                            format!(
-                                "{name} is taken off {application}, a compose service: click Deploy on it in Dokploy, so that the reverse proxy forgets the name.\nEnter when it is done, or type later:"
-                            ),
-                            format!("{name} stays in the reverse proxy until it is deployed, and moi makes nothing"),
-                        );
-                        if crate::talk::ask_line(host.as_ref(), &deploy).is_none_or(|said| !said.is_empty()) {
-                            return Ok(Some(format!(
-                                "{name} is taken off Dokploy's {application}, which answers it until it is deployed again: click Deploy on it in Dokploy, then `moi route add` again"
-                            )));
-                        }
-                    }
-                    true
-                }
-                Err(why) => {
-                    left = format!("Dokploy could not take it off: {why}.\n");
-                    false
-                }
-            },
-            None => false,
-        },
-        Some(false) | None => false,
-    };
-    if !taken {
-        let steps = crate::dokploy::steps(name, application);
-        let done = Question::text(
-            "Once it is deleted",
-            format!("{left}{}Enter when it is done, or type later:", steps.render(crate::talk::width())),
-            steps.fails.clone(),
-        );
-        if crate::talk::ask_line(host.as_ref(), &done).is_none_or(|said| !said.is_empty()) {
-            return Ok(Some(refused));
-        }
+    .step(format!("In that tool's page, open the app that has {name} among its domains."))
+    .step(format!("Take {name} off it, and deploy the app again if the tool asks for it, so that the reverse proxy forgets the name."))
+    .step("Or choose another name: answer `later` here, then `moi route add --name` with the name you want.");
+    let done = Question::text(
+        "Once the name is free",
+        format!("{}Enter when it is done, or type later:", steps.render(crate::talk::width())),
+        steps.fails.clone(),
+    );
+    if crate::talk::ask_line(host, &done).is_none_or(|said| !said.is_empty()) {
+        return Ok(Some(refused));
     }
     // the proxy, read again: the name must be free now
     for _ in 0..6 {
         let names = opened.proxy.list().map_err(|e| Error::Usage(e.to_string()))?;
-        if !names.iter().any(|n| n.host == name && matches!(n.owner, Owner::Dokploy(_))) {
+        if !names.iter().any(|n| n.host == name && matches!(n.owner, Owner::Tool(_))) {
             return Ok(None);
         }
         host.sleep(std::time::Duration::from_secs(5));
     }
     Ok(Some(format!(
-        "{name} is still served by Dokploy ({source}): for a compose service, click Deploy on it in Dokploy, then `moi route add` again"
+        "{name} is still answered by a route of {who} ({source}): once that tool has deployed the app without it, `moi route add` again"
     )))
-}
-
-/// Dokploy's API with the key kept, else asked for, tried and kept. `None`: none that works.
-fn dokploy_key(cx: &Cx<'_>) -> Result<Option<crate::dokploy::Dokploy>, Error> {
-    let host = cx.host;
-    let mut kept = None;
-    if let Some(key) = &cx.loaded.config.routes.dokploy_api_key {
-        match crate::dokploy::Dokploy::open(host, key.expose()) {
-            Ok(dokploy) => return Ok(Some(dokploy)),
-            Err(why) => kept = Some(format!("The key moi keeps does not work: {why}.")),
-        }
-    }
-    let paths = &cx.loaded.paths;
-    let name = crate::secret::name_for(host.as_ref(), paths, "routes.dokploy_api_key", crate::dokploy::SECRET);
-    let question = crate::secret::question(
-        host.as_ref(),
-        paths,
-        &name,
-        Some("taking a domain off one of Dokploy's applications"),
-        "nothing is asked of Dokploy: moi shows the steps instead.",
-    );
-    let question = match kept {
-        Some(said) => {
-            let now = question.now.clone().unwrap_or_default();
-            question.now(format!("{said} {now}"))
-        }
-        None => question,
-    };
-    let stored = crate::secret::ask_until_it_works(host.as_ref(), paths, &name, &question, &|key| {
-        crate::dokploy::Dokploy::open(host, key.expose()).err()
-    })?;
-    let Some(key) = stored else { return Ok(None) };
-    super::write_section(host.as_ref(), paths, &[("dokploy_api_key", format!("secret:{name}"))])
-        .map_err(Error::Usage)?;
-    Ok(crate::dokploy::Dokploy::open(host, key.expose()).ok())
 }
 
 fn host_label(l: &str) -> bool {
@@ -421,7 +323,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                 crate::talk::ask_line(host.as_ref(), &question).unwrap_or_default()
             }
         };
-        // a swarm task's name (`dokploy.1.…`) stands for its service, which the route goes to
+        // a swarm task's name (`app.1.…`) stands for its service, which the route goes to
         let service = wanted.split('.').next().unwrap_or_default();
         let found = seen.iter().find(|s| {
             s.container == wanted
@@ -433,6 +335,26 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
             return stop(format!(
                 "there is no container called {wanted} on this server: `moi route list --all` shows every container and why one has no name"
             ));
+        };
+        // what another tool deploys gets no name from moi by itself; a name the owner asks for is his
+        // choice (`deployers`): looked at again as one he chose
+        let again;
+        let one = if one.to.is_none()
+            && one
+                .why_not
+                .as_deref()
+                .is_some_and(|why| why.starts_with("deployed by ") || why.starts_with("deployed in the Swarm by "))
+        {
+            let mut chosen = book.clone();
+            chosen.on.push(one.container.clone());
+            again = match super::lan::look(cx, docker, &mut chosen, Some(&opened)) {
+                Ok(seen) => seen,
+                Err(why) => return stop(why),
+            };
+            // a swarm task's route goes to its service, by whose name it is seen once it has one
+            again.iter().find(|s| s.container == one.container || (one.task && s.service == one.service)).unwrap_or(one)
+        } else {
+            one
         };
         let Some(to) = one.to.clone() else {
             let why = one.why_not.clone().unwrap_or_else(|| "no web page was found on its ports".into());
@@ -582,7 +504,7 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
     }
 
     // what answers for the name in the proxy already: asked before anything else, so that a no costs
-    // nothing (a name Dokploy serves is the usual case)
+    // nothing (a name another tool serves is the usual case)
     let own_key = format!("public:{name}");
     let mut over_other = editing.is_some_and(|e| e.over);
     let mut over = None;
@@ -598,8 +520,8 @@ pub fn plan(cx: &Cx<'_>, docker: &Docker, asked: &Asked) -> Result<Planned, Erro
                     "{name} is answered in the reverse proxy by another route of moi's ({key}), and nothing was changed: `moi route list` shows what has it"
                 ));
             }
-            Owner::Dokploy(application) => {
-                if let Some(why) = take_from_dokploy(cx, &opened, &name, application, &other.source)? {
+            Owner::Tool(who) => {
+                if let Some(why) = left_to_tool(&opened, host.as_ref(), &name, who, &other.source)? {
                     return stop(why);
                 }
             }

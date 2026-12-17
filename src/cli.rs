@@ -1359,6 +1359,9 @@ fn undo(cli: &Cli, code: Option<&str>, yes: bool, host: Arc<dyn Host>, out: &mut
         return Ok(());
     };
     let Some((action, done)) = undo::stored(&db, code) else {
+        if let Some(why) = undo::retired(&db, code) {
+            return Err(Error::Usage(why));
+        }
         return Err(Error::Usage(format!(
             "no change of moi's has the undo code {code}: `moi undo` lists those that have one"
         )));
@@ -2840,20 +2843,14 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                         Whose::Other => ("other", None),
                     };
                     let asks = plan.questions.iter().any(|q| q.kuma_id == m.id);
-                    // whose another's is, where its tag says (`dokploy-bridge`)
+                    // whose another's is, where its tag says (another tool that makes monitors)
                     let tag = m.tags.iter().find(|t| !matches!(t.as_str(), "moi" | "manual")).cloned();
                     let default_name = owner.and_then(|o| defaults.get(o).copied()).filter(|d| *d != m.name);
                     json!({ "id": m.id, "name": m.name, "default_name": default_name, "type": m.kind, "status": status, "whose": whose, "owner": owner, "asks": asks, "watchdog": m.is_watchdog(), "tag": tag })
                 })
                 .collect();
-            let left = monitors::left_out(config, &docker);
             if cli.json {
-                let left: Vec<serde_json::Value> =
-                    left.iter().map(|(c, why)| json!({ "container": c, "why": why })).collect();
-                print_json(
-                    out,
-                    &json!({ "ok": true, "db": inventory.db, "monitors": rows, "containers_left_out": left }),
-                );
+                print_json(out, &json!({ "ok": true, "db": inventory.db, "monitors": rows }));
             } else {
                 let cells: Vec<[String; 4]> = rows
                     .iter()
@@ -2886,12 +2883,6 @@ fn monitors(cli: &Cli, command: &MonitorsCommand, host: Arc<dyn Host>, out: &mut
                     })
                     .collect();
                 let _ = write!(out, "{}", monitors::table(["MONITOR", "TYPE", "STATUS", "WHOSE"], &cells));
-                if !left.is_empty() {
-                    let _ = writeln!(out, "\ncontainers without a monitor of their own:");
-                    for (container, why) in &left {
-                        let _ = writeln!(out, "  {container}: {why}");
-                    }
-                }
             }
             Ok(())
         }
@@ -3780,7 +3771,7 @@ fn ask_about_paused_monitors(
 }
 
 /// `moi doctor`'s look for a name moi would give that a route moi did not make answers (4C of QA pass
-/// 4: dokploy.home, taken over once and lost again): at a terminal, asked once for each name, the
+/// 4: an app's name at home, taken over once and lost again): at a terminal, asked once for each name, the
 /// answer kept; otherwise said, with where it is asked.
 /// The question `moi context share` and `moi doctor --fix` ask when the links bucket refuses its keys;
 /// each says its own yes.

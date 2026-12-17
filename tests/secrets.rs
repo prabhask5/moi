@@ -443,3 +443,43 @@ fn an_unused_secret_is_asked_about_once_and_its_undo_puts_it_back() {
     assert_eq!(code, 0, "{out}");
     assert!(secrets(&host).contains("old_ddns_token = \"FAKE-ddns\""), "{}", secrets(&host));
 }
+
+/// moi 0.9.14: a configuration of before, with the docker monitors' settings and the key moi took a
+/// domain off Dokploy's apps with, still loads. `moi config check` says, for each of the three, that it
+/// is no longer used and why, and `moi secret list` says the secret it named is unused.
+#[test]
+fn the_settings_of_the_docker_monitors_and_the_dokploy_key_load_and_are_said_to_be_unused() {
+    let host = common::minimal_rw("secrets-retired");
+    let config = format!(
+        "{CONFIG}containers = false\ndocker_host = \"x\"\n\n[routes]\ndokploy_api_key = \"secret:dokploy_api_key\"\n"
+    );
+    common::write_config(
+        &host,
+        &config,
+        Some(
+            "[secrets]\nkuma_username = \"FAKE-u\"\nkuma_password = \"FAKE-p\"\ndokploy_api_key = \"FAKE-dokploy-key\"\n",
+        ),
+    );
+    // the warnings go to moi's log (stderr); `--json` carries them too
+    let (code, out) = moi(&host, &["--json", "config", "check"]);
+    assert_eq!(code, 0, "{out}");
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let warnings: Vec<String> = doc["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| format!("{}: {}", w["key"].as_str().unwrap(), w["message"].as_str().unwrap()))
+        .collect();
+    assert_eq!(warnings.len(), 3, "{warnings:#?}");
+    for warned in [
+        "monitors.kuma.containers: is no longer used: Server Internal Services covers every container",
+        "monitors.kuma.docker_host: is no longer used: moi makes no docker monitors, which were its only use",
+        "routes.dokploy_api_key: is no longer used: moi takes no domain off another tool's apps (`moi doctor` offers to remove the secret it names)",
+    ] {
+        assert_eq!(warnings.iter().filter(|w| *w == warned).count(), 1, "{warned}: {warnings:#?}");
+    }
+    assert!(!out.contains("FAKE-dokploy-key"), "{out}");
+    let (code, out) = moi(&host, &["secret", "list"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.lines().any(|l| l.starts_with("dokploy_api_key") && l.ends_with("unused")), "{out}");
+}

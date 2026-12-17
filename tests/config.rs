@@ -158,8 +158,7 @@ url = "http://kuma.lan:3001"
     assert_eq!((b.offsite.keep.daily, b.offsite.keep.weekly, b.offsite.keep.monthly), (7, 4, 6));
 
     let k = &c.monitors.kuma;
-    assert!(k.enabled && k.containers && k.freshness);
-    assert_eq!(k.docker_host, "local");
+    assert!(k.enabled && k.freshness);
 }
 
 #[test]

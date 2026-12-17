@@ -641,7 +641,9 @@ fn a_hand_made_file_that_leads_to_the_editor_is_offered_to_go_into_the_archive_a
 /// V of QA pass 3: devbox's old `devbox.yml` still answers the editor's name beside moi's route. The
 /// routes job and `moi route list` say so, naming the file and who made it; `moi doctor` at a terminal
 /// asks which one stays: a yes moves the file into the archive (`moi undo` puts it back), a no keeps
-/// both and is not asked again.
+/// both and is not asked again. On a server where no container that deploys apps mounts the proxy's
+/// directory: where one does (Dokploy mounts /etc/dokploy on atlas), every file in it is that tool's
+/// route, which moi leaves alone (moi 0.9.14, `deployers`).
 #[test]
 fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about() {
     let s = Server::open("house-code-double");
@@ -665,7 +667,7 @@ fn a_second_file_that_answers_a_name_moi_routes_is_found_named_and_asked_about()
     let (_, json) = s.moi(&["route", "list", "--json"]);
     let json: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["doubles"][0]["source"], file.as_str());
-    // atlas's Traefik is Dokploy's: its files for its own apps are Dokploy's, never named (L)
+    // the other files in the directory answer names moi does not route
     assert_eq!(json["doubles"].as_array().map(Vec::len), Some(1), "{json}");
     // at a terminal: a yes keeps moi's route and moves the file, with a way back of one command
     s.fixture.answer("y");

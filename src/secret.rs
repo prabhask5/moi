@@ -41,8 +41,12 @@ pub struct Reference {
     pub key: String,
 }
 
+/// Settings moi no longer reads: a secret only they name is unused (`moi doctor` offers to remove it).
+const RETIRED: [&str; 1] = ["routes.dokploy_api_key"];
+
 /// Every `secret:` reference in `moi.toml`, in file order, whatever section it is in (switched off or
-/// not). A missing file has none; one that does not parse is an error.
+/// not), but those of settings moi no longer reads. A missing file has none; one that does not parse
+/// is an error.
 pub fn references(host: &dyn Host, paths: &Paths) -> Result<Vec<Reference>, Error> {
     let src = match host.read_to_string(&paths.config) {
         Ok(src) => src,
@@ -55,7 +59,7 @@ pub fn references(host: &dyn Host, paths: &Paths) -> Result<Vec<Reference>, Erro
     let mut found = Vec::new();
     walk_table(doc.get_ref(), "", &mut found);
     found.sort_by_key(|(offset, _)| *offset);
-    Ok(found.into_iter().map(|(_, r)| r).collect())
+    Ok(found.into_iter().map(|(_, r)| r).filter(|r| !RETIRED.contains(&r.key.as_str())).collect())
 }
 
 fn walk_table(table: &DeTable<'_>, prefix: &str, found: &mut Vec<(usize, Reference)>) {
@@ -419,9 +423,6 @@ pub fn howto(key: &str) -> Option<String> {
     let r2_keys = r2_keys.trim_end();
     let text = match key {
         "cloudflare.api_token" => crate::cloudflare::token::howto("this server").trim_end().to_string(),
-        "routes.dokploy_api_key" => {
-            "Dokploy's page → your profile (the menu at the bottom left) → Profile → API/CLI Keys → Generate New Key; any name, no expiry. It acts as you in Dokploy: moi uses it only to delete the one domain you said yes to.".to_string()
-        }
         "monitors.healthchecks.ping_url" => {
             "healthchecks.io → your project's dashboard → the check for this server → its ping address (https://hc-ping.com/…). Uptime Kuma asks it every minute; whoever knows it can keep the watchdog quiet, so it is kept as a secret.".to_string()
         }
@@ -464,10 +465,7 @@ fn where_from(host: &dyn Host, paths: &Paths, name: &str) -> String {
         .map(|refs| refs.into_iter().filter(|r| r.name == name).map(|r| r.key).collect())
         .unwrap_or_default();
     // the secrets a command asks for before its setting is written
-    let first = [
-        (crate::cloudflare::token::SECRET, "cloudflare.api_token"),
-        (crate::dokploy::SECRET, "routes.dokploy_api_key"),
-    ];
+    let first = [(crate::cloudflare::token::SECRET, "cloudflare.api_token")];
     if let Some((_, key)) = first.iter().find(|(secret, _)| keys.is_empty() && *secret == name) {
         keys.push((*key).to_string());
     }

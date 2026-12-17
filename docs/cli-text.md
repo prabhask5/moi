@@ -1508,3 +1508,33 @@ are devbox-core 0.9.15's.
 | src/ssh.rs:237 | new | `write the settings this run chose into [ssh] in moi.toml; snapshot and CONTEXT.md` (`moi ssh up --user`, `--browser`/`--no-browser`, `--keys-only`/`--passwords`) |
 | src/ssh.rs | `[ssh] browser = false` / `[ssh] keys_only = false` / `[ssh] user` in moi.toml | `moi ssh up --no-browser`, `moi ssh up --passwords`, `moi ssh up --user` |
 | src/restore.rs, src/restore/*.rs, src/cli.rs, src/routes/public.rs, src/secret.rs, src/proxy.rs, src/init/monitors.rs, src/pinned.rs | `<phase>`, `<file>.pre-moi`, `<time>`, `<backup>`, `FORMAT <device>`, `<typed>`, `<path>`, `<account ID>`, `<bucket>`, `<network>`, `<url> <sha256>` | said in words, or the value itself |
+
+## 0.9.14: no docker monitors, and no logic for one tool
+
+Every string this release added, changed or removed. **Before** is the text it took the place of, or
+`new`; **Now** `removed` where the string is gone with what said it.
+
+| Where | Before | Now |
+|---|---|---|
+| src/monitors.rs `plan` | new | delete step `moi no longer makes {docker\|push} monitors`; why `moi no longer makes docker monitors: Server Internal Services covers this container` (`… this service`); undo `none: moi no longer makes this kind of monitor; Server Internal Services names {the container x} when it is not running, and its settings are in the archive` |
+| src/monitors.rs `plan` | `a swarm service's task is renamed at every boot and update, so a docker monitor asks Docker for a container that is gone; …` | removed (a type change says `moi watches {it} with a {kind} monitor now`) |
+| src/monitors.rs `plan` | `container monitors are switched off (monitors.kuma.containers)` | removed |
+| src/monitors.rs `wanted_for` | `the container {name} is set to restart when it stops, so it should always run: …`; `Dokploy's service {name} runs here: …` | removed |
+| src/monitors.rs `left_out` | `containers get no monitors: [monitors.kuma] containers is off`; `a swarm service: its tasks are replaced on every update, …`; `it is not set to restart when it stops, …` | removed, with `containers without a monitor of their own:` under `moi monitors list` |
+| src/monitors.rs `container_removed` | `moi removed {it} in this cleanup, so it is not coming back: …` | removed |
+| src/monitors/apply.rs | `Uptime Kuma has no docker host "{name}" and its container does not mount {DOCKER_SOCKET}: …` | removed |
+| src/monitors.rs NAMES | `Docker: Dokploy`, `Docker: Dokploy Postgres`, `Docker: <App>` | removed |
+| src/config/schema.rs | new | `monitors.kuma.containers is no longer used: Server Internal Services covers every container`; `monitors.kuma.docker_host is no longer used: moi makes no docker monitors, which were its only use`; `routes.dokploy_api_key is no longer used: moi takes no domain off another tool's apps (`moi doctor` offers to remove the secret it names)` |
+| src/deployers.rs | `Dokploy's: left to Dokploy (it deploys and routes it)` (src/dokploy.rs) | `deployed by the container {name} (it mounts {socket} and {dir}): left to it`; `deployed in the Swarm by {name}, which runs there with the Docker socket: left to it`; in a route's owner `{name}, which runs in the Swarm with the Docker socket` |
+| src/deployers.rs `remade` | new | fungible reasons: `the working directory of the Compose project {project}, which {who} deploys and writes again on a redeploy`; `the working directory of the Swarm service {service}, which {name} deploys and writes again on a redeploy`; `logs of {app}: written again as it runs` |
+| src/audit/config.rs | `` `/etc/dokploy/monitoring/` ({n} file(s)) is made again by itself, so a restore needs none of it: Dokploy writes them again when it starts `` | `` written again when {container} starts (seen after 2 boots or more), so a restore needs none of it: `{path}`, … `` |
+| src/audit/reboot.rs | `Dokploy redeploys its services only once `dokploy-postgres` is up: both are swarm services and start together` | removed |
+| src/audit/coverage.rs | `{n} swarm services: a rebuild needs their definitions back before they can be redeployed (for Dokploy: Dokploy itself and its Postgres data)` | `… redeployed` and, where a deployer runs in the Swarm, ` (for those {name} deploys: {name} itself and its data, its databases dumped)` |
+| src/restore/apps.rs | `… — deploy them again from where they were built (Dokploy: open each application and redeploy): {services}` | `… — deploy them again from the container {deployer}, which deployed them: {services}`, or `… — deploy them again from where they were built: {services}` |
+| src/routes/lan.rs `whose` | `Dokploy's application {app} ({source})` | `a route of {who} ({source})` |
+| src/routes/lan.rs | `Dokploy deployed it, and moi leaves Dokploy's apps to Dokploy` | the reason above |
+| src/routes/public.rs `left_to_tool` | `{name} is served by Dokploy's application {application} ({source}): the name is Dokploy's. …` and the question "{name} in Dokploy" / `Take {name} off the application {application}?`, the Dokploy key's question, `Dokploy could not take it off: …`, "Once it is deployed" | `{name} is answered by a route of {who} ({source}), and moi takes nothing off another tool: nothing was changed. Take the domain off the app in that tool, or give this app another name with `moi route add --name``; steps "{name}, answered by another tool" (why, take it off in that tool, or choose another name), question "Once the name is free" / `Enter when it is done, or type later:`; `{name} is still answered by a route of {who} ({source}): once that tool has deployed the app without it, `moi route add` again` |
+| src/routes/public.rs | change `domain {name} of the application {} (project {})` with Dokploy's undo | removed |
+| src/undo.rs | `gives the domain {name} back to its application in Dokploy`; `moi keeps no Dokploy key: …` | `{code} gave the domain {name} back to the application {app} in Dokploy, through Dokploy's API. Since 0.9.14 moi takes nothing off another tool and gives nothing back, so it can no longer be run: the domain is given back in Dokploy's own page`; in `moi undo`'s list: `can no longer be run` |
+| src/secret.rs | the `routes.dokploy_api_key` how-to (Dokploy's page → Profile → API/CLI Keys …) | removed |
+| src/audit/coverage.rs | `image **{image}** has no registry digest: built by Dokploy from git, which rebuilds it on redeploy` | `image **{image}** has no registry digest: built on this server for its swarm service; deploy it again from the container {deployer}, which deployed it and builds it again on a redeploy`, or with no deployer `… built on this server for its swarm service, so it cannot be pulled again — keep its build context captured or push it to a registry` |

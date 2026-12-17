@@ -25,6 +25,9 @@ http = [{ name = "x" }]
 exec = [{ name = "x" }]
 "#;
 
+/// Keys a configuration of before may name, which load with a warning that they are no longer used.
+const RETIRED: [&str; 3] = ["monitors.kuma.containers", "monitors.kuma.docker_host", "routes.dokploy_api_key"];
+
 #[test]
 fn every_key_of_moi_toml_has_a_place_it_comes_from() {
     let host = FixtureHost::open(&common::fixture_dir("minimal")).unwrap();
@@ -36,13 +39,15 @@ fn every_key_of_moi_toml_has_a_place_it_comes_from() {
         unseen.is_empty(),
         "lists of tables without an entry in EVERY_LIST, so that their keys go unseen here: {unseen:#?}\nall keys: {asked:#?}"
     );
-    // tables are not settings: what is listed are the keys that hold a value
+    // tables are not settings: what is listed are the keys that hold a value; nor are the keys moi no
+    // longer reads, which a file of before may still name and is told so (moi 0.9.14)
     let settings: BTreeSet<&str> = asked
         .iter()
         .map(String::as_str)
         .filter(|key| {
             !asked.iter().any(|other| other.starts_with(&format!("{key}.")) || other.starts_with(&format!("{key}[].")))
         })
+        .filter(|key| !RETIRED.contains(key))
         .collect();
     let listed: BTreeSet<&str> = keys::KEYS.iter().map(|k| k.key).collect();
     let missing: Vec<&&str> = settings.difference(&listed).collect();
