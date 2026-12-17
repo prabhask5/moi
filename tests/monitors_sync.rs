@@ -85,6 +85,19 @@ fn moi(host: &Arc<dyn Host>, args: &[&str]) -> (u8, String) {
 
 // ------------------------------------------------------------------ the socket session
 
+/// Kuma 2 sends `info` before it listens for anything (`await sendInfo(socket)` comes first in its
+/// `connection` handler) and drops what arrives earlier: an event sent right after the join was never
+/// answered ("no answer to `needSetup`", seen against a real Kuma 2.5.13 in the integration runs).
+/// moi waits for `info` before it asks anything.
+#[test]
+fn kuma_is_asked_nothing_before_it_listens() {
+    let s = server("sync-listens", "2.5.13");
+    s.kuma.state().handlers_after_info = true;
+    let mut kuma = Kuma::connect(&s.host, "http://uptime.home").unwrap();
+    assert!(!kuma.needs_setup().unwrap());
+    kuma.login(USER, PASSWORD).unwrap();
+}
+
 #[test]
 fn a_session_joins_answers_pings_and_keeps_what_the_server_emits() {
     let s = server("sync-session", "1.23.17");

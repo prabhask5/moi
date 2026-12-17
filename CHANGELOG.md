@@ -21,6 +21,8 @@ Fixes from the sixth pass over a real server.
 
 ### Fixed
 
+- **A Kuma 2 that was just started or busy no longer leaves moi's first question unanswered** (6E):
+  moi waits until Kuma has greeted it.
 - **A file an app rewrites by itself no longer fills the history** (6C). A captured file that changed
   in 3 snapshots in a row, alone and with no command in between, is kept outside the history from the
   fourth on: no entry, no "lately" line, no state bundle uploaded for it. The backup holds it as

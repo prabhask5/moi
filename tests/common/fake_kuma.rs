@@ -35,6 +35,13 @@ pub struct State {
     pub lose_answer: Option<String>,
     /// Kuma is restarting: every request gets a 503.
     pub down: bool,
+    /// As Kuma 2 (`await sendInfo(socket)` in its `connection` handler, 2.5.13): `info` comes in a
+    /// later poll than the join, and an event that arrives before it is dropped, never answered.
+    pub handlers_after_info: bool,
+    /// Sessions whose `info` has been polled (with `handlers_after_info`, those that are answered).
+    ready: std::collections::BTreeSet<String>,
+    /// Sessions owed an `info` at their next poll.
+    info_owed: std::collections::BTreeSet<String>,
     pub pings_sent: usize,
     pub pongs: usize,
     /// The settings of every test notification sent.
@@ -227,7 +234,16 @@ impl FakeKuma {
             return http("400 Bad Request", r#"{"code":1,"message":"Session ID unknown"}"#);
         }
         if method == "GET" {
+            // the join is polled first and `info` in the poll after it, as Kuma 2 sends them
+            let joining = state.sessions[&sid].1.iter().any(|p| p.starts_with("40"));
+            if !joining && state.info_owed.remove(&sid) {
+                let info = json!(["info", { "primaryBaseURL": null, "serverTimezone": "UTC" }]);
+                state.sessions.get_mut(&sid).unwrap().1.push(format!("42{info}"));
+            }
             let waiting = std::mem::take(&mut state.sessions.get_mut(&sid).unwrap().1);
+            if waiting.iter().any(|p| p.starts_with(r#"42["info""#)) {
+                state.ready.insert(sid.clone());
+            }
             if waiting.is_empty() {
                 // nothing to say: the real server would hold the poll until its ping is due
                 state.pings_sent += 1;
@@ -236,7 +252,10 @@ impl FakeKuma {
             return http("200 OK", &waiting.join("\u{1e}"));
         }
         for packet in body.split('\u{1e}') {
-            if packet == "40" {
+            if packet == "40" && state.handlers_after_info {
+                state.sessions.get_mut(&sid).unwrap().1.push(format!(r#"40{{"sid":"{sid}-io"}}"#));
+                state.info_owed.insert(sid.clone());
+            } else if packet == "40" {
                 let info = json!(["info", { "primaryBaseURL": null, "serverTimezone": "UTC" }]);
                 state
                     .sessions
@@ -249,6 +268,10 @@ impl FakeKuma {
             } else if packet == "1" {
                 state.sessions.remove(&sid);
             } else if let Some(rest) = packet.strip_prefix("42") {
+                if state.handlers_after_info && !state.ready.contains(&sid) {
+                    // no handler yet: socket.io drops the event
+                    continue;
+                }
                 let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
                 let (id, json_text) = rest.split_at(digits);
                 let mut items: Vec<Value> = serde_json::from_str(json_text).unwrap();
