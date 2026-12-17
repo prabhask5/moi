@@ -18,10 +18,17 @@ rule.
   `containers_left_out` any more, and the list says nothing of containers without a monitor.
 - **`[monitors.kuma] containers` and `docker_host` are no longer used**: a file with them still loads,
   and `moi config check` says so. moi's own Uptime Kuma no longer mounts the Docker socket.
-- **What another tool deploys is decided by one rule, not by a tool's name**: every Swarm service and
-  task, and a Compose project inside a directory that a running container mounts with the Docker
-  socket. moi leaves it to that tool (no name at home, no card, no network, no cleanup, no storage
-  placement); the reason names the container found. A name you gave such an app yourself stays.
+- **What another tool deploys is decided by one rule, not by a tool's name.** A deployer is a container
+  or Swarm task that mounts the Docker socket and folders, and deploys something: a Compose project
+  inside one of its folders is its, and every other Swarm service is its when it runs in the Swarm
+  itself. moi leaves that to it (no name at home, no card, no network, no cleanup, no storage
+  placement); the reason names the deployer found. A deployer itself is an app like any other (its
+  name at home and its card), and so is a Swarm service where no deployer runs in the Swarm. A name
+  you gave an app yourself stays, and every database is still dumped.
+- **Folders a deployer writes again on a redeploy, and every app's logs folders, are fungible**: left
+  out of the backup and the snapshot, never a gap. `capture.etc_exclude` no longer lists
+  `/etc/dokploy/…` by default. A file a container writes again each time it starts is named in the
+  audit once it was seen after two boots.
 - **moi takes no domain off another tool.** `moi route add` on a name another tool's route answers
   says which, and shows the steps to free it or to choose another name; it goes on once the name is
   free. `[routes] dokploy_api_key` still loads, is said to be no longer used, and its secret shows as
